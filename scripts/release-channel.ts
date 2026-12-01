@@ -849,9 +849,11 @@ async function readTags(): Promise<string[]> {
 async function readLines(): Promise<string[]> {
 	const list = process.env.RELEASE_LINES;
 	if (list !== undefined) return list.split(",").filter(Boolean);
+	// the pattern is interpolated, so Bun's shell passes it to git instead of
+	// expanding it as a glob (which fails when no local path matches)
 	return linesOf(
 		(
-			await Bun.$`git ls-remote --heads origin refs/heads/release/*`.quiet()
+			await Bun.$`git ls-remote --heads origin ${"refs/heads/release/*"}`.quiet()
 		).text(),
 	);
 }
