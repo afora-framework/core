@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 27.0.0 — 2026-12-01
+
+The first stable release of afora. Its code is that of 27.0.0-rc.6: only the versions, the changelogs and a FAQ answer change. `@afora/core` and the `@afora/*` packages move from the `rc` dist-tag to `latest`, so `npm install @afora/core` now installs 27.0.0 instead of 0.0.13. The candidate period closed seven days after rc.6, before the two weeks of [Release candidates](VERSIONING.md#release-candidates): the 27.0 milestone had no open issue left.
+
+From here, [VERSIONING.md](VERSIONING.md) holds. Within 27, nothing in the contract breaks: the stable entry, `/adapters` and `/testing`, the Standard Schema behavior and its issue codes, the `afora.json` spec (`version: 1`, which only receives additions) and the reserved keys. A minor adds, a patch fixes, and a breaking change waits for 28.0.0, after it has been deprecated with a `@deprecated` note and a warning. Error messages, `@afora/core/experimental` and performance numbers are not part of the contract.
+
+Coming from 0.0.13, read the candidates below, from 27.0.0-rc.1 up. rc.1, rc.3, rc.5 and rc.6 each break something, on purpose, before the contract froze. Most of those changes come from the security reviews of rc.3, rc.5 and rc.6, each finding with a `SEC-<n>` regression test, and every breaking entry says what to change.
+
+Since 0.0.13, it went through [27.0.0-rc.1](#2700-rc1--2026-11-16), [27.0.0-rc.2](#2700-rc2--2026-11-16), [27.0.0-rc.3](#2700-rc3--2026-11-16), [27.0.0-rc.4](#2700-rc4--2026-11-16), [27.0.0-rc.5](#2700-rc5--2026-11-24) and [27.0.0-rc.6](#2700-rc6--2026-11-24); their sections below list the changes.
 
 ### Documentation
 
