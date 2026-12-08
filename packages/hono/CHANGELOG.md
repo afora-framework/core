@@ -5,6 +5,11 @@
 ### Added
 
 - `mountMcp(app, path, tools)` mounts the tools of an `@afora/mcp` output, over Streamable HTTP and stateless, at a path of the Hono app of the `hono` sink, beside its routes. The tools answer 401, 403 and 405 themselves. See [Serve MCP tools on the same app](README.md#serve-mcp-tools-on-the-same-app) (#245).
+## 27.0.0 — 2026-12-01
+
+The stable release of 27.0.0-rc.6, with no changes since. See the [root CHANGELOG](../../CHANGELOG.md).
+
+Since 0.0.13, it went through [27.0.0-rc.1](#2700-rc1--2026-11-16), [27.0.0-rc.2](#2700-rc2--2026-11-16), [27.0.0-rc.3](#2700-rc3--2026-11-16), [27.0.0-rc.4](#2700-rc4--2026-11-16), [27.0.0-rc.5](#2700-rc5--2026-11-24) and [27.0.0-rc.6](#2700-rc6--2026-11-24); their sections below list the changes.
 
 ## 27.0.0-rc.6 — 2026-11-24
 

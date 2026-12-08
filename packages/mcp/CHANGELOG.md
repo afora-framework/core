@@ -15,6 +15,11 @@
 - Gets the options of `@afora/codegen` for ending sessions (`token.versionFrom`, `token.rotate`, `owner` and `token` of `logout`, `token` of `changePassword`) and `takesTokenKeys` of `register` (#193, #215, #216).
 - The guide and the descriptions of `afora_catalog` and `afora_spec_upsert` list the money form, `{ "money": { "currency": "BRL" } }`, an integer of minor units, and get the checks of `@afora/codegen` (`invalid_money`) (#196).
 - Gets the forms of `@afora/codegen` for entities with a class written by hand and the events they raise (`implementation`, `events.emits`), the wire type of an id, the `parents` of a repository, `where` of `list`, `computed` of `create` and the tables a provider entry makes, and the fix of extraction for the default of an inline enum (#157, #189, #200, #201, #203, #243, #244, #247).
+## 27.0.0 — 2026-12-01
+
+The stable release of 27.0.0-rc.6, with no changes since. See the [root CHANGELOG](../../CHANGELOG.md).
+
+Since 0.0.13, it went through [27.0.0-rc.1](#2700-rc1--2026-11-16), [27.0.0-rc.2](#2700-rc2--2026-11-16), [27.0.0-rc.3](#2700-rc3--2026-11-16), [27.0.0-rc.4](#2700-rc4--2026-11-16), [27.0.0-rc.5](#2700-rc5--2026-11-24) and [27.0.0-rc.6](#2700-rc6--2026-11-24); their sections below list the changes.
 
 ## 27.0.0-rc.6 — 2026-11-24
 

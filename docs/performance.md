@@ -28,58 +28,58 @@ afora does more per value than a checker: it normalizes, collects every issue, a
 
 ![Validations per second on the body of an API request, Node v24.22.3](../bench/results/chart.svg)
 
-Time of each library as a multiple of afora `blueprint.safeParse` on the same case: above 1.00x it is slower than afora, below it is faster. TypeBox, Ajv and Typia only check, they do not transform. afora 27.0.0-rc.6, Bun 1.4.4, Node v22.23.5 and Node v24.22.3, Intel(R) Xeon(R) 6975P-C; generated from `bench/results/latest.json`.
+Time of each library as a multiple of afora `blueprint.safeParse` on the same case: above 1.00x it is slower than afora, below it is faster. TypeBox, Ajv and Typia only check, they do not transform. afora 27.0.0, Bun 1.4.4, Node v22.23.5 and Node v24.22.3, AMD EPYC 9V74 80-Core Processor; generated from `bench/results/latest.json`.
 
 | Node 24                                                  |    afora | TypeBox |   Ajv | Typia |   Zod | Valibot | ArkType | Effect Schema |    Yup |    Joi |
 | -------------------------------------------------------- | -------: | ------: | ----: | ----: | ----: | ------: | ------: | ------------: | -----: | -----: |
-| Small flat object, valid                                 | 303.1 ns |   0.20x | 0.21x | 0.22x | 1.39x |   2.33x |  11.94x |         2.69x | 13.59x |  8.77x |
-| Small flat object, invalid                               | 695.8 ns |   6.55x | 0.15x | 0.53x | 1.97x |   1.98x |  22.25x |         2.73x | 55.41x |  5.56x |
-| Nested user (address, 5 tags max, 10 addresses), valid   |  2230 ns |   0.15x | 0.28x | 0.15x | 1.35x |   1.32x |  15.94x |         3.07x | 23.54x |  6.50x |
-| Nested user (address, 5 tags max, 10 addresses), invalid |  2977 ns |   9.23x | 0.24x | 0.88x | 1.82x |   1.47x |  22.10x |         3.22x | 42.98x |  6.51x |
-| API request body (an order with 5 items), valid          |  2138 ns |   0.43x | 0.49x | 0.32x | 1.56x |   1.69x |  13.48x |         3.01x | 23.54x |  7.32x |
-| API request body (an order with 5 items), invalid        |  3561 ns |   5.30x | 0.19x | 0.96x | 1.95x |   1.23x |  16.44x |         2.54x | 36.72x |  5.61x |
-| List of 1,000 items, valid                               | 160.2 µs |   0.08x | 0.13x | 0.07x | 0.76x |   3.39x |  22.93x |         3.72x | 31.29x |  7.47x |
-| List of 1,000 items, invalid                             | 158.7 µs |  20.15x | 0.15x | 0.23x | 0.81x |   3.41x |  30.81x |         3.79x | 33.29x |  7.88x |
-| Union of 4 variants (12 events), valid                   | 778.1 ns |   0.49x | 0.68x | 0.50x | 3.26x |  13.18x |   1.56x |         9.31x | 84.17x | 75.94x |
-| Union of 4 variants (12 events), invalid                 |  3147 ns |  11.61x | 0.18x | 0.64x | 1.49x |   4.15x |   7.11x |         2.82x | 31.33x | 33.11x |
-| 6 levels of nesting, valid                               |  1001 ns |   0.06x | 0.11x | 0.07x | 0.80x |   1.33x |  15.49x |         3.44x | 19.60x |  5.07x |
-| 6 levels of nesting, invalid                             |  1385 ns |  15.37x | 0.10x | 1.33x | 1.67x |   1.59x |  22.93x |         3.84x | 46.58x |  5.87x |
-| Small flat object, checks only, valid                    | 177.2 ns |   0.34x | 0.36x | 0.38x | 1.13x |   3.36x |   0.62x |         2.81x | 21.53x | 13.38x |
-| Small flat object, checks only, invalid                  | 663.6 ns |   6.79x | 0.15x | 0.55x | 1.76x |   2.01x |  17.16x |         2.51x | 59.26x |  5.69x |
+| Small flat object, valid                                 | 341.9 ns |   0.19x | 0.20x | 0.20x | 1.60x |   2.34x |  12.73x |         3.35x | 14.40x |  9.84x |
+| Small flat object, invalid                               | 701.4 ns |   8.34x | 0.13x | 0.62x | 3.00x |   2.41x |  25.70x |         3.91x | 61.97x |  7.04x |
+| Nested user (address, 5 tags max, 10 addresses), valid   |  2472 ns |   0.14x | 0.20x | 0.15x | 1.57x |   1.34x |  16.21x |         3.63x | 25.15x |  7.34x |
+| Nested user (address, 5 tags max, 10 addresses), invalid |  3651 ns |   9.45x | 0.16x | 0.85x | 1.85x |   1.32x |  21.34x |         3.77x | 40.66x |  6.69x |
+| API request body (an order with 5 items), valid          |  2694 ns |   0.43x | 0.43x | 0.29x | 1.73x |   1.59x |  12.09x |         3.16x | 22.36x |  7.06x |
+| API request body (an order with 5 items), invalid        |  4620 ns |   4.91x | 0.14x | 0.88x | 1.95x |   1.18x |  15.16x |         2.53x | 31.76x |  5.28x |
+| List of 1,000 items, valid                               | 174.6 µs |   0.08x | 0.12x | 0.09x | 0.91x |   3.05x |  24.32x |         4.43x | 35.40x |  9.99x |
+| List of 1,000 items, invalid                             | 172.9 µs |  23.79x | 0.14x | 0.23x | 0.97x |   3.45x |  32.04x |         4.50x | 38.21x |  9.96x |
+| Union of 4 variants (12 events), valid                   | 865.2 ns |   0.48x | 0.58x | 0.47x | 4.19x |  13.14x |   1.63x |        11.53x | 91.54x | 89.35x |
+| Union of 4 variants (12 events), invalid                 |  4304 ns |  10.53x | 0.13x | 0.55x | 1.48x |   3.50x |   5.89x |         2.73x | 26.57x | 29.15x |
+| 6 levels of nesting, valid                               |  1118 ns |   0.06x | 0.10x | 0.07x | 0.89x |   1.29x |  14.75x |         4.14x | 20.45x |  5.93x |
+| 6 levels of nesting, invalid                             |  1680 ns |  16.46x | 0.08x | 1.30x | 1.75x |   1.45x |  21.16x |         4.19x | 43.10x |  5.71x |
+| Small flat object, checks only, valid                    | 186.7 ns |   0.36x | 0.36x | 0.39x | 1.18x |   3.74x |   0.64x |         3.52x | 23.92x | 16.33x |
+| Small flat object, checks only, invalid                  | 678.8 ns |   8.66x | 0.14x | 0.60x | 2.61x |   2.36x |  20.96x |         3.44x | 63.05x |  6.91x |
 
-| Bun                                                      |    afora | TypeBox |   Ajv | Typia |   Zod | Valibot | ArkType | Effect Schema |     Yup |    Joi |
-| -------------------------------------------------------- | -------: | ------: | ----: | ----: | ----: | ------: | ------: | ------------: | ------: | -----: |
-| Small flat object, valid                                 | 233.8 ns |   0.18x | 0.23x | 0.20x | 1.67x |   1.02x |  10.64x |         2.35x |  19.53x |  8.66x |
-| Small flat object, invalid                               | 532.7 ns |   5.33x | 0.20x | 1.09x | 1.31x |   0.87x |  13.59x |         1.94x |  37.90x |  7.08x |
-| Nested user (address, 5 tags max, 10 addresses), valid   |  1517 ns |   0.13x | 0.26x | 0.09x | 2.08x |   1.02x |  12.60x |         3.34x |  37.45x |  7.67x |
-| Nested user (address, 5 tags max, 10 addresses), invalid |  2194 ns |   8.09x | 0.23x | 1.03x | 1.74x |   1.10x |  16.62x |         2.91x |  44.07x |  7.84x |
-| API request body (an order with 5 items), valid          |  1352 ns |   0.44x | 0.50x | 0.68x | 2.44x |   1.42x |  11.42x |         3.53x |  41.62x |  9.10x |
-| API request body (an order with 5 items), invalid        |  2507 ns |   4.75x | 0.18x | 1.06x | 2.04x |   1.09x |  13.15x |         2.44x |  40.24x |  7.75x |
-| List of 1,000 items, valid                               |  76.9 µs |   0.07x | 0.20x | 0.04x | 2.84x |   1.30x |  21.76x |         4.38x |  73.40x | 11.48x |
-| List of 1,000 items, invalid                             |  78.8 µs |  25.99x | 0.22x | 0.52x | 2.98x |   1.31x |  32.56x |         4.31x |  79.75x | 12.03x |
-| Union of 4 variants (12 events), valid                   | 485.6 ns |   0.49x | 0.74x | 0.66x | 6.10x |   7.36x |   1.21x |         8.34x | 142.10x | 96.26x |
-| Union of 4 variants (12 events), invalid                 |  2168 ns |  11.11x | 0.19x | 0.83x | 1.85x |   2.11x |   4.75x |         2.43x |  38.91x | 43.01x |
-| 6 levels of nesting, valid                               | 571.1 ns |   0.03x | 0.13x | 0.07x | 2.19x |   1.70x |  13.98x |         3.23x |  39.71x |  7.27x |
-| 6 levels of nesting, invalid                             | 942.1 ns |  14.48x | 0.11x | 1.26x | 1.69x |   1.75x |  19.61x |         3.02x |  51.30x |  7.81x |
-| Small flat object, checks only, valid                    |  84.1 ns |   0.52x | 0.64x | 0.53x | 3.02x |   1.36x |   0.57x |         3.15x |  49.30x | 17.80x |
-| Small flat object, checks only, invalid                  | 506.2 ns |   5.66x | 0.21x | 1.17x | 1.24x |   0.82x |  10.68x |         1.63x |  36.71x |  6.46x |
+| Bun                                                      |    afora | TypeBox |   Ajv | Typia |   Zod | Valibot | ArkType | Effect Schema |     Yup |     Joi |
+| -------------------------------------------------------- | -------: | ------: | ----: | ----: | ----: | ------: | ------: | ------------: | ------: | ------: |
+| Small flat object, valid                                 | 242.6 ns |   0.18x | 0.22x | 0.20x | 1.95x |   1.05x |  11.74x |         2.96x |  24.59x |  12.66x |
+| Small flat object, invalid                               | 676.1 ns |   5.54x | 0.20x | 1.02x | 1.34x |   0.81x |  13.78x |         2.32x |  35.29x |   7.90x |
+| Nested user (address, 5 tags max, 10 addresses), valid   |  1769 ns |   0.13x | 0.22x | 0.08x | 2.23x |   1.06x |  10.88x |         3.67x |  42.50x |   9.16x |
+| Nested user (address, 5 tags max, 10 addresses), invalid |  2705 ns |   8.55x | 0.19x | 1.15x | 1.95x |   1.07x |  15.52x |         3.19x |  47.15x |   8.89x |
+| API request body (an order with 5 items), valid          |  1733 ns |   0.38x | 0.39x | 0.52x | 2.48x |   1.34x |   9.68x |         3.60x |  42.97x |   9.68x |
+| API request body (an order with 5 items), invalid        |  3222 ns |   4.78x | 0.15x | 1.08x | 2.05x |   1.01x |  11.73x |         2.41x |  38.66x |   7.47x |
+| List of 1,000 items, valid                               |  96.0 µs |   0.06x | 0.16x | 0.04x | 2.76x |   1.28x |  19.24x |         4.48x |  77.76x |  13.22x |
+| List of 1,000 items, invalid                             |  99.1 µs |  27.56x | 0.17x | 0.55x | 2.85x |   1.29x |  30.06x |         4.41x |  88.78x |  13.49x |
+| Union of 4 variants (12 events), valid                   | 524.8 ns |   0.46x | 0.66x | 0.73x | 8.09x |   9.73x |   1.18x |        11.16x | 170.00x | 130.66x |
+| Union of 4 variants (12 events), invalid                 |  3002 ns |  10.72x | 0.14x | 0.76x | 1.89x |   2.04x |   4.06x |         2.38x |  33.96x |  37.69x |
+| 6 levels of nesting, valid                               | 722.9 ns |   0.03x | 0.11x | 0.06x | 2.15x |   1.42x |  12.33x |         3.43x |  39.90x |   8.63x |
+| 6 levels of nesting, invalid                             |  1152 ns |  15.96x | 0.10x | 1.40x | 1.85x |   1.51x |  17.71x |         3.32x |  49.45x |   8.39x |
+| Small flat object, checks only, valid                    |  91.7 ns |   0.49x | 0.57x | 0.53x | 3.32x |   1.66x |   0.62x |         3.60x |  57.65x |  25.28x |
+| Small flat object, checks only, invalid                  | 622.7 ns |   6.06x | 0.21x | 1.11x | 1.32x |   0.80x |  10.77x |         1.85x |  36.76x |   7.29x |
 
 | Node 22                                                  |    afora | TypeBox |   Ajv | Typia |   Zod | Valibot | ArkType | Effect Schema |     Yup |    Joi |
 | -------------------------------------------------------- | -------: | ------: | ----: | ----: | ----: | ------: | ------: | ------------: | ------: | -----: |
-| Small flat object, valid                                 | 295.8 ns |   0.20x | 0.21x | 0.22x | 1.44x |   1.26x |  12.28x |         2.64x |  13.36x |  8.63x |
-| Small flat object, invalid                               | 573.8 ns |   7.84x | 0.16x | 0.71x | 2.43x |   0.99x |  27.29x |         3.35x | 121.88x |  6.68x |
-| Nested user (address, 5 tags max, 10 addresses), valid   |  2159 ns |   0.15x | 0.30x | 0.16x | 1.37x |   1.38x |  16.53x |         3.15x |  27.08x |  6.38x |
-| Nested user (address, 5 tags max, 10 addresses), invalid |  2874 ns |   9.36x | 0.26x | 0.97x | 1.80x |   1.41x |  23.67x |         3.29x |  65.10x |  6.43x |
-| API request body (an order with 5 items), valid          |  2133 ns |   0.39x | 0.50x | 0.28x | 1.56x |   1.61x |  13.82x |         2.95x |  27.06x |  7.21x |
-| API request body (an order with 5 items), invalid        |  3436 ns |   5.45x | 0.21x | 1.04x | 1.95x |   1.29x |  17.66x |         2.68x |  57.52x |  5.62x |
-| List of 1,000 items, valid                               | 152.3 µs |   0.06x | 0.14x | 0.06x | 0.80x |   1.58x |  25.04x |         3.78x |  39.98x |  8.02x |
-| List of 1,000 items, invalid                             | 161.4 µs |  19.97x | 0.19x | 0.21x | 0.80x |   1.57x |  32.08x |         3.62x |  41.69x |  7.86x |
-| Union of 4 variants (12 events), valid                   | 717.0 ns |   0.50x | 0.73x | 0.53x | 3.56x |   8.32x |   2.04x |         9.97x | 106.77x | 80.98x |
-| Union of 4 variants (12 events), invalid                 |  2905 ns |  12.24x | 0.20x | 0.71x | 1.70x |   2.46x |   7.92x |         3.08x |  45.17x | 34.35x |
-| 6 levels of nesting, valid                               | 976.2 ns |   0.05x | 0.11x | 0.07x | 0.80x |   1.38x |  15.31x |         3.34x |  21.70x |  5.26x |
-| 6 levels of nesting, invalid                             |  1317 ns |  15.76x | 0.11x | 1.69x | 1.69x |   1.67x |  24.69x |         4.01x |  78.99x |  5.99x |
-| Small flat object, checks only, valid                    | 168.9 ns |   0.35x | 0.38x | 0.38x | 1.14x |   1.57x |   0.74x |         2.84x |  21.02x | 14.30x |
-| Small flat object, checks only, invalid                  | 537.9 ns |   8.30x | 0.17x | 0.78x | 2.20x |   0.97x |  21.82x |         3.07x | 129.46x |  6.77x |
+| Small flat object, valid                                 | 318.4 ns |   0.21x | 0.21x | 0.21x | 1.77x |   1.32x |  13.41x |         3.43x |  16.98x | 10.47x |
+| Small flat object, invalid                               | 724.1 ns |   7.97x | 0.13x | 0.61x | 2.78x |   0.93x |  25.32x |         3.90x | 109.82x |  6.84x |
+| Nested user (address, 5 tags max, 10 addresses), valid   |  2414 ns |   0.15x | 0.26x | 0.16x | 1.66x |   1.40x |  16.87x |         3.79x |  31.52x |  7.60x |
+| Nested user (address, 5 tags max, 10 addresses), invalid |  3509 ns |   9.65x | 0.21x | 0.89x | 1.98x |   1.38x |  23.09x |         3.59x |  62.20x |  6.71x |
+| API request body (an order with 5 items), valid          |  2582 ns |   0.40x | 0.48x | 0.26x | 1.77x |   1.67x |  12.80x |         3.20x |  28.66x |  7.61x |
+| API request body (an order with 5 items), invalid        |  4470 ns |   4.97x | 0.17x | 0.89x | 2.06x |   1.25x |  15.60x |         2.68x |  51.60x |  5.58x |
+| List of 1,000 items, valid                               | 169.1 µs |   0.08x | 0.15x | 0.08x | 0.97x |   1.58x |  27.21x |         4.40x |  46.72x | 10.21x |
+| List of 1,000 items, invalid                             | 176.5 µs |  22.55x | 0.16x | 0.23x | 0.97x |   1.47x |  34.95x |         4.17x |  48.87x | 10.20x |
+| Union of 4 variants (12 events), valid                   | 821.7 ns |   0.49x | 0.66x | 0.49x | 4.43x |   8.75x |   2.04x |        11.81x | 115.49x | 92.42x |
+| Union of 4 variants (12 events), invalid                 |  4030 ns |  11.14x | 0.14x | 0.59x | 1.65x |   2.13x |   6.39x |         2.97x |  38.29x | 31.47x |
+| 6 levels of nesting, valid                               |  1089 ns |   0.07x | 0.11x | 0.07x | 0.90x |   1.32x |  15.10x |         3.97x |  24.18x |  6.20x |
+| 6 levels of nesting, invalid                             |  1655 ns |  16.09x | 0.09x | 1.44x | 1.73x |   1.49x |  22.22x |         4.19x |  69.65x |  5.98x |
+| Small flat object, checks only, valid                    | 172.7 ns |   0.37x | 0.38x | 0.37x | 1.33x |   1.68x |   0.80x |         3.51x |  28.76x | 17.89x |
+| Small flat object, checks only, invalid                  | 670.0 ns |   8.69x | 0.14x | 0.64x | 2.50x |   0.89x |  21.31x |         3.61x | 116.90x |  7.06x |
 
 <!-- bench:end -->
 
