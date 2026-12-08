@@ -55,15 +55,19 @@ describe("SEC-57: driverFailure", () => {
 		expect(texts).not.toContain("Failed query");
 	});
 
-	it("SEC-57: replaces the values a driver message quotes, keeping the names of the schema", () => {
+	it("SEC-57: replaces the values a driver message quotes, to the end of the line, keeping the names of the schema", () => {
 		const message = (text: string) =>
 			(driverFailure(wrapped(new Error(text)), "R", "insert") as Exception)
 				.message;
 		expect(message('invalid input syntax for type integer: "test-value"')).toBe(
-			'invalid input syntax for type integer: "…"',
+			'invalid input syntax for type integer: "…',
 		);
+		// A driver does not escape a quote inside a value.
+		expect(
+			message('invalid input syntax for type integer: "test" value" tail'),
+		).toBe('invalid input syntax for type integer: "…');
 		expect(message('value "test-value" is out of range for type integer')).toBe(
-			'value "…" is out of range for type integer',
+			'value "…',
 		);
 		expect(
 			message(
@@ -74,7 +78,71 @@ describe("SEC-57: driverFailure", () => {
 		);
 		expect(
 			message("CHECK constraint failed: length(secret) < 'test-value'"),
-		).toBe("CHECK constraint failed: length(secret) < '…'");
+		).toBe("CHECK constraint failed: length(secret) < '…");
+		expect(message("first line\ntest-value")).toBe("first line");
+	});
+
+	it("SEC-57: reads the fields of postgres-js and the SQLSTATE of Bun SQL", () => {
+		const postgresJs = driverFailure(
+			Object.assign(new Error('violates check constraint "t_c"'), {
+				code: "23514",
+				constraint_name: "t_c",
+				table_name: "t",
+				column_name: "secret",
+				detail: "Failing row contains (test-value).",
+			}),
+			"R",
+			"insert",
+		) as Exception;
+		expect(postgresJs.details).toEqual({
+			operation: "insert",
+			code: "23514",
+			constraint: "t_c",
+			table: "t",
+			column: "secret",
+		});
+		const bunSql = driverFailure(
+			Object.assign(new Error('violates check constraint "t_c"'), {
+				code: "ERR_POSTGRES_SERVER_ERROR",
+				errno: "23514",
+				detail: "Failing row contains (test-value).",
+			}),
+			"R",
+			"insert",
+		) as Exception;
+		expect((bunSql.details as { code?: string }).code).toBe("23514");
+		expect(JSON.stringify(bunSql)).not.toContain("test-value");
+	});
+
+	it("SEC-57: keeps the stack frames of the driver error in the copy, never its message", () => {
+		const driver = Object.assign(new Error('value "test-value" refused'), {
+			code: "XX000",
+		});
+		const cause = (driverFailure(wrapped(driver), "R", "insert") as Exception)
+			.cause as Error;
+		const frames = (driver.stack ?? "")
+			.split("\n")
+			.filter((line) => /^\s+at /.test(line));
+		expect(frames.length).toBeGreaterThan(0);
+		expect(cause.stack).toBe([`Error: value "…`, ...frames].join("\n"));
+		expect(cause.stack).not.toContain("test-value");
+	});
+
+	it("SEC-57: names the DDL statement of a failed migration", () => {
+		const failure = driverFailure(
+			Object.assign(new Error("duplicate column name: tags"), {
+				code: "SQLITE_ERROR",
+			}),
+			"R",
+			"migrate",
+			{ statement: 'ALTER TABLE "t" ADD COLUMN "tags" text' },
+		) as Exception;
+		expect(failure.message).toBe(
+			'duplicate column name: tags (in: ALTER TABLE "t" ADD COLUMN "tags" text)',
+		);
+		expect((failure.details as { statement?: string }).statement).toBe(
+			'ALTER TABLE "t" ADD COLUMN "tags" text',
+		);
 	});
 
 	it("SEC-57: gives a message of its own when the only message is the query", () => {
@@ -88,9 +156,12 @@ describe("SEC-57: driverFailure", () => {
 		) as Exception;
 		expect(failure.message).toBe("The database refused the query.");
 		expect(JSON.stringify(failure)).not.toContain("test-value");
-		expect(String(driverFailure("test-value", "R", "count"))).not.toContain(
-			"test-value",
-		);
+	});
+
+	it("passes an error that is neither a query nor of a driver as it is", () => {
+		const bug = new TypeError("not a function");
+		expect(driverFailure(bug, "R", "insert")).toBe(bug);
+		expect(driverFailure("thrown", "R", "insert")).toBe("thrown");
 	});
 
 	it("passes an exception as it is", () => {

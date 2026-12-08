@@ -1,4 +1,5 @@
 import { expect, expectTypeOf, test } from "bun:test";
+import { inspect } from "node:util";
 import { Type } from "typebox";
 import { blueprintOf } from "../../std/blueprint";
 import { blueprintPluginOf } from "../blueprint/blueprint-plugin";
@@ -140,6 +141,13 @@ test("SEC-57: from never copies the message of an error holding a query and its 
 	expect(wrapped.message).toBe(QUERY_ERROR_MESSAGE);
 	expect(JSON.stringify(wrapped)).not.toContain("test-value");
 	expect(String(wrapped)).not.toContain("test-value");
+	// Its cause is a copy: printing it shows neither the query nor its parameters.
+	const cause = wrapped.cause as Error & { params?: unknown };
+	expect(cause).not.toBe(query);
+	expect(cause.message).toBe(QUERY_ERROR_MESSAGE);
+	expect(cause.params).toBeUndefined();
+	expect(inspect(wrapped)).not.toContain("test-value");
+	expect(inspect(cause)).not.toContain("test-value");
 	// A message made of the query alone is not copied either.
 	expect(
 		Exception.from(new Error("Failed query: select 1\nparams: "), scope)
@@ -148,6 +156,7 @@ test("SEC-57: from never copies the message of an error holding a query and its 
 	// Any other error keeps its message, a field named `params` alone included.
 	const other = Object.assign(new Error("boom"), { params: ["x"] });
 	expect(Exception.from(other, scope).message).toBe("boom");
+	expect(Exception.from(other, scope).cause).toBe(other);
 });
 
 test("guard resolves an exception with a value", () => {

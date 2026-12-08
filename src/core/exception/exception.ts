@@ -35,6 +35,22 @@ export function errorMessageOf(error: unknown): string {
 }
 
 /**
+ * What stands for an error holding a query and its parameters as a cause:
+ * its name and `code`, with `QUERY_ERROR_MESSAGE` and no stack beyond its
+ * first line, so printing the cause (`console.error`, `util.inspect`, a
+ * logger's error serializer) shows neither.
+ */
+function queryErrorCopyOf(error: Error): Error {
+	const copy = new Error(QUERY_ERROR_MESSAGE);
+	copy.name = error.name;
+	const { code } = error as Error & { code?: unknown };
+	if (typeof code === "string" || typeof code === "number")
+		Object.defineProperty(copy, "code", { value: code, enumerable: true });
+	copy.stack = `${copy.name}: ${QUERY_ERROR_MESSAGE}`;
+	return copy;
+}
+
+/**
  * An error that knows the layer it was raised in and who raised it. Passing it
  * to an upper layer (`propagate`, or a new exception with it as `cause`) keeps
  * every step in `trace`.
@@ -66,11 +82,15 @@ export class Exception<Details = unknown> extends Error {
 	static from(error: unknown, scope: ExceptionScope): Exception {
 		if (error instanceof Exception) return error;
 
+		const message = errorMessageOf(error);
 		return new Exception({
 			...scope,
 			name: UNEXPECTED_ERROR,
-			message: errorMessageOf(error),
-			cause: error,
+			message,
+			cause:
+				error instanceof Error && message !== error.message
+					? queryErrorCopyOf(error)
+					: error,
 		});
 	}
 

@@ -158,8 +158,12 @@ An application that `afora.json` describes further: entities with methods and th
 
 ### Security
 
-- `@afora/drizzle`: a query refused by the database for a reason other than a unique key (a `CHECK`, `NOT NULL` or foreign key constraint, a type or length, a closed connection), in a read, a write, a transaction, a migration or the journal, throws an `UnexpectedError` of the repository layer whose message is the database's own, with any value it quotes replaced, and whose `details` are the `operation` and the `code`, `constraint`, `table` and `column` the driver names. The SQL, the bound parameters and the Postgres `detail`, which can hold the values of a row, sensitive ones included, are no longer in the error, its cause or the log of the application. Unique violations are still `RepositoryUniqueViolation`. See [the drizzle README](packages/drizzle/README.md#driver-errors). (SEC-57)
-- `Exception.from`, the log of a failure and `problemOf` never copy the message of an error that holds a query with its parameters (a `query` and `params`, as the `DrizzleQueryError` of drizzle-orm, or a message that starts with `Failed query:`): it reads `A database query failed; its SQL and parameters are not kept.` See [Logging](docs/logging.md). (SEC-57)
+- `@afora/drizzle`: a query refused by the database for a reason other than a unique key (a `CHECK`, `NOT NULL` or foreign key constraint, a type or length, a closed connection), in a read, a write, a transaction, a migration or the journal, throws an `UnexpectedError` of the repository layer whose message is the database's own, cut before the first value it quotes, and whose `details` are the `operation` and the `code`, `constraint`, `table` and `column` the driver names (a failed migration also names its DDL statement). The SQL, the bound parameters and the Postgres `detail`, which can hold the values of a row, sensitive ones included, are no longer in the error, its cause or the log of the application. Unique violations are still `RepositoryUniqueViolation`. See [the drizzle README](packages/drizzle/README.md#driver-errors). (SEC-57)
+- `Exception.from`, the log of a failure and `problemOf` never copy the message of an error that holds a query with its parameters (a `query` and `params`, as the `DrizzleQueryError` of drizzle-orm, or a message that starts with `Failed query:`): it reads `A database query failed; its SQL and parameters are not kept.`, and the cause `Exception.from` keeps is a copy with that message, the name and the `code` of the error. See [Logging](docs/logging.md). (SEC-57)
+
+### Fixed
+
+- `@afora/drizzle`: a transaction of a synchronous SQLite driver (`bun:sqlite`, `better-sqlite3`) that cannot begin no longer holds the operations that come after it.
 
 ### Documentation
 

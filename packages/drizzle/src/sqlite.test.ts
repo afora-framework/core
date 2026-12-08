@@ -1346,6 +1346,10 @@ describe("SEC-57: driver errors on SQLite", () => {
 		sqlite.run(
 			"CREATE TABLE vaults (id TEXT PRIMARY KEY, createdAt TEXT NOT NULL, updatedAt TEXT, deletedAt TEXT, label TEXT NOT NULL, secret TEXT NOT NULL CHECK (length(secret) < 8), note TEXT NOT NULL)",
 		);
+		// A message of the database that quotes a value of the row.
+		sqlite.run(
+			`CREATE TRIGGER vaults_refused BEFORE INSERT ON vaults WHEN NEW.label = 'refused' BEGIN SELECT RAISE(ABORT, 'refused "' || NEW.secret || '"'); END`,
+		);
 		return drizzleProvider({
 			db: drizzle(sqlite),
 			tables: {
@@ -1362,7 +1366,7 @@ describe("SEC-57: driver errors on SQLite", () => {
 		});
 	}
 
-	it("SEC-57: a write refused by a CHECK or NOT NULL keeps the row out of the error", async () => {
+	it("SEC-57 (guard): a write refused by a CHECK or NOT NULL keeps the row out of the error", async () => {
 		const Vaults = repositoryOf({
 			entity: Vault,
 			actions: ["create"],
@@ -1384,6 +1388,25 @@ describe("SEC-57: driver errors on SQLite", () => {
 			"NOT NULL constraint failed",
 		);
 		expect(textsOf(notNull)).not.toContain(SECRET);
+	});
+
+	it("SEC-57: a value the database quotes in its message is left out of the error", async () => {
+		const Vaults = repositoryOf({
+			entity: Vault,
+			actions: ["create"],
+			provider: vaultOver(new Database(":memory:")),
+		});
+		const error = await Vaults.create({
+			label: "refused",
+			secret: SECRET,
+			note: "n",
+		}).catch((caught: unknown) => caught);
+		expect(error).toBeInstanceOf(Exception);
+		expect((error as Exception).message).toBe('refused "…');
+		expect(
+			((error as Exception).origin.details as { code?: string }).code,
+		).toBe("SQLITE_CONSTRAINT_TRIGGER");
+		expect(textsOf(error)).not.toContain(SECRET);
 	});
 
 	it("SEC-57: a closed database keeps the row out of the error, in a transaction too", async () => {
@@ -1410,11 +1433,13 @@ describe("SEC-57: driver errors on SQLite", () => {
 		const transaction = await provider
 			.transaction?.(async () => undefined)
 			.catch((caught: unknown) => caught);
-		expect(transaction).toBeInstanceOf(Exception);
+		// The driver names no value: its error passes as it is.
+		expect(transaction).toBeInstanceOf(Error);
+		expect(textsOf(transaction)).not.toContain(SECRET);
 		// A transaction that could not begin holds nothing.
 		expect(
 			await Vaults.findMany({}).catch((caught: unknown) => caught),
-		).toBeInstanceOf(Exception);
+		).toBeInstanceOf(Error);
 	});
 
 	it("SEC-57: the log of an application never holds the row of a failed write", async () => {
@@ -1443,7 +1468,7 @@ describe("SEC-57: driver errors on SQLite", () => {
 			log: { level: "debug", providers: [memory] },
 		});
 		const error = await new app.useCases.AddVault({
-			label: "a",
+			label: "refused",
 			secret: SECRET,
 		})
 			.execute()
@@ -1451,7 +1476,7 @@ describe("SEC-57: driver errors on SQLite", () => {
 		expect(error).toBeInstanceOf(Exception);
 		expect(textsOf(error)).not.toContain(SECRET);
 		const logged = JSON.stringify(memory.entries);
-		expect(logged).toContain("CHECK constraint failed");
+		expect(logged).toContain('refused \\"…');
 		expect(logged).not.toContain(SECRET);
 	});
 });

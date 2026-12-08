@@ -1,7 +1,7 @@
 import { InvalidRepositoryDeclaration } from "@afora/core";
 import type { RepositoryContext } from "@afora/core/adapters";
 import { type Column, getTableColumns, getTableName, sql } from "drizzle-orm";
-import { shielded } from "./driver-error";
+import { driverFailure, shielded } from "./driver-error";
 import {
 	type DrizzleProviderOptions,
 	type Settings,
@@ -290,34 +290,56 @@ async function existingColumns(
 	return rowsOf(result).map((row) => String(row.name));
 }
 
-/** Runs `statements` in one transaction. */
+/**
+ * Runs `statements` in one transaction. A driver error names the statement
+ * that failed: DDL binds no parameters, so it holds no value of a row.
+ */
 async function apply(
+	source: string,
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
 	statements: readonly string[],
 	postgres: boolean,
 ): Promise<void> {
-	if (postgres) {
-		// biome-ignore lint/suspicious/noExplicitAny: dialect specific transaction
-		await db.transaction(async (tx: any) => {
-			for (const statement of statements) await tx.execute(sql.raw(statement));
-		});
-		return;
-	}
-	if (db.resultKind !== "sync") {
-		// biome-ignore lint/suspicious/noExplicitAny: dialect specific transaction
-		await db.transaction(async (tx: any) => {
-			for (const statement of statements) await tx.run(sql.raw(statement));
-		});
-		return;
-	}
-	db.run(sql`BEGIN`);
+	let current: string | undefined;
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific executor
+	const each = async (executor: any, method: "execute" | "run") => {
+		for (const statement of statements) {
+			current = statement;
+			await executor[method](sql.raw(statement));
+		}
+		current = undefined;
+	};
 	try {
-		for (const statement of statements) db.run(sql.raw(statement));
-		db.run(sql`COMMIT`);
+		if (postgres) {
+			// biome-ignore lint/suspicious/noExplicitAny: dialect specific transaction
+			await db.transaction((tx: any) => each(tx, "execute"));
+			return;
+		}
+		if (db.resultKind !== "sync") {
+			// biome-ignore lint/suspicious/noExplicitAny: dialect specific transaction
+			await db.transaction((tx: any) => each(tx, "run"));
+			return;
+		}
+		db.run(sql`BEGIN`);
+		try {
+			for (const statement of statements) {
+				current = statement;
+				db.run(sql.raw(statement));
+			}
+			current = undefined;
+			db.run(sql`COMMIT`);
+		} catch (error) {
+			db.run(sql`ROLLBACK`);
+			throw error;
+		}
 	} catch (error) {
-		db.run(sql`ROLLBACK`);
-		throw error;
+		throw driverFailure(
+			error,
+			source,
+			"migrate",
+			current === undefined ? {} : { statement: current },
+		);
 	}
 }
 
@@ -462,9 +484,7 @@ export function migrateOf(
 		});
 		if (migrations === "apply") {
 			if (statements.length > 0)
-				await shielded(context.name, "migrate", () =>
-					apply(db, statements, postgres),
-				);
+				await apply(context.name, db, statements, postgres);
 			return;
 		}
 		// Nothing to write: the table is up to date, the backfill can run.
