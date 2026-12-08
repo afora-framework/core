@@ -306,6 +306,48 @@ describe("event policies: generation", () => {
 	});
 });
 
+describe("event policies: an event an entity emits from its methods", () => {
+	// biome-ignore lint/suspicious/noExplicitAny: the generated application is loaded dynamically
+	type Any = any;
+	const emitting = edit((c) => {
+		c.entities.Post.events.emits = [
+			"touched",
+			{ name: "retitled", handler: { import: "../realtime#onAudited" } },
+		];
+	});
+	const imports = {
+		...IMPORTS,
+		"entities.Post.events.retitled": "../realtime#onAudited",
+	};
+
+	test("an event in emits with a handler import validates and generates the binding (#201)", () => {
+		expect(validateSpec(emitting)).toEqual([]);
+		expect(Value.Check(specSchema, emitting)).toBe(true);
+		const entities = generate(emitting).find((f) =>
+			f.path.endsWith("entities.ts"),
+		)?.contents as string;
+		expect(entities).toContain('touched: eventOf("touched", Post)');
+		expect(entities).toContain(
+			'retitled: eventOf("retitled", Post, onAudited)',
+		);
+	});
+
+	test("an event in emits with a handler round-trips through the application (#201)", async () => {
+		const dir = await makeProject(generate(emitting), {
+			"src/realtime.ts": REALTIME_TS,
+			"src/policies.ts": POLICY_TS,
+		});
+		projects.push(dir);
+		const domain = (await import(join(dir, "src/domain/index.ts"))) as Any;
+		expect(domain.App.describe().entities.Post.events.emits).toEqual([
+			{ name: "touched", handler: false },
+			{ name: "retitled", handler: true },
+		]);
+		const extracted = extractSpec(domain.App, { imports });
+		expect(canonical(extracted)).toEqual(canonical(emitting));
+	});
+});
+
 describe("event policies: generated code", () => {
 	test("clean for Biome and type-checks", async () => {
 		const dir = await makeProject(generate(live), {
