@@ -6,7 +6,12 @@ import { ReservedBlueprintKey } from "../blueprint/exceptions";
 import { InvalidPropertyValue, PropertyRequired } from "../property/exceptions";
 import { propertyOf } from "../property/property";
 import { ExceptionLayers } from "./enums/exception-layers";
-import { Exception, exceptionOf, UNEXPECTED_ERROR } from "./exception";
+import {
+	Exception,
+	exceptionOf,
+	QUERY_ERROR_MESSAGE,
+	UNEXPECTED_ERROR,
+} from "./exception";
 import { guard } from "./guard";
 
 const Name = propertyOf({
@@ -120,6 +125,29 @@ test("from wraps an error that is not an exception", () => {
 	expect(exception.layer).toBe(ExceptionLayers.Repository);
 	expect(exception.cause).toBe(error);
 	expect(Exception.from(exception, scope)).toBe(exception);
+});
+
+test("SEC-57: from never copies the message of an error holding a query and its parameters", () => {
+	const scope = { layer: ExceptionLayers.Repository, source: "UserRepository" };
+	const query = Object.assign(
+		new Error(
+			"Failed query: insert into users values ($1)\nparams: test-value",
+		),
+		{ query: "insert into users values ($1)", params: ["test-value"] },
+	);
+	const wrapped = Exception.from(query, scope);
+	expect(wrapped.name).toBe(UNEXPECTED_ERROR);
+	expect(wrapped.message).toBe(QUERY_ERROR_MESSAGE);
+	expect(JSON.stringify(wrapped)).not.toContain("test-value");
+	expect(String(wrapped)).not.toContain("test-value");
+	// A message made of the query alone is not copied either.
+	expect(
+		Exception.from(new Error("Failed query: select 1\nparams: "), scope)
+			.message,
+	).toBe(QUERY_ERROR_MESSAGE);
+	// Any other error keeps its message, a field named `params` alone included.
+	const other = Object.assign(new Error("boom"), { params: ["x"] });
+	expect(Exception.from(other, scope).message).toBe("boom");
 });
 
 test("guard resolves an exception with a value", () => {

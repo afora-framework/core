@@ -12,6 +12,28 @@ import type {
 /** Name given to an error that is not an `Exception` when it gets wrapped. */
 export const UNEXPECTED_ERROR = "UnexpectedError";
 
+/** What stands for the message of an error that holds a query and its parameters. */
+export const QUERY_ERROR_MESSAGE =
+	"A database query failed; its SQL and parameters are not kept.";
+
+/**
+ * The message of `error`, unless it holds a query with its bound parameters
+ * (as the `DrizzleQueryError` of drizzle-orm does: `query`, `params` and a
+ * message made of both), which can carry any value of a row, sensitive ones
+ * included: such a message is never copied into an exception, a log or a
+ * problem.
+ */
+export function errorMessageOf(error: unknown): string {
+	if (!(error instanceof Error)) return String(error);
+	const fields = error as Error & { query?: unknown; params?: unknown };
+	if (
+		(typeof fields.query === "string" && Array.isArray(fields.params)) ||
+		/^Failed query:/.test(error.message)
+	)
+		return QUERY_ERROR_MESSAGE;
+	return error.message;
+}
+
 /**
  * An error that knows the layer it was raised in and who raised it. Passing it
  * to an upper layer (`propagate`, or a new exception with it as `cause`) keeps
@@ -47,7 +69,7 @@ export class Exception<Details = unknown> extends Error {
 		return new Exception({
 			...scope,
 			name: UNEXPECTED_ERROR,
-			message: error instanceof Error ? error.message : String(error),
+			message: errorMessageOf(error),
 			cause: error,
 		});
 	}

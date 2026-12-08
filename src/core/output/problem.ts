@@ -1,4 +1,4 @@
-import { Exception } from "../exception/exception";
+import { Exception, errorMessageOf } from "../exception/exception";
 import { MAX_ISSUES } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
 import { responseJsonOf } from "../use-case/response";
@@ -26,9 +26,7 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 	const { status, debug = false, statuses, operation } = options;
 	const exception = error instanceof Exception ? error : undefined;
 	const title = exception?.name ?? "UnexpectedError";
-	const message =
-		exception?.message ??
-		(error instanceof Error ? error.message : String(error));
+	const message = exception?.message ?? errorMessageOf(error);
 	const raised = exception && raisedOf(exception);
 	const masked = !debug && isInternalError(error);
 	const rawIssues = (raised?.details as { issues?: unknown } | undefined)
@@ -53,7 +51,13 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 		...(raised ? { layer: raised.layer } : {}),
 		...(issues ? { issues } : {}),
 		...(debug
-			? { trace: exception ? exception.toString() : String(error) }
+			? {
+					trace: exception
+						? exception.toString()
+						: error instanceof Error && errorMessageOf(error) !== error.message
+							? `${error.name}: ${errorMessageOf(error)}`
+							: String(error),
+				}
 			: {}),
 	};
 }

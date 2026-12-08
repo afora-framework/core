@@ -176,6 +176,10 @@ With soft deletion, a partial index (``.where(sql`"deletedAt" IS NULL`)``) keeps
 
 `context.unique` (`id` and the entity's `unique` keys) is checked before every `insert` and `update` with a query, so a violation is reported as `RepositoryUniqueViolation` with `details.key` even without a unique index, and soft-deleted rows keep occupying their values. The check does not close the race between concurrent writers: also declare unique indexes. The provider translates the database's unique errors (SQLite `UNIQUE constraint failed`, Postgres `23505`, including a driver error's `cause`) into the same exception, naming the key from the column. `update` and `remove` of an unknown id throw `RepositoryEntityNotFound`.
 
+## Driver errors
+
+Any other error of the database (a `CHECK`, `NOT NULL` or foreign key constraint, a type or a length, a closed connection or a transaction that cannot commit) is thrown as an `UnexpectedError` of the repository layer, as `@afora/core` names an error that is not an exception: its message is the database's own (`new row for relation "user" violates check constraint "user_age_check"`, `NOT NULL constraint failed: user.name`) with any value it quotes replaced by `"…"`, and its `details` are the `operation` (`insert`, `update`, `findMany`, `transaction`, `migrate`, `journal`...) and the `code`, `constraint`, `table` and `column` the driver gives. The SQL, the bound parameters and the Postgres `detail` (`Failing row contains (...)`, `Key (...)=(...)`) are left out of the error and of its `cause`, a copy holding the same message and `code`: they can hold the values of a row, sensitive ones included, and the error reaches the log of the application. An error thrown by the work of a transaction passes as it is.
+
 ## Versions and increment
 
 `capabilities.versioning` and `capabilities.atomic` are true.

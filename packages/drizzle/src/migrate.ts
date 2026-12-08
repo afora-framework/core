@@ -1,6 +1,7 @@
 import { InvalidRepositoryDeclaration } from "@afora/core";
 import type { RepositoryContext } from "@afora/core/adapters";
 import { type Column, getTableColumns, getTableName, sql } from "drizzle-orm";
+import { shielded } from "./driver-error";
 import {
 	type DrizzleProviderOptions,
 	type Settings,
@@ -348,10 +349,16 @@ export function journalOf(
 	const table = quote(JOURNAL_TABLE);
 	const column = (key: keyof typeof JOURNAL_COLUMNS) =>
 		sql.raw(quote(JOURNAL_COLUMNS[key]));
-	const run = async (query: ReturnType<typeof sql>) =>
-		postgres ? db.execute(query) : db.run(query);
+	const run = (query: ReturnType<typeof sql>) =>
+		shielded(JOURNAL_TABLE, "journal", () =>
+			postgres ? db.execute(query) : db.run(query),
+		);
 	const rows = async (query: ReturnType<typeof sql>) =>
-		rowsOf(await (postgres ? db.execute(query) : db.all(query)));
+		rowsOf(
+			await shielded(JOURNAL_TABLE, "journal", () =>
+				postgres ? db.execute(query) : db.all(query),
+			),
+		);
 	let ready: Promise<unknown> | undefined;
 	const ensure = () => {
 		ready ??= run(
@@ -428,7 +435,9 @@ export function migrateOf(
 			column.columnType.startsWith("Pg"),
 		);
 		const name = getTableName(table);
-		const existing = await existingColumns(db, name, postgres);
+		const existing = await shielded(context.name, "migrate", () =>
+			existingColumns(db, name, postgres),
+		);
 		if (existing.length === 0) {
 			invalid(
 				`The table "${name}" of ${plan.entity} does not exist: create it first (drizzle-kit, or a migration of your own).`,
@@ -452,7 +461,10 @@ export function migrateOf(
 					}),
 		});
 		if (migrations === "apply") {
-			if (statements.length > 0) await apply(db, statements, postgres);
+			if (statements.length > 0)
+				await shielded(context.name, "migrate", () =>
+					apply(db, statements, postgres),
+				);
 			return;
 		}
 		// Nothing to write: the table is up to date, the backfill can run.

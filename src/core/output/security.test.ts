@@ -1242,3 +1242,21 @@ describe("SEC-50: a problem lists a bounded number of issues", () => {
 		expect((result.body as string).length).toBeLessThan(body.length);
 	});
 });
+
+describe("SEC-57: problems of errors holding a query", () => {
+	test("SEC-57: problemOf shows neither the query nor its parameters, with debug too", () => {
+		const error = Object.assign(
+			new Error("Failed query: select 1\nparams: test-value"),
+			{ query: "select 1", params: ["test-value"] },
+		);
+		const problem = problemOf(error, { status: 500, debug: true });
+		expect(JSON.stringify(problem)).not.toContain("test-value");
+		expect(problem.trace).toContain("Error: ");
+		expect(
+			problemOf(new Error("boom"), { status: 500, debug: true }),
+		).toMatchObject({
+			detail: "boom",
+			trace: "Error: boom",
+		});
+	});
+});

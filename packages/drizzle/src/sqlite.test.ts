@@ -7,12 +7,15 @@ import {
 	applicationOf,
 	blueprintOf,
 	commandOf,
+	Exception,
 	entityOf,
+	memoryLogProvider,
 	repositoryOf,
 	Serial,
 	useCaseOf,
 } from "@afora/core";
 import {
+	problemOf,
 	type RepositoryContext,
 	type SchemaChange,
 	type SchemaPlan,
@@ -1303,5 +1306,152 @@ describe("parents on SQLite", () => {
 		expect(await Courses.count()).toBe(2);
 		expect(await Modules.count()).toBe(3);
 		expect(await Lessons.count()).toBe(6);
+	});
+});
+
+/** Every text an error gives: message, `String`, JSON, stack and each field of its causes. */
+function textsOf(error: unknown): string {
+	const texts: string[] = [];
+	for (
+		let current: unknown = error, depth = 0;
+		current !== undefined && current !== null && depth < 8;
+		current = (current as { cause?: unknown }).cause, depth++
+	) {
+		texts.push(String(current), JSON.stringify(current) ?? "");
+		if (typeof current === "object") {
+			for (const key of Object.getOwnPropertyNames(current)) {
+				const value = (current as Record<string, unknown>)[key];
+				texts.push(
+					typeof value === "string" ? value : (JSON.stringify(value) ?? ""),
+				);
+			}
+		}
+	}
+	texts.push(JSON.stringify(problemOf(error, { status: 500, debug: true })));
+	return texts.join("\n");
+}
+
+describe("SEC-57: driver errors on SQLite", () => {
+	const SECRET = "sec57-sqlite-sensitive-value";
+	class Vault extends entityOf(
+		blueprintOf((ctx) => ({
+			label: ctx.string,
+			secret: ctx.string,
+			note: ctx.optional.string,
+		})),
+		{ name: "Vault", sensitive: ["secret"] },
+	) {}
+	/** A table the blueprint does not fully describe: `note` is `NOT NULL`, `secret` short. */
+	function vaultOver(sqlite: Database) {
+		sqlite.run(
+			"CREATE TABLE vaults (id TEXT PRIMARY KEY, createdAt TEXT NOT NULL, updatedAt TEXT, deletedAt TEXT, label TEXT NOT NULL, secret TEXT NOT NULL CHECK (length(secret) < 8), note TEXT NOT NULL)",
+		);
+		return drizzleProvider({
+			db: drizzle(sqlite),
+			tables: {
+				Vault: sqliteTable("vaults", {
+					id: text("id").primaryKey(),
+					createdAt: text("createdAt").notNull(),
+					updatedAt: text("updatedAt"),
+					deletedAt: text("deletedAt"),
+					label: text("label").notNull(),
+					secret: text("secret").notNull(),
+					note: text("note").notNull(),
+				}),
+			},
+		});
+	}
+
+	it("SEC-57: a write refused by a CHECK or NOT NULL keeps the row out of the error", async () => {
+		const Vaults = repositoryOf({
+			entity: Vault,
+			actions: ["create"],
+			provider: vaultOver(new Database(":memory:")),
+		});
+		const check = await Vaults.create({
+			label: "a",
+			secret: SECRET,
+			note: "n",
+		}).catch((caught: unknown) => caught);
+		expect(check).toBeInstanceOf(Exception);
+		expect((check as Exception).name).toBe("UnexpectedError");
+		expect((check as Exception).message).toContain("CHECK constraint failed");
+		expect(textsOf(check)).not.toContain(SECRET);
+		const notNull = await Vaults.create({ label: "a", secret: SECRET }).catch(
+			(caught: unknown) => caught,
+		);
+		expect((notNull as Exception).message).toContain(
+			"NOT NULL constraint failed",
+		);
+		expect(textsOf(notNull)).not.toContain(SECRET);
+	});
+
+	it("SEC-57: a closed database keeps the row out of the error, in a transaction too", async () => {
+		const sqlite = new Database(":memory:");
+		const provider = vaultOver(sqlite);
+		const Vaults = repositoryOf({
+			entity: Vault,
+			actions: ["create", "findMany"],
+			provider,
+		});
+		sqlite.close();
+		const write = await Vaults.create({
+			label: "a",
+			secret: SECRET,
+			note: "n",
+		}).catch((caught: unknown) => caught);
+		expect(write).toBeInstanceOf(Exception);
+		expect(textsOf(write)).not.toContain(SECRET);
+		const read = await Vaults.findMany({ where: { secret: SECRET } }).catch(
+			(caught: unknown) => caught,
+		);
+		expect(read).toBeInstanceOf(Exception);
+		expect(textsOf(read)).not.toContain(SECRET);
+		const transaction = await provider
+			.transaction?.(async () => undefined)
+			.catch((caught: unknown) => caught);
+		expect(transaction).toBeInstanceOf(Exception);
+		// A transaction that could not begin holds nothing.
+		expect(
+			await Vaults.findMany({}).catch((caught: unknown) => caught),
+		).toBeInstanceOf(Exception);
+	});
+
+	it("SEC-57: the log of an application never holds the row of a failed write", async () => {
+		const Vaults = repositoryOf({ entity: Vault, actions: ["create"] });
+		class AddVault extends useCaseOf({
+			name: "AddVault",
+			blueprint: blueprintOf((ctx) => ({
+				label: ctx.string,
+				secret: ctx.string,
+			})),
+			response: blueprintOf(() => ({})),
+			dependencies: { vaults: Vaults },
+		}) {
+			override async execute({ vaults = this.dependencies.vaults } = {}) {
+				await vaults.create({ ...this.input, note: "n" });
+				return {};
+			}
+		}
+		const memory = memoryLogProvider();
+		const app = applicationOf({
+			name: "vaults",
+			entities: { Vault },
+			repositories: { Vaults },
+			useCases: { AddVault },
+			provider: vaultOver(new Database(":memory:")),
+			log: { level: "debug", providers: [memory] },
+		});
+		const error = await new app.useCases.AddVault({
+			label: "a",
+			secret: SECRET,
+		})
+			.execute()
+			.catch((caught: unknown) => caught);
+		expect(error).toBeInstanceOf(Exception);
+		expect(textsOf(error)).not.toContain(SECRET);
+		const logged = JSON.stringify(memory.entries);
+		expect(logged).toContain("CHECK constraint failed");
+		expect(logged).not.toContain(SECRET);
 	});
 });
