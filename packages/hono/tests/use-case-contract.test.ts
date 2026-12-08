@@ -119,7 +119,7 @@ describe("use cases implementing contracts", () => {
 		const listed = await app.request("/todos");
 		const items = await listed.json();
 		expect(ListTodos.response.safeParse(items).issues).toBeUndefined();
-		expect(items).toEqual([body.todo]);
+		expect(items).toEqual([todo]);
 	});
 
 	test("are documented as the same use cases declared inline", async () => {
