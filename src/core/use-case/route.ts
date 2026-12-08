@@ -3,9 +3,9 @@ import type {
 	AnyBlueprint,
 	BlueprintField,
 } from "../blueprint/types/blueprint.interface";
-import { toOpenAPI } from "../openapi/openapi";
 import type { OpenAPISchema } from "../openapi/types/openapi.interface";
 import { isProperty } from "../property/is-property";
+import { rawTypeOf } from "../schema/schema";
 import type { AnyUseCaseResponse } from "./response";
 import type {
 	RouteCookie,
@@ -63,11 +63,19 @@ export function isScalarSchema(schema: OpenAPISchema): boolean {
 	return !types.some((type) => type === "object" || type === "array");
 }
 
-/** Whether `name` is a key of `blueprint` that is a scalar property (no object, no list). */
+/**
+ * Whether `name` is a key of `blueprint` that is a scalar property (no object,
+ * no list). Read from the TypeBox schema of the property, whose `type` and
+ * `format` are those of its OpenAPI schema, so that a client declaring a
+ * contract does not load the OpenAPI walker.
+ */
 export function isScalarKey(blueprint: AnyBlueprint, name: string): boolean {
 	if (!Object.hasOwn(blueprint.properties, name)) return false;
 	const field = blueprint.properties[name] as BlueprintField;
-	return isProperty(field) && isScalarSchema(toOpenAPI(field) as OpenAPISchema);
+	return (
+		isProperty(field) &&
+		isScalarSchema(rawTypeOf(field.type.schema) as OpenAPISchema)
+	);
 }
 
 /**

@@ -122,6 +122,18 @@ export type {
 	CommandUseCases,
 	CommandUseCasesOption,
 } from "./core/command/types/command.interface";
+export { contractOf, isContract } from "./core/contract/contract";
+export { InvalidContractDeclaration } from "./core/contract/exceptions";
+export type {
+	AnyContract,
+	ContractInput,
+	ContractMethod,
+	ContractPath,
+	ContractResponse,
+	ContractRouteOf,
+	ContractSettings,
+	UseCaseContract,
+} from "./core/contract/types/contract.interface";
 export {
 	EntityIdStrategy,
 	EntitySettings,
@@ -322,6 +334,7 @@ export type {
 export {
 	IncompatibleRecordPlugin,
 	InvalidRecordDeclaration,
+	InvalidRecordJson,
 	InvalidRecordPlugin,
 	InvalidRecordValue,
 	RecordPluginConflict,
@@ -329,12 +342,14 @@ export {
 	UndeclaredRecordProperty,
 	UnknownRecordPlugin,
 } from "./core/record/exceptions";
+export { recordJsonOf } from "./core/record/json-blueprint";
 export { MASK } from "./core/record/mask";
 export { recordNameOf } from "./core/record/name";
 export { hasPlugin, pluginsOf, recordPluginOf } from "./core/record/plugin";
 export { recordPluginCatalogOf } from "./core/record/plugin-catalog";
 export type { RecordBuilder } from "./core/record/record";
 export { recordBuilderOf } from "./core/record/record";
+export type { RecordJsonBlueprint } from "./core/record/types/json-blueprint.interface";
 export type {
 	AnyRecordPlugin,
 	IRecordPlugin,
@@ -553,6 +568,7 @@ export type {
 	UseCaseDependencies,
 	UseCaseDependency,
 	UseCaseExecution,
+	UseCaseImplementation,
 	UseCaseInput,
 	UseCaseOptions,
 	UseCaseReplacements,
@@ -565,6 +581,7 @@ export type {
 export {
 	InvalidUseCaseDeclaration,
 	InvalidUseCaseDependencies,
+	implementationOf,
 	isUseCase,
 	isUseCaseClass,
 	UseCaseAlreadyExecuted,

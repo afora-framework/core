@@ -72,6 +72,7 @@ const HANDLING: Record<string, string> = {
 	InvalidCommandDeclaration: DECLARATION,
 	InvalidCommandEnvironment:
 		"Configuration, not input (an output answers 500): fix the `env` given to the call or the environment blueprint.",
+	InvalidContractDeclaration: DECLARATION,
 	InvalidEntityExpiry: DECLARATION,
 	InvalidIdStrategy: DECLARATION,
 	InvalidEntitySchemaVersion: DECLARATION,
@@ -93,6 +94,7 @@ const HANDLING: Record<string, string> = {
 	InvalidPropertyValue:
 		"Thrown by a property built on its own. A record passes it up to the `Record` layer with the key in `details`, and a use case reports it as an issue; use `safeParse` to collect every issue instead of catching it.",
 	InvalidRecordDeclaration: DECLARATION,
+	InvalidRecordJson: DECLARATION,
 	InvalidRecordPlugin: DECLARATION,
 	InvalidRecordValue: `${INPUT} Use \`Record.safeParse\` where invalid input is expected.`,
 	InvalidRepositoryCursor: INPUT,

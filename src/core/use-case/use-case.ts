@@ -10,6 +10,8 @@ import type {
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
 import { isBlueprintVariant, variantOfValue } from "../blueprint/variant";
+import { isContract } from "../contract/contract";
+import type { UseCaseContract } from "../contract/types/contract.interface";
 import { isEntity } from "../entity/entity";
 import type { EntityEvent } from "../entity/event";
 import {
@@ -412,6 +414,51 @@ export interface UseCaseDeclaration<
 	 */
 	readonly strictSteps?: Strict;
 }
+
+/**
+ * What `implementationOf(contract, settings)` takes besides the contract: what the
+ * use case runs with (`dependencies`, `context`, `access`) and, to make the
+ * class concrete, its `steps`. The name, the blueprints, the route and the
+ * documentation come from the contract.
+ */
+export interface UseCaseImplementation<
+	Input extends IBlueprintCollection,
+	Output extends UseCaseOutput,
+	Dependencies extends UseCaseCollection,
+	Context extends IBlueprintCollection | undefined = undefined,
+	Steps extends readonly UseCaseStep<Dependencies>[] | undefined = undefined,
+	Strict extends boolean = false,
+> {
+	readonly dependencies?: Dependencies;
+	/** What the caller supplies with each call, e.g. the user and the request; validated by this blueprint. */
+	readonly context?: IBlueprint<Exclude<Context, undefined>>;
+	/** Who may call the use case through an output, as the `access` setting of `useCaseOf`. */
+	readonly access?: AccessDeclaration;
+	/** What the use case does, as data, as the `steps` setting of `useCaseOf`. */
+	readonly steps?: [Strict] extends [true]
+		? CheckedSteps<
+				Steps,
+				NoInfer<Input>,
+				NoInfer<Context>,
+				NoInfer<Dependencies>,
+				NoInfer<Output>
+			>
+		: Steps;
+	/** Checks the steps at compile time, as the `strictSteps` setting of `useCaseOf`. */
+	readonly strictSteps?: Strict;
+}
+
+/** The settings a contract declares, which `implementationOf` does not take again. */
+const CONTRACT_SETTINGS = [
+	"name",
+	"blueprint",
+	"response",
+	"route",
+	"description",
+	"tags",
+	"deprecated",
+	"errors",
+];
 
 /**
  * A use case, or a decorator of one, is declared with what it cannot use;
@@ -1480,6 +1527,129 @@ export function useCaseOf<
 	? UseCaseConstructor<Input, Output, Dependencies, Context>
 	: StepsUseCaseConstructor<Input, Output, Dependencies, Context>;
 export function useCaseOf(
+	settings: Parameters<typeof declareUseCase>[0],
+): unknown {
+	return declareUseCase(settings);
+}
+
+/**
+ * A use case implementing `contract`, made by `contractOf`: its name,
+ * blueprints, route and documentation are those of the contract, and it runs
+ * with `settings` (`dependencies`, `context`, `access`, `steps`). It is the
+ * class `useCaseOf` gives for those settings written inline, so it is served,
+ * documented and generated the same way; without `steps`, extend it and
+ * implement `execute`.
+ *
+ * @throws {@link InvalidUseCaseDeclaration} when `contract` is not made by `contractOf`, `settings` repeat what the contract declares, or a setting is not valid.
+ *
+ * @example
+ * ```ts
+ * import { blueprintOf, contractOf, implementationOf } from "@afora/core";
+ *
+ * const GreetContract = contractOf({
+ * 	name: "Greet",
+ * 	route: { method: "post", path: "/greet" },
+ * 	blueprint: blueprintOf((ctx) => ({ name: ctx.text })),
+ * 	response: blueprintOf((ctx) => ({ message: ctx.string })),
+ * });
+ *
+ * class Greet extends implementationOf(GreetContract) {
+ * 	override async execute() {
+ * 		return { message: `Hello, ${this.input.name}!` };
+ * 	}
+ * }
+ * ```
+ */
+export function implementationOf<
+	Input extends IBlueprintCollection,
+	Output extends UseCaseOutput,
+	const Dependencies extends UseCaseCollection = Record<never, never>,
+	Context extends IBlueprintCollection | undefined = undefined,
+	const Steps extends
+		| readonly UseCaseStep<NoInfer<Dependencies>>[]
+		| undefined = undefined,
+	Strict extends boolean = false,
+>(
+	contract: UseCaseContract<Input, Output, RouteDeclaration | undefined>,
+	settings?: UseCaseImplementation<
+		Input,
+		Output,
+		Dependencies,
+		Context,
+		Steps,
+		Strict
+	>,
+): [Steps] extends [undefined]
+	? UseCaseConstructor<Input, Output, Dependencies, Context>
+	: StepsUseCaseConstructor<Input, Output, Dependencies, Context>;
+export function implementationOf(
+	contract: unknown,
+	settings: unknown = {},
+): unknown {
+	if (!isContract(contract)) {
+		throw new InvalidUseCaseDeclaration({
+			source: "implementationOf",
+			details: { reason: "Expected a contract made by contractOf." },
+		});
+	}
+	return declareUseCase(
+		settingsOfContract(contract, settings) as Parameters<
+			typeof declareUseCase
+		>[0],
+	);
+}
+
+/**
+ * The settings of a use case implementing `contract` with `implementation`:
+ * those of the contract, and what runs it.
+ */
+function settingsOfContract(
+	contract: UseCaseContract<
+		IBlueprintCollection,
+		UseCaseOutput,
+		RouteDeclaration | undefined
+	>,
+	implementation: unknown,
+): unknown {
+	const fail = (reason: string): never => {
+		throw new InvalidUseCaseDeclaration({
+			source: contract.name,
+			details: { reason },
+		});
+	};
+	if (
+		typeof implementation !== "object" ||
+		implementation === null ||
+		Array.isArray(implementation)
+	) {
+		fail(
+			"Expected the settings that implement the contract: { dependencies?, context?, access?, steps? }.",
+		);
+	}
+	for (const key of Object.keys(implementation as object)) {
+		if (CONTRACT_SETTINGS.includes(key)) {
+			fail(
+				`The contract declares "${key}": a use case implementing it does not declare it again.`,
+			);
+		}
+	}
+	const { name, blueprint, response, route } = contract;
+	const { description, tags, deprecated, errors } = contract;
+	return {
+		...(implementation as object),
+		name,
+		blueprint,
+		response,
+		...(route === undefined ? {} : { route }),
+		...(description === undefined ? {} : { description }),
+		tags,
+		deprecated,
+		errors,
+	};
+}
+
+/** The use case of `settings`, written inline (`useCaseOf`) or taken from a contract (`implementationOf`). */
+function declareUseCase(
 	settings: UseCaseSettings<
 		IBlueprintCollection,
 		UseCaseOutput,

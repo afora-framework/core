@@ -1,0 +1,120 @@
+import { describe, expect, expectTypeOf, test } from "bun:test";
+import {
+	type BlueprintValue,
+	blueprintOf,
+	entityOf,
+	InvalidRecordJson,
+	listOf,
+	MASK,
+	optionalOf,
+	type ParseResult,
+	Password,
+	recordJsonOf,
+	recordOf,
+	variantOf,
+} from "../../index";
+import { parseResponse, responseJsonOf } from "../use-case/response";
+
+/** The value of `result`, which must have no issues. */
+function parsedValue<Value>(result: ParseResult<Value>): Value {
+	if (result.issues) throw new Error(JSON.stringify(result.issues));
+	return result.value;
+}
+
+const Address = recordOf(
+	blueprintOf((ctx) => ({ street: ctx.string, code: ctx.string })),
+	{ sensitive: ["code"] },
+);
+class Tag extends entityOf(blueprintOf((ctx) => ({ label: ctx.text }))) {}
+class User extends entityOf(
+	blueprintOf((ctx) => ({
+		name: ctx.text,
+		password: Password,
+		secret: ctx.string,
+		address: Address,
+		previous: optionalOf(Address),
+		tags: listOf(Tag),
+		note: ctx.optional.text,
+		profile: blueprintOf((c) => ({ bio: c.text, pin: Password })),
+		contact: variantOf("kind", {
+			mail: blueprintOf((c) => ({ to: c.string })),
+			tag: Tag,
+		}),
+	})),
+	{ sensitive: ["secret"] },
+) {}
+
+const user = new User({
+	name: "Ana",
+	password: Password.demo().value,
+	secret: "s3",
+	address: { street: "Main", code: "123" },
+	tags: [{ label: "a" }],
+	profile: { bio: "Hi", pin: Password.demo().value },
+	contact: { kind: "mail", to: "x" },
+});
+const wire = JSON.parse(JSON.stringify(user.toJSON()));
+
+describe("recordJsonOf", () => {
+	test("parses what toJSON of the entity sends, identity included", () => {
+		const UserJson = recordJsonOf(User);
+		expect(Object.keys(UserJson.properties)).toEqual(
+			expect.arrayContaining(["id", "createdAt", "updatedAt", "deletedAt"]),
+		);
+		expect(parsedValue(UserJson.safeParse(wire))).toEqual(wire);
+		expect(wire.password).toBe(MASK);
+		expect(wire.secret).toBe(MASK);
+		expect(wire.address.code).toBe(MASK);
+		expect(UserJson.safeParse({ ...wire, name: 1 }).issues?.[0]?.path).toEqual([
+			"name",
+		]);
+	});
+
+	test("one class gives one blueprint; a value of it is plain", () => {
+		expect(recordJsonOf(User)).toBe(recordJsonOf(User));
+		const value = parsedValue(
+			recordJsonOf(Tag).safeParse(new Tag({ label: "b" }).toJSON()),
+		);
+		expect(value).not.toBeInstanceOf(Tag);
+	});
+
+	test("an instance given in place of the JSON is still sent masked", () => {
+		const value = parsedValue(recordJsonOf(User).safeParse(user));
+		// What an output sends of a response holding this blueprint.
+		const Response = blueprintOf(() => ({ user: recordJsonOf(User) }));
+		const response = parsedValue(parseResponse(Response, { user: value })) as {
+			user: Record<string, unknown>;
+		};
+		const sent = (responseJsonOf(response) as typeof response).user;
+		expect(sent.password).toBe(MASK);
+		expect(sent.secret).toBe(MASK);
+		expect((sent.address as { code: string }).code).toBe(MASK);
+	});
+
+	test("is typed as the toJSON of the record", () => {
+		type Json = BlueprintValue<
+			ReturnType<typeof recordJsonOf<typeof Tag>>["properties"]
+		>;
+		expectTypeOf<Json>().toEqualTypeOf<{
+			id: string;
+			createdAt: string;
+			updatedAt?: string;
+			deletedAt?: string;
+			label: string;
+		}>();
+		type UserJson = BlueprintValue<
+			ReturnType<typeof recordJsonOf<typeof User>>["properties"]
+		>;
+		expectTypeOf<UserJson["password"]>().toEqualTypeOf<string>();
+		expectTypeOf<UserJson["secret"]>().toEqualTypeOf<string>();
+		expectTypeOf<UserJson["address"]>().toEqualTypeOf<{
+			street: string;
+			code: string;
+		}>();
+		expectTypeOf<UserJson["tags"][number]["label"]>().toEqualTypeOf<string>();
+	});
+
+	test("refuses what is not a record class", () => {
+		expect(() => recordJsonOf({} as never)).toThrow(InvalidRecordJson);
+	});
+});

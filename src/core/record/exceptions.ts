@@ -109,3 +109,10 @@ export const IncompatibleRecordPlugin = exceptionOf({
 	message: ({ reason }: { readonly reason: string }, source) =>
 		`Record plugin "${source}" does not satisfy the reference: ${reason}.`,
 });
+
+/** `recordJsonOf` was given what is not a class made by `recordOf` or `entityOf`; `reason` says what. */
+export const InvalidRecordJson = exceptionOf({
+	layer: ExceptionLayers.Record,
+	name: "InvalidRecordJson",
+	message: ({ reason }: { readonly reason: string }) => reason,
+});
