@@ -30,6 +30,11 @@ const LEAVES: Record<string, string> = {
 	"core/record/name.ts": "the check of a declared name, which parsing reads",
 	"core/entity/id.ts": "the id strategy of the Std `Id` property",
 	"core/entity/exceptions.ts": "the exception of an invalid id strategy",
+	"core/use-case/route.ts":
+		"the check of the route of a contract, which reads the input and the response",
+	"core/record/json-blueprint.ts":
+		"recordJsonOf, which reads a record class and builds a blueprint",
+	"core/record/exceptions.ts": "the exception of recordJsonOf",
 };
 
 const transpiler = new Bun.Transpiler({ loader: "ts" });
@@ -73,12 +78,17 @@ test("the client entry exports the objects of the main entry", () => {
 	const names = exports.map(([name]) => name).sort();
 	expect(names).toEqual([
 		"ExceptionLayers",
+		"InvalidContractDeclaration",
+		"InvalidRecordJson",
 		"blueprintOf",
+		"contractOf",
 		"enumOf",
 		"exceptionOf",
+		"isContract",
 		"listOf",
 		"optionalOf",
 		"propertyOf",
+		"recordJsonOf",
 		"variantOf",
 	]);
 	for (const [name, value] of exports) expect(main.get(name)).toBe(value);

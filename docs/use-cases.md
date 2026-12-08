@@ -265,6 +265,70 @@ const { ok } = await new Health({}).execute();
 
 `@Route(method, path?, options?)` (or `@Route(method, options)`) is a standard class decorator, with no `experimentalDecorators` and no metadata reflection; it also works as a legacy TypeScript decorator. Bun runs it as written. Node has no decorator syntax yet, so there the code goes through a compiler (`tsc` with a `target` of `ES2022` or lower, `tsx`, esbuild), or uses the `route` setting, which needs nothing.
 
+## Contracts
+
+A client that calls a use case needs its route, its input and its response, but not the use case: the class carries its dependencies (repositories, services, other use cases), so importing it into a client bundle brings the code of the server along. `contractOf` declares that public part on its own, and `implementationOf(contract, settings)` implements it on the server:
+
+<!-- docs:code file: todos.contract.ts -->
+```ts
+// todos.contract.ts: imported by the server and by the client
+import { blueprintOf, contractOf, listOf, recordJsonOf } from "@afora/core";
+import { Todo } from "./todo";
+
+const TodoJson = recordJsonOf(Todo);
+
+export const AddTodo = contractOf({
+	name: "AddTodo",
+	route: { method: "post", path: "/todos", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ title: ctx.text })),
+	response: blueprintOf(() => ({ todo: TodoJson })),
+});
+
+export const ListTodos = contractOf({
+	name: "ListTodos",
+	route: { method: "get", path: "/todos" },
+	blueprint: blueprintOf(() => ({})),
+	response: listOf(TodoJson),
+});
+```
+
+<!-- docs:code file: todo.ts -->
+```ts
+// todo.ts: the entity, which holds no repository
+import { blueprintOf, entityOf } from "@afora/core";
+
+export class Todo extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text })),
+) {}
+```
+
+```ts
+// todos.use-cases.ts: the server only
+import { implementationOf, inMemoryProvider, repositoryOf } from "@afora/core";
+import { Todo } from "./todo";
+import { AddTodo as AddTodoContract } from "./todos.contract";
+
+const Todos = repositoryOf({
+	entity: Todo,
+	actions: ["create"],
+	provider: inMemoryProvider(),
+});
+
+export class AddTodo extends implementationOf(AddTodoContract, {
+	dependencies: { Todos },
+}) {
+	override async execute() {
+		const todo = await this.dependencies.Todos.create(new Todo(this.input));
+		return { todo: todo.toJSON() };
+	}
+}
+```
+
+- **What a contract holds.** `contractOf` takes the settings of `useCaseOf` that a caller reads: `name`, `blueprint`, `response`, `route`, `description`, `tags`, `deprecated` and `errors`. It checks them as `useCaseOf` does, throwing `InvalidContractDeclaration` (layer `use-case`) for what `useCaseOf` would refuse, and for a setting it does not take (`dependencies`, `context`, `access` and `steps` belong to the use case). It gives a frozen `UseCaseContract` with those keys, the method of the route in lower case; `isContract` tells one apart.
+- **What implements it.** `implementationOf(contract, settings?)` takes `dependencies`, `context`, `access`, `steps` and `strictSteps`, and gives the class `useCaseOf` gives for the same settings written inline: the same statics (`useCaseName`, `blueprint`, `response`, `route`, ...), so it runs, is registered, served by every sink, documented by `openapi` and read by `@afora/codegen` exactly as one declared inline. Settings that repeat the contract (`name`, `route`...), and a first argument that is not a contract, throw `InvalidUseCaseDeclaration`. It is a function of its own rather than a second form of `useCaseOf`, so that an overload does not make every inline `useCaseOf` cost the editor more. A copy of a contract (`{ ...AddTodo }`) is not a contract: it is the inline settings of `useCaseOf`.
+- **The client.** `contractOf` is also exported by `@afora/core/client`, which reaches none of the code of use cases, repositories, environments or logging (see [API tiers](api-tiers.md)). The types `ContractInput<C>` (what the caller gives), `ContractResponse<C>` (what the use case resolves with), `ContractMethod<C>` (`"post"`) and `ContractPath<C>` (`"/todos/{id}"`) read a contract; `AnyContract` is any of them.
+- **Entities in a response.** A response that holds `Todo` describes an instance, but what is sent is its `toJSON`: `recordJsonOf(Todo)` is the blueprint of that JSON, with no second declaration (see [Records](records.md#the-blueprint-of-tojson)). A contract whose response holds an entity class itself still works on the server, but a client then imports the entity to parse it.
+
 `UseCaseInput`, `UseCaseResponse` and `UseCaseDependencies` extract a declaration's types. `isUseCase` identifies instances; `isUseCaseClass` identifies concrete declarations with a prototype `execute`. UseCases carry their own kind and cannot be used as fields of ordinary data blueprints. Validation errors carry `details.issues`; errors crossing an execution boundary preserve their cause and gain a `UseCase` trace frame using the declared name.
 
 ## Services

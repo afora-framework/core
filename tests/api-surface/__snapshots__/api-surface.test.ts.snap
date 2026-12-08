@@ -141,6 +141,7 @@ exports[`exports of the package and their declarations 1`] = `
     "CreatedAt_base: DateTimeClass<false>",
   ],
   "(internal) DataOf": [
+    "type DataOf<Field> = Field extends BlueprintField ? BlueprintData<{ readonly field: Field; }> extends { readonly field?: infer Data; } ? NonNullable<Data> : unknown : unknown;",
     "type DataOf<Value> = Value extends { readonly [Meta]: { readonly blueprint: IBlueprint<infer Properties>; }; } ? BlueprintValue<Properties> : Value;",
   ],
   "(internal) DateTimeClass": [
@@ -272,6 +273,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) InvokeStep": [
     "type InvokeStep<Step, Record, Scope> = [ Record ] extends [ never ] ? ValueStep<Step, "invoke", object, unknown, Scope> : [ Step ] extends [ { readonly method: infer Method; } ] ? Method extends keyof Record ? CallStep<Step, Record[Method], Scope> : [ { readonly [Key in keyof Step]: Key extends "method" ? StepInvokeMethod<Record> : Step[Key]; }, unknown ] : [ Step, unknown ];",
   ],
+  "(internal) IsOptional": [
+    "type IsOptional<Field> = Field extends { readonly type: IPropertyType<infer SchemaType, any>; } ? SchemaType extends TOptional<TSchema> ? true : false : Field extends { readonly optional: true; } ? true : false;",
+  ],
   "(internal) Issue": [
     "interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; }",
   ],
@@ -280,6 +284,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) JsonField": [
     "type JsonField<Field, Data> = Field extends { readonly type: { readonly sensitive: true; }; } ? Masked<Data> : Field extends { readonly type: unknown; } ? Data : Field extends AnyRecordClass ? JsonOfRecord<Field, Data> : Field extends { readonly record: infer Class extends AnyRecordClass; } ? JsonOfRecord<Class, Data> : Field extends { readonly properties: infer Properties extends IBlueprintCollection; } ? Data extends object ? JsonKeys<Properties, Data, never> : Data : Field extends { readonly item: infer Item; } ? Data extends readonly (infer ItemData)[] ? JsonField<Item, ItemData>[] : Data : Field extends { readonly key: infer Key extends string; readonly variants: infer Variants; } ? JsonVariant<Key, Variants, Data> : Data;",
+  ],
+  "(internal) JsonFieldOf": [
+    "type JsonFieldOf<Field> = Field extends AnyRecordClass ? RecordJsonBlueprint<Field> : Field extends OptionalRecord<infer Record> ? IBlueprint<RecordJsonProperties<Record>, true> : Field extends { readonly type: { readonly sensitive: true; }; } ? MaskedField<Field> : Field extends { readonly type: unknown; } ? Field : Field extends IBlueprint<infer Properties, infer Optional> ? IBlueprint<{ [Key in keyof Properties]: JsonFieldOf<Properties[Key]>; }, Optional> : Field extends IBlueprintList<infer Item, infer Optional> ? IBlueprintList<JsonFieldOf<Item>, Optional> : Field extends IBlueprintVariant<infer Key, infer Variants, infer Optional> ? IBlueprintVariant<Key, { [Tag in keyof Variants]: Variants[Tag] extends AnyRecordClass ? RecordJsonBlueprint<Variants[Tag]> : JsonFieldOf<Variants[Tag]>; }, Optional> : Field;",
   ],
   "(internal) JsonKeys": [
     "type JsonKeys<Properties, Data, Sensitive, Result = { readonly [Key in keyof Data]: Key extends Sensitive ? Masked<Data[Key]> : Key extends keyof Properties ? JsonField<Properties[Key], Data[Key]> : Data[Key]; }> = Result;",
@@ -332,6 +339,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) METHODS": [
     "METHODS: readonly [ "get", "post", "put", "patch", "delete" ]",
+  ],
+  "(internal) MaskedField": [
+    "type MaskedField<Field> = PropertyClass<IsOptional<Field> extends true ? TOptional<Field extends { readonly type: unknown; } ? TString : TUnknown> : Field extends { readonly type: unknown; } ? TString : TUnknown, Masked<DataOf<Field>>>;",
   ],
   "(internal) MemberOf": [
     "type MemberOf<Dependencies, Key, Member> = Key extends keyof Dependencies ? Member extends keyof Dependencies[Key] ? Dependencies[Key][Member] : unknown : unknown;",
@@ -520,6 +530,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) RecordInput": [
     "type RecordInput<Record extends AnyRecordClass> = ConstructorParameters<Record>[0] extends infer Input ? 0 extends 1 & Input ? object : Input : never;",
   ],
+  "(internal) RecordJsonProperties": [
+    "type RecordJsonProperties<Class extends AnyRecordClass> = Class["blueprint"] extends IBlueprint<infer Properties, boolean> ? { [Key in keyof Properties]: Key extends SensitiveKeysOf<Class> ? MaskedField<Properties[Key]> : JsonFieldOf<Properties[Key]>; } : never;",
+  ],
   "(internal) RecordPluginContext": [
     "export type RecordPluginContext<Catalogs extends readonly IRecordPluginCatalog[]> = Catalogs extends readonly [ infer Head extends IRecordPluginCatalog, ...infer Tail extends readonly IRecordPluginCatalog[] ] ? Omit<Head["plugins"], keyof RecordPluginContext<Tail>> & RecordPluginContext<Tail> : globalThis.Record<never, never>;",
   ],
@@ -655,6 +668,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) SensitiveKey": [
     "type SensitiveKey<Repository> = (EntityOf<Repository> extends { readonly [RecordSensitiveKeys]?: infer Key; } ? Extract<Key, string> : never) | { [Key in KeyOf<Repository>]: Props<Repository>[Key] extends { readonly type: { readonly sensitive: true; }; } ? Key : never; }[KeyOf<Repository>];",
+  ],
+  "(internal) SensitiveKeysOf": [
+    "type SensitiveKeysOf<Class> = Class extends { readonly [RecordSensitiveKeys]?: infer Keys; } ? unknown extends Keys ? never : Keys : never;",
   ],
   "(internal) SensitiveTypeOf": [
     "export type SensitiveTypeOf<Property> = Property extends { readonly type: { readonly sensitive: true; }; } ? { readonly sensitive: true; } : unknown;",
@@ -829,6 +845,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "AnyCommand": [
     "export type AnyCommand = CommandOf<any, any, any>;",
+  ],
+  "AnyContract": [
+    "export type AnyContract = UseCaseContract<any, any, RouteDeclaration | undefined>;",
   ],
   "AnyEntityClass": [
     "export type AnyEntityClass = (abstract new (value: never) => object) & { readonly [EntityClassBrand]: true; };",
@@ -1024,6 +1043,24 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "CommandUseCasesOption": [
     "export type CommandUseCasesOption<UseCases extends CommandUseCases, Generics> = UseCases | ((ctx: Generics) => UseCases);",
+  ],
+  "ContractInput": [
+    "export type ContractInput<Contract extends AnyContract> = Contract extends UseCaseContract<infer Input, UseCaseOutput, infer _Route> ? BlueprintInput<Input> : never;",
+  ],
+  "ContractMethod": [
+    "export type ContractMethod<Contract extends AnyContract> = Contract["route"] extends { readonly method: infer Method; } ? Method : undefined;",
+  ],
+  "ContractPath": [
+    "export type ContractPath<Contract extends AnyContract> = Contract["route"] extends { readonly path: infer Path extends string; } ? Path : undefined;",
+  ],
+  "ContractResponse": [
+    "export type ContractResponse<Contract extends AnyContract> = Contract extends UseCaseContract<IBlueprintCollection, infer Output, infer _Route> ? ResponseValue<Output> : never;",
+  ],
+  "ContractRouteOf": [
+    "export type ContractRouteOf<Route extends RouteSettings | undefined> = Route extends RouteSettings ? Omit<Route, "method"> & { readonly method: Lowercase<Route["method"]>; } : undefined;",
+  ],
+  "ContractSettings": [
+    "export interface ContractSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteSettings | undefined = undefined> { readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseSetting<Output>; readonly route?: Route; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly errors?: readonly AnyExceptionClass[]; }",
   ],
   "CreateMaker": [
     "export type CreateMaker = <Repository extends AnyRepository, const Options extends StdCreateOptions<Repository> & StdComputedOption<Repository> = None, const Omitted extends KeyOf<Repository> = never, const Values = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "create">, options?: Options & Hookable<Repository, CreateInput<Repository, Shape<Omitted, Values, Owner>>, Omitted, Values, Owner, Dependencies, false, true>) => EntityUseCase<Repository, Options, CreateInput<Repository, Options>, Dependencies>;",
@@ -1391,6 +1428,9 @@ exports[`exports of the package and their declarations 1`] = `
   "InvalidCommandEnvironment": [
     "InvalidCommandEnvironment: import("../../index.js").DeclaredExceptionClass<{ readonly keys: readonly string[]; readonly issues: readonly Issue[]; }>",
   ],
+  "InvalidContractDeclaration": [
+    "InvalidContractDeclaration: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+  ],
   "InvalidEntityExpiry": [
     "InvalidEntityExpiry: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
@@ -1435,6 +1475,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "InvalidRecordDeclaration": [
     "InvalidRecordDeclaration: import("../../index.js").DeclaredExceptionClass<string>",
+  ],
+  "InvalidRecordJson": [
+    "InvalidRecordJson: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
   "InvalidRecordPlugin": [
     "InvalidRecordPlugin: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
@@ -1759,6 +1802,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "RecordJson": [
     "export type RecordJson<Properties extends IBlueprintCollection, Sensitive extends string = never> = JsonValue<Properties, Sensitive>;",
+  ],
+  "RecordJsonBlueprint": [
+    "export type RecordJsonBlueprint<Class extends AnyRecordClass> = IBlueprint<RecordJsonProperties<Class>>;",
   ],
   "RecordKey": [
     "export type RecordKey<Properties extends IBlueprintCollection> = keyof Properties & string;",
@@ -2222,6 +2268,9 @@ exports[`exports of the package and their declarations 1`] = `
   "UseCaseContext": [
     "export type UseCaseContext<Class extends { readonly context: unknown; }> = Class["context"] extends IBlueprint<infer Properties> ? Readonly<BlueprintValue<Properties>> : undefined;",
   ],
+  "UseCaseContract": [
+    "export interface UseCaseContract<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteDeclaration | undefined = RouteDeclaration | undefined> { readonly [Kind]: "contract"; readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseBlueprint<Output>; readonly route: Route; readonly description: string | undefined; readonly tags: readonly string[]; readonly deprecated: boolean; readonly errors: readonly AnyExceptionClass[]; }",
+  ],
   "UseCaseDeclaration": [
     "export interface UseCaseDeclaration<Input extends IBlueprintCollection, Output extends UseCaseOutput, Dependencies extends UseCaseCollection, Context extends IBlueprintCollection | undefined = undefined, Steps extends readonly UseCaseStep<Dependencies>[] | undefined = undefined, Strict extends boolean = false> extends UseCaseSettings<Input, Output, Dependencies, Context> { readonly steps?: [ Strict ] extends [ true ] ? CheckedSteps<Steps, NoInfer<Input>, NoInfer<Context>, NoInfer<Dependencies>, NoInfer<Output>> : Steps; readonly strictSteps?: Strict; }",
   ],
@@ -2242,6 +2291,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "UseCaseFieldPlan": [
     "export interface UseCaseFieldPlan { readonly key: string; readonly field: BlueprintField; readonly identity: boolean; readonly plugin: string | undefined; readonly sensitive: boolean; readonly unique: boolean; readonly optional: boolean; readonly change: boolean; readonly kind: "property" | "blueprint" | "list" | "record" | "entity" | "entity-list"; readonly related: AnyRepositoryEntity | undefined; readonly input: { readonly key: string; readonly field: BlueprintField; }; readonly convert: ((value: unknown) => unknown) | undefined; }",
+  ],
+  "UseCaseImplementation": [
+    "export interface UseCaseImplementation<Input extends IBlueprintCollection, Output extends UseCaseOutput, Dependencies extends UseCaseCollection, Context extends IBlueprintCollection | undefined = undefined, Steps extends readonly UseCaseStep<Dependencies>[] | undefined = undefined, Strict extends boolean = false> { readonly dependencies?: Dependencies; readonly context?: IBlueprint<Exclude<Context, undefined>>; readonly access?: AccessDeclaration; readonly steps?: [ Strict ] extends [ true ] ? CheckedSteps<Steps, NoInfer<Input>, NoInfer<Context>, NoInfer<Dependencies>, NoInfer<Output>> : Steps; readonly strictSteps?: Strict; }",
   ],
   "UseCaseInput": [
     "export type UseCaseInput<Class extends Declaration> = BlueprintInput<Class["blueprint"]["properties"]>;",
@@ -2338,6 +2390,9 @@ exports[`exports of the package and their declarations 1`] = `
   "consoleLogProvider": [
     "export declare function consoleLogProvider(): ILogProvider;",
   ],
+  "contractOf": [
+    "export declare function contractOf<Input extends IBlueprintCollection, Output extends UseCaseOutput, const Route extends RouteSettings | undefined = undefined>(settings: ContractSettings<Input, Output, Route>): UseCaseContract<Input, Output, ContractRouteOf<Route>>;",
+  ],
   "currencyDecimals": [
     "export declare function currencyDecimals(currency: string): number;",
   ],
@@ -2376,11 +2431,17 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function idOf<const Property extends AnyPropertyConstructor>(property: Property): IdStrategy<Property, false>;",
     "export declare function idOf<const Property extends AnyPropertyConstructor>(property: Property, generate: () => IdValueOf<Property>): IdStrategy<Property, true>;",
   ],
+  "implementationOf": [
+    "export declare function implementationOf<Input extends IBlueprintCollection, Output extends UseCaseOutput, const Dependencies extends UseCaseCollection = Record<never, never>, Context extends IBlueprintCollection | undefined = undefined, const Steps extends readonly UseCaseStep<NoInfer<Dependencies>>[] | undefined = undefined, Strict extends boolean = false>(contract: UseCaseContract<Input, Output, RouteDeclaration | undefined>, settings?: UseCaseImplementation<Input, Output, Dependencies, Context, Steps, Strict>): [ Steps ] extends [ undefined ] ? UseCaseConstructor<Input, Output, Dependencies, Context> : StepsUseCaseConstructor<Input, Output, Dependencies, Context>;",
+  ],
   "inMemoryProvider": [
     "export declare function inMemoryProvider(): InMemoryProvider;",
   ],
   "isCommand": [
     "export declare function isCommand(value: unknown): value is AnyCommand;",
+  ],
+  "isContract": [
+    "export declare function isContract(value: unknown): value is AnyContract;",
   ],
   "isEntity": [
     "export declare function isEntity(value: unknown): value is AbstractEntity<IBlueprintCollection>;",
@@ -2488,6 +2549,9 @@ exports[`exports of the package and their declarations 1`] = `
   "recordBuilderOf": [
     "export declare function recordBuilderOf<const Catalogs extends readonly IRecordPluginCatalog[]>(...catalogs: Catalogs): RecordBuilder<RecordPluginContext<Catalogs>>;",
   ],
+  "recordJsonOf": [
+    "export declare function recordJsonOf<Record extends AnyRecordClass>(Record: Record): RecordJsonBlueprint<Record>;",
+  ],
   "recordNameOf": [
     "export declare function recordNameOf(Class: object): string;",
   ],
@@ -2575,6 +2639,9 @@ exports[`client entry (contract) 1`] = `
   "(internal) AnyBlueprintVariant": [
     "export interface AnyBlueprintVariant { readonly [Kind]: "variant"; readonly key: string; readonly variants: any; readonly optional: boolean; readonly "~standard": StandardSchemaV1.Props<any, any>; safeParse(value: unknown): ParseResult<unknown>; }",
   ],
+  "(internal) AnyExceptionClass": [
+    "export type AnyExceptionClass = DeclaredExceptionClass<any>;",
+  ],
   "(internal) AnyOptionalRecord": [
     "export type AnyOptionalRecord = OptionalRecord<AnyRecordClass>;",
   ],
@@ -2613,6 +2680,9 @@ exports[`client entry (contract) 1`] = `
   ],
   "(internal) BlueprintListOptions": [
     "export interface BlueprintListOptions { readonly minItems?: number; readonly maxItems?: number; }",
+  ],
+  "(internal) BlueprintListValue": [
+    "export type BlueprintListValue<List extends AnyBlueprintList> = List extends IBlueprintList<infer Item, boolean> ? FieldValue<Item, "value">[] : never;",
   ],
   "(internal) BlueprintPluginContext": [
     "export type BlueprintPluginContext<Sources extends readonly { readonly properties: IBlueprintCollection; }[]> = Sources extends readonly [ infer Head extends { readonly properties: IBlueprintCollection; }, ...infer Tail extends readonly { readonly properties: IBlueprintCollection; }[] ] ? Override<Head["properties"], BlueprintPluginContext<Tail>> : Record<never, never>;",
@@ -2655,6 +2725,9 @@ exports[`client entry (contract) 1`] = `
   ],
   "(internal) CreatedAt_base": [
     "CreatedAt_base: DateTimeClass<false>",
+  ],
+  "(internal) DataOf": [
+    "type DataOf<Field> = Field extends BlueprintField ? BlueprintData<{ readonly field: Field; }> extends { readonly field?: infer Data; } ? NonNullable<Data> : unknown : unknown;",
   ],
   "(internal) DateTime": [
     "export declare class DateTime extends DateTime_base { }",
@@ -2776,6 +2849,9 @@ exports[`client entry (contract) 1`] = `
   "(internal) InferInput": [
     "type InferInput<Schema extends StandardSchemaV1> = NonNullable<Schema["~standard"]["types"]>["input"];",
   ],
+  "(internal) IsOptional": [
+    "type IsOptional<Field> = Field extends { readonly type: IPropertyType<infer SchemaType, any>; } ? SchemaType extends TOptional<TSchema> ? true : false : Field extends { readonly optional: true; } ? true : false;",
+  ],
   "(internal) Issue": [
     "interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; }",
   ],
@@ -2784,6 +2860,9 @@ exports[`client entry (contract) 1`] = `
   ],
   "(internal) JsonClass": [
     "export type JsonClass<Schema extends TSchema, Optional extends boolean = false> = PropertyClass<Optional extends true ? TOptional<Schema> : Schema, Static<Schema>>;",
+  ],
+  "(internal) JsonFieldOf": [
+    "type JsonFieldOf<Field> = Field extends AnyRecordClass ? RecordJsonBlueprint<Field> : Field extends OptionalRecord<infer Record> ? IBlueprint<RecordJsonProperties<Record>, true> : Field extends { readonly type: { readonly sensitive: true; }; } ? MaskedField<Field> : Field extends { readonly type: unknown; } ? Field : Field extends IBlueprint<infer Properties, infer Optional> ? IBlueprint<{ [Key in keyof Properties]: JsonFieldOf<Properties[Key]>; }, Optional> : Field extends IBlueprintList<infer Item, infer Optional> ? IBlueprintList<JsonFieldOf<Item>, Optional> : Field extends IBlueprintVariant<infer Key, infer Variants, infer Optional> ? IBlueprintVariant<Key, { [Tag in keyof Variants]: Variants[Tag] extends AnyRecordClass ? RecordJsonBlueprint<Variants[Tag]> : JsonFieldOf<Variants[Tag]>; }, Optional> : Field;",
   ],
   "(internal) JsonValue": [
     "export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue; };",
@@ -2796,6 +2875,12 @@ exports[`client entry (contract) 1`] = `
   ],
   "(internal) ListShape": [
     "type ListShape<Item, Mode extends FieldMode, Optional extends boolean> = Optional extends true ? FieldValue<Item, Mode>[] | undefined : FieldValue<Item, Mode>[];",
+  ],
+  "(internal) Masked": [
+    "export type Masked<Value> = Value extends null | undefined ? Value : Value extends readonly (infer Item)[] ? Masked<Item>[] : Value extends object ? { readonly [Key in keyof Value]: Masked<Value[Key]>; } : string;",
+  ],
+  "(internal) MaskedField": [
+    "type MaskedField<Field> = PropertyClass<IsOptional<Field> extends true ? TOptional<Field extends { readonly type: unknown; } ? TString : TUnknown> : Field extends { readonly type: unknown; } ? TString : TUnknown, Masked<DataOf<Field>>>;",
   ],
   "(internal) MoneyOptions": [
     "export interface MoneyOptions<Currencies extends string | readonly string[] = string | readonly string[]> { readonly currency?: Currencies; readonly min?: number; readonly max?: number; readonly nonNegative?: boolean; readonly name?: string; }",
@@ -2878,8 +2963,14 @@ exports[`client entry (contract) 1`] = `
   "(internal) RecordInput": [
     "type RecordInput<Record extends AnyRecordClass> = ConstructorParameters<Record>[0] extends infer Input ? 0 extends 1 & Input ? object : Input : never;",
   ],
+  "(internal) RecordJsonProperties": [
+    "type RecordJsonProperties<Class extends AnyRecordClass> = Class["blueprint"] extends IBlueprint<infer Properties, boolean> ? { [Key in keyof Properties]: Key extends SensitiveKeysOf<Class> ? MaskedField<Properties[Key]> : JsonFieldOf<Properties[Key]>; } : never;",
+  ],
   "(internal) RecordSchema": [
     "type RecordSchema<Record extends AnyRecordClass, Mode extends FieldMode> = Mode extends "value" ? TUnsafe<InstanceType<Record>> : Mode extends "input" ? TUnsafe<InstanceType<Record> | RecordInput<Record> | AcceptedBy<Record>> : Record["blueprint"] extends IBlueprint<infer Properties, boolean> ? BlueprintSchema<Properties> : never;",
+  ],
+  "(internal) RecordSensitiveKeys": [
+    "RecordSensitiveKeys: unique symbol",
   ],
   "(internal) RecordValueOf": [
     "type RecordValueOf<Record extends AnyRecordClass, Mode extends FieldMode> = Mode extends "value" ? InstanceType<Record> : Mode extends "input" ? InstanceType<Record> | RecordInput<Record> | AcceptedBy<Record> : Record["blueprint"] extends IBlueprint<infer Properties, boolean> ? CollectionValue<Properties, "data"> : never;",
@@ -2887,8 +2978,26 @@ exports[`client entry (contract) 1`] = `
   "(internal) RequiredKeys": [
     "type RequiredKeys<Schemas> = keyof Omit<Schemas, ReadonlyOptionalKeys<Schemas> | ReadonlyKeys<Schemas> | OptionalKeys<Schemas>>;",
   ],
+  "(internal) ResponseBlueprint": [
+    "export type ResponseBlueprint<Output extends UseCaseOutput> = Output extends AnyBlueprintList ? Output : IBlueprint<Extract<Output, IBlueprintCollection>>;",
+  ],
+  "(internal) ResponseSetting": [
+    "export type ResponseSetting<Output extends UseCaseOutput> = IBlueprint<Extract<Output, IBlueprintCollection>> | Extract<Output, AnyBlueprintList>;",
+  ],
   "(internal) Result": [
     "type Result<Output> = SuccessResult<Output> | FailureResult;",
+  ],
+  "(internal) RouteBody": [
+    "export type RouteBody<Method extends string> = Lowercase<Method> extends "delete" ? { readonly body?: boolean; } : { readonly body?: never; };",
+  ],
+  "(internal) RouteCookie": [
+    "export interface RouteCookie { readonly name: string; readonly httpOnly?: boolean; readonly secure?: boolean; readonly sameSite?: "strict" | "lax" | "none"; readonly path?: string; readonly domain?: string; readonly maxAge?: number; }",
+  ],
+  "(internal) RouteFields": [
+    "export interface RouteFields { readonly path?: string; readonly status?: RouteSuccessStatus; readonly statuses?: readonly number[]; readonly query?: readonly string[]; readonly headers?: { readonly [inputKey: string]: string; }; readonly cookie?: { readonly [inputKey: string]: string; }; readonly setCookie?: { readonly [responseKey: string]: RouteCookie; }; }",
+  ],
+  "(internal) RouteSettings": [
+    "export type RouteSettings = RouteFields & (({ readonly method: Exclude<RouteMethod, "delete"> | Uppercase<Exclude<RouteMethod, "delete">>; } & RouteBody<"get">) | ({ readonly method: "delete" | "DELETE"; } & RouteBody<"delete">));",
   ],
   "(internal) SchemaProperty": [
     "export declare class SchemaProperty extends SchemaProperty_base { private compiled?; static deserialize(json: string): SchemaProperty; serialize(): string; match(data: unknown): boolean; errors(data: unknown): string[]; private toSchema; }",
@@ -2898,6 +3007,9 @@ exports[`client entry (contract) 1`] = `
   ],
   "(internal) SchemaValueType": [
     "type SchemaValueType<SchemaType extends TSchema, Optional extends boolean = false> = Optional extends true ? TOptional<SchemaType> : SchemaType;",
+  ],
+  "(internal) SensitiveKeysOf": [
+    "type SensitiveKeysOf<Class> = Class extends { readonly [RecordSensitiveKeys]?: infer Keys; } ? unknown extends Keys ? never : Keys : never;",
   ],
   "(internal) SensitiveMark": [
     "export type SensitiveMark<Sensitive extends boolean> = Sensitive extends true ? { readonly type: { readonly sensitive: true; }; } : unknown;",
@@ -2978,11 +3090,38 @@ exports[`client entry (contract) 1`] = `
     "export declare function moneyOf<const Currency extends string = string>(options?: MoneyOptions<readonly Currency[]>): PropertyClass<TMoney, MoneyValue<Currency>>;",
     "export declare function moneyOf<const Currency extends string>(options: MoneyOptions<Currency> & { readonly currency: Currency; }): PropertyClass<TInteger, number>;",
   ],
+  "AnyContract": [
+    "export type AnyContract = UseCaseContract<any, any, RouteDeclaration | undefined>;",
+  ],
   "AnyParsable": [
     "export interface AnyParsable { readonly "~standard": StandardSchemaV1.Props<unknown, unknown>; safeParse(value: unknown): ParseResult<unknown>; }",
   ],
+  "ContractInput": [
+    "export type ContractInput<Contract extends AnyContract> = Contract extends UseCaseContract<infer Input, UseCaseOutput, infer _Route> ? BlueprintInput<Input> : never;",
+  ],
+  "ContractMethod": [
+    "export type ContractMethod<Contract extends AnyContract> = Contract["route"] extends { readonly method: infer Method; } ? Method : undefined;",
+  ],
+  "ContractPath": [
+    "export type ContractPath<Contract extends AnyContract> = Contract["route"] extends { readonly path: infer Path extends string; } ? Path : undefined;",
+  ],
+  "ContractResponse": [
+    "export type ContractResponse<Contract extends AnyContract> = Contract extends UseCaseContract<IBlueprintCollection, infer Output, infer _Route> ? ResponseValue<Output> : never;",
+  ],
+  "ContractRouteOf": [
+    "export type ContractRouteOf<Route extends RouteSettings | undefined> = Route extends RouteSettings ? Omit<Route, "method"> & { readonly method: Lowercase<Route["method"]>; } : undefined;",
+  ],
+  "ContractSettings": [
+    "export interface ContractSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteSettings | undefined = undefined> { readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseSetting<Output>; readonly route?: Route; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly errors?: readonly AnyExceptionClass[]; }",
+  ],
   "ExceptionLayers": [
     "export declare enum ExceptionLayers { Schema = "schema", Property = "property", Blueprint = "blueprint", Record = "record", Entity = "entity", UseCase = "use-case", Repository = "repository", Environment = "environment", Event = "event", Command = "command", Application = "application", Output = "output", Interface = "interface" }",
+  ],
+  "InvalidContractDeclaration": [
+    "InvalidContractDeclaration: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+  ],
+  "InvalidRecordJson": [
+    "InvalidRecordJson: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
   "Issue": [
     "export interface Issue extends StandardSchemaV1.Issue { readonly code: IssueCode; readonly path: readonly (string | number)[]; readonly source: string; readonly cause?: Exception; }",
@@ -2993,18 +3132,48 @@ exports[`client entry (contract) 1`] = `
   "ParseResult": [
     "export type ParseResult<Output> = { readonly value: Output; readonly issues?: undefined; } | { readonly issues: readonly Issue[]; };",
   ],
+  "RecordJsonBlueprint": [
+    "export type RecordJsonBlueprint<Class extends AnyRecordClass> = IBlueprint<RecordJsonProperties<Class>>;",
+  ],
+  "ResponseOf": [
+    "export type ResponseOf<Response> = Response extends AnyBlueprintList ? Readonly<BlueprintListValue<Response>> : Response extends { readonly properties: infer Properties; } ? BlueprintValue<Extract<Properties, IBlueprintCollection>> : never;",
+  ],
+  "ResponseValue": [
+    "export type ResponseValue<Output extends UseCaseOutput> = Output extends AnyBlueprintList ? Readonly<BlueprintListValue<Output>> : BlueprintValue<Extract<Output, IBlueprintCollection>>;",
+  ],
+  "RouteDeclaration": [
+    "export type RouteDeclaration = RouteFields & (({ readonly method: Exclude<RouteMethod, "delete">; } & RouteBody<"get">) | ({ readonly method: "delete"; } & RouteBody<"delete">));",
+  ],
+  "RouteMethod": [
+    "export type RouteMethod = "get" | "post" | "put" | "patch" | "delete";",
+  ],
+  "RouteSuccessStatus": [
+    "export type RouteSuccessStatus = 200 | 201 | 202 | 204;",
+  ],
   "StandardSchemaV1": [
     "export declare namespace StandardSchemaV1 { interface Props<Input = unknown, Output = Input> { readonly version: 1; readonly vendor: string; readonly validate: (value: unknown) => Result<Output> | Promise<Result<Output>>; readonly types?: Types<Input, Output> | undefined; } type Result<Output> = SuccessResult<Output> | FailureResult; interface SuccessResult<Output> { readonly value: Output; readonly issues?: undefined; } interface FailureResult { readonly issues: ReadonlyArray<Issue>; } interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; } interface PathSegment { readonly key: PropertyKey; } interface Types<Input = unknown, Output = Input> { readonly input: Input; readonly output: Output; } type InferInput<Schema extends StandardSchemaV1> = NonNullable<Schema["~standard"]["types"]>["input"]; type InferOutput<Schema extends StandardSchemaV1> = NonNullable<Schema["~standard"]["types"]>["output"]; }",
     "export interface StandardSchemaV1<Input = unknown, Output = Input> { readonly "~standard": StandardSchemaV1.Props<Input, Output>; }",
   ],
+  "UseCaseContract": [
+    "export interface UseCaseContract<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteDeclaration | undefined = RouteDeclaration | undefined> { readonly [Kind]: "contract"; readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseBlueprint<Output>; readonly route: Route; readonly description: string | undefined; readonly tags: readonly string[]; readonly deprecated: boolean; readonly errors: readonly AnyExceptionClass[]; }",
+  ],
+  "UseCaseOutput": [
+    "export type UseCaseOutput = IBlueprintCollection | AnyBlueprintList;",
+  ],
   "blueprintOf": [
     "blueprintOf: import("../index.js").BlueprintBuilder<readonly [ import("../index.js").IBlueprintPlugin<{ id: typeof import("../index.js").Id; slug: typeof import("../index.js").Slug; email: import("../index.js").PropertyClass<import("typebox").TString, string>; phone: import("../index.js").PropertyClass<import("typebox").TString, string>; url: typeof import("../index.js").Url; ip: import("../index.js").PropertyClass<import("typebox").TUnion<[ import("typebox").TString, import("typebox").TString ]>, string>; password: typeof import("../index.js").Password; string: import("../index.js").PropertyClass<import("typebox").TString, string>; text: import("../index.js").PropertyClass<import("typebox").TString, string>; number: import("../index.js").PropertyClass<import("typebox").TNumber, number>; integer: import("../index.js").PropertyClass<import("typebox").TInteger, number>; boolean: import("../index.js").PropertyClass<import("typebox").TBoolean, boolean>; date: import("../index.js").PropertyClass<import("typebox").TString, string>; dateTime: typeof import("../index.js").DateTime; createdAt: typeof import("../index.js").CreatedAt; updatedAt: typeof import("../index.js").UpdatedAt; deletedAt: typeof import("../index.js").DeletedAt; schema: typeof import("../index.js").SchemaProperty; json: import("../index.js").PropertyClass<import("typebox").TUnsafe<import("../index.js").JsonValue>, import("../index.js").JsonValue>; file: import("../index.js").PropertyClass<import("typebox").TUnsafe<File>, File>; }, { enumOf: typeof import("../index.js").enumOf; jsonOf: typeof import("../index.js").jsonOf; fileOf: typeof import("../index.js").fileOf; money: typeof import("../index.js").moneyOf; }> & { readonly factories: { enumOf: typeof import("../index.js").enumOf; jsonOf: typeof import("../index.js").jsonOf; fileOf: typeof import("../index.js").fileOf; money: typeof import("../index.js").moneyOf; }; } ]>",
+  ],
+  "contractOf": [
+    "export declare function contractOf<Input extends IBlueprintCollection, Output extends UseCaseOutput, const Route extends RouteSettings | undefined = undefined>(settings: ContractSettings<Input, Output, Route>): UseCaseContract<Input, Output, ContractRouteOf<Route>>;",
   ],
   "enumOf": [
     "export declare function enumOf<const Values extends TEnumValue[], Optional extends boolean = false>(values: readonly [ ...Values ], { name, optional, default: given, }?: { name?: string; optional?: Optional; default?: Values[number]; }): EnumClass<Values, Optional>;",
   ],
   "exceptionOf": [
     "export declare function exceptionOf<Details = undefined>({ layer, name, message, }: ExceptionDeclaration<Details>): DeclaredExceptionClass<Details>;",
+  ],
+  "isContract": [
+    "export declare function isContract(value: unknown): value is AnyContract;",
   ],
   "listOf": [
     "export declare function listOf<Item extends BlueprintField>(item: Item, { minItems, maxItems }?: BlueprintListOptions): IBlueprintList<StoredField<Item>>;",
@@ -3019,6 +3188,9 @@ exports[`client entry (contract) 1`] = `
   ],
   "propertyOf": [
     "export declare function propertyOf<SchemaType extends TSchema, Optional extends boolean = false, const Unique extends boolean = false, const Sensitive extends boolean = false>({ name, schema, optional, sensitive, unique, default: _default, preHandle: onPreHandle, afterHandle: onAfterHandle, }: PropertyOfArgs<SchemaType, Optional, Unique, Sensitive>): PropertyClass<SchemaValueType<SchemaType, Optional>, Static<SchemaType>> & UniqueMark<Unique> & SensitiveMark<Sensitive>;",
+  ],
+  "recordJsonOf": [
+    "export declare function recordJsonOf<Record extends AnyRecordClass>(Record: Record): RecordJsonBlueprint<Record>;",
   ],
   "variantOf": [
     "export declare function variantOf<const Key extends string, const Variants extends BlueprintVariants>(key: Key, variants: Variants): IBlueprintVariant<Key, Variants>;",

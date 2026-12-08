@@ -128,7 +128,7 @@ const Post = contentBlueprintOf((ctx) => ({
 
 ### In a client
 
-An interface that validates a form needs blueprints and parsing, not records, repositories or use cases. `@afora/core/client` exports `blueprintOf`, `listOf`, `optionalOf`, `variantOf`, `enumOf`, `propertyOf`, `exceptionOf`, `ExceptionLayers` and the Standard Schema and parse types, and reaches none of the modules only a server runs:
+An interface that validates a form needs blueprints and parsing, not records, repositories or use cases. `@afora/core/client` exports `blueprintOf`, `listOf`, `optionalOf`, `variantOf`, `enumOf`, `propertyOf`, `exceptionOf`, `ExceptionLayers` and the Standard Schema and parse types, with `contractOf` and `recordJsonOf` to call a use case through its contract ([Contracts](use-cases.md#contracts)), and reaches none of the modules only a server runs:
 
 ```ts
 import { blueprintOf, listOf } from "@afora/core/client";

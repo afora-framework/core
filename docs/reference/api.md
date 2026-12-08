@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 576 exports.
+Tier: stable. 592 exports.
 
 ### Access
 
@@ -62,6 +62,12 @@ blueprint is compared with it, and this way nothing is worked out for that.
 *type* · tier: stable · `import type { AnyCommand } from "@afora/core"`
 
 Any command.
+
+### AnyContract
+
+*type* · tier: stable · `import type { AnyContract } from "@afora/core"`
+
+Any contract, whatever its input, response and route.
 
 ### AnyEntityClass
 
@@ -502,6 +508,45 @@ The use cases of a command, by operation name.
 
 The `useCases` of a command made by a builder: the object, or a function
 of the use case plugins of its catalogs that gives it.
+
+### ContractInput
+
+*type* · tier: stable · `import type { ContractInput } from "@afora/core"`
+
+What a caller gives a use case of `Contract`: the input of its blueprint.
+
+### ContractMethod
+
+*type* · tier: stable · `import type { ContractMethod } from "@afora/core"`
+
+The HTTP method of `Contract`, in lower case; `undefined` without a route.
+
+### ContractPath
+
+*type* · tier: stable · `import type { ContractPath } from "@afora/core"`
+
+The path of `Contract` (`"/todos/{id}"`); `undefined` without one.
+
+### ContractResponse
+
+*type* · tier: stable · `import type { ContractResponse } from "@afora/core"`
+
+What a use case of `Contract` resolves with: the value of its response.
+
+### ContractRouteOf
+
+*type* · tier: stable · `import type { ContractRouteOf } from "@afora/core"`
+
+The route of a contract declared with `Route`: its method in lower case, as
+`contractOf` stores it, and `undefined` without a route.
+
+### ContractSettings
+
+*interface* · tier: stable · `import type { ContractSettings } from "@afora/core"`
+
+What {@link contractOf } takes: the public part of a use case, what a caller
+needs to call it and nothing it runs with. The same settings as
+`useCaseOf`, checked the same way.
 
 ### CreateMaker
 
@@ -1305,6 +1350,15 @@ The context of a call does not fit the context blueprint of the command.
 The `env` of a call holds a key no environment of the command declares, or
 a value its blueprint rejects. It is configuration, not input.
 
+### InvalidContractDeclaration
+
+*const* · tier: stable · `import { InvalidContractDeclaration } from "@afora/core"`
+
+`contractOf` was given what a use case cannot declare: no name, an input
+that is not a blueprint, a response that is not a blueprint or a list, or a
+`route`, `description`, `tags`, `deprecated` or `errors` that is not valid;
+`reason` says what. `source` is the name of the contract.
+
 ### InvalidEntityExpiry
 
 *const* · tier: stable · `import { InvalidEntityExpiry } from "@afora/core"`
@@ -1407,6 +1461,12 @@ A property got a value its rules reject; `source` is the property name.
 *const* · tier: stable · `import { InvalidRecordDeclaration } from "@afora/core"`
 
 `recordOf` or `entityOf` got an option it cannot use, as a `name` that is not an identifier.
+
+### InvalidRecordJson
+
+*const* · tier: stable · `import { InvalidRecordJson } from "@afora/core"`
+
+`recordJsonOf` was given what is not a class made by `recordOf` or `entityOf`; `reason` says what.
 
 ### InvalidRecordPlugin
 
@@ -2136,6 +2196,13 @@ The effects of a record, by the keys of its blueprint, e.g. `{ name: (value) => 
 
 The type of `toJSON()` of a record of `Properties` whose `options.sensitive`
 lists `Sensitive`: the plain value, no key left out, sensitive values masked.
+
+### RecordJsonBlueprint
+
+*type* · tier: stable · `import type { RecordJsonBlueprint } from "@afora/core"`
+
+The blueprint of what `toJSON` of a record (an entity too) of `Class`
+gives, made by {@link recordJsonOf }.
 
 ### RecordKey
 
@@ -3197,6 +3264,16 @@ the use case declares a context, `{ context }`.
 
 The context of a use case class, as `this.context` gives it; `undefined` without one.
 
+### UseCaseContract
+
+*interface* · tier: stable · `import type { UseCaseContract } from "@afora/core"`
+
+The public part of a use case, made by {@link contractOf }: its name, the
+blueprints of its input and response, its route and its documentation.
+It runs nothing and holds no dependency, so a client can import it to call
+the use case, and `implementationOf(contract, { dependencies, ... })` implements
+it on the server.
+
 ### UseCaseDeclaration
 
 *interface* · tier: stable · `import type { UseCaseDeclaration } from "@afora/core"`
@@ -3243,6 +3320,15 @@ What the static `run` of a use case gives with `events: true`: its response and 
 *interface* · tier: stable · `import type { UseCaseFieldPlan } from "@afora/core"`
 
 What a key of the entity is, for a use case that reads or writes it.
+
+### UseCaseImplementation
+
+*interface* · tier: stable · `import type { UseCaseImplementation } from "@afora/core"`
+
+What `implementationOf(contract, settings)` takes besides the contract: what the
+use case runs with (`dependencies`, `context`, `access`) and, to make the
+class concrete, its `steps`. The name, the blueprints, the route and the
+documentation come from the contract.
 
 ### UseCaseInput
 
@@ -3544,6 +3630,36 @@ process; `withRuntime` and the `runtime` of an application come first.
 
 A readable line on the console, by level: for local development.
 
+### contractOf
+
+*function* · tier: stable · `import { contractOf } from "@afora/core"`
+
+The contract of a use case: its `name`, the `blueprint` of its input, its
+`response` blueprint or list, its `route` and its documentation
+(`description`, `tags`, `deprecated`, `errors`), checked as `useCaseOf`
+checks them and frozen, the method of the route in lower case. It holds no
+dependency and runs nothing, so a client imports it (from
+`@afora/core/client`) to call the use case without the code of the server;
+the server implements it with `implementationOf(contract, { dependencies, ... })`,
+a use case that is served, documented and generated as one declared inline.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, contractOf } from "@afora/core/client";
+
+export const Greet = contractOf({
+	name: "Greet",
+	route: { method: "post", path: "/greet" },
+	blueprint: blueprintOf((ctx) => ({ name: ctx.text })),
+	response: blueprintOf((ctx) => ({ message: ctx.string })),
+});
+
+Greet.route.method; // "post"
+```
+
 ### currencyDecimals
 
 *function* · tier: stable · `import { currencyDecimals } from "@afora/core"`
@@ -3793,6 +3909,38 @@ class Ticket extends entityOf(
 new Ticket({ title: "First" }).id; // 1
 ```
 
+### implementationOf
+
+*function* · tier: stable · `import { implementationOf } from "@afora/core"`
+
+A use case implementing `contract`, made by `contractOf`: its name,
+blueprints, route and documentation are those of the contract, and it runs
+with `settings` (`dependencies`, `context`, `access`, `steps`). It is the
+class `useCaseOf` gives for those settings written inline, so it is served,
+documented and generated the same way; without `steps`, extend it and
+implement `execute`.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, contractOf, implementationOf } from "@afora/core";
+
+const GreetContract = contractOf({
+	name: "Greet",
+	route: { method: "post", path: "/greet" },
+	blueprint: blueprintOf((ctx) => ({ name: ctx.text })),
+	response: blueprintOf((ctx) => ({ message: ctx.string })),
+});
+
+class Greet extends implementationOf(GreetContract) {
+	override async execute() {
+		return { message: `Hello, ${this.input.name}!` };
+	}
+}
+```
+
 ### inMemoryProvider
 
 *function* · tier: stable · `import { inMemoryProvider } from "@afora/core"`
@@ -3810,6 +3958,12 @@ applied, in memory.
 *function* · tier: stable · `import { isCommand } from "@afora/core"`
 
 Whether `value` is a command made by `commandOf`.
+
+### isContract
+
+*function* · tier: stable · `import { isContract } from "@afora/core"`
+
+Whether `value` is a contract made by {@link contractOf}.
 
 ### isEntity
 
@@ -4158,6 +4312,35 @@ publisher the application does not declare fails the call, caused by
 A `recordOf` whose `options.plugins` can pick plugins from `catalogs`,
 e.g. `recordBuilderOf(StdRecordPlugins)`, as `(ctx) => [ctx.publishable]`;
 a later catalog replaces a plugin of an earlier one with the same name.
+
+### recordJsonOf
+
+*function* · tier: stable · `import { recordJsonOf } from "@afora/core"`
+
+The blueprint of what `toJSON` of a record of `Record` gives, an entity's
+identity (`id`, `createdAt`, `updatedAt`, `deletedAt`...) included: the
+value a use case responding with the record sends, as a client reads it.
+Each key keeps its property, except a key the record declares `sensitive`
+and a property declared `sensitive` (a `Password`), which are their mask
+(text, or any value for an object or a list); a nested record is the
+blueprint of its own `toJSON`, at any depth of blueprints, lists and
+variants. Its value is a plain frozen object, not an instance, so it fits
+the `response` of a contract a client imports. One class always gives the
+same blueprint.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, recordJsonOf } from "@afora/core";
+
+class Todo extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+
+const TodoJson = recordJsonOf(Todo);
+const parsed = TodoJson.safeParse(new Todo({ title: "Write" }).toJSON());
+parsed.issues; // undefined: id, createdAt and title are its keys
+```
 
 ### recordNameOf
 
@@ -4543,7 +4726,13 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 13 exports.
+Tier: stable. 33 exports.
+
+### AnyContract
+
+*type* · tier: stable · `import type { AnyContract } from "@afora/core/client"`
+
+Any contract, whatever its input, response and route.
 
 ### AnyParsable
 
@@ -4554,11 +4743,65 @@ variant (optional or not), or a record class. `safeParse` and
 `~standard.validate` give the same result, never throw for an invalid value,
 and report issue paths from the value itself (a list starts at the index).
 
+### ContractInput
+
+*type* · tier: stable · `import type { ContractInput } from "@afora/core/client"`
+
+What a caller gives a use case of `Contract`: the input of its blueprint.
+
+### ContractMethod
+
+*type* · tier: stable · `import type { ContractMethod } from "@afora/core/client"`
+
+The HTTP method of `Contract`, in lower case; `undefined` without a route.
+
+### ContractPath
+
+*type* · tier: stable · `import type { ContractPath } from "@afora/core/client"`
+
+The path of `Contract` (`"/todos/{id}"`); `undefined` without one.
+
+### ContractResponse
+
+*type* · tier: stable · `import type { ContractResponse } from "@afora/core/client"`
+
+What a use case of `Contract` resolves with: the value of its response.
+
+### ContractRouteOf
+
+*type* · tier: stable · `import type { ContractRouteOf } from "@afora/core/client"`
+
+The route of a contract declared with `Route`: its method in lower case, as
+`contractOf` stores it, and `undefined` without a route.
+
+### ContractSettings
+
+*interface* · tier: stable · `import type { ContractSettings } from "@afora/core/client"`
+
+What {@link contractOf } takes: the public part of a use case, what a caller
+needs to call it and nothing it runs with. The same settings as
+`useCaseOf`, checked the same way.
+
 ### ExceptionLayers
 
 *enum* · tier: stable · `import { ExceptionLayers } from "@afora/core/client"`
 
 The layer of the application an exception was raised or passed through.
+
+### InvalidContractDeclaration
+
+*const* · tier: stable · `import { InvalidContractDeclaration } from "@afora/core/client"`
+
+`contractOf` was given what a use case cannot declare: no name, an input
+that is not a blueprint, a response that is not a blueprint or a list, or a
+`route`, `description`, `tags`, `deprecated` or `errors` that is not valid;
+`reason` says what. `source` is the name of the contract.
+
+### InvalidRecordJson
+
+*const* · tier: stable · `import { InvalidRecordJson } from "@afora/core/client"`
+
+`recordJsonOf` was given what is not a class made by `recordOf` or `entityOf`; `reason` says what.
 
 ### Issue
 
@@ -4580,6 +4823,48 @@ Why a value was rejected.
 The result of a parse, in the shape of a Standard Schema result: the value,
 handled by its fields, or every issue found, never both.
 
+### RecordJsonBlueprint
+
+*type* · tier: stable · `import type { RecordJsonBlueprint } from "@afora/core/client"`
+
+The blueprint of what `toJSON` of a record (an entity too) of `Class`
+gives, made by {@link recordJsonOf }.
+
+### ResponseOf
+
+*type* · tier: stable · `import type { ResponseOf } from "@afora/core/client"`
+
+The value of a `response`: of a list, a read-only array of its items
+(e.g. `readonly Article[]`, frozen at run time); of a blueprint, its object.
+
+### ResponseValue
+
+*type* · tier: stable · `import type { ResponseValue } from "@afora/core/client"`
+
+The value a use case whose response gives `Output` resolves with.
+
+### RouteDeclaration
+
+*type* · tier: stable · `import type { RouteDeclaration } from "@afora/core/client"`
+
+Where a use case is served over HTTP, as data: declared with the `route`
+setting of `useCaseOf` or with `@Route`, and read by the sinks that serve
+or document HTTP. The blueprint of the use case stays the only description
+of its input: a route only says where each key comes from. `body` is only
+allowed on a `delete` (see {@link RouteBody}).
+
+### RouteMethod
+
+*type* · tier: stable · `import type { RouteMethod } from "@afora/core/client"`
+
+An HTTP method an operation can be routed to.
+
+### RouteSuccessStatus
+
+*type* · tier: stable · `import type { RouteSuccessStatus } from "@afora/core/client"`
+
+The status of a successful call of a route; `204` has no body.
+
 ### StandardSchemaV1
 
 *interface* · tier: stable · `import type { StandardSchemaV1 } from "@afora/core/client"`
@@ -4588,6 +4873,23 @@ The Standard Schema interface (https://standardschema.dev), version 1,
 copied from `@standard-schema/spec` as the spec recommends, so afora
 fields work with any library that accepts a Standard Schema (tRPC, Hono,
 TanStack Form...) without a dependency.
+
+### UseCaseContract
+
+*interface* · tier: stable · `import type { UseCaseContract } from "@afora/core/client"`
+
+The public part of a use case, made by {@link contractOf }: its name, the
+blueprints of its input and response, its route and its documentation.
+It runs nothing and holds no dependency, so a client can import it to call
+the use case, and `implementationOf(contract, { dependencies, ... })` implements
+it on the server.
+
+### UseCaseOutput
+
+*type* · tier: stable · `import type { UseCaseOutput } from "@afora/core/client"`
+
+What the `response` of a use case says it gives: the fields of an object
+blueprint, or a list made by `listOf` (e.g. `listOf(Article)`).
 
 ### blueprintOf
 
@@ -4617,6 +4919,36 @@ const parsed = Signup.safeParse({
 	tags: [],
 });
 if (!parsed.issues) parsed.value.email; // "ana@example.com"
+```
+
+### contractOf
+
+*function* · tier: stable · `import { contractOf } from "@afora/core/client"`
+
+The contract of a use case: its `name`, the `blueprint` of its input, its
+`response` blueprint or list, its `route` and its documentation
+(`description`, `tags`, `deprecated`, `errors`), checked as `useCaseOf`
+checks them and frozen, the method of the route in lower case. It holds no
+dependency and runs nothing, so a client imports it (from
+`@afora/core/client`) to call the use case without the code of the server;
+the server implements it with `implementationOf(contract, { dependencies, ... })`,
+a use case that is served, documented and generated as one declared inline.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, contractOf } from "@afora/core/client";
+
+export const Greet = contractOf({
+	name: "Greet",
+	route: { method: "post", path: "/greet" },
+	blueprint: blueprintOf((ctx) => ({ name: ctx.text })),
+	response: blueprintOf((ctx) => ({ message: ctx.string })),
+});
+
+Greet.route.method; // "post"
 ```
 
 ### enumOf
@@ -4650,6 +4982,12 @@ const error = new UserNotFound({ source: "FindUser", details: { id: "42" } });
 error.message; // "There is no user 42."
 error.layer; // ExceptionLayers.UseCase
 ```
+
+### isContract
+
+*function* · tier: stable · `import { isContract } from "@afora/core/client"`
+
+Whether `value` is a contract made by {@link contractOf}.
 
 ### listOf
 
@@ -4701,6 +5039,35 @@ const Name = propertyOf({
 new Name("  Alice ").value; // "Alice"
 Name.demo().value; // "Jane"
 // new Name("a") throws InvalidPropertyValue
+```
+
+### recordJsonOf
+
+*function* · tier: stable · `import { recordJsonOf } from "@afora/core/client"`
+
+The blueprint of what `toJSON` of a record of `Record` gives, an entity's
+identity (`id`, `createdAt`, `updatedAt`, `deletedAt`...) included: the
+value a use case responding with the record sends, as a client reads it.
+Each key keeps its property, except a key the record declares `sensitive`
+and a property declared `sensitive` (a `Password`), which are their mask
+(text, or any value for an object or a list); a nested record is the
+blueprint of its own `toJSON`, at any depth of blueprints, lists and
+variants. Its value is a plain frozen object, not an instance, so it fits
+the `response` of a contract a client imports. One class always gives the
+same blueprint.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, recordJsonOf } from "@afora/core";
+
+class Todo extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+
+const TodoJson = recordJsonOf(Todo);
+const parsed = TodoJson.safeParse(new Todo({ title: "Write" }).toJSON());
+parsed.issues; // undefined: id, createdAt and title are its keys
 ```
 
 ### variantOf
