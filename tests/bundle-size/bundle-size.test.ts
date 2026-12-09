@@ -30,7 +30,8 @@ if (!existsSync(dist))
 
 /**
  * Gzipped bytes the entry may weigh: the limit of `afora-blueprint` in
- * `bench/guard.limits.ts`, 57.4 kB measured (December 2026) plus 1.1 kB.
+ * `bench/guard.limits.ts`; this bundle of `dist/` measured 57.7 kB (December
+ * 2026), the bench one of `src/` 57.4 kB.
  */
 const LIMIT = 58_500;
 
