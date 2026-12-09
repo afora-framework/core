@@ -5,8 +5,12 @@ import { join, resolve } from "node:path";
 import { Value } from "typebox/value";
 import {
 	type CodegenOptions,
+	compactSpec,
+	ExtractionError,
+	extractSpec,
 	generate,
 	loadCatalog,
+	normalizeSpec,
 	type ServiceCatalogEntry,
 	type Spec,
 	specSchema,
@@ -97,7 +101,7 @@ describe("services by catalog: the spec (#313)", () => {
 			],
 			[
 				(c) => (c.services.mail.options = { from: "a@b.co", port: 25 }),
-				"invalid_service_options@services.mail.options",
+				"invalid_service_options@services.mail.options.port",
 			],
 			[
 				(c) => (c.services.mail.options = ["a@b.co"]),
@@ -154,13 +158,104 @@ describe("services by catalog: the spec (#313)", () => {
 			{ name: "twice", module: "../x", export: "x" },
 			{ name: "twice", module: "../x", export: "x" },
 			{ name: "schema", module: "../x", export: "x", options: "object" },
+			{
+				name: "nonsense",
+				module: "../x",
+				export: "x",
+				options: { type: "nonsense" },
+			},
 		] as unknown as ServiceCatalogEntry[];
 		const codes = validateSpec({ version: 1 }, {}, { services: bad }).map(
 			(i) => i.code,
 		);
 		expect(
 			codes.filter((code) => code === "invalid_service_catalog"),
-		).toHaveLength(4);
+		).toHaveLength(5);
+		const [nonsense] = validateSpec(
+			{ version: 1 },
+			{},
+			{
+				services: bad.slice(-1),
+			},
+		);
+		expect(nonsense?.message).toContain("services[0]");
+		expect(nonsense?.message).toContain("JSON Schema");
+	});
+
+	test("the schema applies when options are left out, so its required keys are checked (#313)", () => {
+		const required: CodegenOptions = {
+			services: [
+				{
+					name: "smtpMail",
+					module: "@acme/mail",
+					export: "smtpMail",
+					options: {
+						type: "object",
+						properties: { host: { type: "string" } },
+						required: ["host"],
+					},
+				},
+			],
+		};
+		const spec = { version: 1, services: { mail: { use: "smtpMail" } } };
+		expect(issuesOf(spec, required)).toContain(
+			"invalid_service_options@services.mail.options.host",
+		);
+		expect(
+			issuesOf(
+				{
+					version: 1,
+					services: { mail: { use: "smtpMail", options: { host: "h" } } },
+				},
+				required,
+			),
+		).toEqual([]);
+	});
+
+	test("empty options normalize away, so { options: {} } round-trips (#313)", () => {
+		const canonical = (spec: Spec) => compactSpec(normalizeSpec(spec));
+		expect(
+			canonical(
+				edit((c) => (c.services.geo = { use: "geocoder", options: {} })),
+			),
+		).toEqual(canonical(mailing));
+	});
+});
+
+describe("services by catalog: extraction against the catalog (#313)", () => {
+	const appWith = (use: string) => ({
+		describe: () => ({
+			name: "mailing",
+			extends: [],
+			services: {
+				mail: { from: "mailing", kind: "catalog", use, options: {} },
+			},
+			properties: {},
+			blueprints: {},
+			records: {},
+			entities: {},
+			environments: {},
+			repositories: {},
+			exceptions: {},
+			useCases: {},
+			commands: {},
+			outputs: {},
+		}),
+	});
+
+	test("extractSpec refuses a use the catalog given to it does not list (#313)", () => {
+		const app = appWith("smtp") as unknown as Parameters<typeof extractSpec>[0];
+		expect(extractSpec(app).services).toEqual({ mail: { use: "smtp" } });
+		expect(() => extractSpec(app, { services: SERVICES })).toThrow(
+			ExtractionError,
+		);
+		expect(() => extractSpec(app, { services: SERVICES })).toThrow('"smtp"');
+		const listed = appWith("memoryMail") as unknown as Parameters<
+			typeof extractSpec
+		>[0];
+		expect(extractSpec(listed, { services: SERVICES }).services).toEqual({
+			mail: { use: "memoryMail" },
+		});
 	});
 });
 

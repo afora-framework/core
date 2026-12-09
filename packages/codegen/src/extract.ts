@@ -17,7 +17,11 @@ import type {
 import { genericUseCase, stdProperty } from "./catalog";
 import type { Field, VariantTarget } from "./model";
 import { canonicalField, compactSpec } from "./normalize";
-import { DEFAULT_OUTPUT_DIR, type Spec } from "./spec/types";
+import {
+	DEFAULT_OUTPUT_DIR,
+	type ServiceCatalogEntry,
+	type Spec,
+} from "./spec/types";
 
 /** What `extractSpec` cannot know from an application. */
 export interface ExtractOptions {
@@ -44,6 +48,12 @@ export interface ExtractOptions {
 	 * written by hand `outputs.<Name>.pipe.<index>`, all `"./file.ts#export"`.
 	 */
 	readonly imports?: Readonly<Record<string, string>>;
+	/**
+	 * The service catalog the spec is validated with (`--services`). With it,
+	 * a service described by a `use` the catalog does not list throws an
+	 * `ExtractionError` instead of giving a spec that would not validate.
+	 */
+	readonly services?: readonly ServiceCatalogEntry[];
 }
 
 /** Thrown by `extractSpec` when the application holds something the spec cannot express without help. */
@@ -463,6 +473,32 @@ function importFor(
 		);
 	}
 	return reference;
+}
+
+/**
+ * A service made by `serviceFactoryOf`, as the spec names it: its builder
+ * of the catalog and its options. With the catalog given, a `use` it does
+ * not list is an `ExtractionError`: the spec would not validate.
+ */
+function catalogServiceSpec(
+	key: string,
+	service: { readonly use: string; readonly options: object },
+	catalog: readonly ServiceCatalogEntry[] | undefined,
+): Json {
+	if (
+		catalog !== undefined &&
+		!catalog.some((entry) => entry.name === service.use)
+	) {
+		throw new ExtractionError(
+			`The service "${key}" is described as "${service.use}", which the service catalog does not list (${catalog.map((entry) => `"${entry.name}"`).join(", ") || "it is empty"}). Give serviceFactoryOf the name of its catalog entry.`,
+		);
+	}
+	return {
+		use: service.use,
+		...(Object.keys(service.options).length > 0
+			? { options: JSON.parse(JSON.stringify(service.options)) }
+			: {}),
+	};
 }
 
 /**
@@ -902,12 +938,7 @@ export function extractSpec(
 			.map(([key, service]) => [
 				key,
 				service.kind === "catalog"
-					? {
-							use: service.use,
-							...(Object.keys(service.options).length > 0
-								? { options: JSON.parse(JSON.stringify(service.options)) }
-								: {}),
-						}
+					? catalogServiceSpec(key, service, options.services)
 					: {
 							import: importFor(
 								options.imports,

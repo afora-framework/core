@@ -107,7 +107,10 @@ describe("JSON -> app -> JSON: services by catalog (#313)", () => {
 			"alerts@example.com -> ada@example.com",
 		]);
 
-		const extracted = extractSpec(App, { imports: IMPORTS });
+		const extracted = extractSpec(App, {
+			imports: IMPORTS,
+			services: OPTIONS.services,
+		});
 		expect(validateSpec(extracted, {}, OPTIONS)).toEqual([]);
 		expect(canonical(extracted)).toEqual(canonical(mailingSpec));
 	}, 180_000);

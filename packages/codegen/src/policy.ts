@@ -1,5 +1,4 @@
 import * as core from "@afora/core";
-import Value from "typebox/value";
 import { catalog } from "./catalog";
 import { checkImport, isImportObject } from "./provider";
 import { issue } from "./scope";
@@ -136,8 +135,12 @@ export function checkServiceCatalog(
 		) {
 			bad('"description" must be a string.');
 		}
-		if (entry.options !== undefined && !isObject(entry.options)) {
-			bad('"options" must be the JSON Schema of the options (an object).');
+		if (entry.options !== undefined) {
+			if (!isObject(entry.options) || !isJsonSchema(entry.options)) {
+				bad(
+					'"options" must be the JSON Schema (draft 2020-12) of the options, an object.',
+				);
+			}
 		}
 	}
 }
@@ -255,8 +258,7 @@ function checkServiceUse(
 		);
 		return;
 	}
-	if (options === undefined) return;
-	if (!isObject(options) || !isJson(options)) {
+	if (options !== undefined && (!isObject(options) || !isJson(options))) {
 		issues.push(
 			issue(
 				[...path, "options"],
@@ -266,17 +268,17 @@ function checkServiceUse(
 		);
 		return;
 	}
-	if (!isObject(entry.options)) return;
-	for (const error of Value.Errors(entry.options as never, options)) {
-		const at = error.instancePath
-			.split("/")
-			.slice(1)
-			.map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"));
+	if (!isObject(entry.options) || !isJsonSchema(entry.options)) return;
+	// Left out, the options are `{}`: the schema still applies (its `required`).
+	for (const found of core.jsonSchemaIssues(entry.options, options ?? {}, {
+		source: entry.name,
+	})) {
+		const at = found.path.map(String);
 		issues.push(
 			issue(
 				[...path, "options", ...at],
 				"invalid_service_options",
-				`${at.length > 0 ? at.join(".") : "The options"} ${error.message} (the options of "${entry.name}").`,
+				`${at.length > 0 ? at.join(".") : "The options"} ${found.message} (the options of "${entry.name}").`,
 			),
 		);
 	}
@@ -289,6 +291,16 @@ function isJson(value: unknown): boolean {
 	if (Array.isArray(value)) return value.every(isJson);
 	if (isObject(value)) return Object.values(value).every(isJson);
 	return false;
+}
+
+/** Whether `schema` is a JSON Schema (draft 2020-12), as `jsonOf` takes one. */
+function isJsonSchema(schema: unknown): boolean {
+	try {
+		core.jsonSchemaIssues(schema, {});
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 /**

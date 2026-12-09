@@ -24,7 +24,7 @@ export function memoryMail(options: { from?: string } = {}) {
 	return serviceFactoryOf({
 		name: "memoryMail",
 		options,
-		create: (): Mailer => {
+		create: (_scope, given): Mailer => {
 			const sent: string[] = [];
 			return {
 				async send(to) {
@@ -32,7 +32,7 @@ export function memoryMail(options: { from?: string } = {}) {
 						throw new InvalidAddress({ source: "memoryMail" });
 					}
 					sent.push(to);
-					delivered.push(`${options.from ?? "noreply"} -> ${to}`);
+					delivered.push(`${given.from ?? "noreply"} -> ${to}`);
 				},
 				outbox: () => [...sent],
 			};
