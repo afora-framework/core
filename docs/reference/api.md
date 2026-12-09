@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 592 exports.
+Tier: stable. 593 exports.
 
 ### Access
 
@@ -2742,6 +2742,27 @@ Makes the value of a service for a call; may be async.
 A use case read a service (see `serviceOf`) that nothing gives it: no
 application binds the name in its `services`, and `execute` was not given a
 value for it. `details.service` is the name of the service.
+
+### ServiceOf
+
+*type* · tier: stable · `import type { ServiceOf } from "@afora/core"`
+
+What the factory of the service `Name` of `Application` makes, awaited:
+the value a use case that depends on it reads. A service the application
+gets through `extends` is found too; a name it does not have is an error.
+
+**Example**
+
+```ts
+import { applicationOf, type ServiceOf, serviceOf } from "@afora/core";
+
+const App = applicationOf({
+	name: "content",
+	services: { cache: () => new Map<string, string>() },
+});
+// Map<string, string>
+const Cache = serviceOf<ServiceOf<typeof App, "cache">>("cache");
+```
 
 ### ServiceOutsideExecution
 
