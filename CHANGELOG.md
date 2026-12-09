@@ -157,6 +157,10 @@ An application that `afora.json` describes further: entities with methods and th
 - `@afora/mcp`: `fetch(request)`, a new member of what an `mcpTools` output builds, serves its tools over Streamable HTTP, stateless, on web `Request` and `Response`. With an authenticator, a request without a principal is a 401 before the handshake, and `requiredScopes` refuses a principal that lacks a scope with a 403. `@afora/hono`: `mountMcp(app, "/mcp", tools)` mounts it on the app of the `hono` sink. See [Serve over HTTP](packages/mcp/README.md#serve-over-http).
 - `@afora/mcp`: `afora_project` reads a stage that `afora.json` names by an import from the application, so its sink, options and hooks show as for a stage written in JSON.
 
+### Editing the specs a project extends (#281)
+
+- `@afora/mcp`: the tools that read, edit, validate and generate a spec take `spec` (`path` for `afora_spec_write`), the path of a spec that the root `afora.json` extends, at any depth. A spec outside that chain is refused. A change to an extended spec is written when it stays valid on its own, and the issues it causes in the root are reported with the file they are in. See [Specs the project extends](packages/mcp/README.md#specs-the-project-extends).
+
 ### Security
 
 - `@afora/drizzle`: a query refused by the database for a reason other than a unique key (a `CHECK`, `NOT NULL` or foreign key constraint, a type or length, a closed connection), in a read, a write, a transaction, a migration or the journal, throws an `UnexpectedError` of the repository layer whose message is the database's own, cut before the first value it quotes, and whose `details` are the `operation` and the `code`, `constraint`, `table` and `column` the driver names (a failed migration also names its DDL statement). The SQL, the bound parameters and the Postgres `detail`, which can hold the values of a row, sensitive ones included, are no longer in the error, its cause or the log of the application. Unique violations are still `RepositoryUniqueViolation`. See [the drizzle README](packages/drizzle/README.md#driver-errors). (SEC-57)

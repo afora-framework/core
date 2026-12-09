@@ -13,6 +13,7 @@
 - A repository takes `parents`, generated as the `parents` of `repositoryOf` (the parent repository declared first) and extracted back. Issues: `invalid_parents`, `unknown_repository` and `parent_cycle`. See [Parents](../../docs/afora-json.md#parents) (#244).
 - `list` takes `where` (#243), and `create` takes `computed`, written with `before` (#247). See [Standard use cases](../../docs/std-use-cases.md).
 - A provider entry with `tables: { export, module?, dialect }` makes the tables of the provider: one call of `export` per entity stored through it, with the `indexes` of its repositories, in `schema.ts` for one dialect (given to the provider as `tables` when its options have none) or in `schema.<dialect>.ts` for each of several. `drizzleCatalogOf` of `@afora/drizzle` gives such an entry. See [the README](README.md) and [`@afora/drizzle`](../drizzle/README.md#codegen-and-extraction) (#157).
+- `boundaryIssues(spec, root, specDir)` is exported: `projectBoundaryIssues` for a spec whose file is in `specDir`, held to the rules of a spec extended by a path, as `@afora/mcp` checks a spec the root extends (#281).
 
 ### Changed
 

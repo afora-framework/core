@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+	boundaryIssues,
 	COLLECTION_KEYS,
 	type CodegenOptions,
 	confinePath,
@@ -9,6 +10,7 @@ import {
 	type ProviderCatalogEntry,
 	projectBoundaryIssues,
 	type ResolvedSpec,
+	referenceToPath,
 	resolveExtended,
 	type Spec,
 	type SpecIssue,
@@ -65,34 +67,211 @@ export async function openProject(
 	};
 }
 
-/** The spec on disk, or undefined when there is none. */
-export async function readSpec(project: Project): Promise<Spec | undefined> {
-	const path = join(project.root, SPEC_FILE);
-	if (!existsSync(path)) return undefined;
-	const confined = await confinePath(project.root, SPEC_FILE);
+/** A spec file of the project: the root `afora.json` or one of the specs it extends. */
+export interface SpecFile {
+	/** Its real path, inside the project. */
+	readonly absolute: string;
+	/** Its path from the project directory, with `/`. */
+	readonly path: string;
+	/** Whether it is the root `afora.json`. */
+	readonly isRoot: boolean;
+}
+
+/** The root `afora.json` of the project. */
+function rootSpecFile(project: Project): SpecFile {
+	return {
+		absolute: join(project.root, SPEC_FILE),
+		path: SPEC_FILE,
+		isRoot: true,
+	};
+}
+
+const insideOf = (root: string, path: string): boolean => {
+	const rel = relative(root, path);
+	return (
+		rel === "" ||
+		(rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+	);
+};
+
+/** Whether a path from the project goes through `node_modules` or `.git`. */
+const inTooling = (path: string): boolean =>
+	path
+		.split(/[\\/]/)
+		.some((part) => ["node_modules", ".git"].includes(part.toLowerCase()));
+
+interface ChainNode {
+	readonly file: SpecFile;
+	/** The real paths of the specs it extends. */
+	readonly children: string[];
+}
+
+/**
+ * The root `afora.json` and every spec it extends, at any depth, by real
+ * path. A reference resolves from the directory of the spec that holds it
+ * (a package as Node would); a file that is not really inside the project,
+ * through a link or not, is not part of the chain, nor what it extends.
+ */
+async function chainOf(project: Project): Promise<Map<string, ChainNode>> {
+	const nodes = new Map<string, ChainNode>();
+	const visit = async (
+		file: string,
+		isRoot: boolean,
+	): Promise<string | undefined> => {
+		const real = await realpath(file).catch(() => undefined);
+		if (real === undefined || !insideOf(project.root, real)) return undefined;
+		if (nodes.has(real)) return real;
+		const node: ChainNode = {
+			file: {
+				absolute: real,
+				path: relative(project.root, real).split(sep).join("/"),
+				isRoot,
+			},
+			children: [],
+		};
+		nodes.set(real, node);
+		let spec: unknown;
+		try {
+			spec = JSON.parse(await readFile(real, "utf8"));
+		} catch {
+			return real;
+		}
+		const refs = (spec as { extends?: unknown } | null)?.extends;
+		for (const ref of Array.isArray(refs) ? refs : []) {
+			if (typeof ref !== "string") continue;
+			let next: string;
+			try {
+				next = referenceToPath(ref, real);
+			} catch {
+				continue;
+			}
+			const child = await visit(next, false);
+			if (child !== undefined) node.children.push(child);
+		}
+		return real;
+	};
+	await visit(join(project.root, SPEC_FILE), true);
+	return nodes;
+}
+
+/**
+ * The spec a tool works on, from its `spec` (or `path`) argument: the root
+ * `afora.json` when it is not given, else a path from the project directory
+ * to the root or to a spec in its `extends` chain, at any depth, compared by
+ * real path. Anything else is refused.
+ */
+export async function targetSpec(
+	project: Project,
+	arg: unknown,
+	name = "spec",
+): Promise<SpecFile> {
+	const root = rootSpecFile(project);
+	if (arg === undefined) return root;
+	if (typeof arg !== "string") {
+		throw new ToolError(
+			`\`${name}\` must be the path, from the project directory, of afora.json or of a spec it extends.`,
+		);
+	}
+	const refused = () =>
+		new ToolError(
+			`${JSON.stringify(arg)} is not the project's afora.json nor a spec it extends (at any depth): \`${name}\` names one of those only. A spec nobody extends is not part of this project's chain.`,
+		);
+	if (arg === "") throw refused();
+	const absolute = resolve(project.root, arg);
+	if (absolute === root.absolute) return root;
+	const real = await realpath(absolute).catch(() => undefined);
+	if (real === undefined) throw refused();
+	const node = (await chainOf(project)).get(real);
+	if (!node || inTooling(node.file.path)) throw refused();
+	return node.file;
+}
+
+/**
+ * The specs of the chain that extend `target`, directly or through another
+ * one (the root first): those a change to it can break.
+ */
+async function dependentsOf(
+	project: Project,
+	target: SpecFile,
+): Promise<SpecFile[]> {
+	const nodes = await chainOf(project);
+	const reaches = new Map<string, boolean>();
+	const reach = (real: string, seen: Set<string>): boolean => {
+		const known = reaches.get(real);
+		if (known !== undefined) return known;
+		if (seen.has(real)) return false;
+		seen.add(real);
+		const node = nodes.get(real);
+		const result =
+			node?.children.some(
+				(child) => child === target.absolute || reach(child, seen),
+			) ?? false;
+		reaches.set(real, result);
+		return result;
+	};
+	return [...nodes.entries()]
+		.filter(
+			([real]) => real !== target.absolute && reach(real, new Set<string>()),
+		)
+		.map(([, node]) => node.file);
+}
+
+/** An issue of a spec other than the one a tool worked on, with the file it is in. */
+export type IssueOfSpec = SpecIssue & { readonly spec: string };
+
+/**
+ * The issues of the specs that extend `target` (the root among them), each
+ * checked in its own chain: what a change to `target` broke in them.
+ */
+export async function dependentIssues(
+	project: Project,
+	target: SpecFile,
+): Promise<IssueOfSpec[]> {
+	if (target.isRoot) return [];
+	const found: IssueOfSpec[] = [];
+	for (const file of await dependentsOf(project, target)) {
+		const spec = await readSpec(project, file).catch(() => undefined);
+		if (spec === undefined) continue;
+		const { issues } = await validateInProject(project, spec, file);
+		found.push(...issues.map((issue) => ({ ...issue, spec: file.path })));
+	}
+	return found;
+}
+
+/** The spec on disk (the root afora.json by default), or undefined when there is none. */
+export async function readSpec(
+	project: Project,
+	file: SpecFile = rootSpecFile(project),
+): Promise<Spec | undefined> {
+	if (!existsSync(file.absolute)) return undefined;
+	const confined = await confinePath(project.root, file.path);
 	if (!confined.ok) {
-		throw new ToolError(`${SPEC_FILE} is ${confined.reason}.`);
+		throw new ToolError(`${file.path} is ${confined.reason}.`);
 	}
 	let text: string;
 	try {
 		text = await readFile(confined.absolute, "utf8");
 	} catch {
-		throw new ToolError(`${SPEC_FILE} cannot be read.`);
+		throw new ToolError(`${file.path} cannot be read.`);
 	}
 	try {
 		return JSON.parse(text) as Spec;
 	} catch {
 		// Never the engine's message: it can quote the text of the file.
-		throw new ToolError(`${SPEC_FILE} is not valid JSON.`);
+		throw new ToolError(`${file.path} is not valid JSON.`);
 	}
 }
 
 /** Writes the spec, tab-indented with its keys in a stable order. Confined to the project. */
-export async function writeSpec(project: Project, spec: Spec): Promise<void> {
-	const confined = await confinePath(project.root, SPEC_FILE);
+export async function writeSpec(
+	project: Project,
+	spec: Spec,
+	file: SpecFile = rootSpecFile(project),
+): Promise<void> {
+	const confined = await confinePath(project.root, file.path);
 	if (!confined.ok) {
 		throw new ToolError(
-			`${SPEC_FILE} is ${confined.reason}; it was not written.`,
+			`${file.path} is ${confined.reason}; it was not written.`,
 		);
 	}
 	await mkdir(dirname(confined.absolute), { recursive: true });
@@ -133,6 +312,7 @@ function ordered(spec: Spec): Spec {
 async function extendedOf(
 	project: Project,
 	spec: Spec,
+	file: SpecFile,
 ): Promise<{ extended: Record<string, ResolvedSpec>; issues: SpecIssue[] }> {
 	const extended: Record<string, ResolvedSpec> = {};
 	const issues: SpecIssue[] = [];
@@ -142,13 +322,9 @@ async function extendedOf(
 		try {
 			Object.assign(
 				extended,
-				await resolveExtended(
-					{ ...spec, extends: [ref] },
-					join(project.root, SPEC_FILE),
-					{
-						root: project.root,
-					},
-				),
+				await resolveExtended({ ...spec, extends: [ref] }, file.absolute, {
+					root: project.root,
+				}),
 			);
 		} catch (error) {
 			if (!(error instanceof SpecLoadError)) throw error;
@@ -168,21 +344,26 @@ async function extendedOf(
 	return { extended, issues };
 }
 
-/** Validates `spec` as the project's, resolving what it extends. */
+/**
+ * Validates `spec` as the project's spec `file` (the root afora.json by
+ * default), resolving what it extends from the directory of that file.
+ */
 export async function validateInProject(
 	project: Project,
 	spec: unknown,
+	file: SpecFile = rootSpecFile(project),
 ): Promise<{ issues: SpecIssue[]; extended: Record<string, ResolvedSpec> }> {
+	// The spec comes from an agent: nothing it names may leave the project. A
+	// spec the root extends is held to the rules of one, from its directory.
+	const boundary = file.isRoot
+		? projectBoundaryIssues(spec, project.root)
+		: boundaryIssues(spec, project.root, dirname(file.absolute));
 	// A spec that extends a file outside the project is not followed there.
-	const leaves = projectBoundaryIssues(spec, project.root).some(
-		(issue) => issue.path[0] === "extends",
-	);
+	const leaves = boundary.some((issue) => issue.path[0] === "extends");
 	const loaded =
 		typeof spec === "object" && spec !== null && !leaves
-			? await extendedOf(project, spec as Spec)
+			? await extendedOf(project, spec as Spec, file)
 			: { extended: {}, issues: [] };
-	// The spec comes from an agent: nothing it names may leave the project.
-	const boundary = projectBoundaryIssues(spec, project.root);
 	// When what it extends could not be resolved (a spec that leaves the
 	// project, as spelled, through a link or a package path, a cycle, a missing
 	// file), the reason is told once, on the entry: neither the "not loaded" of
