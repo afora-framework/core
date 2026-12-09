@@ -83,7 +83,7 @@ bunx afora-codegen extract src/app.ts#App --import provider=./db.ts#provider > a
 
 ### afora-codegen validators
 
-Writes validators for a client: one module per property, blueprint, record and entity, which parse as `@afora/core` does without loading it or TypeBox. See [Validators for a client](client-validators.md).
+Writes validators for a client: one module per property, blueprint, record and entity, and per inline input and response of a use case, which parse as `@afora/core` does without loading it or TypeBox. See [Validators for a client](client-validators.md).
 
 - **Argument.** The spec file (`afora.json` by default), or `<file.ts>#ExportName` for an application written in TypeScript, whose spec is read as `extract` reads it.
 - **`--out dir`.** Where to write. `<output.dir>/validators` of the spec by default. Relative to the directory of the spec file, or to the current directory for an application.
