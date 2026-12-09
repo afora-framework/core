@@ -13,6 +13,20 @@ export { listOf } from "./core/blueprint/list";
 export { optionalOf } from "./core/blueprint/optional";
 export type { AnyParsable } from "./core/blueprint/types/blueprint.interface";
 export { variantOf } from "./core/blueprint/variant";
+export { clientOf } from "./core/client/client";
+export {
+	ContractCallFailed,
+	InvalidClientDeclaration,
+} from "./core/client/exceptions";
+export { fetchTransport, handlerTransport } from "./core/client/transports";
+export type {
+	ClientOf,
+	ContractProblem,
+	FetchTransportOptions,
+	HandlerTransportOptions,
+	Transport,
+	TransportRequest,
+} from "./core/client/types/client.interface";
 export { contractOf, isContract } from "./core/contract/contract";
 export { InvalidContractDeclaration } from "./core/contract/exceptions";
 export type {

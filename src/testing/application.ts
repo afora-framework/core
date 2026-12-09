@@ -13,6 +13,7 @@ import {
 } from "../core/repository/in-memory";
 import type { IRepositoryProvider } from "../core/repository/types/repository.interface";
 import {
+	type IdGenerator,
 	type RuntimeServices,
 	withApplicationRuntime,
 } from "../core/runtime-scope";
@@ -29,6 +30,11 @@ export interface TestApplicationOptions<
 	readonly provider?: Provider;
 	/** The runtime services of the application, over those of `app` (see `applicationOf`). */
 	readonly runtime?: RuntimeServices;
+	/**
+	 * The id generator of this application only, as `runtime.idGenerator`:
+	 * `sequentialIds()` gives predictable ids. Not with `runtime.idGenerator`.
+	 */
+	readonly ids?: IdGenerator;
 	/** Inserts the fixtures, through `app.repositories` or `app.run`, once it has started. */
 	readonly seed?: (app: TestApplication<App, Provider>) => unknown;
 	/**
@@ -104,7 +110,22 @@ export async function testApplicationOf<
 	if (typeof options !== "object" || options === null) {
 		invalid("Expected the options to be an object.");
 	}
-	const { provider, runtime, seed, strict = false } = options;
+	const { provider, seed, strict = false, ids } = options;
+	let { runtime } = options;
+	if (ids !== undefined) {
+		if (typeof ids !== "function") {
+			invalid("Expected ids to be an id generator, such as sequentialIds().");
+		}
+		// A runtime that is not an object is left as given, so that the
+		// application refuses it, as it does without ids.
+		const merges =
+			runtime === undefined ||
+			(typeof runtime === "object" && runtime !== null);
+		if (merges && runtime?.idGenerator !== undefined) {
+			invalid("Give ids or runtime.idGenerator, not both.");
+		}
+		if (merges) runtime = { ...runtime, idGenerator: ids };
+	}
 	if (
 		provider !== undefined &&
 		(typeof provider !== "object" || provider === null)

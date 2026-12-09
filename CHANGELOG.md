@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+### A typed client of contracts (#306)
+
+- `clientOf(contracts, { transport })` in `@afora/core/client` (and `@afora/core`) gives one function per contract, typed by `ContractInput` and `ContractResponse`. Each checks the input with the blueprint of the contract before the request, sends it as the `route` says (`{name}` segments of the path, query, headers and cookies, the JSON body), and resolves with the response checked by the response blueprint or list. A `204` route resolves with `undefined`, and the keys a route sends as cookies (`setCookie`) are left out of the result. See [Calling a contract](docs/use-cases.md#calling-a-contract).
+- An invalid input, a path key with no value, a path value of `""`, `"."` or `".."` (which the URL parser would not keep as one segment) and a response that does not fit throw `InvalidBlueprintValue` with the `issues`, before any request for the input.
+- A problem that names a class of the contract `errors` is raised as that class, with the `detail` as its message; its `details` are always an object, `{ issues? }`, with the `issues` of the problem when they are a list. Any other answer, and a failed transport, is `ContractCallFailed` (layer `interface`) with the `status` and the `problem`, a `ContractProblem` whose fields the client checked.
+- Each call takes `{ signal }` as an optional second argument, which reaches the transport in `TransportRequest` and, through both transports, `fetch` or the handler `Request`.
+- The exported types are those code names: `ClientOf`, `Transport`, `TransportRequest`, `FetchTransportOptions`, `HandlerTransportOptions` and `ContractProblem`.
+- Two transports: `fetchTransport({ baseUrl, fetch?, headers? })` over the network, and `handlerTransport(handler, { baseUrl?, headers? })` for anything with `fetch(request)`, such as a Hono app, in the same process. A contract without a route path is refused by the types and by `InvalidClientDeclaration`.
+- `@afora/core/client` still reaches no module only a server runs, and the size of its bundle in `bun run bench:guard` is unchanged.
+
+### Test data and assertions on events (#310)
+
+- `exampleOf(blueprint, overrides?)` in `@afora/core/testing` gives a valid input for a blueprint. Each required property comes from its sample (its `default`), nested blueprints, records and lists included, and the optional keys are left out. `overrides` are checked with the rest (`InvalidBlueprintValue`), and a required property with no `default` throws `MissingSample`, naming the key. See [Test data](docs/testing.md#test-data).
+- `factoryOf(Class, defaults?)` gives `build(overrides?)` and `input(overrides?)` for a record or an entity class. `sequence((n) => ...)` gives a value per build, and each unique key of the class gets a numbered sample, so two builds do not collide.
+- `sequentialIds()` gives ids that count from `00000000-0000-7000-8000-000000000001`. `testApplicationOf(app, { ids })` sets it as the id generator of that application only.
+- `eventsOf(source)` takes the events of an entity, a use case or a `memoryPublisher()` as `{ name, topic?, payload }`. `expectEvents(source, names)` asserts their names in order and empties the queue; when they differ, `UnexpectedEvents` lists what was raised.
+
+### `@afora/core/experimental` settled (#305)
+
+The experimental entry now says, for each export, what would promote it. It is outside the compatibility policy, so these changes are not breaking, but code that imports the names below needs the change in Migration.
+
+- `stageDescriptionOf`, `providerDescriptionOf`, `eventPolicyCatalogOf`, `propertyLineageOf` and the type `PropertyLineage` move to `@afora/core/adapters`, stable. Their signatures do not change.
+- The deprecated re-exports are removed from `@afora/core/experimental`: `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject`, `JwtTokenOptions` (stable in `/adapters` since #186), and `selectRows`, `matchesQuery`, `sameValue`, `prepareQuery` (stable in `/adapters` since #262).
+- The types `AbstractPropertyConstructor` and `IPropertyCollection` are removed. Nothing named them.
+- Each export left in `src/experimental.ts` has a `// promote when:` comment right above it, and a new one comes with that comment: `src/experimental.test.ts` fails without it. [API tiers](docs/api-tiers.md#aforacoreexperimental) lists every export with its condition.
+
+#### Migration
+
+**The promoted helpers.** Before:
+
+```ts
+import { propertyLineageOf, stageDescriptionOf } from "@afora/core/experimental";
+```
+
+After:
+
+```ts
+import { propertyLineageOf, stageDescriptionOf } from "@afora/core/adapters";
+```
+
+The same goes for `providerDescriptionOf`, `eventPolicyCatalogOf`, `PropertyLineage`, and the JWT and query helpers that `/experimental` still re-exported. `eventPolicyDescriptionOf` stays in `@afora/core/experimental`.
+
+**The two removed types.** `IPropertyCollection` was `Record<string, AnyPropertyConstructor>`: write that instead. `AbstractPropertyConstructor` has no replacement; name a property class with `PropertyClass` or `AnyPropertyConstructor`.
+
 ### Validators for a client (#301)
 
 - `afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped]` writes one validator per property, blueprint, record and entity, for a client that should not load `@afora/core` or TypeBox. A record or an entity `Name` gives `NameJson`, which checks what its `toJSON()` gives, and the inline input and response of a use case `Name` give `NameInput` and `NameResponse`. Any name a spec allows works, `Validator` included, and the code type-checks on a strict client without the DOM library (a file is typed `FileLike`). Each validator has `safeParse` and `~standard` (Standard Schema V1, vendor `afora`) and exports its output type; the folder holds a `runtime.ts` they share. See [Validators for a client](docs/client-validators.md).

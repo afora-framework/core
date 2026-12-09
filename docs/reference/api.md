@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 600 exports.
+Tier: stable. 611 exports.
 
 ### Access
 
@@ -393,6 +393,13 @@ checked against the values in scope, and the `return` against what the
 response (the collection `Response`, or a list) takes. Steps that are not a tuple (built at
 run time) are checked only when the use case is declared.
 
+### ClientOf
+
+*type* · tier: stable · `import type { ClientOf } from "@afora/core"`
+
+What `clientOf(contracts, options)` gives: one function per key of
+`Contracts`, each a contract with a `route` and its `path`.
+
 ### Clock
 
 *type* · tier: stable · `import type { Clock } from "@afora/core"`
@@ -519,6 +526,17 @@ The use cases of a command, by operation name.
 The `useCases` of a command made by a builder: the object, or a function
 of the use case plugins of its catalogs that gives it.
 
+### ContractCallFailed
+
+*const* · tier: stable · `import { ContractCallFailed } from "@afora/core"`
+
+A call made by `clientOf` did not give the response of its contract: the
+transport failed (`status` absent, the error as `cause`), the server
+answered with a status the route does not declare, or with a problem whose
+exception the contract does not list in `errors`. `problem` is the
+problem document the server sent, when it sent one. `source` is the name of
+the contract.
+
 ### ContractInput
 
 *type* · tier: stable · `import type { ContractInput } from "@afora/core"`
@@ -536,6 +554,14 @@ The HTTP method of `Contract`, in lower case; `undefined` without a route.
 *type* · tier: stable · `import type { ContractPath } from "@afora/core"`
 
 The path of `Contract` (`"/todos/{id}"`); `undefined` without one.
+
+### ContractProblem
+
+*interface* · tier: stable · `import type { ContractProblem } from "@afora/core"`
+
+The problem document a server answered with, as `clientOf` read it: `type`
+and `title` are checked strings, and each other field is kept only when it
+has its type (`issues` only when it is a list, whose items are not checked).
 
 ### ContractResponse
 
@@ -1024,6 +1050,12 @@ required date and time, as `createdAt`.
 
 `Identity`, with `expiresAt` when `Expires` is `{ after }`.
 
+### FetchTransportOptions
+
+*interface* · tier: stable · `import type { FetchTransportOptions } from "@afora/core"`
+
+The options of `fetchTransport`.
+
 ### FileClass
 
 *type* · tier: stable · `import type { FileClass } from "@afora/core"`
@@ -1056,6 +1088,12 @@ scope the `access` of the operation asks for (`details.reason` is
 *type* · tier: stable · `import type { GetMaker } from "@afora/core"`
 
 `get`: for a repository with `findById`.
+
+### HandlerTransportOptions
+
+*interface* · tier: stable · `import type { HandlerTransportOptions } from "@afora/core"`
+
+The options of `handlerTransport`.
 
 ### IApplication
 
@@ -1351,6 +1389,14 @@ message comes from the first. `source` is `"blueprint"`, `"list"` or
 *const* · tier: stable · `import { InvalidBlueprintVariant } from "@afora/core"`
 
 `variantOf` was given something it cannot make a field of; `reason` says what.
+
+### InvalidClientDeclaration
+
+*const* · tier: stable · `import { InvalidClientDeclaration } from "@afora/core"`
+
+`clientOf` was given what it cannot call: contracts that are not an object
+of contracts, a contract without a `route` and its `path`, or options
+without a transport; `reason` says what.
 
 ### InvalidCommandContext
 
@@ -3164,6 +3210,26 @@ options.
 
 A stage that changes (or removes, with `null`) each operation.
 
+### Transport
+
+*interface* · tier: stable · `import type { Transport } from "@afora/core"`
+
+Where `clientOf` sends its requests: `fetchTransport` over the network,
+`handlerTransport` to a server in the same process, or any object that
+answers a {@link TransportRequest} with a `Response`. A transport that
+cannot answer rejects; `clientOf` raises that, and an answer that is not a
+`Response`, as `ContractCallFailed`.
+
+### TransportRequest
+
+*interface* · tier: stable · `import type { TransportRequest } from "@afora/core"`
+
+A request `clientOf` hands to its transport: the HTTP `method` in upper
+case, the `path` of the route with its `{name}` segments filled and the
+query string, the `headers` and, for a method that sends one, the JSON
+`body`. `contract` is the name of the contract it calls, and `signal` the
+one the call was given.
+
 ### Unauthenticated
 
 *const* · tier: stable · `import { Unauthenticated } from "@afora/core"`
@@ -3658,6 +3724,55 @@ what is checked in the issues and the exception, e.g. the content type.
 The value is typed by a schema whose type is known (`Static`), else as
 `JsonValue`, as for a schema loaded at runtime. See `jsonSchemaIssues`.
 
+### clientOf
+
+*function* · tier: stable · `import { clientOf } from "@afora/core"`
+
+A typed client of `contracts`: one function per key, which checks the
+input with the blueprint of the contract, sends it through `transport` as
+the `route` says, and resolves with the response checked by the response
+blueprint (or list). Nothing unchecked is returned.
+
+- The `{name}` segments of `route.path` are filled from the input, the keys
+  the route reads from the query, headers and cookies go there, and the
+  other keys go to the query of a `get` (or a `delete` without
+  `body: true`) and to the JSON body of the other methods.
+- An answer with the status of the route, or one of its `statuses`, is the
+  response; a `204` route resolves with `undefined`.
+- A problem whose `type` names an exception of the contract `errors` is
+  raised as that class, with the `detail` of the problem as its message
+  and its `issues` in `details.issues`; any other answer, and a transport
+  that fails, is a `ContractCallFailed` with the `status` and the `problem`.
+
+It imports no module only a server runs: a client bundle that calls the
+API takes the contracts and this function.
+
+**Throws** {
+
+**Example**
+
+```ts
+import {
+	blueprintOf,
+	clientOf,
+	contractOf,
+	fetchTransport,
+} from "@afora/core/client";
+
+const AddTodo = contractOf({
+	name: "AddTodo",
+	route: { method: "post", path: "/todos", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ title: ctx.text })),
+	response: blueprintOf((ctx) => ({ id: ctx.string, title: ctx.text })),
+});
+
+const api = clientOf(
+	{ AddTodo },
+	{ transport: fetchTransport({ baseUrl: "https://api.example.com" }) },
+);
+const todo = await api.AddTodo({ title: "Buy milk" }); // { id, title }, checked
+```
+
 ### commandBuilderOf
 
 *function* · tier: stable · `import { commandBuilderOf } from "@afora/core"`
@@ -3889,6 +4004,28 @@ error.message; // "There is no user 42."
 error.layer; // ExceptionLayers.UseCase
 ```
 
+### fetchTransport
+
+*function* · tier: stable · `import { fetchTransport } from "@afora/core"`
+
+A transport that sends each request with `fetch` to `baseUrl` joined with
+the path of the route. `fetch` is the global one, read at each request,
+unless given; `headers` (an object, or a function called for each
+request) are sent with every request.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { fetchTransport } from "@afora/core/client";
+
+const transport = fetchTransport({
+	baseUrl: "https://api.example.com",
+	headers: () => ({ authorization: `Bearer ${localStorage.getItem("token")}` }),
+});
+```
+
 ### fileOf
 
 *function* · tier: stable · `import { fileOf } from "@afora/core"`
@@ -3937,6 +4074,28 @@ const config = guard(
 	() => JSON.parse("{") as { port: number },
 	() => ({ port: 8080 }),
 );
+```
+
+### handlerTransport
+
+*function* · tier: stable · `import { handlerTransport } from "@afora/core"`
+
+A transport that calls `handler.fetch(request)` in the same process,
+without a socket: a Hono app (an output built by the `hono` sink), or
+anything that answers a `Request` with a `Response`. The requests are made
+for `baseUrl` (`http://localhost` by default), joined with the path of the
+route.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { handlerTransport } from "@afora/core/client";
+
+// A Hono app, such as an output built by the `hono` sink, has this `fetch`.
+const app = { fetch: async (request: Request) => Response.json({ url: request.url }) };
+const transport = handlerTransport(app, { baseUrl: "http://localhost/api" });
 ```
 
 ### hasPlugin
@@ -4827,7 +4986,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 34 exports.
+Tier: stable. 45 exports.
 
 ### AnyContract
 
@@ -4843,6 +5002,24 @@ Anything that parses a value the same two ways: a blueprint, a list, a
 variant (optional or not), or a record class. `safeParse` and
 `~standard.validate` give the same result, never throw for an invalid value,
 and report issue paths from the value itself (a list starts at the index).
+
+### ClientOf
+
+*type* · tier: stable · `import type { ClientOf } from "@afora/core/client"`
+
+What `clientOf(contracts, options)` gives: one function per key of
+`Contracts`, each a contract with a `route` and its `path`.
+
+### ContractCallFailed
+
+*const* · tier: stable · `import { ContractCallFailed } from "@afora/core/client"`
+
+A call made by `clientOf` did not give the response of its contract: the
+transport failed (`status` absent, the error as `cause`), the server
+answered with a status the route does not declare, or with a problem whose
+exception the contract does not list in `errors`. `problem` is the
+problem document the server sent, when it sent one. `source` is the name of
+the contract.
 
 ### ContractInput
 
@@ -4861,6 +5038,14 @@ The HTTP method of `Contract`, in lower case; `undefined` without a route.
 *type* · tier: stable · `import type { ContractPath } from "@afora/core/client"`
 
 The path of `Contract` (`"/todos/{id}"`); `undefined` without one.
+
+### ContractProblem
+
+*interface* · tier: stable · `import type { ContractProblem } from "@afora/core/client"`
+
+The problem document a server answered with, as `clientOf` read it: `type`
+and `title` are checked strings, and each other field is kept only when it
+has its type (`issues` only when it is a list, whose items are not checked).
 
 ### ContractResponse
 
@@ -4891,6 +5076,18 @@ The layer of the application an exception was raised or passed through.
 The set is closed: only afora's own layers, and a package cannot declare
 one of its own.
 
+### FetchTransportOptions
+
+*interface* · tier: stable · `import type { FetchTransportOptions } from "@afora/core/client"`
+
+The options of `fetchTransport`.
+
+### HandlerTransportOptions
+
+*interface* · tier: stable · `import type { HandlerTransportOptions } from "@afora/core/client"`
+
+The options of `handlerTransport`.
+
 ### InvalidBlueprintValue
 
 *const* · tier: stable · `import { InvalidBlueprintValue } from "@afora/core/client"`
@@ -4899,6 +5096,14 @@ one of its own.
 rejects; `details.issues` holds every issue (not enumerable), and the
 message comes from the first. `source` is `"blueprint"`, `"list"` or
 `"variant"`.
+
+### InvalidClientDeclaration
+
+*const* · tier: stable · `import { InvalidClientDeclaration } from "@afora/core/client"`
+
+`clientOf` was given what it cannot call: contracts that are not an object
+of contracts, a contract without a `route` and its `path`, or options
+without a transport; `reason` says what.
 
 ### InvalidContractDeclaration
 
@@ -4986,6 +5191,26 @@ copied from `@standard-schema/spec` as the spec recommends, so afora
 fields work with any library that accepts a Standard Schema (tRPC, Hono,
 TanStack Form...) without a dependency.
 
+### Transport
+
+*interface* · tier: stable · `import type { Transport } from "@afora/core/client"`
+
+Where `clientOf` sends its requests: `fetchTransport` over the network,
+`handlerTransport` to a server in the same process, or any object that
+answers a {@link TransportRequest} with a `Response`. A transport that
+cannot answer rejects; `clientOf` raises that, and an answer that is not a
+`Response`, as `ContractCallFailed`.
+
+### TransportRequest
+
+*interface* · tier: stable · `import type { TransportRequest } from "@afora/core/client"`
+
+A request `clientOf` hands to its transport: the HTTP `method` in upper
+case, the `path` of the route with its `{name}` segments filled and the
+query string, the `headers` and, for a method that sends one, the JSON
+`body`. `contract` is the name of the contract it calls, and `signal` the
+one the call was given.
+
 ### UseCaseContract
 
 *interface* · tier: stable · `import type { UseCaseContract } from "@afora/core/client"`
@@ -5031,6 +5256,55 @@ const parsed = Signup.safeParse({
 	tags: [],
 });
 if (!parsed.issues) parsed.value.email; // "ana@example.com"
+```
+
+### clientOf
+
+*function* · tier: stable · `import { clientOf } from "@afora/core/client"`
+
+A typed client of `contracts`: one function per key, which checks the
+input with the blueprint of the contract, sends it through `transport` as
+the `route` says, and resolves with the response checked by the response
+blueprint (or list). Nothing unchecked is returned.
+
+- The `{name}` segments of `route.path` are filled from the input, the keys
+  the route reads from the query, headers and cookies go there, and the
+  other keys go to the query of a `get` (or a `delete` without
+  `body: true`) and to the JSON body of the other methods.
+- An answer with the status of the route, or one of its `statuses`, is the
+  response; a `204` route resolves with `undefined`.
+- A problem whose `type` names an exception of the contract `errors` is
+  raised as that class, with the `detail` of the problem as its message
+  and its `issues` in `details.issues`; any other answer, and a transport
+  that fails, is a `ContractCallFailed` with the `status` and the `problem`.
+
+It imports no module only a server runs: a client bundle that calls the
+API takes the contracts and this function.
+
+**Throws** {
+
+**Example**
+
+```ts
+import {
+	blueprintOf,
+	clientOf,
+	contractOf,
+	fetchTransport,
+} from "@afora/core/client";
+
+const AddTodo = contractOf({
+	name: "AddTodo",
+	route: { method: "post", path: "/todos", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ title: ctx.text })),
+	response: blueprintOf((ctx) => ({ id: ctx.string, title: ctx.text })),
+});
+
+const api = clientOf(
+	{ AddTodo },
+	{ transport: fetchTransport({ baseUrl: "https://api.example.com" }) },
+);
+const todo = await api.AddTodo({ title: "Buy milk" }); // { id, title }, checked
 ```
 
 ### contractOf
@@ -5093,6 +5367,50 @@ const UserNotFound = exceptionOf({
 const error = new UserNotFound({ source: "FindUser", details: { id: "42" } });
 error.message; // "There is no user 42."
 error.layer; // ExceptionLayers.UseCase
+```
+
+### fetchTransport
+
+*function* · tier: stable · `import { fetchTransport } from "@afora/core/client"`
+
+A transport that sends each request with `fetch` to `baseUrl` joined with
+the path of the route. `fetch` is the global one, read at each request,
+unless given; `headers` (an object, or a function called for each
+request) are sent with every request.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { fetchTransport } from "@afora/core/client";
+
+const transport = fetchTransport({
+	baseUrl: "https://api.example.com",
+	headers: () => ({ authorization: `Bearer ${localStorage.getItem("token")}` }),
+});
+```
+
+### handlerTransport
+
+*function* · tier: stable · `import { handlerTransport } from "@afora/core/client"`
+
+A transport that calls `handler.fetch(request)` in the same process,
+without a socket: a Hono app (an output built by the `hono` sink), or
+anything that answers a `Request` with a `Response`. The requests are made
+for `baseUrl` (`http://localhost` by default), joined with the path of the
+route.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { handlerTransport } from "@afora/core/client";
+
+// A Hono app, such as an output built by the `hono` sink, has this `fetch`.
+const app = { fetch: async (request: Request) => Response.json({ url: request.url }) };
+const transport = handlerTransport(app, { baseUrl: "http://localhost/api" });
 ```
 
 ### isContract
@@ -5197,7 +5515,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 94 exports.
+Tier: adapters. 99 exports.
 
 ### ApplicationDescription
 
@@ -5440,6 +5758,12 @@ A property: its `name` (that of `propertyOf`, which identifies a root
 property), its flags and JSON Schema, and `lineage` when it was refined,
 made optional or made by a factory. A root property that is not in the
 standard catalog can only be referenced, never recreated.
+
+### PropertyLineage
+
+*type* · tier: adapters · `import type { PropertyLineage } from "@afora/core/adapters"`
+
+How a property class came from another one, or from a factory.
 
 ### PropertyLineageDescription
 
@@ -5747,6 +6071,15 @@ what deletes stored data once applied: a removed key, the rows of a
 previous name, a removed entity. Nested blueprints and records are
 compared key by key. Ordered by entity name, then key.
 
+### eventPolicyCatalogOf
+
+*function* · tier: adapters · `import { eventPolicyCatalogOf } from "@afora/core/adapters"`
+
+A catalog of event policy factories, by name: what resolves
+`{ "policy": name, "options": {...} }` back to a policy. Throws
+`InvalidEventPolicy` for a function that is not a factory made by
+`eventPolicyOf` or for two with the same name.
+
 ### httpOptionsIssue
 
 *function* · tier: adapters · `import { httpOptionsIssue } from "@afora/core/adapters"`
@@ -5826,6 +6159,21 @@ the output declares the exception (its name in `statuses`, or a class of
 An internal exception (`InvalidUseCaseResponse`, `InvalidUseCaseStep`, ...)
 is masked and has no `issues` at any status, even one `statuses` chose,
 unless `debug` is set.
+
+### propertyLineageOf
+
+*function* · tier: adapters · `import { propertyLineageOf } from "@afora/core/adapters"`
+
+How `Property` was made: `Base.with(options)`, `optionalOf(Base)` or a
+factory (`enumOf`, which registers itself with `recordPropertyLineage`);
+`undefined` for a root property, declared with `propertyOf`, which its
+`type.name` identifies (`"email"` for `Email`).
+
+### providerDescriptionOf
+
+*function* · tier: adapters · `import { providerDescriptionOf } from "@afora/core/adapters"`
+
+Describes a named provider; an anonymous one needs an explicit import on extraction.
 
 ### requestIdHeaderOf
 
@@ -5925,6 +6273,14 @@ A catalog of stage `factories`, by name: what resolves the name and
 options of a JSON pipe back to a stage. Throws `InvalidOutputStage` for a
 function that is not a factory or for two with the same name.
 
+### stageDescriptionOf
+
+*function* · tier: adapters · `import { stageDescriptionOf } from "@afora/core/adapters"`
+
+What a stage is: its kind, name and JSON options when it came from a
+factory, `{ kind: "opaque" }` otherwise (a hand-written stage needs an
+import mapping to be extracted).
+
 ### stageKindOf
 
 *function* · tier: adapters · `import { stageKindOf } from "@afora/core/adapters"`
@@ -5949,74 +6305,13 @@ or by class for `operation.errors`.
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 43 exports.
-
-### AbstractPropertyConstructor
-
-*type* · tier: experimental · `import type { AbstractPropertyConstructor } from "@afora/core/experimental"`
-
-A property class; `Value` is the value of its schema, as in `ISchema`.
-
-### DescribedJwtOptions
-
-*interface* · tier: experimental · `import type { DescribedJwtOptions } from "@afora/core/experimental"`
-
-The options of `jwtOf` where they are described (`describe()`,
-`afora.json`): the secret is named by its environment variable.
+Tier: experimental (may change in any release). 24 exports.
 
 ### EntityStorageSettings
 
 *interface* · tier: experimental · `import type { EntityStorageSettings } from "@afora/core/experimental"`
 
 What `entityOf` stores under `EntitySettings`.
-
-### IPropertyCollection
-
-*type* · tier: experimental · `import type { IPropertyCollection } from "@afora/core/experimental"`
-
-Property declarations by key, e.g. `{ name: Name, email: Email }`.
-
-### InvalidJwtOptions
-
-*const* · tier: experimental · `import { InvalidJwtOptions } from "@afora/core/experimental"`
-
-`jwtOf` got options it cannot use, its secret is missing, or `sign` got a scope that is not a scope token; `details.reason` says what.
-
-### Jwt
-
-*interface* · tier: experimental · `import type { Jwt } from "@afora/core/experimental"`
-
-Signs and verifies the tokens of one secret (see `jwtOf`).
-
-### JwtAlgorithm
-
-*type* · tier: experimental · `import type { JwtAlgorithm } from "@afora/core/experimental"`
-
-The algorithms `jwtOf` signs and verifies with: HMAC with a shared secret.
-
-### JwtOptions
-
-*interface* · tier: experimental · `import type { JwtOptions } from "@afora/core/experimental"`
-
-The options of `jwtOf`. JSON, so they can live in the options of a sink.
-
-### JwtSubject
-
-*interface* · tier: experimental · `import type { JwtSubject } from "@afora/core/experimental"`
-
-What a token is signed for.
-
-### JwtTokenOptions
-
-*interface* · tier: experimental · `import type { JwtTokenOptions } from "@afora/core/experimental"`
-
-What changes for one token.
-
-### PropertyLineage
-
-*type* · tier: experimental · `import type { PropertyLineage } from "@afora/core/experimental"`
-
-How a property class came from another one, or from a factory.
 
 ### RepositoryCount
 
@@ -6141,85 +6436,12 @@ Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives i
 
 A mask for values, which have no blueprint to check its keys against.
 
-### eventPolicyCatalogOf
-
-*function* · tier: experimental · `import { eventPolicyCatalogOf } from "@afora/core/experimental"`
-
-A catalog of event policy factories, by name: what resolves
-`{ "policy": name, "options": {...} }` back to a policy. Throws
-`InvalidEventPolicy` for a function that is not a factory made by
-`eventPolicyOf` or for two with the same name.
-
 ### eventPolicyDescriptionOf
 
 *function* · tier: experimental · `import { eventPolicyDescriptionOf } from "@afora/core/experimental"`
 
 The name and options of a policy made by `eventPolicyOf`; `undefined` for
 any other value, such as a handler written by hand.
-
-### jwtOf
-
-*function* · tier: experimental · `import { jwtOf } from "@afora/core/experimental"`
-
-Signs and verifies JSON Web Tokens with a shared secret (HMAC), on Web
-Crypto, so it runs on Bun, Node and Workers alike:
-
-```ts
-const jwt = jwtOf({ secret: { env: "JWT_SECRET" }, issuer: "blog" });
-const token = await jwt.sign({ subject: user.id, scopes: ["posts:write"] });
-const principal = await jwt.verify(token); // { subject, scopes, claims? }
-hono(options, { authenticator: jwt.authenticator() });
-```
-
-A token is refused (`Unauthenticated`) when it is malformed, signed with
-another algorithm or secret, expired, not yet valid, of another issuer,
-audience or use, or has no subject. `sign` leaves out a claim with a
-registered name and rejects a scope that is not a scope token (not empty,
-no space or control character). Throws `InvalidJwtOptions` for options
-it cannot use, and when the secret of `{ env }` is missing or shorter than
-32 characters, on the first token.
-
-### matchesQuery
-
-*function* · tier: experimental · `import { matchesQuery } from "@afora/core/experimental"`
-
-Whether `data` is a row of `query`: alive unless `withDeleted`, not expired
-by `expiry` (the key of `context.expiry`) unless `withExpired`, and matching
-`where`, where a missing value (`undefined` or `null`), also inside `in`,
-matches no row.
-
-### prepareQuery
-
-*function* · tier: experimental · `import { prepareQuery } from "@afora/core/experimental"`
-
-Validates query structure and optionally normalizes domain values for storage.
-
-### propertyLineageOf
-
-*function* · tier: experimental · `import { propertyLineageOf } from "@afora/core/experimental"`
-
-How `Property` was made: `Base.with(options)`, `optionalOf(Base)` or a
-factory (`enumOf`, which registers itself with `recordPropertyLineage`);
-`undefined` for a root property, declared with `propertyOf`, which its
-`type.name` identifies (`"email"` for `Email`).
-
-### providerDescriptionOf
-
-*function* · tier: experimental · `import { providerDescriptionOf } from "@afora/core/experimental"`
-
-Describes a named provider; an anonymous one needs an explicit import on extraction.
-
-### sameValue
-
-*function* · tier: experimental · `import { sameValue } from "@afora/core/experimental"`
-
-Structural JSON/data equality without depending on object key insertion order.
-
-### selectRows
-
-*function* · tier: experimental · `import { selectRows } from "@afora/core/experimental"`
-
-The rows of `query` after ordering, `after`, offset and limit.
 
 ### sliceOf
 
@@ -6242,14 +6464,6 @@ what is sensitive stays masked; a plain object is copied as it is. A key
 missing from `value` is left out. `selector` is a mask or a blueprint or
 record class, as for `sliceOf`.
 
-### stageDescriptionOf
-
-*function* · tier: experimental · `import { stageDescriptionOf } from "@afora/core/experimental"`
-
-What a stage is: its kind, name and JSON options when it came from a
-factory, `{ kind: "opaque" }` otherwise (a hand-written stage needs an
-import mapping to be extracted).
-
 ### useCaseOriginOf
 
 *function* · tier: experimental · `import { useCaseOriginOf } from "@afora/core/experimental"`
@@ -6269,7 +6483,7 @@ who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 
 ## @afora/core/testing
 
-Tier: testing. 19 exports.
+Tier: testing. 33 exports.
 
 ### ClockSpan
 
@@ -6282,6 +6496,30 @@ A span of time given by parts, as `advance` takes it.
 *interface* · tier: testing · `import type { ContractRunner } from "@afora/core/testing"`
 
 The parts of a test runner the kit uses; `bun:test`, vitest and jest fit.
+
+### EventSource
+
+*type* · tier: testing · `import type { EventSource } from "@afora/core/testing"`
+
+Where events are read from: an entity (or a use case) with `pullEvents()`, or a `memoryPublisher()`.
+
+### Factory
+
+*interface* · tier: testing · `import type { Factory } from "@afora/core/testing"`
+
+What {@link factoryOf} gives.
+
+### FactoryDefaults
+
+*type* · tier: testing · `import type { FactoryDefaults } from "@afora/core/testing"`
+
+The defaults of {@link factoryOf}: values of the input, or a {@link Sequence} of one.
+
+### FactoryInput
+
+*type* · tier: testing · `import type { FactoryInput } from "@afora/core/testing"`
+
+What the constructor of `Class` takes.
 
 ### HttpProviderContractSettings
 
@@ -6301,6 +6539,15 @@ A `Clock` that stands still until it is moved.
 
 A publisher that keeps what it is given, for tests.
 
+### MissingSample
+
+*const* · tier: testing · `import { MissingSample } from "@afora/core/testing"`
+
+`exampleOf` or `factoryOf` cannot make a value for a key: a required
+property with no `default` (so no sample), or a unique key whose sample
+has no valid numbered form. `key` is its path (`"lines.0.code"`); give the
+value in the overrides, or a `sequence` in the defaults of the factory.
+
 ### ProviderContractOptions
 
 *interface* · tier: testing · `import type { ProviderContractOptions } from "@afora/core/testing"`
@@ -6314,6 +6561,20 @@ schema evolution ones.
 *interface* · tier: testing · `import type { ProviderSpy } from "@afora/core/testing"`
 
 The members `spyProvider` adds to the provider it wraps.
+
+### RaisedEvent
+
+*interface* · tier: testing · `import type { RaisedEvent } from "@afora/core/testing"`
+
+An event as {@link eventsOf} gives it: its `name`, the `topic` it was
+published to (only for a publisher), and the entity it carries as its
+`payload` (the instance for an entity, its JSON for a publisher).
+
+### Sequence
+
+*interface* · tier: testing · `import type { Sequence } from "@afora/core/testing"`
+
+A value that differs on each build of a factory, made by {@link sequence}.
 
 ### ServiceContractCase
 
@@ -6347,6 +6608,123 @@ through its own `provider`, which `await using` stops.
 *interface* · tier: testing · `import type { TestApplicationOptions } from "@afora/core/testing"`
 
 The options of `testApplicationOf`.
+
+### UnexpectedEvents
+
+*const* · tier: testing · `import { UnexpectedEvents } from "@afora/core/testing"`
+
+`expectEvents` found other events than the names it was given; the message
+lists both, in order.
+
+### eventsOf
+
+*function* · tier: testing · `import { eventsOf } from "@afora/core/testing"`
+
+Takes the events of `source`, in order, as `{ name, topic?, payload }`,
+and leaves it empty: the queue of an entity or a use case (through
+`pullEvents()`), or what a `memoryPublisher()` was given (which it clears).
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, eventOf, type EventDefinition } from "@afora/core";
+import { eventsOf } from "@afora/core/testing";
+
+class Order extends entityOf(blueprintOf((ctx) => ({ item: ctx.text })), {
+	onCreate: () => OrderPlaced,
+}) {}
+const OrderPlaced: EventDefinition = eventOf("order.placed", Order);
+
+eventsOf(new Order({ item: "mug" })); // [{ name: "order.placed", payload: order }]
+```
+
+### exampleOf
+
+*function* · tier: testing · `import { exampleOf } from "@afora/core/testing"`
+
+A valid input for `blueprint`: each required property from its sample
+(the `default` its `demo()` uses), nested blueprints, records and the
+first variant of a variant field included, a list with its `minItems`
+items (none by default), and the optional keys left out. `overrides`
+replace keys, an optional one included, and are checked with the rest: the
+value is parsed by `blueprint` before it is returned.
+
+Which sample a property gives is not part of the contract (a property may
+change its `default`); only that the example is valid for the blueprint.
+
+**Throws** {
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf } from "@afora/core";
+import { exampleOf } from "@afora/core/testing";
+
+const Address = blueprintOf((ctx) => ({ street: ctx.string, zip: ctx.string }));
+
+exampleOf(Address); // { street: "demo", zip: "demo" }
+exampleOf(Address, { zip: "01310-100" }); // { street: "demo", zip: "01310-100" }
+```
+
+### expectEvents
+
+*function* · tier: testing · `import { expectEvents } from "@afora/core/testing"`
+
+Asserts that `source` raised the events `names` (or their definitions),
+in that order and no other, and gives them: it reads them with
+{@link eventsOf}, so the queue is empty afterwards, passing or not.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, eventOf, type EventDefinition } from "@afora/core";
+import { expectEvents } from "@afora/core/testing";
+
+class Order extends entityOf(blueprintOf((ctx) => ({ item: ctx.text })), {
+	onCreate: () => OrderPlaced,
+}) {}
+const OrderPlaced: EventDefinition = eventOf("order.placed", Order);
+
+expectEvents(new Order({ item: "mug" }), ["order.placed"]);
+```
+
+### factoryOf
+
+*function* · tier: testing · `import { factoryOf } from "@afora/core/testing"`
+
+A factory of instances of `Class` (a record or an entity class) for
+tests: `build(overrides?)` gives a new instance, `input(overrides?)` the
+plain input it is built from. Each starts from `exampleOf` of the
+blueprint of the class, then `defaults`, then `overrides`; a default made
+by `sequence(fn)` gives `fn(n)` on build `n`, from 1. The identity keys of
+an entity are left out, so the entity makes them, and each unique key the
+class declares gets a numbered sample on each build (`demo1@example.com`,
+`demo-slug-2`), so that two builds do not collide. That number counts the
+builds of every factory of the class, so two factories of it do not collide
+either; a sequence counts the builds of its own factory.
+
+**Throws** {
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+import { factoryOf, sequence } from "@afora/core/testing";
+
+class User extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text, email: ctx.email })),
+	{ unique: ["email"] },
+) {}
+
+const users = factoryOf(User, { email: sequence((n) => `user${n}@example.com`) });
+const ana = users.build({ name: "Ana" }); // ana.email === "user1@example.com"
+```
 
 ### httpProviderContract
 
@@ -6392,6 +6770,42 @@ A publisher for `applicationOf({ publishers })` in tests: it keeps each
 Registers the behavior every `IRepositoryProvider` v2 must have. Pass the
 `describe`, `it` and `expect` of your runner and a factory of fresh, empty
 providers (called once per case).
+
+### sequence
+
+*function* · tier: testing · `import { sequence } from "@afora/core/testing"`
+
+A value for the defaults of {@link factoryOf} that differs on each build:
+`fn` gets the number of the build, from 1.
+
+**Example**
+
+```ts
+import { sequence } from "@afora/core/testing";
+
+const email = sequence((n) => `user${n}@example.com`);
+```
+
+### sequentialIds
+
+*function* · tier: testing · `import { sequentialIds } from "@afora/core/testing"`
+
+An id generator for tests: `00000000-0000-7000-8000-000000000001`, then
+`...002`, and so on, each a valid UUID v7 form, numbered in decimal. Each
+call of `sequentialIds()` starts its own count at 1, so two runs give the
+same ids in the same order. Give it to one application with
+`testApplicationOf(app, { ids: sequentialIds() })`, or to the `runtime` of
+an application or of `withRuntime`.
+
+**Example**
+
+```ts
+import { sequentialIds } from "@afora/core/testing";
+
+const next = sequentialIds();
+next(); // "00000000-0000-7000-8000-000000000001"
+next(); // "00000000-0000-7000-8000-000000000002"
+```
 
 ### serviceContract
 

@@ -599,6 +599,31 @@ useCaseOf({
 `,
 	},
 	{
+		name: "client of contracts",
+		perf: true,
+		code: `import { blueprintOf, clientOf, contractOf, fetchTransport, listOf } from "@afora/core";
+
+const Todo = blueprintOf((ctx) => ({ id: ctx.string, title: ctx.text, done: ctx.boolean }));
+const AddTodo = contractOf({
+	name: "AddTodo",
+	route: { method: "post", path: "/todos", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ title: ctx.text })),
+	response: blueprintOf(() => ({ todo: Todo })),
+});
+const ListTodos = contractOf({
+	name: "ListTodos",
+	route: { method: "get", path: "/todos" },
+	blueprint: blueprintOf((ctx) => ({ done: ctx.optional.boolean })),
+	response: listOf(Todo),
+});
+
+const /*@hover*/api = clientOf({ AddTodo, ListTodos }, { transport: fetchTransport({ baseUrl: "/api" }) });
+const { /*@hover*/todo } = await api.AddTodo(/*@signature*/{ title: "Buy milk" });
+const /*@hover*/todos = await api.ListTodos();
+await api./*@complete*/ListTodos({ done: true });
+`,
+	},
+	{
 		name: "errors",
 		perf: false,
 		code: `import { blueprintOf, entityOf, recordOf, repositoryOf } from "@afora/core";

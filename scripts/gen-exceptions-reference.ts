@@ -50,6 +50,8 @@ const HANDLING: Record<string, string> = {
 		"Start one application per process, stop the started one first, or pass `start({ replace: true })` (in tests).",
 	ApplicationConflict: DECLARATION,
 	ApplicationNotStarted: "`await app.start()` before the first call.",
+	ContractCallFailed:
+		"Raised by a client of contracts (`clientOf`): `details.status` and `details.problem` say what the server answered, and no `status` means the request did not reach it (the error is the `cause`). Show it, or retry a call that can be repeated.",
 	CommandEventFailed:
 		"The call itself succeeded (and committed): do not retry it. Handle or retry the `remaining` events, e.g. from an outbox.",
 	DeletedEntity:
@@ -73,6 +75,7 @@ const HANDLING: Record<string, string> = {
 	InvalidCommandDeclaration: DECLARATION,
 	InvalidCommandEnvironment:
 		"Configuration, not input (an output answers 500): fix the `env` given to the call or the environment blueprint.",
+	InvalidClientDeclaration: DECLARATION,
 	InvalidContractDeclaration: DECLARATION,
 	InvalidEntityExpiry: DECLARATION,
 	InvalidIdStrategy: DECLARATION,
@@ -115,6 +118,8 @@ const HANDLING: Record<string, string> = {
 	InvalidUseCaseDependencies: BUG,
 	InvalidUseCasePlugin: DECLARATION,
 	InvalidUseCaseStep: `${DECLARATION} \`details.index\` is the step. Raised while a call runs, an output answers a 500 whose detail is masked and that has no \`issues\`.`,
+	MissingSample:
+		"Raised in a test by `exampleOf` or `factoryOf`: give the key named in the message in the overrides, or a `sequence` in the defaults of the factory.",
 	PasswordHasherRequired:
 		"Call `configure({ hasher })` at start on a runtime without argon2 (browsers, Workers, Node < 24.7). See [Runtime](../runtime.md).",
 	RandomSourceRequired:
@@ -151,6 +156,8 @@ const HANDLING: Record<string, string> = {
 	UndeclaredBlueprintProperty: DECLARATION,
 	UndeclaredStatus: `${BUG} An HTTP sink answers a masked 500: add the status to \`route.statuses\`, or return another one.`,
 	UndeclaredRecordProperty: `${INPUT} The value is rejected, never trimmed: drop the key before building the record.`,
+	UnexpectedEvents:
+		"A failed assertion of `expectEvents` in a test: the message lists the expected and the raised events.",
 	UnstoredEntity: `${BUG} Create the entity first: \`create\` gives it the id the database assigns.`,
 	UnsupportedIdentity: `${DECLARATION} Give the repository a provider with \`capabilities.generatedIds\` (in memory, Drizzle), or another id strategy than \`Serial\`.`,
 	UnknownCommandOperation:

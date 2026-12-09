@@ -5,8 +5,19 @@ export type {
 export { testApplicationOf } from "./application";
 export type { ClockSpan, ManualClock } from "./clock";
 export { manualClock } from "./clock";
+export type { EventSource, RaisedEvent } from "./events";
+export { eventsOf, expectEvents } from "./events";
+export type {
+	Factory,
+	FactoryDefaults,
+	FactoryInput,
+	Sequence,
+} from "./examples";
+export { exampleOf, factoryOf, sequence } from "./examples";
+export { MissingSample, UnexpectedEvents } from "./exceptions";
 export type { HttpProviderContractSettings } from "./http-provider-contract";
 export { httpProviderContract } from "./http-provider-contract";
+export { sequentialIds } from "./ids";
 export type { MemoryPublisher } from "./memory-publisher";
 export { memoryPublisher } from "./memory-publisher";
 export type {

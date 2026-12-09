@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import { Type } from "typebox";
-import { propertyLineageOf } from "../../experimental";
+import { propertyLineageOf } from "../../adapters";
 import {
 	ApplicationConflict,
 	applicationOf,

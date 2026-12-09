@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { propertyLineageOf } from "../../experimental";
+import { propertyLineageOf } from "../../adapters";
 import {
 	blueprintOf,
 	EntityHoldsFile,

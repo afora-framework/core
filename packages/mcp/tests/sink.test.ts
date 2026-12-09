@@ -11,7 +11,7 @@ import {
 	useCaseOf,
 	withStatus,
 } from "@afora/core";
-import { stageDescriptionOf } from "@afora/core/experimental";
+import { stageDescriptionOf } from "@afora/core/adapters";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { blog, requireAuth } from "../../hono/tests/blog";

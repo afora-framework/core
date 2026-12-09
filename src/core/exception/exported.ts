@@ -1,5 +1,6 @@
 import * as Application from "../application/exceptions";
 import * as Blueprint from "../blueprint/exceptions";
+import * as Client from "../client/exceptions";
 import * as Command from "../command/exceptions";
 import * as Contract from "../contract/exceptions";
 import * as Entity from "../entity/exceptions";
@@ -31,6 +32,7 @@ export function isExportedException(Declared: unknown): boolean {
 		for (const module of [
 			Application,
 			Blueprint,
+			Client,
 			Command,
 			Contract,
 			Entity,

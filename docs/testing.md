@@ -37,7 +37,7 @@ test("rejects an undeclared key without throwing", () => {
 
 `new Account(bad)` throws a `Record` exception instead (`InvalidRecordValue`, `UndeclaredRecordProperty`); test that with `expect(() => new Account(bad)).toThrow()`, or catch it and check `error.is(UndeclaredRecordProperty)`. Match on the class, the layer or the issue `code`, never on the message.
 
-Domain events are testable without a command: build the entity, act on it, and read `pullEvents()`, which empties the queue.
+Domain events are testable without a command: build the entity, act on it, and assert the names with `expectEvents` from `@afora/core/testing`. It reads `pullEvents()`, so the queue is empty afterwards, and when the names differ it throws `UnexpectedEvents` with a message that lists what was raised.
 
 ```ts
 import { expect, test } from "bun:test";
@@ -47,6 +47,7 @@ import {
 	eventOf,
 	type EventDefinition,
 } from "@afora/core";
+import { expectEvents } from "@afora/core/testing";
 
 class Order extends entityOf(
 	blueprintOf((ctx) => ({ item: ctx.text })),
@@ -57,12 +58,47 @@ const OrderPlaced: EventDefinition = eventOf("order.placed", Order);
 test("a new order queues order.placed", () => {
 	const order = new Order({ item: "mug" });
 
-	expect(order.pullEvents().map((event) => event.name)).toEqual([
-		"order.placed",
-	]);
+	expectEvents(order, ["order.placed"]);
 	expect(order.pullEvents()).toEqual([]);
 });
 ```
+
+`expectEvents(source, names)` takes the names in order, or the definitions (`[OrderPlaced]`), and gives the events back. `eventsOf(source)` gives them without asserting, each as `{ name, topic?, payload }`, where `payload` is the entity the event carries. Both read an entity, a use case instance (which collects the events of its call) or a `memoryPublisher()` (see [Events and publishers](#events-and-publishers)).
+
+## Test data
+
+A test that builds its data by hand writes every required field, and breaks when the blueprint gains one it does not care about. `exampleOf(blueprint, overrides?)` gives a valid input instead: each required property from its sample (the `default` that `demo()` uses), nested blueprints and records included, a list with its `minItems` items (none by default), the first variant of a variant field, and the optional keys left out. `overrides` replace keys, an optional one included, and the value is parsed by the blueprint before it is returned, so an invalid override, or a key the blueprint does not declare, throws `InvalidBlueprintValue`. A required property with no `default` has no sample: give it in `overrides`, or `exampleOf` throws `MissingSample`, naming the key.
+
+`factoryOf(Class, defaults?)` does the same for a record or an entity class: `build(overrides?)` gives a new instance, and `input(overrides?)` the plain input it is built from. A default made by `sequence((n) => ...)` gives a value per build, numbered from 1. The identity keys of an entity are left to the entity. Each unique key the class declares gets a numbered sample on each build (`demo1@example.com`, `demo-slug-2`), so that two builds do not collide in a repository. The number counts the builds of every factory of the class, so two factories of the same class do not collide either, while a sequence counts the builds of its own factory:
+
+```ts
+import { expect, test } from "bun:test";
+import { blueprintOf, entityOf, inMemoryProvider, repositoryOf } from "@afora/core";
+import { exampleOf, factoryOf, sequence } from "@afora/core/testing";
+
+const Address = blueprintOf((ctx) => ({ street: ctx.string, zip: ctx.string }));
+
+class User extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text, email: ctx.email, address: Address })),
+	{ unique: ["email"] },
+) {}
+const Users = repositoryOf({
+	entity: User,
+	actions: ["create", "count"],
+	provider: inMemoryProvider(),
+});
+
+test("two users, built without writing every field", async () => {
+	const users = factoryOf(User, { name: sequence((n) => `User ${n}`) });
+
+	await Users.create(users.build());
+	await Users.create(users.build({ address: exampleOf(Address, { zip: "01310-100" }) }));
+
+	expect(await Users.count()).toBe(2);
+});
+```
+
+Which sample a property gives is not part of the contract: a property may change its `default`. The guarantee is that the example is valid for the blueprint, so assert on the values a test sets, not on the samples.
 
 ## Repositories
 
@@ -427,7 +463,11 @@ import {
 	publishEvents,
 	repositoryOf,
 } from "@afora/core";
-import { memoryPublisher, testApplicationOf } from "@afora/core/testing";
+import {
+	expectEvents,
+	memoryPublisher,
+	testApplicationOf,
+} from "@afora/core/testing";
 
 class Order extends entityOf(
 	blueprintOf((ctx) => ({ item: ctx.text })),
@@ -456,8 +496,11 @@ test("publishes order.placed after the call", async () => {
 	await app.commands.Shop.run("place", { item: "mug" });
 
 	expect(bus.published.map((entry) => entry.topic)).toEqual(["order.placed"]);
+	expectEvents(bus, ["order.placed"]); // and clears it
 });
 ```
+
+`eventsOf(bus)` and `expectEvents(bus, names)` read `published` as `{ name, topic, payload }`, the `payload` being the entity as JSON, and clear the publisher.
 
 ## Runtime services
 
@@ -503,7 +546,7 @@ test.concurrent("stamps with its own clock", async () => {
 });
 ```
 
-`testApplicationOf(App, { runtime })` gives them to the test application the same way, over those of `App`. For code outside an application (an entity or a password built in the test itself), `withRuntime(services, fn)` gives the services to what `fn` runs, and to nothing after it returns (see [Runtime](runtime.md#per-application-and-per-call)). `configure` still works, but it sets the services of the whole process: a test that calls it must call `resetRuntime()` in `afterEach`, and tests that run at the same time share what it set.
+`testApplicationOf(App, { runtime })` gives them to the test application the same way, over those of `App`. For predictable ids, `testApplicationOf(App, { ids: sequentialIds() })` is the short form of `runtime: { idGenerator }`: `sequentialIds()` gives `00000000-0000-7000-8000-000000000001`, then `...002`, each a valid UUID v7 form, with a count of its own, so two applications of one file do not share it and the process keeps its generator. For code outside an application (an entity or a password built in the test itself), `withRuntime(services, fn)` gives the services to what `fn` runs, and to nothing after it returns (see [Runtime](runtime.md#per-application-and-per-call)). `configure` still works, but it sets the services of the whole process: a test that calls it must call `resetRuntime()` in `afterEach`, and tests that run at the same time share what it set.
 
 ## Services
 
@@ -572,6 +615,11 @@ A failure names its case and says what to change.
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `testApplicationOf(app, options?)` | Testing an application: `app` on a store of its own, started, `seed`ed, stopped by `await using`; `strict` catches writes through unbound repositories.      |
 | `memoryPublisher()`                | Testing an application: a publisher that keeps `{ topic, event }` in `published`.                                                                            |
+| `exampleOf(blueprint, overrides?)` | Test data: a valid input for a blueprint, from the samples of its properties.                                                                               |
+| `factoryOf(Class, defaults?)`      | Test data: `build()` and `input()` of a record or an entity, with numbered unique keys; `sequence(fn)` for a value per build.                               |
+| `sequentialIds()`                  | Testing ids: an id generator that counts from `00000000-0000-7000-8000-000000000001`, for `testApplicationOf(app, { ids })` or `runtime`.                   |
+| `eventsOf(source)`                 | Testing events: takes the events of an entity, a use case or a `memoryPublisher()` as `{ name, topic?, payload }`.                                          |
+| `expectEvents(source, names)`      | Testing events: asserts their names in order and empties the queue; `UnexpectedEvents` lists what was raised.                                               |
 | `manualClock(start?)`              | Testing time: a clock for `runtime`, `withRuntime` or `configure({ clock })` with `now()`, `set(date \| ms \| iso)` and `advance(ms \| { minutes, days… })`. |
 | `spyProvider()`                    | Testing an application: a provider that records its calls and fails on demand.                                                                               |
 | `providerContract`                 | Writing a repository provider: the cases every `IRepositoryProvider` must pass.                                                                              |
