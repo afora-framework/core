@@ -3,6 +3,13 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+	DIAGRAM_FORMATS,
+	DIAGRAM_VIEWS,
+	type DiagramFormat,
+	type DiagramView,
+	diagramOf,
+} from "./diagram";
 import { extractSpec } from "./extract";
 import { generate, InvalidSpecError } from "./generate";
 import { loadSpec, SpecLoadError } from "./load";
@@ -36,6 +43,9 @@ Usage:
   afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
                                                     fail when the lock is stale or a change
                                                     is not declared
+  afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events]
+                [--format mermaid|plantuml] [--out file] [--providers, --stages, --policies, --import]
+                                                    print a diagram of the application
 
 --providers is a module exporting \`providers\` (or a default export): an array of
 { name, module, export } entries for the providers "use" may name (inMemory is built in).
@@ -213,6 +223,65 @@ async function schema(args: string[]): Promise<number> {
 	return 1;
 }
 
+/** `diagram`: a diagram of a spec, or of an application through `extract`; gives the exit code. */
+async function diagram(args: string[]): Promise<number> {
+	const view = (flag(args, "--view") ?? "entities") as DiagramView;
+	const format = (flag(args, "--format") ?? "mermaid") as DiagramFormat;
+	if (!DIAGRAM_VIEWS.includes(view)) {
+		console.error(
+			`Unknown view "${view}": use ${DIAGRAM_VIEWS.join(", ")}.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	if (!DIAGRAM_FORMATS.includes(format)) {
+		console.error(
+			`Unknown format "${format}": use ${DIAGRAM_FORMATS.join(" or ")}.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	const out = flag(args, "--out");
+	const providers = await loadCatalog<ProviderCatalogEntry>(
+		flag(args, "--providers"),
+		"providers",
+	);
+	const stages = await loadCatalog<StageCatalogEntry>(
+		flag(args, "--stages"),
+		"stages",
+	);
+	const policies = await loadCatalog<EventPolicyCatalogEntry>(
+		flag(args, "--policies"),
+		"policies",
+	);
+	const imports = importFlags(args);
+	const target = args[0] ?? "afora.json";
+	let text: string;
+	if (target.includes("#")) {
+		const app = await loadApplication(target, "diagram");
+		if (!app) return 1;
+		const spec = extractSpec(app, {
+			...(Object.keys(imports).length > 0 ? { imports } : {}),
+		});
+		text = diagramOf(spec, { view, format });
+	} else {
+		const { spec, extended } = await loadSpec(resolve(target));
+		const issues = validateSpec(spec, extended, {
+			...(providers ? { providers } : {}),
+			...(stages ? { stages } : {}),
+			...(policies ? { policies } : {}),
+		});
+		if (issues.length > 0) {
+			report(issues);
+			return 1;
+		}
+		text = diagramOf(spec, { view, format, extended });
+	}
+	if (out) {
+		writeFileSync(resolve(out), text);
+		console.log(`wrote ${resolve(out)}`);
+	} else process.stdout.write(text);
+	return 0;
+}
+
 /** Runs the CLI; returns the exit code. */
 export async function main(argv: string[]): Promise<number> {
 	const args = [...argv];
@@ -268,6 +337,7 @@ export async function main(argv: string[]): Promise<number> {
 			return 0;
 		}
 		if (command === "schema") return await schema(args);
+		if (command === "diagram") return await diagram(args);
 		if (command === "extract") {
 			const outputDir = flag(args, "--output-dir");
 			const imports = importFlags(args);

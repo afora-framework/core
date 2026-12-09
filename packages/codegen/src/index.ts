@@ -11,6 +11,14 @@ export {
 	type SchemaKind,
 	type StdPropertyInfo,
 } from "./catalog";
+export {
+	DIAGRAM_FORMATS,
+	DIAGRAM_VIEWS,
+	type DiagramFormat,
+	type DiagramOptions,
+	type DiagramView,
+	diagramOf,
+} from "./diagram";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
 export {
 	BANNER,
@@ -28,7 +36,6 @@ export {
 } from "./load";
 export { compactSpec, normalizeSpec } from "./normalize";
 export { declarationSchemas, fieldDefinition, specSchema } from "./spec/schema";
-export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export type {
 	AccessSpec,
 	BlueprintRefSpec,
@@ -85,6 +92,7 @@ export type {
 	WithOptions,
 } from "./spec/types";
 export { COLLECTIONS as COLLECTION_KEYS } from "./spec/types";
+export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export { validateSpec } from "./validate";
 export {
 	confinePath,
