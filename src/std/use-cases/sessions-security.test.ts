@@ -95,3 +95,38 @@ describe("sessions: a refresh without sessions (SEC-58)", () => {
 		);
 	});
 });
+
+describe("sessions: a logout with nothing to verify by (SEC-59)", () => {
+	test("throws UseCaseUnavailable rather than answering as if it ended the session (SEC-59)", async () => {
+		class Member extends entityOf(
+			blueprintOf((ctx) => ({ name: ctx.string })),
+			{ plugins: (ctx) => [ctx.authenticatable] },
+		) {}
+		class Session extends entityOf(
+			blueprintOf(() => ({})),
+			{
+				plugins: (ctx) => [ctx.session],
+			},
+		) {}
+		const Members = repositoryOf({
+			entity: Member,
+			provider: inMemoryProvider(),
+			actions: ["findById", "findByEmail", "create"],
+		});
+		const Sessions = repositoryOf({
+			entity: Session,
+			provider: inMemoryProvider(),
+			actions: ["create", "findById", "increment", "delete"],
+		});
+		// A process that declares the logout but no login or refresh of it.
+		const Auth = commandOf({
+			name: "Auth",
+			useCases: (ctx) => ({
+				logout: ctx.logout(Members, { sessions: Sessions }),
+			}),
+		});
+		expect(await refusal(Auth.run("logout", { refreshToken: "a.b.c" }))).toBe(
+			"UseCaseUnavailable",
+		);
+	});
+});

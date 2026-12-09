@@ -431,11 +431,20 @@ const useSession = async (
  * no session of its subject, changes nothing.
  */
 const closeSessionOf =
-	(sessions: AnyRepository, entity: object) =>
+	(sessions: AnyRepository, target: UseCaseTargetInfo) =>
 	async (refreshToken: unknown, { dependencies }: RunOptions) => {
+		const verifiers = (sessionVerifiers.get(sessions) ?? []).filter(
+			(verifier) => verifier.entity === target.entity,
+		);
+		// Without them no token could verify: refused rather than a logout
+		// that answers as if it ended the session.
+		if (verifiers.length === 0) {
+			return target.unavailable(
+				"the option sessions needs a login or refresh of the same entity and sessions repository declared in this process: logout verifies the refresh token as they sign it",
+			);
+		}
 		let caller: RefreshCaller | undefined;
-		for (const verifier of sessionVerifiers.get(sessions) ?? []) {
-			if (verifier.entity !== entity) continue;
+		for (const verifier of verifiers) {
 			try {
 				caller = await verifier.verify(String(refreshToken));
 				break;
@@ -1160,7 +1169,7 @@ export const logout = useCasePluginOf<"logout", LogoutMaker>("logout", {
 					? [
 							{
 								run: "endSession",
-								fn: closeSessionOf(sessions, target.entity),
+								fn: closeSessionOf(sessions, target),
 								args: ["$input.refreshToken"],
 							},
 						]
