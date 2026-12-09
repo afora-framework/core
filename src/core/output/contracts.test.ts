@@ -7,6 +7,7 @@ import {
 } from "../../adapters";
 import {
 	applicationOf,
+	BooleanProperty,
 	blueprintOf,
 	commandOf,
 	ExceptionLayers,
@@ -14,15 +15,19 @@ import {
 	enumOf,
 	environmentOf,
 	exceptionOf,
+	Integer,
 	InvalidOutputStage,
+	idOf,
 	inMemoryProvider,
 	listOf,
 	outputOf,
 	RepositoryEntityNotFound,
 	recordOf,
 	repositoryOf,
+	Text,
 	useCaseOf,
 } from "../../index";
+import { RESERVED_NAMES } from "./contracts";
 
 const Status = enumOf(["draft", "published"], { name: "Status" });
 const Address = recordOf(
@@ -155,7 +160,6 @@ describe("contractsDocumentOf (#311)", () => {
 			method: "post",
 			path: "/api/notebook/ping",
 		});
-		expect(useCases.Ping.access).toEqual({ public: true });
 		expect(document.entities).toEqual({
 			Note: {
 				fields: {
@@ -212,7 +216,7 @@ describe("contractsDocumentOf (#311)", () => {
 			contracts: { access: "all" },
 		});
 		const purge = (all.useCases as UseCases).Purge;
-		expect(purge.access).toEqual({ scopes: ["admin"] });
+		expect(purge.access).toBeUndefined();
 		expect(purge.route).toEqual({ method: "delete", path: "/notes" });
 	});
 
@@ -277,4 +281,378 @@ describe("contracts on the route table (#311)", () => {
 		expect(issue({ include: [1] })).toContain("hono.contracts.include");
 		expect(issue({ other: 1 })).toContain('no option "other"');
 	});
+});
+
+/** The document of one command of `useCases`, with the contracts on. */
+function documentOf(
+	// biome-ignore lint/suspicious/noExplicitAny: use cases of any shape
+	useCases: Record<string, any>,
+	contracts: NonNullable<HttpOptions["contracts"]> = {},
+) {
+	const { operations: listed } = outputOf({
+		name: "Api",
+		commands: [commandOf({ name: "Api", useCases })],
+	});
+	return contractsDocumentOf(listed, { contracts });
+}
+
+/** The route table of one command of `useCases`, with `options`. */
+function tableOf(
+	// biome-ignore lint/suspicious/noExplicitAny: use cases of any shape
+	useCases: Record<string, any>,
+	options: HttpOptions = { contracts: {} },
+) {
+	const { operations: listed } = outputOf({
+		name: "Api",
+		commands: [commandOf({ name: "Api", useCases })],
+	});
+	return compileRoutes(listed, options, context, { source: "test" });
+}
+
+const empty = blueprintOf(() => ({}));
+const ok = blueprintOf((ctx) => ({ ok: ctx.boolean }));
+/** A use case `name` answering `response`, with `settings`. */
+// biome-ignore lint/suspicious/noExplicitAny: settings of any use case
+const answering = (name: string, response: any, settings: object = {}) =>
+	useCaseOf({
+		name,
+		blueprint: empty,
+		response,
+		steps: [{ return: {} }],
+		...settings,
+	} as never);
+
+describe("what the contracts never hold (#311)", () => {
+	test("a sensitive key is its type only, at any depth of what it holds (#311)", () => {
+		const Inner = recordOf(
+			blueprintOf((ctx) => ({
+				code: ctx.string.with({ default: "leak-record-default" }),
+			})),
+			{ name: "Inner" },
+		);
+		const Level = enumOf(["leak-enum-a", "leak-enum-b"], { name: "Level" });
+		const Vault = recordOf(
+			blueprintOf((ctx) => ({
+				label: ctx.text,
+				profile: blueprintOf((inner) => ({
+					hint: inner.string.with({
+						default: "leak-nested-default",
+						examples: ["leak-nested-example"],
+					}),
+				})),
+				tags: listOf(ctx.text.with({ default: "leak-list-default" })),
+				level: Level,
+				inner: Inner,
+				code: ctx.optional.string.with({
+					default: "leak-scalar-default",
+					examples: ["leak-scalar-example"],
+					pattern: "^leakpattern$",
+				}),
+			})),
+			{
+				name: "Vault",
+				sensitive: ["profile", "tags", "level", "inner", "code"],
+			},
+		);
+		const document = documentOf({
+			get: answering(
+				"GetVault",
+				blueprintOf(() => ({ vault: Vault })),
+			),
+		});
+		const text = JSON.stringify(document);
+		for (const leak of [
+			"leak-record-default",
+			"leak-enum",
+			"leak-nested",
+			"leak-list",
+			"leak-scalar",
+			"leakpattern",
+		]) {
+			expect(text).not.toContain(leak);
+		}
+		expect((document.records as UseCases).Vault).toEqual({
+			fields: {
+				label: "text",
+				profile: "json",
+				tags: "json[]",
+				level: "string",
+				inner: "json",
+				code: "string?",
+			},
+			sensitive: ["profile", "tags", "level", "inner", "code"],
+		});
+		// The record a sensitive key holds is not described for it.
+		expect(Object.keys(document.records as object)).toEqual(["Vault"]);
+	});
+
+	test("access is never listed, even with access: all (#311)", () => {
+		const Owned = useCaseOf({
+			name: "Owned",
+			blueprint: blueprintOf((ctx) => ({ authorId: ctx.string })),
+			response: ok,
+			context: blueprintOf((ctx) => ({ leakContext: ctx.string })),
+			access: {
+				scopes: ["leak-scope"],
+				owner: { input: "authorId", claim: "leak-claim" },
+				context: { leakContext: "subject" },
+			},
+			steps: [{ return: { ok: true } }],
+		});
+		const document = documentOf(
+			{ owned: Owned, ping: Ping },
+			{ access: "all" },
+		);
+		const text = JSON.stringify(document);
+		for (const absent of ['"access"', "scopes", "owner", "context", "leak"]) {
+			expect(text).not.toContain(absent);
+		}
+		expect(Object.keys(document.useCases as object).sort()).toEqual([
+			"Owned",
+			"Ping",
+		]);
+	});
+});
+
+describe("the id of an entity made by idOf (#311)", () => {
+	test("is described by the type of its property (#311)", () => {
+		let next = 0;
+		class Ticket extends entityOf(
+			blueprintOf((ctx) => ({ t: ctx.string })),
+			{ name: "Ticket", id: idOf(Integer, () => ++next) },
+		) {}
+		class Badge extends entityOf(
+			blueprintOf((ctx) => ({ t: ctx.string })),
+			{
+				name: "Badge",
+				id: idOf(Text),
+			},
+		) {}
+		const document = documentOf({
+			get: answering(
+				"GetBoth",
+				blueprintOf(() => ({ ticket: Ticket, badge: Badge })),
+			),
+		});
+		expect(document.entities).toEqual({
+			Ticket: { fields: { t: "string" }, id: "serial" },
+			Badge: { fields: { t: "string" }, id: "key" },
+		});
+	});
+
+	test("throws InvalidOutputStage, naming the entity, when no spec type holds it (#311)", () => {
+		class Flag extends entityOf(
+			blueprintOf((ctx) => ({ t: ctx.string })),
+			{
+				name: "Flag",
+				id: idOf(BooleanProperty),
+			},
+		) {}
+		const GetFlag = answering(
+			"GetFlag",
+			blueprintOf(() => ({ flag: Flag })),
+		);
+		expect(() => tableOf({ get: GetFlag })).toThrow(InvalidOutputStage);
+		expect(() => tableOf({ get: GetFlag })).toThrow(/"Flag"/);
+	});
+});
+
+describe("the names of the contracts (#311)", () => {
+	/** The reason `compileRoutes` throws for `useCases`. */
+	function reasonOf(
+		// biome-ignore lint/suspicious/noExplicitAny: use cases of any shape
+		useCases: Record<string, any>,
+	): string {
+		try {
+			tableOf(useCases);
+		} catch (error) {
+			expect(error).toBeInstanceOf(InvalidOutputStage);
+			return String(
+				(error as { readonly details?: { readonly reason?: string } }).details
+					?.reason ?? (error as Error).message,
+			);
+		}
+		throw new Error("compileRoutes did not throw");
+	}
+	const returning = { steps: [{ return: { ok: true } }] };
+
+	test("a record named as a use case, or an exception named as a record (#311)", () => {
+		const Order = recordOf(
+			blueprintOf((ctx) => ({ x: ctx.string })),
+			{
+				name: "GetOrder",
+			},
+		);
+		expect(
+			reasonOf({
+				get: answering(
+					"GetOrder",
+					blueprintOf(() => ({ o: Order })),
+				),
+			}),
+		).toContain('"GetOrder"');
+		const Thing = recordOf(
+			blueprintOf((ctx) => ({ x: ctx.string })),
+			{
+				name: "Thing",
+			},
+		);
+		const ThingFailed = exceptionOf({
+			layer: ExceptionLayers.UseCase,
+			name: "Thing",
+			message: "m",
+		});
+		expect(
+			reasonOf({
+				get: answering(
+					"GetThing",
+					blueprintOf(() => ({ o: Thing })),
+					{
+						errors: [ThingFailed],
+					},
+				),
+			}),
+		).toContain('"Thing"');
+	});
+
+	test("two exceptions, or two records, with one name (#311)", () => {
+		const A = exceptionOf({
+			layer: ExceptionLayers.UseCase,
+			name: "Dup",
+			message: "m",
+		});
+		const B = exceptionOf({
+			layer: ExceptionLayers.Repository,
+			name: "Dup",
+			message: "m",
+		});
+		expect(
+			reasonOf({
+				a: answering("UA", ok, { errors: [A], ...returning }),
+				b: answering("UB", ok, { errors: [B], ...returning }),
+			}),
+		).toContain('"Dup"');
+		const N1 = recordOf(
+			blueprintOf((ctx) => ({ x: ctx.string })),
+			{
+				name: "Same",
+			},
+		);
+		const N2 = recordOf(
+			blueprintOf((ctx) => ({ y: ctx.string })),
+			{
+				name: "Same",
+			},
+		);
+		expect(
+			reasonOf({
+				get: answering(
+					"GetS",
+					blueprintOf(() => ({ a: N1, b: N2 })),
+				),
+			}),
+		).toContain('"Same"');
+	});
+
+	test("names that are not PascalCase, keys that are not identifiers, reserved names (#311)", () => {
+		const Kebab = exceptionOf({
+			layer: ExceptionLayers.UseCase,
+			name: "not-found",
+			message: "m",
+		});
+		expect(
+			reasonOf({
+				get: answering("GetX", ok, { errors: [Kebab], ...returning }),
+			}),
+		).toContain('"not-found"');
+		expect(reasonOf({ get: answering("getX", ok, returning) })).toContain(
+			'"getX"',
+		);
+		const Weird = useCaseOf({
+			name: "GetW",
+			blueprint: blueprintOf((ctx) => ({ "a-b": ctx.string })),
+			response: ok,
+			...returning,
+		});
+		expect(reasonOf({ get: Weird })).toContain('"a-b"');
+		// A name @afora/core exports, which the generated code imports.
+		expect(reasonOf({ get: answering("Uuid", ok, returning) })).toContain(
+			'"Uuid"',
+		);
+	});
+
+	test("every clash is named at once (#311)", () => {
+		const reason = reasonOf({
+			a: answering("getA", ok, returning),
+			b: answering("getB", ok, returning),
+		});
+		expect(reason).toContain('"getA"');
+		expect(reason).toContain('"getB"');
+	});
+});
+
+describe("the path of the contracts and of docs (#311)", () => {
+	test("collides with a GET route whose pattern matches it (#311)", () => {
+		const GetDoc = useCaseOf({
+			name: "GetDoc",
+			route: { method: "get", path: "/.afora/{name}" },
+			blueprint: blueprintOf((ctx) => ({ name: ctx.string })),
+			response: ok,
+			steps: [{ return: { ok: true } }],
+		});
+		expect(() => tableOf({ get: GetDoc })).toThrow(/collides/);
+		expect(() =>
+			tableOf(
+				{ get: GetDoc },
+				{
+					docs: { path: "/.afora/openapi", info: { title: "a", version: "1" } },
+				},
+			),
+		).toThrow(/collides/);
+		// A pattern of another depth does not.
+		expect(
+			tableOf({ get: GetDoc }, { contracts: { path: "/contracts.json" } })
+				.contracts?.path,
+		).toBe("/contracts.json");
+		expect(
+			tableOf({ get: GetDoc }, { contracts: { path: "/a/b/c" } }).contracts
+				?.path,
+		).toBe("/a/b/c");
+	});
+});
+
+describe("include (#311)", () => {
+	test("contractsDocumentOf refuses a name that matches no operation (#311)", () => {
+		expect(() =>
+			contractsDocumentOf(operations, { contracts: { include: ["Nothing"] } }),
+		).toThrow(InvalidOutputStage);
+	});
+
+	test("a name that access leaves out throws, saying why (#311)", () => {
+		expect(() =>
+			contractsDocumentOf(operations, { contracts: { include: ["Purge"] } }),
+		).toThrow(/access/);
+		expect(() =>
+			served({ contracts: { include: ["Notebook.purge"] } }),
+		).toThrow(/access: "all"/);
+		expect(
+			Object.keys(
+				contractsDocumentOf(operations, {
+					contracts: { include: ["Purge"], access: "all" },
+				}).useCases as object,
+			),
+		).toEqual(["Purge"]);
+	});
+});
+
+test("RESERVED_NAMES are the PascalCase names @afora/core exports, with the types the code imports (#311)", async () => {
+	const core = await import("../../index");
+	const names = [
+		...Object.keys(core).filter((name) => /^[A-Z][A-Za-z0-9]*$/.test(name)),
+		"EventDefinition",
+		"ServiceOf",
+		"App",
+		"Providers",
+	];
+	expect([...RESERVED_NAMES].sort()).toEqual([...new Set(names)].sort());
 });

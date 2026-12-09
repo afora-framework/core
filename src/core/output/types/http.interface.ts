@@ -29,8 +29,8 @@ export interface HttpOptions extends RouteOptions {
 	 *
 	 * `access: "public"` (the default) lists only the operations with no
 	 * `access` or `{ public: true }`; `"all"` lists the others too, with
-	 * their route, input, response, errors and declared `access` (shapes,
-	 * never data). `include` lists only the operations it names, by
+	 * their route, input, response and errors (shapes, never data), and never
+	 * their `access` rules. `include` lists only the operations it names, by
 	 * operation id (`"Users.register"`) or use case name.
 	 *
 	 * The route checks no access and runs no authenticator: whoever reaches

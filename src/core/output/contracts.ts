@@ -24,6 +24,7 @@ import { propertyLineageOf } from "../property/lineage";
 import { recordNameOf } from "../record/name";
 import { rawTypeOf } from "../schema/schema";
 import type { ISchema } from "../schema/types/schema.interface";
+import { InvalidOutputStage } from "./exceptions";
 import { type OperationRoute, operationRoutes } from "./openapi-sink";
 import type { HttpOptions } from "./types/http.interface";
 import type { OperationDescriptor } from "./types/output.interface";
@@ -66,6 +67,22 @@ const ID_SPECS: Readonly<Record<string, string>> = {
 	key: "key",
 	serial: "serial",
 };
+
+/**
+ * The PascalCase names `@afora/core` exports, the types the generated code
+ * imports, `App` and `Providers`: a spec declares none of them
+ * (`reservedDeclarationNames` of the codegen catalog, kept equal by a test).
+ */
+export const RESERVED_NAMES: ReadonlySet<string> = new Set(
+	"Access App ApplicationAlreadyStarted ApplicationConflict ApplicationNotStarted Archivable Authenticatable BooleanProperty CommandEventFailed ContractCallFailed CreatedAt DateProperty DateTime DeletedAt DeletedEntity DuplicateApplicationDeclaration DuplicateOperation Email EntityHoldsFile EntityIdStrategy EntitySettings EntityUniqueKeys EntityVersion EventDefinition Exception ExceptionLayers ExpiresAt FileProperty Forbidden Id ImmutableEntityKey IncompatibleRecordPlugin IncompatibleUseCasePlugin Integer InvalidApplicationDeclaration InvalidApplicationEnvironment InvalidBlueprintValue InvalidBlueprintVariant InvalidClientDeclaration InvalidCommandContext InvalidCommandDeclaration InvalidCommandEnvironment InvalidContractDeclaration InvalidEntityExpiry InvalidEntitySchemaVersion InvalidEnvironment InvalidEventPolicy InvalidFile InvalidFileOptions InvalidIdStrategy InvalidJsonData InvalidJsonSchema InvalidLogDeclaration InvalidMoneyAmount InvalidMoneyOptions InvalidOpenAPIModel InvalidOutputStage InvalidPropertyValue InvalidRecordDeclaration InvalidRecordJson InvalidRecordPlugin InvalidRecordValue InvalidRepositoryCursor InvalidRepositoryData InvalidRepositoryDeclaration InvalidRepositoryEntity InvalidRepositoryIncrement InvalidRepositoryQuery InvalidSchemaMigration InvalidStoredSchemaVersion InvalidTraceDeclaration InvalidUrlOptions InvalidUseCaseDeclaration InvalidUseCaseDependencies InvalidUseCasePlugin InvalidUseCaseStep Ip JsonProperty Key LogLevels Logger MASK Meta NumberProperty Ownable OwnerId Password PasswordHasherRequired Phone PlainPassword PropertyInput PropertyRequired ProviderNotBound Providers Publishable PublisherNotBound RandomSourceRequired RecordPluginConflict RepositoryConcurrencyConflict RepositoryDeleteRestricted RepositoryEntityNotFound RepositoryIsFrozen RepositoryOf RepositoryUniqueViolation RepositoryUsedOutsideApplication RepositoryWrittenOutsideApplication ReservedBlueprintKey ReservedEntityKey ReservedRecordKey Route SchemaLockMismatch SchemaProperty Serial SerialKey ServiceNotBound ServiceOf ServiceOutsideExecution Slug State Std StdEventPolicies StdRecordPlugins StdStages StdUseCases StringProperty SyncVerifyUnsupported Taggable Text TextKey Unauthenticated UndeclaredBlueprintProperty UndeclaredRecordProperty UndeclaredStatus UnknownCommandOperation UnknownRecordPlugin UnknownUseCasePlugin UnregisteredApplicationReference UnregisteredRepositoryDependency UnregisteredUseCaseDependency UnstoredEntity UnsupportedIdentity UnusedUseCaseReplacement UpdatedAt Url UseCaseAlreadyExecuted UseCaseEntityConflict UseCaseEntityNotFound UseCaseInvalidCredentials UseCaseUnavailable Uuid UuidKey".split(
+		" ",
+	),
+);
+
+/** The name of a declaration in a spec: PascalCase. */
+const DECLARATION_NAME = /^[A-Z][A-Za-z0-9]*$/;
+/** A key a spec can write unquoted. */
+const KEY = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /** `value` as JSON: a `RegExp` as its source, what JSON cannot hold left out. */
 function jsonOf(value: unknown): JsonValue {
@@ -220,53 +237,98 @@ function compact(field: Json): JsonValue {
 	return `${field.type}${field.list === true ? "[]" : ""}${field.optional === true ? "?" : ""}`;
 }
 
+/** What a declaration of the document is, for the reasons of a clash. */
+type Kind = "use case" | "record" | "entity" | "exception";
+const KINDS: Readonly<
+	Record<Kind, { readonly a: string; readonly many: string }>
+> = {
+	"use case": { a: "a use case", many: "use cases" },
+	record: { a: "a record", many: "records" },
+	entity: { a: "an entity", many: "entities" },
+	exception: { a: "an exception", many: "exceptions" },
+};
+
 /** The parts of the document the walk of the operations fills. */
 class ContractsWriter {
 	readonly records: Json = {};
 	readonly entities: Json = {};
 	readonly exceptions: Json = {};
-	/** The name each record class has in the document. */
-	private readonly names = new Map<AnyRecordClass, string>();
-	private readonly taken = new Set<string>();
+	/** Why the document cannot be a valid spec, each reason once. */
+	readonly problems = new Set<string>();
+	/** What holds each name of the document, all kinds sharing one namespace. */
+	private readonly owners = new Map<
+		string,
+		{ readonly kind: Kind; readonly owner: unknown }
+	>();
+	private readonly described = new Set<AnyRecordClass>();
+
+	/** Takes `name` for `owner`, noting why it cannot have it. */
+	claim(name: string, kind: Kind, owner: unknown): void {
+		if (!DECLARATION_NAME.test(name)) {
+			this.problems.add(
+				`the ${kind} "${name}" is not a valid name: use PascalCase (letters and digits, starting with a capital)`,
+			);
+			return;
+		}
+		if (RESERVED_NAMES.has(name)) {
+			this.problems.add(
+				`the ${kind} "${name}" takes a name @afora/core exports, which the generated client imports`,
+			);
+			return;
+		}
+		const taken = this.owners.get(name);
+		if (taken === undefined) this.owners.set(name, { kind, owner });
+		else if (taken.owner !== owner) {
+			this.problems.add(
+				taken.kind === kind
+					? `two different ${KINDS[kind].many} are named "${name}"`
+					: `"${name}" names both ${KINDS[taken.kind].a} and ${KINDS[kind].a}`,
+			);
+		}
+	}
+
+	/** Notes `key` when a spec cannot write it. */
+	key(key: string): void {
+		if (!KEY.test(key)) {
+			this.problems.add(
+				`the key "${key}" is not a valid key: use letters, digits, "_" or "$", not starting with a digit`,
+			);
+		}
+	}
 
 	/** The name of `Record` in the document, describing it the first time. */
 	record(Record: AnyRecordClass): string {
-		const known = this.names.get(Record);
-		if (known !== undefined) return known;
-		const base = recordNameOf(Record).replace(/[^A-Za-z0-9]/g, "") || "Record";
-		let name = /^[A-Z]/.test(base) ? base : `Record${base}`;
-		for (let n = 2; this.taken.has(name); n++) name = `${base}${n}`;
-		this.taken.add(name);
-		this.names.set(Record, name);
+		const name = recordNameOf(Record);
 		const entity = isEntityClass(Record);
+		this.claim(name, entity ? "entity" : "record", Record);
+		if (this.described.has(Record)) return name;
+		this.described.add(Record);
 		const identity = new Set(entity ? identityKeysOf(Record) : []);
 		const properties = Record.blueprint.properties as IBlueprintCollection;
-		const fields: Json = {};
-		for (const [key, field] of Object.entries(properties)) {
-			if (!identity.has(key)) fields[key] = this.field(field);
-		}
 		const declared: readonly string[] =
 			(Record as { readonly options?: { readonly sensitive?: string[] } })
 				.options?.sensitive ?? [];
 		// The keys the record lists itself: not those of a sensitive property.
 		const sensitive = declared.filter(
 			(key) =>
-				Object.hasOwn(fields, key) &&
+				Object.hasOwn(properties, key) &&
+				!identity.has(key) &&
 				!(isProperty(properties[key]) && typeOf(properties[key]).sensitive),
 		);
-		for (const key of sensitive) fields[key] = this.masked(properties[key]);
+		const fields: Json = {};
+		for (const [key, field] of Object.entries(properties)) {
+			if (identity.has(key)) continue;
+			this.key(key);
+			fields[key] = sensitive.includes(key)
+				? this.masked(field)
+				: this.field(field);
+		}
 		const description: Json = {
 			fields,
 			...(sensitive.length > 0 ? { sensitive: [...sensitive] } : {}),
 		};
 		if (entity) {
-			const strategy = (Record as { readonly [EntityIdStrategy]?: IdStrategy })[
-				EntityIdStrategy
-			];
-			const id =
-				strategy === undefined
-					? undefined
-					: ID_SPECS[typeOf(strategy.property).name];
+			const id = this.id(Record, name);
 			if (id !== undefined) description.id = id;
 			if (isVersionedEntityClass(Record)) description.versioned = true;
 			const expires = (
@@ -278,20 +340,68 @@ class ContractsWriter {
 		return name;
 	}
 
-	/** A key a record declares sensitive: its type, nothing of what it holds. */
+	/**
+	 * The `id` of the spec of an entity: the strategy of `std` it holds, else
+	 * the type of the property of its `idOf` (`"key"` for a string,
+	 * `"serial"` for an integer: what the client checks on the wire).
+	 */
+	private id(Entity: AnyRecordClass, name: string): string | undefined {
+		const strategy = (Entity as { readonly [EntityIdStrategy]?: IdStrategy })[
+			EntityIdStrategy
+		];
+		if (strategy === undefined) return undefined;
+		const known = ID_SPECS[typeOf(strategy.property).name];
+		if (known !== undefined) return known;
+		const root = rootOf(strategy.property);
+		if (typeOf(root).name === "id") return undefined;
+		const schema = rawTypeOf(typeOf(root).schema) as {
+			readonly type?: unknown;
+		};
+		if (schema.type === "string") return "key";
+		if (schema.type === "integer") return "serial";
+		this.problems.add(
+			`the id of the entity "${name}" is made by an idOf whose property is neither a string nor an integer, which a spec cannot describe`,
+		);
+		return undefined;
+	}
+
+	/**
+	 * A key a record declares sensitive: its type, nothing of what it holds.
+	 * An object or a list is `json` (`json[]`), an enum a `string`.
+	 */
 	masked(field: unknown): JsonValue {
-		const described = this.field(field);
-		if (typeof described !== "object" || described === null) return described;
-		const { with: _with, default: _default, ...rest } = described as Json;
-		return compact(rest);
+		const optional = (value: boolean | undefined): Json =>
+			value === true ? { optional: true } : {};
+		if (isProperty(field)) {
+			const described = propertyField(fieldOf(field));
+			const type =
+				typeof described.type === "string"
+					? described.type
+					: described.enum !== undefined
+						? "string"
+						: "json";
+			return compact({ type, ...optional(described.optional === true) });
+		}
+		if (isBlueprintList(field)) {
+			return compact({ type: "json", list: true, ...optional(field.optional) });
+		}
+		const record = recordFieldOf(field);
+		return compact({
+			type: "json",
+			...optional(
+				record
+					? record.optional
+					: (field as { readonly optional?: boolean }).optional,
+			),
+		});
 	}
 
 	fields(properties: IBlueprintCollection): Json {
 		return Object.fromEntries(
-			Object.entries(properties).map(([key, field]) => [
-				key,
-				this.field(field),
-			]),
+			Object.entries(properties).map(([key, field]) => {
+				this.key(key);
+				return [key, this.field(field)];
+			}),
 		);
 	}
 
@@ -329,6 +439,7 @@ class ContractsWriter {
 			};
 		}
 		if (isBlueprintVariant(field)) {
+			this.key(field.key);
 			const of: Json = {};
 			for (const [tag, variant] of Object.entries(
 				field.variants as Readonly<Record<string, unknown>>,
@@ -362,10 +473,9 @@ class ContractsWriter {
 		readonly name: string;
 		readonly layer?: unknown;
 	}): string {
-		if (
-			!isExportedException(Thrown) &&
-			!Object.hasOwn(this.exceptions, Thrown.name)
-		) {
+		if (isExportedException(Thrown)) return Thrown.name;
+		this.claim(Thrown.name, "exception", Thrown);
+		if (!Object.hasOwn(this.exceptions, Thrown.name)) {
 			this.exceptions[Thrown.name] = { layer: String(Thrown.layer) };
 		}
 		return Thrown.name;
@@ -400,33 +510,54 @@ function routeOf(route: OperationRoute): Json {
 	};
 }
 
-/** Whether `operation` is listed with the `contracts` options. */
-function listed(
-	operation: OperationDescriptor,
-	contracts: NonNullable<HttpOptions["contracts"]>,
-): boolean {
-	const guarded =
-		operation.access !== undefined && operation.access.public !== true;
-	if (guarded && contracts.access !== "all") return false;
-	const { include } = contracts;
-	return (
-		include === undefined ||
-		include.includes(operation.id) ||
-		include.includes(operation.useCase)
-	);
-}
+/** Whether `operation` asks for an `access` other than `{ public: true }`. */
+const isGuarded = (operation: OperationDescriptor): boolean =>
+	operation.access !== undefined && operation.access.public !== true;
 
-/** The document of `contractsDocumentOf`, with the routes already computed. */
+/** Whether `operation` is named by `name` of `contracts.include`. */
+const isNamed = (operation: OperationDescriptor, name: string): boolean =>
+	operation.id === name || operation.useCase === name;
+
+/**
+ * The document of `contractsDocumentOf`, with the routes already computed.
+ * Throws `InvalidOutputStage` for a name of `include` that lists nothing, and
+ * for what would make the document an invalid spec, each reason named.
+ */
 export function contractsDocumentFrom(
 	operations: readonly OperationDescriptor[],
 	routes: ReadonlyMap<string, OperationRoute>,
 	contracts: NonNullable<HttpOptions["contracts"]>,
+	source: string,
 ): Json {
+	const fail = (reason: string) =>
+		new InvalidOutputStage({ source, details: { reason } });
+	const all = contracts.access === "all";
+	const { include } = contracts;
+	for (const name of include ?? []) {
+		const named = operations.filter((operation) => isNamed(operation, name));
+		if (named.length === 0) {
+			throw fail(
+				`${source}.contracts.include names "${name}", which is no operation id nor use case of the output.`,
+			);
+		}
+		if (!all && named.every(isGuarded)) {
+			throw fail(
+				`${source}.contracts.include names "${name}", whose access is not public, so contracts.access "public" leaves it out: set access: "all" to list it.`,
+			);
+		}
+	}
 	const writer = new ContractsWriter();
 	const useCases: Json = {};
 	for (const operation of operations) {
-		if (!listed(operation, contracts)) continue;
+		if (isGuarded(operation) && !all) continue;
+		if (
+			include !== undefined &&
+			!include.some((name) => isNamed(operation, name))
+		) {
+			continue;
+		}
 		if (Object.hasOwn(useCases, operation.useCase)) continue;
+		writer.claim(operation.useCase, "use case", operation.useCase);
 		const route = routes.get(operation.id) as OperationRoute;
 		const { response } = operation;
 		const errors = operation.errors.map((Thrown) =>
@@ -439,9 +570,6 @@ export function contractsDocumentFrom(
 			...(operation.tags.length > 0 ? { tags: [...operation.tags] } : {}),
 			...(operation.deprecated ? { deprecated: true } : {}),
 			route: routeOf(route),
-			...(operation.access === undefined
-				? {}
-				: { access: jsonOf(operation.access) }),
 			input: {
 				fields: writer.fields(
 					operation.input.properties as IBlueprintCollection,
@@ -456,6 +584,11 @@ export function contractsDocumentFrom(
 					},
 			...(errors.length > 0 ? { errors } : {}),
 		};
+	}
+	if (writer.problems.size > 0) {
+		throw fail(
+			`${source}.contracts cannot describe the output as a valid afora.json: ${[...writer.problems].join("; ")}.`,
+		);
 	}
 	const sections = {
 		records: writer.records,
@@ -479,18 +612,26 @@ export function contractsDocumentFrom(
  * the route it is served at (`basePath` and `route` of `options` applied),
  * its input and response written in place, its declared `errors`, and the
  * records, entities and exceptions they name. Nothing else: no repository,
- * provider, environment, step, `import`, command, output or exception
- * message. A sensitive key or property is described by its type, never
- * with a value; the other properties keep the options of `with` they were
- * given (`examples` and `default` included).
+ * provider, environment, step, `import`, command, output, `access` or
+ * exception message. A sensitive key or property is described by its type,
+ * never with a value: an object or a list held by a sensitive key is `json`,
+ * an enum a `string`. The other properties keep the options of `with` they
+ * were given (`examples` and `default` included).
  *
  * Without `options.contracts.access: "all"`, an operation with an `access`
  * other than `{ public: true }` is left out; with it, the operation is
- * listed with its `access`. `options.contracts.include` lists only the
- * operations it names (by id or use case name). A use case held by two
- * commands is listed once.
+ * listed as the others are, its authorization rules never.
+ * `options.contracts.include` lists only the operations it names (by id or
+ * use case name). A use case held by two operations is listed once, with
+ * the route of the first.
  *
- * @throws `InvalidOutputStage` as `operationRoutes` does.
+ * @throws `InvalidOutputStage` as `operationRoutes` does, for a name of
+ * `include` that matches no operation or only ones `access` leaves out, and
+ * when the document would not be a valid spec: names that are not
+ * PascalCase, taken twice (one namespace for use cases, records, entities
+ * and exceptions) or exported by `@afora/core`, keys a spec cannot write,
+ * an `idOf` whose property is neither a string nor an integer. Each reason
+ * is named; nothing is renamed.
  *
  * @example
  * ```ts
@@ -519,5 +660,6 @@ export function contractsDocumentOf(
 		operations,
 		operationRoutes(operations, options, "contracts"),
 		options.contracts ?? {},
+		"options",
 	) as { readonly version: 1; readonly [section: string]: JsonValue };
 }

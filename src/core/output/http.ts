@@ -238,6 +238,27 @@ function isServedPath(path: unknown): path is string {
 	);
 }
 
+/** `path` without the `/` it may end with, as routers match it. */
+const trimmed = (path: string): string =>
+	path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+
+/**
+ * Whether the route `pattern` (`/notes/{id}`, a `{name}` being one segment)
+ * matches the served `path`, so that one of them would hide the other.
+ */
+function patternMatches(pattern: string, path: string): boolean {
+	const want = trimmed(pattern).split("/");
+	const have = trimmed(path).split("/");
+	return (
+		want.length === have.length &&
+		want.every((segment, index) =>
+			/^\{[^/{}]+\}$/.test(segment)
+				? (have[index] as string).length > 0
+				: segment === have[index],
+		)
+	);
+}
+
 /** A request id worth propagating: visible ASCII, at most 200 characters. */
 const REQUEST_ID = /^[\x21-\x7e]{1,200}$/;
 const JSON_TYPE = "application/json";
@@ -390,8 +411,10 @@ function tokenCheckOf(
  *   `contracts.path` their contracts (`contractsDocumentOf`).
  *
  * Throws `InvalidOutputStage` (source `settings.source`) as `operationRoutes`
- * does, when `docs.path` or `contracts.path` is taken by a `get` route (or
- * by each other), and when `contracts.include` names no operation.
+ * does, when `docs.path` or `contracts.path` is matched by the pattern of a
+ * `get` route (`/.afora/{name}`) or by each other, and as
+ * `contractsDocumentOf` does (`include`, and what would make the contracts
+ * an invalid spec).
  */
 export function compileRoutes(
 	operations: readonly OperationDescriptor[],
@@ -722,13 +745,14 @@ export function compileRoutes(
 	let docs: RouteTable["docs"];
 	if (options.docs) {
 		const { path, info, servers } = options.docs;
-		if (
-			compiled.some((route) => route.method === "get" && route.path === path)
-		) {
+		const route = compiled.find(
+			(route) => route.method === "get" && patternMatches(route.path, path),
+		);
+		if (route) {
 			throw new InvalidOutputStage({
 				source,
 				details: {
-					reason: `${source}.docs.path "${path}" collides with a GET operation route.`,
+					reason: `${source}.docs.path "${path}" collides with the GET operation route "${route.path}".`,
 				},
 			});
 		}
@@ -782,28 +806,17 @@ export function compileRoutes(
 				source,
 				details: { reason: `${source}.contracts.path "${path}" ${reason}.` },
 			});
-		if (
-			compiled.some((route) => route.method === "get" && route.path === path)
-		) {
-			throw collides("collides with a GET operation route");
+		const route = compiled.find(
+			(route) => route.method === "get" && patternMatches(route.path, path),
+		);
+		if (route) {
+			throw collides(`collides with the GET operation route "${route.path}"`);
 		}
-		if (docs?.path === path) throw collides("is also docs.path");
-		for (const name of options.contracts.include ?? []) {
-			if (
-				!operations.some(
-					(operation) => operation.id === name || operation.useCase === name,
-				)
-			) {
-				throw new InvalidOutputStage({
-					source,
-					details: {
-						reason: `${source}.contracts.include names "${name}", which is no operation id nor use case of the output.`,
-					},
-				});
-			}
+		if (docs !== undefined && trimmed(docs.path) === trimmed(path)) {
+			throw collides("is also docs.path");
 		}
 		const text = JSON.stringify(
-			contractsDocumentFrom(operations, routes, options.contracts),
+			contractsDocumentFrom(operations, routes, options.contracts, source),
 		);
 		const headers = Object.freeze({ "content-type": JSON_TYPE });
 		contracts = Object.freeze({
