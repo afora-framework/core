@@ -111,6 +111,34 @@ function appWith(level: LogLevel = "debug", ...extra: ILogProvider[]) {
 }
 
 describe("the log of an application", () => {
+	test("SEC-57: a provider error holding a query and its parameters is logged without them", async () => {
+		const memory = memoryLogProvider();
+		const base = inMemoryProvider();
+		const app = applicationOf({
+			name: "notes",
+			entities: { Note },
+			repositories: { Notes },
+			useCases: { AddNote },
+			provider: {
+				...base,
+				insert: async () => {
+					throw Object.assign(
+						new Error("Failed query: insert into notes\nparams: test-value"),
+						{ query: "insert into notes", params: ["test-value"] },
+					);
+				},
+			},
+			log: { level: "debug", providers: [memory] },
+		});
+		const error = await new app.useCases.AddNote({ name: "a" })
+			.execute()
+			.catch((caught: unknown) => caught);
+		expect(String(error)).not.toContain("test-value");
+		expect(JSON.stringify(error)).not.toContain("test-value");
+		expect(memory.entries.some((entry) => entry.level === "error")).toBe(true);
+		expect(JSON.stringify(memory.entries)).not.toContain("test-value");
+	});
+
 	test("its use cases and their repository calls, at debug, with their time", async () => {
 		const { app, memory, events } = appWith();
 		await new app.useCases.AddNote({ name: "a" }).execute();

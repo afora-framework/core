@@ -112,7 +112,7 @@ Which application's logger: the one that bound the use case or command (`App.use
 | `use-case-failed` | warn or error | `useCase`, `ms`, `exception`            | A use case threw.                                            |
 | `command-failed`  | warn or error | `command`, `ms`, `exception`            | A command threw outside any use case (its context, its env). |
 
-A failure is `warn` when it is a declared exception (one made by `exceptionOf`, such as a not found or a conflict) and `error` when it is unexpected (an `UnexpectedError`: anything else thrown, wrapped by [`guard`](exceptions.md)). `exception` is its `toJSON()`: the name, layer, source, message and details of the step where it surfaced, and its `trace`.
+A failure is `warn` when it is a declared exception (one made by `exceptionOf`, such as a not found or a conflict) and `error` when it is unexpected (an `UnexpectedError`: anything else thrown, wrapped by [`guard`](exceptions.md)). `exception` is its `toJSON()`: the name, layer, source, message and details of the step where it surfaced, and its `trace`. The message of an error that holds a query with its bound parameters (a `query` and `params`, as the `DrizzleQueryError` of drizzle-orm, or a message that starts with `Failed query:`) is never copied: it reads `A database query failed; its SQL and parameters are not kept.`, here, in the `UnexpectedError` that wraps it and in `problemOf`.
 
 The same exception goes up through every use case and command that called the one that threw, each wrapping it. It is logged once, at the first of them that has a logger, keyed by its `origin`.
 

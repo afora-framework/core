@@ -1,4 +1,5 @@
 import { expect, expectTypeOf, test } from "bun:test";
+import { inspect } from "node:util";
 import { Type } from "typebox";
 import { blueprintOf } from "../../std/blueprint";
 import { blueprintPluginOf } from "../blueprint/blueprint-plugin";
@@ -6,7 +7,12 @@ import { ReservedBlueprintKey } from "../blueprint/exceptions";
 import { InvalidPropertyValue, PropertyRequired } from "../property/exceptions";
 import { propertyOf } from "../property/property";
 import { ExceptionLayers } from "./enums/exception-layers";
-import { Exception, exceptionOf, UNEXPECTED_ERROR } from "./exception";
+import {
+	Exception,
+	exceptionOf,
+	QUERY_ERROR_MESSAGE,
+	UNEXPECTED_ERROR,
+} from "./exception";
 import { guard } from "./guard";
 
 const Name = propertyOf({
@@ -120,6 +126,51 @@ test("from wraps an error that is not an exception", () => {
 	expect(exception.layer).toBe(ExceptionLayers.Repository);
 	expect(exception.cause).toBe(error);
 	expect(Exception.from(exception, scope)).toBe(exception);
+});
+
+test("SEC-57: from never copies the message of an error holding a query and its parameters", () => {
+	const scope = { layer: ExceptionLayers.Repository, source: "UserRepository" };
+	const query = Object.assign(
+		new Error(
+			"Failed query: insert into users values ($1)\nparams: test-value",
+		),
+		{ query: "insert into users values ($1)", params: ["test-value"] },
+	);
+	const wrapped = Exception.from(query, scope);
+	expect(wrapped.name).toBe(UNEXPECTED_ERROR);
+	expect(wrapped.message).toBe(QUERY_ERROR_MESSAGE);
+	expect(JSON.stringify(wrapped)).not.toContain("test-value");
+	expect(String(wrapped)).not.toContain("test-value");
+	// Its cause is a copy: printing it shows neither the query nor its parameters.
+	const cause = wrapped.cause as Error & { params?: unknown };
+	expect(cause).not.toBe(query);
+	expect(cause.message).toBe(QUERY_ERROR_MESSAGE);
+	expect(cause.params).toBeUndefined();
+	expect(inspect(wrapped)).not.toContain("test-value");
+	expect(inspect(cause)).not.toContain("test-value");
+	// A message made of the query alone is not copied either.
+	expect(
+		Exception.from(new Error("Failed query: select 1\nparams: "), scope)
+			.message,
+	).toBe(QUERY_ERROR_MESSAGE);
+	// Any other error keeps its message, a field named `params` alone included.
+	const other = Object.assign(new Error("boom"), { params: ["x"] });
+	expect(Exception.from(other, scope).message).toBe("boom");
+	expect(Exception.from(other, scope).cause).toBe(other);
+	// A query error among the causes counts too.
+	const outer = new Error("save failed", { cause: query });
+	const fromOuter = Exception.from(outer, scope);
+	expect(fromOuter.message).toBe(QUERY_ERROR_MESSAGE);
+	expect((fromOuter.cause as Error).message).toBe(QUERY_ERROR_MESSAGE);
+	expect((fromOuter.cause as Error).cause).toBeUndefined();
+	expect(inspect(fromOuter)).not.toContain("test-value");
+	// A plain error with a plain cause, a cycle included, stays as it was.
+	const inner = new Error("inner");
+	const plain = new Error("plain", { cause: inner });
+	(inner as Error & { cause?: unknown }).cause = plain;
+	const fromPlain = Exception.from(plain, scope);
+	expect(fromPlain.message).toBe("plain");
+	expect(fromPlain.cause).toBe(plain);
 });
 
 test("guard resolves an exception with a value", () => {
