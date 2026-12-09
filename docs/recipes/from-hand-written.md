@@ -34,7 +34,10 @@ insert(context, data)     -> TransactWriteItems: the entity + "U#Entry#slug" mar
 
 Your table holds items under your keys, not the package's. The option `legacy` describes your layout, and the provider reads both layouts and moves your items to its own while the application runs:
 
-<!-- docs:code skip: the legacy option of @afora/dynamodb 27.1, as packages/dynamodb/README.md shows it -->
+<!-- docs:code context
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+declare const client: DynamoDBClient;
+-->
 ```ts
 import { recordNameOf } from "@afora/core";
 import { dynamoDbProvider } from "@afora/dynamodb";
@@ -64,7 +67,7 @@ The old provider may have let in a duplicate, two entities with one unique value
 
 If you keep a provider of your own for another store, `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery` apply the query rules of `inMemoryProvider` for you (filter, order, page, expiry). In 27.1 they come from `@afora/core/adapters` and follow the compatibility policy. See [A custom provider](custom-provider.md) and [Testing a provider](../repositories.md#testing-a-provider).
 
-Full doc: [@afora/dynamodb](../../packages/dynamodb/README.md), in particular "Indexes" and "Adopting a table written by hand".
+Full doc: [@afora/dynamodb](../../packages/dynamodb/README.md), in particular [Indexes](../../packages/dynamodb/README.md#indexes) and [Adopting a table written by hand](../../packages/dynamodb/README.md#adopting-a-table-written-by-hand).
 
 ## An update that overwrites
 
