@@ -22,6 +22,7 @@ import {
 	freshTable,
 	localClient,
 	miniDynamo,
+	recordingClient,
 } from "./support";
 
 afterAll(dropTables);
@@ -240,6 +241,74 @@ describe("a table written by a hand-written provider, through a DynamoDB that ho
 		});
 		expect(await provider.count(context)).toBe(0);
 		expect("legacyRemaining" in provider).toBe(false);
+	});
+});
+
+describe("a read while another instance moves the entity it reads (#261)", () => {
+	/**
+	 * A client over `dynamo` that, once a read of the current layout of the
+	 * repository has its answer, lets another provider move `a` before
+	 * giving it: the read of the legacy layout comes after the move. For a
+	 * `BatchGetItem` the answer loses its legacy items, as if they were read
+	 * after the move.
+	 */
+	function racing(dynamo: ReturnType<typeof miniDynamo>) {
+		const mover = withLegacy(dynamo.client as never);
+		const send = dynamo.client.send.bind(dynamo.client);
+		let moved = false;
+		const { client } = recordingClient(async (given) => {
+			const command = given as {
+				input: Record<string, unknown>;
+				constructor: { name: string };
+			};
+			const answer = (await send(command as never)) as Record<string, unknown>;
+			const text = JSON.stringify(command.input);
+			if (moved || !text.includes("EntriesRepository")) return answer;
+			if (!/Get|Query/.test(command.constructor.name)) return answer;
+			moved = true;
+			await mover.update(context, row("a", "alpha", "moved"));
+			const responses = answer.Responses as
+				| Record<string, Record<string, unknown>[]>
+				| undefined;
+			if (responses)
+				return {
+					Responses: {
+						t: (responses.t ?? []).filter(
+							(item) =>
+								!["E#Entry a", "U#Entry#slug alpha"].includes(
+									`${item.pk} ${item.sk}`,
+								),
+						),
+					},
+				};
+			return answer;
+		});
+		return withLegacy(client as never);
+	}
+
+	test("by id, the entity is found at one key or the other", async () => {
+		const provider = racing(miniDynamo({ t: OLD }));
+		expect((await provider.findOne(context, { where: { id: "a" } }))?.id).toBe(
+			"a",
+		);
+	});
+
+	test("by a list of ids and by a unique key, the entity is found", async () => {
+		const byIds = racing(miniDynamo({ t: OLD }));
+		const rows = await byIds.findMany(context, {
+			where: { id: { in: ["a", "b"] } },
+		});
+		expect(rows.map((one) => one.id)).toEqual(["a", "b"]);
+		const bySlug = racing(miniDynamo({ t: OLD }));
+		expect(
+			(await bySlug.findOne(context, { where: { slug: "alpha" } }))?.id,
+		).toBe("a");
+	});
+
+	test("a listing finds it in one partition or the other", async () => {
+		const provider = racing(miniDynamo({ t: OLD }));
+		const rows = await provider.findMany(context, { orderBy: [{ key: "id" }] });
+		expect(rows.map((one) => one.id)).toEqual(["a", "b"]);
 	});
 });
 

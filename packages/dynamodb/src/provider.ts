@@ -649,13 +649,19 @@ export function dynamoDbProvider(
 
 	// ── reads ───────────────────────────────────────────────────────────────
 
-	/** The entity of `id`: at its current key, else at its legacy one. */
+	/**
+	 * The entity of `id`: at its current key, else at its legacy one, else at
+	 * its current key again, as a move between the first two reads (from the
+	 * legacy key to the current one, in one transaction) leaves it at neither
+	 * when they are read.
+	 */
 	async function getItem(
 		context: RepositoryContext,
 		id: string,
 	): Promise<EntityItem | undefined> {
-		for (const Key of [entityKey(context, id), legacyEntityKey(context, id)]) {
-			if (Key === undefined) continue;
+		const current = entityKey(context, id);
+		const old = legacyEntityKey(context, id);
+		for (const Key of old === undefined ? [current] : [current, old, current]) {
 			const { Item } = await db.send(
 				new GetCommand({ TableName, Key, ConsistentRead: true }),
 			);
@@ -687,6 +693,35 @@ export function dynamoDbProvider(
 			onExhausted: () => exhausted(context, "BatchGetItem"),
 		});
 
+	const keyText = (key: ItemKey): string => `${key.pk}\u0000${key.sk}`;
+
+	/**
+	 * The items at the current and the legacy key of each pair, in one
+	 * `BatchGetItem`. `BatchGetItem` reads each key on its own, so a move
+	 * between the two reads of a pair finds neither: the current keys of
+	 * those pairs are read once more.
+	 */
+	async function getPairs(
+		context: RepositoryContext,
+		pairs: readonly (readonly [ItemKey | undefined, ItemKey | undefined])[],
+	): Promise<Record<string, unknown>[]> {
+		const keys = new Map<string, ItemKey>();
+		for (const key of pairs.flat())
+			if (key !== undefined) keys.set(keyText(key), key);
+		const found = await batchGet(context, [...keys.values()]);
+		const hit = new Set(
+			found.map((item) => keyText(item as unknown as ItemKey)),
+		);
+		const again = new Map<string, ItemKey>();
+		for (const [current, old] of pairs) {
+			if (current === undefined || old === undefined) continue;
+			if (!hit.has(keyText(current)) && !hit.has(keyText(old)))
+				again.set(keyText(current), current);
+		}
+		if (again.size === 0) return found;
+		return [...found, ...(await batchGet(context, [...again.values()]))];
+	}
+
 	/** The entities of `ids`, in the order of their sort keys, as a query gives them. */
 	async function getMany(
 		context: RepositoryContext,
@@ -702,13 +737,13 @@ export function dynamoDbProvider(
 				),
 			),
 		];
-		const keys = unique.flatMap((id) => {
-			const old = legacyEntityKey(context, id);
-			return old === undefined
-				? [entityKey(context, id)]
-				: [entityKey(context, id), old];
-		});
-		const items = (await batchGet(context, keys)) as unknown as EntityItem[];
+		const items = (await getPairs(
+			context,
+			unique.map((id) => [
+				entityKey(context, id),
+				legacyEntityKey(context, id),
+			]),
+		)) as unknown as EntityItem[];
 		return currentFirst(context, items)
 			.sort((a, b) => (a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : 0))
 			.map((item) => item.data);
@@ -740,18 +775,18 @@ export function dynamoDbProvider(
 		key: string,
 		values: readonly unknown[],
 	): Promise<unknown[]> {
-		const keys = new Map<string, ItemKey>();
-		for (const value of values) {
-			const sk = markerOf(value);
-			if (byteLength(sk) <= MAX_SORT_KEY_BYTES)
-				keys.set(`${uniquePk(context.name, key)}\u0000${sk}`, {
-					pk: uniquePk(context.name, key),
-					sk,
-				});
-			const old = legacyMarkerKey(context, key, value);
-			if (old !== undefined) keys.set(`${old.pk}\u0000${old.sk}`, old);
-		}
-		const markers = await batchGet(context, [...keys.values()]);
+		const markers = await getPairs(
+			context,
+			values.map((value) => {
+				const sk = markerOf(value);
+				return [
+					byteLength(sk) <= MAX_SORT_KEY_BYTES
+						? { pk: uniquePk(context.name, key), sk }
+						: undefined,
+					legacyMarkerKey(context, key, value),
+				] as const;
+			}),
+		);
 		return markers.map((marker) => marker.id);
 	}
 
@@ -773,15 +808,20 @@ export function dynamoDbProvider(
 		} while (ExclusiveStartKey);
 	}
 
-	/** The rows of the partition of `context`, and of its legacy one, in id order. */
+	/**
+	 * The rows of the partition of `context`, and of its legacy one, in id
+	 * order. The legacy partition is read first: an entity moved while they
+	 * are read is then in the one read or the other, never in neither.
+	 */
 	async function partition(
 		context: RepositoryContext,
 	): Promise<RepositoryData[]> {
 		const items: EntityItem[] = [];
-		for await (const item of itemsOf(entityPk(context.name))) items.push(item);
 		const old = legacyPk(context);
+		if (old !== undefined)
+			for await (const item of itemsOf(old)) items.push(item);
+		for await (const item of itemsOf(entityPk(context.name))) items.push(item);
 		if (old === undefined) return items.map((item) => item.data);
-		for await (const item of itemsOf(old)) items.push(item);
 		return currentFirst(context, items)
 			.sort((a, b) => (a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : 0))
 			.map((item) => item.data);
