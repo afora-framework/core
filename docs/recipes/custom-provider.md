@@ -42,4 +42,39 @@ A provider is an object with `findOne`, `findMany`, `insert`, `update`, `remove`
 
 This one delegates to `inMemoryProvider()`. A real provider turns each method into a query of its store, throws `RepositoryUniqueViolation` for a unique key already held and `RepositoryEntityNotFound` for an unknown id on `update` and `remove`, and keeps one table per `recordNameOf(context.entity)`. To check it, run `providerContract` of `@afora/core/testing` against it, as `recipes.test.ts` does for this one.
 
+## The query rules
+
+A store that cannot filter, order or page by itself (a key-value store, a file, a cache) still has to answer `findMany`, `findOne` and `count` as `inMemoryProvider` does, and `providerContract` fails a provider that does not. `@afora/core/adapters` exports the rules `inMemoryProvider` applies, so a provider reads the rows it can reach and leaves the rest to them:
+
+- `selectRows(rows, query, expiry?)` gives the rows of a `ProviderQuery` after `where`, `orderBy`, `after`, `offset` and `limit`, with deleted and expired rows left out unless the query asks for them. `expiry` is `context.expiry?.key`.
+- `matchesQuery(data, query, expiry?, now?)` tells whether one row is a row of the query; it is what `count` needs, since a count takes no order or page.
+- `sameValue(a, b)` compares two values the way `where` does (dates by time, arrays and objects by structure, independent of key order), for a provider that checks a unique key itself.
+- `prepareQuery(context, input, map?, options?)` validates a query given to a repository (unknown fields, `limit`, `orderBy`) and throws `InvalidRepositoryQuery`; `map` turns each value into the one the store keeps.
+
+```ts
+import type {
+	ProviderQuery,
+	RepositoryContext,
+	RepositoryData,
+} from "@afora/core/adapters";
+import { matchesQuery, selectRows } from "@afora/core/adapters";
+
+// `read` is whatever the store gives for one entity: every row it holds.
+declare function read(context: RepositoryContext): Promise<RepositoryData[]>;
+
+export const rules = {
+	findMany: async (context: RepositoryContext, query: ProviderQuery = {}) =>
+		selectRows(await read(context), query, context.expiry?.key),
+
+	count: async (context: RepositoryContext, query: ProviderQuery = {}) => {
+		const expiry = context.expiry?.key;
+		return (await read(context)).filter((row) =>
+			matchesQuery(row, query, expiry),
+		).length;
+	},
+};
+```
+
+A provider that can ask its store for less (an index, a key range) narrows the rows first and hands what is left to `selectRows`, as `@afora/dynamodb` does. The four functions are stable, from `@afora/core/adapters` ([API tiers](../api-tiers.md)); `@afora/core/experimental` still re-exports them, deprecated, for one release.
+
 More: [Repositories](../repositories.md) (the provider interface, testing a provider), [Testing](../testing.md), [API tiers](../api-tiers.md).
