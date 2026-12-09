@@ -1,6 +1,14 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+	basename,
+	dirname,
+	isAbsolute,
+	join,
+	relative,
+	resolve,
+	sep,
+} from "node:path";
 import {
 	boundaryIssues,
 	COLLECTION_KEYS,
@@ -183,6 +191,12 @@ export async function targetSpec(
 	if (real === undefined) throw refused();
 	const node = (await chainOf(project)).get(real);
 	if (!node || inTooling(node.file.path)) throw refused();
+	// An `extends` can name any file, but a tool writes afora.json files only.
+	if (basename(node.file.path) !== SPEC_FILE) {
+		throw new ToolError(
+			`${JSON.stringify(arg)} is in the project's extends chain but is not an ${SPEC_FILE}: \`${name}\` names an ${SPEC_FILE} file only, and nothing else is read or written.`,
+		);
+	}
 	return node.file;
 }
 

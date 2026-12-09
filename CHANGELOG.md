@@ -159,7 +159,7 @@ An application that `afora.json` describes further: entities with methods and th
 
 ### Editing the specs a project extends (#281)
 
-- `@afora/mcp`: the tools that read, edit, validate and generate a spec take `spec` (`path` for `afora_spec_write`), the path of a spec that the root `afora.json` extends, at any depth. A spec outside that chain is refused. A change to an extended spec is written when it stays valid on its own, and the issues it causes in the root are reported with the file they are in. See [Specs the project extends](packages/mcp/README.md#specs-the-project-extends).
+- `@afora/mcp`: the tools that read, edit, validate and generate a spec take `spec` (`path` for `afora_spec_write`), the path of a spec that the root `afora.json` extends, at any depth. A spec outside that chain, or a file of it that is not named `afora.json`, is refused. A change to an extended spec is written when it stays valid on its own, and the issues it causes in the root are reported with the file they are in. See [Specs the project extends](packages/mcp/README.md#specs-the-project-extends).
 
 ### The services of an extended package are typed (#280)
 

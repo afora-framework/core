@@ -404,3 +404,24 @@ describe("the spec argument: a change to an extended spec is checked in the root
 		expect(result.data.valid).toBe(true);
 	});
 });
+
+describe("what the issues of a member's extends say", () => {
+	test("an absolute path in the extends of a member is not quoted (#278)", async () => {
+		const outside = await mkdtemp(join(tmpdir(), "afora-abs-"));
+		projects.push(outside);
+		const abs = join(outside, "afora.json");
+		await writeFile(abs, json({ version: 1, name: "OUT" }));
+		const { dir, client } = await open();
+		await writeFile(
+			join(dir, "packages/lib/afora.json"),
+			json({ ...lib, extends: ["../base/afora.json", abs] }),
+		);
+		const result = await client.call("afora_spec_validate", {
+			spec: "packages/lib/afora.json",
+		});
+		const out = JSON.stringify(result.data.issues);
+		expect(out).toContain("extends entry 1");
+		expect(out).not.toContain(outside);
+		expect(out).not.toContain(dir);
+	});
+});
