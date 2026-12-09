@@ -906,3 +906,29 @@ describe("repositories", () => {
 		);
 	});
 });
+
+describe("keys of an object's prototype (#301)", () => {
+	for (const key of ["__proto__", "constructor", "prototype"]) {
+		test(`"${key}" is refused as a field key of a blueprint, a record, an inline blueprint and a use case (#301)`, () => {
+			const fields = JSON.parse(`{"${key}": "text", "x": "text"}`);
+			const specs: Spec[] = [
+				{ version: 1, blueprints: { B: { fields } } },
+				{ version: 1, records: { R: { fields } } },
+				{ version: 1, blueprints: { B: { fields: { inner: { fields } } } } },
+			];
+			for (const spec of specs) {
+				const issues = validateSpec(spec);
+				expect(issues.map((issue) => issue.code)).toContain("reserved_key");
+				expect(issues.some((issue) => issue.path.at(-1) === key)).toBe(true);
+			}
+		});
+	}
+});
+
+test("generate refuses a field key __proto__ instead of dropping it in silence (#301)", async () => {
+	const { generate, InvalidSpecError } = await import("../src");
+	const spec = JSON.parse(
+		'{"version":1,"blueprints":{"P":{"fields":{"__proto__":"text","x":"text"}}}}',
+	);
+	expect(() => generate(spec)).toThrow(InvalidSpecError);
+});

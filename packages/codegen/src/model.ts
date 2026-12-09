@@ -711,8 +711,16 @@ export function parseFields(
 	let ok = true;
 	for (const [key, field] of Object.entries(value)) {
 		const parsed = parseField(field, [...path, key], issues);
-		if (parsed) fields[key] = parsed;
-		else ok = false;
+		// Defined, not assigned: a key "__proto__" stays a key of its own for
+		// `validateSpec` to refuse, instead of setting the prototype.
+		if (parsed) {
+			Object.defineProperty(fields, key, {
+				value: parsed,
+				enumerable: true,
+				writable: true,
+				configurable: true,
+			});
+		} else ok = false;
 	}
 	return ok ? fields : undefined;
 }

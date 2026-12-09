@@ -30,6 +30,12 @@ import type {
 	StageCatalogEntry,
 } from "./spec/types";
 import { validateSpec } from "./validate";
+import {
+	generateValidators,
+	type ValidatorsOptions,
+	type ValidatorsResult,
+} from "./validators";
+import { generateApplicationValidators } from "./validators/application";
 import { writeGenerated } from "./write";
 
 const USAGE = `afora-codegen: generate @afora/core code from an afora.json
@@ -47,6 +53,10 @@ Usage:
   afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
                                                     fail when the lock is stale or a change
                                                     is not declared
+  afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--services module]
+                                                    write validators for a client, which parse
+                                                    as the blueprints do without @afora/core
+                                                    (to <output.dir>/validators, or --out)
   afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--import key=./file.ts#name]...
                                                     print a diagram of the application
   afora-codegen init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
@@ -70,6 +80,10 @@ with a hand-written execute ("useCases.<Name>") or a run function of a steps use
 ("useCases.<Name>.run.<name>"), a command handler ("commands.<Name>.events" or
 "commands.<Name>.onEventError"), a publisher ("publishers.<key>"), a service ("services.<name>"), a stage written by hand
 or a sink given hooks ("outputs.<Name>.pipe.<index>") or an upgrade step of an entity ("entities.<Name>.upgrade.<n>").
+validators writes one module per property, blueprint, record and entity (the JSON of a
+record or entity, as <Name>Json) and a runtime.ts they share; a declaration it cannot write
+(an opaque property, a field holding a record) is reported and fails the command, unless
+--allow-skipped. --providers, --stages, --policies and --services are read as for generate.
 schema lock refuses to replace a lock when a change needs a declaration the code lacks
 (a fill, renamedFrom, previousNames or an upgrade step) unless --force; schema check prints
 an upgrade stub for each missing step.
@@ -211,6 +225,82 @@ async function schema(args: string[]): Promise<number> {
 		);
 	}
 	return 1;
+}
+
+/** `validators`: writes the validators of a spec or of an application; gives the exit code. */
+async function validators(args: string[]): Promise<number> {
+	const out = flag(args, "--out");
+	const allowSkipped = args.includes("--allow-skipped");
+	const options: ValidatorsOptions = {
+		...(await catalogOptions(args)),
+		...(out ? { dir: out } : {}),
+	};
+	const target = args.find((arg) => arg !== "--allow-skipped");
+	let result: ValidatorsResult;
+	let root: string;
+	if (target?.includes("#")) {
+		const app = await loadApplication(target, "validators");
+		if (!app) return 1;
+		result = generateApplicationValidators(app, options);
+		root = process.cwd();
+	} else {
+		const file = resolve(target ?? "afora.json");
+		const { spec, extended } = await loadSpec(file);
+		const issues = validateSpec(spec, extended, options);
+		if (issues.length > 0) {
+			report(issues);
+			return 1;
+		}
+		result = generateValidators(spec, extended, options);
+		root = dirname(file);
+	}
+	const written = await writeGenerated(root, result.files);
+	if (written.refused.length > 0) {
+		for (const item of written.refused) {
+			console.error(`refused ${item.path}: ${item.reason}`);
+		}
+		return 1;
+	}
+	for (const path of written.written) console.log(`wrote ${path}`);
+	if (written.written.length === 0) console.log("Everything is up to date.");
+	for (const item of result.issues) {
+		console.error(
+			`skipped ${item.path.join(".")}: [${item.code}] ${item.message}`,
+		);
+	}
+	if (result.issues.length > 0) {
+		console.error(
+			`${result.issues.length} declaration${result.issues.length === 1 ? " has" : "s have"} no validator.`,
+		);
+		return allowSkipped ? 0 : 1;
+	}
+	return 0;
+}
+
+/** The catalogs `--providers`, `--stages`, `--policies` and `--services` name, taken out of `args`. */
+async function catalogOptions(args: string[]): Promise<CodegenOptions> {
+	const providers = await loadCatalog<ProviderCatalogEntry>(
+		flag(args, "--providers"),
+		"providers",
+	);
+	const stages = await loadCatalog<StageCatalogEntry>(
+		flag(args, "--stages"),
+		"stages",
+	);
+	const policies = await loadCatalog<EventPolicyCatalogEntry>(
+		flag(args, "--policies"),
+		"policies",
+	);
+	const services = await loadCatalog<ServiceCatalogEntry>(
+		flag(args, "--services"),
+		"services",
+	);
+	return {
+		...(providers ? { providers } : {}),
+		...(stages ? { stages } : {}),
+		...(policies ? { policies } : {}),
+		...(services ? { services } : {}),
+	};
 }
 
 /** `diagram`: a diagram of a spec, or of an application through `extract`; gives the exit code. */
@@ -403,6 +493,7 @@ export async function main(argv: string[]): Promise<number> {
 			return 0;
 		}
 		if (command === "schema") return await schema(args);
+		if (command === "validators") return await validators(args);
 		if (command === "diagram") return await diagram(args);
 		if (command === "init") return await init(args);
 		if (command === "extract") {

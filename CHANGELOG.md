@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Validators for a client (#301)
+
+- `afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped]` writes one validator per property, blueprint, record and entity, for a client that should not load `@afora/core` or TypeBox. A record or an entity `Name` gives `NameJson`, which checks what its `toJSON()` gives, and the inline input and response of a use case `Name` give `NameInput` and `NameResponse`. Any name a spec allows works, `Validator` included, and the code type-checks on a strict client without the DOM library (a file is typed `FileLike`). Each validator has `safeParse` and `~standard` (Standard Schema V1, vendor `afora`) and exports its output type; the folder holds a `runtime.ts` they share. See [Validators for a client](docs/client-validators.md).
+- A validator gives what the blueprint gives for every value: the same value, with the steps of the Std properties (trim, lowercase, `toSlug`...), or the same issues (`code`, `path`, `message`, `source`, order, at most 100). A differential test of `@afora/codegen` compares both on more than 120,000 values of ten fixtures (twelve specs), and another checks the messages, keywords and formats the runtime copies against TypeBox, and its `toSlug` against the one of `@afora/core`.
+- 7.2 kB gzipped for the flat object of the benchmarks with its runtime, against 57.4 kB for `@afora/core/client`, and 8.3 kB for a form of forty fields: the runtime is about 7 kB, paid once, and a validator adds 0.2 to 1.1 kB. `bun run bench:guard` holds them under 8 kB (`afora-aot`) and 10 kB (`afora-aot-realistic`). A validator checks and normalizes a value; records, entities, `unique` keys and use cases stay on the server.
+- What has no validator is reported, never dropped: an opaque property (a `propertyOf` with steps of its own, `jsonOf({ schema })`, `SchemaProperty`), a field or a variant of a blueprint that holds a record, a schema with a keyword or format the runtime does not check, what `@afora/core` refuses to build (`build_failed`), and what uses them. The command prints each and exits `1`, unless `--allow-skipped`.
+- `generateValidators(spec, extended?, { dir? })` and `generateApplicationValidators(app, { dir? })` in `@afora/codegen` give the same files and issues, and write nothing.
+- `validateSpec` refuses `__proto__`, `constructor` and `prototype` as field keys (`reserved_key`), which `@afora/core` refuses as keys of a blueprint. A field `__proto__` was dropped by `generate` without a word.
+
 ### Typed MCP results (#307)
 
 - Each tool of `mcpTools` has an `outputSchema`, the JSON Schema of the operation response as it is sent, inline like `inputSchema`. `McpToolDefinition.outputSchema` is optional on the type. A response made by `listOf` is described as `{ items: [...] }`, since MCP asks for an object, and a sensitive key as it is sent, the string `"********"`.
