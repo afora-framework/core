@@ -5,6 +5,8 @@ import {
 	commandOf,
 	entityOf,
 	inMemoryProvider,
+	openapi,
+	outputOf,
 	repositoryOf,
 	StdUseCases,
 } from "../../index";
@@ -81,6 +83,31 @@ describe("create with computed keys", () => {
 			"note",
 		]);
 		expect(add?.generic?.options).toMatchObject({ computed: ["position"] });
+	});
+
+	test("the key is absent from the OpenAPI request body of the create operation (#247)", () => {
+		const Lessons = domain();
+		const document = outputOf({
+			name: "School",
+			commands: [command(Lessons)],
+			pipe: [openapi({ info: { title: "School", version: "1.0.0" } })],
+		}).build();
+		const operations = Object.values(document.paths).flatMap((item) =>
+			Object.values(item as Record<string, unknown>),
+		) as {
+			requestBody?: {
+				content: Record<string, { schema: { properties: object } }>;
+			};
+		}[];
+		expect(operations).toHaveLength(1);
+		const schema = operations[0]?.requestBody?.content["application/json"]
+			?.schema as { properties: Record<string, unknown> };
+		expect(Object.keys(schema.properties)).toEqual([
+			"moduleId",
+			"title",
+			"note",
+		]);
+		expect(schema.properties).not.toHaveProperty("position");
 	});
 
 	test("a before that forgets the key is a validation error naming it", async () => {

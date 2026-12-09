@@ -84,6 +84,7 @@ export const librarySpec: Spec = {
 				maybe: "MaybePages",
 				rating: "Rating?",
 				price: "Money",
+				cost: { money: { currency: "BRL", min: 0 }, optional: true },
 				secret: "Secret?",
 				note: "Note?",
 				shelf: "Shelf",
