@@ -661,6 +661,45 @@ describe("app.migrate", () => {
 		expect(check.entities.Entry?.upgraded).toBe(3);
 	});
 
+	test("reports the rows a provider holds in a legacy layout, before and after apply moves them", async () => {
+		const { provider } = await seeded();
+		let left = 2;
+		const adopting = {
+			...provider,
+			capabilities: provider.capabilities,
+			async migrate() {
+				left = 0;
+			},
+			async legacyRemaining() {
+				return left;
+			},
+		};
+		for (const made of [false, true]) {
+			left = 2;
+			const app = applicationOf({
+				name: "cms",
+				entities: { Entry },
+				repositories: { Entries },
+				provider: made ? providerFrom(() => adopting) : adopting,
+			});
+			if (made) await app.start();
+			const check = await app.migrate({ mode: "check" });
+			expect(check.entities.Entry?.legacyRemaining).toBe(2);
+			const apply = await app.migrate({ mode: "apply" });
+			expect(apply.entities.Entry?.legacyRemaining).toBe(0);
+			if (made) await app.stop();
+		}
+		// A provider without it: the report has no such count.
+		const plain = applicationOf({
+			name: "cms",
+			entities: { Entry },
+			repositories: { Entries },
+			provider,
+		});
+		const report = await plain.migrate({ mode: "check" });
+		expect(report.entities.Entry).not.toHaveProperty("legacyRemaining");
+	});
+
 	describe("the migration journal", () => {
 		/** A provider over `provider` counting the plans given to `migrate`. */
 		function counting(

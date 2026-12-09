@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 592 exports.
+Tier: stable. 600 exports.
 
 ### Access
 
@@ -198,6 +198,16 @@ What an application gives the factories it runs on start (`providerFrom`,
 
 The application provider is made by `providerFrom` and the application has
 not been started: `await app.start()` creates it.
+
+### ApplicationReplacementOptions
+
+*interface* · tier: stable · `import type { ApplicationReplacementOptions } from "@afora/core"`
+
+The options of `app.with`. `complete: true` holds the fake of each
+repository it replaces to every action the repository declares, and
+`complete: ["Payments"]` only those of the keys named; a fake that lacks
+one throws `InvalidApplicationDeclaration`. Without it, an action a fake
+leaves out runs on the real repository.
 
 ### ApplicationReplacementSettings
 
@@ -973,6 +983,8 @@ What the {@link Exception } constructor takes: the scope (`layer` and
 *enum* · tier: stable · `import { ExceptionLayers } from "@afora/core"`
 
 The layer of the application an exception was raised or passed through.
+The set is closed: only afora's own layers, and a package cannot declare
+one of its own.
 
 ### ExceptionMessage
 
@@ -1325,6 +1337,15 @@ An integer. Narrow it with `Integer.with({ min, max })`.
 `app.start()` found environments whose variables are missing or rejected;
 `details.environments` gives the keys of each, by name.
 
+### InvalidBlueprintValue
+
+*const* · tier: stable · `import { InvalidBlueprintValue } from "@afora/core"`
+
+`parse` of a blueprint, a list or a variant got a value that `safeParse`
+rejects; `details.issues` holds every issue (not enumerable), and the
+message comes from the first. `source` is `"blueprint"`, `"list"` or
+`"variant"`.
+
 ### InvalidBlueprintVariant
 
 *const* · tier: stable · `import { InvalidBlueprintVariant } from "@afora/core"`
@@ -1429,6 +1450,14 @@ A schema given to `jsonOf` or `checkJsonSchema` that is not a JSON Schema (draft
 *const* · tier: stable · `import { InvalidLogDeclaration } from "@afora/core"`
 
 `logProviderOf`, `logFrom` or the `log` of an application got something it cannot use.
+
+### InvalidMoneyAmount
+
+*const* · tier: stable · `import { InvalidMoneyAmount } from "@afora/core"`
+
+A decimal string or an amount that `moneyFromDecimal` or `moneyToDecimal`
+cannot take: not a plain decimal of the currency's decimals, or not a safe
+integer of minor units. `details` holds the `value`, the `currency` and its `decimals`.
 
 ### InvalidMoneyOptions
 
@@ -2149,6 +2178,18 @@ bound the command nor the started application declares.
 What a query takes for a value of type `Value`: an entity, or a list of
 them, can be given by id, as repositories store entities by their ids.
 
+### RandomSource
+
+*type* · tier: stable · `import type { RandomSource } from "@afora/core"`
+
+Fills `bytes` with random values; `crypto.getRandomValues` is one.
+
+### RandomSourceRequired
+
+*const* · tier: stable · `import { RandomSourceRequired } from "@afora/core"`
+
+No source of random bytes is available: the runtime has no `crypto.getRandomValues`.
+
 ### RecordBuilder
 
 *type* · tier: stable · `import type { RecordBuilder } from "@afora/core"`
@@ -2742,6 +2783,27 @@ Makes the value of a service for a call; may be async.
 A use case read a service (see `serviceOf`) that nothing gives it: no
 application binds the name in its `services`, and `execute` was not given a
 value for it. `details.service` is the name of the service.
+
+### ServiceOf
+
+*type* · tier: stable · `import type { ServiceOf } from "@afora/core"`
+
+What the factory of the service `Name` of `Application` makes, awaited:
+the value a use case that depends on it reads. A service the application
+gets through `extends` is found too; a name it does not have is an error.
+
+**Example**
+
+```ts
+import { applicationOf, type ServiceOf, serviceOf } from "@afora/core";
+
+const App = applicationOf({
+	name: "content",
+	services: { cache: () => new Map<string, string>() },
+});
+// Map<string, string>
+const Cache = serviceOf<ServiceOf<typeof App, "cache">>("cache");
+```
 
 ### ServiceOutsideExecution
 
@@ -3621,8 +3683,8 @@ an object of use case classes, or a function of the standard use cases
 
 *function* · tier: stable · `import { configure } from "@afora/core"`
 
-Replaces the password hasher, the id generator and/or the clock of the
-process; `withRuntime` and the `runtime` of an application come first.
+Replaces the password hasher, the id generator, the random source and/or
+the clock of the process; `withRuntime` and the `runtime` of an application come first.
 
 ### consoleLogProvider
 
@@ -4117,6 +4179,27 @@ Keeps every line in `entries`, for tests.
 
 Keeps every span in `spans`, with its parent, for tests.
 
+### moneyFromDecimal
+
+*function* · tier: stable · `import { moneyFromDecimal } from "@afora/core"`
+
+Reads a decimal string of major units (`"12.34"`) as an integer of minor
+units (`1234` for `"BRL"`), by the decimals of `currency`. Only a plain
+decimal is read: an optional `-`, digits, and a `.` with 1 to as many
+digits as the currency has; no exponent, space, separator or `+`. More
+decimals than the currency has are rejected, never rounded; `"-0"` is 0.
+Throws `InvalidMoneyAmount` for anything else, or an amount that is not a
+safe integer of minor units.
+
+**Example**
+
+```ts
+import { moneyFromDecimal } from "@afora/core";
+
+moneyFromDecimal("12.34", "BRL"); // 1234
+moneyFromDecimal("1000", "JPY"); // 1000
+```
+
 ### moneyOf
 
 *function* · tier: stable · `import { moneyOf } from "@afora/core"`
@@ -4146,6 +4229,24 @@ const Order = blueprintOf((ctx) => ({
 }));
 Order.safeParse({ total: { amount: 1999, currency: "USD" } });
 // { value: { total: { amount: 1999, currency: "USD" } } }
+```
+
+### moneyToDecimal
+
+*function* · tier: stable · `import { moneyToDecimal } from "@afora/core"`
+
+Writes an integer of minor units as a decimal string of major units, with
+every decimal of `currency` (`"12.30"` for 1230 `"BRL"`, `"1000"` for
+`"JPY"`); the inverse of `moneyFromDecimal`. Throws `InvalidMoneyAmount`
+when `amount` is not a safe integer.
+
+**Example**
+
+```ts
+import { moneyToDecimal } from "@afora/core";
+
+moneyToDecimal(1234, "BRL"); // "12.34"
+moneyToDecimal(-5, "BHD"); // "-0.005"
 ```
 
 ### openapi
@@ -4623,8 +4724,8 @@ stored.
 *function* · tier: stable · `import { withRuntime } from "@afora/core"`
 
 Runs `fn` with `services` in place of those of the application running
-the call and of `configure`: the hasher, the id generator and the clock
-that `fn` and what it calls read, entities and repositories included. A
+the call and of `configure`: the hasher, the id generator, the random source and
+the clock that `fn` and what it calls read, entities and repositories included. A
 service it is not given stays as it was. Calls nest, the inner one winning
 each service it gives, and the services in force before come back when
 `fn` returns or throws. Gives what `fn` returns, a promise included.
@@ -4633,7 +4734,7 @@ Where the runtime has `AsyncLocalStorage` (Bun, Node, Deno, Workers with
 `nodejs_compat`), the services follow `fn` across awaits; elsewhere they
 cover only its synchronous part, up to its first `await`.
 
-**Throws** {TypeError} when `services` holds something other than a hasher, an id generator or a clock.
+**Throws** {TypeError} when `services` holds something other than a hasher, an id generator, a random source or a clock.
 
 **Example**
 
@@ -4726,7 +4827,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 33 exports.
+Tier: stable. 34 exports.
 
 ### AnyContract
 
@@ -4787,6 +4888,17 @@ needs to call it and nothing it runs with. The same settings as
 *enum* · tier: stable · `import { ExceptionLayers } from "@afora/core/client"`
 
 The layer of the application an exception was raised or passed through.
+The set is closed: only afora's own layers, and a package cannot declare
+one of its own.
+
+### InvalidBlueprintValue
+
+*const* · tier: stable · `import { InvalidBlueprintValue } from "@afora/core/client"`
+
+`parse` of a blueprint, a list or a variant got a value that `safeParse`
+rejects; `details.issues` holds every issue (not enumerable), and the
+message comes from the first. `source` is `"blueprint"`, `"list"` or
+`"variant"`.
 
 ### InvalidContractDeclaration
 
@@ -5085,7 +5197,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 85 exports.
+Tier: adapters. 89 exports.
 
 ### ApplicationDescription
 
@@ -5643,6 +5755,15 @@ no space or control character). Throws `InvalidJwtOptions` for options
 it cannot use, and when the secret of `{ env }` is missing or shorter than
 32 characters, on the first token.
 
+### matchesQuery
+
+*function* · tier: adapters · `import { matchesQuery } from "@afora/core/adapters"`
+
+Whether `data` is a row of `query`: alive unless `withDeleted`, not expired
+by `expiry` (the key of `context.expiry`) unless `withExpired`, and matching
+`where`, where a missing value (`undefined` or `null`), also inside `in`,
+matches no row.
+
 ### operationRoutes
 
 *function* · tier: adapters · `import { operationRoutes } from "@afora/core/adapters"`
@@ -5664,6 +5785,12 @@ goes through its `toJSON`, and a response declared by a blueprint is
 masked by it, so sensitive values are always masked. A
 status chosen with `withStatus` is not part of the value: a sink that does
 not speak HTTP ignores it.
+
+### prepareQuery
+
+*function* · tier: adapters · `import { prepareQuery } from "@afora/core/adapters"`
+
+Validates query structure and optionally normalizes domain values for storage.
 
 ### problemOf
 
@@ -5694,6 +5821,12 @@ Why the {@link RouteOptions} (`basePath`, `route`, `responses`,
 `requestId`, `security`) are not valid, naming them `where.<option>`;
 `undefined` when they are. Other keys of `options` are not looked at.
 
+### sameValue
+
+*function* · tier: adapters · `import { sameValue } from "@afora/core/adapters"`
+
+Structural JSON/data equality without depending on object key insertion order.
+
 ### schemaLockOf
 
 *function* · tier: adapters · `import { schemaLockOf } from "@afora/core/adapters"`
@@ -5713,6 +5846,12 @@ and the keys of record plugins are left out.
 Why the code cannot run over the stores `lock` describes: an entity of
 the lock that no entity is named, or lists in its `previousNames`, or an
 entity whose `schemaVersion` is lower than the lock's. Empty when it can.
+
+### selectRows
+
+*function* · tier: adapters · `import { selectRows } from "@afora/core/adapters"`
+
+The rows of `query` after ordering, `after`, offset and limit.
 
 ### sinkOf
 

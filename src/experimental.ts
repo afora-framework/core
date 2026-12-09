@@ -43,12 +43,16 @@ export {
 	propertyLineageOf,
 } from "./core/property/lineage";
 export { providerDescriptionOf } from "./core/repository/provider";
-// For providers that filter, order and page rows themselves (document stores):
-// the same rules as `inMemoryProvider`.
+// The query rules of providers moved to the stable `@afora/core/adapters`
+// (#262). These are the same objects, kept here for one release.
 export {
+	/** @deprecated Import from `@afora/core/adapters`. */
 	matchesQuery,
+	/** @deprecated Import from `@afora/core/adapters`. */
 	prepareQuery,
+	/** @deprecated Import from `@afora/core/adapters`. */
 	sameValue,
+	/** @deprecated Import from `@afora/core/adapters`. */
 	selectRows,
 } from "./core/repository/query";
 export { useCaseOriginOf } from "./core/use-case/plugin";

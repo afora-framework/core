@@ -72,6 +72,22 @@ Id.generate().value; // "01890000-0000-7000-8000-000000000001"
 resetRuntime(); // the default hasher and generator again, and the id clock restarted
 ```
 
+### The random source
+
+The default ids read their random bits from `crypto.getRandomValues`, 64 ids at a time. Where the runtime has none, the first id throws `RandomSourceRequired`, whose message names the two ways to give one. React Native with Hermes is the usual case: install `expo-crypto` or `react-native-get-random-values` and load it before afora, or give afora the source itself, without touching `globalThis`:
+
+```ts
+import { configure } from "@afora/core";
+
+// Any function that fills the array with random bytes: the one of expo-crypto,
+// a native module, or a constant in a test.
+declare function nativeRandomBytes(length: number): Uint8Array;
+
+configure({ random: (bytes) => bytes.set(nativeRandomBytes(bytes.length)) });
+```
+
+`random` is a function that fills the `Uint8Array` it is given with random bytes. Like the other services it can be given to `withRuntime` and to the `runtime` of an application, and a source of one of those is used for every id made inside it, whatever the shared bytes already read hold. `configure({ random })` and `resetRuntime()` discard the bytes read ahead, so the next id comes from the source now in force. The source is only for the ids; passwords and tokens do not use it.
+
 ## Time
 
 Every read of the current time goes through one clock: the `createdAt`, `updatedAt` and `deletedAt` stamps, the time properties (`DateTime.now()`), `publish()` and `archive()`, the millisecond of a default UUID v7, the `iat`, `exp` and `nbf` of a JWT and their checks, the expiry of a query (unless `query.now` is given) and the `until` deadline of a walk. By default it is the platform's `Date.now()`. `configure({ clock })` takes a `Clock`, a function that returns epoch milliseconds; `manualClock()` of `@afora/core/testing` gives a `ManualClock`, one that moves only when told, by milliseconds or by a `ClockSpan` (`{ minutes: 16 }`):
@@ -92,13 +108,13 @@ The logger's `at` keeps the real time: logs are about when things happened. The 
 
 ## `configure` and `resetRuntime`
 
-`configure({ hasher, idGenerator, clock })` replaces any of the services; a service it is not given stays as it is. The services are global to the process (or the isolate), so call `configure` once, at start, before the first password or id is made, and not per request.
+`configure({ hasher, idGenerator, random, clock })` replaces any of the services; a service it is not given stays as it is. The services are global to the process (or the isolate), so call `configure` once, at start, before the first password or id is made, and not per request.
 
-`resetRuntime()` puts the services back to their defaults (the clock included), chooses the hasher again on its next use, and restarts the clock of the id generator. A test that needs its own services is better served by the `runtime` of its application or by `withRuntime` (below), which leave nothing to reset; `resetRuntime` is for a test that called `configure`, so that one test's hasher does not leak into the next.
+`resetRuntime()` puts the services back to their defaults (the clock and the random source included), chooses the hasher again on its next use, discards the random bytes read ahead, and restarts the clock of the id generator. A test that needs its own services is better served by the `runtime` of its application or by `withRuntime` (below), which leave nothing to reset; `resetRuntime` is for a test that called `configure`, so that one test's hasher does not leak into the next.
 
 ## Per application and per call
 
-`configure` is one set of services for the process. Two narrower places take the same services, `{ hasher, idGenerator, clock }`, and come before it, a service they do not give falling back to the next:
+`configure` is one set of services for the process. Two narrower places take the same services, `{ hasher, idGenerator, random, clock }`, and come before it, a service they do not give falling back to the next:
 
 1. `withRuntime(services, fn)`, for the code `fn` runs;
 2. the `runtime` of an application, for what the application runs: its use cases, commands, outputs and repositories, and the entities and passwords made in them (see [Applications](applications.md#runtime-services));

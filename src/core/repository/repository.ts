@@ -76,6 +76,7 @@ import {
 	declarationOf,
 	declareRepository,
 	findState,
+	frozenRepository,
 	type RepositoryParentState,
 	type RepositoryState,
 	stateOf,
@@ -1743,7 +1744,7 @@ export function repositoryOf<
 		scans,
 	};
 	states.set(DeclaredRepository, state);
-	const repository = Object.freeze(new DeclaredRepository());
+	const repository = frozenRepository(new DeclaredRepository());
 	declareRepository(state, repository);
 
 	return repository as unknown as RepositoryOfProvider<

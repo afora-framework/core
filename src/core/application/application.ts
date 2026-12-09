@@ -64,7 +64,12 @@ import {
 	silentLogger,
 } from "../logger/logger";
 import { plainOf } from "../openapi/walker";
-import { isOutput, outputOf } from "../output/output";
+import {
+	isOutput,
+	outputOf,
+	readsRepositories,
+	servedOutputOf,
+} from "../output/output";
 import { stageDescriptionOf } from "../output/stage";
 import type { AnyOutput } from "../output/types/output.interface";
 import { isProperty } from "../property/is-property";
@@ -167,6 +172,7 @@ import type {
 	FieldsDescription,
 	IApplication,
 	MergedCollections,
+	MergedServices,
 	PropertyDescription,
 	PropertyLineageDescription,
 	PropertyReference,
@@ -307,6 +313,64 @@ function replacedRepositoryOf(repository: object, fake: object): object {
 		});
 	}
 	return Object.freeze(view);
+}
+
+/** The words of `items`: "a", "a and b", "a, b and c". */
+function wordsOf(items: readonly string[]): string {
+	return items.length < 2
+		? items.join("")
+		: `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+/**
+ * Throws `InvalidApplicationDeclaration` when `options.complete` of
+ * `app.with` (`true`, or the keys of some repositories) names a repository
+ * whose fake in `fakes` lacks an action it declares. `repositoryOf` gives
+ * the repository of a key, or throws when the application has none.
+ */
+function checkComplete(
+	name: string,
+	options: unknown,
+	fakes: unknown,
+	repositoryOf: (key: string) => object,
+): void {
+	if (options === undefined) return;
+	if (!isObjectOf(options)) {
+		invalid(name, "Expected the options of app.with to be an object.");
+	}
+	const { complete } = options;
+	if (complete === undefined || complete === false) return;
+	const given = (fakes ?? {}) as Readonly<Record<string, object>>;
+	let keys: readonly string[];
+	if (complete === true) keys = Object.keys(given);
+	else if (
+		Array.isArray(complete) &&
+		complete.every((key) => typeof key === "string")
+	) {
+		keys = complete;
+	} else {
+		invalid(
+			name,
+			"complete of app.with must be true or the keys of the repositories whose fake gives every action.",
+		);
+	}
+	const asked =
+		complete === true
+			? "complete: true asks for every action the repository declares"
+			: "complete asks for every action of the repositories it names";
+	for (const key of keys) {
+		const repository = repositoryOf(key);
+		const fake = Object.hasOwn(given, key) ? given[key] : {};
+		const missing = (inspectRepository(repository)?.actions ?? []).filter(
+			(action) => !Object.hasOwn(fake as object, action),
+		);
+		if (missing.length > 0) {
+			invalid(
+				name,
+				`repositories.${key} of app.with lacks ${wordsOf(missing)} (${asked}).`,
+			);
+		}
+	}
 }
 
 /** Whether `method` names a method of `repository` (an action or one it declares). */
@@ -1698,6 +1762,7 @@ export function applicationOf<
 		never,
 		never
 	>,
+	Services extends ServiceFactories = Record<never, never>,
 >(
 	settings: ApplicationSettings<
 		Name,
@@ -1713,7 +1778,8 @@ export function applicationOf<
 			commands: Commands;
 			outputs: Outputs;
 			exceptions: Exceptions;
-		}
+		},
+		Services
 	>,
 ): IApplication<
 	Name,
@@ -1731,7 +1797,8 @@ export function applicationOf<
 			exceptions: Exceptions;
 		},
 		Extended
-	>
+	>,
+	MergedServices<Services, Extended>
 > {
 	const { name } = settings ?? {};
 	if (typeof name !== "string" || name === "") {
@@ -2231,8 +2298,13 @@ export function applicationOf<
 					statuses: declared.statuses,
 					pipe: declared.stages,
 				});
-		boundOutputOf.set(entry.value, rebuilt);
-		outputs[entry.name] = rebuilt;
+		// A sink that names a repository (auth.check) reads the one this
+		// application registers under that name, bound as its use cases are.
+		const served = readsRepositories(declared)
+			? servedOutputOf(rebuilt as AnyOutput, shownRepositories)
+			: rebuilt;
+		boundOutputOf.set(entry.value, served);
+		outputs[entry.name] = served;
 	}
 
 	const environmentEntries = [...registry.environments.values()];
@@ -2429,7 +2501,7 @@ export function applicationOf<
 				...(runtime === undefined ? {} : { runtime }),
 			} as never);
 		},
-		with(given: unknown) {
+		with(given: unknown, options?: unknown) {
 			if (!isObjectOf(given)) {
 				invalid(
 					name,
@@ -2492,6 +2564,12 @@ export function applicationOf<
 				}
 				replacedRepositories.set(entry.key, { name: key, value: fake });
 			}
+			checkComplete(name, options, given.repositories, (key) => {
+				if (!registry.repositories.has(key)) {
+					unregistered(`repository "${key}"`);
+				}
+				return repositories[key] as object;
+			});
 			const replacedUseCases = new Map<
 				object,
 				Replacement<(input: unknown) => unknown>

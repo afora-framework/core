@@ -69,7 +69,8 @@
 		"./package.json": "./package.json"
 	},
 	"files": [
-		"dist"
+		"dist",
+		"THIRD_PARTY_NOTICES"
 	],
 	"engines": {
 		"bun": ">=1.4.4",
@@ -99,7 +100,7 @@
 		"docs:code": "bun scripts/check-doc-code.ts",
 		"docs:api": "bun scripts/gen-api-reference.ts && bun scripts/gen-exceptions-reference.ts",
 		"docs:api:check": "bun scripts/gen-api-reference.ts --check && bun scripts/gen-exceptions-reference.ts --check",
-		"test:interop": "cd examples/interop && bun install && bun test",
+		"test:interop": "cd examples/interop && bun install && bun test && bun run test:runners",
 		"test:blog": "cd examples/blog && bun install && bun test",
 		"test:agent-built": "cd examples/agent-built && bun install && bun check && bun test",
 		"eval:agent-built": "cd examples/agent-built && bun install && bun run eval:all",
@@ -120,9 +121,6 @@
 		"test:release": "bun test ./scripts/release-channel.test.ts",
 		"release:version": "bun scripts/release-channel.ts version"
 	},
-	"dependencies": {
-		"slugify": "^1.6.9"
-	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.8",
 		"@commitlint/cli": "^21.2.4",
@@ -133,6 +131,7 @@
 		"ajv-formats": "^3.0.1",
 		"husky": "^9.1.7",
 		"knip": "^6.45.1",
+		"slugify": "1.6.9",
 		"typebox": "^1.4.7",
 		"typescript": "^7.0.2",
 		"typescript-language-service": "npm:typescript@5.9.3"

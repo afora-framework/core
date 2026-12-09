@@ -345,7 +345,9 @@ function issuesOf(
 				issue(
 					path,
 					"outside_project",
-					`${what} "${module}" is an absolute path or a URL; use a path relative to the project, inside it, or a package.`,
+					// An extends entry is named by its index: it can be an absolute
+					// path of the machine, which a message never quotes.
+					`${path[0] === "extends" ? `extends entry ${path[1]}` : `${what} "${module}"`} is an absolute path or a URL; use a path relative to the project, inside it, or a package.`,
 				),
 			);
 			return;

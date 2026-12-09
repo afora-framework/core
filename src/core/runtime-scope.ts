@@ -10,10 +10,15 @@ export interface PasswordHasher {
 /** Makes a new id, as a UUID v7 string. */
 export type IdGenerator = () => string;
 
+/** Fills `bytes` with random values; `crypto.getRandomValues` is one. */
+export type RandomSource = (bytes: Uint8Array) => void;
+
 /** The runtime services afora uses; each is replaceable. */
 export interface RuntimeServices {
 	hasher?: PasswordHasher;
 	idGenerator?: IdGenerator;
+	/** Fills a byte array with random values, for the ids afora makes; `crypto.getRandomValues` by default. */
+	random?: RandomSource;
 	/** The current time in epoch milliseconds; `manualClock()` of `@afora/core/testing` is one. */
 	clock?: Clock;
 }
@@ -29,6 +34,7 @@ export interface RuntimeFrame {
 	readonly application: RuntimeServices | undefined;
 	readonly hasher: PasswordHasher | undefined;
 	readonly idGenerator: IdGenerator | undefined;
+	readonly random: RandomSource | undefined;
 	readonly clock: Clock | undefined;
 }
 
@@ -114,6 +120,7 @@ function frameOf(
 		application,
 		hasher: scoped?.hasher ?? application?.hasher,
 		idGenerator: scoped?.idGenerator ?? application?.idGenerator,
+		random: scoped?.random ?? application?.random,
 		clock: scoped?.clock ?? application?.clock,
 	};
 }
@@ -121,12 +128,13 @@ function frameOf(
 const SERVICES: Readonly<Record<keyof RuntimeServices, string>> = {
 	hasher: "object",
 	idGenerator: "function",
+	random: "function",
 	clock: "function",
 };
 
 /**
  * Why `services` is not a set of runtime services, or `undefined` when it
- * is: an object whose keys are among `hasher`, `idGenerator` and `clock`.
+ * is: an object whose keys are among `hasher`, `idGenerator`, `random` and `clock`.
  * @internal
  */
 export function runtimeServicesProblem(services: unknown): string | undefined {
@@ -136,7 +144,7 @@ export function runtimeServicesProblem(services: unknown): string | undefined {
 	for (const key of Reflect.ownKeys(services)) {
 		const value = (services as Record<PropertyKey, unknown>)[key];
 		if (typeof key !== "string" || !Object.hasOwn(SERVICES, key)) {
-			return `Unknown runtime service "${String(key)}"; expected hasher, idGenerator or clock.`;
+			return `Unknown runtime service "${String(key)}"; expected hasher, idGenerator, random or clock.`;
 		}
 		if (value === undefined) continue;
 		if (key === "hasher") {
@@ -162,14 +170,15 @@ function given(services: RuntimeServices): RuntimeServices {
 	if (services.hasher !== undefined) kept.hasher = services.hasher;
 	if (services.idGenerator !== undefined)
 		kept.idGenerator = services.idGenerator;
+	if (services.random !== undefined) kept.random = services.random;
 	if (services.clock !== undefined) kept.clock = services.clock;
 	return Object.freeze(kept);
 }
 
 /**
  * Runs `fn` with `services` in place of those of the application running
- * the call and of `configure`: the hasher, the id generator and the clock
- * that `fn` and what it calls read, entities and repositories included. A
+ * the call and of `configure`: the hasher, the id generator, the random source and
+ * the clock that `fn` and what it calls read, entities and repositories included. A
  * service it is not given stays as it was. Calls nest, the inner one winning
  * each service it gives, and the services in force before come back when
  * `fn` returns or throws. Gives what `fn` returns, a promise included.
@@ -178,7 +187,7 @@ function given(services: RuntimeServices): RuntimeServices {
  * `nodejs_compat`), the services follow `fn` across awaits; elsewhere they
  * cover only its synchronous part, up to its first `await`.
  *
- * @throws {TypeError} when `services` holds something other than a hasher, an id generator or a clock.
+ * @throws {TypeError} when `services` holds something other than a hasher, an id generator, a random source or a clock.
  *
  * @example
  * ```ts

@@ -271,10 +271,33 @@ class Loader {
 						`Cannot find the package "${ref}" (or its afora.json) in the node_modules of the project. It must export "./afora.json".`,
 					);
 				}
-				extended[ref] = await this.load(found, "package", ref);
+				extended[ref] = await this.packageSpec(found, ref);
 			}
 		}
 		return extended;
+	}
+
+	/**
+	 * The spec of a package found in `node_modules`. When the link leads to a
+	 * directory of the project outside `node_modules` (a workspace member), it
+	 * is read from its real path under the rules of a path inside the project;
+	 * a package installed in `node_modules` keeps the rules of a package.
+	 */
+	private async packageSpec(found: string, ref: string): Promise<ResolvedSpec> {
+		const root = this.root as string;
+		const [realRoot, real] = await Promise.all([
+			realpath(root).catch(() => undefined),
+			realpath(found).catch(() => undefined),
+		]);
+		if (
+			realRoot !== undefined &&
+			real !== undefined &&
+			isInside(realRoot, real) &&
+			!isInside(join(realRoot, "node_modules"), real)
+		) {
+			return this.load(join(root, relative(realRoot, real)), "project", ref);
+		}
+		return this.load(found, "package", ref);
 	}
 
 	/**
@@ -356,7 +379,7 @@ export async function loadSpec(path: string): Promise<LoadedSpec> {
  * package is looked up only in the `node_modules` of `root` (and of its
  * directories, as Node would, but never above `root`, in a global cache or
  * the registry), and its spec, with what that extends, must really be inside
- * `<root>/node_modules`; its `imports` are its own and are not checked. The
+ * `<root>/node_modules` (or, for a workspace member that its link leads to, inside `root`, read as a spec extended by a path); its `imports` are its own and are not checked. The
  * messages name a file from `root`, never by an absolute path.
  */
 export function resolveExtended(

@@ -16,6 +16,7 @@ import {
 	type RuntimeServices,
 } from "../runtime-scope";
 import {
+	RepositoryIsFrozen,
 	RepositoryUsedOutsideApplication,
 	RepositoryWrittenOutsideApplication,
 } from "./exceptions";
@@ -458,6 +459,40 @@ export function assertWritable(state: RepositoryState): void {
 	});
 }
 
+/** Throws `RepositoryIsFrozen` for `member` of the repository `target`. */
+function frozen(target: object, member: PropertyKey): never {
+	const name = stateOf(target).name;
+	throw new RepositoryIsFrozen({
+		source: name,
+		details: { repository: name, member: String(member) },
+	});
+}
+
+/**
+ * What a repository is wrapped in: assigning or defining a member (as vitest
+ * and jest `spyOn` do) throws `RepositoryIsFrozen`, and not a bare
+ * `TypeError`. Reads go to the repository untouched (no `get` or `has` trap),
+ * so `in`, `instanceof` and its state answer as the object does. There is no
+ * `deleteProperty` trap: the repository has no own members, so `delete`
+ * changes nothing, and vitest and jest restore a failed spy by deleting the
+ * member from the object, which must not throw.
+ */
+const FROZEN: ProxyHandler<object> = {
+	set: (target, member) => frozen(target, member),
+	defineProperty: (target, member) => frozen(target, member),
+};
+
+/**
+ * `repository` frozen and wrapped so that changing it says why. The one
+ * object every caller gets, so it is what the maps of repositories key on.
+ * @internal
+ */
+export function frozenRepository<Repository extends object>(
+	repository: Repository,
+): Repository {
+	return new Proxy(Object.freeze(repository), FROZEN) as Repository;
+}
+
 /** Where the application binding a repository comes from. */
 export interface RepositoryBinding {
 	/** The name of the application. */
@@ -512,7 +547,7 @@ export function bindRepository<Repository extends object>(
 			repository: binding.key,
 		});
 	}
-	return Object.freeze(new Bound()) as Repository;
+	return frozenRepository(new Bound()) as Repository;
 }
 
 /**

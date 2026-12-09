@@ -11,6 +11,12 @@ import {
 const VERSION_KEY = "version";
 
 /**
+ * The types of `@afora/core` the generated code imports (`import { type X }`):
+ * not in `Object.keys(core)`, which lists its values only, and as taken.
+ */
+const CORE_TYPE_IMPORTS = ["EventDefinition", "ServiceOf"] as const;
+
+/**
  * The identity keys of an entity declaration: those of every entity, and
  * `version` when it is `versioned`.
  */
@@ -148,7 +154,7 @@ export interface Catalog {
 		readonly name: string;
 		readonly builtin: true;
 	}[];
-	/** Everything `@afora/core` exports; a declaration cannot take one of these names. */
+	/** Everything `@afora/core` exports, its types the generated code imports included; a declaration cannot take one of these names. */
 	readonly reservedDeclarationNames: readonly string[];
 	/** The standard use cases a use case declaration can name in `generic`. */
 	readonly useCases: readonly GenericUseCaseInfo[];
@@ -340,7 +346,12 @@ function build(): Catalog {
 		policies: Object.keys(core.StdEventPolicies.policies)
 			.sort()
 			.map((name) => ({ name, builtin: true as const })),
-		reservedDeclarationNames: [...Object.keys(core), "App", "Providers"].sort(),
+		reservedDeclarationNames: [
+			...Object.keys(core),
+			...CORE_TYPE_IMPORTS,
+			"App",
+			"Providers",
+		].sort(),
 		useCases: core.StdUseCases.list.map((plugin) => {
 			const { name, version, description, requires } = plugin.toJSON();
 			return {
@@ -427,10 +438,10 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"takesTokenKeys",
 		...GENERIC_HOOKS,
 	],
-	login: ["as", "token"],
+	login: ["as", "token", "sessions"],
 	changePassword: ["as", "owner", "token", ...GENERIC_HOOKS],
-	refresh: ["token"],
-	logout: ["owner", "token"],
+	refresh: ["token", "sessions"],
+	logout: ["owner", "token", "sessions"],
 };
 
 let cached: Catalog | undefined;
@@ -459,4 +470,24 @@ export function genericUseCase(name: string): GenericUseCaseInfo | undefined {
 /** The info of a Std record plugin by name. */
 export function recordPlugin(name: string): RecordPluginInfo | undefined {
 	return catalog().recordPlugins.find((plugin) => plugin.name === name);
+}
+
+/**
+ * The change keys of the Std record plugin `name` that hold a number (the
+ * `generation` of `session`), which `increment` can add to.
+ */
+export function numericPluginChangeKeys(name: string): readonly string[] {
+	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	if (!plugin) return [];
+	const properties = (
+		plugin.record as unknown as {
+			readonly blueprint: { readonly properties: Record<string, unknown> };
+		}
+	).blueprint.properties;
+	return plugin.toJSON().change.filter((key) => {
+		const property = properties[key] as RuntimeProperty | undefined;
+		if (typeof property?.type?.schema?.type?.Type !== "function") return false;
+		const kind = schemaKindOf(property.type.schema.type.Type());
+		return kind === "integer" || kind === "number";
+	});
 }

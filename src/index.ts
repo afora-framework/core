@@ -41,16 +41,19 @@ export type {
 	AnyApplication,
 	ApplicationCollections,
 	ApplicationContext,
+	ApplicationReplacementOptions,
 	ApplicationReplacementSettings,
 	ApplicationRunArgs,
 	ApplicationRunOptions,
 	ApplicationSettings,
 	ApplicationStartOptions,
 	IApplication,
+	ServiceOf,
 } from "./core/application/types/application.interface";
 export { blueprintBuilderOf } from "./core/blueprint/blueprint";
 export { blueprintPluginOf } from "./core/blueprint/blueprint-plugin";
 export {
+	InvalidBlueprintValue,
 	InvalidBlueprintVariant,
 	ReservedBlueprintKey,
 	UndeclaredBlueprintProperty,
@@ -601,6 +604,7 @@ export {
 	InvalidFileOptions,
 	InvalidJsonData,
 	InvalidJsonSchema,
+	InvalidMoneyAmount,
 	InvalidMoneyOptions,
 	InvalidUrlOptions,
 } from "./std/properties/exceptions";
@@ -630,7 +634,12 @@ export type {
 	MoneyValue,
 	TMoney,
 } from "./std/properties/money";
-export { currencyDecimals, moneyOf } from "./std/properties/money";
+export {
+	currencyDecimals,
+	moneyFromDecimal,
+	moneyOf,
+	moneyToDecimal,
+} from "./std/properties/money";
 export { Password, PlainPassword } from "./std/properties/password";
 export {
 	BooleanProperty,
@@ -660,11 +669,13 @@ export { resourceOf } from "./std/resource";
 export type {
 	IdGenerator,
 	PasswordHasher,
+	RandomSource,
 	RuntimeServices,
 } from "./std/runtime";
 export {
 	configure,
 	PasswordHasherRequired,
+	RandomSourceRequired,
 	resetRuntime,
 	SyncVerifyUnsupported,
 } from "./std/runtime";

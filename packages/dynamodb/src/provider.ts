@@ -13,7 +13,7 @@ import type {
 	RepositoryContext,
 	RepositoryData,
 } from "@afora/core/adapters";
-import { matchesQuery, selectRows } from "@afora/core/experimental";
+import { matchesQuery, selectRows } from "@afora/core/adapters";
 import type { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
 	BatchGetCommand,
@@ -30,7 +30,11 @@ import { type BatchGetPage, batchGetAll, type ItemKey } from "./batch";
 import {
 	byteLength,
 	entityPk,
+	indexPartitionOf,
+	indexSortKeyOf,
 	isPresent,
+	legacyUniquePk,
+	MAX_PARTITION_KEY_BYTES,
 	MAX_SORT_KEY_BYTES,
 	markerOf,
 	markersOf,
@@ -60,7 +64,46 @@ export interface DynamoDbProviderOptions {
 		readonly attempts?: number;
 		readonly baseDelayMs?: number;
 	};
+	/**
+	 * The GSIs that serve the declared `indexes` of repositories, by
+	 * position: the first index a repository declares is served by the first
+	 * GSI, keys `<name>pk` and `<name>sk` (strings, projection `ALL`). A
+	 * repository declares at most as many indexes as there are names.
+	 * Defaults to `["gsi1", "gsi2", "gsi3", "gsi4", "gsi5"]`; `false` for a
+	 * table without them, whose reads by an index query the partition.
+	 */
+	readonly indexes?: false | readonly string[];
+	/**
+	 * The keys of a table written by another provider (a hand-written one),
+	 * read and moved while the application adopts the package: reads look at
+	 * both layouts, writes go to the current keys and delete the legacy items
+	 * in the same transaction, and `app.migrate({ mode: "apply" })` moves the
+	 * rest. Remove it once `legacyRemaining` gives 0 for every repository.
+	 * See "Adopting a table written by hand" in the README.
+	 */
+	readonly legacy?: DynamoDbLegacyLayout;
 }
+
+/**
+ * The layout of a table written by hand: the entity of `id` at
+ * `{ pk: entityPk(context), sk: id }` with its value in `data`, and the
+ * marker of a unique value at `{ pk: markerPk(context, key), sk:
+ * markerSk(value) }` with the `id` holding it.
+ */
+export interface DynamoDbLegacyLayout {
+	/** The partition of the entities of a repository, e.g. `E#${recordNameOf(context.entity)}`. */
+	readonly entityPk: (context: RepositoryContext) => string;
+	/** The sort key of the marker of a unique value, e.g. `String(value)`. */
+	readonly markerSk: (value: unknown) => string;
+	/**
+	 * The partition of the markers of `key`. Defaults to `U#<name>#<key>`
+	 * for an `entityPk` of `E#<name>`.
+	 */
+	readonly markerPk?: (context: RepositoryContext, key: string) => string;
+}
+
+/** The GSIs of the table when the option leaves them out. */
+const DEFAULT_GSIS = ["gsi1", "gsi2", "gsi3", "gsi4", "gsi5"] as const;
 
 /**
  * The provider of `dynamoDbProvider`: it reads by cursor, honors expected
@@ -74,9 +117,24 @@ export type DynamoDbProvider = IRepositoryProvider & {
 		readonly versioning: true;
 		readonly atomic: true;
 		readonly expiry: true;
+		/** `true` unless the option `indexes` is `false`. */
+		readonly indexes: boolean;
 	};
-	/** A no-op: DynamoDB has no schema to change. See the README. */
-	migrate(): Promise<void>;
+	/**
+	 * DynamoDB has no schema to change: this writes the index attributes of
+	 * the items that lack them or hold stale ones (written before an index
+	 * was declared), which `app.migrate({ mode: "apply" })` calls before its
+	 * backfill (the plan it gives is not needed). With the option `legacy`, it
+	 * first moves the entities still in the legacy layout, and deletes the
+	 * legacy markers no entity holds any more. See the README.
+	 */
+	migrate(context?: RepositoryContext, plan?: unknown): Promise<void>;
+	/**
+	 * With the option `legacy`: how many entities of the repository are
+	 * still in the legacy layout. `app.migrate({ mode: "apply" })` moves them;
+	 * once every repository gives 0, the option can be removed.
+	 */
+	legacyRemaining?(context: RepositoryContext): Promise<number>;
 };
 
 type TransactItem = NonNullable<
@@ -97,6 +155,18 @@ interface EntityItem {
 	readonly data: Record<string, unknown>;
 	/** `markersOf(data)`, which writes condition on. */
 	readonly m?: string;
+	/** The keys of the item in the GSIs of its declared indexes (`gsi1pk`, `gsi1sk`...). */
+	readonly [gsiKey: string]: unknown;
+}
+
+/** A declared index of a repository, with the GSI that serves it. */
+interface IndexLayout {
+	readonly name: string;
+	readonly gsi: string;
+	readonly where: readonly string[];
+	readonly orderBy?: string;
+	/** A key of its `where` is sensitive: the partition key holds a hash of the values. */
+	readonly hashed: boolean;
 }
 
 /** The most items of one `TransactWriteItems`. */
@@ -185,7 +255,46 @@ function unchanged(
 	};
 }
 
-function documentClientOf(
+/** The GSIs named by the option `indexes`, or `false` for a table without them. */
+function gsisOf(
+	option: DynamoDbProviderOptions["indexes"],
+): false | readonly string[] {
+	if (option === undefined) return DEFAULT_GSIS;
+	if (option === false) return false;
+	if (
+		!Array.isArray(option) ||
+		!option.every((name) => typeof name === "string" && name.length > 0) ||
+		new Set(option).size !== option.length
+	)
+		invalid(
+			"Expected indexes to be false or a list of distinct GSI names, one for each index a repository may declare.",
+		);
+	return Object.freeze([...option]);
+}
+
+/** The option `legacy`, checked. */
+function legacyOf(
+	option: DynamoDbProviderOptions["legacy"],
+): DynamoDbLegacyLayout | undefined {
+	if (option === undefined) return undefined;
+	if (
+		typeof option !== "object" ||
+		option === null ||
+		typeof option.entityPk !== "function" ||
+		typeof option.markerSk !== "function" ||
+		(option.markerPk !== undefined && typeof option.markerPk !== "function")
+	)
+		invalid(
+			"Expected legacy to be { entityPk(context), markerSk(value), markerPk?(context, key) }.",
+		);
+	return option;
+}
+
+/** The attributes holding the keys of an item in `gsi`. */
+const gsiAttributes = (gsi: string) =>
+	({ pk: `${gsi}pk`, sk: `${gsi}sk` }) as const;
+
+export function documentClientOf(
 	client: DynamoDbProviderOptions["client"],
 ): DynamoDBDocumentClient {
 	if (client instanceof DynamoDBDocumentClient) return client;
@@ -225,6 +334,8 @@ export function dynamoDbProvider(
 	const attempts = Math.max(1, options.retry?.attempts ?? 10);
 	const baseDelayMs = Math.max(0, options.retry?.baseDelayMs ?? 25);
 	const db = documentClientOf(options.client);
+	const gsis = gsisOf(options.indexes);
+	const legacy = legacyOf(options.legacy);
 	const sleep = (ms: number) =>
 		new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -273,20 +384,295 @@ export function dynamoDbProvider(
 		sk: sortKey(context, markerOf(value)),
 	});
 
+	// ── the legacy layout ───────────────────────────────────────────────────
+
+	/**
+	 * The partition of the entities of `context` in the legacy layout, or
+	 * `undefined` without the option `legacy` (or when it is the current one).
+	 */
+	function legacyPk(context: RepositoryContext): string | undefined {
+		if (legacy === undefined) return undefined;
+		const pk = legacy.entityPk(context);
+		if (
+			typeof pk !== "string" ||
+			pk.length === 0 ||
+			byteLength(pk) > MAX_PARTITION_KEY_BYTES
+		)
+			invalid(
+				`The legacy entityPk of "${context.name}" is not a partition key DynamoDB takes.`,
+			);
+		return pk === entityPk(context.name) ? undefined : pk;
+	}
+
+	const legacyEntityKey = (
+		context: RepositoryContext,
+		id: string,
+	): ItemKey | undefined => {
+		const pk = legacyPk(context);
+		return pk === undefined ? undefined : { pk, sk: id };
+	};
+
+	/** The partition of the legacy markers of `key`. */
+	const legacyMarkerPk = (context: RepositoryContext, key: string): string => {
+		const pk = legacyPk(context) as string;
+		return legacy?.markerPk?.(context, key) ?? legacyUniquePk(pk, key);
+	};
+
+	/**
+	 * The key of the legacy marker of `value`, or `undefined` without a legacy
+	 * layout or when `markerSk` gives no key DynamoDB takes (the old provider
+	 * could not have written it).
+	 */
+	function legacyMarkerKey(
+		context: RepositoryContext,
+		key: string,
+		value: unknown,
+	): ItemKey | undefined {
+		if (legacy === undefined || legacyPk(context) === undefined)
+			return undefined;
+		const sk = legacy.markerSk(value);
+		if (
+			typeof sk !== "string" ||
+			sk.length === 0 ||
+			byteLength(sk) > MAX_SORT_KEY_BYTES
+		)
+			return undefined;
+		return { pk: legacyMarkerPk(context, key), sk };
+	}
+
+	/** Whether `item` is in the legacy layout. */
+	const isLegacy = (context: RepositoryContext, item: EntityItem): boolean =>
+		item.pk !== entityPk(context.name);
+
+	/** Whether the legacy partition of `context` holds an entity still. */
+	async function legacyHolds(context: RepositoryContext): Promise<boolean> {
+		const pk = legacyPk(context);
+		if (pk === undefined) return false;
+		const page = await db.send(
+			new QueryCommand({
+				TableName,
+				KeyConditionExpression: "pk = :pk",
+				ExpressionAttributeValues: { ":pk": pk },
+				ConsistentRead: true,
+				Limit: 1,
+			}),
+		);
+		return (page.Items ?? []).length > 0;
+	}
+
+	// ── declared indexes ────────────────────────────────────────────────────
+
+	const layouts = new WeakMap<RepositoryContext, readonly IndexLayout[]>();
+
+	/**
+	 * The declared indexes of `context` with their GSIs, by position (none
+	 * when the table has no GSIs). Throws `InvalidRepositoryDeclaration` when
+	 * the repository declares more indexes than the table has GSIs.
+	 */
+	function layoutOf(context: RepositoryContext): readonly IndexLayout[] {
+		if (gsis === false) return [];
+		const known = layouts.get(context);
+		if (known) return known;
+		const entries = Object.entries(context.indexes ?? {});
+		if (entries.length > gsis.length)
+			invalid(
+				`"${context.name}" declares ${entries.length} indexes, more than the ${gsis.length} GSIs the DynamoDB provider serves them from (option indexes).`,
+			);
+		const sensitive: readonly string[] =
+			(
+				context.entity as {
+					readonly options?: { readonly sensitive?: readonly string[] };
+				}
+			).options?.sensitive ?? [];
+		const layout = Object.freeze(
+			entries.map(([name, index], position) => {
+				// The sort key holds the value: a sensitive one cannot order it.
+				if (index.orderBy !== undefined && sensitive.includes(index.orderBy))
+					invalid(
+						`The index "${name}" of "${context.name}" orders by a sensitive key.`,
+					);
+				return {
+					name,
+					gsi: gsis[position] as string,
+					where: index.where,
+					...(index.orderBy === undefined ? {} : { orderBy: index.orderBy }),
+					hashed: index.where.some((key) => sensitive.includes(key)),
+				};
+			}),
+		);
+		layouts.set(context, layout);
+		return layout;
+	}
+
+	const tooLong = (context: RepositoryContext, what: string, most: number) =>
+		new DynamoDbLimitExceeded({
+			source: context.name,
+			details: {
+				reason: `The ${what} of an index of "${context.name}" takes more than ${most} bytes, the most DynamoDB holds.`,
+			},
+		});
+
+	/** The partition of `index` holding `values`, the values of its `where`. */
+	function indexPk(
+		context: RepositoryContext,
+		index: IndexLayout,
+		values: readonly unknown[],
+	): string {
+		const pk = indexPartitionOf(
+			context.name,
+			index.name,
+			values.map(storable),
+			index.hashed,
+		);
+		if (byteLength(pk) > MAX_PARTITION_KEY_BYTES)
+			throw tooLong(context, "partition key", MAX_PARTITION_KEY_BYTES);
+		return pk;
+	}
+
+	/** The sort key of `id` in `index`: its order value (missing: `null`) and the id. */
+	function indexSk(
+		context: RepositoryContext,
+		index: IndexLayout,
+		data: Readonly<Record<string, unknown>>,
+		id: string,
+	): string {
+		const order =
+			index.orderBy === undefined ? undefined : (data[index.orderBy] ?? null);
+		const sk = indexSortKeyOf(order, id);
+		if (byteLength(sk) > MAX_SORT_KEY_BYTES)
+			throw tooLong(context, "sort key", MAX_SORT_KEY_BYTES);
+		return sk;
+	}
+
+	/**
+	 * The GSI attributes of the item of `data`: for each declared index whose
+	 * `where` values are all present, its partition and sort keys. An index
+	 * with a missing `where` value leaves the item out (no query finds a
+	 * missing value); a missing `orderBy` value sorts first, as `selectRows`
+	 * orders it.
+	 */
+	function indexAttributesOf(
+		context: RepositoryContext,
+		data: Readonly<Record<string, unknown>>,
+	): Record<string, string> {
+		const attributes: Record<string, string> = {};
+		const id = data.id;
+		if (typeof id !== "string") return attributes;
+		for (const index of layoutOf(context)) {
+			const values = index.where.map((key) => data[key]);
+			if (!values.every(isPresent)) continue;
+			const { pk, sk } = gsiAttributes(index.gsi);
+			attributes[pk] = indexPk(context, index, values);
+			attributes[sk] = indexSk(context, index, data, id);
+		}
+		return attributes;
+	}
+
+	/**
+	 * Writes the GSI attributes `item` should hold, when they differ from
+	 * those it holds: after an `increment` changed an indexed value, and in
+	 * `migrate` for items written before an index was declared. Conditioned on
+	 * the indexed values it was computed from: when another write changed
+	 * them meanwhile, that write set (or will set) the attributes itself.
+	 */
+	async function syncIndexes(
+		context: RepositoryContext,
+		item: EntityItem,
+	): Promise<void> {
+		const layout = layoutOf(context);
+		if (gsis === false || layout.length === 0) return;
+		const { data } = item;
+		const expected = indexAttributesOf(context, data);
+		const names: Record<string, string> = {};
+		const values: Record<string, unknown> = {};
+		const set: string[] = [];
+		const remove: string[] = [];
+		gsis.forEach((gsi, position) => {
+			const { pk, sk } = gsiAttributes(gsi);
+			for (const [at, attribute] of [
+				[`${position}p`, pk],
+				[`${position}s`, sk],
+			] as const) {
+				if (expected[attribute] === item[attribute]) continue;
+				names[`#g${at}`] = attribute;
+				if (expected[attribute] === undefined) remove.push(`#g${at}`);
+				else {
+					values[`:g${at}`] = expected[attribute];
+					set.push(`#g${at} = :g${at}`);
+				}
+			}
+		});
+		if (set.length === 0 && remove.length === 0) return;
+		const conditions = ["attribute_exists(pk)"];
+		const keys = new Set(
+			layout.flatMap((index) => [
+				...index.where,
+				...(index.orderBy === undefined ? [] : [index.orderBy]),
+			]),
+		);
+		[...keys].forEach((key, index) => {
+			const value = data[key];
+			const name = () => {
+				names["#data"] = "data";
+				names[`#k${index}`] = key;
+			};
+			if (!isPresent(value)) {
+				name();
+				values[":null"] = "NULL";
+				conditions.push(
+					`(attribute_not_exists(#data.#k${index}) OR attribute_type(#data.#k${index}, :null))`,
+				);
+			} else if (["string", "number", "boolean"].includes(typeof value)) {
+				// Other values (objects) are not compared: the race is narrow.
+				name();
+				values[`:k${index}`] = value;
+				conditions.push(`#data.#k${index} = :k${index}`);
+			}
+		});
+		try {
+			await db.send(
+				new UpdateCommand({
+					TableName,
+					Key: { pk: item.pk, sk: item.sk },
+					UpdateExpression: [
+						set.length > 0 ? `SET ${set.join(", ")}` : "",
+						remove.length > 0 ? `REMOVE ${remove.join(", ")}` : "",
+					]
+						.join(" ")
+						.trim(),
+					ConditionExpression: conditions.join(" AND "),
+					ExpressionAttributeNames: names,
+					...(Object.keys(values).length > 0
+						? { ExpressionAttributeValues: values }
+						: {}),
+				}),
+			);
+		} catch (error) {
+			if (writeFailureOf(error)?.kind !== "condition") throw error;
+		}
+	}
+
 	// ── reads ───────────────────────────────────────────────────────────────
 
+	/**
+	 * The entity of `id`: at its current key, else at its legacy one, else at
+	 * its current key again, as a move between the first two reads (from the
+	 * legacy key to the current one, in one transaction) leaves it at neither
+	 * when they are read.
+	 */
 	async function getItem(
 		context: RepositoryContext,
 		id: string,
 	): Promise<EntityItem | undefined> {
-		const { Item } = await db.send(
-			new GetCommand({
-				TableName,
-				Key: entityKey(context, id),
-				ConsistentRead: true,
-			}),
-		);
-		return Item as EntityItem | undefined;
+		const current = entityKey(context, id);
+		const old = legacyEntityKey(context, id);
+		for (const Key of old === undefined ? [current] : [current, old, current]) {
+			const { Item } = await db.send(
+				new GetCommand({ TableName, Key, ConsistentRead: true }),
+			);
+			if (Item) return Item as EntityItem;
+		}
+		return undefined;
 	}
 
 	const batchGet = (context: RepositoryContext, keys: readonly ItemKey[]) =>
@@ -312,6 +698,35 @@ export function dynamoDbProvider(
 			onExhausted: () => exhausted(context, "BatchGetItem"),
 		});
 
+	const keyText = (key: ItemKey): string => `${key.pk}\u0000${key.sk}`;
+
+	/**
+	 * The items at the current and the legacy key of each pair, in one
+	 * `BatchGetItem`. `BatchGetItem` reads each key on its own, so a move
+	 * between the two reads of a pair finds neither: the current keys of
+	 * those pairs are read once more.
+	 */
+	async function getPairs(
+		context: RepositoryContext,
+		pairs: readonly (readonly [ItemKey | undefined, ItemKey | undefined])[],
+	): Promise<Record<string, unknown>[]> {
+		const keys = new Map<string, ItemKey>();
+		for (const key of pairs.flat())
+			if (key !== undefined) keys.set(keyText(key), key);
+		const found = await batchGet(context, [...keys.values()]);
+		const hit = new Set(
+			found.map((item) => keyText(item as unknown as ItemKey)),
+		);
+		const again = new Map<string, ItemKey>();
+		for (const [current, old] of pairs) {
+			if (current === undefined || old === undefined) continue;
+			if (!hit.has(keyText(current)) && !hit.has(keyText(old)))
+				again.set(keyText(current), current);
+		}
+		if (again.size === 0) return found;
+		return [...found, ...(await batchGet(context, [...again.values()]))];
+	}
+
 	/** The entities of `ids`, in the order of their sort keys, as a query gives them. */
 	async function getMany(
 		context: RepositoryContext,
@@ -327,13 +742,36 @@ export function dynamoDbProvider(
 				),
 			),
 		];
-		const items = (await batchGet(
+		const items = (await getPairs(
 			context,
-			unique.map((id) => entityKey(context, id)),
+			unique.map((id) => [
+				entityKey(context, id),
+				legacyEntityKey(context, id),
+			]),
 		)) as unknown as EntityItem[];
-		return items
+		return currentFirst(context, items)
 			.sort((a, b) => (a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : 0))
 			.map((item) => item.data);
+	}
+
+	/**
+	 * `items` with one item per id: the current one when both layouts hold
+	 * it (a move in flight is written in one transaction, so it never shows).
+	 */
+	function currentFirst(
+		context: RepositoryContext,
+		items: readonly EntityItem[],
+	): EntityItem[] {
+		const byId = new Map<string, EntityItem>();
+		for (const item of items) {
+			const known = byId.get(item.sk);
+			if (
+				known === undefined ||
+				(isLegacy(context, known) && !isLegacy(context, item))
+			)
+				byId.set(item.sk, item);
+		}
+		return [...byId.values()];
 	}
 
 	/** The ids the markers of `key` point to, for each value. */
@@ -342,35 +780,56 @@ export function dynamoDbProvider(
 		key: string,
 		values: readonly unknown[],
 	): Promise<unknown[]> {
-		const keys = new Map<string, ItemKey>();
-		for (const value of values) {
-			const sk = markerOf(value);
-			if (byteLength(sk) <= MAX_SORT_KEY_BYTES)
-				keys.set(sk, { pk: uniquePk(context.name, key), sk });
-		}
-		const markers = await batchGet(context, [...keys.values()]);
+		const markers = await getPairs(
+			context,
+			values.map((value) => {
+				const sk = markerOf(value);
+				return [
+					byteLength(sk) <= MAX_SORT_KEY_BYTES
+						? { pk: uniquePk(context.name, key), sk }
+						: undefined,
+					legacyMarkerKey(context, key, value),
+				] as const;
+			}),
+		);
 		return markers.map((marker) => marker.id);
 	}
 
-	async function partition(
-		context: RepositoryContext,
-	): Promise<RepositoryData[]> {
-		const rows: RepositoryData[] = [];
+	/** Every item of the partition `pk`, page by page. */
+	async function* itemsOf(pk: string): AsyncGenerator<EntityItem> {
 		let ExclusiveStartKey: Record<string, unknown> | undefined;
 		do {
 			const page = await db.send(
 				new QueryCommand({
 					TableName,
 					KeyConditionExpression: "pk = :pk",
-					ExpressionAttributeValues: { ":pk": entityPk(context.name) },
+					ExpressionAttributeValues: { ":pk": pk },
 					ConsistentRead: true,
 					ExclusiveStartKey,
 				}),
 			);
-			for (const item of page.Items ?? []) rows.push((item as EntityItem).data);
+			for (const item of page.Items ?? []) yield item as EntityItem;
 			ExclusiveStartKey = page.LastEvaluatedKey;
 		} while (ExclusiveStartKey);
-		return rows;
+	}
+
+	/**
+	 * The rows of the partition of `context`, and of its legacy one, in id
+	 * order. The legacy partition is read first: an entity moved while they
+	 * are read is then in the one read or the other, never in neither.
+	 */
+	async function partition(
+		context: RepositoryContext,
+	): Promise<RepositoryData[]> {
+		const items: EntityItem[] = [];
+		const old = legacyPk(context);
+		if (old !== undefined)
+			for await (const item of itemsOf(old)) items.push(item);
+		for await (const item of itemsOf(entityPk(context.name))) items.push(item);
+		if (old === undefined) return items.map((item) => item.data);
+		return currentFirst(context, items)
+			.sort((a, b) => (a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : 0))
+			.map((item) => item.data);
 	}
 
 	/** Whether `query` reads the partition in the order of its sort key, `id` ascending. */
@@ -402,6 +861,8 @@ export function dynamoDbProvider(
 		const { limit, after } = query;
 		if (limit === undefined || (query.offset ?? 0) !== 0) return undefined;
 		if (!inIdOrder(query)) return undefined;
+		// A GSI serves it: it reads the partition of the index instead.
+		if (servedBy(context, query) !== undefined) return undefined;
 		const where = query.where ?? {};
 		if (where.id !== undefined) return undefined;
 		if (markedKeys(context).some((key) => where[key] !== undefined))
@@ -440,13 +901,186 @@ export function dynamoDbProvider(
 		return rows;
 	}
 
+	/** A read through the GSI of a declared index: its partition, or none. */
+	interface Served {
+		readonly index: IndexLayout;
+		/** `undefined` when the values cannot be a key: no item holds them. */
+		readonly pk: string | undefined;
+	}
+
+	/**
+	 * The declared index that serves `query` (`query.index`), when its GSI
+	 * can: no condition on `id` or a marked unique key (read by key, strongly),
+	 * and a present value by equality for each key of its `where`.
+	 */
+	function servedBy(
+		context: RepositoryContext,
+		query: ProviderQuery,
+	): Served | undefined {
+		if (query.index === undefined) return undefined;
+		const where = query.where ?? {};
+		if (where.id !== undefined) return undefined;
+		if (markedKeys(context).some((key) => where[key] !== undefined))
+			return undefined;
+		const index = layoutOf(context).find((one) => one.name === query.index);
+		if (index === undefined) return undefined;
+		const values = index.where.map((key) => where[key]);
+		if (!values.every((value) => isPresent(value) && !isMembership(value)))
+			return undefined;
+		const pk = indexPartitionOf(
+			context.name,
+			index.name,
+			values.map(storable),
+			index.hashed,
+		);
+		return {
+			index,
+			pk: byteLength(pk) > MAX_PARTITION_KEY_BYTES ? undefined : pk,
+		};
+	}
+
+	/** One page of the GSI of `served`, from `start`, at most `limit` items. */
+	function queryIndex(
+		served: Served,
+		forward: boolean,
+		limit: number | undefined,
+		start: Record<string, unknown> | undefined,
+	) {
+		const { pk: attribute } = gsiAttributes(served.index.gsi);
+		return db.send(
+			new QueryCommand({
+				TableName,
+				IndexName: served.index.gsi,
+				KeyConditionExpression: "#pk = :pk",
+				ExpressionAttributeNames: { "#pk": attribute },
+				ExpressionAttributeValues: { ":pk": served.pk },
+				ScanIndexForward: forward,
+				...(limit === undefined ? {} : { Limit: limit }),
+				...(start === undefined ? {} : { ExclusiveStartKey: start }),
+			}),
+		);
+	}
+
+	const forwardOf = (query: ProviderQuery): boolean =>
+		query.orderBy?.[0]?.direction !== "desc";
+
+	/** Every item of the partition of `served` in its GSI; the caller filters them. */
+	async function indexRows(
+		served: Served,
+		query: ProviderQuery,
+	): Promise<RepositoryData[]> {
+		const rows: RepositoryData[] = [];
+		if (served.pk === undefined) return rows;
+		let start: Record<string, unknown> | undefined;
+		do {
+			const page = await queryIndex(served, forwardOf(query), undefined, start);
+			for (const item of page.Items ?? []) rows.push((item as EntityItem).data);
+			start = page.LastEvaluatedKey;
+		} while (start);
+		// In id order, as the partition gives them: ties keep it.
+		return rows.sort((a, b) =>
+			String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0,
+		);
+	}
+
+	/**
+	 * The `ExclusiveStartKey` of `query.after` in the GSI of `served`, `null`
+	 * when the query starts at the beginning, or `undefined` when the order of
+	 * the GSI (the `orderBy` of the index, then the id, both one way) is not
+	 * exactly the order of `query`, ties included, or `after` holds no id.
+	 */
+	function startOf(
+		context: RepositoryContext,
+		served: Served,
+		query: ProviderQuery,
+	): Record<string, unknown> | null | undefined {
+		const orders = query.orderBy ?? [];
+		const { orderBy } = served.index;
+		const [first, second] = orders;
+		let idAt: number;
+		if (orderBy === undefined) {
+			// The GSI is in id order, as the partition.
+			if (first !== undefined && first.key !== "id") return undefined;
+			idAt = 0;
+		} else {
+			if (first?.key !== orderBy) return undefined;
+			const direction = first.direction ?? "asc";
+			if (second === undefined) {
+				// Ties keep the id order of the partition: ascending.
+				if (direction !== "asc") return undefined;
+				idAt = -1;
+			} else {
+				if (second.key !== "id" || (second.direction ?? "asc") !== direction)
+					return undefined;
+				idAt = 1;
+			}
+		}
+		const { after } = query;
+		if (after === undefined) return null;
+		const id = after[idAt];
+		if (
+			idAt < 0 ||
+			typeof id !== "string" ||
+			byteLength(id) > MAX_SORT_KEY_BYTES
+		)
+			return undefined;
+		const { pk, sk } = gsiAttributes(served.index.gsi);
+		const order =
+			orderBy === undefined ? undefined : storable(after[0] ?? null);
+		return {
+			...entityKey(context, id),
+			[pk]: served.pk,
+			[sk]: indexSortKeyOf(order, id),
+		};
+	}
+
+	/**
+	 * A page of `query` read in the order of the GSI of its index: `Query`
+	 * with `Limit` from `after` (`ExclusiveStartKey`), filtered in memory and
+	 * continued until `offset + limit` rows match or the partition ends, so a
+	 * cursor reads each item once and gets full pages. `undefined` when the
+	 * order of the GSI is not that of `query`, or without a `limit`.
+	 */
+	async function pageInIndexOrder(
+		context: RepositoryContext,
+		query: ProviderQuery,
+	): Promise<RepositoryData[] | undefined> {
+		const served = servedBy(context, query);
+		if (served === undefined || query.limit === undefined) return undefined;
+		const start = startOf(context, served, query);
+		if (start === undefined) return undefined;
+		const offset = query.offset ?? 0;
+		const need = offset + query.limit;
+		const rows: RepositoryData[] = [];
+		if (query.limit <= 0 || served.pk === undefined) return rows;
+		const expiry = expiryKeyOf(context);
+		let next: Record<string, unknown> | undefined = start ?? undefined;
+		do {
+			const page = await queryIndex(
+				served,
+				forwardOf(query),
+				need - rows.length,
+				next,
+			);
+			for (const item of page.Items ?? []) {
+				const { data } = item as EntityItem;
+				if (matchesQuery(data, query, expiry)) rows.push(data);
+			}
+			next = page.LastEvaluatedKey;
+		} while (next && rows.length < need);
+		return rows.slice(offset, need);
+	}
+
 	/**
 	 * Rows that may match `query`, read the cheapest way: by id, through the
-	 * markers of a unique key, or the whole partition. The caller filters them.
+	 * markers of a unique key, through the GSI of a declared index (unless
+	 * `byIndex` is false: legacy items have no GSI keys), or the whole
+	 * partition. The caller filters them.
 	 */
 	async function candidates(
 		context: RepositoryContext,
 		query: ProviderQuery,
+		byIndex = true,
 	): Promise<RepositoryData[]> {
 		const where = query.where ?? {};
 		const valuesOf = (condition: unknown): readonly unknown[] =>
@@ -459,6 +1093,8 @@ export function dynamoDbProvider(
 			if (!values.every(isPresent)) continue;
 			return getMany(context, await markedIds(context, key, values));
 		}
+		const served = byIndex ? servedBy(context, query) : undefined;
+		if (served !== undefined) return indexRows(served, query);
 		return partition(context);
 	}
 
@@ -522,6 +1158,7 @@ export function dynamoDbProvider(
 				...entityKey(context, idOf(context, data)),
 				data,
 				m: markersOf(data, markedKeys(context)),
+				...indexAttributesOf(context, data),
 			},
 			...condition,
 		},
@@ -548,9 +1185,54 @@ export function dynamoDbProvider(
 		Delete: { TableName, Key: markerKey(context, key, value) },
 	});
 
+	/** A check, in a transaction, that no item is at `key`. */
+	const absent = (key: ItemKey): TransactItem => ({
+		ConditionCheck: { TableName, Key: key, ...NEW_ITEM },
+	});
+
+	/**
+	 * Deletes the legacy marker at `key`, unless another entity than `id`
+	 * holds it (a duplicate the old provider let in).
+	 */
+	const deleteLegacyMarker = (key: ItemKey, id: string): TransactItem => ({
+		Delete: {
+			TableName,
+			Key: key,
+			ConditionExpression: "attribute_not_exists(#id) OR #id = :id",
+			ExpressionAttributeNames: { "#id": "id" },
+			ExpressionAttributeValues: { ":id": id },
+		},
+	});
+
+	/**
+	 * The items of a write, each with what its failed condition means: the
+	 * entity changed (or its id is taken), or a unique key is held.
+	 */
+	type Step = readonly [TransactItem, "entity" | { readonly key: string }];
+
+	/**
+	 * Writes `steps` at once. Gives `true` once written, `false` when the
+	 * condition of the entity failed, and throws `RepositoryUniqueViolation`
+	 * when a unique value is held.
+	 */
+	async function writeSteps(
+		context: RepositoryContext,
+		steps: readonly Step[],
+	): Promise<boolean> {
+		const failed = await write(
+			context,
+			steps.map(([item]) => item),
+		);
+		if (failed === undefined) return true;
+		const blame = steps[failed]?.[1] ?? "entity";
+		if (blame === "entity") return false;
+		throw uniqueViolation(context, blame.key);
+	}
+
 	/**
 	 * Inserts `data` with its markers. Gives `false` when an item already holds
-	 * its id, and throws `RepositoryUniqueViolation` for another unique key.
+	 * its id (in either layout), and throws `RepositoryUniqueViolation` for
+	 * another unique key (its current or legacy marker).
 	 */
 	async function create(
 		context: RepositoryContext,
@@ -558,13 +1240,15 @@ export function dynamoDbProvider(
 	): Promise<boolean> {
 		const id = idOf(context, data);
 		const keys = markedKeys(context).filter((key) => isPresent(data[key]));
-		const failed = await write(context, [
-			putEntity(context, data, NEW_ITEM),
-			...keys.map((key) => putMarker(context, key, data[key], id)),
-		]);
-		if (failed === undefined) return true;
-		if (failed === 0) return false;
-		throw uniqueViolation(context, keys[failed - 1] as string);
+		const steps: Step[] = [[putEntity(context, data, NEW_ITEM), "entity"]];
+		const old = legacyEntityKey(context, id);
+		if (old !== undefined) steps.push([absent(old), "entity"]);
+		for (const key of keys) {
+			steps.push([putMarker(context, key, data[key], id), { key }]);
+			const oldMarker = legacyMarkerKey(context, key, data[key]);
+			if (oldMarker !== undefined) steps.push([absent(oldMarker), { key }]);
+		}
+		return writeSteps(context, steps);
 	}
 
 	/**
@@ -586,16 +1270,135 @@ export function dynamoDbProvider(
 				isPresent(before[key]) !== isPresent(data[key]) ||
 				(isPresent(data[key]) && markerOf(before[key]) !== markerOf(data[key])),
 		);
+		if (isLegacy(context, previous))
+			return move(context, previous, data, equal);
 		const removed = changed.filter((key) => isPresent(before[key]));
 		const added = changed.filter((key) => isPresent(data[key]));
-		const failed = await write(context, [
-			putEntity(context, data, unchanged(previous.m, equal)),
-			...removed.map((key) => deleteMarker(context, key, before[key])),
-			...added.map((key) => putMarker(context, key, data[key], id)),
-		]);
-		if (failed === undefined) return true;
-		if (failed === 0) return false;
-		throw uniqueViolation(context, added[failed - 1 - removed.length] ?? "id");
+		const steps: Step[] = [
+			[putEntity(context, data, unchanged(previous.m, equal)), "entity"],
+			...removed.map(
+				(key): Step => [deleteMarker(context, key, before[key]), "entity"],
+			),
+		];
+		for (const key of added) {
+			steps.push([putMarker(context, key, data[key], id), { key }]);
+			const oldMarker = legacyMarkerKey(context, key, data[key]);
+			if (oldMarker !== undefined) steps.push([absent(oldMarker), { key }]);
+		}
+		return writeSteps(context, steps);
+	}
+
+	/**
+	 * Replaces the legacy entity `previous` by `data` at the current keys, in
+	 * one transaction: the current entity and its markers are written, the
+	 * legacy entity and its markers deleted. Gives `false` when the legacy
+	 * entity changed or moved since it was read.
+	 */
+	async function move(
+		context: RepositoryContext,
+		previous: EntityItem,
+		data: Record<string, unknown>,
+		equal: readonly (readonly [string, unknown, boolean?])[] = [],
+	): Promise<boolean> {
+		const id = idOf(context, data);
+		const before = previous.data;
+		const keys = markedKeys(context);
+		// The unique values it was read with, which its legacy markers hold.
+		const held = keys
+			.filter((key) =>
+				["string", "number", "boolean"].includes(typeof before[key]),
+			)
+			.map((key) => [key, before[key]] as const);
+		const steps: Step[] = [
+			[putEntity(context, data, NEW_ITEM), "entity"],
+			[
+				{
+					Delete: {
+						TableName,
+						Key: { pk: previous.pk, sk: previous.sk },
+						...unchanged(previous.m, [...equal, ...held]),
+					},
+				},
+				"entity",
+			],
+		];
+		const deleted = new Set<string>();
+		for (const key of keys) {
+			if (!isPresent(before[key])) continue;
+			const oldMarker = legacyMarkerKey(context, key, before[key]);
+			if (oldMarker === undefined) continue;
+			const at = `${oldMarker.pk}\u0000${oldMarker.sk}`;
+			if (deleted.has(at)) continue;
+			deleted.add(at);
+			steps.push([deleteLegacyMarker(oldMarker, id), { key }]);
+		}
+		for (const key of keys) {
+			if (!isPresent(data[key])) continue;
+			steps.push([putMarker(context, key, data[key], id), { key }]);
+			const oldMarker = legacyMarkerKey(context, key, data[key]);
+			// A value it held: its legacy marker is deleted above.
+			if (
+				oldMarker !== undefined &&
+				!deleted.has(`${oldMarker.pk}\u0000${oldMarker.sk}`)
+			)
+				steps.push([absent(oldMarker), { key }]);
+		}
+		return writeSteps(context, steps);
+	}
+
+	/**
+	 * Moves the entities of `context` still in the legacy layout to the
+	 * current keys, then deletes the legacy markers whose entity is gone from
+	 * the legacy layout (moved or removed, or left by a race of the old
+	 * provider), which would otherwise hold their values.
+	 */
+	async function moveLegacy(context: RepositoryContext): Promise<void> {
+		const pk = legacyPk(context);
+		if (pk === undefined) return;
+		let moved = 0;
+		for await (const item of itemsOf(pk)) {
+			let previous: EntityItem | undefined = item;
+			for (let attempt = 1; ; attempt++) {
+				if (previous === undefined || !isLegacy(context, previous)) break;
+				if (await replace(context, previous, previous.data)) {
+					moved += 1;
+					break;
+				}
+				if (attempt >= attempts) exhausted(context, "migrate");
+				previous = await getItem(context, previous.sk);
+			}
+		}
+		for (const key of markedKeys(context)) {
+			for await (const marker of itemsOf(legacyMarkerPk(context, key))) {
+				const id = (marker as { readonly id?: unknown }).id;
+				const owner =
+					typeof id === "string" &&
+					id.length > 0 &&
+					byteLength(id) <= MAX_SORT_KEY_BYTES
+						? id
+						: undefined;
+				// A failed condition leaves the marker: its legacy entity is
+				// still there, or the marker changed meanwhile.
+				await write(context, [
+					...(owner === undefined ? [] : [absent({ pk, sk: owner })]),
+					{
+						Delete: {
+							TableName,
+							Key: { pk: marker.pk, sk: marker.sk },
+							...(owner === undefined
+								? {}
+								: {
+										ConditionExpression: "#id = :id",
+										ExpressionAttributeNames: { "#id": "id" },
+										ExpressionAttributeValues: { ":id": owner },
+									}),
+						},
+					},
+				]);
+			}
+		}
+		if (moved > 0)
+			logger?.debug("dynamodb.legacy", { repository: context.name, moved });
 	}
 
 	/** Whether `data` expired at `now` by the expiry key of `context`. */
@@ -639,23 +1442,36 @@ export function dynamoDbProvider(
 			versioning: true,
 			atomic: true,
 			expiry: true,
+			indexes: gsis !== false,
 		}),
 
 		findOne: logged("findOne", async (context, given: ProviderQuery = {}) => {
 			const query = presentQuery(given);
 			if (query === undefined) return undefined;
-			const [first] = selectRows(
-				await candidates(context, query),
-				{ ...query, limit: Math.min(query.limit ?? 1, 1) },
-				expiryKeyOf(context),
-			);
+			const one = { ...query, limit: Math.min(query.limit ?? 1, 1) };
+			const current = !(await legacyHolds(context));
+			const [first] =
+				(current ? await pageInIndexOrder(context, one) : undefined) ??
+				selectRows(
+					await candidates(context, one, current),
+					one,
+					expiryKeyOf(context),
+				);
 			return first;
 		}),
 
 		findMany: logged("findMany", async (context, given: ProviderQuery = {}) => {
 			const query = presentQuery(given);
 			if (query === undefined) return [];
+			// While legacy entities are left, pages read both partitions whole.
+			if (await legacyHolds(context))
+				return selectRows(
+					await candidates(context, query, false),
+					query,
+					expiryKeyOf(context),
+				);
 			return (
+				(await pageInIndexOrder(context, query)) ??
 				(await pageInIdOrder(context, query)) ??
 				selectRows(
 					await candidates(context, query),
@@ -669,7 +1485,8 @@ export function dynamoDbProvider(
 			const query = presentQuery(given);
 			if (query === undefined) return 0;
 			const expiry = expiryKeyOf(context);
-			return (await candidates(context, query)).filter((data) =>
+			const byIndex = !(await legacyHolds(context));
+			return (await candidates(context, query, byIndex)).filter((data) =>
 				matchesQuery(data, query, expiry),
 			).length;
 		}),
@@ -720,6 +1537,8 @@ export function dynamoDbProvider(
 		),
 
 		remove: logged("remove", async (context, id: string) => {
+			// Legacy markers another entity holds: left to it.
+			const others = new Set<string>();
 			for (let attempt = 1; attempt <= attempts; attempt++) {
 				const previous =
 					typeof id === "string" && id.length > 0
@@ -729,17 +1548,27 @@ export function dynamoDbProvider(
 				const keys = markedKeys(context).filter((key) =>
 					isPresent(previous.data[key]),
 				);
+				const old = isLegacy(context, previous);
+				const markers = keys.flatMap((key): TransactItem[] => {
+					if (!old) return [deleteMarker(context, key, previous.data[key])];
+					const at = legacyMarkerKey(context, key, previous.data[key]);
+					return at === undefined || others.has(`${at.pk}\u0000${at.sk}`)
+						? []
+						: [deleteLegacyMarker(at, id)];
+				});
 				const failed = await write(context, [
 					{
 						Delete: {
 							TableName,
-							Key: entityKey(context, id),
+							Key: { pk: previous.pk, sk: previous.sk },
 							...unchanged(previous.m),
 						},
 					},
-					...keys.map((key) => deleteMarker(context, key, previous.data[key])),
+					...markers,
 				]);
 				if (failed === undefined) return;
+				const marker = markers[failed - 1]?.Delete?.Key;
+				if (marker) others.add(`${marker.pk}\u0000${marker.sk}`);
 			}
 			exhausted(context, "remove");
 		}),
@@ -815,6 +1644,7 @@ export function dynamoDbProvider(
 									ReturnValues: "ALL_NEW",
 								}),
 							);
+							await syncIndexes(context, Attributes as EntityItem);
 							return (Attributes as EntityItem).data;
 						} catch (error) {
 							const failure = writeFailureOf(error);
@@ -831,6 +1661,11 @@ export function dynamoDbProvider(
 						!isPresent(stored.data.deletedAt) &&
 						!isExpired(context, stored.data, options.now);
 					if (alive && assignments.length === 0) return stored.data;
+					if (alive && isLegacy(context, stored)) {
+						// Moved to its current key, then incremented there.
+						await replace(context, stored, stored.data);
+						continue;
+					}
 					if (!options.create) {
 						if (alive) continue;
 						throw notFound(context, id);
@@ -868,11 +1703,48 @@ export function dynamoDbProvider(
 			},
 		),
 
-		async migrate() {
+		async migrate(context?: RepositoryContext) {
 			// DynamoDB has no schema: items keep every key of their data
 			// (`$v` included), old versions are upgraded on read and rewritten
 			// by the backfill of `app.migrate`, and the rows of a previous name
-			// stay in its own partition (`E#<previous name>Repository`).
+			// stay in its own partition (`E#<previous name>Repository`). What
+			// it does write are the entities still in a legacy layout, moved
+			// to the current keys, and the keys of the GSIs of declared
+			// indexes, on the items written before an index was declared.
+			if (context === undefined) return;
+			await moveLegacy(context);
+			if (layoutOf(context).length === 0) return;
+			for await (const item of itemsOf(entityPk(context.name)))
+				await syncIndexes(context, item);
 		},
+
+		...(legacy === undefined
+			? {}
+			: {
+					legacyRemaining: logged(
+						"legacyRemaining",
+						async (context: RepositoryContext) => {
+							const pk = legacyPk(context);
+							if (pk === undefined) return 0;
+							let count = 0;
+							let ExclusiveStartKey: Record<string, unknown> | undefined;
+							do {
+								const page = await db.send(
+									new QueryCommand({
+										TableName,
+										KeyConditionExpression: "pk = :pk",
+										ExpressionAttributeValues: { ":pk": pk },
+										ConsistentRead: true,
+										Select: "COUNT",
+										ExclusiveStartKey,
+									}),
+								);
+								count += page.Count ?? page.Items?.length ?? 0;
+								ExclusiveStartKey = page.LastEvaluatedKey;
+							} while (ExclusiveStartKey);
+							return count;
+						},
+					),
+				}),
 	} as DynamoDbProvider;
 }
