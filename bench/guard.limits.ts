@@ -43,7 +43,7 @@ export const SIZE_LIMITS: Record<string, { gzip: number; why: string }> = {
 	},
 	"afora-aot": {
 		gzip: 8_000,
-		why: "A validator `afora-codegen validators` writes for the flat object, with the runtime it shares (`bench/aot/generated`, from `bench/aot/afora.json`): 7.1 kB gzipped (December 2026, #301), with no byte of TypeBox or of `@afora/core`. Every step and format of the Std properties is in the runtime, the character map of `toSlug` most of it, since a validator names its steps in data, not in code. #301 asks for less than 10 kB; the limit is the measure plus about 0.9 kB.",
+		why: "A validator `afora-codegen validators` writes for the flat object, with the runtime it shares (`bench/aot/generated`, from `bench/aot/afora.json`): 7.1 kB gzipped (7,120 B, December 2026, #301), with no byte of TypeBox or of `@afora/core`. The runtime carries every step and format of the Std properties, used or not, since a validator names its steps in data a bundler cannot follow; the character map of `toSlug` is most of that. #301 asks for less than 10 kB; the limit is the measure plus about 0.9 kB.",
 	},
 	"afora-blueprint": {
 		gzip: 58_500,

@@ -1,10 +1,10 @@
 # Validators for a client
 
-`afora-codegen validators` writes, from an `afora.json` or an application, one validator per property, blueprint, record and entity. A validator is plain TypeScript that imports neither `@afora/core` nor TypeBox: a browser, a mobile app or a worker checks a form or a response with it and gets what the server would give, the same value or the same issues.
+`afora-codegen validators` writes, from an `afora.json` or an application, one validator per property, blueprint, record and entity. A validator is plain TypeScript that imports neither `@afora/core` nor TypeBox: a browser, a mobile app or a worker checks a form or a response with it and gets what `@afora/core` would give, the same value or the same issues.
 
 ## When to use them
 
-Use them in a client that should not carry the runtime of the server. `@afora/core/client` gives the same blueprints with the same checks, but it brings TypeBox and its formats: about 57 kB gzipped for one flat object (see [Performance](performance.md)). The validator of that object, with the runtime it shares with the others, is about 7 kB (`bench/entries/afora-aot.ts`, held under 8 kB by `bun run bench:guard`).
+Use them in a client that should not carry the runtime of the server. `@afora/core/client` gives the same blueprints with the same checks, but it brings TypeBox and its formats: 57.4 kB gzipped for the flat object of the benchmarks (`{ name, email, age }`, see [Performance](performance.md)). The validator of that object, with the runtime it shares with the others, is 7.1 kB gzipped (`bench/entries/afora-aot.ts`, held under 8 kB by `bun run bench:guard`). A validator only checks and normalizes; what it leaves to the server is under [What a client gives up](#what-a-client-gives-up).
 
 Keep `@afora/core/client` when the client builds records, needs a property with code of its own, or already loads TypeBox. Keep `@afora/core` on the server: the validators are for the other side of the wire, not a replacement for parsing where the data is kept.
 
@@ -49,25 +49,25 @@ Each validator has `safeParse(value)`, which never throws for an invalid value, 
 
 For every value, a validator gives what the blueprint of `@afora/core` gives:
 
-- the same value, with the same steps run on it: text trimmed, an email trimmed and lowercased, a phone without spaces, dots, dashes and parentheses, a slug made by `toSlug`, an id lowercased, `-0` of money turned into `0`;
+- the same value, with the same steps run on it: a text, a url and an ip trimmed, an email trimmed and lowercased, a phone without spaces, dots, dashes and parentheses, a slug made by `toSlug`, an id lowercased, a file checked for its type and size, `-0` of money turned into `0`;
 - or the same issues, each with the same `code`, `path`, `message` and `source`, in the same order, at most 100, as [Standard Schema](standard-schema.md) describes.
 
-Two tests of `@afora/codegen` hold this. A differential test generates the application and the validators of eight specs (every Std property, with and without options; lists with `minItems` and `maxItems`; variants, inline and named, optional and in lists; optional keys; nested blueprints; records and entities with each id strategy, the Std plugins and sensitive keys) and parses more than 120,000 values with both, accepted and rejected, comparing each result. A second test checks the copies the runtime holds against their originals: each keyword and message against TypeBox (its `en_US` locale), the formats (`email`, `url`, `ipv4`, `ipv6`, `uuid`, `date`, `time`, `date-time`) against TypeBox's registry, and `toSlug` against the one of `@afora/core`. An update of TypeBox or of `@afora/core` that changes any of them fails that test until the runtime follows.
+Two tests of `@afora/codegen` hold this. A differential test generates the application and the validators of eight fixtures, ten specs in all (every Std property, with and without options; lists with `minItems` and `maxItems`; variants, inline and named, optional and in lists; optional keys; nested blueprints; records and entities with each id strategy, the Std plugins and sensitive keys) and parses more than 120,000 values with both, accepted and rejected, comparing each result. A second test checks the copies the runtime holds against their originals: each keyword and message against TypeBox (its `en_US` locale), the formats (`email`, `url`, `ipv4`, `ipv6`, `uuid`, `date`, `time`, `date-time`) against TypeBox's registry, and `toSlug` against the one of `@afora/core`. An update of TypeBox or of `@afora/core` that changes any of them fails that test until the runtime follows.
 
 ## What is not written
 
-A declaration whose checks are code the spec does not hold has no validator, and is reported with a code:
+A declaration the runtime cannot parse as `@afora/core` does has no validator, and is reported with a code:
 
-| Code              | What                                                                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `opaque_property` | An opaque property (`"opaque": true`), or a `propertyOf` with steps of its own, `jsonOf({ schema })` or `SchemaProperty` in an application. |
-| `record_field`    | A field of a blueprint that holds a record or an entity: parsing it builds an instance of its class. Use the `NameJson` validator.         |
-| `record_variant`  | A variant of a blueprint that is a record.                                                                                                  |
-| `unsupported_schema` | A schema with a keyword the runtime does not check (`$ref`, `not`, `if`, a format it does not carry).                                   |
-| `custom_property`, `schema_property` | A property built from the spec whose steps the runtime does not carry. A guard: no spec of today gives one.                 |
-| `name_conflict`   | Two declarations whose validators would share a name or a file.                                                                            |
+| Code                                 | What                                                                                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `opaque_property`                    | An opaque property (`"opaque": true`), or a `propertyOf` with steps of its own, `jsonOf({ schema })` or `SchemaProperty` in an application. |
+| `record_field`                       | A field of a blueprint that holds a record or an entity: parsing it builds an instance of its class. Use the `NameJson` validator.          |
+| `record_variant`                     | A variant of a blueprint that is a record or an entity, for the same reason.                                                                |
+| `unsupported_schema`                 | A schema with a keyword the runtime does not check (`$ref`, `not`, `if`...), or a format of TypeBox's registry it does not carry.           |
+| `custom_property`, `schema_property` | A property built from the spec whose steps the runtime does not carry. A guard: no spec of today gives one.                                 |
+| `name_conflict`                      | A validator whose name is another declaration, or whose file another validator, `runtime.ts` or `index.ts` takes.                           |
 
-What uses a declaration without a validator has none either, and is reported too. Nothing is left out in silence: the command prints each one as `skipped <path>: [code] message` and exits `1`, unless `--allow-skipped` is given, after it wrote the validators it could.
+What uses a declaration without a validator has none either, and is reported too. Nothing is left out in silence: the command writes the validators it can, prints each declaration it skipped as `skipped <path>: [code] message`, and exits `1`, or `0` with `--allow-skipped`.
 
 ## What a client gives up
 
@@ -76,6 +76,7 @@ A validator checks and normalizes a value. Everything else of the model stays on
 - **No records.** A result is a plain object: no class, no `change.<key>`, no masking by `toJSON`, nothing frozen. A record nested in a record's JSON is checked as its JSON.
 - **No entities.** No id is made and no time stamp is set; the JSON of an entity has its `id` and `createdAt` already, so the validator requires them. No events.
 - **No repositories or use cases.** A `unique` key cannot be checked without the data, so it is not; neither is anything a use case does.
-- **No code of your own.** A property with a `preHandle`, `afterHandle` or `parse` written by hand is opaque here.
+- **No code of your own.** A property with a `preHandle`, `afterHandle` or `parse` written by hand has no validator, and neither has what uses it.
+- **No TypeBox.** A schema with a keyword or a format the runtime does not carry has no validator (`unsupported_schema` above); `@afora/core/client` checks it.
 
-The validators follow the spec they were written from. Write them again when it changes, as with `generate`; `runtime.ts` is written with them, so there is no package to keep in step.
+The validators follow the spec they were written from, and `runtime.ts` follows the `@afora/codegen` that wrote it. Write them again when the spec changes, as with `generate`, and when you update `@afora/core` or `@afora/codegen`; there is no package to keep in step at run time.

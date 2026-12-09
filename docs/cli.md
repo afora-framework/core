@@ -89,7 +89,7 @@ Writes validators for a client: one module per property, blueprint, record and e
 - **`--out dir`.** Where to write. `<output.dir>/validators` of the spec by default. Relative to the directory of the spec file, or to the current directory for an application.
 - **`--allow-skipped`.** Exits `0` even when a declaration has no validator.
 - **Catalog flags.** As in `check`.
-- **Output.** As `generate`: `wrote <path>` per file, or `Everything is up to date.`, and `refused <path>: <reason>` with exit `1` for a file without the banner. Then each declaration it could not write, `skipped <path>: [code] message` (an opaque property, a field that holds a record...), then `N declarations have no validator.` and exit `1`, or `0` with `--allow-skipped`. An invalid spec is reported as in `check`, nothing written, exit `1`.
+- **Output.** As `generate`: `wrote <path>` per file, or `Everything is up to date.`, and `refused <path>: <reason>` with exit `1` for a file without the banner. Then each declaration it could not write, `skipped <path>: [code] message` (an opaque property, a field that holds a record, a schema the runtime does not check...), then `N declarations have no validator.` (`1 declaration has` for one) and exit `1`, or `0` with `--allow-skipped`. An invalid spec is reported as in `check`, nothing written, exit `1`.
 
 ```bash
 bunx afora-codegen validators --out web/src/validators
