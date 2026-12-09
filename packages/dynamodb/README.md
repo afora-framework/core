@@ -134,10 +134,53 @@ Items written before an index was declared, or by a provider with `indexes: fals
 
 ## Schema evolution
 
-DynamoDB has no schema to change, so `migrate` only writes the keys of declared indexes ([Backfill](#backfill)), and a change of an entity relies on the upgrade on read and the backfill of `app.migrate` (see [Schema evolution, issue #28](https://github.com/afora-framework/core/issues/28)):
+DynamoDB has no schema to change, so `migrate` only writes the keys of declared indexes ([Backfill](#backfill)) and moves the items of a [legacy layout](#adopting-a-table-written-by-hand), and a change of an entity relies on the upgrade on read and the backfill of `app.migrate` (see [Schema evolution, issue #28](https://github.com/afora-framework/core/issues/28)):
 
 - The schema version key (`$v`, `context.schema.key`) and any other key of the stored value are kept as they are in `data`, so rows round-trip it.
 - An entity renamed with `previousNames: ["Post"]` reads its old rows from the partition of the old repository name (`E#PostRepository`), since every item is keyed by `context.name`; the backfill writes them under the new name.
+
+## Adopting a table written by hand
+
+An application that wrote its own DynamoDB provider before this package may hold its entities and markers under other keys. afora-cms is one: its entities are at `E#<record name>` (`E#Entry`), its markers at `U#<record name>#<key>` with the value as `String(value)`, and its entity items have `data` without `m`. The option `legacy` describes that layout, and the provider reads it and moves it while the application runs:
+
+```ts
+import { recordNameOf } from "@afora/core";
+import { dynamoDbProvider } from "@afora/dynamodb";
+
+const provider = dynamoDbProvider({
+	table: "cms",
+	client,
+	legacy: {
+		entityPk: (context) => `E#${recordNameOf(context.entity)}`,
+		markerSk: (value) => String(value),
+		// markerPk: (context, key) => ..., by default `U#<name>#<key>` for an entityPk of `E#<name>`
+	},
+});
+```
+
+- **Reads** see both layouts. By id, the current key is read, then the legacy one; by a unique key, the current and the legacy markers are read in one `BatchGetItem`; a listing or a `count` reads both partitions, an id found in both keeping its current item. While the legacy partition holds an entity, a read by a declared index and a page in id order read both partitions whole, since legacy items have no GSI keys: one `Query` with `Limit: 1` says so before each read.
+- **Writes** go to the current keys. An `insert` checks, in its transaction, that neither the legacy entity of its id nor the legacy marker of any of its unique values exists (`ConditionCheck`), so a value held in either layout is a `RepositoryUniqueViolation`. An `update` of a legacy entity writes the current entity and its markers and deletes the legacy entity and its markers in one transaction, conditioned on the legacy entity being as it was read; an `update` that takes a new unique value checks its legacy marker too. `remove` deletes a legacy entity and its legacy markers. `increment` moves a legacy entity first.
+- **Uniqueness holds during the move.** Each write that takes a value conditions on both its current marker and its legacy marker inside one transaction, and a move deletes the legacy marker in the same transaction that writes the current one, so two writes of one value cannot both pass, whichever layout holds it. A legacy marker is deleted only when it is absent or names the entity moved: a duplicate the old provider let in (two entities with one value) is refused with `RepositoryUniqueViolation` instead of taking the value from the entity its marker names. Resolve such duplicates by hand.
+- **`app.migrate({ mode: "apply" })` moves the rest.** Its call of `migrate` moves every entity left in the legacy partition of each repository, then deletes the legacy markers whose entity is no longer there (moved, removed, or left behind by a race of the old provider), then writes the GSI keys of the [Backfill](#backfill). Moved items get their GSI keys as they are written. Run it again at any time: what is moved is not moved twice.
+- **Counting.** `provider.legacyRemaining(context)` gives how many entities of a repository are still in the legacy layout; it exists only with the option.
+- **When to drop the option.** Once `legacyRemaining` gives 0 for every repository and no instance of the old provider writes to the table, remove `legacy`: reads stop looking at the legacy keys. Stop the old provider before deploying the option; a legacy item written after the move is read but not moved until `app.migrate` runs again.
+
+To copy instead of moving in place, for an application that can stop writes or switch to a new table, `migrateTable` copies the entities of the given repositories from one table to another in the current layout, with their markers and GSI keys, and leaves the source as it was:
+
+```ts
+import { migrateTable } from "@afora/dynamodb";
+
+const report = await migrateTable({
+	client,
+	from: "cms",
+	to: "cms-v2",
+	contexts: [{ entity: Entry, name: "EntryRepository", unique: ["id", "slug"] }],
+	legacy: { entityPk: (context) => `E#${recordNameOf(context.entity)}`, markerSk: String },
+});
+// report.repositories.EntryRepository: { copied: 2, existing: 0 }
+```
+
+A context is what a repository gives its provider: the entity, the repository name, its unique keys and its `indexes`. Each entity is written as `insert` writes it, so a unique value two source entities share throws `RepositoryUniqueViolation`; an entity the target already holds is left as it is, so running it again changes nothing.
 
 ## The table
 

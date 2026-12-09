@@ -12,6 +12,14 @@ export const entityPk = (name: string): string => `E#${name}`;
 export const uniquePk = (name: string, key: string): string =>
 	`U#${name}#${key}`;
 
+/**
+ * The partition of the markers of `key` in a legacy layout whose entities
+ * are in `entityPartition`: `U#<name>#<key>` for `E#<name>` (as afora-cms
+ * wrote them), `U#<partition>#<key>` for any other partition.
+ */
+export const legacyUniquePk = (entityPartition: string, key: string): string =>
+	`U#${entityPartition.startsWith("E#") ? entityPartition.slice(2) : entityPartition}#${key}`;
+
 /** The largest sort key DynamoDB takes, in bytes of UTF-8. */
 export const MAX_SORT_KEY_BYTES = 1024;
 

@@ -13,9 +13,9 @@ import {
 	PutCommand,
 	ScanCommand,
 } from "@aws-sdk/lib-dynamodb";
+import { markerOf } from "../src/encoding";
 import * as pkg from "../src/index";
 import { dynamoDbProvider } from "../src/index";
-import { markerOf } from "../src/encoding";
 import {
 	dropTables,
 	endpoint,
@@ -365,7 +365,7 @@ describe.skipIf(!endpoint)("the legacy layout on DynamoDB Local", () => {
 		);
 		await app.migrate({ mode: "apply" });
 		const left = (await scan(table)).filter((item) =>
-			/^(E#Entry|U#Entry#)/.test(String(item.pk)),
+			/^(E#Entry$|U#Entry#)/.test(String(item.pk)),
 		);
 		expect(left).toEqual([]);
 		expect((await app.repositories.Entries.findBySlug("beta"))?.title).toBe(
@@ -403,4 +403,65 @@ describe.skipIf(!endpoint)("the legacy layout on DynamoDB Local", () => {
 		expect(await provider.count(context)).toBe(2);
 		expect(keysOf(await scan(from))).toHaveLength(4);
 	});
+});
+
+describe("the legacy layout with declared indexes and stray markers", () => {
+	const indexed = {
+		...context,
+		indexes: { bySlug: { where: ["title"] } },
+	} as unknown as RepositoryContext;
+
+	test("moved items get the GSI keys of the declared indexes, and reads by index see legacy rows meanwhile (#261)", async () => {
+		const dynamo = miniDynamo({ t: OLD });
+		const provider = withLegacy(dynamo.client as never);
+		expect(
+			(
+				await provider.findMany(indexed, {
+					index: "bySlug",
+					where: { title: "beta" },
+				})
+			).map((found) => found.id),
+		).toEqual(["b"]);
+		await provider.migrate?.(indexed, plan);
+		expect(dynamo.get("t", "E#EntriesRepository", "b")?.gsi1pk).toBeString();
+		expect(await provider.legacyRemaining(indexed)).toBe(0);
+	});
+
+	test("migrate deletes a legacy marker whose entity is gone, which would hold its value (#261)", async () => {
+		const dynamo = miniDynamo({
+			t: [...OLD, { pk: "U#Entry#slug", sk: "stray", id: "gone" }],
+		});
+		const provider = withLegacy(dynamo.client as never);
+		const blocked = await provider
+			.insert(context, row("c", "stray"))
+			.catch((e: unknown) => e);
+		expect(blocked instanceof RepositoryUniqueViolation).toBe(true);
+		await provider.migrate?.(context, plan);
+		expect(dynamo.get("t", "U#Entry#slug", "stray")).toBeUndefined();
+		await provider.insert(context, row("c", "stray"));
+	});
+
+	test.skipIf(!endpoint)(
+		"on DynamoDB Local, a legacy row whose value another row's legacy marker holds is not moved over it (#261)",
+		async () => {
+			// A duplicate the old provider let in: x holds alpha, its marker points to a.
+			const db = DynamoDBDocumentClient.from(localClient);
+			const table = await freshTable();
+			for (const Item of [
+				...OLD,
+				{ pk: "E#Entry", sk: "x", data: row("x", "alpha") },
+			])
+				await db.send(new PutCommand({ TableName: table, Item }));
+			const provider = withLegacy(db as never, table);
+			const error = await provider
+				.update(context, row("x", "alpha", "edited"))
+				.catch((e: unknown) => e);
+			expect(error instanceof RepositoryUniqueViolation).toBe(true);
+			const marker = await provider.findOne(context, {
+				where: { slug: "alpha" },
+			});
+			expect(marker?.id).toBe("a");
+			expect(await provider.legacyRemaining(context)).toBe(3);
+		},
+	);
 });

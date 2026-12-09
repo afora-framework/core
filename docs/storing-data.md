@@ -143,6 +143,8 @@ What changes from SQL:
 
 The table definition, its limits (400 KB per item, 100 items per write) and the retry options are in the [package README](../packages/dynamodb/README.md#single-table-layout).
 
+A table that a provider written by hand already fills, under other keys, is adopted with the option `legacy`: the application reads and writes it as it is, and `app.migrate` moves it to the package's layout. See [Adopting a table written by hand](../packages/dynamodb/README.md#adopting-a-table-written-by-hand).
+
 ## 5. Changing the shape later
 
 A blueprint change meets the rows written before it. The entity declares what the change needs (`fill`, `renamedFrom`, `upgrade`), `afora-codegen schema check` in CI catches a change that declares nothing, and `app.migrate` rewrites the stored rows. With Drizzle, `drizzleProvider({ db, tables, migrations: "apply" })` also adds and renames the columns, and keeps a journal of the plans it applied so a run applies each once, or `migrations: { file }` writes the SQL for drizzle-kit to apply; DynamoDB has no schema, so only the rows are rewritten. The steps, from commit to production, are in [Schema evolution](schema-evolution.md#from-commit-to-production).
