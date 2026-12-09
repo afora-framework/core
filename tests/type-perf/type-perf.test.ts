@@ -60,6 +60,10 @@ const CEILING: Record<string, number> = {
 	// measured: 0.5% under the target, so the next member of the Std context
 	// has to be paid for elsewhere.
 	"standard use cases": 99_500,
+	// The overrides that reach nested dependencies (#175) and `app.with` (#176),
+	// measured on 2026-12-09, plus 1%.
+	"use case replace": 47_900,
+	"application with": 60_100,
 };
 
 /** About 100 ms per edit: what IntelliSense should cost. */
