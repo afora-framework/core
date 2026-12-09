@@ -13,6 +13,7 @@ import {
 	type TransportRequest,
 } from "@afora/core/client";
 import { hono } from "@afora/hono";
+import { mount, type ViewHost } from "../src/experimental";
 import {
 	type BindingState,
 	controllerOf,
@@ -123,7 +124,7 @@ describe("controllerOf over handlerTransport and a Hono app", () => {
 	test("drives idle -> pending -> success, shown through the reference host (#312)", async () => {
 		const controller = controllerOver(handlerTransport(server()));
 		const host = memoryViewHost();
-		const unmount = controller.mount(host);
+		const unmount = mount(controller, host);
 
 		expect(controller.state("AddTodo")).toEqual({ status: "idle" });
 		const done = controller.call("AddTodo", { title: "Write" });
@@ -152,7 +153,7 @@ describe("controllerOf over handlerTransport and a Hono app", () => {
 	test("drives idle -> pending -> failure with an instance of a declared error (#312)", async () => {
 		const controller = controllerOver(handlerTransport(server()));
 		const host = memoryViewHost();
-		controller.mount(host);
+		mount(controller, host);
 
 		const final = await controller.call("GetTodo", { id: "nope" });
 
@@ -299,7 +300,7 @@ describe("listeners", () => {
 			},
 		};
 		const shown: string[] = [];
-		const unmount = controller.mount(leaky);
+		const unmount = mount(controller, leaky);
 		await controller.call("Health");
 		expect(shown).toEqual(["seen", "seen"]);
 
@@ -384,5 +385,118 @@ describe("the declaration", () => {
 		};
 		expect(typeof typed).toBe("function");
 		await controller.call("Health");
+	});
+});
+
+describe("the order of states (#312 review)", () => {
+	test("a listener that calls again while states are given keeps every listener in order (#312)", async () => {
+		const { transport } = spy(() => json({ ok: true }));
+		const controller = controllerOver(transport);
+		let again: Promise<unknown> | undefined;
+		controller.subscribe("Health", (state) => {
+			if (state.status === "success" && again === undefined) {
+				again = controller.call("Health");
+			}
+		});
+		const seen: string[] = [];
+		controller.subscribe("Health", (state) => {
+			seen.push(state.status);
+		});
+
+		await controller.call("Health");
+		expect(controller.state("Health").status).toBe("pending");
+		expect(seen).toEqual(["pending", "success", "pending"]);
+		expect(seen.at(-1)).toBe(controller.state("Health").status);
+		await again;
+		expect(seen).toEqual(["pending", "success", "pending", "success"]);
+	});
+
+	test("overlapping calls give pending once (#312)", async () => {
+		const answers: ((response: Response) => void)[] = [];
+		const transport: Transport = {
+			send: () => new Promise((resolve) => answers.push(resolve)),
+		};
+		const controller = controllerOver(transport);
+		const seen: string[] = [];
+		controller.subscribe("Health", (state) => seen.push(state.status));
+		const first = controller.call("Health");
+		const second = controller.call("Health");
+		await Bun.sleep(0);
+		for (const answer of answers) answer(json({ ok: true }));
+		await Promise.all([first, second]);
+		expect(seen).toEqual(["pending", "success"]);
+	});
+
+	test("a value the client refuses itself goes pending, then failure (#312)", async () => {
+		const { requests, transport } = spy(() => json({}));
+		const controller = controllerOver(transport);
+		const seen: string[] = [];
+		controller.subscribe("GetTodo", (state) => seen.push(state.status));
+		const final = await controller.call("GetTodo", { id: ".." });
+		expect(requests).toEqual([]);
+		expect(seen).toEqual(["pending", "failure"]);
+		if (final.status !== "failure") throw new Error("expected a failure");
+		expect(final.error).toBeInstanceOf(InvalidBlueprintValue);
+	});
+});
+
+describe("the issues of a failure (#312 review)", () => {
+	test("only items shaped like an issue are kept from what the server sent (#312)", async () => {
+		const good = { code: "required", path: ["id"], message: "Needed." };
+		const { transport } = spy(
+			() =>
+				new Response(
+					JSON.stringify({
+						type: "urn:afora:exception:TodoNotFound",
+						title: "TodoNotFound",
+						status: 404,
+						detail: "There is no todo x.",
+						issues: [
+							good,
+							"text",
+							null,
+							{ code: 1, path: [], message: "x" },
+							{ code: "a", path: "id", message: "x" },
+							{ code: "a", path: [], message: 2 },
+						],
+					}),
+					{
+						status: 404,
+						headers: { "content-type": "application/problem+json" },
+					},
+				),
+		);
+		const controller = controllerOver(transport);
+		const final = await controller.call("GetTodo", { id: "x" });
+		if (final.status !== "failure") throw new Error("expected a failure");
+		expect(final.error).toBeInstanceOf(TodoNotFound);
+		expect(final.issues).toEqual([good]);
+	});
+});
+
+describe("mount and the views (#312 review)", () => {
+	test("the stable controller has no mount, and lists its views (#312)", () => {
+		const controller = controllerOver(spy(() => json({})).transport);
+		expect("mount" in controller).toBe(false);
+		expect(controller.views).toEqual([
+			{ name: "AddTodo", view: "add-form" },
+			{ name: "GetTodo", view: "todo-page" },
+			{ name: "Health", view: "status-bar" },
+		]);
+		expect(Object.isFrozen(controller.views)).toBe(true);
+	});
+
+	test("a view host is checked against the views it mounts (#312)", () => {
+		const controller = controllerOver(spy(() => json({})).transport);
+		const forNumbers: ViewHost<number> = { mount: () => () => {} };
+		const narrow: ViewHost<"add-form"> = { mount: () => () => {} };
+		const typed = (): void => {
+			// @ts-expect-error: the views are strings, not numbers
+			mount(controller, forNumbers);
+			// @ts-expect-error: a host of one view is not a host of any string
+			const wide: ViewHost<string> = narrow;
+			void wide;
+		};
+		expect(typeof typed).toBe("function");
 	});
 });

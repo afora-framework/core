@@ -5,6 +5,7 @@ import {
 	contractOf,
 	type Transport,
 } from "@afora/core/client";
+import { mount, type ViewHost } from "../src/experimental";
 import { controllerOf } from "../src/index";
 import { memoryViewHost, viewHostContract } from "../src/testing";
 
@@ -30,7 +31,7 @@ describe("memoryViewHost", () => {
 			bindings: { Health: { contract: Health, view: { id: "bar" } } },
 		});
 		const host = memoryViewHost<{ id: string }>();
-		const unmount = controller.mount(host);
+		const unmount = mount(controller, host);
 		expect(host.mounted).toEqual([{ view: { id: "bar" }, name: "Health" }]);
 
 		await controller.call("Health");
@@ -51,6 +52,20 @@ describe("memoryViewHost", () => {
 
 		host.clear();
 		expect(host.shown).toEqual([]);
+	});
+
+	test("a view host that keeps a single slot fails the kit (#312)", async () => {
+		const failed = await failedCases(() => {
+			let current: (() => void) | undefined;
+			const host: ViewHost = {
+				mount(_view, handle) {
+					current = handle.subscribe(() => {});
+					return () => current?.();
+				},
+			};
+			return host;
+		});
+		expect(failed.length).toBeGreaterThan(0);
 	});
 
 	test("a failing view host contract is reported by the kit (#312)", async () => {
@@ -84,3 +99,27 @@ describe("memoryViewHost", () => {
 		expect(failed.some((name) => name.includes("unmount"))).toBe(true);
 	});
 });
+
+/** The names of the cases of the kit that `makeHost` fails. */
+async function failedCases(makeHost: () => ViewHost): Promise<string[]> {
+	const failed: string[] = [];
+	const cases: { name: string; body: () => unknown }[] = [];
+	viewHostContract(
+		{
+			describe: (_name, body) => body(),
+			it: (name, body) => {
+				cases.push({ name, body });
+			},
+			expect,
+		},
+		makeHost,
+	);
+	for (const { name, body } of cases) {
+		try {
+			await body();
+		} catch {
+			failed.push(name);
+		}
+	}
+	return failed;
+}

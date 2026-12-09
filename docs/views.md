@@ -64,26 +64,28 @@ Each binding has one state, a `BindingState` of its contract:
 | `status`    | Holds             | When                                                                                   |
 | ----------- | ----------------- | -------------------------------------------------------------------------------------- |
 | `"idle"`    | nothing           | No call yet.                                                                           |
-| `"pending"` | nothing           | A call with a valid input is on its way.                                               |
+| `"pending"` | nothing           | A call the blueprint accepted is on its way.                                           |
 | `"success"` | `value`           | The last call resolved. `value` is what the client call resolves with.                 |
 | `"failure"` | `error`, `issues` | The last call failed. `issues` are the ones the error carries, empty when it has none. |
+
+- **`issues`** are `BindingIssue`s: `code`, `path`, `message`, and `source` when the client knows it. They can come from a server, so only the items with that shape are kept.
 
 - **`value`** is the response of the contract, checked by its blueprint: `ContractResponse<C>` without the keys the route sends as cookies, and `undefined` for a `204` route, as [`clientOf`](use-cases.md#calling-a-contract) gives it.
 - **`error`** is an instance of a class of the contract `errors` (`instanceof` holds), a `ContractCallFailed` for any other answer or a transport that failed, or an `InvalidBlueprintValue` for an input or a response that does not fit its blueprint. The `errors` of a contract are not kept in its type, so `error` is typed as an exception of any of these classes; narrow it with `instanceof`.
 
 The controller has five members:
 
-- **`call(name, input, { signal }?)`** checks the input with the blueprint of the contract first: an invalid input goes straight to `failure` with its `issues`, without `pending`, and no request is made. A valid input moves the state to `pending`, then to `success` or `failure`. The call resolves with the state it ends in: a failed call does not reject. `signal` reaches the transport, and an aborted call is a `failure` with `ContractCallFailed`. When a later call of the same binding starts before an earlier one ends, the state stays with the later one; the earlier call still resolves with its own state.
+- **`call(name, input, { signal }?)`** checks the input with the blueprint of the contract first: an input the blueprint refuses goes straight to `failure` with its `issues`, without `pending`, and no request is made. Any other input moves the state to `pending`, then to `success` or `failure`. That includes a value the client refuses itself before any request, such as a path value of `""`, `"."` or `".."`: it goes `pending`, then `failure` with `InvalidBlueprintValue`. The call resolves with the state it ends in: a failed call does not reject. `signal` reaches the transport, and an aborted call is a `failure` with `ContractCallFailed`. When a later call of the same binding starts before an earlier one ends, the state stays with the later one, and `pending` is given once; the earlier call still resolves with its own state.
 - **`state(name)`** is the current state.
 - **`subscribe(name, listener)`** calls `listener` with each new state and returns the function that stops it. A listener that throws is reported to `onListenerError(error, name)`, `console.error` by default, and stops neither the other listeners nor the call.
 - **`handle(name)`** is one binding as a view sees it: `{ name, state, call, subscribe }`, a `BindingHandle`.
-- **`mount(host)`** mounts the view of each binding on a view host, and returns the function that unmounts them all.
+- **`views`** is the view of each binding with its name, `{ name, view }[]`, read-only. It is what `mount` reads.
 
-`controllerOf` throws `InvalidControllerDeclaration` (layer `interface`) when a binding holds no contract made by `contractOf`, or when the client has no function under the name of a binding. The members throw it too for a name that is not a binding (`call` rejects with it), and `mount` for a view host whose `mount` does not return a function. The types refuse an unknown name before it runs.
+`controllerOf` throws `InvalidControllerDeclaration` (layer `interface`) when a binding holds no contract made by `contractOf`, or when the client has no function under the name of a binding. The members throw it too for a name that is not a binding (`call` rejects with it), and `mount(controller, host)` for a view host whose `mount` does not return a function. The types refuse an unknown name before it runs.
 
 ## The view host
 
-A view host is what a view library implements: `mount(view, handle)` puts `view` on screen with the handle of its binding and returns the function that takes it off. The controller calls it once per binding in `mount(host)`.
+A view host is what a view library implements: `mount(view, handle)` puts `view` on screen with the handle of its binding and returns the function that takes it off. `mount(controller, host)`, from `@afora/mvc/experimental`, calls it once per binding.
 
 ```ts
 import type { ViewHost } from "@afora/mvc/experimental";
@@ -103,16 +105,16 @@ const textViewHost: ViewHost<TextView> = {
 };
 ```
 
-The unmount that `controller.mount(host)` returns calls the unmount of each view, then removes every listener added through the handles it gave, whether or not the view host removed it. After it, those handles add no listener, and calling it again does nothing.
+The unmount that `mount(controller, host)` returns calls the unmount of each view, then removes every listener added through the handles it gave, whether or not the view host removed it. After it, those handles add no listener, and calling it again does nothing.
 
-`ViewHost` is in `@afora/mvc/experimental`, outside the compatibility policy (see [API tiers](api-tiers.md)). `controller.mount` is in `@afora/mvc`, but the `ViewHost` it takes may change in any release until it is promoted: once one view host outside this repository passes the contract test below.
+`ViewHost` and `mount` are in `@afora/mvc/experimental`, outside the compatibility policy (see [API tiers](api-tiers.md)), so the stable controller names no experimental type. They may change in any release until they are promoted, together: once one view host outside this repository passes the contract test below.
 
 ## Testing
 
 `@afora/mvc/testing` has two things:
 
 - **`memoryViewHost()`**, the reference view host. It records every state it is shown in `shown`, as `{ view, name, state }`: the state at mount, then each new one. It keeps the views mounted now in `mounted`, and `clear()` forgets what was shown. Test a controller with it, or read it as the smallest view host there is.
-- **`viewHostContract({ describe, it, expect }, () => host, { view? })`**, the contract test every view host should pass, in the style of [`providerContract`](repositories.md#testing-a-provider). `bun:test`, vitest and jest fit the runner. `view` makes the views it mounts, `"view"` by default. Its cases check that the view host subscribes to the handle it is given, and that each of its listeners is given `pending` and then `success` or `failure`, in order. They check that its unmount removes every listener it added and can be called twice, that no state reaches it after unmount, and that a listener that throws breaks neither the controller nor the view host.
+- **`viewHostContract({ describe, it, expect }, () => host, { view? })`**, the contract test every view host should pass, in the style of [`providerContract`](repositories.md#testing-a-provider). `bun:test`, vitest and jest fit the runner. `view` makes the views it mounts, `"view"` by default. Its cases check that the view host subscribes to the handle it is given, and that each of its listeners is given `pending` and then `success` or `failure`, in order. The order must hold when a listener calls again while a state is being given. They check that its unmount removes every listener it added and can be called twice, that no state reaches it after unmount, also when it unmounts while a call is pending, and that two views on one view host unmount apart. A listener that throws, one the view host added or another, must break neither the controller nor the view host.
 
 <!-- docs:code context
 import type { ViewHost } from "@afora/mvc/experimental";

@@ -14,6 +14,7 @@ export type {
 	BindingCallArgs,
 	BindingError,
 	BindingHandle,
+	BindingIssue,
 	BindingListener,
 	BindingResponse,
 	BindingState,

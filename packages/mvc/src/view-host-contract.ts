@@ -5,6 +5,7 @@ import {
 	type Transport,
 } from "@afora/core/client";
 import { controllerOf } from "./controller";
+import { mount } from "./mount";
 import type {
 	BindingHandle,
 	BindingListener,
@@ -38,40 +39,62 @@ const Ping = contractOf({
 	response: blueprintOf((ctx) => ({ ok: ctx.boolean })),
 });
 
-/** A transport that answers `{ ok: true }`, or a problem when the input asks for it. */
-const transport: Transport = {
-	async send(request) {
-		const { fail } = JSON.parse(request.body ?? "{}") as { fail?: boolean };
-		return fail
-			? new Response(
-					JSON.stringify({ type: "about:blank", title: "Failed", status: 500 }),
-					{
-						status: 500,
-						headers: { "content-type": "application/problem+json" },
-					},
-				)
-			: new Response(JSON.stringify({ ok: true }), {
-					headers: { "content-type": "application/json" },
-				});
-	},
-};
+/** A response of `Ping`: `{ ok: true }`, or a problem when the input asks for it. */
+function answerOf(body: string | undefined): Response {
+	const { fail } = JSON.parse(body ?? "{}") as { fail?: boolean };
+	return fail
+		? new Response(
+				JSON.stringify({ type: "about:blank", title: "Failed", status: 500 }),
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			)
+		: new Response(JSON.stringify({ ok: true }), {
+				headers: { "content-type": "application/json" },
+			});
+}
 
-/** A controller of one binding, `Ping`, and the errors its listeners threw. */
+/**
+ * A controller of one binding, `Ping`, the errors its listeners threw, and
+ * `hold()`, which keeps the answers back until the function it returns is
+ * called.
+ */
 function fixture<View>(view: View) {
 	const thrown: unknown[] = [];
+	let gate: Promise<void> | undefined;
+	const transport: Transport = {
+		async send(request) {
+			if (gate !== undefined) await gate;
+			return answerOf(request.body);
+		},
+	};
+	const hold = (): (() => void) => {
+		let release = (): void => {};
+		gate = new Promise((resolve) => {
+			release = () => {
+				gate = undefined;
+				resolve();
+			};
+		});
+		return release;
+	};
 	const controller = controllerOf({
 		client: clientOf({ Ping }, { transport }),
 		bindings: { Ping: { contract: Ping, view } },
 		onListenerError: (error) => thrown.push(error),
 	});
-	return { controller, thrown };
+	return { controller, thrown, hold };
 }
 
 /**
  * `handle` with its subscriptions counted, and the states each listener was
  * given recorded, so a case can see what the host did with it.
  */
-function tracked(handle: BindingHandle<RoutedContract>) {
+function tracked(
+	handle: BindingHandle<RoutedContract>,
+	options: { readonly throws?: unknown } = {},
+) {
 	let active = 0;
 	/** The statuses each listener the host added was given, one list per listener. */
 	const deliveries: string[][] = [];
@@ -87,6 +110,8 @@ function tracked(handle: BindingHandle<RoutedContract>) {
 			const stop = handle.subscribe((state) => {
 				delivered.push(state.status);
 				listener(state);
+				// The listener the host added throws, after the host had the state.
+				if ("throws" in options) throw options.throws;
 			});
 			return () => {
 				if (on) {
@@ -134,12 +159,12 @@ export function viewHostContract<View = unknown>(
 	const { describe, it, expect } = runner;
 	const viewOf = options.view ?? (() => "view" as View);
 
-	async function mounted() {
+	async function mounted(trackOptions: { readonly throws?: unknown } = {}) {
 		const host = await makeHost();
-		const { controller, thrown } = fixture(viewOf());
-		const track = tracked(controller.handle("Ping"));
+		const { controller, thrown, hold } = fixture(viewOf());
+		const track = tracked(controller.handle("Ping"), trackOptions);
 		const unmount = host.mount(viewOf(), track.handle);
-		return { host, controller, thrown, track, unmount };
+		return { host, controller, thrown, hold, track, unmount };
 	}
 
 	describe("view host contract", () => {
@@ -159,6 +184,7 @@ export function viewHostContract<View = unknown>(
 			const { controller, track, unmount } = await mounted();
 			const final = await controller.call("Ping", { fail: false });
 			expect(final.status).toBe("success");
+			expect(track.deliveries.length > 0).toBe(true);
 			for (const delivered of track.deliveries) {
 				expect(delivered).toEqual(["pending", "success"]);
 			}
@@ -169,9 +195,34 @@ export function viewHostContract<View = unknown>(
 			const { controller, track, unmount } = await mounted();
 			const final = await controller.call("Ping", { fail: true });
 			expect(final.status).toBe("failure");
+			expect(track.deliveries.length > 0).toBe(true);
 			for (const delivered of track.deliveries) {
 				expect(delivered).toEqual(["pending", "failure"]);
 			}
+			unmount();
+		});
+
+		it("its listeners are given every state in order when a listener calls again", async () => {
+			const host = await makeHost();
+			const { controller } = fixture(viewOf());
+			// Added before the host's listeners, it calls again while the
+			// success is still being given.
+			let again: Promise<unknown> | undefined;
+			const stop = controller.subscribe("Ping", (state) => {
+				if (state.status === "success" && again === undefined) {
+					again = controller.call("Ping", { fail: true });
+				}
+			});
+			const track = tracked(controller.handle("Ping"));
+			const unmount = host.mount(viewOf(), track.handle);
+			await controller.call("Ping", { fail: false });
+			await again;
+			expect(track.deliveries.length > 0).toBe(true);
+			for (const delivered of track.deliveries) {
+				expect(delivered).toEqual(["pending", "success", "pending", "failure"]);
+			}
+			expect(controller.state("Ping").status).toBe("failure");
+			stop();
 			unmount();
 		});
 
@@ -191,6 +242,39 @@ export function viewHostContract<View = unknown>(
 			expect(track.count()).toBe(before);
 		});
 
+		it("unmounted while a call is pending, the answer does not reach it", async () => {
+			const { controller, hold, track, unmount } = await mounted();
+			const release = hold();
+			const call = controller.call("Ping", { fail: false });
+			const before = track.count();
+			unmount();
+			release();
+			expect((await call).status).toBe("success");
+			expect(track.count()).toBe(before);
+			expect(track.active()).toBe(0);
+		});
+
+		it("two views on one host: unmounting one leaves the other", async () => {
+			const host = await makeHost();
+			const { controller } = fixture(viewOf());
+			const first = tracked(controller.handle("Ping"));
+			const second = tracked(controller.handle("Ping"));
+			const unmountFirst = host.mount(viewOf(), first.handle);
+			const unmountSecond = host.mount(viewOf(), second.handle);
+			unmountFirst();
+			expect(first.active()).toBe(0);
+			expect(second.active() > 0).toBe(true);
+			const before = first.count();
+			await controller.call("Ping", { fail: false });
+			expect(first.count()).toBe(before);
+			expect(second.deliveries.length > 0).toBe(true);
+			for (const delivered of second.deliveries) {
+				expect(delivered).toEqual(["pending", "success"]);
+			}
+			unmountSecond();
+			expect(second.active()).toBe(0);
+		});
+
 		it("a listener that throws breaks neither the controller nor the host", async () => {
 			const { controller, thrown, track, unmount } = await mounted();
 			const boom = new Error("boom");
@@ -199,6 +283,7 @@ export function viewHostContract<View = unknown>(
 			});
 			const final = await controller.call("Ping", { fail: false });
 			expect(final.status).toBe("success");
+			expect(track.deliveries.length > 0).toBe(true);
 			for (const delivered of track.deliveries) {
 				expect(delivered).toEqual(["pending", "success"]);
 			}
@@ -213,11 +298,30 @@ export function viewHostContract<View = unknown>(
 			unmount();
 		});
 
-		it("mounted through a controller, unmount leaves no listener", async () => {
+		it("a listener the host added that throws breaks neither the controller nor the host", async () => {
+			const boom = new Error("host boom");
+			const { controller, thrown, track, unmount } = await mounted({
+				throws: boom,
+			});
+			const final = await controller.call("Ping", { fail: false });
+			expect(final.status).toBe("success");
+			expect(track.deliveries.length > 0).toBe(true);
+			for (const delivered of track.deliveries) {
+				expect(delivered).toEqual(["pending", "success"]);
+			}
+			expect(thrown.length > 0).toBe(true);
+			expect(thrown.every((error) => error === boom)).toBe(true);
+			const again = await controller.call("Ping", { fail: true });
+			expect(again.status).toBe("failure");
+			unmount();
+			expect(track.active()).toBe(0);
+		});
+
+		it("mounted through mount(controller, host), unmount leaves no listener", async () => {
 			const host = await makeHost();
 			const { controller } = fixture(viewOf());
 			const tracks: ReturnType<typeof tracked>[] = [];
-			const unmount = controller.mount({
+			const unmount = mount(controller, {
 				mount(view, handle) {
 					const track = tracked(handle);
 					tracks.push(track);

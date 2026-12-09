@@ -3,7 +3,6 @@ import type {
 	ClientOf,
 	ContractCallFailed,
 	InvalidBlueprintValue,
-	Issue,
 } from "@afora/core/client";
 
 /** A contract a client can call: one with a `route` and its `path`. */
@@ -38,6 +37,19 @@ export type BindingError<Contract extends RoutedContract> = InstanceType<
 >;
 
 /**
+ * One issue of a failure: where (`path`), what (`code`) and why
+ * (`message`), and who rejected it (`source`) when the client knows. An
+ * `Issue` of a blueprint fits it; the issues a server sent are checked to
+ * have this shape, and the items that do not are left out.
+ */
+export interface BindingIssue {
+	readonly code: string;
+	readonly path: readonly (string | number)[];
+	readonly message: string;
+	readonly source?: string;
+}
+
+/**
  * The state of one binding, typed from its contract:
  *
  * - `idle`: no call yet;
@@ -53,7 +65,7 @@ export type BindingState<Contract extends RoutedContract> =
 	| {
 			readonly status: "failure";
 			readonly error: BindingError<Contract>;
-			readonly issues: readonly Issue[];
+			readonly issues: readonly BindingIssue[];
 	  };
 
 /** What a listener of a binding is given: each new state. */
@@ -121,7 +133,8 @@ export interface BindingHandle<
  * binding and returns the function that takes it off (`unmount`).
  */
 export interface ViewHost<View = unknown> {
-	mount(view: View, handle: BindingHandle): () => void;
+	// A property, not a method, so that the type of `view` is checked both ways.
+	readonly mount: (view: View, handle: BindingHandle) => () => void;
 }
 
 /** What {@link controllerOf} takes. */
@@ -150,8 +163,10 @@ export interface Controller<Bindings extends AnyBindings> {
 	 * `success` or `failure`, and the promise resolves with that state; a
 	 * failed call does not reject. An input that does not fit the blueprint
 	 * of the contract goes straight to `failure`, with its issues, and no
-	 * request is made. When a later call of the same binding starts before an
-	 * earlier one ends, the state stays with the later one.
+	 * request is made; a value the client refuses itself (a path value of
+	 * `""`, `"."` or `".."`) goes to `pending`, then to `failure`. When a later
+	 * call of the same binding starts before an earlier one ends, the state
+	 * stays with the later one, and `pending` is not given twice.
 	 */
 	call<Name extends keyof Bindings & string>(
 		name: Name,
@@ -163,8 +178,10 @@ export interface Controller<Bindings extends AnyBindings> {
 	): BindingState<ContractOfBinding<Bindings, Name>>;
 	/**
 	 * Calls `listener` with each new state of `name`; returns the function
-	 * that stops it. A listener that throws is reported to `onListenerError`
-	 * and stops neither the others nor the call.
+	 * that stops it. Every listener is given every state in order, even when
+	 * a listener calls again while a state is being given. A listener that
+	 * throws is reported to `onListenerError` and stops neither the others
+	 * nor the call.
 	 */
 	subscribe<Name extends keyof Bindings & string>(
 		name: Name,
@@ -174,11 +191,9 @@ export interface Controller<Bindings extends AnyBindings> {
 	handle<Name extends keyof Bindings & string>(
 		name: Name,
 	): BindingHandle<ContractOfBinding<Bindings, Name>>;
-	/**
-	 * Mounts the view of each binding on `host`, with its handle, and returns
-	 * the function that unmounts them all. After it, no listener added
-	 * through those handles is left, whether or not the view host removed it.
-	 * `ViewHost` is experimental (`@afora/mvc/experimental`).
-	 */
-	mount(host: ViewHost<ViewOfBindings<Bindings>>): () => void;
+	/** The view of each binding, with its name, in the order of `bindings`. */
+	readonly views: readonly {
+		readonly name: keyof Bindings & string;
+		readonly view: ViewOfBindings<Bindings>;
+	}[];
 }

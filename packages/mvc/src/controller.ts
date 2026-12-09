@@ -1,14 +1,14 @@
-import { ContractCallFailed, type Issue, isContract } from "@afora/core/client";
+import { ContractCallFailed, isContract } from "@afora/core/client";
 import { InvalidControllerDeclaration } from "./exceptions";
 import type {
 	AnyBindings,
 	BindingHandle,
+	BindingIssue,
 	BindingListener,
 	BindingState,
 	Controller,
 	ControllerSettings,
 	RoutedContract,
-	ViewHost,
 } from "./types";
 
 type AnyState = BindingState<RoutedContract>;
@@ -22,6 +22,10 @@ interface Slot {
 	readonly view: unknown;
 	readonly call: AnyCall;
 	readonly listeners: Set<AnyListener>;
+	/** The states still to give the listeners, in order. */
+	readonly queue: AnyState[];
+	/** Whether the listeners are being given a state now. */
+	giving: boolean;
 	state: AnyState;
 	/** The number of the last call; an older call ending leaves the state alone. */
 	latest: number;
@@ -37,14 +41,47 @@ const invalid = (reason: string): never => {
 	});
 };
 
-/** The issues `error` carries in `details.issues`, or none. */
-function issuesOf(error: unknown): readonly Issue[] {
+/**
+ * `value` as a `BindingIssue` when it has the shape of one (a `code`, a
+ * `path` of strings and numbers, a `message`, and a `source` if any), or
+ * `undefined`. Only those fields are kept.
+ */
+function issueOf(value: unknown): BindingIssue | undefined {
+	if (typeof value !== "object" || value === null) return undefined;
+	const { code, path, message, source } = value as Record<string, unknown>;
+	if (
+		typeof code !== "string" ||
+		typeof message !== "string" ||
+		!Array.isArray(path) ||
+		!path.every((key) => typeof key === "string" || typeof key === "number")
+	) {
+		return undefined;
+	}
+	return Object.freeze({
+		code,
+		path: Object.freeze([...path]),
+		message,
+		...(typeof source === "string" ? { source } : {}),
+	});
+}
+
+/**
+ * The issues `error` carries in `details.issues`, or none. They can come from
+ * a server, so only the items shaped like an issue are kept.
+ */
+function issuesOf(error: unknown): readonly BindingIssue[] {
 	const details = (error as { readonly details?: unknown } | null)?.details;
 	const issues =
 		typeof details === "object" && details !== null
 			? (details as { readonly issues?: unknown }).issues
 			: undefined;
-	return Array.isArray(issues) ? Object.freeze([...issues]) : Object.freeze([]);
+	if (!Array.isArray(issues)) return Object.freeze([]);
+	const kept: BindingIssue[] = [];
+	for (const item of issues) {
+		const issue = issueOf(item);
+		if (issue !== undefined) kept.push(issue);
+	}
+	return Object.freeze(kept);
 }
 
 /** The `failure` state of `error`; a value that is not an exception becomes a `ContractCallFailed`. */
@@ -64,18 +101,21 @@ function failureOf(error: unknown, source: string): AnyState {
  * A controller of `bindings`: for each one, the state of its contract
  * (`idle`, `pending`, `success` with the response, `failure` with the
  * error), the call that moves it through `client`, and the listeners that
- * see it move. The controller never touches a view: `mount(host)` hands each
- * view and the handle of its binding to a {@link ViewHost}.
+ * see it move. The controller never touches a view: `views` lists them, and
+ * `mount(controller, host)` from `@afora/mvc/experimental` hands each one
+ * and the handle of its binding to a view host.
  *
  * - `call(name, input, { signal }?)` checks the input with the blueprint of
  *   the contract first: an invalid input goes straight to `failure` with its
- *   issues, and no request is made. Then it moves the state to `pending`,
- *   calls `client[name]`, and resolves with the state the call ends in; a
- *   failed call does not reject.
+ *   issues, and no request is made. Then it moves the state to `pending`
+ *   (once, when calls overlap), calls `client[name]`, and resolves with the
+ *   state the call ends in; a failed call does not reject. A value the
+ *   client refuses itself, such as a path value of `""`, `"."` or `".."`,
+ *   goes to `pending`, then to `failure`.
  * - `state(name)` is the current state; `subscribe(name, listener)` calls
- *   `listener` with each new state and returns the function that stops it.
- *   A listener that throws is reported to `onListenerError` and does not
- *   stop the others.
+ *   `listener` with each new state, in order, and returns the function that
+ *   stops it. A listener that throws is reported to `onListenerError` and
+ *   does not stop the others.
  *
  * It imports nothing from `@afora/core` beyond `@afora/core/client`.
  *
@@ -145,6 +185,8 @@ export function controllerOf<const Bindings extends AnyBindings>(
 			view: (binding as { readonly view: unknown }).view,
 			call: call as AnyCall,
 			listeners: new Set(),
+			queue: [],
+			giving: false,
 			state: IDLE,
 			latest: 0,
 		});
@@ -158,20 +200,34 @@ export function controllerOf<const Bindings extends AnyBindings>(
 		return slot;
 	};
 
+	/**
+	 * Moves `slot` to `state` and gives it to the listeners. A state set by a
+	 * listener (one that calls again) waits in the queue until every listener
+	 * has the one before it, so each listener sees the states in order.
+	 */
 	const show = (slot: Slot, state: AnyState): void => {
 		slot.state = state;
-		for (const listener of [...slot.listeners]) {
-			// A listener removed by an earlier one is not called.
-			if (!slot.listeners.has(listener)) continue;
-			try {
-				listener(state);
-			} catch (error) {
-				try {
-					report(error, slot.name);
-				} catch {
-					// A report that throws is dropped: the controller goes on.
+		slot.queue.push(state);
+		if (slot.giving) return;
+		slot.giving = true;
+		try {
+			for (let next = slot.queue.shift(); next; next = slot.queue.shift()) {
+				for (const listener of [...slot.listeners]) {
+					// A listener removed by an earlier one is not called.
+					if (!slot.listeners.has(listener)) continue;
+					try {
+						listener(next);
+					} catch (error) {
+						try {
+							report(error, slot.name);
+						} catch {
+							// A report that throws is dropped: the controller goes on.
+						}
+					}
 				}
 			}
+		} finally {
+			slot.giving = false;
 		}
 	};
 
@@ -191,7 +247,8 @@ export function controllerOf<const Bindings extends AnyBindings>(
 		} catch (error) {
 			return settle(failureOf(error, slot.contract.name));
 		}
-		show(slot, PENDING);
+		// Overlapping calls give `pending` once.
+		if (slot.state !== PENDING) show(slot, PENDING);
 		try {
 			const value = await slot.call(input, options);
 			return settle(Object.freeze({ status: "success", value }) as AnyState);
@@ -213,84 +270,25 @@ export function controllerOf<const Bindings extends AnyBindings>(
 		};
 	};
 
-	/** The handle of `slot`; `subscribe` replaces its subscribe when given. */
-	const handleOf = (
-		slot: Slot,
-		listen: (listener: AnyListener) => () => void = (listener) =>
-			subscribe(slot.name, listener),
-	): BindingHandle<RoutedContract> =>
+	const handleOf = (slot: Slot): BindingHandle<RoutedContract> =>
 		Object.freeze({
 			name: slot.name,
 			state: () => slot.state,
 			call: (input?: unknown, options?: unknown) =>
 				call(slot.name, input, options),
-			subscribe: listen,
+			subscribe: (listener: AnyListener) => subscribe(slot.name, listener),
 		}) as BindingHandle<RoutedContract>;
 
-	const mount = (host: ViewHost<unknown>): (() => void) => {
-		if (
-			typeof host !== "object" ||
-			host === null ||
-			typeof host.mount !== "function"
-		) {
-			invalid("Expected a view host with mount(view, handle).");
-		}
-		const stops = new Set<() => void>();
-		const unmounts: (() => void)[] = [];
-		let mounted = true;
-		const unmount = (): void => {
-			if (!mounted) return;
-			mounted = false;
-			let failed: { readonly error: unknown } | undefined;
-			for (const off of unmounts.reverse()) {
-				try {
-					off();
-				} catch (error) {
-					failed ??= { error };
-				}
-			}
-			for (const stop of [...stops]) stop();
-			stops.clear();
-			if (failed !== undefined) throw failed.error;
-		};
-		try {
-			for (const slot of slots.values()) {
-				// Each listener added through the handle is removed at unmount; after
-				// it, the handle adds none.
-				const handle = handleOf(slot, (listener) => {
-					if (!mounted) return () => {};
-					const stop = subscribe(slot.name, listener);
-					stops.add(stop);
-					return () => {
-						stops.delete(stop);
-						stop();
-					};
-				});
-				const off = host.mount(slot.view, handle);
-				if (typeof off !== "function") {
-					invalid(
-						`Expected the view host to return the unmount function of the view of "${slot.name}".`,
-					);
-				}
-				unmounts.push(off);
-			}
-		} catch (error) {
-			try {
-				unmount();
-			} catch {
-				// The error of the mount is the one that matters.
-			}
-			throw error;
-		}
-		return unmount;
-	};
+	const views = Object.freeze(
+		[...slots.values()].map(({ name, view }) => Object.freeze({ name, view })),
+	);
 
 	const controller = {
 		call,
 		state: (name: string) => slotOf(name).state,
 		subscribe,
 		handle: (name: string) => handleOf(slotOf(name)),
-		mount,
+		views,
 	};
 	return Object.freeze(controller) as unknown as Controller<Bindings>;
 }
