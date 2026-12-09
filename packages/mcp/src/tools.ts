@@ -1,7 +1,13 @@
+import { dirname } from "node:path/posix";
 import {
 	type COLLECTION_KEYS,
 	catalog,
+	DIAGRAM_FORMATS,
+	DIAGRAM_VIEWS,
+	type DiagramFormat,
+	type DiagramView,
 	declarationSchemas,
+	diagramOf,
 	fieldDefinition,
 	generate,
 	InvalidSpecError,
@@ -10,7 +16,6 @@ import {
 	specSchema,
 	writeGenerated,
 } from "@afora/codegen";
-import { dirname } from "node:path/posix";
 import { type TSchema, Type } from "typebox";
 import {
 	applicationOf,
@@ -661,6 +666,95 @@ export const tools: readonly ToolDefinition[] = [
 				unchanged: result.unchanged,
 				removed: result.removed,
 				typecheck: check,
+			};
+		},
+	},
+	{
+		name: "afora_diagram",
+		description:
+			'A diagram of the project as text, without writing anything: Mermaid (`format: "mermaid"`, the default) or PlantUML. `view` is `entities` (the default: entities and records with their keys, unique keys marked, sensitive keys named and marked, never a value; the relations between them and the parents of each), `operations` (outputs, the commands they serve, each use case with its declared route and access, the repositories, use cases, environments and services it uses and the errors it throws) or `events` (entity events, the commands whose `events` policy runs them and the publishers they reach; empty when there are none). Read from afora.json, or from the application when the server was started with --app or `app` is given and there is no afora.json (`source` chooses). Use it to show what a change did.',
+		inputSchema: json(
+			Type.Object(
+				{
+					view: Type.Optional(
+						Type.Union(
+							DIAGRAM_VIEWS.map((view) => Type.Literal(view)),
+							{ description: "What to draw. Default entities." },
+						),
+					),
+					format: Type.Optional(
+						Type.Union(
+							DIAGRAM_FORMATS.map((format) => Type.Literal(format)),
+							{ description: "The text format. Default mermaid." },
+						),
+					),
+					app: Type.Optional(
+						Type.String({
+							description:
+								'An application to read, as a path inside the project and an export name: "src/app.ts#App" (when the server was started with --app, only that module). Defaults to the --app the server was started with.',
+						}),
+					),
+					source: Type.Optional(
+						Type.Union([Type.Literal("app"), Type.Literal("file")], {
+							description:
+								'Where to read the project from: "file" is afora.json, "app" the application. By default afora.json when it exists, else the application.',
+						}),
+					),
+				},
+				{ additionalProperties: false },
+			),
+		),
+		readOnly: true,
+		async handle(args, project) {
+			const view = (args.view ?? "entities") as DiagramView;
+			const format = (args.format ?? "mermaid") as DiagramFormat;
+			if (!DIAGRAM_VIEWS.includes(view)) {
+				throw new ToolError(
+					`\`view\` must be one of: ${DIAGRAM_VIEWS.join(", ")}.`,
+				);
+			}
+			if (!DIAGRAM_FORMATS.includes(format)) {
+				throw new ToolError(
+					`\`format\` must be one of: ${DIAGRAM_FORMATS.join(", ")}.`,
+				);
+			}
+			const { source } = args;
+			if (source !== undefined && source !== "app" && source !== "file") {
+				throw new ToolError('`source` must be "app" or "file".');
+			}
+			const app = applicationOf(project.root, args.app, project.app);
+			const spec = source === "app" ? undefined : await readSpec(project);
+			if (spec) {
+				const { issues, extended } = await validateInProject(project, spec);
+				if (issues.length > 0) {
+					return {
+						source: "file",
+						...issuesResult(issues),
+						hint: "afora.json has issues: fix them (afora_spec_validate) and draw again.",
+					};
+				}
+				return {
+					source: "file",
+					view,
+					format,
+					diagram: diagramOf(spec, { view, format, extended }),
+				};
+			}
+			if (source === "file") {
+				throw new ToolError("There is no afora.json in the project.");
+			}
+			if (!app) {
+				throw new ToolError(
+					'There is no afora.json and no application was given. Pass `app` ("src/app.ts#App") or start the server with --app.',
+				);
+			}
+			const extracted = await extractFromApp(project.root, app);
+			return {
+				source: "app",
+				app,
+				view,
+				format,
+				diagram: diagramOf(extracted, { view, format }),
 			};
 		},
 	},
