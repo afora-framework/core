@@ -3,17 +3,19 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import type {
-	EventPolicyCatalogEntry,
-	ProviderCatalogEntry,
-	StageCatalogEntry,
+import {
+	type EventPolicyCatalogEntry,
+	loadCatalog,
+	type ProviderCatalogEntry,
+	type ServiceCatalogEntry,
+	type StageCatalogEntry,
 } from "@afora/codegen";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "./server";
 
 const USAGE = `afora-mcp: an MCP server (stdio) to build a domain from an afora.json
 
-Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>]
+Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>] [--services <module>]
 
   --project  the project directory; all writes stay inside it (default: the current directory)
   --app      an application to extract the spec from when the project has no afora.json, e.g. src/app.ts#App
@@ -22,24 +24,10 @@ Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module
   --stages   the same for the stages an output's pipe may name: \`stages\` (or a default export), an array of
               { name, module, export, kind? } (select and openapi are built in)
   --policies the same for the event policies a command may name: \`policies\` (or a default export), an array of
-              { name, module, export } (publishEvents is built in)`;
-
-async function loadCatalog<Entry>(
-	path: string,
-	key: "providers" | "stages" | "policies",
-): Promise<Entry[]> {
-	const module = (await import(pathToFileURL(path).href)) as Record<
-		string,
-		unknown
-	>;
-	const entries = module[key] ?? module.default;
-	if (!Array.isArray(entries)) {
-		throw new Error(
-			`${path} must export \`${key}\` (or a default export): an array of { name, module, export }.`,
-		);
-	}
-	return entries as Entry[];
-}
+              { name, module, export } (publishEvents is built in)
+  --services the same for the service builders a spec's services.<name>.use may name: \`services\` (or a default
+              export), an array of { name, module, export, description?, options? }, options being the JSON Schema
+              of the builder's options (none is built in)`;
 
 /** Starts the server on stdio. */
 export async function main(argv: string[]): Promise<number> {
@@ -49,6 +37,7 @@ export async function main(argv: string[]): Promise<number> {
 		providers?: string;
 		stages?: string;
 		policies?: string;
+		services?: string;
 		help?: boolean;
 	};
 	try {
@@ -60,6 +49,7 @@ export async function main(argv: string[]): Promise<number> {
 				providers: { type: "string" },
 				stages: { type: "string" },
 				policies: { type: "string" },
+				services: { type: "string" },
 				help: { type: "boolean", short: "h" },
 			},
 		}));
@@ -73,28 +63,29 @@ export async function main(argv: string[]): Promise<number> {
 		return 0;
 	}
 	try {
-		const providers = values.providers
-			? await loadCatalog<ProviderCatalogEntry>(
-					resolve(values.project ?? ".", values.providers),
-					"providers",
-				)
-			: undefined;
-		const stages = values.stages
-			? await loadCatalog<StageCatalogEntry>(
-					resolve(values.project ?? ".", values.stages),
-					"stages",
-				)
-			: undefined;
-		const policies = values.policies
-			? await loadCatalog<EventPolicyCatalogEntry>(
-					resolve(values.project ?? ".", values.policies),
-					"policies",
-				)
-			: undefined;
+		const from = (path: string | undefined) =>
+			path === undefined ? undefined : resolve(values.project ?? ".", path);
+		const providers = await loadCatalog<ProviderCatalogEntry>(
+			from(values.providers),
+			"providers",
+		);
+		const stages = await loadCatalog<StageCatalogEntry>(
+			from(values.stages),
+			"stages",
+		);
+		const policies = await loadCatalog<EventPolicyCatalogEntry>(
+			from(values.policies),
+			"policies",
+		);
+		const services = await loadCatalog<ServiceCatalogEntry>(
+			from(values.services),
+			"services",
+		);
 		const server = await createServer({
 			...(providers ? { providers } : {}),
 			...(stages ? { stages } : {}),
 			...(policies ? { policies } : {}),
+			...(services ? { services } : {}),
 			...(values.project ? { project: values.project } : {}),
 			...(values.app ? { app: values.app } : {}),
 		});
