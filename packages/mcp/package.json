@@ -1,6 +1,6 @@
 {
 	"name": "@afora/mcp",
-	"version": "27.1.0-beta.1",
+	"version": "27.1.0-beta.2",
 	"description": "An MCP server that lets an agent discover the afora catalog, edit afora.json, validate it, generate the code and check the result.",
 	"keywords": [
 		"afora",
@@ -31,6 +31,8 @@
 	},
 	"files": [
 		"dist",
+		"docs",
+		"llms.txt",
 		"LICENSE"
 	],
 	"bin": {
@@ -46,7 +48,7 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun build ./src/index.ts ./src/bin.ts ./src/extract-child.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun scripts/docs.ts && bun build ./src/index.ts ./src/bin.ts ./src/extract-child.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"dependencies": {
@@ -58,7 +60,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-beta.1",
+		"@afora/core": ">=27.1.0-beta.2",
 		"typebox": "^1"
 	}
 }

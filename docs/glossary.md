@@ -12,7 +12,7 @@ The terms afora uses, in alphabetical order. Each entry is short and points to t
 
 **blueprint.** An object shape made of properties, built with `blueprintOf((ctx) => ({ ... }))`. It validates and normalizes a value, and has `safeParse`. See [Blueprints](blueprints.md).
 
-**catalog.** A named list from which a spec picks by name: providers, stages, event policies (given to codegen with `--providers`, `--stages`, `--policies`) and use case plugins (`useCaseCatalogOf`). See [afora.json](afora-json.md#catalogs-providers-stages-and-event-policies).
+**catalog.** A named list from which a spec picks by name: providers, stages, event policies and services (given to codegen with `--providers`, `--stages`, `--policies`, `--services`) and use case plugins (`useCaseCatalogOf`). See [afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services).
 
 **change.** The `change` option of a record: `change: ["title"]` generates `instance.change.title(value)`, a typed way to set a key. See [Records](records.md).
 

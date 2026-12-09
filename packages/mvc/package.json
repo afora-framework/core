@@ -1,0 +1,68 @@
+{
+	"name": "@afora/mvc",
+	"version": "27.1.0-beta.2",
+	"description": "Bind afora use-case contracts to views: a controller holds the typed state of each binding (idle, pending, success, failure) and a view host shows it; no view library is bundled.",
+	"keywords": [
+		"afora",
+		"mvc",
+		"controller",
+		"view",
+		"client",
+		"contract"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/mvc#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/mvc"
+	},
+	"type": "module",
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./experimental": {
+			"types": "./dist/experimental.d.ts",
+			"import": "./dist/experimental.js",
+			"default": "./dist/experimental.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js",
+			"default": "./dist/testing.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/experimental.ts ./src/testing.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@afora/hono": "workspace:*",
+		"@types/bun": "^1.4.4",
+		"hono": "^4.13.14"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.1.0-beta.2"
+	}
+}

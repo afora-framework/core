@@ -1,6 +1,6 @@
 {
 	"name": "@afora/core",
-	"version": "27.1.0-beta.1",
+	"version": "27.1.0-beta.2",
 	"description": "Simple to write, built to hold: domain-first TypeScript backends whose guarantees live in the runtime, for people and AI agents alike.",
 	"keywords": [
 		"domain-driven-design",
@@ -117,7 +117,8 @@
 		"test:drizzle": "bun test --cwd packages/drizzle",
 		"test:dynamodb": "bun test --cwd packages/dynamodb",
 		"test:otel": "bun test --cwd packages/otel",
-		"build:packages": "bun run build && bun run --cwd packages/codegen build && bun run --cwd packages/mcp build && bun run --cwd packages/hono build && bun run --cwd packages/fastify build && bun run --cwd packages/express build && bun run --cwd packages/elysia build && bun run --cwd packages/ws build && bun run --cwd packages/drizzle build && bun run --cwd packages/dynamodb build && bun run --cwd packages/otel build",
+		"test:mvc": "bun test --cwd packages/mvc",
+		"build:packages": "bun run build && bun run --cwd packages/codegen build && bun run --cwd packages/mcp build && bun run --cwd packages/hono build && bun run --cwd packages/fastify build && bun run --cwd packages/express build && bun run --cwd packages/elysia build && bun run --cwd packages/ws build && bun run --cwd packages/drizzle build && bun run --cwd packages/dynamodb build && bun run --cwd packages/otel build && bun run --cwd packages/mvc build",
 		"test:release": "bun test ./scripts/release-channel.test.ts",
 		"release:version": "bun scripts/release-channel.ts version"
 	},

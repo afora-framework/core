@@ -85,6 +85,8 @@ describe("the server", () => {
 		const { tools } = await client.client.listTools();
 		expect(tools.map((tool) => tool.name).sort()).toEqual([
 			"afora_catalog",
+			"afora_diagram",
+			"afora_docs",
 			"afora_extract",
 			"afora_generate",
 			"afora_project",

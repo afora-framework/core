@@ -329,6 +329,35 @@ export class AddTodo extends implementationOf(AddTodoContract, {
 - **The client.** `contractOf` is also exported by `@afora/core/client`, which reaches none of the code of use cases, repositories, environments or logging (see [API tiers](api-tiers.md)). The types `ContractInput<C>` (what the caller gives), `ContractResponse<C>` (what the use case resolves with), `ContractMethod<C>` (`"post"`) and `ContractPath<C>` (`"/todos/{id}"`) read a contract; `AnyContract` is any of them.
 - **Entities in a response.** A response that holds `Todo` describes an instance, but what is sent is its `toJSON`: `recordJsonOf(Todo)` is the blueprint of that JSON, with no second declaration (see [Records](records.md#the-blueprint-of-tojson)). A contract whose response holds an entity class itself still works on the server, but a client then imports the entity to parse it.
 
+### Calling a contract
+
+`clientOf(contracts, { transport })`, from `@afora/core/client` (and `@afora/core`), gives one function per contract. Each takes the input of the contract and resolves with its response, typed by `ContractInput` and `ContractResponse`:
+
+```ts
+// api.ts: the client
+import { clientOf, fetchTransport } from "@afora/core/client";
+import { AddTodo, ListTodos } from "./todos.contract";
+
+const api = clientOf(
+	{ AddTodo, ListTodos },
+	{ transport: fetchTransport({ baseUrl: "https://api.example.com" }) },
+);
+
+const { todo } = await api.AddTodo({ title: "Buy milk" });
+const todos = await api.ListTodos();
+```
+
+- **The request.** The input is checked with the blueprint of the contract before anything is sent: an invalid input throws `InvalidBlueprintValue` with its `issues`. Each `{name}` segment of `route.path` is filled from the input, and a missing value throws `InvalidBlueprintValue` (code `required`) before any request. So does a value of `""`, `"."` or `".."` (code `invalid_value`), which the URL parser would not keep as one segment. The keys the route reads from the query, headers and cookies (`query`, `headers`, `cookie`) are sent there. The other keys go to the query string of a `get`, or of a `delete` without `body: true`, and to the JSON body of the other methods. A cookie is sent as a `cookie` header, which a browser does not let a script set.
+- **The response.** An answer with the status of the route, or one of its `statuses`, is parsed with the response blueprint (or list) of the contract. A value that does not fit throws `InvalidBlueprintValue` with its `issues`, so nothing unchecked is returned. A `204` route resolves with `undefined`. A key the route sends as a cookie (`setCookie`) leaves the body, so the client parses the response without it and the result has no such key, in its type too; the browser keeps the cookie.
+- **Errors.** A problem whose `type` (`urn:afora:exception:<Name>`) names a class of the contract `errors` is raised as that class (`instanceof` holds), with the `detail` of the problem as its `message`. Its `details` hold only `{ issues? }`: the `issues` of the problem when it carries a list of them, and nothing else, since the other `details` of the exception are not sent. Read them as `details.issues`, not as the details the class declares. Any other answer is a `ContractCallFailed` (layer `interface`), with the `status` and, when the server sent one, the `problem`: a `ContractProblem`, whose `type` and `title` are checked strings and whose other fields (`status`, `detail`, `layer`, `issues`, `trace`) are kept only when they have their type. A transport that fails gives the same exception, with the error as its `cause` and no `status`.
+- **Aborting.** Each call takes an optional second argument, `{ signal }`: `api.AddTodo(input, { signal })`. The signal is handed to the transport in `TransportRequest`, and both transports pass it on, to `fetch` and to the `Request` of the handler. A call whose signal is already aborted is a `ContractCallFailed` before any request, with the reason as its `cause`.
+- **Transports.** `fetchTransport({ baseUrl, fetch?, headers? })` sends each request with `fetch` (the global one unless given), to `baseUrl` joined with the path of the route. `headers` are sent with every request: an object, or a function called for each request, which is the place for a token that changes. Header names are compared in lower case: a header the route sets wins over the transport's, except `cookie`, where the cookies of both are sent. `handlerTransport(handler, { baseUrl?, headers? })` calls `handler.fetch(request)` in the same process, without a socket. The handler can be a Hono app, such as an output built by the `hono` sink, or anything that answers a `Request` with a `Response`. A transport is any object with `send(request)`: the request is a `TransportRequest` (`contract`, `method`, `path` with the query, `headers`, `body`, `signal`), and the answer is a `Response`; anything else is a `ContractCallFailed`.
+- **What it refuses.** A contract without a `route` or without a `path` cannot be called: the default path of a sink names the command, which a contract does not know. The types refuse it, and at run time `clientOf` throws `InvalidClientDeclaration`. An input that holds a file (`fileOf`) is not sent by `clientOf` yet, since it only sends JSON.
+
+To show the state of each call in a view (`pending`, the response, the error), [`@afora/mvc`](views.md) builds a controller over this client.
+
+`clientOf` imports no module only a server runs: `src/client.test.ts` walks the imports of `@afora/core/client`, and a bundle that calls an API takes the contracts and this function.
+
 `UseCaseInput`, `UseCaseResponse` and `UseCaseDependencies` extract a declaration's types. `isUseCase` identifies instances; `isUseCaseClass` identifies concrete declarations with a prototype `execute`. UseCases carry their own kind and cannot be used as fields of ordinary data blueprints. Validation errors carry `details.issues`; errors crossing an execution boundary preserve their cause and gain a `UseCase` trace frame using the declared name.
 
 ## Services
@@ -394,7 +423,38 @@ type Missing = ServiceOf<typeof App, "queue">;
 
 The type follows the factory as TypeScript infers it: an inline factory that returns `{ now: () => 42 }` gives `now` the type `() => 42`, so annotate its return type (or declare the factory as a function of its own) when the value should be wider.
 
-`execute({ cache })` replaces the value for that execution with any value other than `undefined`; its child use cases still get the application's, unless the call gives it with `replace: [[Cache, value]]` (see [Run and replace](#run-and-replace)). A use case that reads a service no application gives, and that `execute` was not given, throws `ServiceNotBound` (`details.service` names it); one that does not read it runs. A service is made when `execute` starts, so reading it before or after (`new GetContent(input).dependencies.cache`) throws `ServiceOutsideExecution`. An application with a use case that declares a service missing from its `services` (its own, or inherited from the applications it `extends`) throws `UnregisteredUseCaseDependency` at declaration, and `describe()` reports the dependency as `{ kind: "service", ref: "cache" }`. `isService(value)` tells a declaration of `serviceOf` apart. Steps do not read services: a service is for a hand-written `execute`. In afora.json, the top-level `services` names the factory of each (see [afora.json](afora-json.md)).
+`execute({ cache })` replaces the value for that execution with any value other than `undefined`; its child use cases still get the application's, unless the call gives it with `replace: [[Cache, value]]` (see [Run and replace](#run-and-replace)). A use case that reads a service no application gives, and that `execute` was not given, throws `ServiceNotBound` (`details.service` names it); one that does not read it runs. A service is made when `execute` starts, so reading it before or after (`new GetContent(input).dependencies.cache`) throws `ServiceOutsideExecution`. An application with a use case that declares a service missing from its `services` (its own, or inherited from the applications it `extends`) throws `UnregisteredUseCaseDependency` at declaration, and `describe()` reports the dependency as `{ kind: "service", ref: "cache" }`. `isService(value)` tells a declaration of `serviceOf` apart. Steps do not read services: a service is for a hand-written `execute`. In afora.json, the top-level `services` names the factory of each (see [afora.json](afora-json.md#services)).
+
+A package that offers a service (a mail sender, a geocoder) gives a builder that makes the factory with `serviceFactoryOf` of `@afora/core/adapters`: a `name` for the catalog, the JSON `options` it was made with, and `create(scope, options)`, which makes the value from the scope and a frozen copy of those options. The value and the call are the same as for a factory written by hand; what changes is the description. `describe()` reports such a service as `{ from, kind: "catalog", use, options }`, where a factory written by hand is `{ from }` alone, so an `afora.json` can name it as `{ "use": "smtpMail", "options": {...} }` and extraction gives that back (see [Services from a catalog](afora-json.md#services-from-a-catalog)):
+
+<!-- docs:code continue -->
+```ts
+import { serviceFactoryOf } from "@afora/core/adapters";
+
+/** A builder of the catalog: `{ "use": "memoryCache", "options": { "prefix": "..." } }`. */
+const memoryCacheOf = (options: { prefix?: string } = {}) =>
+	serviceFactoryOf({
+		name: "memoryCache",
+		options,
+		// Defaults are applied here, never merged into `options`.
+		create: (_scope, { prefix = "" }): CacheClient => {
+			const values = new Map<string, string>();
+			return { get: async (key) => values.get(prefix + key) ?? null };
+		},
+	});
+
+const Cached = applicationOf({
+	name: "cached",
+	useCases: { GetContent },
+	services: { cache: memoryCacheOf({ prefix: "home:" }) },
+});
+Cached.describe().services;
+// { cache: { from: "cached", kind: "catalog", use: "memoryCache", options: { prefix: "home:" } } }
+```
+
+The options are what the spec gives, exactly: `describe()` reports them and extraction writes them back, so a builder applies its defaults inside `create` and passes `options` as it got them (a key whose value is `undefined` is dropped, as `JSON.stringify` drops it). They are also public, readable in `describe()` and in the extracted `afora.json`: a password, a token or an API key does not go in them, but in an environment that `create` reads with `scope.environment(Env)`.
+
+`serviceFactoryOf` throws `InvalidUseCaseDeclaration` when `name` is not an identifier, `options` is not a JSON object or `create` is not a function. To check an implementation against what its kind of service must do, run `serviceContract` of `@afora/core/testing` (see [Testing](testing.md#services)).
 
 ## Steps
 

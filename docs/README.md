@@ -72,6 +72,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [Building with an agent](building-with-an-agent.md) | An agent that writes the application through `@afora/mcp`, and what you review.  |
 | [Storing data](storing-data.md)                     | Moving from memory to SQL with Drizzle, or to DynamoDB, and what each can do.    |
 | [Real time](real-time.md)                           | Serving operations and pushing domain events over a WebSocket.                   |
+| [Views over contracts](views.md)                    | Showing each call of a use-case contract in a view, with `@afora/mvc`.           |
 | [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database. |
 
 ## Concepts
@@ -119,7 +120,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 
 ## Packages
 
-Each package has its own README: [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md) (with the [command line](cli.md) reference of both), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, and the storage providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
+Each package has its own README: [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md) (with the [command line](cli.md) reference of both), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, and the storage providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
 
 ## Runtime and deployment
 
@@ -145,7 +146,7 @@ Every export belongs to a tier, and the tier says where to import it from. [API 
 | stable       | `@afora/core/client`       | For an interface: blueprints and parsing, the same objects as `@afora/core`, without the modules only a server runs.                     | yes    |
 | adapters     | `@afora/core/adapters`     | Plumbing for sinks, providers and code generators: `IRepositoryProvider`, `sinkOf`, `problemOf`, `statusOf`, the `app.describe()` types. | yes    |
 | testing      | `@afora/core/testing`      | `providerContract` and `memoryPublisher`, for packages that implement a provider or a publisher.                                         | yes    |
-| experimental | `@afora/core/experimental` | Slicing, and description helpers such as `stageDescriptionOf` and `useCaseTargetOf`.                                                     | no     |
+| experimental | `@afora/core/experimental` | Slicing, use case introspection such as `useCaseTargetOf`, and types cut before 27.0.                                                     | no     |
 | internal     | not exported               | Base classes (`AbstractEntity`...), runtime guards, constants of a rule.                                                                 | no     |
 
 Only stable (with its client entry), adapters and testing are the contract of [VERSIONING.md](../VERSIONING.md): before 27.0 a break there is marked **Breaking.** in the CHANGELOG with a Migration block (before and after), and from 27.0 on it waits for the next year's major. Experimental exports may change in any release, and internal code is not the API. Application code needs only `@afora/core`.

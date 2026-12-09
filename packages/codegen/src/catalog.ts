@@ -491,3 +491,37 @@ export function numericPluginChangeKeys(name: string): readonly string[] {
 		return kind === "integer" || kind === "number";
 	});
 }
+
+/**
+ * The type of each key the Std record plugin `name` adds, as a field would
+ * name it (`email`, `dateTime`, `string[]`), for a diagram; a key whose
+ * property is not a Std one is named by the property itself.
+ */
+export function pluginKeyTypesOf(
+	name: string,
+): Readonly<Record<string, string>> {
+	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	if (!plugin) return {};
+	const properties = (
+		plugin.record as unknown as {
+			readonly blueprint: { readonly properties: Record<string, unknown> };
+		}
+	).blueprint.properties;
+	const std = Object.entries(Std.properties as Record<string, unknown>);
+	const nameOf = (property: unknown): string => {
+		const found = std.find(([, value]) => value === property)?.[0];
+		if (found) return found;
+		const item = (property as { readonly item?: unknown } | null)?.item;
+		if (item !== undefined) return `${nameOf(item)}[]`;
+		return (
+			(property as { readonly type?: { readonly name?: string } } | null)?.type
+				?.name ?? "unknown"
+		);
+	};
+	return Object.fromEntries(
+		Object.entries(properties).map(([key, property]) => [
+			key,
+			nameOf(property),
+		]),
+	);
+}

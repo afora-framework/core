@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { outputOf, StdStages } from "@afora/core";
-import { PROBLEM_MEDIA_TYPE } from "@afora/core/adapters";
-import { stageDescriptionOf } from "@afora/core/experimental";
+import { PROBLEM_MEDIA_TYPE, stageDescriptionOf } from "@afora/core/adapters";
 import { type SpecData, Validator } from "@seriousme/openapi-schema-validator";
 import type { Hono } from "hono";
 import { HonoStages, hono, stages } from "../src/index";

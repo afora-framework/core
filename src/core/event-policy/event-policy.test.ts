@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-	eventPolicyCatalogOf,
-	eventPolicyDescriptionOf,
-} from "../../experimental";
+import { eventPolicyCatalogOf } from "../../adapters";
+import { eventPolicyDescriptionOf } from "../../experimental";
 import {
 	applicationOf,
 	blueprintOf,

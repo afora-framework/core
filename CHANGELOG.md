@@ -1,5 +1,113 @@
 # Changelog
 
+## 27.1.0-beta.2 — 2026-12-09
+
+### Contracts served by the backend (#311)
+
+- The HTTP sinks take a `contracts` option (`@afora/hono`, `@afora/express`, `@afora/fastify`, `@afora/elysia`, through `HttpOptions`). With it, a `GET` at `contracts.path` (`/.afora/contracts` by default) answers an `afora.json` document (`version: 1`): each use case of the output with the route it is served at, its input, response and declared `errors`, and the records, entities and exceptions they name. Off by default; without it the path is a 404.
+- By default only the operations with no `access` or `{ public: true }` are listed. `access: "all"` lists the others too: their route, input, response and errors, never their `access` rules. `include` lists only the operations it names, by id or use case name; a name that matches none, or only operations `access` leaves out, throws `InvalidOutputStage` when the sink compiles its routes, with the reason. A use case held by two operations is listed once, at the route of the first.
+- The document is checked as a spec when the routes are compiled. Names that are not PascalCase, that `@afora/core` exports, or that two declarations share (use cases, records, entities and exceptions have one namespace), keys a spec cannot write, and an entity whose `idOf` property is neither a string (`key`) nor an integer (`serial`) throw `InvalidOutputStage`, naming each clash; nothing is renamed. A `contracts.path` or `docs.path` that the pattern of a `GET` route matches (`/.afora/{name}`) throws as an equal path does.
+- The route checks no access of its own: whoever reaches the server can read the document. It holds no repository, provider, environment, step, `import`, command, output, `access` or exception message. A sensitive key or property is described by its type, never with a value, at any depth: an object it holds is `json`, a list `json[]`, an enum `string`. What it does hold is public: the `description` and `tags` of each use case, enum values, and the options of `with` (`examples` and `default` included) of the properties that are not sensitive.
+- `contractsDocumentOf(operations, options)` in `@afora/core/adapters` gives the same document; `RouteTable` has the matching `contracts` route, which the sinks mount as they mount `docs`.
+- `afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped]`, with the catalog flags of `generate`, writes `contracts.ts` (a `contractOf` per use case, with the blueprints, the JSON of the records and entities, and the exceptions it names) and `client.ts` (`client({ transport })`, `clientOf` of them all), importing only `@afora/core/client`. A URL (`http` or `https` only, redirects included) is fetched as JSON, at most 1,000,000 bytes and 30 seconds by default, and validated as any spec; nothing is loaded or run from it, and a document from a URL may not `extends` another spec. An answer that is not a 2xx, not JSON, too large, too slow or not a valid spec exits `1` and writes nothing. A use case the client cannot call (a standard use case, one without a route, a response that is a list of values other than objects) is reported and left out, and the command exits `1` after writing the rest, unless `--allow-skipped`. `generateClient(spec, extended?, options?)` gives the files and the issues without writing (`GeneratedClient`); its `GenerateClientOptions` are the `CodegenOptions` (the catalogs) and `dir`, and it throws `InvalidSpecError` for a spec that does not validate.
+- In the spec, `implementation` of a use case is now optional: a use case without it is a contract, which `generate` writes as `contractOf` (without its `access`, which the server enforces). A contract with `context` or `dependencies`, a command that names one and a use case that depends on one are `contract_only` issues. `afora.schema.json` changes accordingly, and so does the type `UseCaseSpec` of `@afora/codegen`: `implementation` is optional, so code that reads it handles `undefined`. A contract is not part of the generated application, so `extractSpec` of it does not give the contract back.
+
+### `@afora/mvc`: use-case contracts bound to views (#312)
+
+- A new package, `@afora/mvc`. `controllerOf({ client, bindings })` takes a client made by `clientOf` and bindings `{ [name]: { contract, view } }`, and holds the state of each binding, typed from its contract: `idle`, `pending`, `success` with the checked response, or `failure` with an instance of a class of the contract `errors`, a `ContractCallFailed` or an `InvalidBlueprintValue`, and the `issues` it carries. See [Views over contracts](docs/views.md).
+- `call(name, input, { signal }?)` checks the input with the blueprint of the contract before the call: an input the blueprint refuses goes straight to `failure` with its issues, and no request is made; a value the client refuses itself (a path value of `""`, `"."` or `".."`) goes `pending`, then `failure`. It resolves with the state the call ends in; a failed call does not reject. `state(name)`, `subscribe(name, listener)` and `handle(name)` read the state. Every listener is given every state in order, even when a listener calls again, and overlapping calls give `pending` once. A listener that throws is reported to `onListenerError` and does not stop the others. The `issues` of a failure keep only the items shaped like an issue, since they can come from a server.
+- `mount(controller, host)` mounts the view of each binding (`controller.views`) on a `ViewHost` (`mount(view, handle)`, which returns `unmount`). Its unmount removes every listener added through the handles it gave, whether or not the view host removed it. `mount` and `ViewHost` are in `@afora/mvc/experimental` until one view host outside this repository passes the contract test.
+- `@afora/mvc/testing` has `memoryViewHost()`, the reference view host, which records every state it is shown, and `viewHostContract({ describe, it, expect }, () => host)`, the contract test of a view host.
+- The package imports nothing from `@afora/core` beyond `@afora/core/client`, which a test over its sources checks. `bun run docs:code` now resolves the other entries of a package (`@afora/mvc/testing`) to its `src`.
+
+### A typed client of contracts (#306)
+
+- `clientOf(contracts, { transport })` in `@afora/core/client` (and `@afora/core`) gives one function per contract, typed by `ContractInput` and `ContractResponse`. Each checks the input with the blueprint of the contract before the request, sends it as the `route` says (`{name}` segments of the path, query, headers and cookies, the JSON body), and resolves with the response checked by the response blueprint or list. A `204` route resolves with `undefined`, and the keys a route sends as cookies (`setCookie`) are left out of the result. See [Calling a contract](docs/use-cases.md#calling-a-contract).
+- An invalid input, a path key with no value, a path value of `""`, `"."` or `".."` (which the URL parser would not keep as one segment) and a response that does not fit throw `InvalidBlueprintValue` with the `issues`, before any request for the input.
+- A problem that names a class of the contract `errors` is raised as that class, with the `detail` as its message; its `details` are always an object, `{ issues? }`, with the `issues` of the problem when they are a list. Any other answer, and a failed transport, is `ContractCallFailed` (layer `interface`) with the `status` and the `problem`, a `ContractProblem` whose fields the client checked.
+- Each call takes `{ signal }` as an optional second argument, which reaches the transport in `TransportRequest` and, through both transports, `fetch` or the handler `Request`.
+- The exported types are those code names: `ClientOf`, `Transport`, `TransportRequest`, `FetchTransportOptions`, `HandlerTransportOptions` and `ContractProblem`.
+- Two transports: `fetchTransport({ baseUrl, fetch?, headers? })` over the network, and `handlerTransport(handler, { baseUrl?, headers? })` for anything with `fetch(request)`, such as a Hono app, in the same process. A contract without a route path is refused by the types and by `InvalidClientDeclaration`.
+- `@afora/core/client` still reaches no module only a server runs, and the size of its bundle in `bun run bench:guard` is unchanged.
+
+### Test data and assertions on events (#310)
+
+- `exampleOf(blueprint, overrides?)` in `@afora/core/testing` gives a valid input for a blueprint. Each required property comes from its sample (its `default`), nested blueprints, records and lists included, and the optional keys are left out. `overrides` are checked with the rest (`InvalidBlueprintValue`), and a required property with no `default` throws `MissingSample`, naming the key. See [Test data](docs/testing.md#test-data).
+- `factoryOf(Class, defaults?)` gives `build(overrides?)` and `input(overrides?)` for a record or an entity class. `sequence((n) => ...)` gives a value per build, and each unique key of the class gets a numbered sample, so two builds do not collide.
+- `sequentialIds()` gives ids that count from `00000000-0000-7000-8000-000000000001`. `testApplicationOf(app, { ids })` sets it as the id generator of that application only.
+- `eventsOf(source)` takes the events of an entity, a use case or a `memoryPublisher()` as `{ name, topic?, payload }`. `expectEvents(source, names)` asserts their names in order and empties the queue; when they differ, `UnexpectedEvents` lists what was raised.
+
+### `@afora/core/experimental` settled (#305)
+
+The experimental entry now says, for each export, what would promote it. It is outside the compatibility policy, so these changes are not breaking, but code that imports the names below needs the change in Migration.
+
+- `stageDescriptionOf`, `providerDescriptionOf`, `eventPolicyCatalogOf`, `propertyLineageOf` and the type `PropertyLineage` move to `@afora/core/adapters`, stable. Their signatures do not change.
+- The deprecated re-exports are removed from `@afora/core/experimental`: `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject`, `JwtTokenOptions` (stable in `/adapters` since #186), and `selectRows`, `matchesQuery`, `sameValue`, `prepareQuery` (stable in `/adapters` since #262).
+- The types `AbstractPropertyConstructor` and `IPropertyCollection` are removed. Nothing named them.
+- Each export left in `src/experimental.ts` has a `// promote when:` comment right above it, and a new one comes with that comment: `src/experimental.test.ts` fails without it. [API tiers](docs/api-tiers.md#aforacoreexperimental) lists every export with its condition.
+
+#### Migration
+
+**The promoted helpers.** Before:
+
+```ts
+import { propertyLineageOf, stageDescriptionOf } from "@afora/core/experimental";
+```
+
+After:
+
+```ts
+import { propertyLineageOf, stageDescriptionOf } from "@afora/core/adapters";
+```
+
+The same goes for `providerDescriptionOf`, `eventPolicyCatalogOf`, `PropertyLineage`, and the JWT and query helpers that `/experimental` still re-exported. `eventPolicyDescriptionOf` stays in `@afora/core/experimental`.
+
+**The two removed types.** `IPropertyCollection` was `Record<string, AnyPropertyConstructor>`: write that instead. `AbstractPropertyConstructor` has no replacement; name a property class with `PropertyClass` or `AnyPropertyConstructor`.
+
+### Validators for a client (#301)
+
+- `afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped]` writes one validator per property, blueprint, record and entity, for a client that should not load `@afora/core` or TypeBox. A record or an entity `Name` gives `NameJson`, which checks what its `toJSON()` gives, and the inline input and response of a use case `Name` give `NameInput` and `NameResponse`. Any name a spec allows works, `Validator` included, and the code type-checks on a strict client without the DOM library (a file is typed `FileLike`). Each validator has `safeParse` and `~standard` (Standard Schema V1, vendor `afora`) and exports its output type; the folder holds a `runtime.ts` they share. See [Validators for a client](docs/client-validators.md).
+- A validator gives what the blueprint gives for every value: the same value, with the steps of the Std properties (trim, lowercase, `toSlug`...), or the same issues (`code`, `path`, `message`, `source`, order, at most 100). A differential test of `@afora/codegen` compares both on more than 120,000 values of ten fixtures (twelve specs), and another checks the messages, keywords and formats the runtime copies against TypeBox, and its `toSlug` against the one of `@afora/core`.
+- 7.2 kB gzipped for the flat object of the benchmarks with its runtime, against 57.4 kB for `@afora/core/client`, and 8.3 kB for a form of forty fields: the runtime is about 7 kB, paid once, and a validator adds 0.2 to 1.1 kB. `bun run bench:guard` holds them under 8 kB (`afora-aot`) and 10 kB (`afora-aot-realistic`). A validator checks and normalizes a value; records, entities, `unique` keys and use cases stay on the server.
+- What has no validator is reported, never dropped: an opaque property (a `propertyOf` with steps of its own, `jsonOf({ schema })`, `SchemaProperty`), a field or a variant of a blueprint that holds a record, a schema with a keyword or format the runtime does not check, what `@afora/core` refuses to build (`build_failed`), and what uses them. The command prints each and exits `1`, unless `--allow-skipped`.
+- `generateValidators(spec, extended?, { dir? })` and `generateApplicationValidators(app, { dir? })` in `@afora/codegen` give the same files and issues, and write nothing.
+- `validateSpec` refuses `__proto__`, `constructor` and `prototype` as field keys (`reserved_key`), which `@afora/core` refuses as keys of a blueprint. A field `__proto__` was dropped by `generate` without a word.
+
+### Typed MCP results (#307)
+
+- Each tool of `mcpTools` has an `outputSchema`, the JSON Schema of the operation response as it is sent, inline like `inputSchema`. `McpToolDefinition.outputSchema` is optional on the type. A response made by `listOf` is described as `{ items: [...] }`, since MCP asks for an object, and a sensitive key as it is sent, the string `"********"`.
+- A call answers `structuredContent` with the response, valid against the `outputSchema`, beside the text content, which stays as it was (an array for a list). Sensitive values are masked in both, and an error result has none. Before, a result had the text content only. See [Expose an output as MCP tools](packages/mcp/README.md#expose-an-output-as-mcp-tools).
+- `toTypeScript(tools)` in `@afora/mcp` gives the text of a `.d.ts` for a tool list, one function per tool typed from its schemas with its description as a doc comment, for `mcp.tools` or the tools a client read with `tools/list`. Its grammar is small (objects, arrays, unions, string, number, boolean, null), and a schema outside it is `unknown` with a comment saying why. See [Typed results and declarations](packages/mcp/README.md#typed-results-and-declarations).
+
+- `responseSchemaOf(response)` in `@afora/core/adapters` gives the JSON Schema of a use case response as a sink sends it: `toOpenAPI` of it, with the keys a record declares `sensitive` marked `writeOnly` also where the record's blueprint, or one derived from it (`join`, `sliceOf`, `optionalOf`), is used outside the record. `mcpTools` builds `outputSchema` from it, so such a response validates on the client. See [API tiers](docs/api-tiers.md).
+- `toTypeScript` types an object with no keys that takes no others as `Record<string, never>`.
+
+### Diagrams of a spec (#308)
+
+- `diagramOf(spec, { format, view })` in `@afora/codegen` draws an application as Mermaid or PlantUML text. `entities` gives the entities and records, their keys (unique ones marked `UK`, sensitive ones marked `sensitive`, never with a value or an example) and their relations; `operations` gives the outputs, commands and use cases with their declared route and access, and what each use case uses and throws; `events` gives the entity events, the commands whose `events` (a policy, a handler or `manual`) takes them, and the publishers they reach. The output is sorted and has no dates, and a spec and the application generated from it draw the same. The node names are not part of the contract.
+- `afora-codegen diagram [afora.json | <file.ts>#App] [--view] [--format] [--out]` prints it, with exit `2` for an unknown view or format and `1` for an invalid spec. See [the command line](docs/cli.md#afora-codegen-diagram).
+- `afora_diagram`, a read-only tool of `@afora/mcp`, gives it to an agent, from `afora.json` or the application.
+
+### Setting up an agent (#309)
+
+- `afora-codegen init --agent claude|agents|cursor [--app] [--dry-run] [--force]` writes, inside the project, the MCP entry of the client (`claude` and `cursor`; `agents` has none), a block of instructions between markers and an `afora:check` script, which never touches a `check` script of the project. It merges into the files that are there, and a second run changes nothing. An `afora` MCP entry or an `afora:check` script that someone changed is refused, and nothing is written, unless `--force` is given; the block between the markers belongs to `init` and is rewritten on each run. A file that links to another file of the project is written through the link; a path that resolves outside the project, or into `node_modules` or `.git`, is refused, and then nothing is written. See [the command line](docs/cli.md#afora-codegen-init) and [Building with an agent](docs/building-with-an-agent.md).
+- `afora-codegen generate --check` writes nothing and exits `1` when a generated file differs from what the spec gives, printing `stale <path>` for each. See [the command line](docs/cli.md#afora-codegen-generate).
+- `afora_docs`, a read-only tool of `@afora/mcp`, serves the documentation packaged with the installed version: the list of pages, a page by name from that list, or the pages that contain a term. A name is never read as a path.
+- `@afora/mcp` ships the pages of `docs/nav.json` under `docs/`, except the ones about the repository (contributing, the brand, the site, the benchmark tables), and `llms.txt` at its root, an index of them with one line each.
+- No afora package declares an install script (`preinstall`, `install` or `postinstall`), and a test keeps it so: installing one runs no script of afora and writes nothing into the project.
+
+### Services by catalog, and a contract for services (#313)
+
+- `services.<name>` in `afora.json` also takes `{ "use": "<name>", "options": { ... } }`, which names a builder of the service catalog the way `provider.use` names a provider. The `import` form keeps working. See [Services from a catalog](docs/afora-json.md#services-from-a-catalog).
+  - The catalog is a module given with `--services` to `afora-codegen` and `afora-mcp`, exporting `services` (or a default export): entries `{ name, module, export, description?, options? }`, where `options` is the JSON Schema of the builder's options.
+  - The validator checks the options against that schema, `{}` when they are left out, and refuses an entry whose `options` is not a JSON Schema. `"options": {}` normalizes to no options. An unknown `use` is `unknown_service`, options that do not fit are `invalid_service_options` at the key that fails, a service with both `use` and `import` is `invalid_service`, and a bad entry is `invalid_service_catalog`.
+  - The generated application calls the builder with the options (`services: { mail: smtpMail({ ... }) }`), and the use case types the service by what the builder's factory makes.
+  - `afora_catalog` of `@afora/mcp` lists the services of `--services`, each with its description and the schema of its options.
+  - `loadCatalog(path, key)` of `@afora/codegen` reads a catalog module, as the four flags of both CLIs now do.
+- `serviceFactoryOf({ name, options, create(scope, options) })` in `@afora/core/adapters` makes a service factory that says where it comes from. `create` gets a frozen copy of the options, which are kept exactly as given (defaults go inside `create`; keys valued `undefined` are dropped) and are public: secrets go through `scope.environment(...)`. `describe()` reports a service made with it as `{ from, kind: "catalog", use, options }` (a factory written by hand stays `{ from }`), so `extractSpec` gives `{ "use": ..., "options": ... }` back without an `imports` entry; given the catalog (`extractSpec(app, { services })`), it refuses a `use` the catalog does not list. The type is `ServiceDescription`. See [Services](docs/use-cases.md#services).
+- `serviceContract({ describe, it, expect }, { name?, use?, key?, create, cases, failure?, scope? })` in `@afora/core/testing` runs the cases a kind of service declares (each `{ name, run(service, expect) }`) against an implementation, with the checks every service shares: `create` may be sync or async, two calls do not give the same value, nothing leaks between two values, and what the service throws is an `Exception` of the layer `service` (or wrapped into one with `guard`), so `statusOf` and the problem carry `layer: "service"`. With `use`, it checks that the factory is described by that catalog name. It watches a service that is a function, nested members and frozen objects. A failure names its case. See [Services](docs/testing.md#services).
+- Generated code breaks a service dependency after its key when the line is too long, as Biome formats it.
+
 ## 27.1.0-beta.1 — 2026-12-09
 
 Testing an application without touching the process: a test application with a store of its own (`testApplicationOf`), registrations replaced across the graph (`app.with`, `replace`), a clock the test moves (`manualClock`) and runtime services per application and per call (`runtime`, `withRuntime`), among them a `random` source for ids where `crypto.getRandomValues` is missing. A command now registers the use cases it holds, and a repository method that a spy tries to assign says what to do instead.

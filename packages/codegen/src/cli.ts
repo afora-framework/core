@@ -3,8 +3,18 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { loadCatalog } from "./catalog-module";
+import { DEFAULT_CLIENT_DIR, generateClient } from "./client";
+import {
+	DIAGRAM_FORMATS,
+	DIAGRAM_VIEWS,
+	type DiagramFormat,
+	type DiagramView,
+	diagramOf,
+} from "./diagram";
 import { extractSpec } from "./extract";
 import { generate, InvalidSpecError } from "./generate";
+import { AGENTS, type Agent, APP_REFERENCE, applyPlan, initPlan } from "./init";
 import { loadSpec, SpecLoadError } from "./load";
 import {
 	changeLine,
@@ -16,19 +26,28 @@ import type {
 	CodegenOptions,
 	EventPolicyCatalogEntry,
 	ProviderCatalogEntry,
+	ServiceCatalogEntry,
+	Spec,
 	SpecIssue,
 	StageCatalogEntry,
 } from "./spec/types";
 import { validateSpec } from "./validate";
+import {
+	generateValidators,
+	type ValidatorsOptions,
+	type ValidatorsResult,
+} from "./validators";
+import { generateApplicationValidators } from "./validators/application";
 import { writeGenerated } from "./write";
 
 const USAGE = `afora-codegen: generate @afora/core code from an afora.json
 
 Usage:
-  afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module]
+  afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module] [--services module]
                                                     validate the spec
-  afora-codegen generate [afora.json] [--out dir] [--providers module] [--stages module] [--policies module]
-                                                    write the code (to output.dir, or --out)
+  afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module] [--services module]
+                                                    write the code (to output.dir, or --out); with
+                                                    --check, write nothing and fail when it would
   afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
                                                     print the afora.json of an application
   afora-codegen schema lock <file.ts>#App [--out afora.lock.json] [--force]
@@ -36,6 +55,19 @@ Usage:
   afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
                                                     fail when the lock is stale or a change
                                                     is not declared
+  afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--services module]
+                                                    write validators for a client, which parse
+                                                    as the blueprints do without @afora/core
+                                                    (to <output.dir>/validators, or --out)
+  afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module]
+                                                    write a typed client (contractOf + clientOf) of
+                                                    the use cases of a spec, or of the contracts a
+                                                    server serves (to src/client, or --out)
+  afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--import key=./file.ts#name]...
+                                                    print a diagram of the application
+  afora-codegen init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
+                                                    set up an agent for the project: its MCP
+                                                    entry, its instructions and a check script
 
 --providers is a module exporting \`providers\` (or a default export): an array of
 { name, module, export } entries for the providers "use" may name (inMemory is built in).
@@ -44,6 +76,9 @@ Usage:
 are built in).
 --policies is the same for the event policies a command may name: a module exporting \`policies\`
 (or a default export), an array of { name, module, export } entries (publishEvents is built in).
+--services is the same for the service builders "services.<name>.use" may name: a module exporting
+\`services\` (or a default export), an array of { name, module, export, description?, options? }
+entries, options being the JSON Schema of the builder's options (none is built in).
 --import maps what cannot be described to the export it is imported from: a provider
 created without providerOf ("provider", "repositories.<Name>.provider" or
 "providers.<key>"), a use case
@@ -51,29 +86,17 @@ with a hand-written execute ("useCases.<Name>") or a run function of a steps use
 ("useCases.<Name>.run.<name>"), a command handler ("commands.<Name>.events" or
 "commands.<Name>.onEventError"), a publisher ("publishers.<key>"), a service ("services.<name>"), a stage written by hand
 or a sink given hooks ("outputs.<Name>.pipe.<index>") or an upgrade step of an entity ("entities.<Name>.upgrade.<n>").
+validators writes one module per property, blueprint, record and entity (the JSON of a
+record or entity, as <Name>Json) and a runtime.ts they share; a declaration it cannot write
+(an opaque property, a field holding a record) is reported and fails the command, unless
+--allow-skipped. --providers, --stages, --policies and --services are read as for generate.
+client fetches the URL as JSON only, at most --max-bytes (1000000 by default), and loads
+or runs nothing from it; a standard use case or one without a route is reported and fails
+the command, unless --allow-skipped.
 schema lock refuses to replace a lock when a change needs a declaration the code lacks
 (a fill, renamedFrom, previousNames or an upgrade step) unless --force; schema check prints
 an upgrade stub for each missing step.
 extract imports the file: use Bun, or Node >= 22.18 for TypeScript files.`;
-
-/** A catalog exported by a module: `key`, or the default export. */
-async function loadCatalog<Entry>(
-	path: string | undefined,
-	key: "providers" | "stages" | "policies",
-): Promise<readonly Entry[] | undefined> {
-	if (path === undefined) return undefined;
-	const module = (await import(pathToFileURL(resolve(path)).href)) as Record<
-		string,
-		unknown
-	>;
-	const entries = module[key] ?? module.default;
-	if (!Array.isArray(entries)) {
-		throw new Error(
-			`${path} must export \`${key}\` (or a default export): an array of { name, module, export }.`,
-		);
-	}
-	return entries as Entry[];
-}
 
 /** Takes every `--import key=value` out of `args`. */
 function importFlags(args: string[]): Record<string, string> {
@@ -213,6 +236,367 @@ async function schema(args: string[]): Promise<number> {
 	return 1;
 }
 
+/** `validators`: writes the validators of a spec or of an application; gives the exit code. */
+async function validators(args: string[]): Promise<number> {
+	const out = flag(args, "--out");
+	const allowSkipped = args.includes("--allow-skipped");
+	const options: ValidatorsOptions = {
+		...(await catalogOptions(args)),
+		...(out ? { dir: out } : {}),
+	};
+	const target = args.find((arg) => arg !== "--allow-skipped");
+	let result: ValidatorsResult;
+	let root: string;
+	if (target?.includes("#")) {
+		const app = await loadApplication(target, "validators");
+		if (!app) return 1;
+		result = generateApplicationValidators(app, options);
+		root = process.cwd();
+	} else {
+		const file = resolve(target ?? "afora.json");
+		const { spec, extended } = await loadSpec(file);
+		const issues = validateSpec(spec, extended, options);
+		if (issues.length > 0) {
+			report(issues);
+			return 1;
+		}
+		result = generateValidators(spec, extended, options);
+		root = dirname(file);
+	}
+	const written = await writeGenerated(root, result.files);
+	if (written.refused.length > 0) {
+		for (const item of written.refused) {
+			console.error(`refused ${item.path}: ${item.reason}`);
+		}
+		return 1;
+	}
+	for (const path of written.written) console.log(`wrote ${path}`);
+	if (written.written.length === 0) console.log("Everything is up to date.");
+	for (const item of result.issues) {
+		console.error(
+			`skipped ${item.path.join(".")}: [${item.code}] ${item.message}`,
+		);
+	}
+	if (result.issues.length > 0) {
+		console.error(
+			`${result.issues.length} declaration${result.issues.length === 1 ? " has" : "s have"} no validator.`,
+		);
+		return allowSkipped ? 0 : 1;
+	}
+	return 0;
+}
+
+/** The most bytes `client --from <url>` reads, unless `--max-bytes` says otherwise. */
+const DEFAULT_MAX_BYTES = 1_000_000;
+/** The most milliseconds `client --from <url>` waits for the whole answer, unless `--timeout` says otherwise. */
+const DEFAULT_TIMEOUT = 30_000;
+
+/** The text of the answer of `url`, at most `limit` bytes; why not, as `reason`. */
+async function fetchText(
+	url: string,
+	limit: number,
+	timeout: number,
+): Promise<{ readonly text: string } | { readonly reason: string }> {
+	// One deadline for the answer and its body; a redirect is followed only to http(s), as fetch does.
+	const signal = AbortSignal.timeout(timeout);
+	const failed = (error: unknown) => ({
+		reason: signal.aborted
+			? `${url} did not answer in ${timeout} ms (--timeout).`
+			: `${url} could not be fetched: ${error instanceof Error ? error.message : String(error)}`,
+	});
+	let response: Response;
+	try {
+		response = await fetch(url, {
+			headers: { accept: "application/json" },
+			signal,
+		});
+	} catch (error) {
+		return failed(error);
+	}
+	if (!response.ok) {
+		await response.body?.cancel().catch(() => {});
+		return { reason: `${url} answered ${response.status}.` };
+	}
+	const tooLarge = {
+		reason: `${url} answered more than ${limit} bytes (--max-bytes).`,
+	};
+	const declared = Number(response.headers.get("content-length"));
+	if (Number.isFinite(declared) && declared > limit) {
+		await response.body?.cancel().catch(() => {});
+		return tooLarge;
+	}
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	if (response.body) {
+		const reader = response.body.getReader();
+		try {
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				size += value.byteLength;
+				if (size > limit) {
+					await reader.cancel().catch(() => {});
+					return tooLarge;
+				}
+				chunks.push(value);
+			}
+		} catch (error) {
+			return failed(error);
+		}
+	}
+	const bytes = new Uint8Array(size);
+	let at = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, at);
+		at += chunk.byteLength;
+	}
+	return { text: new TextDecoder().decode(bytes) };
+}
+
+/**
+ * `client --from`: writes the client of a spec file, or of the contracts a
+ * server serves at a URL, which is only ever read as JSON; gives the exit code.
+ */
+async function client(args: string[]): Promise<number> {
+	const from = flag(args, "--from");
+	const out = flag(args, "--out") ?? DEFAULT_CLIENT_DIR;
+	const maxBytes = flag(args, "--max-bytes");
+	const timeoutFlag = flag(args, "--timeout");
+	const allowSkipped = args.includes("--allow-skipped");
+	const options = await catalogOptions(args);
+	const rest = args.filter((arg) => arg !== "--allow-skipped");
+	const limit = maxBytes === undefined ? DEFAULT_MAX_BYTES : Number(maxBytes);
+	const timeout =
+		timeoutFlag === undefined ? DEFAULT_TIMEOUT : Number(timeoutFlag);
+	if (
+		from === undefined ||
+		rest.length > 0 ||
+		!Number.isInteger(limit) ||
+		limit < 1 ||
+		!Number.isInteger(timeout) ||
+		timeout < 1
+	) {
+		console.error(
+			`client needs --from <url | afora.json>${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}, and --max-bytes and --timeout whole numbers (bytes and milliseconds), 1 or more.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	const remote = /^https?:\/\//i.test(from);
+	if (!remote && /^[a-z][a-z0-9+.-]*:\/\//i.test(from)) {
+		console.error(
+			`client --from reads an http(s) URL or a file, not ${from}.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	let spec: unknown;
+	let extended: Awaited<ReturnType<typeof loadSpec>>["extended"] = {};
+	if (remote) {
+		const answer = await fetchText(from, limit, timeout);
+		if ("reason" in answer) {
+			console.error(`${answer.reason} Nothing was written.`);
+			return 1;
+		}
+		try {
+			spec = JSON.parse(answer.text);
+		} catch {
+			console.error(`${from} did not answer JSON. Nothing was written.`);
+			return 1;
+		}
+		// The contracts are data: a spec they extend would be read from elsewhere.
+		if (
+			typeof spec === "object" &&
+			spec !== null &&
+			Object.hasOwn(spec, "extends")
+		) {
+			report([
+				{
+					path: ["extends"],
+					code: "invalid_extends",
+					message:
+						'A spec read from a URL cannot extend another one: "extends" names files or packages it would read.',
+				},
+			]);
+			console.error("Nothing was written.");
+			return 1;
+		}
+	} else {
+		const loaded = await loadSpec(resolve(from));
+		spec = loaded.spec;
+		extended = loaded.extended;
+	}
+	const issues = validateSpec(spec, extended, options);
+	if (issues.length > 0) {
+		report(issues);
+		console.error("Nothing was written.");
+		return 1;
+	}
+	const result = generateClient(spec as Spec, extended, {
+		...options,
+		dir: out,
+	});
+	const written = await writeGenerated(process.cwd(), result.files);
+	if (written.refused.length > 0) {
+		for (const item of written.refused) {
+			console.error(`refused ${item.path}: ${item.reason}`);
+		}
+		return 1;
+	}
+	for (const path of written.written) console.log(`wrote ${path}`);
+	if (written.written.length === 0) console.log("Everything is up to date.");
+	for (const item of result.issues) {
+		console.error(
+			`skipped ${item.path.join(".")}: [${item.code}] ${item.message}`,
+		);
+	}
+	if (result.issues.length > 0) {
+		console.error(
+			`${result.issues.length} declaration${result.issues.length === 1 ? " is" : "s are"} not in the client.`,
+		);
+		return allowSkipped ? 0 : 1;
+	}
+	return 0;
+}
+
+/** The catalogs `--providers`, `--stages`, `--policies` and `--services` name, taken out of `args`. */
+async function catalogOptions(args: string[]): Promise<CodegenOptions> {
+	const providers = await loadCatalog<ProviderCatalogEntry>(
+		flag(args, "--providers"),
+		"providers",
+	);
+	const stages = await loadCatalog<StageCatalogEntry>(
+		flag(args, "--stages"),
+		"stages",
+	);
+	const policies = await loadCatalog<EventPolicyCatalogEntry>(
+		flag(args, "--policies"),
+		"policies",
+	);
+	const services = await loadCatalog<ServiceCatalogEntry>(
+		flag(args, "--services"),
+		"services",
+	);
+	return {
+		...(providers ? { providers } : {}),
+		...(stages ? { stages } : {}),
+		...(policies ? { policies } : {}),
+		...(services ? { services } : {}),
+	};
+}
+
+/** `diagram`: a diagram of a spec, or of an application through `extract`; gives the exit code. */
+async function diagram(args: string[]): Promise<number> {
+	const view = (flag(args, "--view") ?? "entities") as DiagramView;
+	const format = (flag(args, "--format") ?? "mermaid") as DiagramFormat;
+	if (!DIAGRAM_VIEWS.includes(view)) {
+		console.error(
+			`Unknown view "${view}": use ${DIAGRAM_VIEWS.join(", ")}.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	if (!DIAGRAM_FORMATS.includes(format)) {
+		console.error(
+			`Unknown format "${format}": use ${DIAGRAM_FORMATS.join(" or ")}.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	const out = flag(args, "--out");
+	const providers = await loadCatalog<ProviderCatalogEntry>(
+		flag(args, "--providers"),
+		"providers",
+	);
+	const stages = await loadCatalog<StageCatalogEntry>(
+		flag(args, "--stages"),
+		"stages",
+	);
+	const policies = await loadCatalog<EventPolicyCatalogEntry>(
+		flag(args, "--policies"),
+		"policies",
+	);
+	const services = await loadCatalog<ServiceCatalogEntry>(
+		flag(args, "--services"),
+		"services",
+	);
+	const imports = importFlags(args);
+	const target = args[0] ?? "afora.json";
+	let text: string;
+	if (target.includes("#")) {
+		const app = await loadApplication(target, "diagram");
+		if (!app) return 1;
+		const spec = extractSpec(app, {
+			...(Object.keys(imports).length > 0 ? { imports } : {}),
+			...(services ? { services } : {}),
+		});
+		text = diagramOf(spec, { view, format });
+	} else {
+		const { spec, extended } = await loadSpec(resolve(target));
+		const issues = validateSpec(spec, extended, {
+			...(providers ? { providers } : {}),
+			...(stages ? { stages } : {}),
+			...(policies ? { policies } : {}),
+			...(services ? { services } : {}),
+		});
+		if (issues.length > 0) {
+			report(issues);
+			return 1;
+		}
+		text = diagramOf(spec, { view, format, extended });
+	}
+	if (out) {
+		writeFileSync(resolve(out), text);
+		console.log(`wrote ${resolve(out)}`);
+	} else process.stdout.write(text);
+	return 0;
+}
+
+/** `init --agent`: writes the files that set up an agent, inside the current directory; gives the exit code. */
+async function init(args: string[]): Promise<number> {
+	const agent = flag(args, "--agent") as Agent | undefined;
+	const app = flag(args, "--app");
+	const dryRun = args.includes("--dry-run");
+	const force = args.includes("--force");
+	const rest = args.filter((arg) => arg !== "--dry-run" && arg !== "--force");
+	if (!agent || !AGENTS.includes(agent) || rest.length > 0) {
+		console.error(
+			`init needs --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	if (app !== undefined && !APP_REFERENCE.test(app)) {
+		console.error(
+			`--app needs <file.ts>#ExportName, with letters, digits and _ . / @ - in the path.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	const root = process.cwd();
+	const plan = await initPlan(root, {
+		agent,
+		force,
+		...(app ? { app } : {}),
+	});
+	if (plan.refused.length > 0) {
+		for (const item of plan.refused) {
+			console.error(`refused ${item.path}: ${item.reason}`);
+		}
+		console.error("Nothing was written.");
+		return 1;
+	}
+	for (const change of plan.changes) {
+		if (dryRun) {
+			console.log(
+				change.action === "unchanged"
+					? `unchanged ${change.path}`
+					: `would ${change.action} ${change.path}:\n${change.contents}`,
+			);
+		} else {
+			console.log(
+				`${change.action === "unchanged" ? "unchanged" : change.action === "create" ? "created" : "updated"} ${change.path}`,
+			);
+		}
+	}
+	if (!dryRun) await applyPlan(root, plan);
+	return 0;
+}
+
 /** Runs the CLI; returns the exit code. */
 export async function main(argv: string[]): Promise<number> {
 	const args = [...argv];
@@ -220,6 +604,8 @@ export async function main(argv: string[]): Promise<number> {
 	try {
 		if (command === "check" || command === "generate") {
 			const out = flag(args, "--out");
+			const checkOnly = command === "generate" && args.includes("--check");
+			if (checkOnly) args.splice(args.indexOf("--check"), 1);
 			const providers = await loadCatalog<ProviderCatalogEntry>(
 				flag(args, "--providers"),
 				"providers",
@@ -232,10 +618,15 @@ export async function main(argv: string[]): Promise<number> {
 				flag(args, "--policies"),
 				"policies",
 			);
+			const services = await loadCatalog<ServiceCatalogEntry>(
+				flag(args, "--services"),
+				"services",
+			);
 			const options: CodegenOptions = {
 				...(providers ? { providers } : {}),
 				...(stages ? { stages } : {}),
 				...(policies ? { policies } : {}),
+				...(services ? { services } : {}),
 			};
 			const file = resolve(args[0] ?? "afora.json");
 			const { spec, extended } = await loadSpec(file);
@@ -253,12 +644,26 @@ export async function main(argv: string[]): Promise<number> {
 				extended,
 				options,
 			);
-			const result = await writeGenerated(dirname(file), files);
+			const result = await writeGenerated(dirname(file), files, {
+				dryRun: checkOnly,
+			});
 			if (result.refused.length > 0) {
 				for (const item of result.refused) {
 					console.error(`refused ${item.path}: ${item.reason}`);
 				}
 				return 1;
+			}
+			if (checkOnly) {
+				const stale = [...result.written, ...result.removed];
+				for (const path of stale) console.error(`stale ${path}`);
+				if (stale.length > 0) {
+					console.error(
+						`${stale.length} generated file${stale.length === 1 ? " differs" : "s differ"} from what the spec gives; run afora-codegen generate.`,
+					);
+					return 1;
+				}
+				console.log("The generated files are up to date.");
+				return 0;
 			}
 			for (const path of result.written) console.log(`wrote ${path}`);
 			for (const path of result.removed) console.log(`removed ${path}`);
@@ -268,6 +673,10 @@ export async function main(argv: string[]): Promise<number> {
 			return 0;
 		}
 		if (command === "schema") return await schema(args);
+		if (command === "validators") return await validators(args);
+		if (command === "diagram") return await diagram(args);
+		if (command === "client") return await client(args);
+		if (command === "init") return await init(args);
 		if (command === "extract") {
 			const outputDir = flag(args, "--output-dir");
 			const imports = importFlags(args);

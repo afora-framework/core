@@ -1,0 +1,91 @@
+import { describe, expect, test } from "bun:test";
+import * as adapters from "./adapters";
+import { eventPolicyCatalogOf } from "./core/event-policy/event-policy";
+import { stageDescriptionOf } from "./core/output/stage";
+import { propertyLineageOf } from "./core/property/lineage";
+import { providerDescriptionOf } from "./core/repository/provider";
+import * as experimental from "./experimental";
+
+const source = await Bun.file(`${import.meta.dir}/experimental.ts`).text();
+
+/** Each `export` of the entry, with the comment lines right above it. */
+function exportsWithComments(): { line: string; comment: string[] }[] {
+	const lines = source.split("\n");
+	const found: { line: string; comment: string[] }[] = [];
+	lines.forEach((line, index) => {
+		if (!line.startsWith("export")) return;
+		const comment: string[] = [];
+		for (let above = index - 1; above >= 0; above--) {
+			const text = (lines[above] as string).trim();
+			if (!text.startsWith("//")) break;
+			comment.unshift(text);
+		}
+		found.push({ line, comment });
+	});
+	return found;
+}
+
+describe("@afora/core/experimental", () => {
+	test("every export has a promote when: comment right above it (#305)", () => {
+		const exports = exportsWithComments();
+		expect(exports.length).toBe(10);
+		const missing = exports
+			.filter(
+				({ comment }) =>
+					!comment.some((text) => /\/\/ promote when: \S/.test(text)),
+			)
+			.map(({ line }) => line);
+		expect(missing).toEqual([]);
+	});
+
+	test("the deprecated re-exports and the two unused #59 types are gone (#305)", () => {
+		for (const name of [
+			"jwtOf",
+			"InvalidJwtOptions",
+			"selectRows",
+			"matchesQuery",
+			"sameValue",
+			"prepareQuery",
+		]) {
+			expect(Object.hasOwn(experimental, name)).toBe(false);
+		}
+		for (const name of [
+			"Jwt",
+			"JwtOptions",
+			"DescribedJwtOptions",
+			"JwtAlgorithm",
+			"JwtSubject",
+			"JwtTokenOptions",
+			"AbstractPropertyConstructor",
+			"IPropertyCollection",
+		]) {
+			expect(source).not.toMatch(new RegExp(`\\b${name}\\b`));
+		}
+	});
+
+	test("the promoted helpers come from @afora/core/adapters, not from here (#305)", () => {
+		expect(adapters.stageDescriptionOf).toBe(stageDescriptionOf);
+		expect(adapters.providerDescriptionOf).toBe(providerDescriptionOf);
+		expect(adapters.eventPolicyCatalogOf).toBe(eventPolicyCatalogOf);
+		expect(adapters.propertyLineageOf).toBe(propertyLineageOf);
+		for (const name of [
+			"stageDescriptionOf",
+			"providerDescriptionOf",
+			"eventPolicyCatalogOf",
+			"propertyLineageOf",
+		]) {
+			expect(Object.hasOwn(experimental, name)).toBe(false);
+		}
+		expect(source).not.toMatch(/\bPropertyLineage\b/);
+	});
+
+	test("what stays is the slicing, the introspection and the types cut before 27.0 (#305)", () => {
+		expect(Object.keys(experimental).sort()).toEqual([
+			"eventPolicyDescriptionOf",
+			"sliceOf",
+			"sliceValue",
+			"useCaseOriginOf",
+			"useCaseTargetOf",
+		]);
+	});
+});

@@ -64,6 +64,8 @@ const CEILING: Record<string, number> = {
 	// measured on 2026-12-09, plus 1%.
 	"use case replace": 47_900,
 	"application with": 60_100,
+	// `clientOf` (#306), measured on 2026-12-09, plus 1%.
+	"client of contracts": 47_400,
 };
 
 /** About 100 ms per edit: what IntelliSense should cost. */

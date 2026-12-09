@@ -1,79 +1,51 @@
 /**
  * `@afora/core/experimental`: features that may change in any release. Not
- * covered by the compatibility policy in `VERSIONING.md`. See
+ * covered by the compatibility policy in `VERSIONING.md`. Each export says,
+ * in a `// promote when:` comment, what would move it to `@afora/core` or
+ * `@afora/core/adapters`; an export added here comes with one. See
  * `docs/api-tiers.md`.
  */
 
-// JSON Web Tokens moved to the stable `@afora/core/adapters` (#186). These are
-// the same objects, kept here for one release so imports keep working.
-export {
-	/** @deprecated Import from `@afora/core/adapters`. */
-	InvalidJwtOptions,
-	/** @deprecated Import from `@afora/core/adapters`. */
-	jwtOf,
-} from "./core/auth/jwt";
-export type {
-	/** @deprecated Import from `@afora/core/adapters`. */
-	DescribedJwtOptions,
-	/** @deprecated Import from `@afora/core/adapters`. */
-	Jwt,
-	/** @deprecated Import from `@afora/core/adapters`. */
-	JwtAlgorithm,
-	/** @deprecated Import from `@afora/core/adapters`. */
-	JwtOptions,
-	/** @deprecated Import from `@afora/core/adapters`. */
-	JwtSubject,
-	/** @deprecated Import from `@afora/core/adapters`. */
-	JwtTokenOptions,
-} from "./core/auth/types/jwt.interface";
+// promote when: an example or a package uses slicing, and the selector (a
+// mask, a blueprint or a record class) has not changed for one release.
 export { sliceOf, sliceValue } from "./core/blueprint/slice";
+// promote when: with `sliceOf` and `sliceValue`, the types they take and give.
 export type {
 	SlicedBlueprint,
 	SlicedValue,
 	SliceMask,
 	ValueMask,
 } from "./core/blueprint/types/slice.interface";
-export {
-	eventPolicyCatalogOf,
-	eventPolicyDescriptionOf,
-} from "./core/event-policy/event-policy";
-export { stageDescriptionOf } from "./core/output/stage";
-export {
-	type PropertyLineage,
-	propertyLineageOf,
-} from "./core/property/lineage";
-export { providerDescriptionOf } from "./core/repository/provider";
-// The query rules of providers moved to the stable `@afora/core/adapters`
-// (#262). These are the same objects, kept here for one release.
-export {
-	/** @deprecated Import from `@afora/core/adapters`. */
-	matchesQuery,
-	/** @deprecated Import from `@afora/core/adapters`. */
-	prepareQuery,
-	/** @deprecated Import from `@afora/core/adapters`. */
-	sameValue,
-	/** @deprecated Import from `@afora/core/adapters`. */
-	selectRows,
-} from "./core/repository/query";
+// promote when: it gives `{ kind: "opaque" }` for a handler written by hand,
+// as `stageDescriptionOf` and `providerDescriptionOf` do, and a package or a
+// reader of `describe()` outside the core needs it.
+export { eventPolicyDescriptionOf } from "./core/event-policy/event-policy";
+// promote when: a package (codegen, mcp) reads the origin of a use case class
+// instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";
+// promote when: a use case plugin outside the core needs the target outside
+// `compile`, and its second parameter (`source`, a name for the error) has
+// been reviewed.
 export { useCaseTargetOf } from "./core/use-case/target";
+// promote when: with `useCaseOriginOf`, the type of what it gives.
 export type { UseCaseOriginInfo } from "./core/use-case/types/plugin.interface";
+// promote when: the ready-made sessions (`login`, `refresh`, `logout`) are
+// promoted, once an application has run on them (#61). The stable
+// `LoginMaker` and `RefreshMaker` already name it.
 export type { StdTokenOptions } from "./std/use-cases/types";
 
 // Moved out of stable before the 27.0 freeze (#59): types unused by the
 // examples, the packages and the docs, and covered by a stable export. See
-// "Moved before 27.0" in `docs/api-tiers.md` for what would promote each one.
+// "Moved before 27.0" in `docs/api-tiers.md`.
 
 // What `entityOf` keeps under `EntitySettings`, with bookkeeping that may
 // still change; `app.describe()` is the stable read of `versioned` and `expires`.
+// promote when: a stable signature needs to name it.
 export type { EntityStorageSettings } from "./core/entity/types/entity.interface";
-// Property type plumbing: the first names the internal base class, the second
-// is `Record<string, AnyPropertyConstructor>`.
-export type { AbstractPropertyConstructor } from "./core/property/types/abstract-property-constructor.type";
-export type { IPropertyCollection } from "./core/property/types/property-collection.type";
 // The interface holding each generated repository method: name the repository
 // with `RepositoryOf<typeof Entity, [...]>` instead. The values these methods
 // take and give (`RepositoryPage`, `RepositoryCursorQuery`...) stay stable.
+// promote when: a stable signature or the docs name one of them.
 export type {
 	RepositoryExists,
 	RepositoryExplain,
@@ -82,6 +54,7 @@ export type {
 	RepositoryFindPage,
 	RepositoryForEachPage,
 } from "./core/repository/types/query.interface";
+// promote when: a stable signature or the docs name one of them.
 export type {
 	RepositoryCount,
 	RepositoryCreate,

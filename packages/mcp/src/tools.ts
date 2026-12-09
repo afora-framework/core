@@ -1,7 +1,13 @@
+import { dirname } from "node:path/posix";
 import {
 	type COLLECTION_KEYS,
 	catalog,
+	DIAGRAM_FORMATS,
+	DIAGRAM_VIEWS,
+	type DiagramFormat,
+	type DiagramView,
 	declarationSchemas,
+	diagramOf,
 	fieldDefinition,
 	generate,
 	InvalidSpecError,
@@ -10,8 +16,8 @@ import {
 	specSchema,
 	writeGenerated,
 } from "@afora/codegen";
-import { dirname } from "node:path/posix";
 import { type TSchema, Type } from "typebox";
+import { type DocPage, docsLibrary } from "./docs";
 import {
 	applicationOf,
 	describeApp,
@@ -161,6 +167,15 @@ async function saveIfValid(
 const brokenNote = (file: SpecFile) =>
 	`${file.path} was written: it is valid on its own. The issues are in the specs that extend it (each names its file in \`spec\`): change them, or ${file.path} again.`;
 
+/** At most 240 characters of `line` around the first `term` in it. */
+function around(line: string, term: string): string {
+	const text = line.trim();
+	if (text.length <= 240) return text;
+	const start = Math.max(0, text.toLowerCase().indexOf(term) - 100);
+	const end = Math.min(text.length, start + 240);
+	return `${start > 0 ? "..." : ""}${text.slice(start, end)}${end < text.length ? "..." : ""}`;
+}
+
 /** The `spec` argument of the tools that work on one spec file. */
 const SPEC_PATH_DESCRIPTION =
 	"The spec to work on: the path, from the project directory, of afora.json (the default) or of a spec it extends, at any depth (e.g. packages/lib/afora.json). A spec it does not extend is refused.";
@@ -169,7 +184,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_catalog",
 		description:
-			"What an afora.json can use, read from @afora/core: the Std properties (type, flags sensitive/unique/optional, and the `with` options each accepts), factories (enum, file, money), the Std record plugins (keys they add, unique/sensitive/change keys, methods), reserved record/entity keys, identity keys and the repository action rules. The `providers` list is what `provider.use` may name; `exceptionLayers` and `coreExceptions` are what an exception's `layer` and a use case's `errors` may use; `stages` (select, openapi and the ones given to the server with --stages) are what an output's `pipe` may name with `transform` or `sink`; `policies` (publishEvents and the ones given with --policies) are what a command's `events` may name with `policy`. Call this first; do not guess property names.",
+			"What an afora.json can use, read from @afora/core: the Std properties (type, flags sensitive/unique/optional, and the `with` options each accepts), factories (enum, file, money), the Std record plugins (keys they add, unique/sensitive/change keys, methods), reserved record/entity keys, identity keys and the repository action rules. The `providers` list is what `provider.use` may name; `exceptionLayers` and `coreExceptions` are what an exception's `layer` and a use case's `errors` may use; `stages` (select, openapi and the ones given to the server with --stages) are what an output's `pipe` may name with `transform` or `sink`; `policies` (publishEvents and the ones given with --policies) are what a command's `events` may name with `policy`; `services` (the ones given with --services, none built in) are what a top-level `services.<name>` may name with `{ \"use\": name, \"options\": {...} }`, each with what it does and the JSON Schema of its options. Call this first; do not guess property names.",
 		inputSchema: {
 			type: "object",
 			properties: {},
@@ -200,6 +215,7 @@ export const tools: readonly ToolDefinition[] = [
 					builtin: false,
 				})),
 			],
+			services: [...(project.services ?? [])],
 		}),
 	},
 	{
@@ -412,7 +428,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_validate",
 		description:
-			"Validates a spec without writing anything and returns the issues ({ path, code, message }). Pass `spec` as an object to check a draft, as a string (the path of afora.json or of a spec it extends, at any depth) to check that file on disk, or omit it to check the afora.json on disk. A spec the root extends is checked in its own chain, and so is every spec that extends it: their issues carry `spec`, the file they are in. Rules covered (use cases: references, dependency kinds, errors registered or core, every step rule with the codes unknown_step, invalid_reference, unbound_reference, unknown_key, unknown_dependency, unknown_action, write_in_find, undeclared_error, missing_return, misplaced_return, invalid_step_name, invalid_class, invalid_change_key, invalid_value, invalid_import; commands: unknown_use_case, invalid_use_cases, invalid_operation, invalid_events, event_error_requires_after_commit, unknown_event_policy, invalid_event_policy_options, unknown_publisher; publishers: invalid_publishers, invalid_import; services: invalid_services, invalid_name, duplicate_name, invalid_import; outputs: unknown_command, invalid_commands, invalid_pipe, invalid_stage, unknown_stage, stage_kind_mismatch, sink_not_last, invalid_stage_options, invalid_statuses, invalid_status, unknown_exception): unknown references, name collisions, cycles, reserved and identity keys, unique/sensitive/change naming missing keys, repository action rules (findBy only for unique keys, findManyBy only for non-unique; findMany, exists, findPage need no key), providers (unknown_provider, invalid_provider, invalid_import), relations covering the entities held, invalid `with` options.",
+			"Validates a spec without writing anything and returns the issues ({ path, code, message }). Pass `spec` as an object to check a draft, as a string (the path of afora.json or of a spec it extends, at any depth) to check that file on disk, or omit it to check the afora.json on disk. A spec the root extends is checked in its own chain, and so is every spec that extends it: their issues carry `spec`, the file they are in. Rules covered (use cases: references, dependency kinds, errors registered or core, every step rule with the codes unknown_step, invalid_reference, unbound_reference, unknown_key, unknown_dependency, unknown_action, write_in_find, undeclared_error, missing_return, misplaced_return, invalid_step_name, invalid_class, invalid_change_key, invalid_value, invalid_import; commands: unknown_use_case, invalid_use_cases, invalid_operation, invalid_events, event_error_requires_after_commit, unknown_event_policy, invalid_event_policy_options, unknown_publisher; publishers: invalid_publishers, invalid_import; services: invalid_services, invalid_name, duplicate_name, invalid_import, invalid_service, unknown_service, invalid_service_options, invalid_service_catalog; outputs: unknown_command, invalid_commands, invalid_pipe, invalid_stage, unknown_stage, stage_kind_mismatch, sink_not_last, invalid_stage_options, invalid_statuses, invalid_status, unknown_exception): unknown references, name collisions, cycles, reserved and identity keys, unique/sensitive/change naming missing keys, repository action rules (findBy only for unique keys, findManyBy only for non-unique; findMany, exists, findPage need no key), providers (unknown_provider, invalid_provider, invalid_import), relations covering the entities held, invalid `with` options.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -661,6 +677,195 @@ export const tools: readonly ToolDefinition[] = [
 				unchanged: result.unchanged,
 				removed: result.removed,
 				typecheck: check,
+			};
+		},
+	},
+	{
+		name: "afora_diagram",
+		description:
+			'A diagram of the project as text, without writing anything: Mermaid (`format: "mermaid"`, the default) or PlantUML. `view` is `entities` (the default: entities and records with their keys, unique keys marked, sensitive keys named and marked, never a value; the relations between them and the parents of each), `operations` (outputs, the commands they serve, each use case with its declared route and access, the repositories, use cases, environments and services it uses and the errors it throws) or `events` (entity events, the commands whose `events` policy runs them and the publishers they reach; empty when there are none). Read from afora.json, or from the application when the server was started with --app or `app` is given and there is no afora.json (`source` chooses). Use it to show what a change did.',
+		inputSchema: json(
+			Type.Object(
+				{
+					view: Type.Optional(
+						Type.Union(
+							DIAGRAM_VIEWS.map((view) => Type.Literal(view)),
+							{ description: "What to draw. Default entities." },
+						),
+					),
+					format: Type.Optional(
+						Type.Union(
+							DIAGRAM_FORMATS.map((format) => Type.Literal(format)),
+							{ description: "The text format. Default mermaid." },
+						),
+					),
+					app: Type.Optional(
+						Type.String({
+							description:
+								'An application to read, as a path inside the project and an export name: "src/app.ts#App" (when the server was started with --app, only that module). Defaults to the --app the server was started with.',
+						}),
+					),
+					source: Type.Optional(
+						Type.Union([Type.Literal("app"), Type.Literal("file")], {
+							description:
+								'Where to read the project from: "file" is afora.json, "app" the application. By default afora.json when it exists, else the application.',
+						}),
+					),
+				},
+				{ additionalProperties: false },
+			),
+		),
+		readOnly: true,
+		async handle(args, project) {
+			const view = (args.view ?? "entities") as DiagramView;
+			const format = (args.format ?? "mermaid") as DiagramFormat;
+			if (!DIAGRAM_VIEWS.includes(view)) {
+				throw new ToolError(
+					`\`view\` must be one of: ${DIAGRAM_VIEWS.join(", ")}.`,
+				);
+			}
+			if (!DIAGRAM_FORMATS.includes(format)) {
+				throw new ToolError(
+					`\`format\` must be one of: ${DIAGRAM_FORMATS.join(", ")}.`,
+				);
+			}
+			const { source } = args;
+			if (source !== undefined && source !== "app" && source !== "file") {
+				throw new ToolError('`source` must be "app" or "file".');
+			}
+			const app = applicationOf(project.root, args.app, project.app);
+			if (source === "app" && !app) {
+				throw new ToolError(
+					'`source` is "app" and no application is known: pass `app` ("src/app.ts#App") or start the server with --app.',
+				);
+			}
+			const spec = source === "app" ? undefined : await readSpec(project);
+			if (spec) {
+				const { issues, extended } = await validateInProject(project, spec);
+				if (issues.length > 0) {
+					return {
+						source: "file",
+						...issuesResult(issues),
+						hint: "afora.json has issues: fix them (afora_spec_validate) and draw again.",
+					};
+				}
+				return {
+					source: "file",
+					view,
+					format,
+					diagram: diagramOf(spec, { view, format, extended }),
+				};
+			}
+			if (source === "file") {
+				throw new ToolError("There is no afora.json in the project.");
+			}
+			if (!app) {
+				throw new ToolError(
+					'There is no afora.json and no application was given. Pass `app` ("src/app.ts#App") or start the server with --app.',
+				);
+			}
+			const extracted = await extractFromApp(project.root, app);
+			return {
+				source: "app",
+				app,
+				view,
+				format,
+				diagram: diagramOf(extracted, { view, format }),
+			};
+		},
+	},
+	{
+		name: "afora_docs",
+		description:
+			'The documentation of the afora version this server runs, packaged with it: read it before answering how something works (access, routes, events, providers...) instead of from memory, which may be of another version. With no arguments, lists the pages (name, title, section, type). With `name` (from that list, e.g. "auth", "afora-json", "recipes/soft-delete", "packages/hono"), returns the page as Markdown. With `search`, returns the pages that contain the term, each with the lines that match. Only the packaged pages can be read.',
+		inputSchema: json(
+			Type.Object(
+				{
+					name: Type.Optional(
+						Type.String({
+							description:
+								"The name of a page, as the list gives it (afora_docs with no arguments).",
+						}),
+					),
+					search: Type.Optional(
+						Type.String({
+							minLength: 2,
+							maxLength: 200,
+							description:
+								"A term to look for, case-insensitive: the pages that contain it, best first, with the matching lines.",
+						}),
+					),
+				},
+				{ additionalProperties: false },
+			),
+		),
+		readOnly: true,
+		async handle(args) {
+			const library = docsLibrary();
+			const listed = (page: DocPage) => ({
+				name: page.name,
+				title: page.title,
+				section: page.section,
+				type: page.type,
+			});
+			if (args.name !== undefined && args.search !== undefined) {
+				throw new ToolError("Give `name` or `search`, not both.");
+			}
+			if (args.name !== undefined) {
+				// Looked up in the closed list: a name is never a path.
+				const page =
+					typeof args.name === "string"
+						? library.pages.find((candidate) => candidate.name === args.name)
+						: undefined;
+				if (!page) {
+					throw new ToolError(
+						`${JSON.stringify(args.name)} is not a page of the documentation. Call afora_docs with no arguments for the list of pages.`,
+					);
+				}
+				return { ...listed(page), text: library.read(page) };
+			}
+			if (args.search !== undefined) {
+				if (
+					typeof args.search !== "string" ||
+					args.search.trim().length < 2 ||
+					args.search.length > 200
+				) {
+					throw new ToolError(
+						"`search` must be a term of 2 to 200 characters.",
+					);
+				}
+				const term = args.search.trim().toLowerCase();
+				const found = library.pages
+					.map((page) => {
+						const lines = library
+							.read(page)
+							.split("\n")
+							.filter((line) => line.toLowerCase().includes(term));
+						const inTitle =
+							page.title.toLowerCase().includes(term) ||
+							page.name.includes(term);
+						return { page, lines, score: lines.length + (inTitle ? 100 : 0) };
+					})
+					.filter((entry) => entry.score > 0)
+					.sort((a, b) => b.score - a.score)
+					.slice(0, 10);
+				return {
+					search: args.search,
+					pages: found.map(({ page, lines }) => ({
+						...listed(page),
+						matches: lines.length,
+						lines: lines.slice(0, 5).map((line) => around(line, term)),
+					})),
+					...(found.length === 0
+						? {
+								note: "No page contains the term. Call afora_docs with no arguments for the list.",
+							}
+						: {}),
+				};
+			}
+			return {
+				pages: library.pages.map(listed),
+				note: 'Read one with afora_docs({ name }). "afora-json" is the format of afora.json; "building-with-an-agent" the workflow.',
 			};
 		},
 	},

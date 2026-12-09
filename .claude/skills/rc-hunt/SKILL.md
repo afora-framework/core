@@ -41,7 +41,7 @@ Arguments (all optional): a tag (`v27.0.0-rc.4`), `--surfaces <keys>` (comma lis
 
 ## Phase 2: baseline
 
-In the tag worktree, run and record each result: `bun test`, `bun check`, `bun run lint`, `bun run smoke`, the package tests (`bun run test:codegen`, `test:mcp`, `test:hono`, `test:fastify`, `test:express`, `test:elysia`, `test:ws`, `test:drizzle`, `test:dynamodb`, `test:otel`) and a dependency audit (`bun audit` if the installed Bun has it, else `bunx npm audit --omit=dev` from a copy of the lockfile state; note when neither runs). A failure here is a finding of kind `bug`.
+In the tag worktree, run and record each result: `bun test`, `bun check`, `bun run lint`, `bun run smoke`, the package tests (`bun run test:codegen`, `test:mcp`, `test:hono`, `test:fastify`, `test:express`, `test:elysia`, `test:ws`, `test:drizzle`, `test:dynamodb`, `test:otel`, `test:mvc`) and a dependency audit (`bun audit` if the installed Bun has it, else `bunx npm audit --omit=dev` from a copy of the lockfile state; note when neither runs). A failure here is a finding of kind `bug`.
 
 ## Phase 3: hunt
 

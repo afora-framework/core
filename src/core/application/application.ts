@@ -117,6 +117,7 @@ import {
 } from "../use-case/scope";
 import {
 	ApplicationServicesKey,
+	catalogServiceOf,
 	isService,
 	type ServiceFactories,
 	type ServiceFactory,
@@ -1298,6 +1299,7 @@ function describeRegistry(
 	log: Required<LogSettings> | "opaque" | undefined,
 	publishers: Readonly<Record<string, string>>,
 	services: Readonly<Record<string, string>>,
+	serviceFactories: ServiceFactories,
 	traced: boolean,
 	runtime: RuntimeServices | undefined,
 	replaced: Replaced | undefined,
@@ -1475,7 +1477,15 @@ function describeRegistry(
 			? {}
 			: {
 					services: Object.fromEntries(
-						Object.entries(services).map(([key, from]) => [key, { from }]),
+						Object.entries(services).map(([key, from]) => {
+							const catalog = catalogServiceOf(serviceFactories[key]);
+							return [
+								key,
+								catalog === undefined
+									? { from }
+									: { from, kind: "catalog" as const, ...catalog },
+							];
+						}),
 					),
 				}),
 		...(replaced === undefined
@@ -2680,6 +2690,7 @@ export function applicationOf<
 				isLogFactory(declaredLog) ? "opaque" : log?.settings,
 				origins,
 				serviceFrom,
+				services,
 				tracer !== undefined,
 				runtime,
 				replaced,

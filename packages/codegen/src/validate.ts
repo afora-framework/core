@@ -28,6 +28,7 @@ import { checkOutput, checkStageCatalog, stageEntries } from "./output";
 import {
 	checkPolicyCatalog,
 	checkPublishers,
+	checkServiceCatalog,
 	checkServices,
 	policyEntries,
 } from "./policy";
@@ -58,6 +59,7 @@ import {
 	KIND_OF,
 	type ProviderCatalogEntry,
 	type ResolvedSpec,
+	type ServiceCatalogEntry,
 	type SpecIssue,
 	type StageCatalogEntry,
 } from "./spec/types";
@@ -441,6 +443,13 @@ function checkVariant(
 	}
 }
 
+/** Keys that would reach the prototype of an object (`ReservedBlueprintKey` of @afora/core). */
+const PROTOTYPE_KEYS: readonly string[] = [
+	"__proto__",
+	"constructor",
+	"prototype",
+];
+
 function checkKeys(
 	fields: Readonly<Record<string, unknown>>,
 	path: Path,
@@ -467,6 +476,16 @@ function checkKeys(
 					here,
 					"identity_key",
 					`"${key}" is part of every entity's identity (${identity.join(", ")}) and is added by entityOf; remove it from the fields.`,
+				),
+			);
+			continue;
+		}
+		if (PROTOTYPE_KEYS.includes(key)) {
+			issues.push(
+				issue(
+					here,
+					"reserved_key",
+					`"${key}" is a key of the prototype of every object, which @afora/core refuses as a key of a blueprint; rename the field.`,
 				),
 			);
 			continue;
@@ -1559,6 +1578,7 @@ export function validateSpec(
 			options.providers ?? [],
 			options.stages ?? [],
 			options.policies ?? [],
+			options.services ?? [],
 			issues,
 		);
 	} catch (error) {
@@ -1579,11 +1599,13 @@ function check(
 	providers: readonly ProviderCatalogEntry[],
 	stages: readonly StageCatalogEntry[],
 	policies: readonly EventPolicyCatalogEntry[],
+	services: readonly ServiceCatalogEntry[],
 	issues: SpecIssue[],
 ): void {
 	checkCatalog(providers, issues);
 	checkStageCatalog(stages, issues);
 	checkPolicyCatalog(policies, issues);
+	checkServiceCatalog(services, issues);
 	const stageMap = stageEntries(stages);
 	const policyMap = policyEntries(policies);
 	checkPublishers(input.publishers, issues);
@@ -1656,7 +1678,12 @@ function check(
 	}
 
 	const scope = scopeOf(input, extended, issues);
-	checkServices(input.services, (name) => scope.decls.has(name), issues);
+	checkServices(
+		input.services,
+		(name) => scope.decls.has(name),
+		services,
+		issues,
+	);
 	if (input.provider !== undefined) {
 		checkProvider(
 			input.provider,

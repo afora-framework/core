@@ -75,6 +75,6 @@ export const rules = {
 };
 ```
 
-A provider that can ask its store for less (an index, a key range) narrows the rows first and hands what is left to `selectRows`, as `@afora/dynamodb` does. The four functions are stable, from `@afora/core/adapters` ([API tiers](../api-tiers.md)); `@afora/core/experimental` still re-exports them, deprecated, for one release.
+A provider that can ask its store for less (an index, a key range) narrows the rows first and hands what is left to `selectRows`, as `@afora/dynamodb` does. The four functions are stable, from `@afora/core/adapters` ([API tiers](../api-tiers.md)).
 
 More: [Repositories](../repositories.md) (the provider interface, testing a provider), [Testing](../testing.md), [API tiers](../api-tiers.md).

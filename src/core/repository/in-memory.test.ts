@@ -4,7 +4,7 @@ import type {
 	RepositoryContext,
 	RepositoryData,
 } from "../../adapters";
-import { providerDescriptionOf } from "../../experimental";
+import { providerDescriptionOf } from "../../adapters";
 import {
 	blueprintOf,
 	entityOf,

@@ -314,6 +314,30 @@ export interface EventPolicyCatalogEntry {
 	readonly export: string;
 }
 
+/**
+ * A service builder of the catalog supplied to codegen (`--services`):
+ * `services.<name> = { "use": name, "options": {...} }` generates
+ * `<export>(options)` in the application's `services`. The builder gives the
+ * factory of the service; made with `serviceFactoryOf` (in
+ * `@afora/core/adapters`) under the same `name`, it is described by the
+ * application, so extraction gives the spec back.
+ */
+export interface ServiceCatalogEntry {
+	/** The name `use` refers to (and the `name` given to `serviceFactoryOf`). */
+	readonly name: string;
+	/** A package or a path relative to the output directory. */
+	readonly module: string;
+	/** The builder, called with the options object. */
+	readonly export: string;
+	/** What the service does, for an agent choosing one. */
+	readonly description?: string;
+	/**
+	 * The JSON Schema of its options, which codegen checks the options of a
+	 * spec against. Without it, any JSON object is taken.
+	 */
+	readonly options?: Readonly<Record<string, unknown>>;
+}
+
 /** What codegen needs besides the spec. */
 export interface CodegenOptions {
 	/** External providers `use` may name; `inMemory` is built in. */
@@ -322,6 +346,8 @@ export interface CodegenOptions {
 	readonly stages?: readonly StageCatalogEntry[];
 	/** External event policies a command may name; `StdEventPolicies` (`publishEvents`) are built in. */
 	readonly policies?: readonly EventPolicyCatalogEntry[];
+	/** The service builders `services.<name>.use` may name; none is built in. */
+	readonly services?: readonly ServiceCatalogEntry[];
 }
 
 export interface RepositorySpec {
@@ -496,7 +522,12 @@ export interface UseCaseSpec {
 	readonly dependencies?: Readonly<Record<string, string>>;
 	/** Declared exceptions or core exceptions (by class name) a caller should expect. */
 	readonly errors?: readonly string[];
-	readonly implementation: UseCaseImplementationSpec;
+	/**
+	 * How it runs. Without it, the use case is a contract (`contractOf`):
+	 * what a client calls, as `afora-codegen client` writes it, with no
+	 * `context` or `dependencies`, which no command runs.
+	 */
+	readonly implementation?: UseCaseImplementationSpec;
 	/** Only a standard use case has them (`GenericUseCaseSpec`). */
 	readonly generic?: undefined;
 	readonly repository?: undefined;
@@ -576,6 +607,15 @@ export interface OutputSpec {
 	readonly pipe: readonly PipeEntrySpec[];
 }
 
+/** A service built by a builder of the catalog (`--services`), with its JSON options. */
+export interface ServiceUseSpec {
+	readonly use: string;
+	readonly options?: Readonly<Record<string, unknown>>;
+}
+
+/** A service: its factory written by hand, or a builder of the catalog. */
+export type ServiceSpec = ImportRef | ServiceUseSpec;
+
 /** The afora.json document. */
 export interface Spec {
 	readonly $schema?: string;
@@ -597,10 +637,11 @@ export interface Spec {
 	readonly publishers?: Readonly<Record<string, ImportRef>>;
 	/**
 	 * The services of the use cases (`applicationOf({ services })`), by name:
-	 * the factory of each, written by hand, that makes its value per call. A
-	 * use case names one in its `dependencies`.
+	 * the factory of each, written by hand, that makes its value per call, or
+	 * a builder of the service catalog given to codegen. A use case names one
+	 * in its `dependencies`.
 	 */
-	readonly services?: Readonly<Record<string, ImportRef>>;
+	readonly services?: Readonly<Record<string, ServiceSpec>>;
 	readonly properties?: Readonly<Record<string, PropertySpec>>;
 	readonly blueprints?: Readonly<Record<string, BlueprintSpec>>;
 	readonly records?: Readonly<Record<string, RecordSpec>>;

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { blueprintOf, commandOf, outputOf, useCaseOf } from "@afora/core";
-import { stageDescriptionOf } from "@afora/core/experimental";
+import { stageDescriptionOf } from "@afora/core/adapters";
 import createExpress, { type Express } from "express";
 import { type ExpressHooks, type ExpressOptions, express } from "../src/index";
 
@@ -158,5 +158,25 @@ describe("express sink: hooks", () => {
 			name: "express",
 			options: { basePath: "/api" },
 		});
+	});
+});
+
+describe("express sink: contracts (#311)", () => {
+	test("serves the contracts with the option, and 404 without it (#311)", async () => {
+		const served = await call(build({ contracts: {} }), "/.afora/contracts", {
+			method: "GET",
+		});
+		expect(served.status).toBe(200);
+		const document = (await served.json()) as {
+			version: number;
+			useCases: Record<string, { route: unknown }>;
+		};
+		expect(document.version).toBe(1);
+		expect(document.useCases.Whoami?.route).toEqual({
+			method: "post",
+			path: "/whoami",
+		});
+		const absent = await call(build(), "/.afora/contracts", { method: "GET" });
+		expect(absent.status).toBe(404);
 	});
 });

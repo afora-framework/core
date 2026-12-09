@@ -35,7 +35,10 @@ import {
 import type { IRepositoryProvider } from "@afora/core/adapters";
 import {
 	blueprintOf as clientBlueprintOf,
+	contractOf as clientContractOf,
 	listOf as clientListOf,
+	clientOf,
+	handlerTransport,
 	type ParseResult,
 } from "@afora/core/client";
 import { type SliceMask, sliceOf } from "@afora/core/experimental";
@@ -818,6 +821,32 @@ export const clientParse: Equals<
 	ReturnType<typeof ClientTag.safeParse>,
 	ParseResult<{ label: string }>
 > = true;
+
+// #306: a client of contracts takes the input of each one and resolves with its response.
+const AddTag = clientContractOf({
+	name: "AddTag",
+	route: { method: "post", path: "/tags" },
+	blueprint: clientBlueprintOf((ctx) => ({ label: ctx.string })),
+	response: clientBlueprintOf(() => ({ tag: ClientTag })),
+});
+const tagsApi = clientOf(
+	{ AddTag },
+	{
+		transport: handlerTransport({
+			fetch: async () => Response.json({ tag: { label: "a" } }),
+		}),
+	},
+);
+export const addTagInput: Equals<
+	Parameters<typeof tagsApi.AddTag>[0],
+	{ label: string }
+> = true;
+export const addTagResult: Equals<
+	Awaited<ReturnType<typeof tagsApi.AddTag>>,
+	{ tag: { label: string } }
+> = true;
+// @ts-expect-error: the input of AddTag has a label
+export const wrongTag = () => tagsApi.AddTag({ name: "a" });
 
 // #246: a use case dependency is assignable to RepositoryInstance of its declaration.
 class UsesUsers extends useCaseOf({

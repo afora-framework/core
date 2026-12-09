@@ -31,7 +31,7 @@ Versions are `YY.minor.patch`, for example `27.1.3`, with an optional prerelease
 
 - The text of error messages. Match on the exception class, its `layer` or an issue `code`.
 - Types marked `@internal`.
-- Anything under the `experimental` subpath (`@afora/core/experimental`). It may change or be removed in any release; it is promoted to `@afora/core` or `@afora/core/adapters` when it settles.
+- Anything under the `experimental` subpath (`@afora/core/experimental`). It may change or be removed in any release; it is promoted to `@afora/core` or `@afora/core/adapters` when it settles. Each export there states, in a `// promote when:` comment in `src/experimental.ts`, what would promote it, and a new one comes with that comment (`src/experimental.test.ts` checks it).
 - Internal modules of the package (`dist/core/...`, `dist/std/...`): only the entries above are exported, and what they do not export is not the API.
 - Performance numbers, such as those in `bench/RESULTS.md`.
 - The exact shape of hovers, completions and diagnostics in an editor. They are tracked by `bun run test:type-perf`, and a change to them is reviewed, but it is not breaking.

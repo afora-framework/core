@@ -7,7 +7,7 @@ bun add @afora/core typebox @afora/dynamodb @aws-sdk/client-dynamodb @aws-sdk/li
 # or: npm install @afora/core typebox @afora/dynamodb @aws-sdk/client-dynamodb @aws-sdk/lib-dynamodb
 ```
 
-`@afora/core` (with the query helpers of `@afora/core/experimental`), `@aws-sdk/client-dynamodb` and `@aws-sdk/lib-dynamodb` (`^3.1164.0`) are peer dependencies.
+`@afora/core` (with the query helpers of `@afora/core/adapters`), `@aws-sdk/client-dynamodb` and `@aws-sdk/lib-dynamodb` (`^3.1164.0`) are peer dependencies.
 
 ## Example
 

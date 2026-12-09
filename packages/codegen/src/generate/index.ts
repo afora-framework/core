@@ -22,11 +22,17 @@ import {
 	type EventPolicyCatalogEntry,
 	type ProviderCatalogEntry,
 	type ResolvedSpec,
+	type ServiceCatalogEntry,
 	type Spec,
 	type SpecIssue,
 	type StageCatalogEntry,
 } from "../spec/types";
-import { errorNameOf, isGeneric, isImported } from "../use-case";
+import {
+	errorNameOf,
+	isContractUseCase,
+	isGeneric,
+	isImported,
+} from "../use-case";
 import {
 	classFiles,
 	fileLayoutOf,
@@ -95,7 +101,10 @@ function isShorthand(key: string): boolean {
 }
 
 /** A JSON value as a TypeScript literal: flat when it fits, broken when it does not. */
-function literal(value: Json, onImport?: (reference: string) => string): Doc {
+export function literal(
+	value: Json,
+	onImport?: (reference: string) => string,
+): Doc {
 	if (onImport && isImportObject(value))
 		return onImport(value.import as string);
 	if (Array.isArray(value)) {
@@ -126,7 +135,7 @@ function literal(value: Json, onImport?: (reference: string) => string): Doc {
 	return JSON.stringify(value) ?? "undefined";
 }
 
-function objectDoc(
+export function objectDoc(
 	props: readonly (readonly [key: string, value: Doc])[],
 	expand = false,
 	shorthand = false,
@@ -154,7 +163,7 @@ function objectDoc(
 	);
 }
 
-function call(callee: string, args: readonly Doc[]): Doc {
+export function call(callee: string, args: readonly Doc[]): Doc {
 	return group([
 		callee,
 		"(",
@@ -170,7 +179,7 @@ function call(callee: string, args: readonly Doc[]): Doc {
  * when it fits, else with the object broken and hugging the parentheses when
  * the line up to its `{` fits, else with every argument on its own line.
  */
-function callHuggingLast(
+export function callHuggingLast(
 	callee: string,
 	args: readonly Doc[],
 	props: readonly (readonly [key: string, value: Doc])[],
@@ -191,7 +200,7 @@ function callHuggingLast(
 }
 
 /** A call whose only argument is an object, which hugs the parentheses. */
-function callWithObject(callee: string, object: Doc): Doc {
+export function callWithObject(callee: string, object: Doc): Doc {
 	return [callee, "(", object, ")"];
 }
 
@@ -694,6 +703,8 @@ interface Providers {
 	readonly stages: ReadonlyMap<string, StageCatalogEntry>;
 	/** The event policy factories supplied to codegen, by name. */
 	readonly policies: ReadonlyMap<string, EventPolicyCatalogEntry>;
+	/** The service builders supplied to codegen, by name. */
+	readonly services: ReadonlyMap<string, ServiceCatalogEntry>;
 	readonly taken: ReadonlySet<string>;
 	/** The keys of `providers` in scope, and where an inherited one is imported from. */
 	readonly keys: ReadonlyMap<string, { readonly from?: string }>;
@@ -1078,6 +1089,7 @@ function useCaseDoc(
 ): Doc {
 	const { spec } = decl;
 	if (isGeneric(spec)) return genericUseCaseDoc(decl, e, scope, providers);
+	if (spec.implementation === undefined) return contractDoc(decl, e, scope);
 	const props: [string, Doc][] = [
 		["name", literal(decl.name)],
 		["blueprint", blueprintRefDoc(spec.input, e)],
@@ -1101,7 +1113,10 @@ function useCaseDoc(
 							name === "Logger" && !scope.decls.has(name)
 								? e.use("Logger")
 								: !scope.decls.has(name) && scope.serviceNames.has(name)
-									? serviceDoc(name, e, scope, providers)
+									? // Biome breaks after the key a call it cannot break well.
+										group(
+											indent([softline, serviceDoc(name, e, scope, providers)]),
+										)
 									: useCaseRefDoc(name, e, scope, providers),
 						] as const,
 				),
@@ -1164,6 +1179,38 @@ function useCaseDoc(
 	];
 }
 
+/**
+ * A use case without implementation: its contract (`contractOf`), what a
+ * client calls. `access` is the server's to enforce, so it is not part of it.
+ */
+function contractDoc(decl: Decl, e: Emitter, scope: Scope): Doc {
+	const { spec } = decl;
+	const props: [string, Doc][] = [
+		["name", literal(decl.name)],
+		["blueprint", blueprintRefDoc(spec.input, e)],
+		["response", responseDoc(spec.response, e)],
+	];
+	const errors = ((spec.errors as string[] | undefined) ?? []).map((name) =>
+		scope.decls.get(name)?.kind === "exception" ? e.ref(name) : e.use(name),
+	);
+	if (errors.length > 0) props.push(["errors", listDoc(errors)]);
+	if (typeof spec.description === "string") {
+		props.push(["description", literal(spec.description)]);
+	}
+	if (Array.isArray(spec.tags) && spec.tags.length > 0) {
+		props.push(["tags", literal(spec.tags)]);
+	}
+	if (spec.deprecated === true) props.push(["deprecated", "true"]);
+	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
+	return [
+		"export const ",
+		decl.name,
+		" = ",
+		callWithObject(e.use("contractOf"), objectDoc(props, true)),
+		";",
+	];
+}
+
 // ---------------------------------------------------------------- commands and outputs
 
 /** A reference to a declaration: for a use case, its class, or the hand-written one when it has no steps. */
@@ -1205,6 +1252,12 @@ function serviceDoc(
 ): string {
 	const factory = scope.serviceNames.get(name);
 	const serviceOf = e.use("serviceOf");
+	// A builder of the catalog: typed by what the factory it gives makes.
+	const used = catalogServiceOf(factory, providers);
+	if (used !== undefined) {
+		const local = e.bindType(used.module, used.export, providers.taken);
+		return `${serviceOf}<Awaited<ReturnType<ReturnType<typeof ${local}>>>>(${JSON.stringify(name)})`;
+	}
 	const { module, name: exported } =
 		factory === undefined
 			? (providers.inheritedServices.get(name) ?? {})
@@ -1223,6 +1276,30 @@ function serviceDoc(
 	}
 	const local = e.bindType(module, exported, providers.taken);
 	return `${serviceOf}<Awaited<ReturnType<typeof ${local}>>>(${JSON.stringify(name)})`;
+}
+
+/** The catalog entry of a service written `{ "use": name }`; `undefined` for any other. */
+function catalogServiceOf(
+	service: unknown,
+	providers: Providers,
+): ServiceCatalogEntry | undefined {
+	const use = (service as { use?: unknown } | undefined)?.use;
+	return typeof use === "string" ? providers.services.get(use) : undefined;
+}
+
+/** `services.<name>` in the application: the factory imported as it is, or the builder of the catalog called with its options. */
+function serviceFactoryDoc(
+	service: unknown,
+	e: Emitter,
+	providers: Providers,
+): Doc {
+	const entry = catalogServiceOf(service, providers);
+	if (entry === undefined) return importedDoc(service, e, providers);
+	const builder = e.bind(entry.module, entry.export, providers.taken);
+	const { options } = service as { options?: Record<string, unknown> };
+	return options !== undefined && Object.keys(options).length > 0
+		? callWithObject(builder, literal(options))
+		: `${builder}()`;
 }
 
 /**
@@ -1450,7 +1527,7 @@ function compareSpecifiers(left: string, right: string): number {
 	return a.length - b.length;
 }
 
-function importDoc(
+export function importDoc(
 	names: Iterable<string>,
 	from: string,
 	typeOnly = false,
@@ -1567,6 +1644,9 @@ export function generate(
 		stages: new Map((options.stages ?? []).map((entry) => [entry.name, entry])),
 		policies: new Map(
 			(options.policies ?? []).map((entry) => [entry.name, entry]),
+		),
+		services: new Map(
+			(options.services ?? []).map((entry) => [entry.name, entry]),
 		),
 		taken: new Set([
 			...catalog().reservedDeclarationNames,
@@ -1877,7 +1957,7 @@ export function generate(
 			objectDoc(
 				Object.entries(services).map(
 					([key, factory]) =>
-						[key, importedDoc(factory, app, providers)] as const,
+						[key, serviceFactoryDoc(factory, app, providers)] as const,
 				),
 				false,
 				true,
@@ -1897,7 +1977,8 @@ export function generate(
 		["outputs", "output"],
 	] as const) {
 		const entries = own
-			.filter((decl) => decl.kind === kind)
+			// A contract is no use case of the application: it runs nothing.
+			.filter((decl) => decl.kind === kind && !isContractUseCase(decl))
 			.map((decl) => decl.name)
 			.sort()
 			.map((name): readonly [string, Doc] => {

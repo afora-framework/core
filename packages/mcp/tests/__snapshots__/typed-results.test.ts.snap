@@ -1,0 +1,177 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`toTypeScript (#307) the declarations cover optional keys, lists, variants and enums (#307) 1`] = `
+"// The tools of an MCP server, declared by @afora/mcp toTypeScript.
+
+/** Signs a user up. */
+export declare function accounts_register(input: {
+	name: string;
+	email: string;
+	password: string;
+}): Promise<{
+	user: {
+		id: string;
+		createdAt: string;
+		updatedAt?: string;
+		deletedAt?: string;
+		name: string;
+		email: string;
+		password: "********";
+	};
+}>;
+
+/** Checks credentials. */
+export declare function accounts_login(input: {
+	email: string;
+	password: string;
+}): Promise<{
+	user: {
+		id: string;
+		createdAt: string;
+		updatedAt?: string;
+		deletedAt?: string;
+		name: string;
+		email: string;
+		password: "********";
+	};
+}>;
+
+/** Writes a draft as the caller. */
+export declare function blog_create_post(input: {
+	/** A post title */
+	title: string;
+	content: string;
+	tags?: string[];
+}): Promise<{
+	post: {
+		id: string;
+		createdAt: string;
+		updatedAt?: string;
+		deletedAt?: string;
+		/** A post title */
+		title: string;
+		content: string;
+		status: "draft" | "published";
+		author: {
+			id: string;
+			createdAt: string;
+			updatedAt?: string;
+			deletedAt?: string;
+			name: string;
+			email: string;
+			password: "********";
+		};
+		tags?: string[];
+		publishedAt?: string;
+	};
+}>;
+
+/** Publishes a post of the caller. */
+export declare function blog_publish(input: {
+	id: string;
+}): Promise<{
+	post: {
+		id: string;
+		createdAt: string;
+		updatedAt?: string;
+		deletedAt?: string;
+		/** A post title */
+		title: string;
+		content: string;
+		status: "draft" | "published";
+		author: {
+			id: string;
+			createdAt: string;
+			updatedAt?: string;
+			deletedAt?: string;
+			name: string;
+			email: string;
+			password: "********";
+		};
+		tags?: string[];
+		publishedAt?: string;
+	};
+}>;
+
+/** A page of posts. */
+export declare function blog_list_posts(input: {
+	limit?: number;
+	offset?: number;
+}): Promise<{
+	items: ({
+		id: string;
+		createdAt: string;
+		updatedAt?: string;
+		deletedAt?: string;
+		/** A post title */
+		title: string;
+		content: string;
+		status: "draft" | "published";
+		author: {
+			id: string;
+			createdAt: string;
+			updatedAt?: string;
+			deletedAt?: string;
+			name: string;
+			email: string;
+			password: "********";
+		};
+		tags?: string[];
+		publishedAt?: string;
+	})[];
+	total: number;
+	limit: number;
+	offset: number;
+}>;
+
+/** Deletes a post of the caller. */
+export declare function blog_delete_post(input: {
+	id: string;
+}): Promise<{
+	post: {
+		id: string;
+		createdAt: string;
+		updatedAt?: string;
+		deletedAt?: string;
+		/** A post title */
+		title: string;
+		content: string;
+		status: "draft" | "published";
+		author: {
+			id: string;
+			createdAt: string;
+			updatedAt?: string;
+			deletedAt?: string;
+			name: string;
+			email: string;
+			password: "********";
+		};
+		tags?: string[];
+		publishedAt?: string;
+	};
+}>;
+
+/**
+ * Draws a shape.
+ *
+ * Tool \`shapes.draw-one\`.
+ */
+export declare function shapes_draw_one(input: {
+	shape: {
+		kind: "circle";
+		radius: number;
+	} | {
+		kind: "square";
+		side: number;
+	};
+}): Promise<{
+	shape: {
+		kind: "circle";
+		radius: number;
+	} | {
+		kind: "square";
+		side: number;
+	};
+}>;
+"
+`;
