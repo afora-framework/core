@@ -165,6 +165,8 @@ interface IndexLayout {
 	readonly gsi: string;
 	readonly where: readonly string[];
 	readonly orderBy?: string;
+	/** A key of its `where` is sensitive: the partition key holds a hash of the values. */
+	readonly hashed: boolean;
 }
 
 /** The most items of one `TransactWriteItems`. */
@@ -471,13 +473,27 @@ export function dynamoDbProvider(
 			invalid(
 				`"${context.name}" declares ${entries.length} indexes, more than the ${gsis.length} GSIs the DynamoDB provider serves them from (option indexes).`,
 			);
+		const sensitive: readonly string[] =
+			(
+				context.entity as {
+					readonly options?: { readonly sensitive?: readonly string[] };
+				}
+			).options?.sensitive ?? [];
 		const layout = Object.freeze(
-			entries.map(([name, index], position) => ({
-				name,
-				gsi: gsis[position] as string,
-				where: index.where,
-				...(index.orderBy === undefined ? {} : { orderBy: index.orderBy }),
-			})),
+			entries.map(([name, index], position) => {
+				// The sort key holds the value: a sensitive one cannot order it.
+				if (index.orderBy !== undefined && sensitive.includes(index.orderBy))
+					invalid(
+						`The index "${name}" of "${context.name}" orders by a sensitive key.`,
+					);
+				return {
+					name,
+					gsi: gsis[position] as string,
+					where: index.where,
+					...(index.orderBy === undefined ? {} : { orderBy: index.orderBy }),
+					hashed: index.where.some((key) => sensitive.includes(key)),
+				};
+			}),
 		);
 		layouts.set(context, layout);
 		return layout;
@@ -497,7 +513,12 @@ export function dynamoDbProvider(
 		index: IndexLayout,
 		values: readonly unknown[],
 	): string {
-		const pk = indexPartitionOf(context.name, index.name, values.map(storable));
+		const pk = indexPartitionOf(
+			context.name,
+			index.name,
+			values.map(storable),
+			index.hashed,
+		);
 		if (byteLength(pk) > MAX_PARTITION_KEY_BYTES)
 			throw tooLong(context, "partition key", MAX_PARTITION_KEY_BYTES);
 		return pk;
@@ -861,7 +882,12 @@ export function dynamoDbProvider(
 		const values = index.where.map((key) => where[key]);
 		if (!values.every((value) => isPresent(value) && !isMembership(value)))
 			return undefined;
-		const pk = indexPartitionOf(context.name, index.name, values.map(storable));
+		const pk = indexPartitionOf(
+			context.name,
+			index.name,
+			values.map(storable),
+			index.hashed,
+		);
 		return {
 			index,
 			pk: byteLength(pk) > MAX_PARTITION_KEY_BYTES ? undefined : pk,
