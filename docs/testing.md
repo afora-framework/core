@@ -505,6 +505,67 @@ test.concurrent("stamps with its own clock", async () => {
 
 `testApplicationOf(App, { runtime })` gives them to the test application the same way, over those of `App`. For code outside an application (an entity or a password built in the test itself), `withRuntime(services, fn)` gives the services to what `fn` runs, and to nothing after it returns (see [Runtime](runtime.md#per-application-and-per-call)). `configure` still works, but it sets the services of the whole process: a test that calls it must call `resetRuntime()` in `afterEach`, and tests that run at the same time share what it set.
 
+## Services
+
+A use case that reads a service is tested with a value of its own: `execute({ cache: memoryCache() })` gives it for that execution (see [Services](use-cases.md#services)). A package that offers a service, or an application with several implementations of one kind (a mailer over SMTP and one in memory), checks each against what the kind must do with `serviceContract`. It takes the functions of your test runner, the factory under test and the cases of the kind, each `{ name, run(service, expect) }`:
+
+```ts
+import { describe, expect, it } from "bun:test";
+import { ExceptionLayers, exceptionOf } from "@afora/core";
+import { serviceContract } from "@afora/core/testing";
+
+const InvalidAddress = exceptionOf({
+	layer: ExceptionLayers.Service,
+	name: "InvalidAddress",
+	message: "The address is not valid.",
+});
+
+interface Mailer {
+	send(to: string): Promise<void>;
+	outbox(): readonly string[];
+}
+
+const memoryMail = (): Mailer => {
+	const sent: string[] = [];
+	return {
+		async send(to) {
+			if (!to.includes("@")) throw new InvalidAddress({ source: "memoryMail" });
+			sent.push(to);
+		},
+		outbox: () => [...sent],
+	};
+};
+
+serviceContract(
+	{ describe, it, expect },
+	{
+		name: "memoryMail",
+		create: memoryMail,
+		cases: [
+			{
+				name: "sends a mail to the outbox",
+				async run(mailer, expect) {
+					await mailer.send("ada@example.com");
+					expect(mailer.outbox()).toEqual(["ada@example.com"]);
+				},
+			},
+		],
+		// A call that fails, to check the layer of what it throws.
+		failure: (mailer) => mailer.send("nobody"),
+	},
+);
+```
+
+Besides the cases, it checks what every service shares, each under its own name:
+
+- **`is described by the catalog as "<use>"`** (with `use`). The factory is made by `serviceFactoryOf` under the name of its catalog entry, so an application describes it with that `use` and extraction writes a spec the catalog validates.
+- **`create gives a value, sync or async`.** The factory is called with a scope of the contract's own (`key` as its `name`, `"service"` by default, a silent logger, no context, no principal and no environment; `scope` overrides any of it) and awaited, and must not give `undefined`.
+- **`each call to create gives an independent value`.** Two calls do not give the same object.
+- **`nothing leaks between two values`.** Every case runs on a first value, then again on a second one; a case that passes on the first and fails on the second shares state between values (an outbox at the top level of the module, a cache kept between calls).
+- **`an error it throws is an Exception of the layer "service"`** (with `failure`). What a service throws, from `create` or from a call the cases make, must be an `Exception` of `ExceptionLayers.Service`, or wrapped into one with `guard({ layer: ExceptionLayers.Service, source }, fn)`, so `statusOf` and the problem a sink answers carry `layer: "service"`. A plain `Error`, even one the case catches, fails the case that met it with that message. The contract watches the service itself when it is a function, its methods and those of the objects it holds, at any depth, frozen ones included; it does not watch what a call returns. The check of this name runs only when `failure` is given; without it, the errors the cases meet are still checked.
+
+A failure names its case and says what to change.
+
 ## What `@afora/core/testing` has
 
 | Export                             | For                                                                                                                                                          |
@@ -515,5 +576,6 @@ test.concurrent("stamps with its own clock", async () => {
 | `spyProvider()`                    | Testing an application: a provider that records its calls and fails on demand.                                                                               |
 | `providerContract`                 | Writing a repository provider: the cases every `IRepositoryProvider` must pass.                                                                              |
 | `httpProviderContract`             | Writing an HTTP sink for a server (as `@afora/hono` and `@afora/fastify` are): its cases.                                                                    |
+| `serviceContract`                  | Writing a service: the cases of its kind and the checks every service shares (see [Services](#services)).                                                    |
 
-The last two are tools for authors of packages. `providerContract({ describe, it, expect }, () => myProvider())` takes the functions of your test runner and a factory of fresh providers, and checks inserts, queries, unique keys, soft deletion, transactions, cursors and more; the [custom provider recipe](recipes/custom-provider.md) runs it. An application does not need them.
+The last three are tools for authors of packages. `providerContract({ describe, it, expect }, () => myProvider())` takes the functions of your test runner and a factory of fresh providers, and checks inserts, queries, unique keys, soft deletion, transactions, cursors and more; the [custom provider recipe](recipes/custom-provider.md) runs it. An application does not need them.

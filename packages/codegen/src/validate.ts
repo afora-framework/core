@@ -28,6 +28,7 @@ import { checkOutput, checkStageCatalog, stageEntries } from "./output";
 import {
 	checkPolicyCatalog,
 	checkPublishers,
+	checkServiceCatalog,
 	checkServices,
 	policyEntries,
 } from "./policy";
@@ -58,6 +59,7 @@ import {
 	KIND_OF,
 	type ProviderCatalogEntry,
 	type ResolvedSpec,
+	type ServiceCatalogEntry,
 	type SpecIssue,
 	type StageCatalogEntry,
 } from "./spec/types";
@@ -1559,6 +1561,7 @@ export function validateSpec(
 			options.providers ?? [],
 			options.stages ?? [],
 			options.policies ?? [],
+			options.services ?? [],
 			issues,
 		);
 	} catch (error) {
@@ -1579,11 +1582,13 @@ function check(
 	providers: readonly ProviderCatalogEntry[],
 	stages: readonly StageCatalogEntry[],
 	policies: readonly EventPolicyCatalogEntry[],
+	services: readonly ServiceCatalogEntry[],
 	issues: SpecIssue[],
 ): void {
 	checkCatalog(providers, issues);
 	checkStageCatalog(stages, issues);
 	checkPolicyCatalog(policies, issues);
+	checkServiceCatalog(services, issues);
 	const stageMap = stageEntries(stages);
 	const policyMap = policyEntries(policies);
 	checkPublishers(input.publishers, issues);
@@ -1656,7 +1661,12 @@ function check(
 	}
 
 	const scope = scopeOf(input, extended, issues);
-	checkServices(input.services, (name) => scope.decls.has(name), issues);
+	checkServices(
+		input.services,
+		(name) => scope.decls.has(name),
+		services,
+		issues,
+	);
 	if (input.provider !== undefined) {
 		checkProvider(
 			input.provider,

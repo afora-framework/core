@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { loadCatalog } from "./catalog-module";
 import {
 	DIAGRAM_FORMATS,
 	DIAGRAM_VIEWS,
@@ -24,6 +25,7 @@ import type {
 	CodegenOptions,
 	EventPolicyCatalogEntry,
 	ProviderCatalogEntry,
+	ServiceCatalogEntry,
 	SpecIssue,
 	StageCatalogEntry,
 } from "./spec/types";
@@ -33,9 +35,9 @@ import { writeGenerated } from "./write";
 const USAGE = `afora-codegen: generate @afora/core code from an afora.json
 
 Usage:
-  afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module]
+  afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module] [--services module]
                                                     validate the spec
-  afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module]
+  afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module] [--services module]
                                                     write the code (to output.dir, or --out); with
                                                     --check, write nothing and fail when it would
   afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
@@ -45,7 +47,7 @@ Usage:
   afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
                                                     fail when the lock is stale or a change
                                                     is not declared
-  afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--import key=./file.ts#name]...
+  afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--import key=./file.ts#name]...
                                                     print a diagram of the application
   afora-codegen init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
                                                     set up an agent for the project: its MCP
@@ -58,6 +60,9 @@ Usage:
 are built in).
 --policies is the same for the event policies a command may name: a module exporting \`policies\`
 (or a default export), an array of { name, module, export } entries (publishEvents is built in).
+--services is the same for the service builders "services.<name>.use" may name: a module exporting
+\`services\` (or a default export), an array of { name, module, export, description?, options? }
+entries, options being the JSON Schema of the builder's options (none is built in).
 --import maps what cannot be described to the export it is imported from: a provider
 created without providerOf ("provider", "repositories.<Name>.provider" or
 "providers.<key>"), a use case
@@ -69,25 +74,6 @@ schema lock refuses to replace a lock when a change needs a declaration the code
 (a fill, renamedFrom, previousNames or an upgrade step) unless --force; schema check prints
 an upgrade stub for each missing step.
 extract imports the file: use Bun, or Node >= 22.18 for TypeScript files.`;
-
-/** A catalog exported by a module: `key`, or the default export. */
-async function loadCatalog<Entry>(
-	path: string | undefined,
-	key: "providers" | "stages" | "policies",
-): Promise<readonly Entry[] | undefined> {
-	if (path === undefined) return undefined;
-	const module = (await import(pathToFileURL(resolve(path)).href)) as Record<
-		string,
-		unknown
-	>;
-	const entries = module[key] ?? module.default;
-	if (!Array.isArray(entries)) {
-		throw new Error(
-			`${path} must export \`${key}\` (or a default export): an array of { name, module, export }.`,
-		);
-	}
-	return entries as Entry[];
-}
 
 /** Takes every `--import key=value` out of `args`. */
 function importFlags(args: string[]): Record<string, string> {
@@ -256,6 +242,10 @@ async function diagram(args: string[]): Promise<number> {
 		flag(args, "--policies"),
 		"policies",
 	);
+	const services = await loadCatalog<ServiceCatalogEntry>(
+		flag(args, "--services"),
+		"services",
+	);
 	const imports = importFlags(args);
 	const target = args[0] ?? "afora.json";
 	let text: string;
@@ -264,6 +254,7 @@ async function diagram(args: string[]): Promise<number> {
 		if (!app) return 1;
 		const spec = extractSpec(app, {
 			...(Object.keys(imports).length > 0 ? { imports } : {}),
+			...(services ? { services } : {}),
 		});
 		text = diagramOf(spec, { view, format });
 	} else {
@@ -272,6 +263,7 @@ async function diagram(args: string[]): Promise<number> {
 			...(providers ? { providers } : {}),
 			...(stages ? { stages } : {}),
 			...(policies ? { policies } : {}),
+			...(services ? { services } : {}),
 		});
 		if (issues.length > 0) {
 			report(issues);
@@ -356,10 +348,15 @@ export async function main(argv: string[]): Promise<number> {
 				flag(args, "--policies"),
 				"policies",
 			);
+			const services = await loadCatalog<ServiceCatalogEntry>(
+				flag(args, "--services"),
+				"services",
+			);
 			const options: CodegenOptions = {
 				...(providers ? { providers } : {}),
 				...(stages ? { stages } : {}),
 				...(policies ? { policies } : {}),
+				...(services ? { services } : {}),
 			};
 			const file = resolve(args[0] ?? "afora.json");
 			const { spec, extended } = await loadSpec(file);

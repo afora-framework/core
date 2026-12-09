@@ -16,8 +16,8 @@ This page is the reference of what each command takes, prints and returns. For t
 ## afora-codegen
 
 ```text
-afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module]
-afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module]
+afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module] [--services module]
+afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module] [--services module]
 afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
 afora-codegen schema lock <file.ts>#App [--out afora.lock.json] [--force]
 afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
@@ -29,22 +29,23 @@ Problems print one per line to standard error as `path: [code] message`, then `N
 
 ### Catalog flags
 
-`--providers`, `--stages` and `--policies` give codegen the names a spec may use beyond the built-in ones. Each takes the path of a module (relative to the current directory) that exports `providers`, `stages` or `policies`, or a default export, as an array:
+`--providers`, `--stages`, `--policies` and `--services` give codegen the names a spec may use beyond the built-in ones. Each takes the path of a module (relative to the current directory) that exports `providers`, `stages`, `policies` or `services`, or a default export, as an array:
 
-| Flag          | Exports                                            | Built in            |
-| ------------- | -------------------------------------------------- | ------------------- |
-| `--providers` | `providers`: `{ name, module, export, tables? }[]` | `inMemory`          |
-| `--stages`    | `stages`: `{ name, module, export, kind? }[]`      | `select`, `openapi` |
-| `--policies`  | `policies`: `{ name, module, export }[]`           | `publishEvents`     |
+| Flag          | Exports                                                          | Built in            |
+| ------------- | ---------------------------------------------------------------- | ------------------- |
+| `--providers` | `providers`: `{ name, module, export, tables? }[]`               | `inMemory`          |
+| `--stages`    | `stages`: `{ name, module, export, kind? }[]`                    | `select`, `openapi` |
+| `--policies`  | `policies`: `{ name, module, export }[]`                         | `publishEvents`     |
+| `--services`  | `services`: `{ name, module, export, description?, options? }[]` | None                |
 
-`module` is a package or a path relative to the output directory, and `export` is the factory. A provider with `tables` (`{ export, module?, dialect }`, as `drizzleCatalogOf` of `@afora/drizzle` gives) also has its tables generated from the entities stored through it, in `schema.ts` (one dialect) or `schema.<dialect>.ts` (several; `postgres` is `schema.pg.ts`). A module that does not export an array fails with `<path> must export <key> (or a default export): an array of { name, module, export }.` See [afora.json](afora-json.md#catalogs-providers-stages-and-event-policies).
+`module` is a package or a path relative to the output directory, and `export` is the factory (for a service, the builder that gives the factory). The `options` of a service entry is the JSON Schema its options are checked against. A provider with `tables` (`{ export, module?, dialect }`, as `drizzleCatalogOf` of `@afora/drizzle` gives) also has its tables generated from the entities stored through it, in `schema.ts` (one dialect) or `schema.<dialect>.ts` (several; `postgres` is `schema.pg.ts`). A module that does not export an array fails with `<path> must export <key> (or a default export): an array of { name, module, export }.` See [afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services).
 
 ### afora-codegen check
 
 Validates the spec and writes nothing.
 
 - **Argument.** The spec file; `afora.json` in the current directory when left out. A spec that `extends` others is resolved first.
-- **Flags.** The three catalog flags.
+- **Flags.** The four catalog flags.
 - **Output.** `<absolute path> is valid.` and exit `0`; or the issues and exit `1`. A file that cannot be read or parsed prints `Cannot read <path>: ...` and exits `1`.
 
 ```bash
@@ -74,7 +75,7 @@ Prints the `afora.json` of an application written in TypeScript.
 
 - **Argument.** `<file.ts>#ExportName`: the file and the name of an exported application (an object with `describe()`). Without `#` it exits `2`; a file that does not export one prints `<path> does not export an application named <Name>.` and exits `1`.
 - **`--output-dir dir`.** Sets `output.dir` in the printed spec.
-- **`--import key=./file.ts#name`.** Repeatable. Maps something a spec cannot describe to the export it is imported from: a provider made without `providerOf` (`provider`, `repositories.<Name>.provider`, `providers.<key>`), a hand-written use case (`useCases.<Name>`), the `run` function of a steps use case (`useCases.<Name>.run.<name>`), a command handler (`commands.<Name>.events`, `commands.<Name>.onEventError`), a publisher (`publishers.<key>`), a stage written by hand (`outputs.<Name>.pipe.<index>`) or an upgrade step (`entities.<Name>.upgrade.<n>`). A value that is not `key=value` is an error.
+- **`--import key=./file.ts#name`.** Repeatable. Maps something a spec cannot describe to the export it is imported from: a provider made without `providerOf` (`provider`, `repositories.<Name>.provider`, `providers.<key>`), a hand-written use case (`useCases.<Name>`), the `run` function of a steps use case (`useCases.<Name>.run.<name>`), a command handler (`commands.<Name>.events`, `commands.<Name>.onEventError`), a publisher (`publishers.<key>`), a service factory made without `serviceFactoryOf` (`services.<name>`), a stage written by hand (`outputs.<Name>.pipe.<index>`) or an upgrade step (`entities.<Name>.upgrade.<n>`). A value that is not `key=value` is an error.
 - **Output.** The spec as JSON on standard output (tab indented), so redirect it: `> afora.json`.
 - **Runtime.** It imports your file: run it with Bun, or Node >= 22.18 (type stripping on by default) for TypeScript files.
 
@@ -142,7 +143,7 @@ bunx afora-codegen init --agent claude --app src/domain/application.ts#App
 An [MCP](https://modelcontextprotocol.io) server on standard input and output. It does not take a subcommand: an MCP client starts it and speaks to it.
 
 ```text
-afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>]
+afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>] [--services <module>]
 ```
 
 | Flag           | Meaning                                                                                                                                                                    | Default               |
@@ -152,6 +153,7 @@ afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--s
 | `--providers`  | A module, as a path from the project, exporting `providers` (or a default export): `{ name, module, export }[]`, the providers `provider.use` may name besides `inMemory`. | None                  |
 | `--stages`     | The same for the stages of an output's `pipe`: `{ name, module, export, kind? }[]`; `select` and `openapi` are built in.                                                   | None                  |
 | `--policies`   | The same for the event policies of a command: `{ name, module, export }[]`; `publishEvents` is built in.                                                                   | None                  |
+| `--services`   | The same for the service builders of the top-level `services`: `{ name, module, export, description?, options? }[]`; none is built in. `afora_catalog` lists them.         | None                  |
 | `-h`, `--help` | Prints the usage to standard error (standard output carries the protocol) and exits `0`.                                                                                   |                       |
 
 The catalog paths are resolved from `--project` here, not from the current directory as in `afora-codegen`.

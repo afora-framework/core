@@ -564,12 +564,23 @@ export function normalizeSpec(
 				.map((key) => [key, cloneJson((spec.publishers as Json)[key])]),
 		);
 	}
-	// Services by name in order.
+	// Services by name in order; a service of the catalog without empty options.
 	if (isObject(spec.services) && Object.keys(spec.services).length > 0) {
 		out.services = Object.fromEntries(
 			Object.keys(spec.services)
 				.sort()
-				.map((key) => [key, cloneJson((spec.services as Json)[key])]),
+				.map((key) => {
+					const service = cloneJson((spec.services as Json)[key]);
+					if (
+						isObject(service) &&
+						typeof service.use === "string" &&
+						isObject(service.options) &&
+						Object.keys(service.options).length === 0
+					) {
+						delete service.options;
+					}
+					return [key, service];
+				}),
 		);
 	}
 	for (const collection of COLLECTIONS) {
