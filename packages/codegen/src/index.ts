@@ -28,7 +28,6 @@ export {
 } from "./load";
 export { compactSpec, normalizeSpec } from "./normalize";
 export { declarationSchemas, fieldDefinition, specSchema } from "./spec/schema";
-export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export type {
 	AccessSpec,
 	BlueprintRefSpec,
@@ -85,7 +84,14 @@ export type {
 	WithOptions,
 } from "./spec/types";
 export { COLLECTIONS as COLLECTION_KEYS } from "./spec/types";
+export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export { validateSpec } from "./validate";
+export {
+	generateValidators,
+	type ValidatorsOptions,
+	type ValidatorsResult,
+} from "./validators";
+export { generateApplicationValidators } from "./validators/application";
 export {
 	confinePath,
 	isGenerated,

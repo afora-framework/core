@@ -16,6 +16,8 @@
 			"!examples/agent-built/baseline/runs",
 			"!examples/agent-built/eval/RESULTS.md",
 			"!bench/typia/generated",
+			"!bench/aot/generated",
+			"!packages/codegen/src/validators/runtime-source.ts",
 			"!bench/results",
 			"!docs/reference/api.md"
 		]
