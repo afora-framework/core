@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### `@afora/mvc`: use-case contracts bound to views (#312)
+
+- A new package, `@afora/mvc`. `controllerOf({ client, bindings })` takes a client made by `clientOf` and bindings `{ [name]: { contract, view } }`, and holds the state of each binding, typed from its contract: `idle`, `pending`, `success` with the checked response, or `failure` with an instance of a class of the contract `errors`, a `ContractCallFailed` or an `InvalidBlueprintValue`, and the `issues` it carries. See [Views over contracts](docs/views.md).
+- `call(name, input, { signal }?)` checks the input with the blueprint of the contract before the call: an invalid input is a `failure` with its issues, and no request is made. It resolves with the state the call ends in and never rejects. `state(name)`, `subscribe(name, listener)` and `handle(name)` read the state. A listener that throws is reported to `onListenerError` and does not stop the others.
+- `controller.mount(host)` mounts the view of each binding on a `ViewHost` (`mount(view, handle)`, which returns `unmount`). Its unmount leaves no listener behind. `ViewHost` is in `@afora/mvc/experimental` until one view host outside this repository passes the contract test.
+- `@afora/mvc/testing` has `memoryViewHost()`, the reference view host, which records every state it is shown, and `viewHostContract({ describe, it, expect }, () => host)`, the contract test of a view host.
+- The package imports nothing from `@afora/core` beyond `@afora/core/client`, which a test over its sources checks. `bun run docs:code` now resolves the other entries of a package (`@afora/mvc/testing`) to its `src`.
+
 ### A typed client of contracts (#306)
 
 - `clientOf(contracts, { transport })` in `@afora/core/client` (and `@afora/core`) gives one function per contract, typed by `ContractInput` and `ContractResponse`. Each checks the input with the blueprint of the contract before the request, sends it as the `route` says (`{name}` segments of the path, query, headers and cookies, the JSON body), and resolves with the response checked by the response blueprint or list. A `204` route resolves with `undefined`, and the keys a route sends as cookies (`setCookie`) are left out of the result. See [Calling a contract](docs/use-cases.md#calling-a-contract).

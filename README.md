@@ -356,6 +356,7 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 | [`@afora/drizzle`](packages/drizzle/README.md)             | Repositories on Drizzle ORM (SQLite and Postgres).                |
 | [`@afora/dynamodb`](packages/dynamodb/README.md)           | Repositories on one DynamoDB table.                               |
 | [`@afora/otel`](packages/otel/README.md)                   | OpenTelemetry spans per command, use case and repository call.    |
+| [`@afora/mvc`](packages/mvc/README.md)                     | Use-case contracts bound to views, with typed call states.        |
 
 ## Performance
 
