@@ -10,6 +10,13 @@
 - Two transports: `fetchTransport({ baseUrl, fetch?, headers? })` over the network, and `handlerTransport(handler, { baseUrl?, headers? })` for anything with `fetch(request)`, such as a Hono app, in the same process. A contract without a route path is refused by the types and by `InvalidClientDeclaration`.
 - `@afora/core/client` still reaches no module only a server runs, and the size of its bundle in `bun run bench:guard` is unchanged.
 
+### Test data and assertions on events (#310)
+
+- `exampleOf(blueprint, overrides?)` in `@afora/core/testing` gives a valid input for a blueprint. Each required property comes from its sample (its `default`), nested blueprints, records and lists included, and the optional keys are left out. `overrides` are checked with the rest (`InvalidBlueprintValue`), and a required property with no `default` throws `MissingSample`, naming the key. See [Test data](docs/testing.md#test-data).
+- `factoryOf(Class, defaults?)` gives `build(overrides?)` and `input(overrides?)` for a record or an entity class. `sequence((n) => ...)` gives a value per build, and each unique key of the class gets a numbered sample, so two builds do not collide.
+- `sequentialIds()` gives ids that count from `00000000-0000-7000-8000-000000000001`. `testApplicationOf(app, { ids })` sets it as the id generator of that application only.
+- `eventsOf(source)` takes the events of an entity, a use case or a `memoryPublisher()` as `{ name, topic?, payload }`. `expectEvents(source, names)` asserts their names in order and empties the queue; when they differ, `UnexpectedEvents` lists what was raised.
+
 ## 27.1.0-beta.1 — 2026-12-09
 
 Testing an application without touching the process: a test application with a store of its own (`testApplicationOf`), registrations replaced across the graph (`app.with`, `replace`), a clock the test moves (`manualClock`) and runtime services per application and per call (`runtime`, `withRuntime`), among them a `random` source for ids where `crypto.getRandomValues` is missing. A command now registers the use cases it holds, and a repository method that a spy tries to assign says what to do instead.

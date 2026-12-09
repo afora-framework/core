@@ -5751,6 +5751,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) SecurityRequirement": [
     "export interface SecurityRequirement { readonly scheme: string; readonly scopes?: readonly string[]; }",
   ],
+  "(internal) SequenceBrand": [
+    "SequenceBrand: unique symbol",
+  ],
   "(internal) ServiceDeclaration": [
     "export interface ServiceDeclaration<Value = unknown> { readonly [Kind]: "service"; readonly name: string; readonly [ServiceValue]?: Value; }",
   ],
@@ -5865,6 +5868,18 @@ exports[`testing entry (contract) 1`] = `
   "ContractRunner": [
     "export interface ContractRunner { describe(name: string, body: () => void): void; it(name: string, body: () => unknown): void; expect(value: unknown): { toBe(expected: unknown): unknown; toEqual(expected: unknown): unknown; }; }",
   ],
+  "EventSource": [
+    "export type EventSource = { pullEvents(): readonly { readonly name: string; readonly entity: unknown; }[]; } | Pick<MemoryPublisher, "published" | "clear">;",
+  ],
+  "Factory": [
+    "export interface Factory<Class extends AnyRecordClass> { build(overrides?: Partial<FactoryInput<Class>>): InstanceType<Class>; input(overrides?: Partial<FactoryInput<Class>>): FactoryInput<Class>; }",
+  ],
+  "FactoryDefaults": [
+    "export type FactoryDefaults<Class extends AnyRecordClass> = { readonly [Key in keyof FactoryInput<Class>]?: FactoryInput<Class>[Key] | Sequence<FactoryInput<Class>[Key]>; };",
+  ],
+  "FactoryInput": [
+    "export type FactoryInput<Class extends AnyRecordClass> = ConstructorParameters<Class>[0];",
+  ],
   "HttpProviderContractSettings": [
     "export interface HttpProviderContractSettings<Server> { sink(options: HttpOptions, hooks: { readonly authenticator?: Authenticator; }): SinkStage<Server, HttpOptions>; fetch(server: Server, request: Request): Response | Promise<Response>; close?(server: Server): void | Promise<void>; }",
   ],
@@ -5874,11 +5889,20 @@ exports[`testing entry (contract) 1`] = `
   "MemoryPublisher": [
     "export interface MemoryPublisher extends IEventPublisher { readonly published: readonly { readonly topic: string; readonly event: PublishedEvent; }[]; clear(): void; }",
   ],
+  "MissingSample": [
+    "MissingSample: import("../index.js").DeclaredExceptionClass<{ readonly key: string; readonly reason: string; }>",
+  ],
   "ProviderContractOptions": [
     "export interface ProviderContractOptions { readonly transactions?: boolean; readonly keyset?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly expiry?: boolean; readonly generatedIds?: boolean; readonly schemaEvolution?: boolean; readonly schemaVersionKey?: boolean; readonly journal?: boolean; }",
   ],
   "ProviderSpy": [
     "export interface ProviderSpy { calls(entity?: string | AnyRepositoryEntity, operation?: ProviderOperation): readonly SpiedCall[]; fail(entity: string | AnyRepositoryEntity, operation: ProviderOperation, error: unknown, options?: { readonly times?: number; }): void; reset(): void; }",
+  ],
+  "RaisedEvent": [
+    "export interface RaisedEvent { readonly name: string; readonly topic?: string; readonly payload: unknown; }",
+  ],
+  "Sequence": [
+    "export interface Sequence<Value> { readonly [SequenceBrand]: (n: number) => Value; }",
   ],
   "SpiedCall": [
     "export interface SpiedCall { readonly operation: ProviderOperation; readonly entity: string; readonly args: readonly unknown[]; }",
@@ -5887,7 +5911,22 @@ exports[`testing entry (contract) 1`] = `
     "export type TestApplication<App extends AnyApplication, Provider extends IRepositoryProvider = InMemoryProvider> = App & { readonly provider: Provider; } & { readonly [Key in AsyncDisposeKey]: () => Promise<void>; };",
   ],
   "TestApplicationOptions": [
-    "export interface TestApplicationOptions<App extends AnyApplication, Provider extends IRepositoryProvider = InMemoryProvider> { readonly provider?: Provider; readonly runtime?: RuntimeServices; readonly seed?: (app: TestApplication<App, Provider>) => unknown; readonly strict?: boolean; }",
+    "export interface TestApplicationOptions<App extends AnyApplication, Provider extends IRepositoryProvider = InMemoryProvider> { readonly provider?: Provider; readonly runtime?: RuntimeServices; readonly ids?: IdGenerator; readonly seed?: (app: TestApplication<App, Provider>) => unknown; readonly strict?: boolean; }",
+  ],
+  "UnexpectedEvents": [
+    "UnexpectedEvents: import("../index.js").DeclaredExceptionClass<{ readonly expected: readonly string[]; readonly raised: readonly string[]; }>",
+  ],
+  "eventsOf": [
+    "export declare function eventsOf(source: EventSource): RaisedEvent[];",
+  ],
+  "exampleOf": [
+    "export declare function exampleOf<Properties extends IBlueprintCollection>(blueprint: IBlueprint<Properties, boolean>, overrides?: Partial<BlueprintInput<Properties>>): BlueprintInput<Properties>;",
+  ],
+  "expectEvents": [
+    "export declare function expectEvents(source: EventSource, names: readonly (string | EventDefinition)[]): RaisedEvent[];",
+  ],
+  "factoryOf": [
+    "export declare function factoryOf<Class extends AnyRecordClass>(Class: Class, defaults?: FactoryDefaults<Class>): Factory<Class>;",
   ],
   "httpProviderContract": [
     "export declare function httpProviderContract<Server>(name: string, settings: HttpProviderContractSettings<Server>, runner: ContractRunner): void;",
@@ -5900,6 +5939,12 @@ exports[`testing entry (contract) 1`] = `
   ],
   "providerContract": [
     "export declare function providerContract(runner: ContractRunner, makeProvider: () => IRepositoryProvider | Promise<IRepositoryProvider>, options?: ProviderContractOptions): void;",
+  ],
+  "sequence": [
+    "export declare function sequence<Value>(fn: (n: number) => Value): Sequence<Value>;",
+  ],
+  "sequentialIds": [
+    "export declare function sequentialIds(): IdGenerator;",
   ],
   "spyProvider": [
     "export declare function spyProvider<Provider extends IRepositoryProvider>(provider: Provider): Provider & ProviderSpy;",

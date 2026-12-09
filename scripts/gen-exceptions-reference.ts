@@ -118,6 +118,8 @@ const HANDLING: Record<string, string> = {
 	InvalidUseCaseDependencies: BUG,
 	InvalidUseCasePlugin: DECLARATION,
 	InvalidUseCaseStep: `${DECLARATION} \`details.index\` is the step. Raised while a call runs, an output answers a 500 whose detail is masked and that has no \`issues\`.`,
+	MissingSample:
+		"Raised in a test by `exampleOf` or `factoryOf`: give the key named in the message in the overrides, or a `sequence` in the defaults of the factory.",
 	PasswordHasherRequired:
 		"Call `configure({ hasher })` at start on a runtime without argon2 (browsers, Workers, Node < 24.7). See [Runtime](../runtime.md).",
 	RandomSourceRequired:
@@ -154,6 +156,8 @@ const HANDLING: Record<string, string> = {
 	UndeclaredBlueprintProperty: DECLARATION,
 	UndeclaredStatus: `${BUG} An HTTP sink answers a masked 500: add the status to \`route.statuses\`, or return another one.`,
 	UndeclaredRecordProperty: `${INPUT} The value is rejected, never trimmed: drop the key before building the record.`,
+	UnexpectedEvents:
+		"A failed assertion of `expectEvents` in a test: the message lists the expected and the raised events.",
 	UnstoredEntity: `${BUG} Create the entity first: \`create\` gives it the id the database assigns.`,
 	UnsupportedIdentity: `${DECLARATION} Give the repository a provider with \`capabilities.generatedIds\` (in memory, Drizzle), or another id strategy than \`Serial\`.`,
 	UnknownCommandOperation:

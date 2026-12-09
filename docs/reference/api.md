@@ -6589,7 +6589,7 @@ who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 
 ## @afora/core/testing
 
-Tier: testing. 16 exports.
+Tier: testing. 30 exports.
 
 ### ClockSpan
 
@@ -6602,6 +6602,30 @@ A span of time given by parts, as `advance` takes it.
 *interface* · tier: testing · `import type { ContractRunner } from "@afora/core/testing"`
 
 The parts of a test runner the kit uses; `bun:test`, vitest and jest fit.
+
+### EventSource
+
+*type* · tier: testing · `import type { EventSource } from "@afora/core/testing"`
+
+Where events are read from: an entity (or a use case) with `pullEvents()`, or a `memoryPublisher()`.
+
+### Factory
+
+*interface* · tier: testing · `import type { Factory } from "@afora/core/testing"`
+
+What {@link factoryOf} gives.
+
+### FactoryDefaults
+
+*type* · tier: testing · `import type { FactoryDefaults } from "@afora/core/testing"`
+
+The defaults of {@link factoryOf}: values of the input, or a {@link Sequence} of one.
+
+### FactoryInput
+
+*type* · tier: testing · `import type { FactoryInput } from "@afora/core/testing"`
+
+What the constructor of `Class` takes.
 
 ### HttpProviderContractSettings
 
@@ -6621,6 +6645,15 @@ A `Clock` that stands still until it is moved.
 
 A publisher that keeps what it is given, for tests.
 
+### MissingSample
+
+*const* · tier: testing · `import { MissingSample } from "@afora/core/testing"`
+
+`exampleOf` or `factoryOf` cannot make a value for a key: a required
+property with no `default` (so no sample), or a unique key whose sample
+has no valid numbered form. `key` is its path (`"lines.0.code"`); give the
+value in the overrides, or a `sequence` in the defaults of the factory.
+
 ### ProviderContractOptions
 
 *interface* · tier: testing · `import type { ProviderContractOptions } from "@afora/core/testing"`
@@ -6634,6 +6667,20 @@ schema evolution ones.
 *interface* · tier: testing · `import type { ProviderSpy } from "@afora/core/testing"`
 
 The members `spyProvider` adds to the provider it wraps.
+
+### RaisedEvent
+
+*interface* · tier: testing · `import type { RaisedEvent } from "@afora/core/testing"`
+
+An event as {@link eventsOf} gives it: its `name`, the `topic` it was
+published to (only for a publisher), and the entity it carries as its
+`payload` (the instance for an entity, its JSON for a publisher).
+
+### Sequence
+
+*interface* · tier: testing · `import type { Sequence } from "@afora/core/testing"`
+
+A value that differs on each build of a factory, made by {@link sequence}.
 
 ### SpiedCall
 
@@ -6653,6 +6700,121 @@ through its own `provider`, which `await using` stops.
 *interface* · tier: testing · `import type { TestApplicationOptions } from "@afora/core/testing"`
 
 The options of `testApplicationOf`.
+
+### UnexpectedEvents
+
+*const* · tier: testing · `import { UnexpectedEvents } from "@afora/core/testing"`
+
+`expectEvents` found other events than the names it was given; the message
+lists both, in order.
+
+### eventsOf
+
+*function* · tier: testing · `import { eventsOf } from "@afora/core/testing"`
+
+Takes the events of `source`, in order, as `{ name, topic?, payload }`,
+and leaves it empty: the queue of an entity or a use case (through
+`pullEvents()`), or what a `memoryPublisher()` was given (which it clears).
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, eventOf, type EventDefinition } from "@afora/core";
+import { eventsOf } from "@afora/core/testing";
+
+class Order extends entityOf(blueprintOf((ctx) => ({ item: ctx.text })), {
+	onCreate: () => OrderPlaced,
+}) {}
+const OrderPlaced: EventDefinition = eventOf("order.placed", Order);
+
+eventsOf(new Order({ item: "mug" })); // [{ name: "order.placed", payload: order }]
+```
+
+### exampleOf
+
+*function* · tier: testing · `import { exampleOf } from "@afora/core/testing"`
+
+A valid input for `blueprint`: each required property from its sample
+(the `default` its `demo()` uses), nested blueprints, records and the
+first variant of a variant field included, a list with its `minItems`
+items (none by default), and the optional keys left out. `overrides`
+replace keys, an optional one included, and are checked with the rest: the
+value is parsed by `blueprint` before it is returned.
+
+Which sample a property gives is not part of the contract (a property may
+change its `default`); only that the example is valid for the blueprint.
+
+**Throws** {
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf } from "@afora/core";
+import { exampleOf } from "@afora/core/testing";
+
+const Address = blueprintOf((ctx) => ({ street: ctx.string, zip: ctx.string }));
+
+exampleOf(Address); // { street: "demo", zip: "demo" }
+exampleOf(Address, { zip: "01310-100" }); // { street: "demo", zip: "01310-100" }
+```
+
+### expectEvents
+
+*function* · tier: testing · `import { expectEvents } from "@afora/core/testing"`
+
+Asserts that `source` raised the events `names` (or their definitions),
+in that order and no other, and gives them: it reads them with
+{@link eventsOf}, so the queue is empty afterwards, passing or not.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf, eventOf, type EventDefinition } from "@afora/core";
+import { expectEvents } from "@afora/core/testing";
+
+class Order extends entityOf(blueprintOf((ctx) => ({ item: ctx.text })), {
+	onCreate: () => OrderPlaced,
+}) {}
+const OrderPlaced: EventDefinition = eventOf("order.placed", Order);
+
+expectEvents(new Order({ item: "mug" }), ["order.placed"]);
+```
+
+### factoryOf
+
+*function* · tier: testing · `import { factoryOf } from "@afora/core/testing"`
+
+A factory of instances of `Class` (a record or an entity class) for
+tests: `build(overrides?)` gives a new instance, `input(overrides?)` the
+plain input it is built from. Each starts from `exampleOf` of the
+blueprint of the class, then `defaults`, then `overrides`; a default made
+by `sequence(fn)` gives `fn(n)` on build `n`, from 1. The identity keys of
+an entity are left out, so the entity makes them, and each unique key the
+class declares gets a numbered sample on each build (`demo1@example.com`,
+`demo-slug-2`), so that two builds do not collide.
+
+**Throws** {
+
+**Throws** {
+
+**Example**
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+import { factoryOf, sequence } from "@afora/core/testing";
+
+class User extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text, email: ctx.email })),
+	{ unique: ["email"] },
+) {}
+
+const users = factoryOf(User, { email: sequence((n) => `user${n}@example.com`) });
+const ana = users.build({ name: "Ana" }); // ana.email === "user1@example.com"
+```
 
 ### httpProviderContract
 
@@ -6698,6 +6860,42 @@ A publisher for `applicationOf({ publishers })` in tests: it keeps each
 Registers the behavior every `IRepositoryProvider` v2 must have. Pass the
 `describe`, `it` and `expect` of your runner and a factory of fresh, empty
 providers (called once per case).
+
+### sequence
+
+*function* · tier: testing · `import { sequence } from "@afora/core/testing"`
+
+A value for the defaults of {@link factoryOf} that differs on each build:
+`fn` gets the number of the build, from 1.
+
+**Example**
+
+```ts
+import { sequence } from "@afora/core/testing";
+
+const email = sequence((n) => `user${n}@example.com`);
+```
+
+### sequentialIds
+
+*function* · tier: testing · `import { sequentialIds } from "@afora/core/testing"`
+
+An id generator for tests: `00000000-0000-7000-8000-000000000001`, then
+`...002`, and so on, each a valid UUID v7 form, numbered in decimal. Each
+call of `sequentialIds()` starts its own count at 1, so two runs give the
+same ids in the same order. Give it to one application with
+`testApplicationOf(app, { ids: sequentialIds() })`, or to the `runtime` of
+an application or of `withRuntime`.
+
+**Example**
+
+```ts
+import { sequentialIds } from "@afora/core/testing";
+
+const next = sequentialIds();
+next(); // "00000000-0000-7000-8000-000000000001"
+next(); // "00000000-0000-7000-8000-000000000002"
+```
 
 ### spyProvider
 

@@ -9,7 +9,7 @@ Every export of `@afora/core` belongs to one tier. The tier says where it is imp
 | stable       | `@afora/core`              | yes      | The reader path of the README and these docs: properties, blueprints, records, entities, repositories, use cases, commands, outputs, applications, environments, exceptions, logging, the Std catalog. |
 | stable       | `@afora/core/client`       | yes      | The part of the stable tier a client needs to declare blueprints, parse values and call use cases through their contracts, the same objects; it reaches no module only a server runs.                  |
 | adapters     | `@afora/core/adapters`     | yes      | The plumbing for authors of sinks, providers and code generators: the provider SPI, `sinkOf`, `problemOf`, `statusOf`, the route helpers, the `app.describe()` types, reserved keys.                   |
-| testing      | `@afora/core/testing`      | yes      | `providerContract` and `memoryPublisher`, which provider and publisher packages test against, `manualClock` and `testApplicationOf`.                                                                   |
+| testing      | `@afora/core/testing`      | yes      | `providerContract` and `memoryPublisher`, which provider and publisher packages test against, `manualClock`, `testApplicationOf`, test data and assertions on events.                                                                   |
 | experimental | `@afora/core/experimental` | no       | Features that may change in any release: slicing, description helpers that `app.describe()` covers, exports cut before 27.0.                                                                           |
 | internal     | nowhere                    | no       | Machinery of the core: base classes, runtime guards, constants of a rule. No longer exported.                                                                                                          |
 
@@ -634,6 +634,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 
 ## Added after 0.0.9
 
+- **`@afora/core/testing`** (#310): `exampleOf`, `factoryOf`, `sequence`, `sequentialIds`, `eventsOf`, `expectEvents`, the exceptions `MissingSample` and `UnexpectedEvents`, and the types `Factory`, `FactoryDefaults`, `FactoryInput`, `Sequence`, `EventSource` and `RaisedEvent`; `TestApplicationOptions` gains `ids`. See [Test data](testing.md#test-data). The samples they give are not part of the contract, only that they are valid for the blueprint.
 - **`@afora/core` and `@afora/core/client`** (#306): `clientOf`, `fetchTransport`, `handlerTransport`, the exceptions `ContractCallFailed` and `InvalidClientDeclaration` (layer `interface`), and the types `ClientOf`, `ClientCall`, `ClientResult`, `ClientOptions`, `RoutedContract`, `Transport`, `TransportRequest`, `TransportHeaders`, `FetchTransportOptions`, `HandlerTransportOptions` and `FetchHandler`; stable, shown in [Calling a contract](use-cases.md#calling-a-contract). The surface rests on contracts, which are already stable; `ContractCallFailed` carries the `Problem` of `@afora/core/adapters` in `details.problem`.
 - **`@afora/core/adapters`** (#200): no new name; `implementation: "class"` of a `RecordDescription` in `app.describe()` now also marks a record whose class declares members of its own, not only an entity. `@afora/codegen`, outside these tiers, gains `useCaseIdsOf` and the types `UseCaseIds` and `GenericUseCaseInfo` (#189).
 - **`@afora/core`** (#280): the type `ServiceOf<typeof App, "name">`, what the factory of a service of an application makes, those it inherits through `extends` included; stable, shown in [Use cases](use-cases.md#services). `IApplication` takes a third type parameter and `ApplicationSettings` a fourth, the service factories, with a default, so existing annotations keep their meaning.
@@ -674,16 +675,35 @@ Exports that are new since the audit, with their tier:
 
 ## `@afora/core/testing`
 
-| Export                    | Kind  | Tier    | Reason                                                                     |
-| ------------------------- | ----- | ------- | -------------------------------------------------------------------------- |
-| `testApplicationOf`       | value | testing | An application for one test: a store of its own, started, stopped.         |
-| `TestApplication`         | type  | testing | Type of `testApplicationOf`.                                               |
-| `TestApplicationOptions`  | type  | testing | The options of `testApplicationOf`.                                        |
-| `ManualClock`             | type  | testing | Type of `manualClock`.                                                     |
-| `ClockSpan`               | type  | testing | The parts `manualClock().advance` takes.                                   |
-| `manualClock`             | value | testing | A clock for `configure({ clock })` that only moves when told.              |
-| `MemoryPublisher`         | type  | testing | Type of `memoryPublisher`.                                                 |
-| `memoryPublisher`         | value | testing | An in-memory `IEventPublisher` for tests of event policies and publishers. |
-| `ContractRunner`          | type  | testing | The contract test kit that provider packages run against.                  |
-| `ProviderContractOptions` | type  | testing | The contract test kit that provider packages run against.                  |
-| `providerContract`        | value | testing | The contract test kit that provider packages run against.                  |
+| Export                         | Kind  | Tier    | Reason                                                                                          |
+| ------------------------------ | ----- | ------- | ----------------------------------------------------------------------------------------------- |
+| `testApplicationOf`            | value | testing | An application for one test: a store of its own, started, stopped; `ids` sets its id generator. |
+| `TestApplication`              | type  | testing | Type of `testApplicationOf`.                                                                    |
+| `TestApplicationOptions`       | type  | testing | The options of `testApplicationOf`.                                                             |
+| `ManualClock`                  | type  | testing | Type of `manualClock`.                                                                          |
+| `ClockSpan`                    | type  | testing | The parts `manualClock().advance` takes.                                                        |
+| `manualClock`                  | value | testing | A clock for `configure({ clock })` that only moves when told.                                   |
+| `MemoryPublisher`              | type  | testing | Type of `memoryPublisher`.                                                                      |
+| `memoryPublisher`              | value | testing | An in-memory `IEventPublisher` for tests of event policies and publishers.                      |
+| `spyProvider`                  | value | testing | A provider that records its calls and fails on demand.                                          |
+| `ProviderSpy`                  | type  | testing | Type of `spyProvider`.                                                                          |
+| `SpiedCall`                    | type  | testing | A call `spyProvider` recorded.                                                                  |
+| `exampleOf`                    | value | testing | A valid input for a blueprint, from the samples of its properties (#310).                       |
+| `factoryOf`                    | value | testing | `build()` and `input()` of a record or an entity, unique keys numbered per build (#310).        |
+| `sequence`                     | value | testing | A default of `factoryOf` that gives a value per build (#310).                                   |
+| `Factory`                      | type  | testing | Type of `factoryOf` (#310).                                                                     |
+| `FactoryDefaults`              | type  | testing | The defaults `factoryOf` takes (#310).                                                          |
+| `FactoryInput`                 | type  | testing | The input a factory builds from (#310).                                                         |
+| `Sequence`                     | type  | testing | Type of `sequence` (#310).                                                                      |
+| `MissingSample`                | value | testing | Thrown by `exampleOf` and `factoryOf` for a key with no sample (#310).                          |
+| `sequentialIds`                | value | testing | An id generator that counts, for `testApplicationOf(app, { ids })` (#310).                      |
+| `eventsOf`                     | value | testing | The events of an entity, a use case or a `memoryPublisher()`, taken (#310).                     |
+| `expectEvents`                 | value | testing | Asserts the names of those events in order (#310).                                              |
+| `UnexpectedEvents`             | value | testing | Thrown by `expectEvents`, listing what was raised (#310).                                       |
+| `EventSource`                  | type  | testing | What `eventsOf` reads (#310).                                                                   |
+| `RaisedEvent`                  | type  | testing | An event as `eventsOf` gives it (#310).                                                         |
+| `ContractRunner`               | type  | testing | The contract test kit that provider packages run against.                                       |
+| `ProviderContractOptions`      | type  | testing | The contract test kit that provider packages run against.                                       |
+| `providerContract`             | value | testing | The contract test kit that provider packages run against.                                       |
+| `httpProviderContract`         | value | testing | The cases an HTTP sink for a server runs against, as `@afora/hono` does.                        |
+| `HttpProviderContractSettings` | type  | testing | The settings of `httpProviderContract`.                                                         |
