@@ -142,7 +142,7 @@ DynamoDB has no schema to change, so `migrate` only writes the keys of declared 
 
 ## Adopting a table written by hand
 
-An application that wrote its own DynamoDB provider before this package may hold its entities and markers under other keys. afora-cms is one: its entities are at `E#<record name>` (`E#Entry`), its markers at `U#<record name>#<key>` with the value as `String(value)`, and its entity items have `data` without `m`. The option `legacy` describes that layout, and the provider reads it and moves it while the application runs:
+An application that wrote its own DynamoDB provider before this package may hold its entities and markers under other keys. afora-cms is one: its entities are at `E#<record name>` (`E#Entry`), its markers at `U#<record name>#<key>` with the value as `String(value)`, and its entity items have `data` without `m`. The option `legacy` (type `DynamoDbLegacyLayout`) describes that layout, and the provider reads it and moves it while the application runs:
 
 ```ts
 import { recordNameOf } from "@afora/core";
@@ -159,7 +159,7 @@ const provider = dynamoDbProvider({
 });
 ```
 
-- **Reads** see both layouts. By id, the current key is read, then the legacy one, then the current one again when neither held it (another instance may move the entity between the two reads); by a unique key or a list of ids, the current and the legacy keys are read in one `BatchGetItem`, and the current key of a value found at neither is read again, for the same reason; a listing or a `count` reads the legacy partition, then the current one, so an entity moved meanwhile is in one or the other, an id found in both keeping its current item. While the legacy partition holds an entity, a read by a declared index and a page in id order read both partitions whole, since legacy items have no GSI keys: one `Query` with `Limit: 1` says so before each read.
+- **Reads** see both layouts. By id, the current key is read, then the legacy one, then the current one again when neither held it (another instance may move the entity between the two reads); by a unique key or a list of ids, the current and the legacy keys are read in one `BatchGetItem`, and the current key of a value found at neither is read again, for the same reason; a listing or a `count` reads the legacy partition, then the current one, so an entity moved meanwhile is in one or the other, an id found in both keeping its current item. While the legacy partition holds an entity, a read by a declared index and a page in id order read both partitions whole, since legacy items have no GSI keys: one `Query` with `Limit: 1` says so before each read. That costs what the whole repository costs to read, on every such read, until the move ends: run `app.migrate({ mode: "apply" })` right after deploying the option, and drop the option once it is done, which also drops the `Query` before each read.
 - **Writes** go to the current keys. An `insert` checks, in its transaction, that neither the legacy entity of its id nor the legacy marker of any of its unique values exists (`ConditionCheck`), so a value held in either layout is a `RepositoryUniqueViolation`. An `update` of a legacy entity writes the current entity and its markers and deletes the legacy entity and its markers in one transaction, conditioned on the legacy entity being as it was read; an `update` that takes a new unique value checks its legacy marker too. `remove` deletes a legacy entity and its legacy markers. `increment` moves a legacy entity first.
 - **Uniqueness holds during the move.** Each write that takes a value conditions on both its current marker and its legacy marker inside one transaction, and a move deletes the legacy marker in the same transaction that writes the current one, so two writes of one value cannot both pass, whichever layout holds it. A legacy marker is deleted only when it is absent or names the entity moved: a duplicate the old provider let in (two entities with one value) is refused with `RepositoryUniqueViolation` instead of taking the value from the entity its marker names. Resolve such duplicates by hand.
 - **`app.migrate({ mode: "apply" })` moves the rest.** Its call of `migrate` moves every entity left in the legacy partition of each repository, then deletes the legacy markers whose entity is no longer there (moved, removed, or left behind by a race of the old provider), then writes the GSI keys of the [Backfill](#backfill). Moved items get their GSI keys as they are written. Run it again at any time: what is moved is not moved twice.
@@ -178,7 +178,7 @@ const report = await migrateTable({
 	contexts: [{ entity: Entry, name: "EntryRepository", unique: ["id", "slug"] }],
 	legacy: { entityPk: (context) => `E#${recordNameOf(context.entity)}`, markerSk: String },
 });
-// report.repositories.EntryRepository: { copied: 2, existing: 0 }
+// report.repositories.EntryRepository: { copied: 2, existing: 0 } (MigrateTableReport)
 ```
 
 A context is what a repository gives its provider: the entity, the repository name, its unique keys and its `indexes`. Each entity is written as `insert` writes it, so a unique value two source entities share throws `RepositoryUniqueViolation`; an entity the target already holds is left as it is, so running it again changes nothing.
