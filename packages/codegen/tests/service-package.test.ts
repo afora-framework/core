@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { generate, type Spec } from "../src";
+import { generate, type Spec, validateSpec } from "../src";
 import { makeProject, removeProject, run } from "./project";
 
 const projects: string[] = [];
@@ -102,6 +102,20 @@ describe("a service of a spec extended as a package", () => {
 		expect(useCase).toContain(
 			`serviceOf<ServiceOf<typeof ${alias}, "priceSources">>("priceSources")`,
 		);
+	});
+});
+
+describe("the types of @afora/core the generated code imports", () => {
+	test("are reserved names, so a declaration cannot shadow the ServiceOf a use case imports (#280)", () => {
+		for (const name of ["ServiceOf", "EventDefinition"]) {
+			const issues = validateSpec(
+				app({ blueprints: { [name]: { fields: { sku: "string" } } } }),
+				{ "@acme/lib": { spec: lib } },
+			);
+			expect(
+				issues.map(({ code, path }) => `${code}@${path.join(".")}`),
+			).toContain(`reserved_name@blueprints.${name}`);
+		}
 	});
 });
 
