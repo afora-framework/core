@@ -40,6 +40,7 @@ export {
 	RESERVED_ENTITY_KEYS,
 } from "./core/entity/abstract-entity";
 export type { EventPolicyDescription } from "./core/event-policy/types/event-policy.interface";
+export { responseSchemaOf } from "./core/openapi/openapi";
 export { coerceTextValues } from "./core/output/coerce";
 export {
 	compileRoutes,

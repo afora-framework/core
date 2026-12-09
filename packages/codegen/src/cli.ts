@@ -3,8 +3,16 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+	DIAGRAM_FORMATS,
+	DIAGRAM_VIEWS,
+	type DiagramFormat,
+	type DiagramView,
+	diagramOf,
+} from "./diagram";
 import { extractSpec } from "./extract";
 import { generate, InvalidSpecError } from "./generate";
+import { AGENTS, type Agent, APP_REFERENCE, applyPlan, initPlan } from "./init";
 import { loadSpec, SpecLoadError } from "./load";
 import {
 	changeLine,
@@ -27,8 +35,9 @@ const USAGE = `afora-codegen: generate @afora/core code from an afora.json
 Usage:
   afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module]
                                                     validate the spec
-  afora-codegen generate [afora.json] [--out dir] [--providers module] [--stages module] [--policies module]
-                                                    write the code (to output.dir, or --out)
+  afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module]
+                                                    write the code (to output.dir, or --out); with
+                                                    --check, write nothing and fail when it would
   afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
                                                     print the afora.json of an application
   afora-codegen schema lock <file.ts>#App [--out afora.lock.json] [--force]
@@ -36,6 +45,11 @@ Usage:
   afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
                                                     fail when the lock is stale or a change
                                                     is not declared
+  afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--import key=./file.ts#name]...
+                                                    print a diagram of the application
+  afora-codegen init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
+                                                    set up an agent for the project: its MCP
+                                                    entry, its instructions and a check script
 
 --providers is a module exporting \`providers\` (or a default export): an array of
 { name, module, export } entries for the providers "use" may name (inMemory is built in).
@@ -213,6 +227,114 @@ async function schema(args: string[]): Promise<number> {
 	return 1;
 }
 
+/** `diagram`: a diagram of a spec, or of an application through `extract`; gives the exit code. */
+async function diagram(args: string[]): Promise<number> {
+	const view = (flag(args, "--view") ?? "entities") as DiagramView;
+	const format = (flag(args, "--format") ?? "mermaid") as DiagramFormat;
+	if (!DIAGRAM_VIEWS.includes(view)) {
+		console.error(
+			`Unknown view "${view}": use ${DIAGRAM_VIEWS.join(", ")}.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	if (!DIAGRAM_FORMATS.includes(format)) {
+		console.error(
+			`Unknown format "${format}": use ${DIAGRAM_FORMATS.join(" or ")}.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	const out = flag(args, "--out");
+	const providers = await loadCatalog<ProviderCatalogEntry>(
+		flag(args, "--providers"),
+		"providers",
+	);
+	const stages = await loadCatalog<StageCatalogEntry>(
+		flag(args, "--stages"),
+		"stages",
+	);
+	const policies = await loadCatalog<EventPolicyCatalogEntry>(
+		flag(args, "--policies"),
+		"policies",
+	);
+	const imports = importFlags(args);
+	const target = args[0] ?? "afora.json";
+	let text: string;
+	if (target.includes("#")) {
+		const app = await loadApplication(target, "diagram");
+		if (!app) return 1;
+		const spec = extractSpec(app, {
+			...(Object.keys(imports).length > 0 ? { imports } : {}),
+		});
+		text = diagramOf(spec, { view, format });
+	} else {
+		const { spec, extended } = await loadSpec(resolve(target));
+		const issues = validateSpec(spec, extended, {
+			...(providers ? { providers } : {}),
+			...(stages ? { stages } : {}),
+			...(policies ? { policies } : {}),
+		});
+		if (issues.length > 0) {
+			report(issues);
+			return 1;
+		}
+		text = diagramOf(spec, { view, format, extended });
+	}
+	if (out) {
+		writeFileSync(resolve(out), text);
+		console.log(`wrote ${resolve(out)}`);
+	} else process.stdout.write(text);
+	return 0;
+}
+
+/** `init --agent`: writes the files that set up an agent, inside the current directory; gives the exit code. */
+async function init(args: string[]): Promise<number> {
+	const agent = flag(args, "--agent") as Agent | undefined;
+	const app = flag(args, "--app");
+	const dryRun = args.includes("--dry-run");
+	const force = args.includes("--force");
+	const rest = args.filter((arg) => arg !== "--dry-run" && arg !== "--force");
+	if (!agent || !AGENTS.includes(agent) || rest.length > 0) {
+		console.error(
+			`init needs --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	if (app !== undefined && !APP_REFERENCE.test(app)) {
+		console.error(
+			`--app needs <file.ts>#ExportName, with letters, digits and _ . / @ - in the path.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	const root = process.cwd();
+	const plan = await initPlan(root, {
+		agent,
+		force,
+		...(app ? { app } : {}),
+	});
+	if (plan.refused.length > 0) {
+		for (const item of plan.refused) {
+			console.error(`refused ${item.path}: ${item.reason}`);
+		}
+		console.error("Nothing was written.");
+		return 1;
+	}
+	for (const change of plan.changes) {
+		if (dryRun) {
+			console.log(
+				change.action === "unchanged"
+					? `unchanged ${change.path}`
+					: `would ${change.action} ${change.path}:\n${change.contents}`,
+			);
+		} else {
+			console.log(
+				`${change.action === "unchanged" ? "unchanged" : change.action === "create" ? "created" : "updated"} ${change.path}`,
+			);
+		}
+	}
+	if (!dryRun) await applyPlan(root, plan);
+	return 0;
+}
+
 /** Runs the CLI; returns the exit code. */
 export async function main(argv: string[]): Promise<number> {
 	const args = [...argv];
@@ -220,6 +342,8 @@ export async function main(argv: string[]): Promise<number> {
 	try {
 		if (command === "check" || command === "generate") {
 			const out = flag(args, "--out");
+			const checkOnly = command === "generate" && args.includes("--check");
+			if (checkOnly) args.splice(args.indexOf("--check"), 1);
 			const providers = await loadCatalog<ProviderCatalogEntry>(
 				flag(args, "--providers"),
 				"providers",
@@ -253,12 +377,26 @@ export async function main(argv: string[]): Promise<number> {
 				extended,
 				options,
 			);
-			const result = await writeGenerated(dirname(file), files);
+			const result = await writeGenerated(dirname(file), files, {
+				dryRun: checkOnly,
+			});
 			if (result.refused.length > 0) {
 				for (const item of result.refused) {
 					console.error(`refused ${item.path}: ${item.reason}`);
 				}
 				return 1;
+			}
+			if (checkOnly) {
+				const stale = [...result.written, ...result.removed];
+				for (const path of stale) console.error(`stale ${path}`);
+				if (stale.length > 0) {
+					console.error(
+						`${stale.length} generated file${stale.length === 1 ? " differs" : "s differ"} from what the spec gives; run afora-codegen generate.`,
+					);
+					return 1;
+				}
+				console.log("The generated files are up to date.");
+				return 0;
 			}
 			for (const path of result.written) console.log(`wrote ${path}`);
 			for (const path of result.removed) console.log(`removed ${path}`);
@@ -268,6 +406,8 @@ export async function main(argv: string[]): Promise<number> {
 			return 0;
 		}
 		if (command === "schema") return await schema(args);
+		if (command === "diagram") return await diagram(args);
+		if (command === "init") return await init(args);
 		if (command === "extract") {
 			const outputDir = flag(args, "--output-dir");
 			const imports = importFlags(args);
