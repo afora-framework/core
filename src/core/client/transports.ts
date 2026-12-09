@@ -12,7 +12,11 @@ const invalid = (source: string, reason: string): never => {
 };
 
 /** `base` without its trailing slashes, so that a path joins it with one. */
-const trimmed = (base: string): string => base.replace(/\/+$/, "");
+const trimmed = (base: string): string => {
+	let end = base.length;
+	while (end > 0 && base.charCodeAt(end - 1) === 47) end--;
+	return base.slice(0, end);
+};
 
 /**
  * The headers of `request` over those of the transport, by name in lower
