@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### A typed client of contracts (#306)
+
+- `clientOf(contracts, { transport })` in `@afora/core/client` (and `@afora/core`) gives one function per contract, typed by `ContractInput` and `ContractResponse`. Each checks the input with the blueprint of the contract before the request, sends it as the `route` says (`{name}` segments of the path, query, headers and cookies, the JSON body), and resolves with the response checked by the response blueprint or list. A `204` route resolves with `undefined`. See [Calling a contract](docs/use-cases.md#calling-a-contract).
+- An invalid input, a path key with no value and a response that does not fit throw `InvalidBlueprintValue` with the `issues`.
+- A problem that names a class of the contract `errors` is raised as that class, with the `detail` as its message and the `issues` of the problem in `details.issues`. Any other answer, and a failed transport, is `ContractCallFailed` (layer `interface`) with the `status` and the `problem`.
+- Two transports: `fetchTransport({ baseUrl, fetch?, headers? })` over the network, and `handlerTransport(handler, { baseUrl?, headers? })` for anything with `fetch(request)`, such as a Hono app, in the same process. A contract without a route path is refused by the types and by `InvalidClientDeclaration`.
+- `@afora/core/client` still reaches no module only a server runs, and the size of its bundle in `bun run bench:guard` is unchanged.
+
 ## 27.1.0-beta.1 — 2026-12-09
 
 Testing an application without touching the process: a test application with a store of its own (`testApplicationOf`), registrations replaced across the graph (`app.with`, `replace`), a clock the test moves (`manualClock`) and runtime services per application and per call (`runtime`, `withRuntime`), among them a `random` source for ids where `crypto.getRandomValues` is missing. A command now registers the use cases it holds, and a repository method that a spy tries to assign says what to do instead.

@@ -1,0 +1,438 @@
+import { describe, expect, test } from "bun:test";
+import { blueprintOf } from "../../std/blueprint";
+import { InvalidBlueprintValue } from "../blueprint/exceptions";
+import { listOf } from "../blueprint/list";
+import { contractOf } from "../contract/contract";
+import { ExceptionLayers } from "../exception/enums/exception-layers";
+import { exceptionOf } from "../exception/exception";
+import { clientOf } from "./client";
+import { ContractCallFailed, InvalidClientDeclaration } from "./exceptions";
+import { fetchTransport, handlerTransport } from "./transports";
+import type { Transport, TransportRequest } from "./types/client.interface";
+
+const TodoNotFound = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "TodoNotFound",
+	message: ({ id }: { readonly id: string }) => `There is no todo ${id}.`,
+});
+
+const Todo = blueprintOf((ctx) => ({ id: ctx.string, title: ctx.text }));
+const AddTodo = contractOf({
+	name: "AddTodo",
+	route: { method: "post", path: "/todos", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ title: ctx.text })),
+	response: blueprintOf(() => ({ todo: Todo })),
+});
+const GetTodo = contractOf({
+	name: "GetTodo",
+	route: { method: "get", path: "/todos/{id}" },
+	blueprint: blueprintOf((ctx) => ({
+		id: ctx.string,
+		full: ctx.optional.boolean,
+	})),
+	response: blueprintOf(() => ({ todo: Todo })),
+	errors: [TodoNotFound],
+});
+const ListTodos = contractOf({
+	name: "ListTodos",
+	route: { method: "get", path: "/todos" },
+	blueprint: blueprintOf(() => ({})),
+	response: listOf(Todo),
+});
+const RenameTodo = contractOf({
+	name: "RenameTodo",
+	route: {
+		method: "patch",
+		path: "/todos/{id}",
+		query: ["notify"],
+		headers: { locale: "Accept-Language" },
+		cookie: { session: "sid" },
+	},
+	blueprint: blueprintOf((ctx) => ({
+		id: ctx.string,
+		title: ctx.text,
+		notify: ctx.optional.boolean,
+		locale: ctx.optional.string,
+		session: ctx.optional.string,
+	})),
+	response: blueprintOf(() => ({ todo: Todo })),
+});
+const RemoveTodo = contractOf({
+	name: "RemoveTodo",
+	route: { method: "delete", path: "/todos/{id}", status: 204 },
+	blueprint: blueprintOf((ctx) => ({
+		id: ctx.string,
+		reason: ctx.optional.string,
+	})),
+	response: blueprintOf(() => ({})),
+});
+const PurgeTodos = contractOf({
+	name: "PurgeTodos",
+	route: { method: "delete", path: "/todos", body: true },
+	blueprint: blueprintOf((ctx) => ({ before: ctx.string })),
+	response: blueprintOf((ctx) => ({ removed: ctx.integer })),
+});
+const Health = contractOf({
+	name: "Health",
+	route: { method: "get", path: "/health", statuses: [503] },
+	blueprint: blueprintOf(() => ({})),
+	response: blueprintOf((ctx) => ({ ok: ctx.boolean })),
+});
+
+const json = (body: unknown, status = 200, type = "application/json") =>
+	new Response(JSON.stringify(body), {
+		status,
+		headers: { "content-type": type },
+	});
+const problem = (body: Record<string, unknown>) =>
+	json(body, body.status as number, "application/problem+json");
+
+/** A transport that records each request and answers with `answer`. */
+function spy(
+	answer: (request: TransportRequest) => Response | Promise<Response>,
+) {
+	const requests: TransportRequest[] = [];
+	const transport: Transport = {
+		send: async (request) => {
+			requests.push(request);
+			return answer(request);
+		},
+	};
+	return { requests, transport };
+}
+
+const todo = { id: "t1", title: "Write" };
+
+describe("clientOf", () => {
+	test("sends the input as the route says and resolves with the checked response (#306)", async () => {
+		const { requests, transport } = spy((request) =>
+			request.method === "GET" && request.path === "/todos"
+				? json([todo])
+				: json({ todo }, request.method === "POST" ? 201 : 200),
+		);
+		const api = clientOf(
+			{ AddTodo, GetTodo, ListTodos, RenameTodo },
+			{ transport },
+		);
+
+		expect(await api.AddTodo({ title: "Write" })).toEqual({ todo });
+		expect(await api.GetTodo({ id: "a b/c", full: true })).toEqual({ todo });
+		expect(await api.ListTodos()).toEqual([todo]);
+		await api.RenameTodo({
+			id: "t1",
+			title: "Read",
+			notify: false,
+			locale: "pt-BR",
+			session: "s 1",
+		});
+
+		expect(requests).toEqual([
+			{
+				contract: "AddTodo",
+				method: "POST",
+				path: "/todos",
+				headers: {
+					accept: "application/json, application/problem+json",
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({ title: "Write" }),
+			},
+			{
+				contract: "GetTodo",
+				method: "GET",
+				path: "/todos/a%20b%2Fc?full=true",
+				headers: { accept: "application/json, application/problem+json" },
+			},
+			{
+				contract: "ListTodos",
+				method: "GET",
+				path: "/todos",
+				headers: { accept: "application/json, application/problem+json" },
+			},
+			{
+				contract: "RenameTodo",
+				method: "PATCH",
+				path: "/todos/t1?notify=false",
+				headers: {
+					accept: "application/json, application/problem+json",
+					"content-type": "application/json",
+					"accept-language": "pt-BR",
+					cookie: "sid=s%201",
+				},
+				body: JSON.stringify({ title: "Read" }),
+			},
+		]);
+	});
+
+	test("sends a delete as a query, or as a body when the route says body: true (#306)", async () => {
+		const { requests, transport } = spy((request) =>
+			request.path.startsWith("/todos/")
+				? new Response(null, { status: 204 })
+				: json({ removed: 2 }),
+		);
+		const api = clientOf({ RemoveTodo, PurgeTodos }, { transport });
+
+		expect(await api.RemoveTodo({ id: "t1", reason: "done" })).toBeUndefined();
+		expect(await api.PurgeTodos({ before: "2026-01-01" })).toEqual({
+			removed: 2,
+		});
+		expect(
+			requests.map(({ method, path, body }) => ({ method, path, body })),
+		).toEqual([
+			{ method: "DELETE", path: "/todos/t1?reason=done", body: undefined },
+			{
+				method: "DELETE",
+				path: "/todos",
+				body: JSON.stringify({ before: "2026-01-01" }),
+			},
+		]);
+	});
+
+	test("checks the input before the transport is called (#306)", async () => {
+		const { requests, transport } = spy(() => json({ todo }));
+		const api = clientOf({ AddTodo, GetTodo }, { transport });
+
+		const invalid = await api
+			.AddTodo({ title: 1 } as never)
+			.catch((error: unknown) => error);
+		expect(invalid).toBeInstanceOf(InvalidBlueprintValue);
+		expect(
+			(
+				invalid as InstanceType<typeof InvalidBlueprintValue>
+			).details.issues.map((issue) => issue.path),
+		).toEqual([["title"]]);
+
+		const undeclared = await api
+			.AddTodo({ title: "a", extra: 1 } as never)
+			.catch((error: unknown) => error);
+		expect(undeclared).toBeInstanceOf(InvalidBlueprintValue);
+		expect(requests).toEqual([]);
+	});
+
+	test("throws before any request when a key of the path has no value (#306)", async () => {
+		const Find = contractOf({
+			name: "Find",
+			route: { method: "get", path: "/things/{slug}" },
+			blueprint: blueprintOf((ctx) => ({ slug: ctx.optional.string })),
+			response: blueprintOf(() => ({})),
+		});
+		const { requests, transport } = spy(() => json({}));
+		const error = await clientOf({ Find }, { transport })
+			.Find({})
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(InvalidBlueprintValue);
+		const { issues } = (error as InstanceType<typeof InvalidBlueprintValue>)
+			.details;
+		expect(issues.map(({ code, path }) => ({ code, path }))).toEqual([
+			{ code: "required", path: ["slug"] },
+		]);
+		expect(requests).toEqual([]);
+	});
+
+	test("throws InvalidBlueprintValue with the issues of a response that fails its blueprint (#306)", async () => {
+		const { transport } = spy(() =>
+			json({ todo: { id: "t1" }, extra: true }, 201),
+		);
+		const error = await clientOf({ AddTodo }, { transport })
+			.AddTodo({ title: "a" })
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(InvalidBlueprintValue);
+		const { issues } = (error as InstanceType<typeof InvalidBlueprintValue>)
+			.details;
+		expect(issues.map(({ code, path }) => ({ code, path }))).toEqual(
+			expect.arrayContaining([
+				{ code: "required", path: ["todo", "title"] },
+				{ code: "undeclared_key", path: ["extra"] },
+			]),
+		);
+	});
+
+	test("raises a declared error as its class, with the detail and the issues of the problem (#306)", async () => {
+		const issues = [
+			{ path: ["id"], code: "invalid_value", message: "Bad id." },
+		];
+		const { transport } = spy(() =>
+			problem({
+				type: "urn:afora:exception:TodoNotFound",
+				title: "TodoNotFound",
+				status: 404,
+				detail: "There is no todo t9.",
+				layer: "use-case",
+				issues,
+			}),
+		);
+		const error = await clientOf({ GetTodo }, { transport })
+			.GetTodo({ id: "t9" })
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(TodoNotFound);
+		const raised = error as InstanceType<typeof TodoNotFound>;
+		expect(raised.message).toBe("There is no todo t9.");
+		expect(raised.layer).toBe(ExceptionLayers.UseCase);
+		expect(raised.source).toBe("GetTodo");
+		expect((raised.details as unknown as { issues: unknown }).issues).toEqual(
+			issues,
+		);
+	});
+
+	test("raises an undeclared 4xx or 5xx as ContractCallFailed with its status (#306)", async () => {
+		const sent = {
+			type: "urn:afora:exception:Forbidden",
+			title: "Forbidden",
+			status: 403,
+			detail: "No.",
+		};
+		const answers = [problem(sent), new Response("down", { status: 502 })];
+		const { transport } = spy(() => answers.shift() as Response);
+		const api = clientOf({ AddTodo }, { transport });
+
+		const forbidden = await api
+			.AddTodo({ title: "a" })
+			.catch((caught: unknown) => caught);
+		expect(forbidden).toBeInstanceOf(ContractCallFailed);
+		const failed = forbidden as InstanceType<typeof ContractCallFailed>;
+		expect(failed.layer).toBe(ExceptionLayers.Interface);
+		expect(failed.details.status).toBe(403);
+		expect(failed.details.problem).toEqual(sent);
+		expect(failed.message).toBe("The call of AddTodo failed with 403: No.");
+
+		const down = await api
+			.AddTodo({ title: "a" })
+			.catch((caught: unknown) => caught);
+		expect(down).toBeInstanceOf(ContractCallFailed);
+		expect((down as InstanceType<typeof ContractCallFailed>).details).toEqual({
+			status: 502,
+		});
+	});
+
+	test("raises a failure of the transport as ContractCallFailed with the cause (#306)", async () => {
+		const cause = new TypeError("fetch failed");
+		const transport: Transport = { send: () => Promise.reject(cause) };
+		const error = await clientOf({ AddTodo }, { transport })
+			.AddTodo({ title: "a" })
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(ContractCallFailed);
+		expect((error as Error).cause).toBe(cause);
+		expect(
+			(error as InstanceType<typeof ContractCallFailed>).details.status,
+		).toBeUndefined();
+	});
+
+	test("reads a status of route.statuses as the response, and a body that is not JSON as a failure (#306)", async () => {
+		const answers = [
+			json({ ok: false }, 503),
+			new Response("<html>", {
+				status: 200,
+				headers: { "content-type": "text/html" },
+			}),
+		];
+		const { transport } = spy(() => answers.shift() as Response);
+		const api = clientOf({ Health }, { transport });
+
+		expect(await api.Health()).toEqual({ ok: false });
+		const error = await api.Health().catch((caught: unknown) => caught);
+		expect(error).toBeInstanceOf(ContractCallFailed);
+		expect(
+			(error as InstanceType<typeof ContractCallFailed>).details.status,
+		).toBe(200);
+	});
+
+	test("refuses what it cannot call (#306)", () => {
+		const transport: Transport = { send: async () => json({}) };
+		const NoPath = contractOf({
+			name: "NoPath",
+			route: { method: "post" },
+			blueprint: blueprintOf(() => ({})),
+			response: blueprintOf(() => ({})),
+		});
+		const NoRoute = contractOf({
+			name: "NoRoute",
+			blueprint: blueprintOf(() => ({})),
+			response: blueprintOf(() => ({})),
+		});
+		// @ts-expect-error: a contract without a path cannot be called
+		expect(() => clientOf({ NoPath }, { transport })).toThrow(
+			InvalidClientDeclaration,
+		);
+		// @ts-expect-error: nor one without a route
+		expect(() => clientOf({ NoRoute }, { transport })).toThrow(
+			InvalidClientDeclaration,
+		);
+		expect(() => clientOf({ AddTodo: {} } as never, { transport })).toThrow(
+			InvalidClientDeclaration,
+		);
+		expect(() => clientOf({ AddTodo }, {} as never)).toThrow(
+			InvalidClientDeclaration,
+		);
+	});
+
+	test("types each call by its contract (#306)", async () => {
+		const { transport } = spy(() => json({ todo }, 201));
+		const api = clientOf({ AddTodo, ListTodos, RemoveTodo }, { transport });
+		const added: { todo: { id: string; title: string } } = await api.AddTodo({
+			title: "a",
+		});
+		expect(added.todo.id).toBe("t1");
+		// @ts-expect-error: the input of AddTodo has a title
+		await api.AddTodo({ name: "a" }).catch(() => undefined);
+		// @ts-expect-error: and it is required
+		await api.AddTodo().catch(() => undefined);
+		const removed: undefined = await api
+			.RemoveTodo({ id: "t1" })
+			.catch(() => undefined);
+		expect(removed).toBeUndefined();
+		// @ts-expect-error: there is no such contract
+		expect(api.Other).toBeUndefined();
+	});
+});
+
+describe("transports", () => {
+	test("fetchTransport joins the base URL and sends the headers it is given (#306)", async () => {
+		const seen: { url: string; init: RequestInit }[] = [];
+		let token = "a";
+		const transport = fetchTransport({
+			baseUrl: "https://api.example.com/v1/",
+			fetch: async (url, init) => {
+				seen.push({ url, init });
+				return json({ todo }, 201);
+			},
+			headers: () => ({ authorization: `Bearer ${token}` }),
+		});
+		const api = clientOf({ AddTodo }, { transport });
+		await api.AddTodo({ title: "a" });
+		token = "b";
+		await api.AddTodo({ title: "b" });
+
+		expect(seen.map(({ url }) => url)).toEqual([
+			"https://api.example.com/v1/todos",
+			"https://api.example.com/v1/todos",
+		]);
+		expect(
+			seen.map(({ init }) => new Headers(init.headers).get("authorization")),
+		).toEqual(["Bearer a", "Bearer b"]);
+		expect(seen[0]?.init.method).toBe("POST");
+		expect(seen[0]?.init.body).toBe(JSON.stringify({ title: "a" }));
+	});
+
+	test("handlerTransport calls fetch of the handler with a Request (#306)", async () => {
+		const seen: Request[] = [];
+		const transport = handlerTransport(
+			{
+				fetch: async (request) => {
+					seen.push(request);
+					return json({ todo }, 201);
+				},
+			},
+			{ baseUrl: "http://app.local/api", headers: { "x-test": "1" } },
+		);
+		await clientOf({ AddTodo }, { transport }).AddTodo({ title: "a" });
+
+		expect(seen[0]?.url).toBe("http://app.local/api/todos");
+		expect(seen[0]?.method).toBe("POST");
+		expect(seen[0]?.headers.get("x-test")).toBe("1");
+		expect(await seen[0]?.json()).toEqual({ title: "a" });
+	});
+});

@@ -56,7 +56,7 @@ async function reachedFrom(entry: string): Promise<Map<string, string>> {
 	return reached;
 }
 
-test("the client entry reaches no module only a server runs", async () => {
+test("the client entry reaches no module only a server runs (#306)", async () => {
 	const reached = await reachedFrom(`${import.meta.dir}/client.ts`);
 	const name = (path: string) => relative(import.meta.dir, path);
 	const offending = [...reached]
@@ -70,21 +70,33 @@ test("the client entry reaches no module only a server runs", async () => {
 	// The walk itself works: it goes past the entry, into blueprints and Std.
 	expect(reached.size).toBeGreaterThan(20);
 	expect([...reached.keys()].map(name)).toContain("std/blueprint.ts");
+	// clientOf and its transports are walked too.
+	expect([...reached.keys()].map(name)).toEqual(
+		expect.arrayContaining([
+			"core/client/client.ts",
+			"core/client/transports.ts",
+		]),
+	);
 });
 
-test("the client entry exports the objects of the main entry", () => {
+test("the client entry exports the objects of the main entry (#306)", () => {
 	const exports = Object.entries(client);
 	const main = new Map(Object.entries(core));
 	const names = exports.map(([name]) => name).sort();
 	expect(names).toEqual([
+		"ContractCallFailed",
 		"ExceptionLayers",
 		"InvalidBlueprintValue",
+		"InvalidClientDeclaration",
 		"InvalidContractDeclaration",
 		"InvalidRecordJson",
 		"blueprintOf",
+		"clientOf",
 		"contractOf",
 		"enumOf",
 		"exceptionOf",
+		"fetchTransport",
+		"handlerTransport",
 		"isContract",
 		"listOf",
 		"optionalOf",

@@ -22,7 +22,7 @@ export function withParse<Target extends object>(
 }
 
 /** `InvalidBlueprintValue` for `issues`, the message from the first. */
-function invalidValueOf(
+export function invalidValueOf(
 	issues: readonly Issue[],
 	source: string,
 ): InstanceType<typeof InvalidBlueprintValue> {

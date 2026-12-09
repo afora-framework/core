@@ -457,6 +457,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) PrincipalValue": [
     "type PrincipalValue = "subject" | "scopes" | \`claims.\${string}\`;",
   ],
+  "(internal) Problem": [
+    "export interface Problem { readonly type: string; readonly title: string; readonly status: number; readonly detail: string; readonly layer?: string; readonly issues?: readonly { readonly path: readonly (string | number)[]; readonly code: string; readonly message: string; }[]; readonly trace?: string; }",
+  ],
   "(internal) PropertiesOf": [
     "type PropertiesOf<Entity> = Entity extends { readonly blueprint: IBlueprint<infer Properties extends IBlueprintCollection>; } ? Properties : never;",
   ],
@@ -1014,6 +1017,18 @@ exports[`exports of the package and their declarations 1`] = `
   "CheckedSteps": [
     "export type CheckedSteps<Steps, Input extends IBlueprintCollection, Context extends IBlueprintCollection | undefined, Dependencies, Response extends IBlueprintCollection | AnyBlueprintList | undefined = undefined> = [ Steps ] extends [ readonly [ unknown, ...unknown[] ] ] ? CheckSteps<Steps, Dependencies, StepsInitialScope<Input, Context, Dependencies>, Response> : Steps;",
   ],
+  "ClientCall": [
+    "export type ClientCall<Contract extends AnyContract> = object extends ContractInput<Contract> ? (input?: ContractInput<Contract>) => Promise<ClientResult<Contract>> : (input: ContractInput<Contract>) => Promise<ClientResult<Contract>>;",
+  ],
+  "ClientOf": [
+    "export type ClientOf<Contracts extends Readonly<Record<string, AnyContract>>> = { readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]>; };",
+  ],
+  "ClientOptions": [
+    "export interface ClientOptions { readonly transport: Transport; }",
+  ],
+  "ClientResult": [
+    "export type ClientResult<Contract extends AnyContract> = Contract["route"] extends { readonly status: 204; } ? undefined : ContractResponse<Contract>;",
+  ],
   "Clock": [
     "export type Clock = () => number;",
   ],
@@ -1070,6 +1085,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "CommandUseCasesOption": [
     "export type CommandUseCasesOption<UseCases extends CommandUseCases, Generics> = UseCases | ((ctx: Generics) => UseCases);",
+  ],
+  "ContractCallFailed": [
+    "ContractCallFailed: import("../../index.js").DeclaredExceptionClass<{ readonly status?: number; readonly problem?: Problem; }>",
   ],
   "ContractInput": [
     "export type ContractInput<Contract extends AnyContract> = Contract extends UseCaseContract<infer Input, UseCaseOutput, infer _Route> ? BlueprintInput<Input> : never;",
@@ -1305,6 +1323,12 @@ exports[`exports of the package and their declarations 1`] = `
   "ExpiringIdentity": [
     "export type ExpiringIdentity<Identity extends IEntityIdentity, Expires> = Expires extends { readonly after: EntityDuration; } ? Identity & { readonly expiresAt: ExpiresAtField; } : Identity;",
   ],
+  "FetchHandler": [
+    "export interface FetchHandler { fetch(request: Request): Response | Promise<Response>; }",
+  ],
+  "FetchTransportOptions": [
+    "export interface FetchTransportOptions { readonly baseUrl: string; readonly fetch?: (input: string, init: RequestInit) => Promise<Response>; readonly headers?: TransportHeaders; }",
+  ],
   "FileClass": [
     "export type FileClass<Optional extends boolean = false> = PropertyClass<Optional extends true ? TOptional<TFile> : TFile, File>;",
   ],
@@ -1319,6 +1343,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "GetMaker": [
     "export type GetMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findById">, options?: Options) => EntityUseCase<Repository, Options, ById<Repository>>;",
+  ],
+  "HandlerTransportOptions": [
+    "export interface HandlerTransportOptions { readonly baseUrl?: string; readonly headers?: TransportHeaders; }",
   ],
   "IApplication": [
     "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services>>; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
@@ -1448,6 +1475,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "InvalidBlueprintVariant": [
     "InvalidBlueprintVariant: import("../../index.js").DeclaredExceptionClass<{ readonly key: string; readonly reason: string; }>",
+  ],
+  "InvalidClientDeclaration": [
+    "InvalidClientDeclaration: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
   "InvalidCommandContext": [
     "InvalidCommandContext: import("../../index.js").DeclaredExceptionClass<{ readonly issues: readonly Issue[]; }>",
@@ -2033,6 +2063,9 @@ exports[`exports of the package and their declarations 1`] = `
   "RouteStatus": [
     "export type RouteStatus = 200 | 201 | 202 | 204;",
   ],
+  "RoutedContract": [
+    "export type RoutedContract = AnyContract & { readonly route: { readonly path: string; }; };",
+  ],
   "RuntimeServices": [
     "export interface RuntimeServices { hasher?: PasswordHasher; idGenerator?: IdGenerator; random?: RandomSource; clock?: Clock; }",
   ],
@@ -2241,6 +2274,15 @@ exports[`exports of the package and their declarations 1`] = `
   "TransformStage": [
     "export interface TransformStage<Options extends object = StageOptions> { readonly kind: "transform"; readonly name?: string; readonly options?: Options; apply(operation: OperationDescriptor, context: StageContext): OperationDescriptor | null; }",
   ],
+  "Transport": [
+    "export interface Transport { send(request: TransportRequest): Promise<Response>; }",
+  ],
+  "TransportHeaders": [
+    "export type TransportHeaders = Readonly<Record<string, string>> | (() => Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>);",
+  ],
+  "TransportRequest": [
+    "export interface TransportRequest { readonly contract: string; readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; readonly path: string; readonly headers: Readonly<Record<string, string>>; readonly body?: string; }",
+  ],
   "Unauthenticated": [
     "Unauthenticated: import("../../index.js").DeclaredExceptionClass<undefined>",
   ],
@@ -2420,6 +2462,9 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function checkJsonSchema(schema: unknown, value: unknown, options?: { readonly source?: string; }): JsonValue;",
     "export declare function checkJsonSchema<const Schema extends TSchema>(schema: Schema, value: unknown, options?: { readonly source?: string; }): Static<Schema>;",
   ],
+  "clientOf": [
+    "export declare function clientOf<const Contracts extends Readonly<Record<string, RoutedContract>>>(contracts: Contracts, options: ClientOptions): ClientOf<Contracts>;",
+  ],
   "commandBuilderOf": [
     "export declare function commandBuilderOf<const Catalogs extends readonly IUseCaseCatalog[] = [ ]>(...catalogs: Catalogs): CommandBuilder<UseCasePluginContext<Catalogs>>;",
   ],
@@ -2459,11 +2504,17 @@ exports[`exports of the package and their declarations 1`] = `
   "exceptionOf": [
     "export declare function exceptionOf<Details = undefined>({ layer, name, message, }: ExceptionDeclaration<Details>): DeclaredExceptionClass<Details>;",
   ],
+  "fetchTransport": [
+    "export declare function fetchTransport(options: FetchTransportOptions): Transport;",
+  ],
   "fileOf": [
     "export declare function fileOf<Optional extends boolean = false>(options?: FileOptions<Optional>): FileClass<Optional>;",
   ],
   "guard": [
     "export declare function guard<Result>(scope: ExceptionScope, run: () => Result, resolve?: (exception: Exception, pass: () => never) => Result | Awaited<Result>): Result;",
+  ],
+  "handlerTransport": [
+    "export declare function handlerTransport(handler: FetchHandler, options?: HandlerTransportOptions): Transport;",
   ],
   "hasPlugin": [
     "export declare function hasPlugin(value: unknown, plugin: string): boolean;",
@@ -2978,6 +3029,9 @@ exports[`client entry (contract) 1`] = `
   "(internal) PathSegment": [
     "interface PathSegment { readonly key: PropertyKey; }",
   ],
+  "(internal) Problem": [
+    "export interface Problem { readonly type: string; readonly title: string; readonly status: number; readonly detail: string; readonly layer?: string; readonly issues?: readonly { readonly path: readonly (string | number)[]; readonly code: string; readonly message: string; }[]; readonly trace?: string; }",
+  ],
   "(internal) PropertyClass": [
     "export interface PropertyClass<SchemaType extends TSchema, Value = Static<SchemaType>> { new (value: PropertyValue<SchemaType, Value>): DeclaredProperty<SchemaType, Value>; readonly type: IPropertyType<SchemaType, Value>; safeParse(value: unknown): ParseResult<PropertyValue<SchemaType, Value>>; readonly "~standard": StandardSchemaV1.Props<PropertyValue<SchemaType, Value>, PropertyValue<SchemaType, Value>>; with<Self extends AnyPropertyConstructor>(this: Self, options: PropertyOptions<SchemaType, Value>): Self; demo<Self extends AbstractProperty<any>>(this: new (value: never) => Self): Self; }",
   ],
@@ -3147,6 +3201,21 @@ exports[`client entry (contract) 1`] = `
   "AnyParsable": [
     "export interface AnyParsable { readonly "~standard": StandardSchemaV1.Props<unknown, unknown>; safeParse(value: unknown): ParseResult<unknown>; }",
   ],
+  "ClientCall": [
+    "export type ClientCall<Contract extends AnyContract> = object extends ContractInput<Contract> ? (input?: ContractInput<Contract>) => Promise<ClientResult<Contract>> : (input: ContractInput<Contract>) => Promise<ClientResult<Contract>>;",
+  ],
+  "ClientOf": [
+    "export type ClientOf<Contracts extends Readonly<Record<string, AnyContract>>> = { readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]>; };",
+  ],
+  "ClientOptions": [
+    "export interface ClientOptions { readonly transport: Transport; }",
+  ],
+  "ClientResult": [
+    "export type ClientResult<Contract extends AnyContract> = Contract["route"] extends { readonly status: 204; } ? undefined : ContractResponse<Contract>;",
+  ],
+  "ContractCallFailed": [
+    "ContractCallFailed: import("../../index.js").DeclaredExceptionClass<{ readonly status?: number; readonly problem?: Problem; }>",
+  ],
   "ContractInput": [
     "export type ContractInput<Contract extends AnyContract> = Contract extends UseCaseContract<infer Input, UseCaseOutput, infer _Route> ? BlueprintInput<Input> : never;",
   ],
@@ -3168,8 +3237,20 @@ exports[`client entry (contract) 1`] = `
   "ExceptionLayers": [
     "export declare enum ExceptionLayers { Schema = "schema", Property = "property", Blueprint = "blueprint", Record = "record", Entity = "entity", UseCase = "use-case", Repository = "repository", Environment = "environment", Event = "event", Command = "command", Application = "application", Output = "output", Interface = "interface", Service = "service" }",
   ],
+  "FetchHandler": [
+    "export interface FetchHandler { fetch(request: Request): Response | Promise<Response>; }",
+  ],
+  "FetchTransportOptions": [
+    "export interface FetchTransportOptions { readonly baseUrl: string; readonly fetch?: (input: string, init: RequestInit) => Promise<Response>; readonly headers?: TransportHeaders; }",
+  ],
+  "HandlerTransportOptions": [
+    "export interface HandlerTransportOptions { readonly baseUrl?: string; readonly headers?: TransportHeaders; }",
+  ],
   "InvalidBlueprintValue": [
     "InvalidBlueprintValue: import("../../index.js").DeclaredExceptionClass<{ readonly key: string; readonly errors: readonly string[]; readonly issues: readonly Issue[]; }>",
+  ],
+  "InvalidClientDeclaration": [
+    "InvalidClientDeclaration: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
   "InvalidContractDeclaration": [
     "InvalidContractDeclaration: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
@@ -3204,9 +3285,21 @@ exports[`client entry (contract) 1`] = `
   "RouteSuccessStatus": [
     "export type RouteSuccessStatus = 200 | 201 | 202 | 204;",
   ],
+  "RoutedContract": [
+    "export type RoutedContract = AnyContract & { readonly route: { readonly path: string; }; };",
+  ],
   "StandardSchemaV1": [
     "export declare namespace StandardSchemaV1 { interface Props<Input = unknown, Output = Input> { readonly version: 1; readonly vendor: string; readonly validate: (value: unknown) => Result<Output> | Promise<Result<Output>>; readonly types?: Types<Input, Output> | undefined; } type Result<Output> = SuccessResult<Output> | FailureResult; interface SuccessResult<Output> { readonly value: Output; readonly issues?: undefined; } interface FailureResult { readonly issues: ReadonlyArray<Issue>; } interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; } interface PathSegment { readonly key: PropertyKey; } interface Types<Input = unknown, Output = Input> { readonly input: Input; readonly output: Output; } type InferInput<Schema extends StandardSchemaV1> = NonNullable<Schema["~standard"]["types"]>["input"]; type InferOutput<Schema extends StandardSchemaV1> = NonNullable<Schema["~standard"]["types"]>["output"]; }",
     "export interface StandardSchemaV1<Input = unknown, Output = Input> { readonly "~standard": StandardSchemaV1.Props<Input, Output>; }",
+  ],
+  "Transport": [
+    "export interface Transport { send(request: TransportRequest): Promise<Response>; }",
+  ],
+  "TransportHeaders": [
+    "export type TransportHeaders = Readonly<Record<string, string>> | (() => Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>);",
+  ],
+  "TransportRequest": [
+    "export interface TransportRequest { readonly contract: string; readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; readonly path: string; readonly headers: Readonly<Record<string, string>>; readonly body?: string; }",
   ],
   "UseCaseContract": [
     "export interface UseCaseContract<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteDeclaration | undefined = RouteDeclaration | undefined> { readonly [Kind]: "contract"; readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseBlueprint<Output>; readonly route: Route; readonly description: string | undefined; readonly tags: readonly string[]; readonly deprecated: boolean; readonly errors: readonly AnyExceptionClass[]; }",
@@ -3217,6 +3310,9 @@ exports[`client entry (contract) 1`] = `
   "blueprintOf": [
     "blueprintOf: import("../index.js").BlueprintBuilder<readonly [ import("../index.js").IBlueprintPlugin<{ id: typeof import("../index.js").Id; slug: typeof import("../index.js").Slug; email: import("../index.js").PropertyClass<import("typebox").TString, string>; phone: import("../index.js").PropertyClass<import("typebox").TString, string>; url: typeof import("../index.js").Url; ip: import("../index.js").PropertyClass<import("typebox").TUnion<[ import("typebox").TString, import("typebox").TString ]>, string>; password: typeof import("../index.js").Password; string: import("../index.js").PropertyClass<import("typebox").TString, string>; text: import("../index.js").PropertyClass<import("typebox").TString, string>; number: import("../index.js").PropertyClass<import("typebox").TNumber, number>; integer: import("../index.js").PropertyClass<import("typebox").TInteger, number>; boolean: import("../index.js").PropertyClass<import("typebox").TBoolean, boolean>; date: import("../index.js").PropertyClass<import("typebox").TString, string>; dateTime: typeof import("../index.js").DateTime; createdAt: typeof import("../index.js").CreatedAt; updatedAt: typeof import("../index.js").UpdatedAt; deletedAt: typeof import("../index.js").DeletedAt; schema: typeof import("../index.js").SchemaProperty; json: import("../index.js").PropertyClass<import("typebox").TUnsafe<import("../index.js").JsonValue>, import("../index.js").JsonValue>; file: import("../index.js").PropertyClass<import("typebox").TUnsafe<File>, File>; }, { enumOf: typeof import("../index.js").enumOf; jsonOf: typeof import("../index.js").jsonOf; fileOf: typeof import("../index.js").fileOf; money: typeof import("../index.js").moneyOf; }> & { readonly factories: { enumOf: typeof import("../index.js").enumOf; jsonOf: typeof import("../index.js").jsonOf; fileOf: typeof import("../index.js").fileOf; money: typeof import("../index.js").moneyOf; }; } ]>",
   ],
+  "clientOf": [
+    "export declare function clientOf<const Contracts extends Readonly<Record<string, RoutedContract>>>(contracts: Contracts, options: ClientOptions): ClientOf<Contracts>;",
+  ],
   "contractOf": [
     "export declare function contractOf<Input extends IBlueprintCollection, Output extends UseCaseOutput, const Route extends RouteSettings | undefined = undefined>(settings: ContractSettings<Input, Output, Route>): UseCaseContract<Input, Output, ContractRouteOf<Route>>;",
   ],
@@ -3225,6 +3321,12 @@ exports[`client entry (contract) 1`] = `
   ],
   "exceptionOf": [
     "export declare function exceptionOf<Details = undefined>({ layer, name, message, }: ExceptionDeclaration<Details>): DeclaredExceptionClass<Details>;",
+  ],
+  "fetchTransport": [
+    "export declare function fetchTransport(options: FetchTransportOptions): Transport;",
+  ],
+  "handlerTransport": [
+    "export declare function handlerTransport(handler: FetchHandler, options?: HandlerTransportOptions): Transport;",
   ],
   "isContract": [
     "export declare function isContract(value: unknown): value is AnyContract;",

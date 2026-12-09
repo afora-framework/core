@@ -473,6 +473,42 @@ exports[`source mode experience errors: strict steps 1`] = `
     Object literal may only specify known properties, and 'nickname' does not exist in type '{ readonly name: "$input.name"; readonly email: "$input.email"; readonly age: "$input.age"; }'."
 `;
 
+exports[`source mode experience client of contracts 1`] = `
+"hover L17:7 const ‸api = clientOf({ AddTodo, ListTodos }, { transport: fetchTransport({ baseUrl: "/api" }) });
+  const api: ClientOf<{
+      readonly AddTodo: UseCaseContract<StoredFields<{
+          title: CallableProperty<PropertyClass<TString, string>>;
+      }>, StoredFields<{
+          todo: IBlueprint<StoredFields<{
+              id: CallableProperty<PropertyClass<TString, string>>;
+              title: CallableProperty<PropertyClass<TString, string>>;
+              done: CallableProperty<PropertyClass<TBoolean, boolean>>;
+          }>, false>;
+      }>, Omit<...> & {
+          ...;
+      }>;
+      readonly ListTodos: UseCaseContract<...>;
+  }>
+hover L18:9 const { ‸todo } = await api.AddTodo({ title: "Buy milk" });
+  const todo: {
+      id: string;
+      title: string;
+      done: boolean;
+  }
+signature L18:36 const { todo } = await api.AddTodo(‸{ title: "Buy milk" });
+  * AddTodo(input: { title: string; }): Promise<{ todo: { id: string; title: string; done: boolean; }; }>  [arg 0]
+hover L19:7 const ‸todos = await api.ListTodos();
+  const todos: readonly {
+      id: string;
+      title: string;
+      done: boolean;
+  }[]
+complete L20:11 await api.‸ListTodos({ done: true });
+  AddTodo (property)
+  ListTodos (property)
+diagnostics (0)"
+`;
+
 exports[`source mode experience errors 1`] = `
 "diagnostics (9)
   TS2322 L6:12 new User({ ‸name: 1, email: "a@b.co" });
@@ -963,6 +999,42 @@ exports[`package mode experience errors: strict steps 1`] = `
     Type '"$input.age"' is not assignable to type '"$input.name" | "$input.email" | "$input.address.zip"'. Did you mean '"$input.name"'?
   TS2353 L19:91 { build: User, values: { name: "$input.name", email: "$input.email", age: "$input.age", ‸nickname: "x" }, as: "user" },
     Object literal may only specify known properties, and 'nickname' does not exist in type '{ readonly name: "$input.name"; readonly email: "$input.email"; readonly age: "$input.age"; }'."
+`;
+
+exports[`package mode experience client of contracts 1`] = `
+"hover L17:7 const ‸api = clientOf({ AddTodo, ListTodos }, { transport: fetchTransport({ baseUrl: "/api" }) });
+  const api: ClientOf<{
+      readonly AddTodo: UseCaseContract<StoredFields<{
+          title: CallableProperty<PropertyClass<TString, string>>;
+      }>, StoredFields<{
+          todo: IBlueprint<StoredFields<{
+              id: CallableProperty<PropertyClass<TString, string>>;
+              title: CallableProperty<PropertyClass<TString, string>>;
+              done: CallableProperty<PropertyClass<TBoolean, boolean>>;
+          }>, false>;
+      }>, Omit<...> & {
+          ...;
+      }>;
+      readonly ListTodos: UseCaseContract<...>;
+  }>
+hover L18:9 const { ‸todo } = await api.AddTodo({ title: "Buy milk" });
+  const todo: {
+      id: string;
+      title: string;
+      done: boolean;
+  }
+signature L18:36 const { todo } = await api.AddTodo(‸{ title: "Buy milk" });
+  * AddTodo(input: { title: string; }): Promise<{ todo: { id: string; title: string; done: boolean; }; }>  [arg 0]
+hover L19:7 const ‸todos = await api.ListTodos();
+  const todos: readonly {
+      id: string;
+      title: string;
+      done: boolean;
+  }[]
+complete L20:11 await api.‸ListTodos({ done: true });
+  AddTodo (property)
+  ListTodos (property)
+diagnostics (0)"
 `;
 
 exports[`package mode experience errors 1`] = `

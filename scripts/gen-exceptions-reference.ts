@@ -50,6 +50,8 @@ const HANDLING: Record<string, string> = {
 		"Start one application per process, stop the started one first, or pass `start({ replace: true })` (in tests).",
 	ApplicationConflict: DECLARATION,
 	ApplicationNotStarted: "`await app.start()` before the first call.",
+	ContractCallFailed:
+		"Raised by a client of contracts (`clientOf`): `details.status` and `details.problem` say what the server answered, and no `status` means the request did not reach it (the error is the `cause`). Show it, or retry a call that can be repeated.",
 	CommandEventFailed:
 		"The call itself succeeded (and committed): do not retry it. Handle or retry the `remaining` events, e.g. from an outbox.",
 	DeletedEntity:
@@ -73,6 +75,7 @@ const HANDLING: Record<string, string> = {
 	InvalidCommandDeclaration: DECLARATION,
 	InvalidCommandEnvironment:
 		"Configuration, not input (an output answers 500): fix the `env` given to the call or the environment blueprint.",
+	InvalidClientDeclaration: DECLARATION,
 	InvalidContractDeclaration: DECLARATION,
 	InvalidEntityExpiry: DECLARATION,
 	InvalidIdStrategy: DECLARATION,

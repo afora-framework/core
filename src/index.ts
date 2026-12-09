@@ -96,6 +96,25 @@ export type {
 	IBlueprintPlugin,
 } from "./core/blueprint/types/blueprint-plugin.interface";
 export { variantOf } from "./core/blueprint/variant";
+export { clientOf } from "./core/client/client";
+export {
+	ContractCallFailed,
+	InvalidClientDeclaration,
+} from "./core/client/exceptions";
+export { fetchTransport, handlerTransport } from "./core/client/transports";
+export type {
+	ClientCall,
+	ClientOf,
+	ClientOptions,
+	ClientResult,
+	FetchHandler,
+	FetchTransportOptions,
+	HandlerTransportOptions,
+	RoutedContract,
+	Transport,
+	TransportHeaders,
+	TransportRequest,
+} from "./core/client/types/client.interface";
 export type { Clock } from "./core/clock";
 export { commandBuilderOf, isCommand } from "./core/command/command";
 export {

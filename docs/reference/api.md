@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 600 exports.
+Tier: stable. 616 exports.
 
 ### Access
 
@@ -393,6 +393,32 @@ checked against the values in scope, and the `return` against what the
 response (the collection `Response`, or a list) takes. Steps that are not a tuple (built at
 run time) are checked only when the use case is declared.
 
+### ClientCall
+
+*type* · tier: stable · `import type { ClientCall } from "@afora/core"`
+
+The function `clientOf` makes for `Contract`: it takes the input of the
+contract, optional when no key of it is required, and resolves with its
+checked response.
+
+### ClientOf
+
+*type* · tier: stable · `import type { ClientOf } from "@afora/core"`
+
+What `clientOf(contracts, options)` gives: one function per key of `Contracts`.
+
+### ClientOptions
+
+*interface* · tier: stable · `import type { ClientOptions } from "@afora/core"`
+
+The options of `clientOf`.
+
+### ClientResult
+
+*type* · tier: stable · `import type { ClientResult } from "@afora/core"`
+
+What a call of `Contract` resolves with: nothing for a `204` route, its response otherwise.
+
 ### Clock
 
 *type* · tier: stable · `import type { Clock } from "@afora/core"`
@@ -518,6 +544,17 @@ The use cases of a command, by operation name.
 
 The `useCases` of a command made by a builder: the object, or a function
 of the use case plugins of its catalogs that gives it.
+
+### ContractCallFailed
+
+*const* · tier: stable · `import { ContractCallFailed } from "@afora/core"`
+
+A call made by `clientOf` did not give the response of its contract: the
+transport failed (`status` absent, the error as `cause`), the server
+answered with a status the route does not declare, or with a problem whose
+exception the contract does not list in `errors`. `problem` is the
+problem document the server sent, when it sent one. `source` is the name of
+the contract.
 
 ### ContractInput
 
@@ -1024,6 +1061,18 @@ required date and time, as `createdAt`.
 
 `Identity`, with `expiresAt` when `Expires` is `{ after }`.
 
+### FetchHandler
+
+*interface* · tier: stable · `import type { FetchHandler } from "@afora/core"`
+
+What `handlerTransport` calls: anything with `fetch(request)`, as a Hono app.
+
+### FetchTransportOptions
+
+*interface* · tier: stable · `import type { FetchTransportOptions } from "@afora/core"`
+
+The options of `fetchTransport`.
+
 ### FileClass
 
 *type* · tier: stable · `import type { FileClass } from "@afora/core"`
@@ -1056,6 +1105,12 @@ scope the `access` of the operation asks for (`details.reason` is
 *type* · tier: stable · `import type { GetMaker } from "@afora/core"`
 
 `get`: for a repository with `findById`.
+
+### HandlerTransportOptions
+
+*interface* · tier: stable · `import type { HandlerTransportOptions } from "@afora/core"`
+
+The options of `handlerTransport`.
 
 ### IApplication
 
@@ -1351,6 +1406,14 @@ message comes from the first. `source` is `"blueprint"`, `"list"` or
 *const* · tier: stable · `import { InvalidBlueprintVariant } from "@afora/core"`
 
 `variantOf` was given something it cannot make a field of; `reason` says what.
+
+### InvalidClientDeclaration
+
+*const* · tier: stable · `import { InvalidClientDeclaration } from "@afora/core"`
+
+`clientOf` was given what it cannot call: contracts that are not an object
+of contracts, a contract without a `route` and its `path`, or options
+without a transport; `reason` says what.
 
 ### InvalidCommandContext
 
@@ -2683,6 +2746,13 @@ whose method may be written in upper case.
 
 The status of a successful call of a route; `204` has no body.
 
+### RoutedContract
+
+*type* · tier: stable · `import type { RoutedContract } from "@afora/core"`
+
+A contract `clientOf` can call: one with a `route` that has a `path`, since
+the default path of a sink names the command, which a contract does not know.
+
 ### RuntimeServices
 
 *interface* · tier: stable · `import type { RuntimeServices } from "@afora/core"`
@@ -3163,6 +3233,30 @@ options.
 *interface* · tier: stable · `import type { TransformStage } from "@afora/core"`
 
 A stage that changes (or removes, with `null`) each operation.
+
+### Transport
+
+*interface* · tier: stable · `import type { Transport } from "@afora/core"`
+
+Where `clientOf` sends its requests: `fetchTransport` over the network,
+`handlerTransport` to a server in the same process, or any object that
+answers a {@link TransportRequest} with a `Response`. A transport that
+cannot answer rejects; `clientOf` raises that as `ContractCallFailed`.
+
+### TransportHeaders
+
+*type* · tier: stable · `import type { TransportHeaders } from "@afora/core"`
+
+Headers, or a function that gives them for each request (a token that changes, say).
+
+### TransportRequest
+
+*interface* · tier: stable · `import type { TransportRequest } from "@afora/core"`
+
+A request `clientOf` hands to its transport: the HTTP `method` in upper
+case, the `path` of the route with its `{name}` segments filled and the
+query string, the `headers` and, for a method that sends one, the JSON
+`body`. `contract` is the name of the contract it calls.
 
 ### Unauthenticated
 
@@ -3658,6 +3752,55 @@ what is checked in the issues and the exception, e.g. the content type.
 The value is typed by a schema whose type is known (`Static`), else as
 `JsonValue`, as for a schema loaded at runtime. See `jsonSchemaIssues`.
 
+### clientOf
+
+*function* · tier: stable · `import { clientOf } from "@afora/core"`
+
+A typed client of `contracts`: one function per key, which checks the
+input with the blueprint of the contract, sends it through `transport` as
+the `route` says, and resolves with the response checked by the response
+blueprint (or list). Nothing unchecked is returned.
+
+- The `{name}` segments of `route.path` are filled from the input, the keys
+  the route reads from the query, headers and cookies go there, and the
+  other keys go to the query of a `get` (or a `delete` without
+  `body: true`) and to the JSON body of the other methods.
+- An answer with the status of the route, or one of its `statuses`, is the
+  response; a `204` route resolves with `undefined`.
+- A problem whose `type` names an exception of the contract `errors` is
+  raised as that class, with the `detail` of the problem as its message
+  and its `issues` in `details.issues`; any other answer, and a transport
+  that fails, is a `ContractCallFailed` with the `status` and the `problem`.
+
+It imports no module only a server runs: a client bundle that calls the
+API takes the contracts and this function.
+
+**Throws** {
+
+**Example**
+
+```ts
+import {
+	blueprintOf,
+	clientOf,
+	contractOf,
+	fetchTransport,
+} from "@afora/core/client";
+
+const AddTodo = contractOf({
+	name: "AddTodo",
+	route: { method: "post", path: "/todos", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ title: ctx.text })),
+	response: blueprintOf((ctx) => ({ id: ctx.string, title: ctx.text })),
+});
+
+const api = clientOf(
+	{ AddTodo },
+	{ transport: fetchTransport({ baseUrl: "https://api.example.com" }) },
+);
+const todo = await api.AddTodo({ title: "Buy milk" }); // { id, title }, checked
+```
+
 ### commandBuilderOf
 
 *function* · tier: stable · `import { commandBuilderOf } from "@afora/core"`
@@ -3889,6 +4032,28 @@ error.message; // "There is no user 42."
 error.layer; // ExceptionLayers.UseCase
 ```
 
+### fetchTransport
+
+*function* · tier: stable · `import { fetchTransport } from "@afora/core"`
+
+A transport that sends each request with `fetch` to `baseUrl` joined with
+the path of the route. `fetch` is the global one, read at each request,
+unless given; `headers` (an object, or a function called for each
+request) are sent with every request.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { fetchTransport } from "@afora/core/client";
+
+const transport = fetchTransport({
+	baseUrl: "https://api.example.com",
+	headers: () => ({ authorization: `Bearer ${localStorage.getItem("token")}` }),
+});
+```
+
 ### fileOf
 
 *function* · tier: stable · `import { fileOf } from "@afora/core"`
@@ -3937,6 +4102,28 @@ const config = guard(
 	() => JSON.parse("{") as { port: number },
 	() => ({ port: 8080 }),
 );
+```
+
+### handlerTransport
+
+*function* · tier: stable · `import { handlerTransport } from "@afora/core"`
+
+A transport that calls `handler.fetch(request)` in the same process,
+without a socket: a Hono app (an output built by the `hono` sink), or
+anything that answers a `Request` with a `Response`. The requests are made
+for `baseUrl` (`http://localhost` by default), joined with the path of the
+route.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { handlerTransport } from "@afora/core/client";
+
+// A Hono app, such as an output built by the `hono` sink, has this `fetch`.
+const app = { fetch: async (request: Request) => Response.json({ url: request.url }) };
+const transport = handlerTransport(app, { baseUrl: "http://localhost/api" });
 ```
 
 ### hasPlugin
@@ -4827,7 +5014,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 34 exports.
+Tier: stable. 50 exports.
 
 ### AnyContract
 
@@ -4843,6 +5030,43 @@ Anything that parses a value the same two ways: a blueprint, a list, a
 variant (optional or not), or a record class. `safeParse` and
 `~standard.validate` give the same result, never throw for an invalid value,
 and report issue paths from the value itself (a list starts at the index).
+
+### ClientCall
+
+*type* · tier: stable · `import type { ClientCall } from "@afora/core/client"`
+
+The function `clientOf` makes for `Contract`: it takes the input of the
+contract, optional when no key of it is required, and resolves with its
+checked response.
+
+### ClientOf
+
+*type* · tier: stable · `import type { ClientOf } from "@afora/core/client"`
+
+What `clientOf(contracts, options)` gives: one function per key of `Contracts`.
+
+### ClientOptions
+
+*interface* · tier: stable · `import type { ClientOptions } from "@afora/core/client"`
+
+The options of `clientOf`.
+
+### ClientResult
+
+*type* · tier: stable · `import type { ClientResult } from "@afora/core/client"`
+
+What a call of `Contract` resolves with: nothing for a `204` route, its response otherwise.
+
+### ContractCallFailed
+
+*const* · tier: stable · `import { ContractCallFailed } from "@afora/core/client"`
+
+A call made by `clientOf` did not give the response of its contract: the
+transport failed (`status` absent, the error as `cause`), the server
+answered with a status the route does not declare, or with a problem whose
+exception the contract does not list in `errors`. `problem` is the
+problem document the server sent, when it sent one. `source` is the name of
+the contract.
 
 ### ContractInput
 
@@ -4891,6 +5115,24 @@ The layer of the application an exception was raised or passed through.
 The set is closed: only afora's own layers, and a package cannot declare
 one of its own.
 
+### FetchHandler
+
+*interface* · tier: stable · `import type { FetchHandler } from "@afora/core/client"`
+
+What `handlerTransport` calls: anything with `fetch(request)`, as a Hono app.
+
+### FetchTransportOptions
+
+*interface* · tier: stable · `import type { FetchTransportOptions } from "@afora/core/client"`
+
+The options of `fetchTransport`.
+
+### HandlerTransportOptions
+
+*interface* · tier: stable · `import type { HandlerTransportOptions } from "@afora/core/client"`
+
+The options of `handlerTransport`.
+
 ### InvalidBlueprintValue
 
 *const* · tier: stable · `import { InvalidBlueprintValue } from "@afora/core/client"`
@@ -4899,6 +5141,14 @@ one of its own.
 rejects; `details.issues` holds every issue (not enumerable), and the
 message comes from the first. `source` is `"blueprint"`, `"list"` or
 `"variant"`.
+
+### InvalidClientDeclaration
+
+*const* · tier: stable · `import { InvalidClientDeclaration } from "@afora/core/client"`
+
+`clientOf` was given what it cannot call: contracts that are not an object
+of contracts, a contract without a `route` and its `path`, or options
+without a transport; `reason` says what.
 
 ### InvalidContractDeclaration
 
@@ -4977,6 +5227,13 @@ An HTTP method an operation can be routed to.
 
 The status of a successful call of a route; `204` has no body.
 
+### RoutedContract
+
+*type* · tier: stable · `import type { RoutedContract } from "@afora/core/client"`
+
+A contract `clientOf` can call: one with a `route` that has a `path`, since
+the default path of a sink names the command, which a contract does not know.
+
 ### StandardSchemaV1
 
 *interface* · tier: stable · `import type { StandardSchemaV1 } from "@afora/core/client"`
@@ -4985,6 +5242,30 @@ The Standard Schema interface (https://standardschema.dev), version 1,
 copied from `@standard-schema/spec` as the spec recommends, so afora
 fields work with any library that accepts a Standard Schema (tRPC, Hono,
 TanStack Form...) without a dependency.
+
+### Transport
+
+*interface* · tier: stable · `import type { Transport } from "@afora/core/client"`
+
+Where `clientOf` sends its requests: `fetchTransport` over the network,
+`handlerTransport` to a server in the same process, or any object that
+answers a {@link TransportRequest} with a `Response`. A transport that
+cannot answer rejects; `clientOf` raises that as `ContractCallFailed`.
+
+### TransportHeaders
+
+*type* · tier: stable · `import type { TransportHeaders } from "@afora/core/client"`
+
+Headers, or a function that gives them for each request (a token that changes, say).
+
+### TransportRequest
+
+*interface* · tier: stable · `import type { TransportRequest } from "@afora/core/client"`
+
+A request `clientOf` hands to its transport: the HTTP `method` in upper
+case, the `path` of the route with its `{name}` segments filled and the
+query string, the `headers` and, for a method that sends one, the JSON
+`body`. `contract` is the name of the contract it calls.
 
 ### UseCaseContract
 
@@ -5031,6 +5312,55 @@ const parsed = Signup.safeParse({
 	tags: [],
 });
 if (!parsed.issues) parsed.value.email; // "ana@example.com"
+```
+
+### clientOf
+
+*function* · tier: stable · `import { clientOf } from "@afora/core/client"`
+
+A typed client of `contracts`: one function per key, which checks the
+input with the blueprint of the contract, sends it through `transport` as
+the `route` says, and resolves with the response checked by the response
+blueprint (or list). Nothing unchecked is returned.
+
+- The `{name}` segments of `route.path` are filled from the input, the keys
+  the route reads from the query, headers and cookies go there, and the
+  other keys go to the query of a `get` (or a `delete` without
+  `body: true`) and to the JSON body of the other methods.
+- An answer with the status of the route, or one of its `statuses`, is the
+  response; a `204` route resolves with `undefined`.
+- A problem whose `type` names an exception of the contract `errors` is
+  raised as that class, with the `detail` of the problem as its message
+  and its `issues` in `details.issues`; any other answer, and a transport
+  that fails, is a `ContractCallFailed` with the `status` and the `problem`.
+
+It imports no module only a server runs: a client bundle that calls the
+API takes the contracts and this function.
+
+**Throws** {
+
+**Example**
+
+```ts
+import {
+	blueprintOf,
+	clientOf,
+	contractOf,
+	fetchTransport,
+} from "@afora/core/client";
+
+const AddTodo = contractOf({
+	name: "AddTodo",
+	route: { method: "post", path: "/todos", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ title: ctx.text })),
+	response: blueprintOf((ctx) => ({ id: ctx.string, title: ctx.text })),
+});
+
+const api = clientOf(
+	{ AddTodo },
+	{ transport: fetchTransport({ baseUrl: "https://api.example.com" }) },
+);
+const todo = await api.AddTodo({ title: "Buy milk" }); // { id, title }, checked
 ```
 
 ### contractOf
@@ -5093,6 +5423,50 @@ const UserNotFound = exceptionOf({
 const error = new UserNotFound({ source: "FindUser", details: { id: "42" } });
 error.message; // "There is no user 42."
 error.layer; // ExceptionLayers.UseCase
+```
+
+### fetchTransport
+
+*function* · tier: stable · `import { fetchTransport } from "@afora/core/client"`
+
+A transport that sends each request with `fetch` to `baseUrl` joined with
+the path of the route. `fetch` is the global one, read at each request,
+unless given; `headers` (an object, or a function called for each
+request) are sent with every request.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { fetchTransport } from "@afora/core/client";
+
+const transport = fetchTransport({
+	baseUrl: "https://api.example.com",
+	headers: () => ({ authorization: `Bearer ${localStorage.getItem("token")}` }),
+});
+```
+
+### handlerTransport
+
+*function* · tier: stable · `import { handlerTransport } from "@afora/core/client"`
+
+A transport that calls `handler.fetch(request)` in the same process,
+without a socket: a Hono app (an output built by the `hono` sink), or
+anything that answers a `Request` with a `Response`. The requests are made
+for `baseUrl` (`http://localhost` by default), joined with the path of the
+route.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { handlerTransport } from "@afora/core/client";
+
+// A Hono app, such as an output built by the `hono` sink, has this `fetch`.
+const app = { fetch: async (request: Request) => Response.json({ url: request.url }) };
+const transport = handlerTransport(app, { baseUrl: "http://localhost/api" });
 ```
 
 ### isContract
