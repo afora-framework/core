@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-beta.2 — 2026-12-09
 
 ### Contracts served by the backend (#311)
 
