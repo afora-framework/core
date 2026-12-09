@@ -28,10 +28,10 @@ import {
 } from "../spec/types";
 import { errorNameOf, isGeneric, isImported } from "../use-case";
 import {
-	entityFiles,
+	classFiles,
 	fileLayoutOf,
 	GENERATED_FILES,
-	isImportedEntity,
+	isImportedClass,
 	SCHEMA_FILES,
 	schemaFileOf,
 	useCaseFiles,
@@ -604,7 +604,7 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	const maker = e.use(entity ? "entityOf" : "recordOf");
 	return [
 		"export class ",
-		isImportedEntity(decl) ? `${decl.name}Base` : decl.name,
+		isImportedClass(decl) ? `${decl.name}Base` : decl.name,
 		" extends ",
 		[
 			maker,
@@ -633,7 +633,7 @@ function eventsDoc(decl: Decl, e: Emitter, providers: Providers): Doc[] {
 		// An entity with a class written by hand: its base, which that class extends.
 		const args = [
 			literal(entry.name),
-			isImportedEntity(decl) ? `${decl.name}Base` : decl.name,
+			isImportedClass(decl) ? `${decl.name}Base` : decl.name,
 		];
 		if (entry.handler !== undefined) {
 			const { module, name } = parseImportRef(entry.handler) as {
@@ -1010,6 +1010,10 @@ function genericUseCaseDoc(
 		}
 		if (key === "throws") {
 			props.push([key, listDoc((value as unknown[]).map(exception))]);
+			continue;
+		}
+		if (key === "sessions") {
+			props.push([key, e.ref(value as string)]);
 			continue;
 		}
 		if (key === "dependencies") {
@@ -1521,12 +1525,12 @@ export function generate(
 	// declarations go to the file of their kind, kinds that need each other
 	// sharing the later file.
 	const useCaseOwnFiles = useCaseFiles(own, scope);
-	const entityOwnFiles = entityFiles(own, scope);
-	const ownFiles = new Map([...useCaseOwnFiles, ...entityOwnFiles]);
+	const classOwnFiles = classFiles(own, scope);
+	const ownFiles = new Map([...useCaseOwnFiles, ...classOwnFiles]);
 	const fileOf = fileLayoutOf(own, scope, ownFiles);
 	const classes = new Map<string, { module: string; name: string }>();
 	for (const decl of own) {
-		if (!isImportedEntity(decl)) continue;
+		if (!isImportedClass(decl)) continue;
 		classes.set(
 			decl.name,
 			parseImportRef(
@@ -1570,7 +1574,9 @@ export function generate(
 			...own
 				.filter(
 					(decl) =>
-						(decl.kind === "useCase" || decl.kind === "entity") &&
+						(decl.kind === "useCase" ||
+							decl.kind === "entity" ||
+							decl.kind === "record") &&
 						isImported(decl.spec),
 				)
 				.map((decl) => `${decl.name}Base`),
@@ -1940,15 +1946,17 @@ export function generate(
 		const info = extendedInfo.get(ref) as { from: string };
 		exportsList.push([info.from, exportFromDoc(names, info.from)]);
 	}
-	// The entities with a file of their own: their bases, events and generated classes.
-	for (const file of entityOwnFiles.values()) {
+	// The entities and records with a file of their own: their bases, events and generated classes.
+	for (const file of classOwnFiles.values()) {
 		const from = `./${file.replace(/\.ts$/, "")}`;
 		exportsList.push([from, ["export * from ", JSON.stringify(from), ";"]]);
 	}
 	const handlers = new Map<string, Set<string>>();
 	for (const decl of own) {
 		if (
-			(decl.kind !== "useCase" && decl.kind !== "entity") ||
+			(decl.kind !== "useCase" &&
+				decl.kind !== "entity" &&
+				decl.kind !== "record") ||
 			!isImported(decl.spec)
 		) {
 			continue;

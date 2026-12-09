@@ -40,6 +40,12 @@ export interface ExpressHooks {
 	 * 401.
 	 */
 	readonly authenticator?: Authenticator;
+	/**
+	 * Repositories by name, for `auth.check` to read the one it names;
+	 * they come before the repositories of the application that serves the
+	 * output (an output served outside an application needs them).
+	 */
+	readonly repositories?: Readonly<Record<string, unknown>>;
 	/** Express middlewares (`cors()`, `helmet()`, your own), run in order before every route of the sink. */
 	readonly middlewares?: readonly RequestHandler[];
 	/**
@@ -194,7 +200,7 @@ function expressPath(path: string): string {
  *
  * The body is read as text and parsed by the table, so it needs no
  * `express.json()`; behind one, the parsed body is used. `hooks` (the second
- * argument) holds what is not JSON: `authenticator`, `middlewares` and an
+ * argument) holds what is not JSON: `authenticator`, `repositories` (for `auth.check`), `middlewares` and an
  * `app` to add the routes to.
  */
 export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
@@ -204,6 +210,7 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 		const table = compileRoutes(operations, options, context, {
 			source: "express",
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
+			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
 		});
 		const app = hooks?.app ?? createExpress();
 		if (!hooks?.app) app.disable("x-powered-by");

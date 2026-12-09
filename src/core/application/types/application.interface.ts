@@ -266,6 +266,21 @@ export interface ApplicationReplacementSettings<
 	readonly publishers?: Readonly<Record<string, IEventPublisher>>;
 }
 
+/**
+ * The options of `app.with`. `complete: true` holds the fake of each
+ * repository it replaces to every action the repository declares, and
+ * `complete: ["Payments"]` only those of the keys named; a fake that lacks
+ * one throws `InvalidApplicationDeclaration`. Without it, an action a fake
+ * leaves out runs on the real repository.
+ */
+export interface ApplicationReplacementOptions<
+	Collections extends ApplicationCollections,
+> {
+	readonly complete?:
+		| boolean
+		| readonly (keyof Collections["repositories"] & string)[];
+}
+
 /** Carries the types of the service factories of an application; never set at run time. */
 declare const ApplicationServiceTypes: unique symbol;
 
@@ -360,11 +375,15 @@ export interface IApplication<
 	 * `get`. This one is left as it is; `extend` keeps the replacements.
 	 *
 	 * @throws {@link UnregisteredApplicationReference} when a key is not registered.
-	 * @throws {@link InvalidApplicationDeclaration} when a replacement is of the wrong kind.
+	 * With `options.complete`, the fake of a repository it names must give
+	 * every action the repository declares.
+	 *
+	 * @throws {@link InvalidApplicationDeclaration} when a replacement is of the wrong kind, or lacks an action `complete` asks for.
 	 * @throws {@link InvalidApplicationEnvironment} when the variables of an environment do not satisfy its blueprint.
 	 */
 	with(
 		replacements: ApplicationReplacementSettings<Collections>,
+		options?: ApplicationReplacementOptions<Collections>,
 	): IApplication<Name, Collections, Services>;
 	/** A format-neutral, JSON-serializable graph of its declarations. */
 	describe(): ApplicationDescription;
@@ -610,9 +629,9 @@ export interface RecordDescription {
 	/** The `previousNames` of an entity; present only when it has some. */
 	readonly previousNames?: readonly string[];
 	/**
-	 * `"class"` when the registered class of an entity extends the class
-	 * `entityOf` made with members of its own (methods, getters); absent for
-	 * that class itself or an empty subclass of it.
+	 * `"class"` when the registered class of an entity or a record extends the
+	 * class `entityOf` or `recordOf` made with members of its own (methods,
+	 * getters); absent for that class itself or an empty subclass of it.
 	 */
 	readonly implementation?: "class";
 }

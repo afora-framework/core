@@ -49,7 +49,7 @@ describe("an entity with a class written by hand: validation", () => {
 		expect(codes(base())).toEqual([]);
 	});
 
-	test("a record takes no implementation", () => {
+	test("a record takes an implementation too (#200)", () => {
 		const spec = base();
 		spec.records = {
 			Note: {
@@ -57,7 +57,7 @@ describe("an entity with a class written by hand: validation", () => {
 				implementation: { import: "../note#Note" },
 			},
 		};
-		expect(codes(spec)).toEqual(["unknown_key@records.Note.implementation"]);
+		expect(codes(spec)).toEqual([]);
 	});
 
 	test("an implementation is an import", () => {

@@ -205,6 +205,17 @@ describe("mcpTools sink", () => {
 			mcpTools({ name: "a", version: "1", extra: 1 } as never),
 		).toThrow();
 		expect(() => build({ include: ["Nope.x"] })).toThrow();
+		// auth.check of the HTTP sinks is refused, never ignored (#193).
+		expect(() =>
+			mcpTools({
+				name: "a",
+				version: "1",
+				auth: {
+					jwt: { secret: { env: "AFORA_MCP_CHECK_SECRET" } },
+					check: { repository: "Members", versionFrom: "v" },
+				},
+			} as never),
+		).toThrow(/auth\.check/);
 		expect(
 			stageDescriptionOf(mcpTools({ name: "a", version: "1" })),
 		).toMatchObject({

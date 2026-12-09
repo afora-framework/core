@@ -35,6 +35,12 @@ export interface ElysiaHooks {
 	 * `public`; without it (and without `auth`) those operations answer 401.
 	 */
 	readonly authenticator?: Authenticator;
+	/**
+	 * Repositories by name, for `auth.check` to read the one it names;
+	 * they come before the repositories of the application that serves the
+	 * output (an output served outside an application needs them).
+	 */
+	readonly repositories?: Readonly<Record<string, unknown>>;
 	/** Elysia plugins (`cors()`, an instance with `onBeforeHandle`, your own), used in order before the routes of the sink. */
 	readonly middlewares?: readonly ElysiaPlugin[];
 	/**
@@ -170,7 +176,7 @@ function elysiaPath(path: string): string {
  * The routes carry no Elysia schema: the blueprint of each use case
  * validates, once, and the body reaches the table as the text that was
  * sent. `hooks` (the second argument) holds what is not JSON:
- * `authenticator`, `middlewares` (Elysia plugins) and an `app` to add the
+ * `authenticator`, `repositories` (for `auth.check`), `middlewares` (Elysia plugins) and an `app` to add the
  * routes to.
  */
 export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({
@@ -180,6 +186,7 @@ export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({
 		const table = compileRoutes(operations, options, context, {
 			source: "elysia",
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
+			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
 		});
 		// Elysia types every route of an app; the routes here come from data.
 		let app = (hooks?.app ?? new Elysia()) as unknown as Routable;

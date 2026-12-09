@@ -137,6 +137,7 @@ describe("catalog", () => {
 				"dependencies",
 				"throws",
 			],
+			ids: { input: ["id"], response: ["item.id"] },
 		});
 	});
 

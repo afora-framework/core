@@ -20,6 +20,12 @@ const HASHES: Readonly<Record<JwtAlgorithm, string>> = {
 };
 const MIN_SECRET = 32;
 const DEFAULT_EXPIRES_IN = 900;
+/**
+ * The claim of a token that holds the token version of its entity (the
+ * `token.versionFrom` of `login`), which `refresh` and `auth.check` compare
+ * with the one stored.
+ */
+export const VERSION_CLAIM = "ver";
 /** The claims of a token that are not claims of the caller. */
 export const REGISTERED: ReadonlySet<string> = new Set([
 	"sub",

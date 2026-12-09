@@ -36,6 +36,12 @@ export interface FastifyHooks {
 	 * `public`; without it (and without `auth`) those operations answer 401.
 	 */
 	readonly authenticator?: Authenticator;
+	/**
+	 * Repositories by name, for `auth.check` to read the one it names;
+	 * they come before the repositories of the application that serves the
+	 * output (an output served outside an application needs them).
+	 */
+	readonly repositories?: Readonly<Record<string, unknown>>;
 	/** `onRequest` hooks, run in order before every route of the sink. */
 	readonly middlewares?: readonly onRequestHookHandler[];
 	/**
@@ -131,7 +137,7 @@ function fastifyPath(path: string): string {
  * The routes live in a plugin of their own, where the body is read as text
  * (the table parses it, so an invalid one is a problem like the others), so
  * the content type parsers of the instance are not touched. `hooks` (the
- * second argument) holds what is not JSON: `authenticator`, `middlewares`
+ * second argument) holds what is not JSON: `authenticator`, `repositories` (for `auth.check`), `middlewares`
  * (`onRequest` hooks) and an `app` to add the routes to.
  */
 export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
@@ -141,6 +147,7 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 		const table = compileRoutes(operations, options, context, {
 			source: "fastify",
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
+			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
 		});
 		const app = hooks?.app ?? Fastify();
 		if (!hooks?.app) {

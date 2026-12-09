@@ -27,6 +27,11 @@ import type {
 	IBlueprintPlugin,
 } from "./blueprint-plugin.interface";
 
+/** `Value`, or `undefined` too when `Optional` is `true`. */
+type OptionalValue<Value, Optional extends boolean> = Optional extends true
+	? Value | undefined
+	: Value;
+
 /** Any blueprint, whatever its properties, optional or not. */
 // biome-ignore lint/suspicious/noExplicitAny: any blueprint, whatever its properties
 export type AnyBlueprint = IBlueprint<any, boolean>;
@@ -562,11 +567,12 @@ export interface IBlueprint<
 	 */
 	safeParse(
 		value: unknown,
-	): ParseResult<
-		Optional extends true
-			? BlueprintValue<Properties> | undefined
-			: BlueprintValue<Properties>
-	>;
+	): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>;
+	/**
+	 * The value `safeParse` gives for `value`, or throws `InvalidBlueprintValue`
+	 * with its issues in `details.issues`.
+	 */
+	parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>;
 	/**
 	 * The Standard Schema of the blueprint: `validate` gives the handled object,
 	 * its records as instances, or the issues that reject the value; an optional
@@ -576,9 +582,7 @@ export interface IBlueprint<
 		Optional extends true
 			? BlueprintInput<Properties> | undefined
 			: BlueprintInput<Properties>,
-		Optional extends true
-			? BlueprintValue<Properties> | undefined
-			: BlueprintValue<Properties>
+		OptionalValue<BlueprintValue<Properties>, Optional>
 	>;
 	/**
 	 * A new blueprint with the fields of this one and of `blueprints`; a later
@@ -649,6 +653,8 @@ export interface IBlueprintList<
 	>;
 	/** Same result as `~standard.validate`: `{ value }` or `{ issues }`, paths from the index. */
 	safeParse(value: unknown): ParseResult<ListShape<Item, "value", Optional>>;
+	/** The value `safeParse` gives, or throws `InvalidBlueprintValue` with its issues in `details.issues`. */
+	parse(value: unknown): ListShape<Item, "value", Optional>;
 }
 
 /** The value of a list, e.g. `Article[]` for `listOf(Article)`. */
@@ -697,6 +703,8 @@ export interface IBlueprintVariant<
 	safeParse(
 		value: unknown,
 	): ParseResult<VariantShape<Key, Variants, "value", Optional>>;
+	/** The value `safeParse` gives, or throws `InvalidBlueprintValue` with its issues in `details.issues`. */
+	parse(value: unknown): VariantShape<Key, Variants, "value", Optional>;
 }
 
 type VariantShape<

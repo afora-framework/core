@@ -1,4 +1,9 @@
-import { catalog, identityKeysOf, recordPlugin } from "./catalog";
+import {
+	catalog,
+	identityKeysOf,
+	numericPluginChangeKeys,
+	recordPlugin,
+} from "./catalog";
 import { checkCommand } from "./command";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
@@ -58,8 +63,8 @@ import {
 } from "./spec/types";
 import { checkException, checkUseCase } from "./use-case";
 import {
-	entityFileIssues,
-	entityFiles,
+	classFileIssues,
+	classFiles,
 	fileLayoutOf,
 	generatedFileIssues,
 	useCaseFileIssues,
@@ -507,7 +512,7 @@ function keysOf(decl: Decl): string[] {
 function numericChangeKeysOf(decl: Decl, scope: Scope): string[] {
 	const fields = fieldsOfDecl(decl) ?? {};
 	const change = Array.isArray(decl.spec.change) ? decl.spec.change : [];
-	return change.filter((key): key is string => {
+	const own = change.filter((key): key is string => {
 		if (typeof key !== "string") return false;
 		const field = fields[key];
 		if (field?.kind !== "type" || field.list) return false;
@@ -517,6 +522,14 @@ function numericChangeKeysOf(decl: Decl, scope: Scope): string[] {
 			(root.info.schemaType === "number" || root.info.schemaType === "integer")
 		);
 	});
+	// A plugin's numeric change keys count too (the `generation` of `session`).
+	const plugins = Array.isArray(decl.spec.plugins) ? decl.spec.plugins : [];
+	return [
+		...own,
+		...plugins.flatMap((name) =>
+			typeof name === "string" ? numericPluginChangeKeys(name) : [],
+		),
+	];
 }
 
 function uniqueKeysOf(decl: Decl, scope: Scope): Set<string> {
@@ -784,7 +797,14 @@ function checkFieldsOf(
 					"implementation",
 				]
 			: owner === "record"
-				? ["fields", "sensitive", "unique", "change", "plugins"]
+				? [
+						"fields",
+						"sensitive",
+						"unique",
+						"change",
+						"plugins",
+						"implementation",
+					]
 				: ["fields"];
 	for (const key of keys) {
 		if (!allowed.includes(key)) {
@@ -890,7 +910,10 @@ function checkRecord(
 		checkEntitySchema(decl.name, decl.spec, path, issues);
 	}
 
-	if (owner === "entity" && decl.spec.implementation !== undefined) {
+	if (
+		(owner === "entity" || owner === "record") &&
+		decl.spec.implementation !== undefined
+	) {
 		const implementation = decl.spec.implementation;
 		const implPath = [...path, "implementation"];
 		if (!isObject(implementation) || !isImportObject(implementation)) {
@@ -898,7 +921,7 @@ function checkRecord(
 				issue(
 					implPath,
 					"invalid_implementation",
-					'"implementation" of an entity is { "import": "./file.ts#Class" }: the class written by hand that extends the generated base.',
+					`"implementation" of ${owner === "entity" ? "an entity" : "a record"} is { "import": "./file.ts#Class" }: the class written by hand that extends the generated base.`,
 				),
 			);
 		} else {
@@ -1705,16 +1728,11 @@ function check(
 	// The files of the use cases and entities hand-written classes need, and imports of generated files.
 	const useCases = useCaseFiles(own, scope);
 	issues.push(...useCaseFileIssues(useCases, scope));
-	const entities = entityFiles(own, scope);
-	const files = new Map([...useCases, ...entities]);
+	const classes = classFiles(own, scope);
+	const files = new Map([...useCases, ...classes]);
 	if (!issues.some((i) => i.code === "cycle")) {
 		issues.push(
-			...entityFileIssues(
-				entities,
-				own,
-				scope,
-				fileLayoutOf(own, scope, files),
-			),
+			...classFileIssues(classes, own, scope, fileLayoutOf(own, scope, files)),
 		);
 	}
 	const dir = isObject(input.output) ? input.output.dir : DEFAULT_OUTPUT_DIR;

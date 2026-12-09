@@ -229,6 +229,7 @@ describe("catalog", () => {
 	test("lists the layers and the core exceptions", () => {
 		const c = catalog();
 		expect(c.exceptionLayers).toContain("use-case");
+		expect(c.exceptionLayers).toContain("service");
 		expect(c.coreExceptions).toContain("RepositoryUniqueViolation");
 		expect(c.coreExceptions).not.toContain("Exception");
 		expect(c.reservedDeclarationNames).toContain("RepositoryUniqueViolation");
@@ -248,6 +249,14 @@ describe("validation", () => {
 	};
 	const steps = (copy: Draft, name = "Register") =>
 		copy.useCases[name].implementation.steps as Draft[];
+
+	test("an exception may declare the layer service (#187)", () => {
+		const spec = edit((c) => {
+			c.exceptions.InvalidCredentials.layer = "service";
+		});
+		expect(codes(spec)).toEqual([]);
+		expect(Value.Check(specSchema, spec)).toBe(true);
+	});
 
 	const table: [string, (copy: Draft) => void, string][] = [
 		[

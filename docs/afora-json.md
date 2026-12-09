@@ -56,6 +56,21 @@ An entity takes `"id"`, how its ids are made: `"uuid7"` (the default, as when it
 
 The spec therefore says the type of an id on the wire: a string for `"uuid7"`, `"uuid"` and `"key"`, and an integer (a JSON number) for `"serial"`. A client built from the spec types the `id` of an entity from it, as `string` or `number`, and need not accept any JSON. `catalog().idStrategies` lists the values with their `wire` type, and `idWireTypeOf(entity)` reads it from a declaration (`"string"` when `id` is left out). `toOpenAPI` and `jsonSchemaOf` give the generated entity the same type (`type: "string"` or `type: "integer"`), which the tests of `@afora/codegen` compare.
 
+Each use case says where its ids are. `useCaseIdsOf(spec, name)` gives the paths of its input and its response that hold an id, dotted with `[]` for the item of a list, each with the wire type of its entity: an entity is given whole (its `id`, and the ids of the entities it holds), a standard use case takes the entity of a key by its id (`authorId`), and a field of type `id` is a string. For a spec whose `serial` `Post` holds a `uuid7` `Author` (`"author": "Author"`), served by the standard `get` and `create`:
+
+```ts
+import { type Spec, useCaseIdsOf } from "@afora/codegen";
+
+declare const spec: Spec;
+
+useCaseIdsOf(spec, "GetPost");
+// { input: { id: "integer" }, response: { "item.id": "integer", "item.author.id": "string" } }
+useCaseIdsOf(spec, "CreatePost");
+// { input: { authorId: "string" }, response: { "item.id": "integer", "item.author.id": "string" } }
+```
+
+`catalog().useCases` lists, for each standard use case, the paths that hold the id of its own entity (`ids: { input: ["id"], response: ["item.id"] }` for `get`, `items[].id` for `list`), and `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) shows the same per operation, read from the file or from the application. The paths are those `toOpenAPI` describes, which the tests compare.
+
 ```json
 {
 	"entities": {
@@ -482,6 +497,45 @@ So that the base has no import cycle, every generated entity it needs through it
 
 `app.describe().entities.Booking.implementation` is `"class"` when the registered class adds members of its own to the class `entityOf` made (an empty subclass, as generated code writes, does not). Extraction then needs `entities.Booking` in `imports`, and gives the same spec back.
 
+A record with methods names its class the same way:
+
+<!-- docs:code generate: places
+{
+	"version": 1,
+	"name": "places",
+	"output": { "dir": "src/domain" },
+	"records": {
+		"Address": {
+			"fields": { "street": "text", "zip": "text" },
+			"implementation": { "import": "../handlers/address#Address" }
+		}
+	},
+	"entities": { "Hotel": { "fields": { "name": "text", "address": "Address", "others": "Address[]" } } },
+	"repositories": { "Hotels": { "entity": "Hotel", "actions": ["create", "findById"] } }
+}
+-->
+
+```json afora:records
+"Address": {
+	"fields": { "street": "text", "zip": "text" },
+	"implementation": { "import": "../handlers/address#Address" }
+}
+```
+
+<!-- docs:code file: places/src/handlers/address.ts -->
+```ts
+// src/handlers/address.ts
+import { AddressBase } from "../domain/address.record";
+
+export class Address extends AddressBase {
+	format(): string {
+		return `${this.street}, ${this.zip}`;
+	}
+}
+```
+
+`generate` writes `export class AddressBase extends recordOf(...) {}` in `src/domain/address.record.ts`, and every field, list, variant and entity that names `Address`, and `application.ts`, use your class, so `hotel.address.format()` works on what a repository gives back. The rules of entities hold: `import_cycle`, `file_collision`, `generated_file`, and `name_collision` for a declaration named `AddressBase`. `app.describe().records.Address.implementation` is `"class"` when the class declares members of its own. Extraction differs in one point: it writes the `implementation` only when `imports` maps `records.Address`. Without the mapping the record is extracted as before, as a generated class without its methods, so an extraction that worked keeps working.
+
 ## Standard use cases
 
 A use case that a [standard use case](std-use-cases.md) covers is declared by naming it and the repository it is for, in place of its input, response and steps:
@@ -561,7 +615,7 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
 - **A status chosen at run time.** `"route": { "method": "get", "path": "/health", "statuses": [503] }` declares the other statuses the use case may answer with, each with the same response; an entry that is not a 2xx with a body (not `204` or `205`), a 4xx or a 5xx, that is `400` or `500` (kept for problems), a duplicate or the route `status` is an `invalid_route` issue. The status itself is chosen with `withStatus(503, body)`, in a hand-written `execute` or in the function of a `run` step whose result the `return` step gives (see [A status chosen at run time](use-cases.md#a-status-chosen-at-run-time)).
 - **Checked against the spec.** For a use case written in the spec, each key a route places must be a key of the input (`setCookie`, of the response), no key may have two places, the `owner` of an access must name an input key and its `context` keys must be in the context: `invalid_route` and `invalid_access`. For a standard use case only the shape is checked, since its input follows the repository; the generated code checks the rest when it loads.
 - **The route of a sink still wins.** The `route` option of a `hono` (or `fastify`, `express`, `elysia`, `openapi`) stage, by operation id, overrides the method, path, status, `statuses` and `body` (a `delete` that reads a JSON body), as in TypeScript.
-- **Tokens.** `login` and `refresh` take `"token": { "secret": { "env": "JWT_SECRET" }, ... }` in `options`, and a sink `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" } } }`; the secret is always the name of an environment variable (see [Tokens and sessions](auth.md#tokens-and-sessions)). `"versionFrom"` and `"rotate"` in `token` end sessions: `logout` (with `"owner": { "key": "id", "context": "userId" }`) and `changePassword` take `"token": { "versionFrom": "sessionVersion" }` to add 1 to that version (a required integer of the entity, in its `change` and `sensitive`), and the repository lists `increment`.
+- **Tokens.** `login` and `refresh` take `"token": { "secret": { "env": "JWT_SECRET" }, ... }` in `options`, and a sink `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" } } }`; the secret is always the name of an environment variable (see [Tokens and sessions](auth.md#tokens-and-sessions)). `"versionFrom"` and `"rotate"` in `token` end sessions: `logout` (with `"owner": { "key": "id", "context": "userId" }`) and `changePassword` take `"token": { "versionFrom": "sessionVersion" }` to add 1 to that version (a required integer of the entity, in its `change` and `sensitive`), and the repository lists `increment`. The sink option `"check": { "repository": "Members", "versionFrom": "sessionVersion" }` beside `"jwt"` checks the access token against that version on each request; the repository is the one the application registers under that name (see [Checking the token on each request](auth.md#checking-the-token-on-each-request)). `login`, `refresh` and `logout` take `"sessions": "Devices"`, the name of a repository whose entity has the plugin `"session"` and lists `create`, `findById`, `increment` and `delete` ([Sessions per device](auth.md#sessions-per-device)); the validator refuses another (`invalid_generic_option`), and `extractSpec` writes the name back.
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.
 
 ## Catalogs: providers, stages and event policies
@@ -605,7 +659,7 @@ What the spec and the round trip do not cover. Each is reported by an issue or a
 - **A `run` with `args` declares `params`.** `"params"` is a blueprint by name or `{ "fields": {...} }` whose fields match the `args` by position: the args are parsed before the function is called, and a wrong one throws `InvalidUseCaseStep` instead of reaching the function. `check` reports `run_without_params` for a `run` with `args` and no `params`, and `invalid_args` when the counts differ; a `run` without `args` needs no `params`. See [use cases](use-cases.md#steps).
 - **Transactions are checked at run time.** `"transaction": true` needs a provider with transactions; the provider is unknown when the spec is validated, so `commandOf` throws `InvalidCommandDeclaration` when the code runs, not `validateSpec`.
 - **Constructs the core does not describe.** A `change` on a plugin key and the order of `plugins` are not recovered.
-- **Entity methods are written by hand.** An entity with methods names its class with `implementation` (see [Entities with methods](#entities-with-methods)); records take no `implementation`, so a record with methods is extended in a file of your own, and the generated code uses the generated class.
+- **Entity methods are written by hand.** An entity with methods names its class with `implementation` (see [Entities with methods](#entities-with-methods)); a record with methods does the same (see [Entities with methods](#entities-with-methods)), and is extracted without its class unless `imports` maps it.
 - **Generated code needs TypeScript 5.5 or newer** to type-check.
 - **Extension by path.** `"extends": ["../auth/afora.json", "@acme/auth"]` takes the declarations of other specs; the same name for different declarations is a conflict, and the same declaration reached twice is registered once. The generated `application.ts` extends their `App`. A package that a workspace links into `node_modules` (`packages/lib` as `@acme/lib`) is extended by its name:
 

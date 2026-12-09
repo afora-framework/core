@@ -19,6 +19,34 @@ An application that `afora.json` describes further: entities with methods and th
 - `invoke` of an output's operation without access rules passes only the context and the caller to its command, as an operation with `access` does (#175). See [Outputs](docs/outputs.md).
 - Assigning a method of a repository (`Users.findMany = ...`) throws `RepositoryIsFrozen` instead of the engine's `TypeError`. The actions of a repository are now accessors on the prototype of its declared class, and they cannot be configured (#177). See [Spying on the database](docs/testing.md#spying-on-the-database).
 
+### A Service layer (#187)
+
+- `ExceptionLayers.Service` (`"service"`) is the layer of an error of a service the application calls that is not its own storage. It passes through use cases as any layer does, `statusOf` gives 500 (or the status in `statuses`, or 422 when declared in `errors`) and `problemOf` carries `layer: "service"`. The set of layers stays closed. In `afora.json`, an exception may declare `"layer": "service"`. See [Exceptions](docs/exceptions.md).
+
+### Money from and to a decimal string (#196)
+
+- `moneyFromDecimal(value, currency)` and `moneyToDecimal(amount, currency)` convert between a decimal string of major units (`"12.34"`) and the integer of minor units, by the decimals of the currency, with no rounding. `InvalidMoneyAmount` (layer `property`) is thrown for a string that is not a plain decimal of that currency or an amount that is not a safe integer. The wire of `moneyOf` is unchanged. See [Std properties](docs/std-properties.md#money).
+
+### Sessions per device (#215)
+
+- `login`, `refresh` and `logout` take `sessions`, a repository of an entity with the new `session` record plugin (`subject`, `generation`; `ctx.session`) and the actions `create`, `findById`, `increment` and `delete`. Each login stores a session, and its refresh token carries `sid`, `gen` and `jti`. Experimental. See [Sessions per device](docs/auth.md#sessions-per-device).
+- `refresh` uses a session once: it adds 1 to the generation with `increment` and accepts the token only when the stored value is the one it carries plus 1, so the check holds under concurrency on the in-memory provider, drizzle and DynamoDB. A refresh token used again, two refreshes of one token at once included, deletes the session: every refresh token of it is refused. There is no grace window.
+- `logout` with `sessions` takes `{ refreshToken }` and ends that session only; a token that does not verify changes nothing. Other devices keep their sessions.
+- A `logout` with `sessions` run where no `login` or `refresh` of the same entity and sessions repository is declared throws `UseCaseUnavailable` instead of answering as if it ended the session.
+- A `refresh` declared without `sessions` refuses a refresh token that names a session, so a session's token is used once and not after its logout whatever refresh it reaches.
+- `sessions` composes with `token.versionFrom` (an increment of the version still ends every session). It throws `UseCaseUnavailable` at declaration with `token.rotate`, without `token.refresh`, or for a repository without the plugin or one of the actions. Without `sessions`, tokens and steps do not change.
+- In `afora.json`, `"sessions": "<Repository>"` names the repository, and an entity takes `"plugins": ["session"]`; `@afora/codegen` validates, generates and extracts it, and counts the numeric change keys of a plugin for `increment`.
+
+### A token checked on each request (#193)
+
+- The HTTP sinks take `auth.check: { repository, versionFrom }`, JSON beside `auth.jwt`: on each request with a token, the sink reads the entity of the token and answers 401 when it is gone, when its token version is not the one the token carries, or when the read fails, without saying why. A request with no token reads nothing. Experimental. See [Checking the token on each request](docs/auth.md#checking-the-token-on-each-request).
+- The repository is the one the application that serves the output registers under that name, bound to its provider (`StageContext.repositories`); `CompileRoutesSettings.repositories`, and the `repositories` hook of `@afora/hono`, `@afora/express`, `@afora/fastify` and `@afora/elysia`, give it outside an application and come first. A name found nowhere throws `InvalidOutputStage` when the output is built. `mcpTools` refuses the option.
+- With `token.versionFrom`, the access token now carries the version in its `ver` claim too (it was only in the refresh token), and `token.claims` cannot name `ver` then.
+
+### `takesTokenKeys` is checked per process (#216)
+
+- The record of the keys a token is made from stays per process, across applications, since two applications can share one database: [docs/auth.md](docs/auth.md) says so and why, and a test pins it.
+
 ### A command registers its use cases (#194)
 
 - Registering a command in `applicationOf({ commands })` also registers the use cases it holds, whether written by hand or made by a use case plugin (`ctx.create(Posts)`), under their `useCaseName`. They go through the checks of any other use case: their dependencies must be registered, and two different use cases with one name throw `ApplicationConflict`. Listing one in `useCases` as well stays valid, and the class is registered once. The type of `app.useCases` does not change: reach such a use case as `app.commands.Blog.useCases.create`. See [Commands](docs/commands.md) and [Applications](docs/applications.md).
@@ -26,7 +54,8 @@ An application that `afora.json` describes further: entities with methods and th
 
 ### A repository says why it cannot be patched (#177)
 
-- `RepositoryIsFrozen` (layer `repository`, `details: { repository, member }`) is thrown when a method of a repository is assigned. Its message names `spyProvider`, the overrides of `execute` and [Spying on the database](docs/testing.md#spying-on-the-database). A spy that redefines the property (`vi.spyOn`, `jest.spyOn`, `spyOn` of `bun:test`) is stopped by the engine before afora is asked. [Troubleshooting](docs/troubleshooting.md#testing) lists the message of each runner, and the answer is the same for all of them: spy on the provider, or replace the method for one call.
+- `RepositoryIsFrozen` (layer `repository`, `details: { repository, member }`) is thrown when a method of a repository is assigned. Its message names `spyProvider`, the overrides of `execute` and [Spying on the database](docs/testing.md#spying-on-the-database). A spy that redefines the property (`vi.spyOn`, `jest.spyOn`) throws it too: a repository is now a `Proxy` over the frozen object, with `set` and `defineProperty` traps and no `get` or `has` trap, so reads, `in`, `instanceof` and its identity are those of the object. `spyOn` of `bun:test` does not go through a `Proxy` and keeps Bun's own message (`does not support accessor properties yet`); it never replaces the method silently. `delete` of a member changes nothing and does not throw, since vitest and jest restore a failed spy by deleting it. [Troubleshooting](docs/troubleshooting.md#testing) lists the message of each runner, and the answer is the same for all of them: spy on the provider, or replace the method for one call.
+- The bench compares three repository rows with the base on a pull request (`findById`, `update` and a use case's `findById`, awaited, on an in-memory store of 1,000 rows); a row over 1.1x its base fails, as `blueprint.safeParse` does. `examples/interop` runs vitest and jest on a repository (`bun run test:interop`).
 
 ### A clock (#172)
 
@@ -52,6 +81,7 @@ An application that `afora.json` describes further: entities with methods and th
   - An environment is checked by its blueprint when `with` is called.
   - A key the application does not register throws `UnregisteredApplicationReference`, and a value of the wrong kind throws `InvalidApplicationDeclaration`.
   - `describe().replacements` gives each one as `{ kind: "opaque" }`.
+  - `app.with(replacements, { complete: true })` holds the fake of each repository it replaces to every action the repository declares, and `{ complete: ["Payments"] }` only the keys named; a fake that lacks one throws `InvalidApplicationDeclaration` naming the repository and each missing action. Without it, a method the fake leaves out runs on the real repository. The options are typed `ApplicationReplacementOptions`.
   - The derived application shares the providers of `app`, as `extend()` does, so in a test give it to `testApplicationOf` for a store of its own.
 
   See [Replacing registrations](docs/applications.md#replacing-registrations) and [Testing](docs/testing.md#replacing-registrations).
@@ -94,9 +124,10 @@ An application that `afora.json` describes further: entities with methods and th
 
 - `dynamoDbProvider({ legacy: { entityPk, markerSk, markerPk? } })` reads a table whose entities and markers a hand-written provider wrote under other keys, as afora-cms did, and moves it while the application runs: reads see both layouts, writes go to the current keys and delete the legacy items in the same transaction, and a unique value stays unique across both layouts during the move, each write checking both markers inside its transaction. `app.migrate({ mode: "apply" })` moves what is left (the provider's `migrate` takes the plan and still writes the GSI keys of #260), and `provider.legacyRemaining(context)` says how many entities are left, which the report of `app.migrate` gives for each entity as `legacyRemaining` (in `check`, what `apply` would move; in `apply`, what is left); once it gives 0, the option is removed. `EntityMigrationReport.legacyRemaining` is present only for a provider with a method `legacyRemaining(context)`. `migrateTable({ client, from, to, contexts, legacy })` copies a table to a new one in the current layout instead, leaving the source as it was. See [the dynamodb README](packages/dynamodb/README.md#adopting-a-table-written-by-hand).
 
-### `safeParse` on lists and variants (#188)
+### `safeParse` and `parse` on lists and variants (#188)
 
-- What `listOf` and `variantOf` return, and their `optionalOf` forms, have `safeParse(value)`. It gives `{ value }` or `{ issues }`, the same result and the same issues as `~standard.validate`; for a list, the path of an issue starts at the index (`[1, "id"]`). There is no throwing `parse`. See [Blueprints](docs/blueprints.md).
+- What `listOf` and `variantOf` return, and their `optionalOf` forms, have `safeParse(value)`. It gives `{ value }` or `{ issues }`, the same result and the same issues as `~standard.validate`; for a list, the path of an issue starts at the index (`[1, "id"]`). See [Blueprints](docs/blueprints.md).
+- Blueprints, lists and variants, and their `optionalOf` forms, have `parse(value)` too: the value `safeParse` gives, or it throws `InvalidBlueprintValue` (layer `blueprint`, exported by `@afora/core` and `@afora/core/client`). Its `details.issues` are the issues of `safeParse` (not enumerable, as in `InvalidRecordValue`), its message comes from the first, and `statusOf` answers 400. `parse` is not an enumerable key, so a spread copy of a list gets its own. Record classes do not get it: their constructor already throws `InvalidRecordValue`.
 - `AnyParsable` is the type of anything that parses: a blueprint, a list, a variant or a record class. It needs only `safeParse` and `~standard`. `AnyBlueprint` does not change.
 
 ### An exception layer for interfaces (#187)
@@ -164,10 +195,12 @@ An application that `afora.json` describes further: entities with methods and th
 - `entityOf(blueprint, { emits })` declares the events the methods of an entity raise: a definition, a list, or a function that gives either, so the definitions may follow the class. Nothing queues them and `emit` still accepts an event that is not listed: `emits` tells `describe()`, the spec and the tools built on it which events the entity can raise. `describe().entities.<Name>.events` lists them under `emits`. See [Entities](docs/entities.md).
 - `describe().entities.<Name>.implementation` is `"class"` when the registered class adds members of its own (methods, getters) to the class `entityOf` made; an empty subclass is described as the class it extends.
 - `afora.json`: an entity names its class written by hand with `implementation` (`{ "import": "../handlers/booking#Booking" }`), and its events take `emits`. `generate` writes `<Name>Base` in `<kebab-name>.entity.ts`, your class extends it, and the repositories, fields, `build` steps and `application.ts` use your class. Extraction gives the same spec back. See [Entities with methods](docs/afora-json.md#entities-with-methods).
+- Records take `implementation` too: `generate` writes `<Name>Base` in `<kebab-name>.record.ts`, and the fields, lists, variants and entities that name the record, and `application.ts`, use your class. `describe().records.<Name>.implementation` is `"class"` when the record class declares members of its own. Extraction writes the `implementation` only when `imports` maps `records.<Name>`; without the mapping a record is extracted as before.
 
 ### The wire type of an id (#189)
 
 - In `afora.json`, the `id` of an entity declares its type on the wire: a string for `"uuid7"`, `"uuid"` and `"key"`, an integer for `"serial"`. A client built from the spec types an `id` as `string` or `number`, and need not accept any JSON. `toOpenAPI` and `jsonSchemaOf` give the generated entity the same type, and `@afora/codegen` gives it with `idWireTypeOf(entity)` and `catalog().idStrategies`. See [Ids](docs/afora-json.md#ids).
+- Each use case says where its ids are on the wire: `useCaseIdsOf(spec, name)` of `@afora/codegen` gives the paths of its input and response that hold an id (`id`, `authorId`, `item.id`, `items[].author.id`), each `"string"` or `"integer"`, and `catalog().useCases` lists the paths of the id of each standard use case's entity. `afora_project` of `@afora/mcp` shows `id: { strategy, wire }` on each entity and `ids` on each operation, from the file or the application, and its drift reports an entity whose ids are made another way. The paths are those `toOpenAPI` describes.
 
 ### MCP tools over HTTP (#245, #217)
 

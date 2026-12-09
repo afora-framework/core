@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 595 exports.
+Tier: stable. 600 exports.
 
 ### Access
 
@@ -198,6 +198,16 @@ What an application gives the factories it runs on start (`providerFrom`,
 
 The application provider is made by `providerFrom` and the application has
 not been started: `await app.start()` creates it.
+
+### ApplicationReplacementOptions
+
+*interface* · tier: stable · `import type { ApplicationReplacementOptions } from "@afora/core"`
+
+The options of `app.with`. `complete: true` holds the fake of each
+repository it replaces to every action the repository declares, and
+`complete: ["Payments"]` only those of the keys named; a fake that lacks
+one throws `InvalidApplicationDeclaration`. Without it, an action a fake
+leaves out runs on the real repository.
 
 ### ApplicationReplacementSettings
 
@@ -973,6 +983,8 @@ What the {@link Exception } constructor takes: the scope (`layer` and
 *enum* · tier: stable · `import { ExceptionLayers } from "@afora/core"`
 
 The layer of the application an exception was raised or passed through.
+The set is closed: only afora's own layers, and a package cannot declare
+one of its own.
 
 ### ExceptionMessage
 
@@ -1325,6 +1337,15 @@ An integer. Narrow it with `Integer.with({ min, max })`.
 `app.start()` found environments whose variables are missing or rejected;
 `details.environments` gives the keys of each, by name.
 
+### InvalidBlueprintValue
+
+*const* · tier: stable · `import { InvalidBlueprintValue } from "@afora/core"`
+
+`parse` of a blueprint, a list or a variant got a value that `safeParse`
+rejects; `details.issues` holds every issue (not enumerable), and the
+message comes from the first. `source` is `"blueprint"`, `"list"` or
+`"variant"`.
+
 ### InvalidBlueprintVariant
 
 *const* · tier: stable · `import { InvalidBlueprintVariant } from "@afora/core"`
@@ -1429,6 +1450,14 @@ A schema given to `jsonOf` or `checkJsonSchema` that is not a JSON Schema (draft
 *const* · tier: stable · `import { InvalidLogDeclaration } from "@afora/core"`
 
 `logProviderOf`, `logFrom` or the `log` of an application got something it cannot use.
+
+### InvalidMoneyAmount
+
+*const* · tier: stable · `import { InvalidMoneyAmount } from "@afora/core"`
+
+A decimal string or an amount that `moneyFromDecimal` or `moneyToDecimal`
+cannot take: not a plain decimal of the currency's decimals, or not a safe
+integer of minor units. `details` holds the `value`, the `currency` and its `decimals`.
 
 ### InvalidMoneyOptions
 
@@ -4150,6 +4179,27 @@ Keeps every line in `entries`, for tests.
 
 Keeps every span in `spans`, with its parent, for tests.
 
+### moneyFromDecimal
+
+*function* · tier: stable · `import { moneyFromDecimal } from "@afora/core"`
+
+Reads a decimal string of major units (`"12.34"`) as an integer of minor
+units (`1234` for `"BRL"`), by the decimals of `currency`. Only a plain
+decimal is read: an optional `-`, digits, and a `.` with 1 to as many
+digits as the currency has; no exponent, space, separator or `+`. More
+decimals than the currency has are rejected, never rounded; `"-0"` is 0.
+Throws `InvalidMoneyAmount` for anything else, or an amount that is not a
+safe integer of minor units.
+
+**Example**
+
+```ts
+import { moneyFromDecimal } from "@afora/core";
+
+moneyFromDecimal("12.34", "BRL"); // 1234
+moneyFromDecimal("1000", "JPY"); // 1000
+```
+
 ### moneyOf
 
 *function* · tier: stable · `import { moneyOf } from "@afora/core"`
@@ -4179,6 +4229,24 @@ const Order = blueprintOf((ctx) => ({
 }));
 Order.safeParse({ total: { amount: 1999, currency: "USD" } });
 // { value: { total: { amount: 1999, currency: "USD" } } }
+```
+
+### moneyToDecimal
+
+*function* · tier: stable · `import { moneyToDecimal } from "@afora/core"`
+
+Writes an integer of minor units as a decimal string of major units, with
+every decimal of `currency` (`"12.30"` for 1230 `"BRL"`, `"1000"` for
+`"JPY"`); the inverse of `moneyFromDecimal`. Throws `InvalidMoneyAmount`
+when `amount` is not a safe integer.
+
+**Example**
+
+```ts
+import { moneyToDecimal } from "@afora/core";
+
+moneyToDecimal(1234, "BRL"); // "12.34"
+moneyToDecimal(-5, "BHD"); // "-0.005"
 ```
 
 ### openapi
@@ -4759,7 +4827,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 33 exports.
+Tier: stable. 34 exports.
 
 ### AnyContract
 
@@ -4820,6 +4888,17 @@ needs to call it and nothing it runs with. The same settings as
 *enum* · tier: stable · `import { ExceptionLayers } from "@afora/core/client"`
 
 The layer of the application an exception was raised or passed through.
+The set is closed: only afora's own layers, and a package cannot declare
+one of its own.
+
+### InvalidBlueprintValue
+
+*const* · tier: stable · `import { InvalidBlueprintValue } from "@afora/core/client"`
+
+`parse` of a blueprint, a list or a variant got a value that `safeParse`
+rejects; `details.issues` holds every issue (not enumerable), and the
+message comes from the first. `source` is `"blueprint"`, `"list"` or
+`"variant"`.
 
 ### InvalidContractDeclaration
 
