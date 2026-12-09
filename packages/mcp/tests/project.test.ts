@@ -765,8 +765,9 @@ describe("the project boundary", () => {
 		const codes = result.data.issues.map(
 			(issue: { code: string }) => issue.code,
 		);
-		expect(codes).toContain("unresolved_extends");
-		expect(codes).toContain("unknown_type");
+		expect(codes).toContain("invalid_extends");
+		// The reason is told once: not as a missing declaration for each use (#278).
+		expect(codes).not.toContain("unknown_type");
 	});
 
 	test("output.dir cannot be node_modules or .git", async () => {
