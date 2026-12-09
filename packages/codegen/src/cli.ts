@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadCatalog } from "./catalog-module";
+import { DEFAULT_CLIENT_DIR, generateClient } from "./client";
 import {
 	DIAGRAM_FORMATS,
 	DIAGRAM_VIEWS,
@@ -26,6 +27,7 @@ import type {
 	EventPolicyCatalogEntry,
 	ProviderCatalogEntry,
 	ServiceCatalogEntry,
+	Spec,
 	SpecIssue,
 	StageCatalogEntry,
 } from "./spec/types";
@@ -57,6 +59,10 @@ Usage:
                                                     write validators for a client, which parse
                                                     as the blueprints do without @afora/core
                                                     (to <output.dir>/validators, or --out)
+  afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--allow-skipped]
+                                                    write a typed client (contractOf + clientOf) of
+                                                    the use cases of a spec, or of the contracts a
+                                                    server serves (to src/client, or --out)
   afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--import key=./file.ts#name]...
                                                     print a diagram of the application
   afora-codegen init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
@@ -84,6 +90,9 @@ validators writes one module per property, blueprint, record and entity (the JSO
 record or entity, as <Name>Json) and a runtime.ts they share; a declaration it cannot write
 (an opaque property, a field holding a record) is reported and fails the command, unless
 --allow-skipped. --providers, --stages, --policies and --services are read as for generate.
+client fetches the URL as JSON only, at most --max-bytes (1000000 by default), and loads
+or runs nothing from it; a standard use case or one without a route is reported and fails
+the command, unless --allow-skipped.
 schema lock refuses to replace a lock when a change needs a declaration the code lacks
 (a fill, renamedFrom, previousNames or an upgrade step) unless --force; schema check prints
 an upgrade stub for each missing step.
@@ -271,6 +280,153 @@ async function validators(args: string[]): Promise<number> {
 	if (result.issues.length > 0) {
 		console.error(
 			`${result.issues.length} declaration${result.issues.length === 1 ? " has" : "s have"} no validator.`,
+		);
+		return allowSkipped ? 0 : 1;
+	}
+	return 0;
+}
+
+/** The most bytes `client --from <url>` reads, unless `--max-bytes` says otherwise. */
+const DEFAULT_MAX_BYTES = 1_000_000;
+
+/** The text of the answer of `url`, at most `limit` bytes; why not, as `reason`. */
+async function fetchText(
+	url: string,
+	limit: number,
+): Promise<{ readonly text: string } | { readonly reason: string }> {
+	let response: Response;
+	try {
+		response = await fetch(url, { headers: { accept: "application/json" } });
+	} catch (error) {
+		return {
+			reason: `${url} could not be fetched: ${error instanceof Error ? error.message : String(error)}`,
+		};
+	}
+	if (!response.ok) {
+		await response.body?.cancel();
+		return { reason: `${url} answered ${response.status}.` };
+	}
+	const tooLarge = {
+		reason: `${url} answered more than ${limit} bytes (--max-bytes).`,
+	};
+	const declared = Number(response.headers.get("content-length"));
+	if (Number.isFinite(declared) && declared > limit) {
+		await response.body?.cancel();
+		return tooLarge;
+	}
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	if (response.body) {
+		const reader = response.body.getReader();
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			size += value.byteLength;
+			if (size > limit) {
+				await reader.cancel();
+				return tooLarge;
+			}
+			chunks.push(value);
+		}
+	}
+	const bytes = new Uint8Array(size);
+	let at = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, at);
+		at += chunk.byteLength;
+	}
+	return { text: new TextDecoder().decode(bytes) };
+}
+
+/**
+ * `client --from`: writes the client of a spec file, or of the contracts a
+ * server serves at a URL, which is only ever read as JSON; gives the exit code.
+ */
+async function client(args: string[]): Promise<number> {
+	const from = flag(args, "--from");
+	const out = flag(args, "--out") ?? DEFAULT_CLIENT_DIR;
+	const maxBytes = flag(args, "--max-bytes");
+	const allowSkipped = args.includes("--allow-skipped");
+	const rest = args.filter((arg) => arg !== "--allow-skipped");
+	const limit = maxBytes === undefined ? DEFAULT_MAX_BYTES : Number(maxBytes);
+	if (
+		from === undefined ||
+		rest.length > 0 ||
+		!Number.isInteger(limit) ||
+		limit < 1
+	) {
+		console.error(
+			`client needs --from <url | afora.json>${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}, and --max-bytes a whole number of bytes, 1 or more.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	const remote = /^https?:\/\//i.test(from);
+	if (!remote && /^[a-z][a-z0-9+.-]*:\/\//i.test(from)) {
+		console.error(
+			`client --from reads an http(s) URL or a file, not ${from}.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	let spec: unknown;
+	let extended: Awaited<ReturnType<typeof loadSpec>>["extended"] = {};
+	if (remote) {
+		const answer = await fetchText(from, limit);
+		if ("reason" in answer) {
+			console.error(`${answer.reason} Nothing was written.`);
+			return 1;
+		}
+		try {
+			spec = JSON.parse(answer.text);
+		} catch {
+			console.error(`${from} did not answer JSON. Nothing was written.`);
+			return 1;
+		}
+		// The contracts are data: a spec they extend would be read from elsewhere.
+		if (
+			typeof spec === "object" &&
+			spec !== null &&
+			Object.hasOwn(spec, "extends")
+		) {
+			report([
+				{
+					path: ["extends"],
+					code: "invalid_extends",
+					message:
+						'A spec read from a URL cannot extend another one: "extends" names files or packages it would read.',
+				},
+			]);
+			console.error("Nothing was written.");
+			return 1;
+		}
+	} else {
+		const loaded = await loadSpec(resolve(from));
+		spec = loaded.spec;
+		extended = loaded.extended;
+	}
+	const issues = validateSpec(spec, extended);
+	if (issues.length > 0) {
+		report(issues);
+		console.error("Nothing was written.");
+		return 1;
+	}
+	const result = generateClient(spec as Spec, extended, { dir: out });
+	const written = await writeGenerated(process.cwd(), result.files);
+	if (written.refused.length > 0) {
+		for (const item of written.refused) {
+			console.error(`refused ${item.path}: ${item.reason}`);
+		}
+		return 1;
+	}
+	for (const path of written.written) console.log(`wrote ${path}`);
+	if (written.written.length === 0) console.log("Everything is up to date.");
+	for (const item of result.issues) {
+		console.error(
+			`skipped ${item.path.join(".")}: [${item.code}] ${item.message}`,
+		);
+	}
+	if (result.issues.length > 0) {
+		console.error(
+			`${result.issues.length} declaration${result.issues.length === 1 ? " is" : "s are"} not in the client.`,
 		);
 		return allowSkipped ? 0 : 1;
 	}
@@ -495,6 +651,7 @@ export async function main(argv: string[]): Promise<number> {
 		if (command === "schema") return await schema(args);
 		if (command === "validators") return await validators(args);
 		if (command === "diagram") return await diagram(args);
+		if (command === "client") return await client(args);
 		if (command === "init") return await init(args);
 		if (command === "extract") {
 			const outputDir = flag(args, "--output-dir");

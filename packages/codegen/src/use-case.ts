@@ -893,6 +893,16 @@ function checkDependencies(
 			);
 			continue;
 		}
+		if (target.kind === "useCase" && isContractUseCase(target)) {
+			issues.push(
+				issue(
+					here,
+					"contract_only",
+					`"${name}" has no "implementation": it is a contract, which no use case can call.`,
+				),
+			);
+			continue;
+		}
 		if (target.kind === "useCase" && target.name === decl.name) {
 			issues.push(issue(here, "cycle", "A use case cannot depend on itself."));
 			continue;
@@ -1082,6 +1092,21 @@ export function checkUseCase(
 	// implementation
 	const implementation = spec.implementation;
 	const implPath = [...path, "implementation"];
+	if (implementation === undefined) {
+		// A contract: what a client calls. It runs nothing, so it has nothing to run with.
+		for (const key of ["context", "dependencies"] as const) {
+			if (spec[key] !== undefined) {
+				issues.push(
+					issue(
+						[...path, key],
+						"contract_only",
+						`A use case without "implementation" is a contract, which has no "${key}": add its implementation, or remove "${key}".`,
+					),
+				);
+			}
+		}
+		return;
+	}
 	if (!isObject(implementation)) {
 		issues.push(
 			issue(
@@ -1126,6 +1151,15 @@ export function checkUseCase(
 		issues,
 		inline,
 	});
+}
+
+/** Whether a use case is a contract: written here, with no `implementation`. */
+export function isContractUseCase(decl: Decl): boolean {
+	return (
+		decl.kind === "useCase" &&
+		!isGeneric(decl.spec) &&
+		decl.spec.implementation === undefined
+	);
 }
 
 const INDEX = /^(?:0|[1-9][0-9]*)$/;

@@ -27,7 +27,12 @@ import {
 	type SpecIssue,
 	type StageCatalogEntry,
 } from "../spec/types";
-import { errorNameOf, isGeneric, isImported } from "../use-case";
+import {
+	errorNameOf,
+	isContractUseCase,
+	isGeneric,
+	isImported,
+} from "../use-case";
 import {
 	classFiles,
 	fileLayoutOf,
@@ -96,7 +101,10 @@ function isShorthand(key: string): boolean {
 }
 
 /** A JSON value as a TypeScript literal: flat when it fits, broken when it does not. */
-function literal(value: Json, onImport?: (reference: string) => string): Doc {
+export function literal(
+	value: Json,
+	onImport?: (reference: string) => string,
+): Doc {
 	if (onImport && isImportObject(value))
 		return onImport(value.import as string);
 	if (Array.isArray(value)) {
@@ -127,7 +135,7 @@ function literal(value: Json, onImport?: (reference: string) => string): Doc {
 	return JSON.stringify(value) ?? "undefined";
 }
 
-function objectDoc(
+export function objectDoc(
 	props: readonly (readonly [key: string, value: Doc])[],
 	expand = false,
 	shorthand = false,
@@ -155,7 +163,7 @@ function objectDoc(
 	);
 }
 
-function call(callee: string, args: readonly Doc[]): Doc {
+export function call(callee: string, args: readonly Doc[]): Doc {
 	return group([
 		callee,
 		"(",
@@ -171,7 +179,7 @@ function call(callee: string, args: readonly Doc[]): Doc {
  * when it fits, else with the object broken and hugging the parentheses when
  * the line up to its `{` fits, else with every argument on its own line.
  */
-function callHuggingLast(
+export function callHuggingLast(
 	callee: string,
 	args: readonly Doc[],
 	props: readonly (readonly [key: string, value: Doc])[],
@@ -192,7 +200,7 @@ function callHuggingLast(
 }
 
 /** A call whose only argument is an object, which hugs the parentheses. */
-function callWithObject(callee: string, object: Doc): Doc {
+export function callWithObject(callee: string, object: Doc): Doc {
 	return [callee, "(", object, ")"];
 }
 
@@ -1081,6 +1089,7 @@ function useCaseDoc(
 ): Doc {
 	const { spec } = decl;
 	if (isGeneric(spec)) return genericUseCaseDoc(decl, e, scope, providers);
+	if (spec.implementation === undefined) return contractDoc(decl, e, scope);
 	const props: [string, Doc][] = [
 		["name", literal(decl.name)],
 		["blueprint", blueprintRefDoc(spec.input, e)],
@@ -1167,6 +1176,38 @@ function useCaseDoc(
 		" extends ",
 		callWithObject(maker, objectDoc(props, true)),
 		" {}",
+	];
+}
+
+/**
+ * A use case without implementation: its contract (`contractOf`), what a
+ * client calls. `access` is the server's to enforce, so it is not part of it.
+ */
+function contractDoc(decl: Decl, e: Emitter, scope: Scope): Doc {
+	const { spec } = decl;
+	const props: [string, Doc][] = [
+		["name", literal(decl.name)],
+		["blueprint", blueprintRefDoc(spec.input, e)],
+		["response", responseDoc(spec.response, e)],
+	];
+	const errors = ((spec.errors as string[] | undefined) ?? []).map((name) =>
+		scope.decls.get(name)?.kind === "exception" ? e.ref(name) : e.use(name),
+	);
+	if (errors.length > 0) props.push(["errors", listDoc(errors)]);
+	if (typeof spec.description === "string") {
+		props.push(["description", literal(spec.description)]);
+	}
+	if (Array.isArray(spec.tags) && spec.tags.length > 0) {
+		props.push(["tags", literal(spec.tags)]);
+	}
+	if (spec.deprecated === true) props.push(["deprecated", "true"]);
+	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
+	return [
+		"export const ",
+		decl.name,
+		" = ",
+		callWithObject(e.use("contractOf"), objectDoc(props, true)),
+		";",
 	];
 }
 
@@ -1486,7 +1527,7 @@ function compareSpecifiers(left: string, right: string): number {
 	return a.length - b.length;
 }
 
-function importDoc(
+export function importDoc(
 	names: Iterable<string>,
 	from: string,
 	typeOnly = false,
@@ -1936,7 +1977,8 @@ export function generate(
 		["outputs", "output"],
 	] as const) {
 		const entries = own
-			.filter((decl) => decl.kind === kind)
+			// A contract is no use case of the application: it runs nothing.
+			.filter((decl) => decl.kind === kind && !isContractUseCase(decl))
 			.map((decl) => decl.name)
 			.sort()
 			.map((name): readonly [string, Doc] => {

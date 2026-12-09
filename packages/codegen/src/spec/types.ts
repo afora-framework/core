@@ -522,7 +522,12 @@ export interface UseCaseSpec {
 	readonly dependencies?: Readonly<Record<string, string>>;
 	/** Declared exceptions or core exceptions (by class name) a caller should expect. */
 	readonly errors?: readonly string[];
-	readonly implementation: UseCaseImplementationSpec;
+	/**
+	 * How it runs. Without it, the use case is a contract (`contractOf`):
+	 * what a client calls, as `afora-codegen client` writes it, with no
+	 * `context` or `dependencies`, which no command runs.
+	 */
+	readonly implementation?: UseCaseImplementationSpec;
 	/** Only a standard use case has them (`GenericUseCaseSpec`). */
 	readonly generic?: undefined;
 	readonly repository?: undefined;

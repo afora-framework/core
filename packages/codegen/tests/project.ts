@@ -27,6 +27,7 @@ export async function makeProject(
 			paths: {
 				"@afora/core": [join(ROOT, "src/index.ts")],
 				"@afora/core/adapters": [join(ROOT, "src/adapters.ts")],
+				"@afora/core/client": [join(ROOT, "src/client.ts")],
 			},
 		},
 		include,
