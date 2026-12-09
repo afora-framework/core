@@ -673,6 +673,64 @@ describe("session: token version", () => {
 		expect(Object.keys(refreshed).sort()).toEqual(["refreshToken", "token"]);
 	});
 
+	test("a hand-written use case that increments the version ends the refresh tokens (#193)", async () => {
+		const Members = repositoryOf({
+			entity: Member,
+			provider: inMemoryProvider(),
+			actions: ["findById", "findByEmail", "create", "update", "increment"],
+		});
+		class EndSessions extends useCaseOf({
+			name: "EndSessions",
+			blueprint: blueprintOf((ctx) => ({ id: ctx.id })),
+			response: blueprintOf(() => ({})),
+			dependencies: { members: Members },
+		}) {
+			override async execute({
+				members = this.dependencies.members,
+			}: {
+				members?: typeof Members;
+			} = {}) {
+				await members.increment(this.input.id, { sessionVersion: 1 });
+				return {};
+			}
+		}
+		const Auth = commandOf({
+			name: "Auth",
+			useCases: (ctx) => ({
+				register: ctx.register(Members, {
+					as: "member",
+					values: { sessionVersion: 0 },
+				}),
+				login: ctx.login(Members, { as: "member", token: versioned }),
+				refresh: ctx.refresh(Members, { token: versioned }),
+				end: EndSessions,
+			}),
+		});
+		const { member } = await Auth.run("register", ana);
+		const login = await Auth.run("login", {
+			email: ana.email,
+			password: ana.password,
+		});
+		await Auth.run("refresh", { refreshToken: login.refreshToken });
+		await Auth.run("end", { id: member.id });
+		expect(
+			await refused(Auth.run("refresh", { refreshToken: login.refreshToken })),
+		).toBe("UseCaseInvalidCredentials");
+	});
+
+	test("an access token issued before logout still verifies, as access tokens are not checked again (#193)", async () => {
+		const { Auth } = buildVersioned();
+		const { login, context } = await signIn(Auth);
+		await Auth.run("logout", {}, { context });
+		const jwt = jwtOf({ secret, issuer: "blog" });
+		expect(await jwt.verify(login.token)).toMatchObject({
+			subject: context.userId,
+		});
+		expect(
+			await refused(Auth.run("refresh", { refreshToken: login.refreshToken })),
+		).toBe("UseCaseInvalidCredentials");
+	});
+
 	test("a refresh token issued before changePassword is refused", async () => {
 		const { Auth } = buildVersioned();
 		const { member, login, context } = await signIn(Auth);

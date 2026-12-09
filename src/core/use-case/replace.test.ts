@@ -183,6 +183,24 @@ describe("UseCase.run", () => {
 		).toEqual({ reserved: true });
 	});
 
+	test("the static run of a steps use case returns its typed response (#175)", async () => {
+		const Check = useCaseOf({
+			name: "Check",
+			blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+			response: blueprintOf((ctx) => ({ reserved: ctx.boolean })),
+			dependencies: { reserve: ReserveStock },
+			steps: [
+				{ call: "reserve", input: "$input", as: "result" },
+				{ return: "$result" },
+			],
+		});
+		const response = await Check.run({ id: "x" });
+		expect(response.reserved).toBe(false);
+		expectTypeOf(response).toEqualTypeOf<{ reserved: boolean }>();
+		// @ts-expect-error the response has no such property
+		expect(response.sent).toBeUndefined();
+	});
+
 	test("cannot run the abstract class useCaseOf gives", async () => {
 		const Base = useCaseOf({
 			name: "Base",
