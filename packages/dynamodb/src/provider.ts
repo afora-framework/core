@@ -13,7 +13,7 @@ import type {
 	RepositoryContext,
 	RepositoryData,
 } from "@afora/core/adapters";
-import { matchesQuery, selectRows } from "@afora/core/experimental";
+import { matchesQuery, selectRows } from "@afora/core/adapters";
 import type { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
 	BatchGetCommand,

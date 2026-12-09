@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `selectRows` and `matchesQuery` are imported from `@afora/core/adapters`, where they are stable (#262); `@afora/core/experimental` keeps them, deprecated, for one release. Nothing changes for an application.
+
 ## 27.0.0 — 2026-12-01
 
 The stable release of 27.0.0-rc.6, with no changes since. See the [root CHANGELOG](../../CHANGELOG.md).

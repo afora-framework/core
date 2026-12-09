@@ -76,6 +76,10 @@ An application that `afora.json` describes further: entities with methods and th
 
 - `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject` and `JwtTokenOptions` come from `@afora/core/adapters` and follow the compatibility policy. `@afora/core/experimental` still re-exports the same objects, each marked `@deprecated`: import them from `@afora/core/adapters`. The ready-made sessions (`login`, `refresh`, `logout` with `StdTokenOptions`) stay experimental. See [API tiers](docs/api-tiers.md) and [Tokens and sessions](docs/auth.md#tokens-and-sessions).
 
+### The query helpers of providers are stable (#262)
+
+- `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery`, the rules of `inMemoryProvider` for a provider that filters, orders and pages rows itself, come from `@afora/core/adapters` and follow the compatibility policy. `@afora/core/experimental` still re-exports the same objects, each marked `@deprecated`: import them from `@afora/core/adapters`. See [API tiers](docs/api-tiers.md) and [Repositories](docs/repositories.md).
+
 ### `safeParse` on lists and variants (#188)
 
 - What `listOf` and `variantOf` return, and their `optionalOf` forms, have `safeParse(value)`. It gives `{ value }` or `{ issues }`, the same result and the same issues as `~standard.validate`; for a list, the path of an issue starts at the index (`[1, "id"]`). There is no throwing `parse`. See [Blueprints](docs/blueprints.md).
