@@ -121,7 +121,9 @@ jobs:
       - run: bun run test:api
 
   packages:
-    name: Packages (codegen, mcp, hono, fastify, express, elysia, ws, drizzle, dynamodb, otel, mvc)
+    # The rulesets of main, dev and release/** require this check by this exact
+    # name, so it stays as it is when a package is added (mvc runs here too).
+    name: Packages (codegen, mcp, hono, fastify, express, elysia, ws, drizzle, dynamodb, otel)
     runs-on: ubuntu-latest
     services:
       dynamodb:
