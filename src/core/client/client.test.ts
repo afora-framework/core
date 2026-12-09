@@ -436,3 +436,56 @@ describe("transports", () => {
 		expect(await seen[0]?.json()).toEqual({ title: "a" });
 	});
 });
+
+describe("clientOf: the path", () => {
+	const Comment = contractOf({
+		name: "RemoveComments",
+		route: { method: "delete", path: "/todos/{id}/comments" },
+		blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+		response: blueprintOf(() => ({})),
+	});
+
+	test("rejects a path value of '', '.' or '..' before any request, on both transports (#306)", async () => {
+		const reached: string[] = [];
+		const handler = {
+			fetch: async (request: Request) => {
+				reached.push(new URL(request.url).pathname);
+				return json({});
+			},
+		};
+		const transports = [
+			handlerTransport(handler),
+			fetchTransport({
+				baseUrl: "http://api.local",
+				fetch: async (url) => {
+					reached.push(new URL(url).pathname);
+					return json({});
+				},
+			}),
+		];
+		for (const transport of transports) {
+			const api = clientOf({ Comment }, { transport });
+			for (const id of ["", ".", ".."]) {
+				const error = await api
+					.Comment({ id })
+					.catch((caught: unknown) => caught);
+				expect(error).toBeInstanceOf(InvalidBlueprintValue);
+				const issues = (
+					error as { details: { issues: { path: unknown; code: string }[] } }
+				).details.issues;
+				expect(issues[0]?.path).toEqual(["id"]);
+				expect(issues[0]?.code).toBe("invalid_value");
+			}
+			// Text that only looks like dots once encoded stays one segment.
+			await api.Comment({ id: "%2E%2E" });
+			await api.Comment({ id: "..." });
+		}
+		expect(reached).toEqual([
+			"/todos/%252E%252E/comments",
+			"/todos/.../comments",
+			"/todos/%252E%252E/comments",
+			"/todos/.../comments",
+		]);
+	});
+});
+

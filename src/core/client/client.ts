@@ -20,6 +20,12 @@ import type {
 
 const ACCEPT = "application/json, application/problem+json";
 const PROBLEM_TYPE = "urn:afora:exception:";
+/**
+ * Path values the URL parser would not keep as one segment: `""` joins the
+ * segments around it, `"."` and `".."` (sent as they are by
+ * `encodeURIComponent`) climb the path.
+ */
+const DOT_SEGMENTS: ReadonlySet<string> = new Set(["", ".", ".."]);
 
 /**
  * A typed client of `contracts`: one function per key, which checks the
@@ -138,6 +144,7 @@ function callOf(
 		for (const name of parameters) {
 			const text = textOf(values[name]);
 			if (text === undefined) throw missingKey(contract.name, name);
+			if (DOT_SEGMENTS.has(text)) throw dotSegment(contract.name, name);
 			path = path.replace(`{${name}}`, encodeURIComponent(text));
 		}
 		const search: string[] = [];
@@ -236,6 +243,17 @@ function missingKey(contract: string, key: string): Exception {
 		code: "required",
 		path: [key],
 		message: `The path of ${contract} needs "${key}".`,
+		source: contract,
+	};
+	return invalidValueOf([issue], "blueprint");
+}
+
+/** `InvalidBlueprintValue` for a path value that would not stay one segment. */
+function dotSegment(contract: string, key: string): Exception {
+	const issue: Issue = {
+		code: "invalid_value",
+		path: [key],
+		message: `The path of ${contract} cannot take "${key}" empty, "." or "..".`,
 		source: contract,
 	};
 	return invalidValueOf([issue], "blueprint");
