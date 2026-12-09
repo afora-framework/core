@@ -88,7 +88,7 @@ describe("validateInProject", () => {
 					blueprints: { Mine: { fields: { s: "Shared" } } },
 				},
 			);
-			const unresolved = issues.find((i) => i.code === "unresolved_extends");
+			const unresolved = issues.find((i) => i.code === "invalid_extends");
 			expect(unresolved?.message, dir).toContain("output.dir");
 		}
 	});
@@ -217,7 +217,7 @@ describe("SEC-32: the diagnostics afora_generate returns", () => {
 			expect(diagnostic.code).toMatch(/^TS\d+$/);
 		}
 		// What the agent can act on stays: the type that was expected.
-		expect(JSON.stringify(typecheck)).toContain("'ServiceFactory'");
+		expect(JSON.stringify(typecheck)).toContain("'ServiceFactory<unknown>'");
 		const text = JSON.stringify(result.data);
 		for (const secret of ["hunter2", "sk_live", "98765", "t_x", "postgres"]) {
 			expect(text).not.toContain(secret);
@@ -230,10 +230,10 @@ describe("SEC-32: redacting a tsc message", () => {
 		expect(
 			redactMessage(
 				// biome-ignore lint/suspicious/noTemplateCurlyInString: a template literal type as tsc prints it
-				"Type '{ readonly a: \"it's \\\" x\"; b: 5; c: `x${string}` }' is not assignable to type 'ServiceFactory'. Property 'x.y' is missing; '123'",
+				"Type '{ readonly a: \"it's \\\" x\"; b: 5; c: `x${string}` }' is not assignable to type 'ServiceFactory'. Property 'x.y' is missing; '123'; 'Map<string, Kind>'; 'Box<\"x\">'; 'Box<5>'",
 			),
 		).toBe(
-			"Type '…' is not assignable to type 'ServiceFactory'. Property 'x.y' is missing; '…'",
+			"Type '…' is not assignable to type 'ServiceFactory'. Property 'x.y' is missing; '…'; 'Map<string, Kind>'; '…'; '…'",
 		);
 	});
 
@@ -268,7 +268,7 @@ describe("SEC-33: a spec file that is not valid JSON", () => {
 			{ root },
 			{ version: 1, extends: ["./config/appsettings.json"] },
 		);
-		const unresolved = issues.find((i) => i.code === "unresolved_extends");
+		const unresolved = issues.find((i) => i.code === "invalid_extends");
 		expect(unresolved?.message).toContain("config/appsettings.json");
 		expect(unresolved?.message).toContain("not valid JSON");
 		for (const text of ["sk_live", "Stripe", root]) {
@@ -447,14 +447,14 @@ describe("SEC-54: a package named by extends", () => {
 			{ root },
 			{ version: 1, extends: ["parentpkg"] },
 		);
-		expect(codes(issues)).toContain("unresolved_extends@extends");
+		expect(codes(issues)).toContain("invalid_extends@extends.0");
 		expect(JSON.stringify({ issues, extended })).not.toContain(
 			"OUTSIDE-PACKAGE",
 		);
 	});
 });
 
-describe("SEC-55: the messages of unresolved_extends", () => {
+describe("SEC-55: the messages of invalid_extends", () => {
 	test("SEC-55: no message carries the project path or a path outside it", async () => {
 		const { root } = await scratch();
 		const base = dirname(root);
@@ -467,7 +467,7 @@ describe("SEC-55: the messages of unresolved_extends", () => {
 				{ root },
 				{ version: 1, extends: [ref] },
 			);
-			const unresolved = issues.find((i) => i.code === "unresolved_extends");
+			const unresolved = issues.find((i) => i.code === "invalid_extends");
 			expect(unresolved, ref).toBeDefined();
 			expect(JSON.stringify(issues), ref).not.toContain(base);
 			expect(JSON.stringify(issues), ref).not.toContain(tmpdir());

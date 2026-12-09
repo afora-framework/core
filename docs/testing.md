@@ -461,7 +461,7 @@ test("publishes order.placed after the call", async () => {
 
 ## Runtime services
 
-Three services depend on the runtime and are worth fixing in tests: the password hasher (a fast fake keeps tests quick, or supplies one on a Node without argon2), the id generator (predictable ids) and the clock (time the test moves, with `manualClock()` of `@afora/core/testing`, see [Time](runtime.md#time), instead of patching `Date` for the whole process).
+Three services depend on the runtime and are worth fixing in tests: the password hasher (a fast fake keeps tests quick, or supplies one on a Node without argon2), the id generator (predictable ids; `random` fixes the bytes of the default ones) and the clock (time the test moves, with `manualClock()` of `@afora/core/testing`, see [Time](runtime.md#time), instead of patching `Date` for the whole process).
 
 Give them to the application under test, with `runtime`. They then belong to that application and to nothing else, so tests that run at the same time (`test.concurrent`, a runner that shares modules between files, two applications in one file) do not see each other's services, and nothing has to be reset after the test:
 

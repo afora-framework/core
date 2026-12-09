@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 597 exports.
+Tier: stable. 600 exports.
 
 ### Access
 
@@ -2178,6 +2178,18 @@ bound the command nor the started application declares.
 What a query takes for a value of type `Value`: an entity, or a list of
 them, can be given by id, as repositories store entities by their ids.
 
+### RandomSource
+
+*type* · tier: stable · `import type { RandomSource } from "@afora/core"`
+
+Fills `bytes` with random values; `crypto.getRandomValues` is one.
+
+### RandomSourceRequired
+
+*const* · tier: stable · `import { RandomSourceRequired } from "@afora/core"`
+
+No source of random bytes is available: the runtime has no `crypto.getRandomValues`.
+
 ### RecordBuilder
 
 *type* · tier: stable · `import type { RecordBuilder } from "@afora/core"`
@@ -2771,6 +2783,27 @@ Makes the value of a service for a call; may be async.
 A use case read a service (see `serviceOf`) that nothing gives it: no
 application binds the name in its `services`, and `execute` was not given a
 value for it. `details.service` is the name of the service.
+
+### ServiceOf
+
+*type* · tier: stable · `import type { ServiceOf } from "@afora/core"`
+
+What the factory of the service `Name` of `Application` makes, awaited:
+the value a use case that depends on it reads. A service the application
+gets through `extends` is found too; a name it does not have is an error.
+
+**Example**
+
+```ts
+import { applicationOf, type ServiceOf, serviceOf } from "@afora/core";
+
+const App = applicationOf({
+	name: "content",
+	services: { cache: () => new Map<string, string>() },
+});
+// Map<string, string>
+const Cache = serviceOf<ServiceOf<typeof App, "cache">>("cache");
+```
 
 ### ServiceOutsideExecution
 
@@ -3650,8 +3683,8 @@ an object of use case classes, or a function of the standard use cases
 
 *function* · tier: stable · `import { configure } from "@afora/core"`
 
-Replaces the password hasher, the id generator and/or the clock of the
-process; `withRuntime` and the `runtime` of an application come first.
+Replaces the password hasher, the id generator, the random source and/or
+the clock of the process; `withRuntime` and the `runtime` of an application come first.
 
 ### consoleLogProvider
 
@@ -4691,8 +4724,8 @@ stored.
 *function* · tier: stable · `import { withRuntime } from "@afora/core"`
 
 Runs `fn` with `services` in place of those of the application running
-the call and of `configure`: the hasher, the id generator and the clock
-that `fn` and what it calls read, entities and repositories included. A
+the call and of `configure`: the hasher, the id generator, the random source and
+the clock that `fn` and what it calls read, entities and repositories included. A
 service it is not given stays as it was. Calls nest, the inner one winning
 each service it gives, and the services in force before come back when
 `fn` returns or throws. Gives what `fn` returns, a promise included.
@@ -4701,7 +4734,7 @@ Where the runtime has `AsyncLocalStorage` (Bun, Node, Deno, Workers with
 `nodejs_compat`), the services follow `fn` across awaits; elsewhere they
 cover only its synchronous part, up to its first `await`.
 
-**Throws** {TypeError} when `services` holds something other than a hasher, an id generator or a clock.
+**Throws** {TypeError} when `services` holds something other than a hasher, an id generator, a random source or a clock.
 
 **Example**
 
@@ -5164,7 +5197,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 85 exports.
+Tier: adapters. 89 exports.
 
 ### ApplicationDescription
 
@@ -5722,6 +5755,15 @@ no space or control character). Throws `InvalidJwtOptions` for options
 it cannot use, and when the secret of `{ env }` is missing or shorter than
 32 characters, on the first token.
 
+### matchesQuery
+
+*function* · tier: adapters · `import { matchesQuery } from "@afora/core/adapters"`
+
+Whether `data` is a row of `query`: alive unless `withDeleted`, not expired
+by `expiry` (the key of `context.expiry`) unless `withExpired`, and matching
+`where`, where a missing value (`undefined` or `null`), also inside `in`,
+matches no row.
+
 ### operationRoutes
 
 *function* · tier: adapters · `import { operationRoutes } from "@afora/core/adapters"`
@@ -5743,6 +5785,12 @@ goes through its `toJSON`, and a response declared by a blueprint is
 masked by it, so sensitive values are always masked. A
 status chosen with `withStatus` is not part of the value: a sink that does
 not speak HTTP ignores it.
+
+### prepareQuery
+
+*function* · tier: adapters · `import { prepareQuery } from "@afora/core/adapters"`
+
+Validates query structure and optionally normalizes domain values for storage.
 
 ### problemOf
 
@@ -5773,6 +5821,12 @@ Why the {@link RouteOptions} (`basePath`, `route`, `responses`,
 `requestId`, `security`) are not valid, naming them `where.<option>`;
 `undefined` when they are. Other keys of `options` are not looked at.
 
+### sameValue
+
+*function* · tier: adapters · `import { sameValue } from "@afora/core/adapters"`
+
+Structural JSON/data equality without depending on object key insertion order.
+
 ### schemaLockOf
 
 *function* · tier: adapters · `import { schemaLockOf } from "@afora/core/adapters"`
@@ -5792,6 +5846,12 @@ and the keys of record plugins are left out.
 Why the code cannot run over the stores `lock` describes: an entity of
 the lock that no entity is named, or lists in its `previousNames`, or an
 entity whose `schemaVersion` is lower than the lock's. Empty when it can.
+
+### selectRows
+
+*function* · tier: adapters · `import { selectRows } from "@afora/core/adapters"`
+
+The rows of `query` after ordering, `after`, offset and limit.
 
 ### sinkOf
 

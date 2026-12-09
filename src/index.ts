@@ -48,6 +48,7 @@ export type {
 	ApplicationSettings,
 	ApplicationStartOptions,
 	IApplication,
+	ServiceOf,
 } from "./core/application/types/application.interface";
 export { blueprintBuilderOf } from "./core/blueprint/blueprint";
 export { blueprintPluginOf } from "./core/blueprint/blueprint-plugin";
@@ -668,11 +669,13 @@ export { resourceOf } from "./std/resource";
 export type {
 	IdGenerator,
 	PasswordHasher,
+	RandomSource,
 	RuntimeServices,
 } from "./std/runtime";
 export {
 	configure,
 	PasswordHasherRequired,
+	RandomSourceRequired,
 	resetRuntime,
 	SyncVerifyUnsupported,
 } from "./std/runtime";

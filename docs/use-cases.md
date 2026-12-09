@@ -380,6 +380,20 @@ await new GetContent({ key: "home" }).execute({ cache: memoryCache() });
 
 The factory of a service gets a `ServiceScope`: its `name`, the `context` of the call (the command's, else the use case's), the `principal` an output authenticated, the `logger` of the call, `environment(Env)` for the variables of an environment, and `native`, the request of the sink that received the call (with Hono, its context, so `scope.native.executionCtx.waitUntil` on Workers; `undefined` for a call made in process). A factory may be async, so the factories of the services a use case declares run when its `execute` starts, before the implementation: `this.dependencies.cache` is the value itself, read without `await`. Each runs once per call, and the use cases a call runs (a command operation and its child use cases) share its value. A factory that throws fails the call.
 
+An application keeps the type of what each factory makes, those it inherits through `extends` included: `ServiceOf<typeof App, "cache">` is the value of `cache`, awaited when the factory is async, and a name the application does not give is a type error. A use case declared apart from the factories, such as one of an application that extends a package (`import type { App as ContentApp } from "@acme/content"`), types its service from the application that gives it:
+
+<!-- docs:code continue -->
+```ts
+import type { ServiceOf } from "@afora/core";
+
+// CacheClient, what the factory of `cache` makes.
+const SameCache = serviceOf<ServiceOf<typeof App, "cache">>("cache");
+// @ts-expect-error the application has no service named "queue"
+type Missing = ServiceOf<typeof App, "queue">;
+```
+
+The type follows the factory as TypeScript infers it: an inline factory that returns `{ now: () => 42 }` gives `now` the type `() => 42`, so annotate its return type (or declare the factory as a function of its own) when the value should be wider.
+
 `execute({ cache })` replaces the value for that execution with any value other than `undefined`; its child use cases still get the application's, unless the call gives it with `replace: [[Cache, value]]` (see [Run and replace](#run-and-replace)). A use case that reads a service no application gives, and that `execute` was not given, throws `ServiceNotBound` (`details.service` names it); one that does not read it runs. A service is made when `execute` starts, so reading it before or after (`new GetContent(input).dependencies.cache`) throws `ServiceOutsideExecution`. An application with a use case that declares a service missing from its `services` (its own, or inherited from the applications it `extends`) throws `UnregisteredUseCaseDependency` at declaration, and `describe()` reports the dependency as `{ kind: "service", ref: "cache" }`. `isService(value)` tells a declaration of `serviceOf` apart. Steps do not read services: a service is for a hand-written `execute`. In afora.json, the top-level `services` names the factory of each (see [afora.json](afora-json.md)).
 
 ## Steps

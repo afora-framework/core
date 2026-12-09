@@ -156,6 +156,13 @@ export interface EntityMigrationReport {
 	 * without a journal, in `check` and for a plan without changes.
 	 */
 	readonly alreadyApplied: boolean;
+	/**
+	 * The rows the provider still holds in a layout it adopted and has not
+	 * moved yet (a `legacyRemaining(context)` method
+	 * of the provider, e.g. `@afora/dynamodb` with its `legacy` option): in `check`, those `apply` would move; in
+	 * `apply`, those left after it. Absent for a provider without one.
+	 */
+	readonly legacyRemaining?: number;
 }
 
 /**

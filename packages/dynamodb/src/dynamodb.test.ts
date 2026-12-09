@@ -88,9 +88,11 @@ describe("DynamoDB provider and Serial ids", () => {
 	});
 });
 
+// A table without GSIs: reads by an index query the partition (the GSIs
+// are run by the contract in tests/indexes.test.ts).
 describe.skipIf(!endpoint)("DynamoDB provider contract", () => {
 	providerContract({ describe, it: test, expect }, async () =>
-		dynamoDbProvider({ table: await freshTable(), client }),
+		dynamoDbProvider({ table: await freshTable(), client, indexes: false }),
 	);
 });
 

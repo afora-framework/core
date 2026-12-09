@@ -117,6 +117,8 @@ const HANDLING: Record<string, string> = {
 	InvalidUseCaseStep: `${DECLARATION} \`details.index\` is the step. Raised while a call runs, an output answers a 500 whose detail is masked and that has no \`issues\`.`,
 	PasswordHasherRequired:
 		"Call `configure({ hasher })` at start on a runtime without argon2 (browsers, Workers, Node < 24.7). See [Runtime](../runtime.md).",
+	RandomSourceRequired:
+		"Load `expo-crypto` or `react-native-get-random-values` before afora, or call `configure({ random })` at start, on a runtime without `crypto.getRandomValues` (React Native with Hermes). See [Runtime](../runtime.md#the-random-source).",
 	PropertyRequired:
 		"Thrown by a property built on its own (`new Email(undefined)`). A record, a blueprint or a use case reports it as a `required` issue instead; use `safeParse` to collect it.",
 	ProviderNotBound:

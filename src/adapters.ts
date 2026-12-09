@@ -81,6 +81,14 @@ export type {
 	StageDescription,
 } from "./core/output/types/output.interface";
 export { RESERVED_RECORD_KEYS } from "./core/record/abstract-record";
+// For providers that filter, order and page rows themselves (document stores):
+// the same rules as `inMemoryProvider`.
+export {
+	matchesQuery,
+	prepareQuery,
+	sameValue,
+	selectRows,
+} from "./core/repository/query";
 export { SCHEMA_VERSION_KEY } from "./core/repository/state";
 export type {
 	ProviderCapabilities,

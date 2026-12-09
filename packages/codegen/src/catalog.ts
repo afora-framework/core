@@ -11,6 +11,12 @@ import {
 const VERSION_KEY = "version";
 
 /**
+ * The types of `@afora/core` the generated code imports (`import { type X }`):
+ * not in `Object.keys(core)`, which lists its values only, and as taken.
+ */
+const CORE_TYPE_IMPORTS = ["EventDefinition", "ServiceOf"] as const;
+
+/**
  * The identity keys of an entity declaration: those of every entity, and
  * `version` when it is `versioned`.
  */
@@ -148,7 +154,7 @@ export interface Catalog {
 		readonly name: string;
 		readonly builtin: true;
 	}[];
-	/** Everything `@afora/core` exports; a declaration cannot take one of these names. */
+	/** Everything `@afora/core` exports, its types the generated code imports included; a declaration cannot take one of these names. */
 	readonly reservedDeclarationNames: readonly string[];
 	/** The standard use cases a use case declaration can name in `generic`. */
 	readonly useCases: readonly GenericUseCaseInfo[];
@@ -340,7 +346,12 @@ function build(): Catalog {
 		policies: Object.keys(core.StdEventPolicies.policies)
 			.sort()
 			.map((name) => ({ name, builtin: true as const })),
-		reservedDeclarationNames: [...Object.keys(core), "App", "Providers"].sort(),
+		reservedDeclarationNames: [
+			...Object.keys(core),
+			...CORE_TYPE_IMPORTS,
+			"App",
+			"Providers",
+		].sort(),
 		useCases: core.StdUseCases.list.map((plugin) => {
 			const { name, version, description, requires } = plugin.toJSON();
 			return {
