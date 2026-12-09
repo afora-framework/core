@@ -41,6 +41,7 @@ export type {
 	AnyApplication,
 	ApplicationCollections,
 	ApplicationContext,
+	ApplicationReplacementOptions,
 	ApplicationReplacementSettings,
 	ApplicationRunArgs,
 	ApplicationRunOptions,

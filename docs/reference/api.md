@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 593 exports.
+Tier: stable. 594 exports.
 
 ### Access
 
@@ -198,6 +198,16 @@ What an application gives the factories it runs on start (`providerFrom`,
 
 The application provider is made by `providerFrom` and the application has
 not been started: `await app.start()` creates it.
+
+### ApplicationReplacementOptions
+
+*interface* · tier: stable · `import type { ApplicationReplacementOptions } from "@afora/core"`
+
+The options of `app.with`. `complete: true` holds the fake of each
+repository it replaces to every action the repository declares, and
+`complete: ["Payments"]` only those of the keys named; a fake that lacks
+one throws `InvalidApplicationDeclaration`. Without it, an action a fake
+leaves out runs on the real repository.
 
 ### ApplicationReplacementSettings
 

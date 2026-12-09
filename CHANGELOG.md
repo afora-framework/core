@@ -47,6 +47,7 @@ An application that `afora.json` describes further: entities with methods and th
   - An environment is checked by its blueprint when `with` is called.
   - A key the application does not register throws `UnregisteredApplicationReference`, and a value of the wrong kind throws `InvalidApplicationDeclaration`.
   - `describe().replacements` gives each one as `{ kind: "opaque" }`.
+  - `app.with(replacements, { complete: true })` holds the fake of each repository it replaces to every action the repository declares, and `{ complete: ["Payments"] }` only the keys named; a fake that lacks one throws `InvalidApplicationDeclaration` naming the repository and each missing action. Without it, a method the fake leaves out runs on the real repository. The options are typed `ApplicationReplacementOptions`.
   - The derived application shares the providers of `app`, as `extend()` does, so in a test give it to `testApplicationOf` for a store of its own.
 
   See [Replacing registrations](docs/applications.md#replacing-registrations) and [Testing](docs/testing.md#replacing-registrations).

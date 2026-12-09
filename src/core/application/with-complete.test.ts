@@ -13,10 +13,9 @@ const Payments = repositoryOf({
 	entity: Payment,
 	actions: ["create", "findById", "findMany"],
 });
+class Refund extends entityOf(blueprintOf((ctx) => ({ title: ctx.string }))) {}
 const Refunds = repositoryOf({
-	entity: class Refund extends entityOf(
-		blueprintOf((ctx) => ({ title: ctx.string })),
-	) {},
+	entity: Refund,
 	actions: ["create", "count"],
 });
 
@@ -113,7 +112,7 @@ describe("app.with(..., { complete: [keys] }) (#176)", () => {
 	function twoRepositories() {
 		return applicationOf({
 			name: "shop",
-			entities: { Payment },
+			entities: { Payment, Refund },
 			repositories: { Payments, Refunds },
 			provider: inMemoryProvider(),
 		});
@@ -155,5 +154,28 @@ describe("app.with(..., { complete: [keys] }) (#176)", () => {
 		const { message } = error as { message: string };
 		expect(message).toContain("Refunds");
 		expect(message).toContain("count");
+	});
+});
+
+describe("the complete option is typed (#176)", () => {
+	test("it takes true or the keys of the repositories, not other keys (#176)", () => {
+		const app = shop();
+		const full = { create, findById, findMany };
+		expect(() =>
+			app.with({ repositories: { Payments: full } }, { complete: true }),
+		).not.toThrow();
+		expect(() =>
+			app.with(
+				{ repositories: { Payments: full } },
+				{ complete: ["Payments"] },
+			),
+		).not.toThrow();
+		expect(() =>
+			app.with(
+				{ repositories: { Payments: full } },
+				// @ts-expect-error: not a repository of the application
+				{ complete: ["Refunds"] },
+			),
+		).toThrow();
 	});
 });

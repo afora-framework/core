@@ -309,7 +309,7 @@ test("publishes and mails the editors", async () => {
 });
 ```
 
-A repository replacement gives only the methods the test changes; the others still read and write through the provider. A use case is replaced by a function of its input, whose response is checked as that of `execute` is. An environment replacement is checked by its blueprint when `with` is called, and `start()` does not ask the process for those variables. A key the application does not register throws `UnregisteredApplicationReference`, and a value of the wrong kind `InvalidApplicationDeclaration`, so a renamed registration does not leave a test passing against the real one. `Blog` itself is not changed.
+A repository replacement gives only the methods the test changes; the others still read and write through the provider, which under `testApplicationOf` is the test's own store. To be sure a fake covers the whole repository, pass `{ complete: true }` (or `{ complete: ["Posts"] }`) as the second argument of `with`: a fake that lacks a declared action throws `InvalidApplicationDeclaration` naming it (see [Applications](applications.md#replacing-registrations)). A use case is replaced by a function of its input, whose response is checked as that of `execute` is. An environment replacement is checked by its blueprint when `with` is called, and `start()` does not ask the process for those variables. A key the application does not register throws `UnregisteredApplicationReference`, and a value of the wrong kind `InvalidApplicationDeclaration`, so a renamed registration does not leave a test passing against the real one. `Blog` itself is not changed.
 
 ## Spying on the database
 
