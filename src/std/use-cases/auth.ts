@@ -659,6 +659,15 @@ function tokensOf(
 	// The subject of a token is text; the id it names may be a number.
 	const verifyRefresh = async (token: string) => {
 		const caller = await jwt.verify(token, { use: refreshUse });
+		// A refresh token of a session is used once by a refresh with
+		// `sessions` only: one without them would skip that use and outlive
+		// a logout.
+		if (
+			sessions === undefined &&
+			caller.claims?.[SESSION_CLAIM] !== undefined
+		) {
+			throw new Unauthenticated({ source: "jwt" });
+		}
 		return {
 			...caller,
 			subject: coerceTextValues(target.entity.blueprint, {
