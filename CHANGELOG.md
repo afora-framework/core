@@ -10,6 +10,7 @@ An application that `afora.json` describes further: entities with methods and th
 
 ### Behavior changes
 
+- `extends` of a package of a workspace (a link in `node_modules` to a directory inside the project) works with a project root, and an `extends` that cannot be resolved is one `invalid_extends` issue on its entry in `@afora/mcp` (#278, #279). See the JSON guide, docs/afora-json.md.
 - `invoke` of an output's operation without access rules passes only the context and the caller to its command, as an operation with `access` does (#175). See [Outputs](docs/outputs.md).
 - Assigning a method of a repository (`Users.findMany = ...`) throws `RepositoryIsFrozen` instead of the engine's `TypeError`. The actions of a repository are now accessors on the prototype of its declared class, and they cannot be configured (#177). See [Spying on the database](docs/testing.md#spying-on-the-database).
 

@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- `resolveExtended(spec, file, { root })` reads a package of a workspace: a link in `node_modules` that leads to a directory inside `root` (the member `packages/lib` of a Bun, npm or pnpm workspace). Its spec is read from its real path under the rules of a spec extended by a path: its `extends` resolve from its own directory, and it, its `output.dir` and what it extends must stay inside `root`. A link that leaves `root` is refused as before, without naming a path outside it (#279).
 - `extractSpec` keeps the default of an enum declared inline in a field (#203).
 ## 27.0.0 — 2026-12-01
 
