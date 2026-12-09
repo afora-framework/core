@@ -174,6 +174,20 @@ An application that `afora.json` describes further: entities with methods and th
 ### Documentation
 
 - [Testing](docs/testing.md) is rewritten around `testApplicationOf`, `app.with`, `spyProvider` and the runtime services, and the tests of the [tutorial](docs/tutorial.md) use `testApplicationOf`.
+- [From a hand-written application to the current core](docs/recipes/from-hand-written.md) covers six features an application may have written by hand before afora had them: what replaces each, how to move without downtime and what to delete. [VERSIONING.md](VERSIONING.md#changelog-template) adds an Adopt section to the changelog template (#263).
+
+### Adopt
+
+Migration says what breaks; Adopt says what your application can now delete. The full list, across releases, is in [From a hand-written application to the current core](docs/recipes/from-hand-written.md), and the advice of `afora_project` points to some candidates.
+
+**A DynamoDB provider of your own.** If you wrote an `IRepositoryProvider` over one table, with your own keys and markers, `@afora/dynamodb` replaces it and can now adopt your table. `dynamoDbProvider({ legacy: { entityPk, markerSk } })` reads your layout beside its own and moves your items while the application runs. `app.migrate({ mode: "apply" })` moves the rest and reports `legacyRemaining`, and `migrateTable` copies to a new table instead. Delete your provider and its tests, then the `legacy` option once `legacyRemaining` is 0. See [the dynamodb README](packages/dynamodb/README.md) (Adopting a table written by hand).
+
+**Listings that query the whole DynamoDB partition.** If you added access patterns of your own beside the repository because every listing read the partition, declare them as `indexes`. `@afora/dynamodb` now serves them from the GSIs of the table, and `app.migrate({ mode: "apply" })` writes the keys of the items stored before. With `scans: "warn"`, then `"reject"`, a listing that no index serves is logged, then refused. Delete the query helpers and the filters in memory. See [Indexes](docs/repositories.md#indexes), [Query cost](docs/repositories.md#query-cost) and [the dynamodb README](packages/dynamodb/README.md) (Indexes).
+
+**The query rules copied into a provider.** If your provider filters, orders and pages rows itself with its own copy of the rules, or with the experimental helpers, import `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery` from `@afora/core/adapters`. They are stable now, and they apply the rules of `inMemoryProvider`. Delete your copy. See [A custom provider](docs/recipes/custom-provider.md) and [API tiers](docs/api-tiers.md).
+
+**The type of a service of an extended package, written by hand.** If a use case of an application that `extends` a package restated the type of a service the package gives, or read it as `unknown`, use `serviceOf<ServiceOf<typeof App, "name">>("name")`: the type follows the factory. Delete the restated interface. See [Services](docs/use-cases.md#services).
+
 ## 27.0.0 — 2026-12-01
 
 The first stable release of afora. Its code is that of 27.0.0-rc.6: only the versions, the changelogs and a FAQ answer change. `@afora/core` and the `@afora/*` packages move from the `rc` dist-tag to `latest`, so `npm install @afora/core` now installs 27.0.0 instead of 0.0.13. The candidate period closed seven days after rc.6, before the two weeks of [Release candidates](VERSIONING.md#release-candidates): the 27.0 milestone had no open issue left.

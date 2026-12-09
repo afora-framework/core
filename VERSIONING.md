@@ -122,9 +122,25 @@ After:
 ```ts
 // the same code for this release
 ```
+
+### Adopt
+
+**Short title of the feature.** What an application probably wrote by hand before it:
+
+```ts
+// the code an application wrote itself
+```
+
+What replaces it, and what to delete once it is adopted ([the doc](docs/...)):
+
+```ts
+// the same with the feature
+```
 ````
 
 Every **Breaking.** entry, of values, types or behavior, has its block under Migration.
+
+Migration says what breaks and what to change; Adopt says what can go. An upgrade that breaks nothing still leaves code an application wrote before afora had the feature, and nothing else in the release tells it that code can be deleted. Adopt has a block for each feature that replaces such code: what an application probably wrote, what replaces it and what to delete, with a link to its doc. A sentence is enough when the code would add nothing. [From a hand-written application to the current core](docs/recipes/from-hand-written.md) gathers these blocks across releases, with how to move without downtime.
 
 ## Channels
 
