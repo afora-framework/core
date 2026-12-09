@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	type AnyUseCaseClass,
 	applicationOf,
 	blueprintOf,
 	commandOf,
@@ -48,7 +49,7 @@ describe("takesTokenKeys is recorded per process (#216)", () => {
 					commands: {
 						Auth: commandOf({
 							name: "Auth",
-							useCases: (ctx) =>
+							useCases: (ctx): Record<string, AnyUseCaseClass> =>
 								kind === "register"
 									? { register: ctx.register(Members) }
 									: { login: ctx.login(Members, { token }) },
