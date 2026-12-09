@@ -36,7 +36,8 @@ export interface ExtractOptions {
 	 * a standard use case `useCases.<Name>.before` and `.after`, a command with a handler
 	 * `commands.<Name>.events` and `commands.<Name>.onEventError`, an entity
 	 * whose class declares methods of its own `entities.<Name>` (the class that
-	 * extends the generated `<Name>Base`), the handler of
+	 * extends the generated `<Name>Base`; a record of the kind may have
+	 * `records.<Name>`, and is extracted without its class when it has none), the handler of
 	 * an entity event `entities.<Name>.events.<event>`, a publisher
 	 * `publishers.<key>`, the factory of a service `services.<name>`, a tracer
 	 * `trace`, and a stage
@@ -520,10 +521,25 @@ export function extractSpec(
 	const blueprints = entries(description.blueprints, (value) => ({
 		fields: extraction.json(value.fields),
 	}));
-	const records = entries(
-		description.records,
-		(value) => record(["", value])[1],
-	);
+	// A record with a class of its own keeps its import only when `imports`
+	// maps it: without one it is extracted as before, without its methods.
+	const records = entries(description.records, (value, name) => {
+		const mapped = options.imports?.[`records.${name}`];
+		return {
+			...(record(["", value])[1] as Record<string, unknown>),
+			...(value.implementation === "class" && mapped !== undefined
+				? {
+						implementation: {
+							import: importFor(
+								options.imports,
+								`records.${name}`,
+								`The record "${name}" has a class with methods of its own, so it`,
+							),
+						},
+					}
+				: {}),
+		};
+	});
 	const entities = entries(description.entities, (value, name) => ({
 		...(record(["", value])[1] as Record<string, unknown>),
 		...idSpecOf(app.entities[name], name),

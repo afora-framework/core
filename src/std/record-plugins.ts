@@ -155,6 +155,25 @@ export const Authenticatable = recordPluginOf(
 );
 
 /**
+ * The session of one device: `subject`, the id of the entity that logged in,
+ * and `generation`, how many times its refresh token was exchanged, added to
+ * by `increment` on each refresh. The entity of the repository given as
+ * `sessions` to `login`, `refresh` and `logout` has it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class SessionRecord extends recordOf(
+	blueprintOf((ctx) => ({ subject: OwnerId, generation: ctx.integer })),
+	{ change: ["generation"] },
+) {}
+
+/** A `subject` and a `generation`: the session of one device, for `sessions`. */
+const Session = recordPluginOf("session", SessionRecord, {
+	description:
+		"The session of one device: the id of the entity that logged in (subject) and how many times its refresh token was exchanged (generation).",
+});
+
+/**
  * The standard plugins, by name, for `options.plugins` to pick from, as
  * `(ctx) => [ctx.publishable, ctx.taggable]`, and to resolve their
  * descriptors.
@@ -165,4 +184,5 @@ export const StdRecordPlugins = recordPluginCatalogOf(
 	Taggable,
 	Ownable,
 	Authenticatable,
+	Session,
 );

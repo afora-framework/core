@@ -408,3 +408,330 @@ describe("SEC-52: depth of the values a record keeps", () => {
 		expect(() => JSON.stringify(value.toJSON())).not.toThrow();
 	});
 });
+
+describe("the prototype defense at depth and in variants (#169)", () => {
+	// Six levels, each with a handler (`ctx.text` trims), so the general path;
+	// the leaf has only properties, so the specialized and whole paths.
+	const Leaf = blueprintOf((ctx) => ({
+		count: ctx.integer,
+		role: ctx.optionalOf(ctx.string),
+		toString: ctx.optional.string,
+	}));
+	type Level = { name: unknown; child?: Level; [key: string]: unknown };
+	// biome-ignore lint/suspicious/noExplicitAny: each level has its own type
+	let Deep: any = blueprintOf((ctx) => ({
+		name: ctx.text,
+		role: ctx.optionalOf(ctx.string),
+		leaf: Leaf,
+	}));
+	for (let depth = 1; depth < 6; depth++) {
+		const child = Deep;
+		Deep = blueprintOf((ctx) => ({
+			name: ctx.text,
+			kind: ctx.optionalOf(ctx.string),
+			child,
+		}));
+	}
+	const Event = blueprintOf((ctx) => ({
+		events: ctx.listOf(
+			ctx.variantOf("type", {
+				click: blueprintOf((c) => ({
+					x: c.integer,
+					role: c.optionalOf(c.string),
+				})),
+				view: blueprintOf((c) => ({
+					url: c.text,
+					valueOf: c.optional.string,
+					zip: c.optionalOf(c.string),
+				})),
+			}),
+		),
+	}));
+
+	/** A valid value of `Deep`, made by `object` (`{}` or `Object.create(null)`). */
+	const deepValue = (object: () => Level = () => ({}) as Level): Level => {
+		const leaf = Object.assign(object(), { count: 1 });
+		let level: Level = Object.assign(object(), { name: " l6 ", leaf });
+		for (let depth = 1; depth < 6; depth++) {
+			level = Object.assign(object(), {
+				name: ` l${6 - depth} `,
+				child: level,
+			});
+		}
+		return level;
+	};
+	/** The value at `depth` (0 is the root) of a value of `Deep`. */
+	const at = (value: Level, depth: number): Level => {
+		let level = value;
+		for (let index = 0; index < depth; index++) level = level.child as Level;
+		return level;
+	};
+	const events = () => ({
+		events: [
+			{ type: "click", x: 1 },
+			{ type: "view", url: " u " },
+		],
+	});
+
+	/** Parses enough values for every path to be made (`COMPILE_AFTER` and more). */
+	const warm = () => {
+		for (let index = 0; index < 20; index++) {
+			expect(Deep.safeParse(deepValue()).issues).toBeUndefined();
+			expect(Event.safeParse(events()).issues).toBeUndefined();
+			expect(Leaf.safeParse({ count: 1 }).issues).toBeUndefined();
+		}
+	};
+
+	test("a key added to Object.prototype after many parses fills nothing, at any depth (#169)", () => {
+		bothPaths(() => {
+			warm();
+			polluted.role = "admin";
+			polluted.kind = "polluted";
+			polluted.zip = "polluted";
+			polluted.name = "admin";
+			try {
+				for (let index = 0; index < 20; index++) {
+					const parsed = parsedValue<Level>(Deep.safeParse(deepValue()));
+					expect(parsed).toBeDefined();
+					for (let depth = 0; depth < 6; depth++) {
+						expect(Object.hasOwn(at(parsed as Level, depth), "kind")).toBe(
+							false,
+						);
+					}
+					const last = at(parsed as Level, 5);
+					expect(Object.hasOwn(last, "role")).toBe(false);
+					expect(Object.hasOwn(last.leaf as object, "role")).toBe(false);
+					expect(Leaf.safeParse({ count: 1 }).issues).toBeUndefined();
+					expect(
+						Object.hasOwn(
+							parsedValue<object>(Leaf.safeParse({ count: 1 })) as object,
+							"role",
+						),
+					).toBe(false);
+
+					// A required key the input lacks, at depth 3.
+					const missing = deepValue();
+					delete (at(missing, 3) as { name?: unknown }).name;
+					expect(
+						Deep.safeParse(missing).issues?.map(
+							(issue: { path: unknown }) => issue.path,
+						),
+					).toEqual([["child", "child", "child", "name"]]);
+
+					// In a variant, in a list.
+					const parsedEvents = parsedValue<{ events: object[] }>(
+						Event.safeParse(events()),
+					);
+					expect(parsedEvents).toEqual({
+						events: [
+							{ type: "click", x: 1 },
+							{ type: "view", url: "u" },
+						],
+					});
+				}
+			} finally {
+				delete polluted.role;
+				delete polluted.kind;
+				delete polluted.zip;
+				delete polluted.name;
+			}
+			// Once clean again, own values are read as before.
+			const own = deepValue();
+			at(own, 5).role = "editor";
+			expect(at(parsedValue<Level>(Deep.safeParse(own)) as Level, 5).role).toBe(
+				"editor",
+			);
+		});
+	});
+
+	test("own values equal to the polluted ones are kept, at depth and in variants (#169)", () => {
+		polluted.role = "admin";
+		bothPaths(() => {
+			for (let index = 0; index < 20; index++) {
+				const value = deepValue();
+				at(value, 5).role = "admin";
+				(at(value, 5).leaf as Level).role = "admin";
+				const parsed = parsedValue<Level>(Deep.safeParse(value)) as Level;
+				expect(at(parsed, 5).role).toBe("admin");
+				expect((at(parsed, 5).leaf as Level).role).toBe("admin");
+				expect(
+					Event.safeParse({ events: [{ type: "click", x: 1, role: "admin" }] }),
+				).toEqual({
+					value: { events: [{ type: "click", x: 1, role: "admin" }] },
+				});
+			}
+		});
+	});
+
+	test("a key named after a built-in member is absent unless own, at depth and in variants (#169)", () => {
+		bothPaths(() => {
+			for (let index = 0; index < 20; index++) {
+				const parsed = parsedValue<Level>(Deep.safeParse(deepValue())) as Level;
+				expect(Object.hasOwn(at(parsed, 5).leaf as object, "toString")).toBe(
+					false,
+				);
+				const own = deepValue();
+				(at(own, 5).leaf as Level).toString = "own" as never;
+				expect(
+					(
+						at(parsedValue<Level>(Deep.safeParse(own)) as Level, 5)
+							.leaf as Record<string, unknown>
+					).toString as unknown,
+				).toBe("own");
+				expect(parsedValue<unknown>(Event.safeParse(events()))).toEqual({
+					events: [
+						{ type: "click", x: 1 },
+						{ type: "view", url: "u" },
+					],
+				});
+				expect(
+					parsedValue(
+						Event.safeParse({
+							events: [{ type: "view", url: "u", valueOf: "own" }],
+						}),
+					),
+				).toEqual({ events: [{ type: "view", url: "u", valueOf: "own" }] });
+			}
+		});
+	});
+
+	test("objects without a prototype are read as plain ones, at depth (#169)", () => {
+		bothPaths(() => {
+			for (let index = 0; index < 20; index++) {
+				expect(Deep.safeParse(deepValue(() => Object.create(null)))).toEqual(
+					Deep.safeParse(deepValue()),
+				);
+				const event = Object.assign(Object.create(null), {
+					type: "click",
+					x: 1,
+				});
+				expect(parsedValue(Event.safeParse({ events: [event] }))).toEqual({
+					events: [{ type: "click", x: 1 }],
+				});
+			}
+		});
+	});
+
+	test("__proto__ and constructor keys of the input are undeclared, at depth and in variants (#169)", () => {
+		bothPaths(() => {
+			for (let index = 0; index < 20; index++) {
+				for (const key of ["__proto__", "constructor"]) {
+					const value = JSON.parse(JSON.stringify(deepValue()));
+					Object.defineProperty(at(value, 4), key, {
+						value: { isAdmin: true },
+						enumerable: true,
+						writable: true,
+						configurable: true,
+					});
+					const result = Deep.safeParse(value);
+					expect(
+						result.issues?.map((issue: { code: string; path: unknown }) => [
+							issue.code,
+							issue.path,
+						]),
+					).toEqual([
+						["undeclared_key", ["child", "child", "child", "child", key]],
+					]);
+
+					const event = JSON.parse(
+						`{"type":"click","x":1,${JSON.stringify(key)}:{"isAdmin":true}}`,
+					);
+					expect(
+						Event.safeParse({ events: [event] }).issues?.map(
+							(issue) => issue.path,
+						),
+					).toEqual([["events", 0, key]]);
+					const leaf = JSON.parse(
+						`{"count":1,${JSON.stringify(key)}:{"isAdmin":true}}`,
+					);
+					expect(Leaf.safeParse(leaf).issues?.[0]?.path).toEqual([key]);
+				}
+				expect(({} as { isAdmin?: unknown }).isAdmin).toBeUndefined();
+			}
+		});
+	});
+
+	test("a collection sent to the general path once warm reads keys as before, with records and lists (#169)", () => {
+		class Person extends recordOf(
+			blueprintOf((ctx) => ({
+				name: ctx.text,
+				role: ctx.optionalOf(ctx.string),
+			})),
+		) {}
+		// A record and a list among its fields: neither a whole check nor
+		// parsers, so the general path only once warm.
+		const Holder = blueprintOf((ctx) => ({
+			kind: ctx.optionalOf(ctx.string),
+			person: Person,
+			leaves: listOf(Leaf),
+			toString: ctx.optional.string,
+		}));
+		const valid = () => ({ person: { name: " p " }, leaves: [{ count: 1 }] });
+		const pathsOf = (result: object) =>
+			(
+				result as { issues?: { code: string; path: readonly unknown[] }[] }
+			).issues?.map((issue) => [issue.code, [...issue.path]]);
+		class Getter {
+			get kind() {
+				return "got";
+			}
+		}
+		for (let index = 0; index < 20; index++) {
+			expect(Holder.safeParse(valid()).issues).toBeUndefined();
+		}
+		bothPaths(() => {
+			for (let index = 0; index < 20; index++) {
+				// A value from another prototype than Object.prototype is the input's own.
+				const inherited = Object.assign(
+					Object.create({ kind: "inh" }),
+					valid(),
+				);
+				expect(
+					parsedValue<{ kind?: string }>(Holder.safeParse(inherited))?.kind,
+				).toBe("inh");
+				const getter = Object.assign(new Getter(), valid());
+				expect(
+					parsedValue<{ kind?: string }>(Holder.safeParse(getter))?.kind,
+				).toBe("got");
+				// A built-in member name is absent unless own.
+				const parsed = parsedValue<object>(Holder.safeParse(valid())) as object;
+				expect(Object.hasOwn(parsed, "toString")).toBe(false);
+				expect(Object.keys(parsed)).toEqual(["person", "leaves"]);
+				// Unknown keys first, then each field, in order.
+				expect(
+					pathsOf(Holder.safeParse({ extra: 1, leaves: [{}, { count: "1" }] })),
+				).toEqual([
+					["undeclared_key", ["extra"]],
+					["required", ["person"]],
+					["required", ["leaves", 0, "count"]],
+					["invalid_value", ["leaves", 1, "count"]],
+				]);
+
+				polluted.kind = "polluted";
+				polluted.role = "admin";
+				polluted.name = "admin";
+				try {
+					const clean = parsedValue<{ person: Person }>(
+						Holder.safeParse(valid()),
+					) as { person: Person };
+					expect(Object.hasOwn(clean, "kind")).toBe(false);
+					expect(clean.person.toJSON()).toEqual({ name: "p" });
+					expect(pathsOf(Holder.safeParse({ person: {}, leaves: [] }))).toEqual(
+						[["required", ["person", "name"]]],
+					);
+					expect(
+						pathsOf(
+							Holder.safeParse(
+								Object.assign(Object.create(null), { leaves: [] }),
+							),
+						),
+					).toEqual([["required", ["person"]]]);
+				} finally {
+					delete polluted.kind;
+					delete polluted.role;
+					delete polluted.name;
+				}
+			}
+		});
+	});
+});

@@ -4,6 +4,7 @@ import { withStandard } from "../standard/standard";
 import { Kind } from "../symbols/kind";
 import { InvalidBlueprintVariant } from "./exceptions";
 import { isBlueprint } from "./is-blueprint";
+import { withParse } from "./parse";
 import { isRecordClass } from "./record-field";
 import type {
 	AnyBlueprint,
@@ -72,7 +73,9 @@ export function standardVariantOf<Variant extends object>(
 		value: parse,
 		enumerable: false,
 	});
-	return Object.freeze(withStandard(variant, parse));
+	return Object.freeze(
+		withParse(withStandard(variant, parse), parse, "variant"),
+	);
 }
 
 type Variant = BlueprintVariants[string];

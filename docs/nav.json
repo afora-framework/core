@@ -172,6 +172,11 @@
 					"title": "Overriding a repository method in a test",
 					"path": "docs/recipes/override-repository-method.md",
 					"type": "recipe"
+				},
+				{
+					"title": "From a hand-written application to the current core",
+					"path": "docs/recipes/from-hand-written.md",
+					"type": "recipe"
 				}
 			]
 		},

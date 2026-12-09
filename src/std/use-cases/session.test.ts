@@ -577,8 +577,8 @@ describe("session: token version", () => {
 		expect(
 			(await jwt.verify(login.refreshToken, { use: "refresh:Member" })).claims,
 		).toEqual({ ver: 0 });
-		// The access token says nothing of it.
-		expect((await jwt.verify(login.token)).claims).toBeUndefined();
+		// The access token carries it too, for the auth.check of a sink (#193).
+		expect((await jwt.verify(login.token)).claims).toEqual({ ver: 0 });
 		const refreshed = await Auth.run("refresh", {
 			refreshToken: login.refreshToken,
 		});
@@ -718,7 +718,7 @@ describe("session: token version", () => {
 		).toBe("UseCaseInvalidCredentials");
 	});
 
-	test("an access token issued before logout still verifies, as access tokens are not checked again (#193)", async () => {
+	test("an access token issued before logout still verifies: without auth.check, access tokens are not checked again (#193)", async () => {
 		const { Auth } = buildVersioned();
 		const { login, context } = await signIn(Auth);
 		await Auth.run("logout", {}, { context });

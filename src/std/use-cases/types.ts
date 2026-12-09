@@ -842,6 +842,17 @@ export type LoginMaker = <
 		readonly as?: string;
 		/** Issues a token for the entity (and a refresh token, with `refresh`), in the response. */
 		readonly token?: StdTokenOptions;
+		/**
+		 * A repository of an entity with the `session` record plugin, with
+		 * `create`, `findById`, `increment` and `delete`: each login stores a
+		 * session (a device), and its refresh token carries the session
+		 * (`sid`), its generation (`gen`) and an id (`jti`). `refresh` given
+		 * the same uses a session once and ends it when a refresh token is
+		 * used again; `logout` given it ends the session of the refresh token
+		 * it takes. Needs `token.refresh`; not with `token.rotate`.
+		 * Experimental.
+		 */
+		readonly sessions?: AnyRepository;
 	} & StdNoHookOptions = None,
 >(
 	repository: Repository &
@@ -868,6 +879,13 @@ export type RefreshMaker = <Repository extends AnyRepository>(
 		readonly token: StdTokenOptions & {
 			readonly refresh: { readonly expiresIn: number };
 		};
+		/**
+		 * The `sessions` of `login`: the session of the refresh token is used
+		 * once, adding 1 to its generation atomically; a refresh token used
+		 * again (a reuse, or two refreshes at once) deletes the session, so
+		 * every refresh token of it is refused.
+		 */
+		readonly sessions?: AnyRepository;
 	} & StdNoHookOptions,
 ) => StepsUseCaseConstructor<
 	{ readonly refreshToken: typeof StringProperty },
@@ -890,12 +908,20 @@ export type LogoutMaker = <
 		StdOwnerOption<Repository> & {
 			/** Ends the sessions of the caller: see `StdTokenOptions.versionFrom`. */
 			readonly token?: TokenVersionOption;
+			/**
+			 * The `sessions` of `login`: the input takes the `refreshToken`,
+			 * and the session it names is deleted; one that does not verify
+			 * changes nothing.
+			 */
+			readonly sessions?: AnyRepository;
 		} & StdNoHookOptions = None,
 >(
 	repository: Repository,
 	options?: Options,
 ) => StepsUseCaseConstructor<
-	Record<never, never>,
+	Options extends { readonly sessions: object }
+		? { readonly refreshToken: typeof StringProperty }
+		: Record<never, never>,
 	{
 		readonly token: typeof StringProperty;
 		readonly refreshToken: typeof StringProperty;

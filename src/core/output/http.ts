@@ -1,12 +1,17 @@
-import { jwtOf, jwtOptionsIssue } from "../auth/jwt";
+import { jwtOf, jwtOptionsIssue, VERSION_CLAIM } from "../auth/jwt";
 import { Exception } from "../exception/exception";
+import { inspectRepository } from "../repository/state";
 import { respondedWith, responseJsonOf } from "../use-case/response";
 import { HEADER_NAME } from "../use-case/route";
 import { takeStatus } from "../use-case/status";
 import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
 import { coerceTextValues } from "./coerce";
-import { InvalidOutputStage, UndeclaredStatus } from "./exceptions";
+import {
+	InvalidOutputStage,
+	Unauthenticated,
+	UndeclaredStatus,
+} from "./exceptions";
 import {
 	contentMismatchOf,
 	DEFAULT_MAX_PARTS,
@@ -91,8 +96,27 @@ export function httpOptionsIssue(
 	}
 	const { docs, context, auth } = given;
 	if (auth !== undefined) {
-		if (!isObject(auth) || Object.keys(auth).join() !== "jwt") {
-			return `Expected ${where}.auth to be { jwt: { secret, ... } }.`;
+		if (
+			!isObject(auth) ||
+			!Object.hasOwn(auth, "jwt") ||
+			Object.keys(auth).some((key) => key !== "jwt" && key !== "check")
+		) {
+			return `Expected ${where}.auth to be { jwt: { secret, ... }, check?: { repository, versionFrom } }.`;
+		}
+		if (auth.check !== undefined) {
+			const { check } = auth;
+			const named = (value: unknown) =>
+				typeof value === "string" && value.trim() !== "";
+			if (
+				!isObject(check) ||
+				Object.keys(check).some(
+					(key) => key !== "repository" && key !== "versionFrom",
+				) ||
+				!named(check.repository) ||
+				!named(check.versionFrom)
+			) {
+				return `Expected ${where}.auth.check to be { repository, versionFrom }: the name of the repository of the entity the tokens are for, and the key of its token version.`;
+			}
 		}
 		const bad = jwtOptionsIssue(
 			auth.jwt,
@@ -236,6 +260,68 @@ function cookieWriterOf(cookie: RouteCookie): (value: string) => string {
 }
 
 /**
+ * The check of `auth.check`, run for each request whose token verified;
+ * `undefined` without it. It reads the entity the token was issued for
+ * from the repository `auth.check.repository` names (in
+ * `settings.repositories`, else among the repositories of the application
+ * that serves the output) and rejects with `Unauthenticated` when the token
+ * carries no version, the entity is gone, its `versionFrom` key is not the
+ * version the token carries, or the read fails: the cause is never told.
+ * Throws `InvalidOutputStage` when the repository is not found.
+ */
+function tokenCheckOf(
+	options: HttpOptions,
+	context: StageContext,
+	settings: CompileRoutesSettings,
+): ((principal: Principal) => Promise<void>) | undefined {
+	const check = options.auth?.check;
+	if (check === undefined) return undefined;
+	const { repository: name, versionFrom } = check;
+	const among = (repositories?: Readonly<Record<string, unknown>>) =>
+		repositories !== undefined && Object.hasOwn(repositories, name)
+			? repositories[name]
+			: undefined;
+	const repository = (among(settings.repositories) ??
+		among(context.repositories)) as
+		| { readonly findById?: (id: unknown) => Promise<unknown> }
+		| undefined;
+	if (typeof repository?.findById !== "function") {
+		throw new InvalidOutputStage({
+			source: settings.source,
+			details: {
+				reason: `${settings.source}.auth.check.repository "${name}" names no repository with findById: register it under that name in the application that serves the output, or give it in the repositories of the hooks of the sink.`,
+			},
+		});
+	}
+	// The subject of a token is text; the id it names may be a number.
+	const entity = inspectRepository(repository)?.entity;
+	const refused = () => new Unauthenticated({ source: settings.source });
+	return async (principal) => {
+		const claimed = principal.claims?.[VERSION_CLAIM];
+		if (typeof claimed !== "number" || !Number.isInteger(claimed)) {
+			throw refused();
+		}
+		let found: unknown;
+		try {
+			const id =
+				entity === undefined
+					? principal.subject
+					: coerceTextValues(entity.blueprint, { id: principal.subject }).id;
+			found = await repository.findById?.(id);
+		} catch {
+			// A failed read refuses the token, and says nothing of why.
+			throw refused();
+		}
+		if (
+			!isObject(found) ||
+			(found as Readonly<Record<string, unknown>>)[versionFrom] !== claimed
+		) {
+			throw refused();
+		}
+	};
+}
+
+/**
  * The routes of `operations`, compiled once, for a sink that serves HTTP on
  * any server: the sink routes each `method` and `path` to `handle` and sends
  * the result as is. Everything a request needs is decided here, so a call
@@ -288,6 +374,7 @@ export function compileRoutes(
 			...(cookie === undefined ? {} : { cookie }),
 		});
 	}
+	const checkToken = tokenCheckOf(options, context, settings);
 	const routes = operationRoutes(operations, options, source);
 	const debug = options.debug === true;
 	const maxParts = options.maxParts ?? DEFAULT_MAX_PARTS;
@@ -406,6 +493,8 @@ export function compileRoutes(
 						operation,
 						native: request.native,
 					});
+					// auth.check: the entity of the token, read on each request.
+					if (principal && checkToken) await checkToken(principal);
 				}
 
 				let input: unknown;

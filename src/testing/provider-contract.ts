@@ -1149,6 +1149,64 @@ export function providerContract(
 				},
 			);
 
+			versioned(
+				"a row stored without a version counts as version 1, once (#263)",
+				async () => {
+					const { provider, context, seed } = await fixture();
+					const data = row();
+					await seed(data);
+					const wrong = await failure(
+						provider.update(
+							context,
+							{ ...data, name: "Bia", version: 3 },
+							{ expectedVersion: 2 },
+						),
+					);
+					expect(wrong instanceof RepositoryConcurrencyConflict).toBe(true);
+					await provider.update(
+						context,
+						{ ...data, name: "Bia", version: 2 },
+						{ expectedVersion: 1 },
+					);
+					const stale = await failure(
+						provider.update(
+							context,
+							{ ...data, name: "Caio", version: 2 },
+							{ expectedVersion: 1 },
+						),
+					);
+					expect(stale instanceof RepositoryConcurrencyConflict).toBe(true);
+					expect(
+						await provider.findOne(context, { where: { id: data.id } }),
+					).toEqual({ ...data, name: "Bia", version: 2 });
+				},
+			);
+
+			versioned(
+				"two updates of a row stored without a version: exactly one succeeds (#263)",
+				async () => {
+					const { provider, context, seed } = await fixture();
+					const data = row();
+					await seed(data);
+					const results = await Promise.allSettled(
+						["Bia", "Caio"].map((name) =>
+							provider.update(
+								context,
+								{ ...data, name, version: 2 },
+								{ expectedVersion: 1 },
+							),
+						),
+					);
+					const rejected = results.filter(
+						(result) => result.status === "rejected",
+					) as PromiseRejectedResult[];
+					expect(rejected.length).toBe(1);
+					expect(
+						rejected[0]?.reason instanceof RepositoryConcurrencyConflict,
+					).toBe(true);
+				},
+			);
+
 			versioned("an unknown id is still RepositoryEntityNotFound", async () => {
 				const { provider, context } = await fixture();
 				const error = await failure(

@@ -153,6 +153,11 @@ const UserNotCreated = exceptionOf({
 export const exception: Exception = new UserNotCreated({
 	source: "CreateUser",
 });
+// A member of ExceptionLayers is a type too, as code written for 27.0 uses it.
+export const serviceLayer: ExceptionLayers.Service = ExceptionLayers.Service;
+export const useCaseLayer: { layer: ExceptionLayers.UseCase } = {
+	layer: ExceptionLayers.UseCase,
+};
 
 const guarded = guard(
 	{ layer: ExceptionLayers.UseCase, source: "CreateUser" },

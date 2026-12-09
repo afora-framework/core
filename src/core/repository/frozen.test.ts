@@ -38,7 +38,7 @@ describe("a frozen repository", () => {
 		const repository = Projects as unknown as object;
 		expect(() =>
 			Object.defineProperty(repository, "findMany", { value: () => [] }),
-		).toThrow(TypeError);
+		).toThrow(RepositoryIsFrozen);
 		expect(() =>
 			Object.defineProperty(Object.getPrototypeOf(repository), "findMany", {
 				value: () => [],

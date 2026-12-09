@@ -4,6 +4,7 @@ import type { StoredField } from "../property/types/property-options.interface";
 import { withStandard } from "../standard/standard";
 import { Kind } from "../symbols/kind";
 import { fieldOf } from "./callable";
+import { withParse } from "./parse";
 import type {
 	AnyBlueprintList,
 	BlueprintField,
@@ -40,7 +41,7 @@ export function standardListOf<List extends object>(list: List): List {
 		value: parse,
 		enumerable: false,
 	});
-	return Object.freeze(withStandard(list, parse));
+	return Object.freeze(withParse(withStandard(list, parse), parse, "list"));
 }
 
 /** Whether `value` is a list made by `listOf`. */

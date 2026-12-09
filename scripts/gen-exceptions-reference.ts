@@ -67,6 +67,7 @@ const HANDLING: Record<string, string> = {
 		"Install the plugin version the catalog reference asks for, or update the reference.",
 	InvalidApplicationDeclaration: DECLARATION,
 	InvalidApplicationEnvironment: `${START} \`details.environments\` lists the keys to set.`,
+	InvalidBlueprintValue: `${INPUT} Use \`safeParse\` where invalid input is expected.`,
 	InvalidBlueprintVariant: DECLARATION,
 	InvalidCommandContext: INPUT,
 	InvalidCommandDeclaration: DECLARATION,
@@ -86,6 +87,8 @@ const HANDLING: Record<string, string> = {
 		"Fix the schema; for a schema loaded at runtime, check it when it is saved, not when it is used.",
 	InvalidJwtOptions: `${DECLARATION} Set the secret in the environment.`,
 	InvalidLogDeclaration: DECLARATION,
+	InvalidMoneyAmount:
+		"Check the string or the amount before the call (a plain decimal of the currency's decimals, no exponent or separator); a string from a caller is `invalid_value` input to refuse, not to round.",
 	InvalidMoneyOptions: DECLARATION,
 	InvalidTraceDeclaration: DECLARATION,
 	InvalidUrlOptions: DECLARATION,

@@ -166,9 +166,9 @@ export interface RecordSpec {
 	/** Entities only: the names the entity had before. */
 	readonly previousNames?: readonly string[];
 	/**
-	 * Entities only: the class written by hand that extends the generated
-	 * `<Name>Base` (methods that change state and raise events). Everything
-	 * that names the entity uses it.
+	 * The class written by hand that extends the generated `<Name>Base`
+	 * (methods; on an entity, methods that change state and raise events).
+	 * Everything that names the entity or the record uses it.
 	 */
 	readonly implementation?: ImportRef;
 }

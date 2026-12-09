@@ -7,7 +7,7 @@ import {
 } from "typebox";
 import { recordPropertyLineage } from "../../core/property/lineage";
 import { type PropertyClass, propertyOf } from "../../core/property/property";
-import { InvalidMoneyOptions } from "./exceptions";
+import { InvalidMoneyAmount, InvalidMoneyOptions } from "./exceptions";
 
 /** An amount of money that carries its currency, as `moneyOf()` holds it. */
 export interface MoneyValue<Currency extends string = string> {
@@ -97,6 +97,76 @@ const DECIMALS: Readonly<Record<string, number>> = Object.freeze({
  */
 export function currencyDecimals(currency: string): number {
 	return Object.hasOwn(DECIMALS, currency) ? (DECIMALS[currency] as number) : 2;
+}
+
+function invalidAmount(
+	source: string,
+	value: unknown,
+	currency: string,
+): never {
+	throw new InvalidMoneyAmount({
+		source,
+		details: { value, currency, decimals: currencyDecimals(currency) },
+	});
+}
+
+/**
+ * Reads a decimal string of major units (`"12.34"`) as an integer of minor
+ * units (`1234` for `"BRL"`), by the decimals of `currency`. Only a plain
+ * decimal is read: an optional `-`, digits, and a `.` with 1 to as many
+ * digits as the currency has; no exponent, space, separator or `+`. More
+ * decimals than the currency has are rejected, never rounded; `"-0"` is 0.
+ * Throws `InvalidMoneyAmount` for anything else, or an amount that is not a
+ * safe integer of minor units.
+ *
+ * @example
+ * ```ts
+ * import { moneyFromDecimal } from "@afora/core";
+ *
+ * moneyFromDecimal("12.34", "BRL"); // 1234
+ * moneyFromDecimal("1000", "JPY"); // 1000
+ * ```
+ */
+export function moneyFromDecimal(value: unknown, currency: string): number {
+	const decimals = currencyDecimals(currency);
+	const match =
+		typeof value === "string" ? /^(-?)(\d+)(?:\.(\d+))?$/.exec(value) : null;
+	const fraction = match?.[3] ?? "";
+	if (match === null || fraction.length > decimals) {
+		return invalidAmount("money", value, currency);
+	}
+	const minor = Number(`${match[2]}${fraction.padEnd(decimals, "0")}`);
+	if (!Number.isSafeInteger(minor))
+		return invalidAmount("money", value, currency);
+	return match[1] === "-" && minor !== 0 ? -minor : minor;
+}
+
+/**
+ * Writes an integer of minor units as a decimal string of major units, with
+ * every decimal of `currency` (`"12.30"` for 1230 `"BRL"`, `"1000"` for
+ * `"JPY"`); the inverse of `moneyFromDecimal`. Throws `InvalidMoneyAmount`
+ * when `amount` is not a safe integer.
+ *
+ * @example
+ * ```ts
+ * import { moneyToDecimal } from "@afora/core";
+ *
+ * moneyToDecimal(1234, "BRL"); // "12.34"
+ * moneyToDecimal(-5, "BHD"); // "-0.005"
+ * ```
+ */
+export function moneyToDecimal(amount: number, currency: string): string {
+	if (!Number.isSafeInteger(amount)) {
+		return invalidAmount("money", amount, currency);
+	}
+	const decimals = currencyDecimals(currency);
+	const digits = String(Math.abs(amount)).padStart(decimals + 1, "0");
+	const whole = digits.slice(0, digits.length - decimals);
+	const text =
+		decimals === 0
+			? whole
+			: `${whole}.${digits.slice(digits.length - decimals)}`;
+	return amount < 0 ? `-${text}` : text;
 }
 
 function invalidOptions(source: string, reason: string): never {

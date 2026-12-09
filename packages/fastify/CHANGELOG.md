@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The `repositories` hook, for the `auth.check` option of the core: the repository it names, for an output served outside an application (#193). See [Checking the token on each request](../../docs/auth.md#checking-the-token-on-each-request).
+
 ## 27.0.0 — 2026-12-01
 
 The stable release of 27.0.0-rc.6, with no changes since. See the [root CHANGELOG](../../CHANGELOG.md).

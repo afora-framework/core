@@ -100,7 +100,7 @@
 		"docs:code": "bun scripts/check-doc-code.ts",
 		"docs:api": "bun scripts/gen-api-reference.ts && bun scripts/gen-exceptions-reference.ts",
 		"docs:api:check": "bun scripts/gen-api-reference.ts --check && bun scripts/gen-exceptions-reference.ts --check",
-		"test:interop": "cd examples/interop && bun install && bun test",
+		"test:interop": "cd examples/interop && bun install && bun test && bun run test:runners",
 		"test:blog": "cd examples/blog && bun install && bun test",
 		"test:agent-built": "cd examples/agent-built && bun install && bun check && bun test",
 		"eval:agent-built": "cd examples/agent-built && bun install && bun run eval:all",

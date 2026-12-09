@@ -162,6 +162,8 @@ An amount is held as an integer of the minor unit of its currency (cents for `BR
 
 `currencyDecimals(code)` gives the decimals of a currency in ISO 4217, what its minor unit is: 2 for any code but a few, 0 for `BIF`, `CLP`, `DJF`, `GNF`, `ISK`, `JPY`, `KMF`, `KRW`, `PYG`, `RWF`, `UGX`, `UYI`, `VND`, `VUV`, `XAF`, `XOF` and `XPF`, 3 for `BHD`, `IQD`, `JOD`, `KWD`, `LYD`, `OMR` and `TND`, and 4 for `CLF` and `UYW`. The property only checks and holds a value: no arithmetic, rounding, formatting or exchange. `MoneyOptions` is what `moneyOf` takes, and `TMoney` the schema of an amount that carries its currency; [OpenAPI](openapi.md) describes how both forms are documented.
 
+`moneyFromDecimal(value, currency)` reads a decimal string of major units as the integer of minor units (`moneyFromDecimal("12.34", "BRL")` is 1234, `"1000"` in `JPY` is 1000), and `moneyToDecimal(amount, currency)` writes it back with every decimal of the currency (`"12.30"`, `"0.005"` in `BHD`). Only a plain decimal is read: an optional `-`, digits and a `.` with at most the decimals of the currency. More decimals are rejected, never rounded; an exponent, a space, a separator, a `+` or a leading `.` are rejected too, and `"-0"` is 0. A value that is not a string, an amount that is not a safe integer, or any of the above throws `InvalidMoneyAmount` (layer `property`, `details: { value, currency, decimals }`). The wire of the property does not change: they are helpers for a gateway or a form that speaks in decimal strings.
+
 ```ts
 import { blueprintOf, currencyDecimals, moneyOf } from "@afora/core";
 

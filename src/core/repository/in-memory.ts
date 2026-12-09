@@ -200,7 +200,10 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
 					});
 				}
 				const { expectedVersion: expected } = options;
-				if (expected !== undefined && stored.version !== expected) {
+				// A row stored before the entity was versioned holds no version:
+				// it reads back as version 1, so 1 matches it.
+				const current = stored.version ?? 1;
+				if (expected !== undefined && current !== expected) {
 					throw new RepositoryConcurrencyConflict({
 						source: context.name,
 						details: {

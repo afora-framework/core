@@ -312,6 +312,13 @@ interface Collection {
 	 */
 	readonly guarded: boolean;
 	/**
+	 * Whether a value can take one of the specialized paths: false for a
+	 * field named `__proto__`, and once the collection is known to have
+	 * neither a whole check nor parsers, so that its values go straight to
+	 * the general path.
+	 */
+	fast: boolean;
+	/**
 	 * Whether a field has the name of a member of `Object.prototype`, such as
 	 * `toString`: an input lacking it inherits that member, so its value is
 	 * always checked to be the input's own.
@@ -496,6 +503,7 @@ function collectionOf(properties: IBlueprintCollection): Collection {
 			whole: undefined,
 			seen: 0,
 			guarded: fields.some(([name]) => name === "__proto__"),
+			fast: !fields.some(([name]) => name === "__proto__"),
 			inheritable: fields.some(([name]) => name in OBJECT_PROTOTYPE),
 		};
 		collections.set(properties, collection);
@@ -668,18 +676,20 @@ function collectionAt(
 	let rejected = false;
 	// Whether a value read from the input could be inherited, and is checked.
 	const inherits = collection.inheritable || !objectPrototypeIsClean();
+	// Nothing vouched, completed or tagged, and a collection that has a
+	// specialized path: one of the paths below may take the value.
+	const plain =
+		specialized &&
+		collection.fast &&
+		vouched === undefined &&
+		complete === undefined &&
+		tag === undefined;
 
 	// Every field a property that only checks its value, and nothing vouched,
 	// completed or tagged: one compiled check of the whole value, which keeps
 	// each value as it is. A value it rejects takes the paths below, which
 	// find its issues.
-	if (
-		specialized &&
-		!guarded &&
-		vouched === undefined &&
-		complete === undefined &&
-		tag === undefined
-	) {
+	if (plain) {
 		let { whole } = collection;
 		if (whole === undefined && ++collection.seen >= COMPILE_AFTER) {
 			whole = wholeOf(collection);
@@ -718,14 +728,10 @@ function collectionAt(
 
 	// Every field a plain property, and nothing vouched, completed or tagged:
 	// one loop over the parsers, with the path only made for an issue.
-	if (
-		specialized &&
-		!guarded &&
-		vouched === undefined &&
-		complete === undefined &&
-		tag === undefined
-	) {
+	if (plain) {
 		const parsers = parsersOf(collection);
+		// Neither a whole check nor parsers: the general path from now on.
+		if (parsers === null && collection.whole === null) collection.fast = false;
 		if (parsers !== null && declaresEvery(properties, names, keys)) {
 			const source = value as Record<string, unknown>;
 			const handled: Record<string, unknown> = {};
@@ -811,12 +817,16 @@ function collectionAt(
 			continue;
 		}
 		run.keys[depth] = name;
-		const item = fieldAt(
-			steps[index] as Step,
-			valueAt(value as Record<string, unknown>, name, inherits),
-			run,
-			depth + 1,
-		);
+		// `valueAt`, written out: JavaScriptCore does not inline it here.
+		let own = (value as Record<string, unknown>)[name];
+		if (
+			inherits &&
+			own !== undefined &&
+			inheritedFromObject(value as Record<string, unknown>, name, own)
+		) {
+			own = undefined;
+		}
+		const item = fieldAt(steps[index] as Step, own, run, depth + 1);
 		if (item === REJECTED) {
 			rejected = true;
 			if (isFull(run)) return REJECTED;

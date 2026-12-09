@@ -42,7 +42,7 @@ export interface McpToolsOptions {
 	 * `header`), which `register` fills from the HTTP headers and the
 	 * request `_meta`. An `authenticator` given in the hooks replaces it.
 	 */
-	readonly auth?: HttpOptions["auth"];
+	readonly auth?: Omit<NonNullable<HttpOptions["auth"]>, "check">;
 	/**
 	 * Scopes the caller must hold to reach `fetch` at all: without every one
 	 * the endpoint answers 403 before the handshake. Needs an authenticator
@@ -182,6 +182,11 @@ function validate(options: McpToolsOptions): string | undefined {
 			"mcpTools",
 		);
 		if (issue) return issue;
+		// The tools do not read a repository for each call: refused rather
+		// than ignored, so a token is never taken as checked when it is not.
+		if (isObject(given.auth) && given.auth.check !== undefined) {
+			return "mcpTools has no option auth.check: check the token in an authenticator given in the hooks.";
+		}
 	}
 	const { requiredScopes } = given;
 	if (

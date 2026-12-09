@@ -633,7 +633,13 @@ function providerOver(
 						.where(
 							and(
 								eq(id, data.id as string),
-								version === undefined ? undefined : eq(version, expected),
+								// A row stored before the entity was versioned has no
+								// version (null): it reads back as version 1.
+								version === undefined
+									? undefined
+									: expected === 1
+										? or(eq(version, 1), isNull(version))
+										: eq(version, expected),
 							),
 						)
 						.returning({ id }),
