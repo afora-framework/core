@@ -107,4 +107,13 @@ describe("afora_diagram (#308)", () => {
 			(await client.call("afora_diagram", { source: "file" })).isError,
 		).toBe(true);
 	});
+
+	test("source app without an application says so (#308)", async () => {
+		const { client } = await setup({ "afora.json": JSON.stringify(spec) });
+		const result = await client.call("afora_diagram", { source: "app" });
+		expect(result.isError).toBe(true);
+		expect(result.data).toContain(
+			'`source` is "app" and no application is known',
+		);
+	});
 });

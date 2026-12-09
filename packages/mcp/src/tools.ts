@@ -733,6 +733,11 @@ export const tools: readonly ToolDefinition[] = [
 				throw new ToolError('`source` must be "app" or "file".');
 			}
 			const app = applicationOf(project.root, args.app, project.app);
+			if (source === "app" && !app) {
+				throw new ToolError(
+					'`source` is "app" and no application is known: pass `app` ("src/app.ts#App") or start the server with --app.',
+				);
+			}
 			const spec = source === "app" ? undefined : await readSpec(project);
 			if (spec) {
 				const { issues, extended } = await validateInProject(project, spec);

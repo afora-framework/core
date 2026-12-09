@@ -11,13 +11,13 @@ bunx afora-codegen --help           # or: npx afora-codegen --help
 
 This page is the reference of what each command takes, prints and returns. For the format of the spec, see [afora.json](afora-json.md), and for each issue code, the [troubleshooting](troubleshooting.md#afora-codegen-and-afora-mcp) table.
 
-**Exit codes of `afora-codegen`.** `0` for success, `1` for a failure (an invalid spec, a refused file, a lock that is stale, a file that cannot be loaded), `2` for a command used wrongly (an unknown command, `extract` without `#Export`, `schema` without `lock` or `check`, `diagram` with an unknown `--view` or `--format`, `init` without a known `--agent`, with an `--app` that has no `#`, or with an argument it does not take). With no command, or `--help` or `-h`, it prints the usage and exits `0`. The usage always goes to standard error.
+**Exit codes of `afora-codegen`.** `0` for success, `1` for a failure (an invalid spec, a refused file, a lock that is stale, a file that cannot be loaded), `2` for a command used wrongly (an unknown command, `extract` without `#Export`, `schema` without `lock` or `check`, `diagram` with an unknown `--view` or `--format`, `init` without a known `--agent`, with an `--app` that is not `<path>#Export` (letters, digits and `_ . / @ -` in the path), or with an argument it does not take). With no command, or `--help` or `-h`, it prints the usage and exits `0`. The usage always goes to standard error.
 
 ## afora-codegen
 
 ```text
 afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module]
-afora-codegen generate [afora.json] [--out dir] [--providers module] [--stages module] [--policies module]
+afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module]
 afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
 afora-codegen schema lock <file.ts>#App [--out afora.lock.json] [--force]
 afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
@@ -59,6 +59,7 @@ Validates the spec like `check`, then writes the TypeScript.
 - **Argument.** The spec file, `afora.json` by default.
 - **`--out dir`.** Where to write, replacing `output.dir` of the spec. Both are relative to the directory of the spec file.
 - **Catalog flags.** As in `check`.
+- **`--check`.** Writes nothing. Each file that `generate` would write or remove is printed as `stale <path>`, and the exit code is `1`; when there is none it prints `The generated files are up to date.` and exits `0`. It is the check that the committed code is what the spec gives, without git.
 - **Output.** One line per file, `wrote <path>` or `removed <path>`, or `Everything is up to date.` when nothing changed. Exit `0`.
 - **What it touches.** It overwrites and removes only files that start with the generated banner, so rerunning it is safe and a file you wrote by hand is never replaced. A file that exists without the banner, is not a regular file, is a symbolic link, or would resolve outside the project is refused: nothing is written, each is printed as `refused <path>: <reason>`, and the exit code is `1`.
 
@@ -122,14 +123,14 @@ bunx afora-codegen diagram src/domain/application.ts#App --format plantuml --out
 
 ### afora-codegen init
 
-Sets up an agent for the project in the current directory: the MCP entry of its client, a short block of instructions, and a `check` script.
+Sets up an agent for the project in the current directory: the MCP entry of its client, a short block of instructions, and an `afora:check` script.
 
-- **`--agent`.** `claude`: `.mcp.json` and a block in `CLAUDE.md`. `cursor`: `.cursor/mcp.json` and the rule `.cursor/rules/afora.mdc`. `agents`: a block in `AGENTS.md`, for the clients that read it. Each MCP entry is `afora`, which runs `bunx @afora/mcp --project .`. The instructions say to change `afora.json` through the server (`afora_spec_upsert` or `afora_spec_write`, then `afora_spec_validate` and `afora_generate`), to never edit a generated file, to read `afora_docs`, and to run the `check` script before finishing; their text is not part of the contract.
-- **The `check` script.** `afora-codegen check && afora-codegen generate` in `package.json` (created when there is none), with `&& afora-codegen schema check <file.ts>#App` when `--app` names the application.
+- **`--agent`.** `claude`: `.mcp.json` and a block in `CLAUDE.md`. `cursor`: `.cursor/mcp.json` and the rule `.cursor/rules/afora.mdc`. `agents`: a block in `AGENTS.md`, for the clients that read it. Each MCP entry is `afora`, which runs `bunx @afora/mcp --project .`. The instructions say to change `afora.json` through the server (`afora_spec_upsert` or `afora_spec_write`, then `afora_spec_validate` and `afora_generate`), to never edit a generated file, to read `afora_docs`, and to run the `afora:check` script before finishing; their text is not part of the contract.
+- **The `afora:check` script.** `afora-codegen check && afora-codegen generate --check` in `package.json` (created when there is none), with `&& afora-codegen schema check "<file.ts>#App"` when `--app` names the application. `generate --check` fails when a generated file differs from the spec, so the script catches an edited or stale generated file. A `check` script of the project is never read or changed.
 - **Existing files.** The MCP entry is added to the JSON that is there, and the other servers are kept. The instructions sit between `<!-- afora:begin ... -->` and `<!-- afora:end -->`, so a second run replaces only that block and leaves the rest of the file as it is. The block belongs to `init`: what is written inside it is replaced on each run, with or without `--force`, so keep your own text outside the markers. Running it again changes nothing and prints `unchanged <path>`.
-- **`--force`.** An `afora` entry or a `check` script that someone changed is refused without it (`refused <path>: ... pass --force to replace it`, nothing written, exit `1`); with it, init replaces them and only them. A file that is not valid JSON, or a block with one marker and not the other, is refused even with `--force`.
+- **`--force`.** An `afora` entry or an `afora:check` script that someone changed is refused without it (`refused <path>: ... pass --force to replace it`, nothing written, exit `1`); with it, init replaces them and only them. A file that is not valid JSON, or a block with one marker and not the other, is refused even with `--force`.
 - **`--dry-run`.** Writes nothing, and prints each file it would create or update, whole.
-- **What it touches.** Only those files, inside the current directory: a path that resolves outside it (a symbolic link, a directory that links out) or into `node_modules` or `.git` is refused, and then nothing is written. Installing `@afora/codegen` or `@afora/mcp` runs nothing and writes nothing: no package of afora declares an install script, so this command is the one step that sets an agent up, and `--dry-run` shows what it would write before it writes.
+- **What it touches.** Only those files, inside the current directory. A file that is a symbolic link to another file of the project (`CLAUDE.md -> AGENTS.md`) is written through the link, to its target. A path that resolves outside the project (a link out, a directory that links out, a link to nothing) or into `node_modules` or `.git` is refused, and then nothing is written; each target is checked again right before the write. Installing `@afora/codegen` or `@afora/mcp` runs nothing and writes nothing: no package of afora declares an install script, so this command is the one step that sets an agent up, and `--dry-run` shows what it would write before it writes.
 
 ```bash
 bunx afora-codegen init --agent claude --dry-run

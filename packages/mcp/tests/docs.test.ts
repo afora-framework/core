@@ -1,7 +1,14 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { docsLibrary, llmsTxtOf, pageNameOf, pagesOfNav } from "../src/docs";
+import {
+	docsLibrary,
+	libraryAt,
+	llmsTxtOf,
+	pageNameOf,
+	pagesOfNav,
+} from "../src/docs";
 import { type Connected, connect, makeProject, removeProject } from "./project";
 
 const projects: string[] = [];
@@ -98,6 +105,30 @@ describe("afora_docs (#309)", () => {
 		expect(llms.startsWith("# afora\n")).toBe(true);
 		for (const page of pages) {
 			expect(llms).toContain(`(docs/${page.name}.md)`);
+		}
+	});
+
+	test("installed, the pages are read from dist/../docs/pages.json (#309)", async () => {
+		const pkg = await mkdtemp(join(tmpdir(), "afora-mcp-installed-"));
+		try {
+			await mkdir(join(pkg, "dist"));
+			await mkdir(join(pkg, "docs", "recipes"), { recursive: true });
+			const page = {
+				name: "recipes/only",
+				title: "Only",
+				section: "Recipes",
+				type: "recipe",
+				source: "docs/recipes/only.md",
+			};
+			await writeFile(join(pkg, "docs/pages.json"), JSON.stringify([page]));
+			await writeFile(join(pkg, "docs/recipes/only.md"), "# Only\n");
+			const library = libraryAt(join(pkg, "dist"));
+			expect(library.pages).toEqual([page]);
+			expect(library.read(page)).toBe("# Only\n");
+			// Without packaged pages there is nothing to read, not the checkout.
+			expect(libraryAt(join(tmpdir(), "nowhere", "dist")).pages).toEqual([]);
+		} finally {
+			await rm(pkg, { recursive: true, force: true });
 		}
 	});
 

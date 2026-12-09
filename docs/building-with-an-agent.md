@@ -20,9 +20,9 @@ It writes these, and prints each:
 
 - the MCP entry of the client (`.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor), which starts `bunx @afora/mcp --project .`; `agents` writes no entry, so add the server to that client yourself (below);
 - a short block of instructions (`CLAUDE.md`, `AGENTS.md` or a Cursor rule): change `afora.json` through the server, never edit a generated file, read the documentation with `afora_docs`, and run the checks before finishing;
-- a `check` script in `package.json` that runs `afora-codegen check` and `generate`, two of the commands of step 4; add `--app src/domain/application.ts#App` to include `schema check`.
+- an `afora:check` script in `package.json` that runs `afora-codegen check` and `afora-codegen generate --check`, which writes nothing and fails when a generated file differs from what the spec gives; add `--app src/domain/application.ts#App` to include `schema check`. A `check` script of your own is never touched.
 
-Run it with `--dry-run` first to read what it would write. A file that exists is merged, not replaced: the other servers of `.mcp.json` stay, and the instructions live between two markers, so a second run changes only that block, and changes nothing when it is up to date. Keep your own text outside the markers, as the block is rewritten on each run. An `afora` entry or a `check` script you changed by hand is refused, and nothing is written, unless you pass `--force`. No afora package has an install script, so installing them runs no script of afora, and this command is the step to audit. See [`afora-codegen init`](cli.md#afora-codegen-init).
+Run it with `--dry-run` first to read what it would write. A file that exists is merged, not replaced: the other servers of `.mcp.json` stay, and the instructions live between two markers, so a second run changes only that block, and changes nothing when it is up to date. Keep your own text outside the markers, as the block is rewritten on each run. An `afora` entry or an `afora:check` script you changed by hand is refused, and nothing is written, unless you pass `--force`. No afora package has an install script, so installing them runs no script of afora, and this command is the step to audit. See [`afora-codegen init`](cli.md#afora-codegen-init).
 
 By hand, with Claude Code:
 

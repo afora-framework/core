@@ -12,7 +12,7 @@ bun add -d @afora/codegen
 
 ```bash
 afora-codegen check [afora.json] [--providers module] [--stages module]                 # validate
-afora-codegen generate [afora.json] [--out dir] [--providers module] [--stages module]  # write the code into output.dir
+afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module]  # write the code into output.dir; --check fails on drift
 afora-codegen extract src/app.ts#App [--import provider=./db.ts#provider] > afora.json
 afora-codegen schema lock src/app.ts#App [--out afora.lock.json] [--force]             # write the schema lock
 afora-codegen schema check src/app.ts#App [--lock afora.lock.json]                     # CI: fail on a stale lock

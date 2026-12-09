@@ -91,7 +91,7 @@ export function llmsTxtOf(pages: readonly DocPage[], version: string): string {
 }
 
 /** Where the pages are read from: the package (built), else the repository (a checkout). */
-interface Library {
+export interface Library {
 	readonly pages: readonly DocPage[];
 	read(page: DocPage): string;
 }
@@ -100,19 +100,25 @@ let library: Library | undefined;
 
 /** The pages this installation of the package has. */
 export function docsLibrary(): Library {
-	if (library) return library;
-	const here = dirname(fileURLToPath(import.meta.url));
+	library ??= libraryAt(dirname(fileURLToPath(import.meta.url)));
+	return library;
+}
+
+/**
+ * The pages for a module in `here`: those of the checkout when `here` is
+ * its `src`, else the packaged ones in `here/../docs` (`dist/../docs`).
+ */
+export function libraryAt(here: string): Library {
 	// Run from the sources of a checkout: src/../../../docs/nav.json, so the
 	// pages are the ones of the working tree.
 	const root = join(here, "..", "..", "..");
 	const nav = join(root, "docs", "nav.json");
 	if (basename(here) === "src" && existsSync(nav)) {
 		const pages = pagesOfNav(JSON.parse(readFileSync(nav, "utf8")) as Nav);
-		library = {
+		return {
 			pages,
 			read: (page) => readFileSync(join(root, page.source), "utf8"),
 		};
-		return library;
 	}
 	// Installed: dist/../docs holds pages.json and one file per page.
 	const shipped = join(here, "..", "docs");
@@ -120,12 +126,10 @@ export function docsLibrary(): Library {
 		const pages = JSON.parse(
 			readFileSync(join(shipped, "pages.json"), "utf8"),
 		) as DocPage[];
-		library = {
+		return {
 			pages,
 			read: (page) => readFileSync(join(shipped, `${page.name}.md`), "utf8"),
 		};
-		return library;
 	}
-	library = { pages: [], read: () => "" };
-	return library;
+	return { pages: [], read: () => "" };
 }
