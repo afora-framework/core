@@ -980,13 +980,11 @@ What the {@link Exception } constructor takes: the scope (`layer` and
 
 ### ExceptionLayers
 
-*const* · tier: stable · `import { ExceptionLayers } from "@afora/core"`
+*enum* · tier: stable · `import { ExceptionLayers } from "@afora/core"`
 
-The layers of the application an exception was raised or passed through.
+The layer of the application an exception was raised or passed through.
 The set is closed: only afora's own layers, and a package cannot declare
-one of its own. A value is a string literal (`"use-case"`), so a layer read
-from JSON or a test is typed as the layer it is.
-One of the layers of `ExceptionLayers`.
+one of its own.
 
 ### ExceptionMessage
 
@@ -4854,13 +4852,11 @@ needs to call it and nothing it runs with. The same settings as
 
 ### ExceptionLayers
 
-*const* · tier: stable · `import { ExceptionLayers } from "@afora/core/client"`
+*enum* · tier: stable · `import { ExceptionLayers } from "@afora/core/client"`
 
-The layers of the application an exception was raised or passed through.
+The layer of the application an exception was raised or passed through.
 The set is closed: only afora's own layers, and a package cannot declare
-one of its own. A value is a string literal (`"use-case"`), so a layer read
-from JSON or a test is typed as the layer it is.
-One of the layers of `ExceptionLayers`.
+one of its own.
 
 ### InvalidBlueprintValue
 

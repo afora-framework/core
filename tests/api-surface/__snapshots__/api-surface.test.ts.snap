@@ -1270,8 +1270,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
   ],
   "ExceptionLayers": [
-    "ExceptionLayers: { readonly Schema: "schema"; readonly Property: "property"; readonly Blueprint: "blueprint"; readonly Record: "record"; readonly Entity: "entity"; readonly UseCase: "use-case"; readonly Repository: "repository"; readonly Environment: "environment"; readonly Event: "event"; readonly Command: "command"; readonly Application: "application"; readonly Output: "output"; readonly Interface: "interface"; readonly Service: "service"; }",
-    "export type ExceptionLayers = (typeof ExceptionLayers)[keyof typeof ExceptionLayers];",
+    "export declare enum ExceptionLayers { Schema = "schema", Property = "property", Blueprint = "blueprint", Record = "record", Entity = "entity", UseCase = "use-case", Repository = "repository", Environment = "environment", Event = "event", Command = "command", Application = "application", Output = "output", Interface = "interface", Service = "service" }",
   ],
   "ExceptionMessage": [
     "export type ExceptionMessage<Details> = string | ((details: Details, source: string) => string);",
@@ -3143,8 +3142,7 @@ exports[`client entry (contract) 1`] = `
     "export interface ContractSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteSettings | undefined = undefined> { readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseSetting<Output>; readonly route?: Route; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly errors?: readonly AnyExceptionClass[]; }",
   ],
   "ExceptionLayers": [
-    "ExceptionLayers: { readonly Schema: "schema"; readonly Property: "property"; readonly Blueprint: "blueprint"; readonly Record: "record"; readonly Entity: "entity"; readonly UseCase: "use-case"; readonly Repository: "repository"; readonly Environment: "environment"; readonly Event: "event"; readonly Command: "command"; readonly Application: "application"; readonly Output: "output"; readonly Interface: "interface"; readonly Service: "service"; }",
-    "export type ExceptionLayers = (typeof ExceptionLayers)[keyof typeof ExceptionLayers];",
+    "export declare enum ExceptionLayers { Schema = "schema", Property = "property", Blueprint = "blueprint", Record = "record", Entity = "entity", UseCase = "use-case", Repository = "repository", Environment = "environment", Event = "event", Command = "command", Application = "application", Output = "output", Interface = "interface", Service = "service" }",
   ],
   "InvalidBlueprintValue": [
     "InvalidBlueprintValue: import("../../index.js").DeclaredExceptionClass<{ readonly key: string; readonly errors: readonly string[]; readonly issues: readonly Issue[]; }>",
@@ -3374,8 +3372,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
   ],
   "(internal) ExceptionLayers": [
-    "ExceptionLayers: { readonly Schema: "schema"; readonly Property: "property"; readonly Blueprint: "blueprint"; readonly Record: "record"; readonly Entity: "entity"; readonly UseCase: "use-case"; readonly Repository: "repository"; readonly Environment: "environment"; readonly Event: "event"; readonly Command: "command"; readonly Application: "application"; readonly Output: "output"; readonly Interface: "interface"; readonly Service: "service"; }",
-    "export type ExceptionLayers = (typeof ExceptionLayers)[keyof typeof ExceptionLayers];",
+    "export declare enum ExceptionLayers { Schema = "schema", Property = "property", Blueprint = "blueprint", Record = "record", Entity = "entity", UseCase = "use-case", Repository = "repository", Environment = "environment", Event = "event", Command = "command", Application = "application", Output = "output", Interface = "interface", Service = "service" }",
   ],
   "(internal) ExceptionPropagation": [
     "export interface ExceptionPropagation<Details = unknown> extends ExceptionScope { readonly name?: string; readonly message?: string; readonly details?: Details; }",
@@ -4231,8 +4228,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
   ],
   "(internal) ExceptionLayers": [
-    "ExceptionLayers: { readonly Schema: "schema"; readonly Property: "property"; readonly Blueprint: "blueprint"; readonly Record: "record"; readonly Entity: "entity"; readonly UseCase: "use-case"; readonly Repository: "repository"; readonly Environment: "environment"; readonly Event: "event"; readonly Command: "command"; readonly Application: "application"; readonly Output: "output"; readonly Interface: "interface"; readonly Service: "service"; }",
-    "export type ExceptionLayers = (typeof ExceptionLayers)[keyof typeof ExceptionLayers];",
+    "export declare enum ExceptionLayers { Schema = "schema", Property = "property", Blueprint = "blueprint", Record = "record", Entity = "entity", UseCase = "use-case", Repository = "repository", Environment = "environment", Event = "event", Command = "command", Application = "application", Output = "output", Interface = "interface", Service = "service" }",
   ],
   "(internal) ExceptionPropagation": [
     "export interface ExceptionPropagation<Details = unknown> extends ExceptionScope { readonly name?: string; readonly message?: string; readonly details?: Details; }",
@@ -5157,8 +5153,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
   ],
   "(internal) ExceptionLayers": [
-    "ExceptionLayers: { readonly Schema: "schema"; readonly Property: "property"; readonly Blueprint: "blueprint"; readonly Record: "record"; readonly Entity: "entity"; readonly UseCase: "use-case"; readonly Repository: "repository"; readonly Environment: "environment"; readonly Event: "event"; readonly Command: "command"; readonly Application: "application"; readonly Output: "output"; readonly Interface: "interface"; readonly Service: "service"; }",
-    "export type ExceptionLayers = (typeof ExceptionLayers)[keyof typeof ExceptionLayers];",
+    "export declare enum ExceptionLayers { Schema = "schema", Property = "property", Blueprint = "blueprint", Record = "record", Entity = "entity", UseCase = "use-case", Repository = "repository", Environment = "environment", Event = "event", Command = "command", Application = "application", Output = "output", Interface = "interface", Service = "service" }",
   ],
   "(internal) ExceptionPropagation": [
     "export interface ExceptionPropagation<Details = unknown> extends ExceptionScope { readonly name?: string; readonly message?: string; readonly details?: Details; }",
