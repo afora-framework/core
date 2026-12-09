@@ -363,7 +363,10 @@ describe.skipIf(!endpoint)("the legacy layout on DynamoDB Local", () => {
 		expect((await app.repositories.Entries.findBySlug("alpha"))?.id).toBe(
 			first.id,
 		);
-		await app.migrate({ mode: "apply" });
+		const check = await app.migrate({ mode: "check" });
+		expect(check.entities.Entry?.legacyRemaining).toBe(2);
+		const applied = await app.migrate({ mode: "apply" });
+		expect(applied.entities.Entry?.legacyRemaining).toBe(0);
 		const left = (await scan(table)).filter((item) =>
 			/^(E#Entry$|U#Entry#)/.test(String(item.pk)),
 		);
