@@ -618,13 +618,19 @@ describe("describe() of an entity with a class of its own", () => {
 		expect(entitiesOf(Over).implementation).toBe("class");
 	});
 
-	test("a record is never marked", () => {
-		class Note extends recordOf(blueprintOf((ctx) => ({ body: ctx.string }))) {
+	test("a record is marked only when its class declares members (#200)", () => {
+		const Made = recordOf(blueprintOf((ctx) => ({ body: ctx.string })));
+		class Plain extends Made {}
+		class Note extends Made {
 			shout() {
 				return "!";
 			}
 		}
-		const app = applicationOf({ name: "notes", records: { Note } });
-		expect(describeOf(app).records.Note).not.toHaveProperty("implementation");
+		const recordsOf = (record: typeof Made) =>
+			describeOf(applicationOf({ name: "notes", records: { Note: record } }))
+				.records.Note;
+		expect(recordsOf(Made)).not.toHaveProperty("implementation");
+		expect(recordsOf(Plain)).not.toHaveProperty("implementation");
+		expect(recordsOf(Note).implementation).toBe("class");
 	});
 });
