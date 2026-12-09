@@ -292,7 +292,8 @@ function declaredErrorOf(
 
 /**
  * An instance of `Declared` for `problem`: its message is the `detail` the
- * server sent and its `details` hold the `issues` of the problem, if any.
+ * server sent and its `details` are always an object, which holds the
+ * `issues` of the problem when they are a list; nothing else is sent.
  * Only the constructor of `Exception` runs, as `propagate` does, since the
  * details the message of the class reads are not sent.
  */
@@ -310,8 +311,9 @@ function raisedOf(
 				source,
 				message:
 					typeof problem.detail === "string" ? problem.detail : problem.title,
-				details:
-					problem.issues === undefined ? undefined : { issues: problem.issues },
+				details: Array.isArray(problem.issues)
+					? { issues: problem.issues }
+					: {},
 			},
 		],
 		Declared,

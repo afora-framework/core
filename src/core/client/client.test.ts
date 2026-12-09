@@ -489,3 +489,38 @@ describe("clientOf: the path", () => {
 	});
 });
 
+describe("clientOf: declared errors", () => {
+	test("gives a declared error an object as details when the problem has no issues (#306)", async () => {
+		const { transport } = spy(() =>
+			problem({
+				type: "urn:afora:exception:TodoNotFound",
+				title: "TodoNotFound",
+				status: 404,
+				detail: "There is no todo t9.",
+			}),
+		);
+		const error = await clientOf({ GetTodo }, { transport })
+			.GetTodo({ id: "t9" })
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(TodoNotFound);
+		const details = (error as { details: unknown }).details;
+		expect(details).toEqual({});
+		expect((details as { issues?: unknown }).issues).toBeUndefined();
+	});
+
+	test("passes issues on only when they are an array (#306)", async () => {
+		const { transport } = spy(() =>
+			problem({
+				type: "urn:afora:exception:TodoNotFound",
+				title: "TodoNotFound",
+				status: 404,
+				issues: "not a list",
+			}),
+		);
+		const error = await clientOf({ GetTodo }, { transport })
+			.GetTodo({ id: "t9" })
+			.catch((caught: unknown) => caught);
+		expect((error as { details: unknown }).details).toEqual({});
+	});
+});
