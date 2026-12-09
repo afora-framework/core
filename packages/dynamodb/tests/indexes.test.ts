@@ -507,6 +507,56 @@ describe.skipIf(!endpoint)("declared indexes on DynamoDB Local", () => {
 		).toEqual([]);
 	});
 
+	test("reads by an index leave out soft-deleted and expired items, unless asked for them (#260)", async () => {
+		const provider = dynamoDbProvider({
+			table: await freshTable(),
+			client: localClient,
+		});
+		const context = {
+			...contextOf(),
+			expiry: { key: "until" },
+		} as unknown as RepositoryContext;
+		const now = "2026-06-01T00:00:00.000Z";
+		await provider.insert(context, { id: "a", group: 1, n: 1 });
+		await provider.insert(context, {
+			id: "b",
+			group: 1,
+			n: 2,
+			until: "2026-01-01T00:00:00.000Z",
+		});
+		await provider.insert(context, {
+			id: "c",
+			group: 1,
+			n: 3,
+			deletedAt: "2026-01-01T00:00:00.000Z",
+		});
+		const ids = async (extra: object = {}) =>
+			(
+				await provider.findMany(context, {
+					index: "byGroup",
+					where: { group: 1 },
+					orderBy: BY_GROUP_ORDER,
+					limit: 10,
+					now,
+					...extra,
+				})
+			).map((row) => row.id);
+		expect(await ids()).toEqual(["a"]);
+		expect(await ids({ withExpired: true })).toEqual(["a", "b"]);
+		expect(await ids({ withDeleted: true, withExpired: true })).toEqual([
+			"a",
+			"b",
+			"c",
+		]);
+		expect(
+			await provider.count(context, {
+				index: "byGroup",
+				where: { group: 1 },
+				now,
+			}),
+		).toBe(1);
+	});
+
 	test("an increment of an indexed value moves the item in the order of the index (#260)", async () => {
 		const provider = dynamoDbProvider({
 			table: await freshTable(),
