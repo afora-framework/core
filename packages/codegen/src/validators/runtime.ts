@@ -40,7 +40,18 @@ export type JsonValue =
 	| { readonly [key: string]: JsonValue };
 
 /** A JSON Schema, of the keywords the generator lets through. */
-export type Schema = { readonly [keyword: string]: unknown };
+export interface Schema {
+	readonly type?: unknown;
+	readonly required?: unknown;
+	readonly properties?: unknown;
+	readonly additionalProperties?: unknown;
+	readonly items?: unknown;
+	readonly allOf?: unknown;
+	readonly anyOf?: unknown;
+	readonly const?: unknown;
+	readonly enum?: unknown;
+	readonly [keyword: string]: unknown;
+}
 
 /** A step a property runs before its schema (`pre`) or after it (`post`). */
 export type Step =
@@ -116,8 +127,15 @@ export interface StandardProps<Output> {
 export interface Validator<Output> {
 	safeParse(value: unknown): ParseResult<Output>;
 	readonly "~standard": StandardProps<Output>;
-	/** The plan it walks, for the validators that nest it. */
-	readonly "~node": Node;
+}
+
+/**
+ * What a file property gives: the `File` or `Blob` it was given, typed
+ * by what it is checked on, so that a client needs no DOM library.
+ */
+export interface FileLike {
+	readonly size: number;
+	readonly type: string;
 }
 
 // ------------------------------------------------------------- formats
@@ -358,8 +376,22 @@ export function toSlug(value: string): string {
 export interface SchemaError {
 	readonly keyword: string;
 	readonly instancePath: string;
-	readonly params: { readonly [name: string]: unknown };
+	readonly params: SchemaErrorParams;
 	readonly message: string;
+}
+
+/** What an error of a keyword carries, as TypeBox's `params`. */
+export interface SchemaErrorParams {
+	readonly additionalProperties?: readonly string[];
+	readonly allowedValue?: unknown;
+	readonly allowedValues?: readonly unknown[];
+	readonly comparison?: string;
+	readonly format?: string;
+	readonly limit?: unknown;
+	readonly multipleOf?: unknown;
+	readonly pattern?: unknown;
+	readonly requiredProperties?: readonly string[];
+	readonly type?: unknown;
 }
 
 /** The most errors one schema reports, as TypeBox's `maxErrors`. */
@@ -373,10 +405,7 @@ const isNumeric = (value: unknown): value is number | bigint =>
 	Number.isFinite(value) || typeof value === "bigint";
 
 /** The message of an error, in TypeBox's English locale (`en_US`). */
-export function messageOf(
-	keyword: string,
-	params: { readonly [name: string]: unknown },
-): string {
+export function messageOf(keyword: string, params: SchemaErrorParams): string {
 	switch (keyword) {
 		case "additionalProperties":
 			return "must not have additional properties";
@@ -408,7 +437,7 @@ export function messageOf(
 		case "pattern":
 			return `must match pattern "${params.pattern}"`;
 		case "required":
-			return `must have required properties ${(params.requiredProperties as string[]).join(", ")}`;
+			return `must have required properties ${(params.requiredProperties ?? []).join(", ")}`;
 		case "type":
 			return typeof params.type === "string"
 				? `must be ${params.type}`
@@ -423,7 +452,7 @@ function add(
 	errors: SchemaError[],
 	keyword: string,
 	instancePath: string,
-	params: { readonly [name: string]: unknown },
+	params: SchemaErrorParams,
 ): false {
 	if (errors.length < MAX_ERRORS) {
 		errors.push({
@@ -545,16 +574,32 @@ const hasKey = (value: object, key: string) =>
 		? Object.hasOwn(value, key)
 		: key in value;
 
+/** Whether `required` holds every key of `properties`, and only those. */
+const hasExactRequired = (
+	properties: { readonly [key: string]: Schema },
+	required: readonly string[],
+) => {
+	const keys = Object.keys(properties);
+	return (
+		keys.length === required.length &&
+		keys.every((key) => required.includes(key))
+	);
+};
+
 /**
  * Tells why `schema` rejects `value`, writing each error to `errors` as
  * TypeBox's `Errors` would (same errors, same order, same paths, at most
- * eight), and whether it accepts it.
+ * eight), and whether it accepts it. `compiled` asks it as TypeBox's
+ * compiled `Check` does instead, which differs in one place: an object closed
+ * to other keys whose keys are all required is accepted when it has as many
+ * own keys as those, inherited keys or not.
  */
 export function explain(
 	schema: Schema,
 	value: unknown,
 	instancePath: string,
 	errors: SchemaError[],
+	compiled = false,
 ): boolean {
 	if (errors.length >= MAX_ERRORS) return false;
 	let accepted = true;
@@ -579,7 +624,17 @@ export function explain(
 		const properties = schema.properties as
 			| { readonly [key: string]: Schema }
 			| undefined;
-		if (schema.additionalProperties === false) {
+		if (
+			schema.additionalProperties === false &&
+			compiled &&
+			required &&
+			properties &&
+			hasExactRequired(properties, required)
+		) {
+			if (Object.getOwnPropertyNames(value).length !== required.length) {
+				accepted = false;
+			}
+		} else if (schema.additionalProperties === false) {
 			const undeclared: string[] = [];
 			for (const key of Object.getOwnPropertyNames(value)) {
 				if (properties && Object.hasOwn(properties, key)) continue;
@@ -601,6 +656,7 @@ export function explain(
 					value[key],
 					`${instancePath}/${segmentOf(key)}`,
 					errors,
+					compiled,
 				);
 				if (!explained) accepted = false;
 			}
@@ -612,7 +668,9 @@ export function explain(
 		if (items) {
 			// `forEach`, as TypeBox: the holes of an array are not items.
 			value.forEach((item, index) => {
-				if (!explain(items, item, `${instancePath}/${index}`, errors)) {
+				if (
+					!explain(items, item, `${instancePath}/${index}`, errors, compiled)
+				) {
 					accepted = false;
 				}
 			});
@@ -720,7 +778,9 @@ export function explain(
 		const failed: SchemaError[][] = [];
 		for (const operand of allOf) {
 			const own: SchemaError[] = [];
-			if (!explain(operand, value, instancePath, own)) failed.push(own);
+			if (!explain(operand, value, instancePath, own, compiled)) {
+				failed.push(own);
+			}
 		}
 		if (failed.length > 0) {
 			accepted = false;
@@ -737,7 +797,7 @@ export function explain(
 		let matched = false;
 		for (const operand of anyOf) {
 			const own: SchemaError[] = [];
-			if (explain(operand, value, instancePath, own)) matched = true;
+			if (explain(operand, value, instancePath, own, compiled)) matched = true;
 			else failed.push(own);
 		}
 		if (!matched) {
@@ -755,7 +815,7 @@ export function explain(
 
 /** Whether `schema` accepts `value`. */
 export function check(schema: Schema, value: unknown): boolean {
-	return explain(schema, value, "", []);
+	return explain(schema, value, "", [], true);
 }
 
 /**
@@ -1157,7 +1217,10 @@ function fieldAt(node: Node, value: unknown, path: Path, run: Run): unknown {
 
 /** Handles `value` as `node` does at the root: the value, or at most 100 issues. */
 export function parse<Output>(node: Node, value: unknown): ParseResult<Output> {
-	const run: Run = { source: "blueprint", issues: [] };
+	// Who a structural issue names: what was asked to parse, as @afora/core says it.
+	const source =
+		node.kind === "list" || node.kind === "variant" ? node.kind : "blueprint";
+	const run: Run = { source, issues: [] };
 	const handled =
 		node.kind === "blueprint"
 			? fieldsAt(node.fields, value, [], run)
@@ -1176,6 +1239,5 @@ export function validatorOf<Output>(node: Node): Validator<Output> {
 			vendor: "afora" as const,
 			validate: safeParse,
 		}),
-		"~node": node,
 	});
 }

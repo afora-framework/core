@@ -1,6 +1,8 @@
 import * as core from "@afora/core";
 import { BANNER, type GeneratedFile, InvalidSpecError } from "../generate";
+import { parseField, parseFields } from "../model";
 import { normalizeSpec } from "../normalize";
+import { isObject } from "../spec/field";
 import { scopeOf } from "../scope";
 import {
 	type CodegenOptions,
@@ -117,10 +119,40 @@ export function generateValidators(
 		}
 	}
 
+	// The inline blueprints of a use case written in the spec: its input and
+	// its response, the forms a client fills and reads. Its context is the
+	// server's (the caller, the tenant), so it has none.
+	const useCases = isObject(spec.useCases) ? spec.useCases : {};
+	for (const [name, useCase] of Object.entries(useCases)) {
+		if (!isObject(useCase)) continue;
+		const { input, response } = useCase;
+		if (isObject(input) && input.fields !== undefined) {
+			const fields = parseFields(input.fields, [], []) ?? {};
+			targets.push({
+				name: `${name}Input`,
+				path: ["useCases", name, "input", "fields"],
+				doc: `The input of the use case \`${name}\``,
+				make: () => builder.blueprint(fields),
+			});
+		}
+		if (isObject(response) && response.fields !== undefined) {
+			const field = parseField(response, [], []);
+			if (field) {
+				targets.push({
+					name: `${name}Response`,
+					path: ["useCases", name, "response"],
+					doc: `The response of the use case \`${name}\``,
+					make: () => builder.field(field),
+				});
+			}
+		}
+	}
+
 	let dir = (
 		options.dir ?? `${normalized.output?.dir ?? DEFAULT_OUTPUT_DIR}/validators`
 	).replace(/^\.\//, "");
 	while (dir.endsWith("/")) dir = dir.slice(0, -1);
+	if (dir === ".") dir = "";
 	const pathOf = (file: string) => (dir === "" ? file : `${dir}/${file}`);
 
 	const issues: SpecIssue[] = [];
@@ -163,7 +195,14 @@ export function generateValidators(
 				});
 				continue;
 			}
-			throw error;
+			// Anything else @afora/core refuses while building it: the
+			// declaration has no validator, and the others are still written.
+			issues.push({
+				path: target.path.slice(0, 2),
+				code: "build_failed",
+				message: `@afora/core refused to build it: ${error instanceof Error ? error.message : String(error)}`,
+			});
+			continue;
 		}
 		taken.set(file, target.name);
 		written.push(target.name);
@@ -181,7 +220,7 @@ export function generateValidators(
 		path: pathOf("index.ts"),
 		contents: [
 			BANNER,
-			'export type { Issue, JsonValue, ParseResult, Validator } from "./runtime";',
+			...runtimeTypesExport(written),
 			...written.map(
 				(name) => `export { ${name} } from "./${validatorFileOf(name)}";`,
 			),
@@ -193,18 +232,24 @@ export function generateValidators(
 
 /** The module of one validator: its type and its plan. */
 function validatorModule(name: string, doc: string, planned: Planned): string {
-	const imports = /\bJsonValue\b/.test(planned.type)
-		? "type JsonValue, type Validator, validatorOf"
-		: "type Validator, validatorOf";
+	// Imported under names no declaration can take (a name has no "_"), so
+	// that a validator may be named `Validator` or `JsonValue`.
+	const imports = [
+		...["FileLike", "JsonValue"]
+			.filter((type) => new RegExp(`\\b${type}_\\b`).test(planned.type))
+			.map((type) => `type ${type} as ${type}_`),
+		"type Validator as Validator_",
+		"validatorOf as validatorOf_",
+	];
 	return [
 		BANNER,
-		`import { ${imports} } from "./runtime";`,
+		`import { ${imports.join(", ")} } from "./runtime";`,
 		"",
 		`/** What \`${name}\` gives for a value it accepts. */`,
 		`export type ${name} = ${planned.type};`,
 		"",
 		`/** ${doc}: the value or the issues @afora/core gives, without loading it or TypeBox. */`,
-		`export const ${name}: Validator<${name}> = validatorOf(${literal(planned.node, "")});`,
+		`export const ${name}: Validator_<${name}> = validatorOf_(${literal(planned.node, "")});`,
 		"",
 	].join("\n");
 }
@@ -227,9 +272,7 @@ function literal(value: unknown, indent: string): string {
 		return `[\n${value.map((item) => `${inner}${literal(item, inner)},`).join("\n")}\n${indent}]`;
 	}
 	return `{\n${Object.entries(value)
-		.map(
-			([key, item]) => `${inner}${keyOf(key)}: ${literal(item, inner)},`,
-		)
+		.map(([key, item]) => `${inner}${keyOf(key)}: ${literal(item, inner)},`)
 		.join("\n")}\n${indent}}`;
 }
 
@@ -240,4 +283,20 @@ function flatLiteral(value: unknown): string {
 	return entries.length === 0
 		? "{}"
 		: `{ ${entries.map(([key, item]) => `${keyOf(key)}: ${flatLiteral(item)}`).join(", ")} }`;
+}
+
+/** The types of the runtime a client uses, those of a name no validator takes. */
+const RUNTIME_TYPES = [
+	"FileLike",
+	"Issue",
+	"JsonValue",
+	"ParseResult",
+	"Validator",
+] as const;
+
+function runtimeTypesExport(written: readonly string[]): string[] {
+	const free = RUNTIME_TYPES.filter((type) => !written.includes(type));
+	return free.length === 0
+		? []
+		: [`export type { ${free.join(", ")} } from "./runtime";`];
 }

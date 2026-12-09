@@ -191,11 +191,13 @@ function propertyPlan(
 		...(post !== undefined ? { post } : {}),
 		...(union ? { union } : {}),
 	};
+	// The runtime's types, as each validator module imports them (aliased, so
+	// that a declaration may take their names).
 	const type =
 		typeof pre === "object"
-			? "File"
+			? "FileLike_"
 			: pre === "json"
-				? typeOfSchema(schema, "JsonValue")
+				? typeOfSchema(schema, "JsonValue_")
 				: typeOfSchema(schema);
 	return { node, type };
 }
@@ -509,7 +511,7 @@ const union = (types: readonly string[]): string => {
 };
 
 const asItem = (type: string): string =>
-	/^[A-Za-z0-9_$.]+$/.test(type) || type.startsWith("{")
+	/^[A-Za-z0-9_$.]+$/.test(type) || /^\{[^{}]*\}$/.test(type)
 		? `${type}[]`
 		: `(${type})[]`;
 
@@ -609,6 +611,14 @@ export function plan(
 	path: Path,
 	context: PlanContext,
 ): Planned {
+	const planned = planOf(field, path, context);
+	// An optional field gives `undefined` for `undefined`, alone or as an item.
+	return planned.node.optional
+		? { node: planned.node, type: `${planned.type} | undefined` }
+		: planned;
+}
+
+function planOf(field: unknown, path: Path, context: PlanContext): Planned {
 	const kind = kindOf(field);
 	if (kind === "blueprint") {
 		const blueprint = field as {

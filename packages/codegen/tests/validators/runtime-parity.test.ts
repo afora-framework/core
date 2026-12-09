@@ -127,11 +127,24 @@ const HANDMADE: [string, TSchema][] = [
 
 const SCHEMAS: [string, TSchema][] = [...coreSchemas(), ...HANDMADE];
 
+/**
+ * Objects with keys on their prototype: a compiled TypeBox check counts own
+ * keys for an object closed to others whose keys are all required (money).
+ */
+const INHERITED: unknown[] = [
+	Object.create({ amount: 1, currency: "BRL" }),
+	Object.assign(Object.create({ amount: 1 }), { currency: "BRL" }),
+	Object.assign(Object.create({ z: 1 }), { amount: 1, currency: "BRL" }),
+	Object.assign(Object.create({ amount: 1 }), { currency: "BRL", z: 1 }),
+	Object.assign(Object.create({ name: "x" }), { tags: [] }),
+	Object.assign(Object.create({ kind: "a" }), { x: 1 }),
+];
+
 /** Values for the schemas: the leaves, and objects and lists made of them. */
 function values(): unknown[] {
 	const next = random(301);
 	const pick = () => LEAVES[Math.floor(next() * LEAVES.length)];
-	const made: unknown[] = [...LEAVES];
+	const made: unknown[] = [...LEAVES, ...INHERITED];
 	for (let index = 0; index < 400; index++) {
 		made.push(
 			{
@@ -203,18 +216,18 @@ describe("the runtime checks as TypeBox does (#301)", () => {
 					continue;
 				}
 				const errors: SchemaError[] = [];
-				const accepted = explain(clean, value, "", errors);
+				// `check` answers as the compiled check, `explain` as `Errors`.
+				const accepted = check(clean, value);
 				expect({ value, accepted }).toEqual({
 					value,
 					accepted: compiled.Check(value),
 				});
-				expect(check(clean, value)).toBe(accepted);
-				const expected = accepted
-					? []
-					: summary(compiled.Errors(value) as never);
+				// Errors are read only of a value the check rejects, as @afora/core reads them.
+				if (accepted) continue;
+				explain(clean, value, "", errors);
 				expect({ value, errors: summary(errors) }).toEqual({
 					value,
-					errors: expected,
+					errors: summary(compiled.Errors(value) as never),
 				});
 			}
 		});

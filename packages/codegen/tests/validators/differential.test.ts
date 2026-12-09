@@ -24,6 +24,8 @@ import {
 	libraryContext,
 	librarySpec,
 } from "../roundtrip/fixtures/library";
+import { BOOKING_CLASS, bookingsSpec } from "../roundtrip/fixtures/bookings";
+import { GREET_HANDLER, flowsSpec } from "../roundtrip/fixtures/flows";
 import { SHOP_OPTIONS, shopSpec } from "../roundtrip/fixtures/shop";
 import { variantSpec } from "../roundtrip/fixtures/variant";
 import { type Any, buildProject, cleanProjects } from "../roundtrip/harness";
@@ -66,6 +68,16 @@ const FIXTURES: readonly Fixture[] = [
 			{ root: "auth", spec: authSpec },
 			{ root: "library", spec: librarySpec, extended: libraryContext },
 		],
+	},
+	{
+		name: "flows",
+		layouts: [{ root: ".", spec: flowsSpec }],
+		extra: { "src/handlers/greet.ts": GREET_HANDLER },
+	},
+	{
+		name: "bookings",
+		layouts: [{ root: ".", spec: bookingsSpec }],
+		extra: { "src/handlers/booking.ts": BOOKING_CLASS },
 	},
 	{
 		name: "shop",
@@ -195,6 +207,20 @@ function sample(
 	// A property: its demo value, written as a person may type it, or a leaf.
 	const demo = demoOf(field);
 	const roll = next();
+	if (
+		!valid &&
+		typeof demo === "object" &&
+		demo !== null &&
+		!Array.isArray(demo) &&
+		roll < 0.15
+	) {
+		// An object value (money) with some of its keys on the prototype.
+		const [first, ...rest] = Object.entries(demo);
+		return Object.assign(
+			Object.create(Object.fromEntries(first ? [first] : [])),
+			Object.fromEntries(next() < 0.5 ? rest : [...rest, ["z", 1]]),
+		);
+	}
 	if (demo !== undefined && (valid || roll < 0.55)) {
 		if (typeof demo === "string" && next() < 0.4) {
 			return next() < 0.5 ? `  ${demo} ` : demo.toUpperCase();
@@ -217,6 +243,17 @@ function objectOf(
 		value[key] = sample(field, next, valid, depth + 1);
 	}
 	if (!valid && next() < 0.08) value[`extra${Math.floor(next() * 3)}`] = 1;
+	if (!valid && next() < 0.05) {
+		// Some keys on the prototype, not on the object.
+		const inherited: Record<string, unknown> = {};
+		for (const key of Object.keys(value)) {
+			if (next() < 0.5) {
+				inherited[key] = value[key];
+				delete value[key];
+			}
+		}
+		return Object.assign(Object.create(inherited), value);
+	}
 	return value;
 }
 
@@ -251,8 +288,15 @@ async function projectOf(fixture: Fixture) {
 		);
 		for (const name of names) {
 			const declared = domain[name];
+			const useCase =
+				domain[name.replace(/Input$/, "")]?.blueprint && name.endsWith("Input")
+					? domain[name.replace(/Input$/, "")].blueprint
+					: domain[name.replace(/Response$/, "")]?.response &&
+							name.endsWith("Response")
+						? domain[name.replace(/Response$/, "")].response
+						: undefined;
 			const runtime =
-				declared ?? recordJsonOf(domain[name.replace(/Json$/, "")]);
+				declared ?? useCase ?? recordJsonOf(domain[name.replace(/Json$/, "")]);
 			sides.push({
 				name: `${root}/${name}`,
 				generated: validators[name],
@@ -313,6 +357,8 @@ describe("generated validators parse as @afora/core (#301)", () => {
 	}
 
 	test("the differential parsed accepted and rejected values of every fixture (#301)", () => {
+		// docs/client-validators.md states these floors.
+		expect(total.values).toBeGreaterThan(120_000);
 		expect(total.validators).toBeGreaterThan(40);
 		expect(total.accepted).toBeGreaterThan(1000);
 		expect(total.rejected).toBeGreaterThan(1000);

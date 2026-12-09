@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -18,6 +18,7 @@ import {
 	InvalidSpecError,
 	type Spec,
 } from "../../src";
+import { DeclarationBuilder } from "../../src/validators/build";
 import { RUNTIME_SOURCE } from "../../src/validators/runtime-source";
 import { runtimeSourceModule } from "../../src/validators/runtime-source-module";
 import { blogSpec, quickstartSpec } from "../fixtures";
@@ -275,28 +276,196 @@ export const App = applicationOf({ name: "notes", records: { Note } });
 });
 
 describe("the validators of the size budget (#301)", () => {
-	test("bench/aot/generated is what bench/aot/afora.json gives (#301)", async () => {
-		// After a change to the generator or the runtime, run from packages/codegen:
-		// bun src/cli.ts validators ../../bench/aot/afora.json --out generated
-		const root = resolve(import.meta.dir, "../../../../bench/aot");
-		const spec = JSON.parse(await readFile(join(root, "afora.json"), "utf8"));
-		const { files, issues } = generateValidators(
+	for (const folder of ["aot", "aot/realistic"]) {
+		test(`bench/${folder}/generated is what bench/${folder}/afora.json gives (#301)`, async () => {
+			// After a change to the generator or the runtime, run from packages/codegen:
+			// bun src/cli.ts validators ../../bench/<folder>/afora.json --out generated
+			const root = resolve(import.meta.dir, "../../../../bench", folder);
+			const spec = JSON.parse(await readFile(join(root, "afora.json"), "utf8"));
+			const { files, issues } = generateValidators(
+				spec,
+				{},
+				{ dir: "generated" },
+			);
+			expect(issues).toEqual([]);
+			expect((await readdir(join(root, "generated"))).sort()).toEqual(
+				files.map((file) => file.path.slice("generated/".length)).sort(),
+			);
+			for (const file of files) {
+				expect({
+					path: file.path,
+					contents: await readFile(join(root, file.path), "utf8"),
+				}).toEqual({
+					path: file.path,
+					contents: file.contents,
+				});
+			}
+		});
+	}
+});
+
+const TSC = resolve(import.meta.dir, "../../../../node_modules/.bin/tsc");
+
+/** The flags of a strict client, without the DOM library. */
+const STRICT = {
+	strict: true,
+	noEmit: true,
+	module: "esnext",
+	moduleResolution: "bundler",
+	target: "es2022",
+	lib: ["es2023"],
+	types: [],
+	exactOptionalPropertyTypes: true,
+	noUncheckedIndexedAccess: true,
+	noImplicitOverride: true,
+	noPropertyAccessFromIndexSignature: true,
+	verbatimModuleSyntax: true,
+	isolatedDeclarations: true,
+	declaration: true,
+	erasableSyntaxOnly: true,
+	skipLibCheck: false,
+};
+
+/** Writes the files of `generateValidators` and more to a folder; what `tsc` says of them with `options`. */
+async function tscOf(
+	files: readonly { path: string; contents: string }[],
+	options: Record<string, unknown> = STRICT,
+) {
+	const dir = await temp();
+	for (const file of files) {
+		await Bun.write(join(dir, file.path), file.contents);
+	}
+	await Bun.write(
+		join(dir, "tsconfig.json"),
+		JSON.stringify({ compilerOptions: options, include: ["**/*.ts"] }),
+	);
+	return run(dir, TSC, "-p", dir);
+}
+
+describe("review of #349 (#301)", () => {
+	test("a declaration may take the name of anything the runtime exports (#301)", async () => {
+		const spec: Spec = {
+			version: 1,
+			properties: { Validator: { base: "text" }, JsonValue: { base: "json" } },
+			blueprints: {
+				Issue: { fields: { a: "Validator" } },
+				ParseResult: { fields: { b: "JsonValue", c: "file?" } },
+				FileLike: { fields: { d: "text" } },
+				Fields: { fields: { e: "text" } },
+				Node: { fields: { f: "text" } },
+				Schema: { fields: { g: "text" } },
+			},
+		};
+		const { files, validators, issues } = generateValidators(
 			spec,
 			{},
-			{ dir: "generated" },
+			{ dir: "." },
 		);
 		expect(issues).toEqual([]);
-		expect((await readdir(join(root, "generated"))).sort()).toEqual(
-			files.map((file) => file.path.slice("generated/".length)).sort(),
-		);
-		for (const file of files) {
-			expect({
-				path: file.path,
-				contents: await readFile(join(root, file.path), "utf8"),
-			}).toEqual({
-				path: file.path,
-				contents: file.contents,
+		expect(validators.length).toBe(8);
+		const client = {
+			path: "client.ts",
+			contents: `import { Issue, JsonValue, ParseResult, Validator } from "./index";
+const issue: Issue = Issue.safeParse({ a: "x" }).value ?? { a: "" };
+const json: JsonValue = JsonValue.safeParse(1).value ?? null;
+const parsed: ParseResult | undefined = ParseResult.safeParse({ b: 1 }).value;
+const text: Validator | undefined = Validator.safeParse(" a ").value;
+export const all: readonly unknown[] = [issue, json, parsed, text];
+`,
+		};
+		const tsc = await tscOf([...files, client]);
+		expect(tsc.output).toBe("");
+		expect(tsc.code).toBe(0);
+	}, 60_000);
+
+	test("an error of @afora/core while building a declaration is an issue, and the others are written (#301)", () => {
+		const declaration = DeclarationBuilder.prototype.declaration;
+		const spy = spyOn(
+			DeclarationBuilder.prototype,
+			"declaration",
+		).mockImplementation(function (this: DeclarationBuilder, name: string) {
+			if (name === "Address") throw new Error("boom");
+			return declaration.call(this, name);
+		});
+		try {
+			const { validators, issues } = generateValidators(quickstartSpec);
+			// User holds an Address, so it fails with it; nothing throws.
+			expect(validators).toEqual([]);
+			expect(
+				issues.map(({ path, code }) => ({ path: path.join("."), code })),
+			).toContainEqual({
+				path: "blueprints.Address",
+				code: "build_failed",
 			});
+			expect(issues[0]?.message).toContain("boom");
+		} finally {
+			spy.mockRestore();
 		}
+	});
+
+	test("an optional property alone or as an item is typed with undefined (#301)", () => {
+		const spec: Spec = {
+			version: 1,
+			properties: { Nick: { base: "text", optional: true } },
+			blueprints: { B: { fields: { nicks: { type: "Nick", list: true } } } },
+		};
+		const { files } = generateValidators(spec, {}, { dir: "." });
+		const text = (path: string) =>
+			files.find((file) => file.path === path)?.contents ?? "";
+		expect(text("nick.ts")).toContain("export type Nick = string | undefined;");
+		expect(text("b.ts")).toContain("nicks: (string | undefined)[]");
+	});
+
+	test("the validators type-check on a strict client without the DOM library (#301)", async () => {
+		const { files } = generateValidators(validatorsSpec, {}, { dir: "." });
+		for (const file of files) {
+			if (file.path === "runtime.ts") continue;
+			expect(file.contents).not.toMatch(/\bFile\b(?!Like)/);
+		}
+		const tsc = await tscOf(files);
+		expect(tsc.output).toBe("");
+		expect(tsc.code).toBe(0);
+	}, 60_000);
+
+	test("a validator holds safeParse and ~standard, and nothing that can change what it does (#301)", async () => {
+		const dir = await temp();
+		const { files } = generateValidators(quickstartSpec, {}, { dir: "." });
+		for (const file of files)
+			await writeFile(join(dir, file.path), file.contents);
+		const { Address } = await import(join(dir, "index.ts"));
+		expect(Reflect.ownKeys(Address)).toEqual(["safeParse", "~standard"]);
+	});
+
+	test("the inline blueprints of a use case have validators; its context has none (#301)", () => {
+		const { validators, issues } = generateValidators(validatorsSpec);
+		expect(validators).toContain("SignUpInput");
+		expect(validators).toContain("SignUpResponse");
+		expect(validators).toContain("SearchInput");
+		expect(validators).toContain("SearchResponse");
+		expect(validators.filter((name) => name.startsWith("Ping"))).toEqual([]);
+		expect(issues.filter((issue) => issue.path[0] === "useCases")).toEqual([]);
+	});
+
+	test("an application that gives an invalid spec exits 1 with its issues (#301)", async () => {
+		const dir = await temp();
+		const core = resolve(import.meta.dir, "../../../../src/index.ts");
+		await writeFile(
+			join(dir, "app.ts"),
+			`import { applicationOf, blueprintOf, recordOf } from ${JSON.stringify(core)};
+class Email extends recordOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+export const App = applicationOf({ name: "notes", records: { Email } });
+`,
+		);
+		const result = await run(
+			dir,
+			"bun",
+			CLI,
+			"validators",
+			"app.ts#App",
+			"--out",
+			"v",
+		);
+		expect(result.output).toMatch(/^records\.Email: \[\w+\]/m);
+		expect(result.code).toBe(1);
 	});
 });

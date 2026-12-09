@@ -49,6 +49,9 @@ export const validatorsSpec: Spec = {
 		Everything: {
 			fields: {
 				id: "id",
+				createdAt: "createdAt",
+				updatedAt: "updatedAt?",
+				deletedAt: "deletedAt?",
 				slug: "slug",
 				email: "email",
 				phone: "phone",
@@ -137,10 +140,39 @@ export const validatorsSpec: Spec = {
 		},
 		Setting: { id: "key", fields: { value: "json" } },
 		Ticket: { id: "serial", versioned: true, fields: { title: "text" } },
+		Thing: { fields: { label: "text" }, plugins: ["ownable"] },
+		Device: { fields: { agent: "text?" }, plugins: ["session"] },
 		Legacy: {
 			id: "uuid",
 			expires: { after: { days: 1 } },
 			fields: { label: "text", owner: "Member?" },
+		},
+	},
+	useCases: {
+		SignUp: {
+			input: {
+				fields: {
+					email: "email",
+					name: "Nick",
+					tags: { type: "slug", list: { maxItems: 3 }, optional: true },
+					contact: "Contact?",
+				},
+			},
+			response: { fields: { welcome: "text", at: "dateTime?" } },
+			implementation: {
+				steps: [{ return: { welcome: "$input.name" } }],
+			},
+		},
+		Search: {
+			input: { fields: { query: "text", page: "integer?" } },
+			response: { fields: { hit: "text" }, list: { maxItems: 20 } },
+			implementation: { steps: [{ return: [] }] },
+		},
+		Ping: {
+			input: "Click",
+			response: "Click",
+			context: { fields: { caller: "text" } },
+			implementation: { steps: [{ return: { target: "$input.target" } }] },
 		},
 	},
 };
