@@ -1,6 +1,6 @@
 {
 	"name": "@afora/codegen",
-	"version": "27.1.0-beta.1",
+	"version": "27.1.0-beta.2",
 	"description": "Generates idiomatic @afora/core TypeScript from an afora.json spec, and extracts the spec back from an application.",
 	"keywords": [
 		"afora",
@@ -61,7 +61,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-beta.1",
+		"@afora/core": ">=27.1.0-beta.2",
 		"typebox": "^1"
 	}
 }
