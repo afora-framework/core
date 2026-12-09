@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 593 exports.
+Tier: stable. 595 exports.
 
 ### Access
 
@@ -2149,6 +2149,18 @@ bound the command nor the started application declares.
 What a query takes for a value of type `Value`: an entity, or a list of
 them, can be given by id, as repositories store entities by their ids.
 
+### RandomSource
+
+*type* · tier: stable · `import type { RandomSource } from "@afora/core"`
+
+Fills `bytes` with random values; `crypto.getRandomValues` is one.
+
+### RandomSourceRequired
+
+*const* · tier: stable · `import { RandomSourceRequired } from "@afora/core"`
+
+No source of random bytes is available: the runtime has no `crypto.getRandomValues`.
+
 ### RecordBuilder
 
 *type* · tier: stable · `import type { RecordBuilder } from "@afora/core"`
@@ -3642,8 +3654,8 @@ an object of use case classes, or a function of the standard use cases
 
 *function* · tier: stable · `import { configure } from "@afora/core"`
 
-Replaces the password hasher, the id generator and/or the clock of the
-process; `withRuntime` and the `runtime` of an application come first.
+Replaces the password hasher, the id generator, the random source and/or
+the clock of the process; `withRuntime` and the `runtime` of an application come first.
 
 ### consoleLogProvider
 
@@ -4644,8 +4656,8 @@ stored.
 *function* · tier: stable · `import { withRuntime } from "@afora/core"`
 
 Runs `fn` with `services` in place of those of the application running
-the call and of `configure`: the hasher, the id generator and the clock
-that `fn` and what it calls read, entities and repositories included. A
+the call and of `configure`: the hasher, the id generator, the random source and
+the clock that `fn` and what it calls read, entities and repositories included. A
 service it is not given stays as it was. Calls nest, the inner one winning
 each service it gives, and the services in force before come back when
 `fn` returns or throws. Gives what `fn` returns, a promise included.
@@ -4654,7 +4666,7 @@ Where the runtime has `AsyncLocalStorage` (Bun, Node, Deno, Workers with
 `nodejs_compat`), the services follow `fn` across awaits; elsewhere they
 cover only its synchronous part, up to its first `await`.
 
-**Throws** {TypeError} when `services` holds something other than a hasher, an id generator or a clock.
+**Throws** {TypeError} when `services` holds something other than a hasher, an id generator, a random source or a clock.
 
 **Example**
 
