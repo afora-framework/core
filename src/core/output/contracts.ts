@@ -479,12 +479,16 @@ export function contractsDocumentFrom(
  * the route it is served at (`basePath` and `route` of `options` applied),
  * its input and response written in place, its declared `errors`, and the
  * records, entities and exceptions they name. Nothing else: no repository,
- * provider, environment, step, `import` or exception message. A sensitive
- * key is described by its type, never with a value.
+ * provider, environment, step, `import`, command, output or exception
+ * message. A sensitive key or property is described by its type, never
+ * with a value; the other properties keep the options of `with` they were
+ * given (`examples` and `default` included).
  *
  * Without `options.contracts.access: "all"`, an operation with an `access`
- * other than `{ public: true }` is left out; `options.contracts.include`
- * lists only the operations it names (by id or use case name).
+ * other than `{ public: true }` is left out; with it, the operation is
+ * listed with its `access`. `options.contracts.include` lists only the
+ * operations it names (by id or use case name). A use case held by two
+ * commands is listed once.
  *
  * @throws `InvalidOutputStage` as `operationRoutes` does.
  *

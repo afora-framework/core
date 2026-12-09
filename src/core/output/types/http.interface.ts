@@ -28,9 +28,13 @@ export interface HttpOptions extends RouteOptions {
 	 * writes a typed client (see `contractsDocumentOf`). Off by default.
 	 *
 	 * `access: "public"` (the default) lists only the operations with no
-	 * `access` or `{ public: true }`; `"all"` lists the others too (that they
-	 * exist, never what they return). `include` lists only the operations it
-	 * names, by operation id (`"Users.register"`) or use case name.
+	 * `access` or `{ public: true }`; `"all"` lists the others too, with
+	 * their route, input, response, errors and declared `access` (shapes,
+	 * never data). `include` lists only the operations it names, by
+	 * operation id (`"Users.register"`) or use case name.
+	 *
+	 * The route checks no access and runs no authenticator: whoever reaches
+	 * the server reads the document.
 	 */
 	readonly contracts?: {
 		readonly path?: string;
