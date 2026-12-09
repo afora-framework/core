@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServiceCatalogEntry } from "@afora/codegen";
-import { main } from "../src/bin";
+import { main, serverOptionsOf } from "../src/bin";
 import { type Connected, connect, makeProject, removeProject } from "./project";
 
 const projects: string[] = [];
@@ -89,5 +89,26 @@ describe("afora-mcp: services by catalog (#313)", () => {
 			console.error = original;
 		}
 		expect(errors.join("\n")).toContain("must export `services`");
+	});
+
+	test("afora-mcp loads --services from a path resolved against --project, and afora_catalog lists it (#313)", async () => {
+		const dir = await makeProject();
+		projects.push(dir);
+		await writeFile(
+			join(dir, "afora.services.mjs"),
+			`export const services = ${JSON.stringify(SERVICES)};`,
+		);
+		// From another directory: the path is the project's, not the cwd's.
+		const options = await serverOptionsOf({
+			project: dir,
+			services: "afora.services.mjs",
+		});
+		expect(options.services).toEqual([...SERVICES]);
+		const client = await connect(options);
+		clients.push(client);
+		const catalog = await client.call("afora_catalog");
+		expect(
+			catalog.data.services.map((entry: { name: string }) => entry.name),
+		).toEqual(["memoryMail"]);
 	});
 });

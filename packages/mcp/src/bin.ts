@@ -11,7 +11,7 @@ import {
 	type StageCatalogEntry,
 } from "@afora/codegen";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createServer } from "./server";
+import { createServer, type ServerOptions } from "./server";
 
 const USAGE = `afora-mcp: an MCP server (stdio) to build a domain from an afora.json
 
@@ -28,6 +28,50 @@ Usage: afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module
   --services the same for the service builders a spec's services.<name>.use may name: \`services\` (or a default
               export), an array of { name, module, export, description?, options? }, options being the JSON Schema
               of the builder's options (none is built in)`;
+
+/** The flags of `afora-mcp`, parsed. */
+interface Flags {
+	readonly project?: string;
+	readonly app?: string;
+	readonly providers?: string;
+	readonly stages?: string;
+	readonly policies?: string;
+	readonly services?: string;
+}
+
+/**
+ * The options of the server the flags ask for: each catalog module loaded
+ * from its path resolved against `--project` (the current directory by
+ * default). @internal
+ */
+export async function serverOptionsOf(flags: Flags): Promise<ServerOptions> {
+	const from = (path: string | undefined) =>
+		path === undefined ? undefined : resolve(flags.project ?? ".", path);
+	const providers = await loadCatalog<ProviderCatalogEntry>(
+		from(flags.providers),
+		"providers",
+	);
+	const stages = await loadCatalog<StageCatalogEntry>(
+		from(flags.stages),
+		"stages",
+	);
+	const policies = await loadCatalog<EventPolicyCatalogEntry>(
+		from(flags.policies),
+		"policies",
+	);
+	const services = await loadCatalog<ServiceCatalogEntry>(
+		from(flags.services),
+		"services",
+	);
+	return {
+		...(providers ? { providers } : {}),
+		...(stages ? { stages } : {}),
+		...(policies ? { policies } : {}),
+		...(services ? { services } : {}),
+		...(flags.project ? { project: flags.project } : {}),
+		...(flags.app ? { app: flags.app } : {}),
+	};
+}
 
 /** Starts the server on stdio. */
 export async function main(argv: string[]): Promise<number> {
@@ -63,32 +107,7 @@ export async function main(argv: string[]): Promise<number> {
 		return 0;
 	}
 	try {
-		const from = (path: string | undefined) =>
-			path === undefined ? undefined : resolve(values.project ?? ".", path);
-		const providers = await loadCatalog<ProviderCatalogEntry>(
-			from(values.providers),
-			"providers",
-		);
-		const stages = await loadCatalog<StageCatalogEntry>(
-			from(values.stages),
-			"stages",
-		);
-		const policies = await loadCatalog<EventPolicyCatalogEntry>(
-			from(values.policies),
-			"policies",
-		);
-		const services = await loadCatalog<ServiceCatalogEntry>(
-			from(values.services),
-			"services",
-		);
-		const server = await createServer({
-			...(providers ? { providers } : {}),
-			...(stages ? { stages } : {}),
-			...(policies ? { policies } : {}),
-			...(services ? { services } : {}),
-			...(values.project ? { project: values.project } : {}),
-			...(values.app ? { app: values.app } : {}),
-		});
+		const server = await createServer(await serverOptionsOf(values));
 		await server.connect(new StdioServerTransport());
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
