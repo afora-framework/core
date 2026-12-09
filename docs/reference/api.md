@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 594 exports.
+Tier: stable. 597 exports.
 
 ### Access
 
@@ -980,9 +980,13 @@ What the {@link Exception } constructor takes: the scope (`layer` and
 
 ### ExceptionLayers
 
-*enum* · tier: stable · `import { ExceptionLayers } from "@afora/core"`
+*const* · tier: stable · `import { ExceptionLayers } from "@afora/core"`
 
-The layer of the application an exception was raised or passed through.
+The layers of the application an exception was raised or passed through.
+The set is closed: only afora's own layers, and a package cannot declare
+one of its own. A value is a string literal (`"use-case"`), so a layer read
+from JSON or a test is typed as the layer it is.
+One of the layers of `ExceptionLayers`.
 
 ### ExceptionMessage
 
@@ -1448,6 +1452,14 @@ A schema given to `jsonOf` or `checkJsonSchema` that is not a JSON Schema (draft
 *const* · tier: stable · `import { InvalidLogDeclaration } from "@afora/core"`
 
 `logProviderOf`, `logFrom` or the `log` of an application got something it cannot use.
+
+### InvalidMoneyAmount
+
+*const* · tier: stable · `import { InvalidMoneyAmount } from "@afora/core"`
+
+A decimal string or an amount that `moneyFromDecimal` or `moneyToDecimal`
+cannot take: not a plain decimal of the currency's decimals, or not a safe
+integer of minor units. `details` holds the `value`, the `currency` and its `decimals`.
 
 ### InvalidMoneyOptions
 
@@ -4136,6 +4148,27 @@ Keeps every line in `entries`, for tests.
 
 Keeps every span in `spans`, with its parent, for tests.
 
+### moneyFromDecimal
+
+*function* · tier: stable · `import { moneyFromDecimal } from "@afora/core"`
+
+Reads a decimal string of major units (`"12.34"`) as an integer of minor
+units (`1234` for `"BRL"`), by the decimals of `currency`. Only a plain
+decimal is read: an optional `-`, digits, and a `.` with 1 to as many
+digits as the currency has; no exponent, space, separator or `+`. More
+decimals than the currency has are rejected, never rounded; `"-0"` is 0.
+Throws `InvalidMoneyAmount` for anything else, or an amount that is not a
+safe integer of minor units.
+
+**Example**
+
+```ts
+import { moneyFromDecimal } from "@afora/core";
+
+moneyFromDecimal("12.34", "BRL"); // 1234
+moneyFromDecimal("1000", "JPY"); // 1000
+```
+
 ### moneyOf
 
 *function* · tier: stable · `import { moneyOf } from "@afora/core"`
@@ -4165,6 +4198,24 @@ const Order = blueprintOf((ctx) => ({
 }));
 Order.safeParse({ total: { amount: 1999, currency: "USD" } });
 // { value: { total: { amount: 1999, currency: "USD" } } }
+```
+
+### moneyToDecimal
+
+*function* · tier: stable · `import { moneyToDecimal } from "@afora/core"`
+
+Writes an integer of minor units as a decimal string of major units, with
+every decimal of `currency` (`"12.30"` for 1230 `"BRL"`, `"1000"` for
+`"JPY"`); the inverse of `moneyFromDecimal`. Throws `InvalidMoneyAmount`
+when `amount` is not a safe integer.
+
+**Example**
+
+```ts
+import { moneyToDecimal } from "@afora/core";
+
+moneyToDecimal(1234, "BRL"); // "12.34"
+moneyToDecimal(-5, "BHD"); // "-0.005"
 ```
 
 ### openapi
@@ -4803,9 +4854,13 @@ needs to call it and nothing it runs with. The same settings as
 
 ### ExceptionLayers
 
-*enum* · tier: stable · `import { ExceptionLayers } from "@afora/core/client"`
+*const* · tier: stable · `import { ExceptionLayers } from "@afora/core/client"`
 
-The layer of the application an exception was raised or passed through.
+The layers of the application an exception was raised or passed through.
+The set is closed: only afora's own layers, and a package cannot declare
+one of its own. A value is a string literal (`"use-case"`), so a layer read
+from JSON or a test is typed as the layer it is.
+One of the layers of `ExceptionLayers`.
 
 ### InvalidBlueprintValue
 

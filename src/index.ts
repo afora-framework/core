@@ -603,6 +603,7 @@ export {
 	InvalidFileOptions,
 	InvalidJsonData,
 	InvalidJsonSchema,
+	InvalidMoneyAmount,
 	InvalidMoneyOptions,
 	InvalidUrlOptions,
 } from "./std/properties/exceptions";
@@ -632,7 +633,12 @@ export type {
 	MoneyValue,
 	TMoney,
 } from "./std/properties/money";
-export { currencyDecimals, moneyOf } from "./std/properties/money";
+export {
+	currencyDecimals,
+	moneyFromDecimal,
+	moneyOf,
+	moneyToDecimal,
+} from "./std/properties/money";
 export { Password, PlainPassword } from "./std/properties/password";
 export {
 	BooleanProperty,
