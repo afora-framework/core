@@ -8,6 +8,7 @@
  * See `docs/api-tiers.md`.
  */
 
+export { InvalidBlueprintValue } from "./core/blueprint/exceptions";
 export { listOf } from "./core/blueprint/list";
 export { optionalOf } from "./core/blueprint/optional";
 export type { AnyParsable } from "./core/blueprint/types/blueprint.interface";

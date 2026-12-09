@@ -4,8 +4,9 @@
 // row got slower than the limit. It is how a pull request is held to its base.
 import { resolve } from "node:path";
 import { type Contender, GUARDED, WATCHED } from "./contenders.ts";
-import { fmtNs, timeCases } from "./guard.ts";
+import { fmtNs, pairedRatio, timeCases } from "./guard.ts";
 import { here, KINDS, loadAfora, loadScenarios } from "./harness.ts";
+import { repositoryRows, STORE_SIZE, timeRows } from "./repository.ts";
 
 /** The most a guarded row may take, as a multiple of the same row on the base. */
 export const COMPARE_LIMIT = 1.1;
@@ -33,10 +34,18 @@ export async function compare(base: string, only: string[]): Promise<boolean> {
 		: await build(resolve(base), "afora-base");
 	// The head is built the same way, so that both sides are the same kind of module.
 	const headFile = await build(`${here}..`, "afora-head");
-	const [baseScenarios, headScenarios] = await Promise.all([
-		loadScenarios(only, await loadAfora(baseFile)),
-		loadScenarios(only, await loadAfora(headFile)),
-	]);
+	const [baseAfora, headAfora] = [
+		await loadAfora(baseFile),
+		await loadAfora(headFile),
+	];
+	const scenarioIds = only.filter((id) => id !== "repository");
+	const scenarios = only.length === 0 || scenarioIds.length > 0;
+	const [baseScenarios, headScenarios] = scenarios
+		? await Promise.all([
+				loadScenarios(scenarioIds, baseAfora),
+				loadScenarios(scenarioIds, headAfora),
+			])
+		: [[], []];
 
 	const pick = (contenders: Contender[], name: string, side: string) => {
 		const found = contenders.find((contender) => contender.name === name);
@@ -60,7 +69,7 @@ export async function compare(base: string, only: string[]): Promise<boolean> {
 	const lines = [
 		"### afora against its base",
 		"",
-		`Best of 9 rounds of each side after a warm-up, taking turns in one process. A \`${GUARDED.replace("afora ", "")}\` row over ${COMPARE_LIMIT}x its base fails the check.`,
+		`Best of 9 rounds of each side after a warm-up, taking turns in one process. A \`${GUARDED.replace("afora ", "")}\` row over ${COMPARE_LIMIT}x its base fails the check, as does a repository row (awaited calls on a store of ${STORE_SIZE} rows, 15 rounds, held by the median of the ratios of the rounds).`,
 		"",
 		"| Case | Row | Base | Head | Head / base | |",
 		"| --- | --- | ---: | ---: | ---: | --- |",
@@ -80,6 +89,31 @@ export async function compare(base: string, only: string[]): Promise<boolean> {
 			else if (ratio < 1 / COMPARE_LIMIT) mark = "faster";
 			lines.push(
 				`| ${scenario} ${kind} | ${name.replace("afora ", "")} | ${fmtNs(baseRun.best)} ns | ${fmtNs(headRun.best)} ns | ${ratio.toFixed(2)}x | ${mark} |`,
+			);
+		}
+	}
+	// The repository calls, awaited, on a store of a fixed size: each held to the limit.
+	if (only.length === 0 || only.includes("repository")) {
+		const timedRows = await timeRows(
+			{
+				base: await repositoryRows(baseAfora),
+				head: await repositoryRows(headAfora),
+			},
+			15,
+			200,
+		);
+		for (const [name, headRow] of Object.entries(timedRows.head ?? {})) {
+			const baseRow = timedRows.base?.[name];
+			if (!baseRow) continue;
+			// The median of the ratios of the rounds: an awaited call is noisier than a sync one.
+			const ratio = pairedRatio({ name, ...headRow }, { name, ...baseRow });
+			let mark = "";
+			if (ratio > COMPARE_LIMIT) {
+				passed = false;
+				mark = "slower: fails";
+			} else if (ratio < 1 / COMPARE_LIMIT) mark = "faster";
+			lines.push(
+				`| repository (${STORE_SIZE} rows) | ${name.replace("afora ", "")} | ${fmtNs(baseRow.best)} ns | ${fmtNs(headRow.best)} ns | ${ratio.toFixed(2)}x | ${mark} |`,
 			);
 		}
 	}

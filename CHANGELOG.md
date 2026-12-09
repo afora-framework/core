@@ -13,6 +13,14 @@ An application that `afora.json` describes further: entities with methods and th
 - `invoke` of an output's operation without access rules passes only the context and the caller to its command, as an operation with `access` does (#175). See [Outputs](docs/outputs.md).
 - Assigning a method of a repository (`Users.findMany = ...`) throws `RepositoryIsFrozen` instead of the engine's `TypeError`. The actions of a repository are now accessors on the prototype of its declared class, and they cannot be configured (#177). See [Spying on the database](docs/testing.md#spying-on-the-database).
 
+### A Service layer (#187)
+
+- `ExceptionLayers.Service` (`"service"`) is the layer of an error of a service the application calls that is not its own storage. It passes through use cases as any layer does, `statusOf` gives 500 (or the status in `statuses`, or 422 when declared in `errors`) and `problemOf` carries `layer: "service"`. The set of layers stays closed. In `afora.json`, an exception may declare `"layer": "service"`. See [Exceptions](docs/exceptions.md).
+
+### Money from and to a decimal string (#196)
+
+- `moneyFromDecimal(value, currency)` and `moneyToDecimal(amount, currency)` convert between a decimal string of major units (`"12.34"`) and the integer of minor units, by the decimals of the currency, with no rounding. `InvalidMoneyAmount` (layer `property`) is thrown for a string that is not a plain decimal of that currency or an amount that is not a safe integer. The wire of `moneyOf` is unchanged. See [Std properties](docs/std-properties.md#money).
+
 ### A command registers its use cases (#194)
 
 - Registering a command in `applicationOf({ commands })` also registers the use cases it holds, whether written by hand or made by a use case plugin (`ctx.create(Posts)`), under their `useCaseName`. They go through the checks of any other use case: their dependencies must be registered, and two different use cases with one name throw `ApplicationConflict`. Listing one in `useCases` as well stays valid, and the class is registered once. The type of `app.useCases` does not change: reach such a use case as `app.commands.Blog.useCases.create`. See [Commands](docs/commands.md) and [Applications](docs/applications.md).
@@ -20,7 +28,8 @@ An application that `afora.json` describes further: entities with methods and th
 
 ### A repository says why it cannot be patched (#177)
 
-- `RepositoryIsFrozen` (layer `repository`, `details: { repository, member }`) is thrown when a method of a repository is assigned. Its message names `spyProvider`, the overrides of `execute` and [Spying on the database](docs/testing.md#spying-on-the-database). A spy that redefines the property (`vi.spyOn`, `jest.spyOn`, `spyOn` of `bun:test`) is stopped by the engine before afora is asked. [Troubleshooting](docs/troubleshooting.md#testing) lists the message of each runner, and the answer is the same for all of them: spy on the provider, or replace the method for one call.
+- `RepositoryIsFrozen` (layer `repository`, `details: { repository, member }`) is thrown when a method of a repository is assigned. Its message names `spyProvider`, the overrides of `execute` and [Spying on the database](docs/testing.md#spying-on-the-database). A spy that redefines the property (`vi.spyOn`, `jest.spyOn`) throws it too: a repository is now a `Proxy` over the frozen object, with `set` and `defineProperty` traps and no `get` or `has` trap, so reads, `in`, `instanceof` and its identity are those of the object. `spyOn` of `bun:test` does not go through a `Proxy` and keeps Bun's own message (`does not support accessor properties yet`); it never replaces the method silently. `delete` of a member changes nothing and does not throw, since vitest and jest restore a failed spy by deleting it. [Troubleshooting](docs/troubleshooting.md#testing) lists the message of each runner, and the answer is the same for all of them: spy on the provider, or replace the method for one call.
+- The bench compares three repository rows with the base on a pull request (`findById`, `update` and a use case's `findById`, awaited, on an in-memory store of 1,000 rows); a row over 1.1x its base fails, as `blueprint.safeParse` does. `examples/interop` runs vitest and jest on a repository (`bun run test:interop`).
 
 ### A clock (#172)
 
@@ -46,6 +55,7 @@ An application that `afora.json` describes further: entities with methods and th
   - An environment is checked by its blueprint when `with` is called.
   - A key the application does not register throws `UnregisteredApplicationReference`, and a value of the wrong kind throws `InvalidApplicationDeclaration`.
   - `describe().replacements` gives each one as `{ kind: "opaque" }`.
+  - `app.with(replacements, { complete: true })` holds the fake of each repository it replaces to every action the repository declares, and `{ complete: ["Payments"] }` only the keys named; a fake that lacks one throws `InvalidApplicationDeclaration` naming the repository and each missing action. Without it, a method the fake leaves out runs on the real repository. The options are typed `ApplicationReplacementOptions`.
   - The derived application shares the providers of `app`, as `extend()` does, so in a test give it to `testApplicationOf` for a store of its own.
 
   See [Replacing registrations](docs/applications.md#replacing-registrations) and [Testing](docs/testing.md#replacing-registrations).
@@ -76,9 +86,10 @@ An application that `afora.json` describes further: entities with methods and th
 
 - `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject` and `JwtTokenOptions` come from `@afora/core/adapters` and follow the compatibility policy. `@afora/core/experimental` still re-exports the same objects, each marked `@deprecated`: import them from `@afora/core/adapters`. The ready-made sessions (`login`, `refresh`, `logout` with `StdTokenOptions`) stay experimental. See [API tiers](docs/api-tiers.md) and [Tokens and sessions](docs/auth.md#tokens-and-sessions).
 
-### `safeParse` on lists and variants (#188)
+### `safeParse` and `parse` on lists and variants (#188)
 
-- What `listOf` and `variantOf` return, and their `optionalOf` forms, have `safeParse(value)`. It gives `{ value }` or `{ issues }`, the same result and the same issues as `~standard.validate`; for a list, the path of an issue starts at the index (`[1, "id"]`). There is no throwing `parse`. See [Blueprints](docs/blueprints.md).
+- What `listOf` and `variantOf` return, and their `optionalOf` forms, have `safeParse(value)`. It gives `{ value }` or `{ issues }`, the same result and the same issues as `~standard.validate`; for a list, the path of an issue starts at the index (`[1, "id"]`). See [Blueprints](docs/blueprints.md).
+- Blueprints, lists and variants, and their `optionalOf` forms, have `parse(value)` too: the value `safeParse` gives, or it throws `InvalidBlueprintValue` (layer `blueprint`, exported by `@afora/core` and `@afora/core/client`). Its `details.issues` are the issues of `safeParse` (not enumerable, as in `InvalidRecordValue`), its message comes from the first, and `statusOf` answers 400. `parse` is not an enumerable key, so a spread copy of a list gets its own. Record classes do not get it: their constructor already throws `InvalidRecordValue`.
 - `AnyParsable` is the type of anything that parses: a blueprint, a list, a variant or a record class. It needs only `safeParse` and `~standard`. `AnyBlueprint` does not change.
 
 ### An exception layer for interfaces (#187)

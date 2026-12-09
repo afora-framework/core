@@ -13,6 +13,7 @@ import {
 import { isBlueprint } from "./is-blueprint";
 import { isBlueprintList, listOf } from "./list";
 import { optionalOf } from "./optional";
+import { withParse } from "./parse";
 import { recordFieldOf } from "./record-field";
 import { deriveBlueprint } from "./sources";
 import type {
@@ -123,7 +124,9 @@ function create(
 		}) as IBlueprint<IBlueprintCollection>["join"],
 	} as IBlueprint<IBlueprintCollection>;
 
-	return Object.freeze(withStandard(blueprint, safeParse));
+	return Object.freeze(
+		withParse(withStandard(blueprint, safeParse), safeParse, "blueprint"),
+	);
 }
 
 /**

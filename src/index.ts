@@ -41,6 +41,7 @@ export type {
 	AnyApplication,
 	ApplicationCollections,
 	ApplicationContext,
+	ApplicationReplacementOptions,
 	ApplicationReplacementSettings,
 	ApplicationRunArgs,
 	ApplicationRunOptions,
@@ -51,6 +52,7 @@ export type {
 export { blueprintBuilderOf } from "./core/blueprint/blueprint";
 export { blueprintPluginOf } from "./core/blueprint/blueprint-plugin";
 export {
+	InvalidBlueprintValue,
 	InvalidBlueprintVariant,
 	ReservedBlueprintKey,
 	UndeclaredBlueprintProperty,
@@ -601,6 +603,7 @@ export {
 	InvalidFileOptions,
 	InvalidJsonData,
 	InvalidJsonSchema,
+	InvalidMoneyAmount,
 	InvalidMoneyOptions,
 	InvalidUrlOptions,
 } from "./std/properties/exceptions";
@@ -630,7 +633,12 @@ export type {
 	MoneyValue,
 	TMoney,
 } from "./std/properties/money";
-export { currencyDecimals, moneyOf } from "./std/properties/money";
+export {
+	currencyDecimals,
+	moneyFromDecimal,
+	moneyOf,
+	moneyToDecimal,
+} from "./std/properties/money";
 export { Password, PlainPassword } from "./std/properties/password";
 export {
 	BooleanProperty,

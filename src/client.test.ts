@@ -78,6 +78,7 @@ test("the client entry exports the objects of the main entry", () => {
 	const names = exports.map(([name]) => name).sort();
 	expect(names).toEqual([
 		"ExceptionLayers",
+		"InvalidBlueprintValue",
 		"InvalidContractDeclaration",
 		"InvalidRecordJson",
 		"blueprintOf",

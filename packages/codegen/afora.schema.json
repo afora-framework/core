@@ -1688,7 +1688,7 @@
 					"properties": {
 						"layer": {
 							"type": "string",
-							"description": "One of the exception layers: schema, property, blueprint, record, entity, use-case, repository, environment, event, command, application, output, interface (see afora_catalog)."
+							"description": "One of the exception layers: schema, property, blueprint, record, entity, use-case, repository, environment, event, command, application, output, interface, service (see afora_catalog)."
 						},
 						"message": {
 							"type": "string",
