@@ -1,0 +1,11 @@
+{
+	"version": 1,
+	"name": "bench",
+	"properties": {
+		"Name": { "base": "text", "with": { "min": 3 } },
+		"Age": { "base": "integer", "with": { "min": 0 } }
+	},
+	"blueprints": {
+		"Flat": { "fields": { "name": "Name", "email": "email", "age": "Age" } }
+	}
+}
