@@ -650,4 +650,88 @@ describe("the prototype defense at depth and in variants (#169)", () => {
 			}
 		});
 	});
+
+	test("a collection sent to the general path once warm reads keys as before, with records and lists (#169)", () => {
+		class Person extends recordOf(
+			blueprintOf((ctx) => ({
+				name: ctx.text,
+				role: ctx.optionalOf(ctx.string),
+			})),
+		) {}
+		// A record and a list among its fields: neither a whole check nor
+		// parsers, so the general path only once warm.
+		const Holder = blueprintOf((ctx) => ({
+			kind: ctx.optionalOf(ctx.string),
+			person: Person,
+			leaves: listOf(Leaf),
+			toString: ctx.optional.string,
+		}));
+		const valid = () => ({ person: { name: " p " }, leaves: [{ count: 1 }] });
+		const pathsOf = (result: object) =>
+			(
+				result as { issues?: { code: string; path: readonly unknown[] }[] }
+			).issues?.map((issue) => [issue.code, [...issue.path]]);
+		class Getter {
+			get kind() {
+				return "got";
+			}
+		}
+		for (let index = 0; index < 20; index++) {
+			expect(Holder.safeParse(valid()).issues).toBeUndefined();
+		}
+		bothPaths(() => {
+			for (let index = 0; index < 20; index++) {
+				// A value from another prototype than Object.prototype is the input's own.
+				const inherited = Object.assign(
+					Object.create({ kind: "inh" }),
+					valid(),
+				);
+				expect(
+					parsedValue<{ kind?: string }>(Holder.safeParse(inherited))?.kind,
+				).toBe("inh");
+				const getter = Object.assign(new Getter(), valid());
+				expect(
+					parsedValue<{ kind?: string }>(Holder.safeParse(getter))?.kind,
+				).toBe("got");
+				// A built-in member name is absent unless own.
+				const parsed = parsedValue<object>(Holder.safeParse(valid())) as object;
+				expect(Object.hasOwn(parsed, "toString")).toBe(false);
+				expect(Object.keys(parsed)).toEqual(["person", "leaves"]);
+				// Unknown keys first, then each field, in order.
+				expect(
+					pathsOf(Holder.safeParse({ extra: 1, leaves: [{}, { count: "1" }] })),
+				).toEqual([
+					["undeclared_key", ["extra"]],
+					["required", ["person"]],
+					["required", ["leaves", 0, "count"]],
+					["invalid_value", ["leaves", 1, "count"]],
+				]);
+
+				polluted.kind = "polluted";
+				polluted.role = "admin";
+				polluted.name = "admin";
+				try {
+					const clean = parsedValue<{ person: Person }>(
+						Holder.safeParse(valid()),
+					) as { person: Person };
+					expect(Object.hasOwn(clean, "kind")).toBe(false);
+					expect(clean.person.toJSON()).toEqual({ name: "p" });
+					expect(pathsOf(Holder.safeParse({ person: {}, leaves: [] }))).toEqual(
+						[["required", ["person", "name"]]],
+					);
+					expect(
+						pathsOf(
+							Holder.safeParse(
+								Object.assign(Object.create(null), { leaves: [] }),
+							),
+						),
+					).toEqual([["required", ["person"]]]);
+				} finally {
+					delete polluted.kind;
+					delete polluted.role;
+					delete polluted.name;
+				}
+			}
+		});
+	});
 });
