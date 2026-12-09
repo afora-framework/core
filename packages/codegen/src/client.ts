@@ -91,6 +91,13 @@ function checkedName(name: string): string {
  * `InvalidSpecError` when the spec does not validate (`validateSpec`, with
  * the catalogs of `options`).
  */
+/** `dir` without its trailing slashes, in one pass (no backtracking pattern). */
+const withoutTrailingSlashes = (dir: string): string => {
+	let end = dir.length;
+	while (end > 0 && dir.charCodeAt(end - 1) === 47) end--;
+	return dir.slice(0, end);
+};
+
 export function generateClient(
 	spec: Spec,
 	extended: Readonly<Record<string, ResolvedSpec>> = {},
@@ -99,7 +106,7 @@ export function generateClient(
 	const { dir: _dir, ...catalogs } = options;
 	const invalidities = validateSpec(spec, extended, catalogs);
 	if (invalidities.length > 0) throw new InvalidSpecError(invalidities);
-	const dir = (options.dir ?? DEFAULT_CLIENT_DIR).replace(/\/+$/, "");
+	const dir = withoutTrailingSlashes(options.dir ?? DEFAULT_CLIENT_DIR);
 	const writer = new ClientWriter(
 		scopeOf(spec as unknown as Json, extended, []),
 	);

@@ -272,6 +272,27 @@ describe("afora-codegen client (#311)", () => {
 });
 
 describe("client --from, after review (#311)", () => {
+	test("dir drops any number of trailing slashes in linear time (#311)", () => {
+		const spec = {
+			version: 1,
+			useCases: {
+				Quiet: { input: { fields: {} }, response: { fields: {} } },
+			},
+		} as Spec;
+		const slashes = "/".repeat(100_000);
+		const started = performance.now();
+		const inner = generateClient(spec, {}, { dir: `src${slashes}client` });
+		const trailing = generateClient(spec, {}, {
+			dir: `src/client${slashes}`,
+		});
+		expect(performance.now() - started).toBeLessThan(1_000);
+		expect(inner.files[0]?.path).toBe(`src${slashes}client/contracts.ts`);
+		expect(trailing.files.map((file) => file.path)).toEqual([
+			"src/client/contracts.ts",
+			"src/client/client.ts",
+		]);
+	});
+
 	test("a server too slow, or a body that stalls, exits 1 after --timeout and writes nothing (#311)", async () => {
 		const dir = await temp();
 		for (const path of ["/slow", "/stalled"]) {
