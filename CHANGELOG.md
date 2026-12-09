@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Contracts served by the backend (#311)
+
+- The HTTP sinks take a `contracts` option (`@afora/hono`, `@afora/express`, `@afora/fastify`, `@afora/elysia`, through `HttpOptions`). With it, a `GET` at `contracts.path` (`/.afora/contracts` by default) answers an `afora.json` document (`version: 1`): each use case of the output with the route it is served at, its input, response and declared `errors`, and the records, entities and exceptions they name. Off by default; without it the path is a 404.
+- By default only the operations with no `access` or `{ public: true }` are listed. `access: "all"` lists the others too (that they exist and what they take), and `include` lists only the operations it names, by id or use case name.
+- The document holds no repository, provider, environment, step, `import`, command, output or exception message. A sensitive key or property is described by its type, never with a value.
+- `contractsDocumentOf(operations, options)` in `@afora/core/adapters` gives the same document; `RouteTable` has the matching `contracts` route, which the sinks mount as they mount `docs`.
+- `afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--allow-skipped]` writes `contracts.ts` (a `contractOf` per use case, with the blueprints, the JSON of the records and entities, and the exceptions it names) and `client.ts` (`client({ transport })`, `clientOf` of them all), importing only `@afora/core/client`. A URL is fetched as JSON, at most 1 MB by default, and validated as any spec; nothing is loaded or run from it. An answer that is not JSON, too large or not a valid spec exits `1` and writes nothing. `generateClient(spec, extended?, { dir? })` gives the files without writing.
+- In the spec, `implementation` of a use case is now optional: a use case without it is a contract, which `generate` writes as `contractOf` and no command or use case may run (`contract_only`). `afora.schema.json` changes accordingly.
+
 ### A typed client of contracts (#306)
 
 - `clientOf(contracts, { transport })` in `@afora/core/client` (and `@afora/core`) gives one function per contract, typed by `ContractInput` and `ContractResponse`. Each checks the input with the blueprint of the contract before the request, sends it as the `route` says (`{name}` segments of the path, query, headers and cookies, the JSON body), and resolves with the response checked by the response blueprint or list. A `204` route resolves with `undefined`, and the keys a route sends as cookies (`setCookie`) are left out of the result. See [Calling a contract](docs/use-cases.md#calling-a-contract).

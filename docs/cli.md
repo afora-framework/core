@@ -11,7 +11,7 @@ bunx afora-codegen --help           # or: npx afora-codegen --help
 
 This page is the reference of what each command takes, prints and returns. For the format of the spec, see [afora.json](afora-json.md), and for each issue code, the [troubleshooting](troubleshooting.md#afora-codegen-and-afora-mcp) table.
 
-**Exit codes of `afora-codegen`.** `0` for success, `1` for a failure (an invalid spec, a refused file, a lock that is stale, a file that cannot be loaded), `2` for a command used wrongly (an unknown command, `extract` without `#Export`, `schema` without `lock` or `check`, `diagram` with an unknown `--view` or `--format`, `init` without a known `--agent`, with an `--app` that is not `<path>#Export` (letters, digits and `_ . / @ -` in the path), or with an argument it does not take). With no command, or `--help` or `-h`, it prints the usage and exits `0`. The usage always goes to standard error.
+**Exit codes of `afora-codegen`.** `0` for success, `1` for a failure (an invalid spec, a refused file, a lock that is stale, a file that cannot be loaded), `2` for a command used wrongly (an unknown command, `extract` without `#Export`, `schema` without `lock` or `check`, `diagram` with an unknown `--view` or `--format`, `client` without `--from`, with a `--max-bytes` that is not a whole number of bytes or a URL that is not `http(s)`, `init` without a known `--agent`, with an `--app` that is not `<path>#Export` (letters, digits and `_ . / @ -` in the path), or with an argument it does not take). With no command, or `--help` or `-h`, it prints the usage and exits `0`. The usage always goes to standard error.
 
 ## afora-codegen
 
@@ -22,6 +22,7 @@ afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#n
 afora-codegen schema lock <file.ts>#App [--out afora.lock.json] [--force]
 afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
 afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped]
+afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--allow-skipped]
 afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file]
 afora-codegen init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
 ```
@@ -98,6 +99,23 @@ Writes validators for a client: one module per property, blueprint, record and e
 ```bash
 bunx afora-codegen validators --out web/src/validators
 bunx afora-codegen validators src/app.ts#App --out web/src/validators --allow-skipped
+```
+
+### afora-codegen client
+
+Writes a typed client of the use cases of a spec, or of the contracts a running server serves (the [`contracts` option](outputs.md#serving-the-contracts) of the HTTP sinks): `contracts.ts`, with one `contractOf` per use case and the blueprints, records, entities and exceptions it names, and `client.ts`, whose `client({ transport })` is [`clientOf`](use-cases.md#calling-a-contract) of them all. Both import only `@afora/core/client`.
+
+- **`--from`.** An `http://` or `https://` URL, or a spec file. A URL is fetched with `accept: application/json` and read as data: nothing is loaded or run from it, and a document read from a URL cannot `extends` another spec. A file is read as `check` reads it, with what it extends.
+- **`--out dir`.** Where to write, relative to the current directory. `src/client` by default.
+- **`--max-bytes n`.** The most bytes read from a URL. `1000000` (1 MB) by default.
+- **`--allow-skipped`.** Exits `0` even when a use case is not written.
+- **What it writes.** Each use case with a `route` and its own `input` and `response`. A record or an entity is the blueprint of its JSON, as the server sends it: an entity with `id`, `createdAt`, `updatedAt` and `deletedAt` (and `version`, `expiresAt` when it has them), and a key the record declares sensitive as the mask (text, or any JSON for an object or a list). A `password` is text: the server checks and hashes it. An exception is `exceptionOf` with its name and layer, so a problem that names it is raised as it.
+- **Output.** As `generate`: `wrote <path>` per file, or `Everything is up to date.`, and `refused <path>: <reason>` with exit `1`. Then each use case it could not write, `skipped <path>: [code] message` (a standard use case, a use case without a route, a response that is a list of values other than objects), then `N declarations are not in the client.` and exit `1`, or `0` with `--allow-skipped`.
+- **Failures.** An answer that is not a 2xx, that is larger than `--max-bytes`, that is not JSON, or that is not a valid spec (its issues are printed as `check` prints them) exits `1` and writes nothing.
+
+```bash
+bunx afora-codegen client --from https://api.example.com/.afora/contracts --out web/src/api
+bunx afora-codegen client --from afora.json
 ```
 
 ### afora-codegen schema
