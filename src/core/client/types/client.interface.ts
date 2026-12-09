@@ -5,18 +5,11 @@ import type {
 } from "../../contract/types/contract.interface";
 
 /**
- * A contract `clientOf` can call: one with a `route` that has a `path`, since
- * the default path of a sink names the command, which a contract does not know.
- */
-export type RoutedContract = AnyContract & {
-	readonly route: { readonly path: string };
-};
-
-/**
  * A request `clientOf` hands to its transport: the HTTP `method` in upper
  * case, the `path` of the route with its `{name}` segments filled and the
  * query string, the `headers` and, for a method that sends one, the JSON
- * `body`. `contract` is the name of the contract it calls.
+ * `body`. `contract` is the name of the contract it calls, and `signal` the
+ * one the call was given.
  */
 export interface TransportRequest {
 	readonly contract: string;
@@ -26,24 +19,40 @@ export interface TransportRequest {
 	readonly headers: Readonly<Record<string, string>>;
 	/** The JSON text of the body; absent for a `get`, and for a `delete` without `body: true`. */
 	readonly body?: string;
+	/** Aborts the request: the `signal` given to the call, if any. */
+	readonly signal?: AbortSignal;
 }
 
 /**
  * Where `clientOf` sends its requests: `fetchTransport` over the network,
  * `handlerTransport` to a server in the same process, or any object that
  * answers a {@link TransportRequest} with a `Response`. A transport that
- * cannot answer rejects; `clientOf` raises that as `ContractCallFailed`.
+ * cannot answer rejects; `clientOf` raises that, and an answer that is not a
+ * `Response`, as `ContractCallFailed`.
  */
 export interface Transport {
 	send(request: TransportRequest): Promise<Response>;
 }
 
-/** The options of `clientOf`. */
-export interface ClientOptions {
-	readonly transport: Transport;
+/**
+ * The problem document a server answered with, as `clientOf` read it: `type`
+ * and `title` are checked strings, and each other field is kept only when it
+ * has its type (`issues` only when it is a list, whose items are not checked).
+ */
+export interface ContractProblem {
+	readonly type: string;
+	readonly title: string;
+	readonly status?: number;
+	readonly detail?: string;
+	readonly layer?: string;
+	readonly issues?: readonly unknown[];
+	readonly trace?: string;
 }
 
-/** Headers, or a function that gives them for each request (a token that changes, say). */
+/**
+ * Headers, or a function that gives them for each request (a token that changes, say).
+ * @internal
+ */
 export type TransportHeaders =
 	| Readonly<Record<string, string>>
 	| (() =>
@@ -56,13 +65,12 @@ export interface FetchTransportOptions {
 	readonly baseUrl: string;
 	/** The `fetch` to call; the global `fetch` at the time of each request by default. */
 	readonly fetch?: (input: string, init: RequestInit) => Promise<Response>;
-	/** Sent with every request; a header of the route with the same name wins. */
-	readonly headers?: TransportHeaders;
-}
-
-/** What `handlerTransport` calls: anything with `fetch(request)`, as a Hono app. */
-export interface FetchHandler {
-	fetch(request: Request): Response | Promise<Response>;
+	/** Sent with every request, an object or a function called for each one; a header of the route with the same name wins. */
+	readonly headers?:
+		| Readonly<Record<string, string>>
+		| (() =>
+				| Readonly<Record<string, string>>
+				| Promise<Readonly<Record<string, string>>>);
 }
 
 /** The options of `handlerTransport`. */
@@ -73,8 +81,12 @@ export interface HandlerTransportOptions {
 	 * @default "http://localhost"
 	 */
 	readonly baseUrl?: string;
-	/** Sent with every request; a header of the route with the same name wins. */
-	readonly headers?: TransportHeaders;
+	/** Sent with every request, an object or a function called for each one; a header of the route with the same name wins. */
+	readonly headers?:
+		| Readonly<Record<string, string>>
+		| (() =>
+				| Readonly<Record<string, string>>
+				| Promise<Readonly<Record<string, string>>>);
 }
 
 /** The keys of the response that the route of `Contract` sends as cookies. */
@@ -96,6 +108,7 @@ type WithoutCookies<Response, Keys> = [Keys] extends [never]
 /**
  * What a call of `Contract` resolves with: nothing for a `204` route, its
  * response otherwise, without the keys the route sends as cookies.
+ * @internal
  */
 export type ClientResult<Contract extends AnyContract> =
 	Contract["route"] extends { readonly status: 204 }
@@ -104,16 +117,29 @@ export type ClientResult<Contract extends AnyContract> =
 
 /**
  * The function `clientOf` makes for `Contract`: it takes the input of the
- * contract, optional when no key of it is required, and resolves with its
- * checked response.
+ * contract, optional when no key of it is required, and the `signal` that
+ * aborts the call, and resolves with its checked response.
+ * @internal
  */
 export type ClientCall<Contract extends AnyContract> =
 	object extends ContractInput<Contract>
-		? (input?: ContractInput<Contract>) => Promise<ClientResult<Contract>>
-		: (input: ContractInput<Contract>) => Promise<ClientResult<Contract>>;
+		? (
+				input?: ContractInput<Contract>,
+				options?: { readonly signal?: AbortSignal },
+			) => Promise<ClientResult<Contract>>
+		: (
+				input: ContractInput<Contract>,
+				options?: { readonly signal?: AbortSignal },
+			) => Promise<ClientResult<Contract>>;
 
-/** What `clientOf(contracts, options)` gives: one function per key of `Contracts`. */
-export type ClientOf<Contracts extends Readonly<Record<string, AnyContract>>> =
-	{
-		readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]>;
-	};
+/**
+ * What `clientOf(contracts, options)` gives: one function per key of
+ * `Contracts`, each a contract with a `route` and its `path`.
+ */
+export type ClientOf<
+	Contracts extends Readonly<
+		Record<string, AnyContract & { readonly route: { readonly path: string } }>
+	>,
+> = {
+	readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]>;
+};

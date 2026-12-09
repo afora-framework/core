@@ -496,7 +496,7 @@ hover L18:9 const { ‸todo } = await api.AddTodo({ title: "Buy milk" });
       done: boolean;
   }
 signature L18:36 const { todo } = await api.AddTodo(‸{ title: "Buy milk" });
-  * AddTodo(input: { title: string; }): Promise<{ todo: { id: string; title: string; done: boolean; }; }>  [arg 0]
+  * AddTodo(input: { title: string; }, options?: { readonly signal?: AbortSignal; } | undefined): Promise<{ todo: { id: string; title: string; done: boolean; }; }>  [arg 0]
 hover L19:7 const ‸todos = await api.ListTodos();
   const todos: readonly {
       id: string;
@@ -1024,7 +1024,7 @@ hover L18:9 const { ‸todo } = await api.AddTodo({ title: "Buy milk" });
       done: boolean;
   }
 signature L18:36 const { todo } = await api.AddTodo(‸{ title: "Buy milk" });
-  * AddTodo(input: { title: string; }): Promise<{ todo: { id: string; title: string; done: boolean; }; }>  [arg 0]
+  * AddTodo(input: { title: string; }, options?: { readonly signal?: AbortSignal; } | undefined): Promise<{ todo: { id: string; title: string; done: boolean; }; }>  [arg 0]
 hover L19:7 const ‸todos = await api.ListTodos();
   const todos: readonly {
       id: string;

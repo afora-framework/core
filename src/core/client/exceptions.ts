@@ -1,6 +1,6 @@
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { exceptionOf } from "../exception/exception";
-import type { Problem } from "../output/types/output.interface";
+import type { ContractProblem } from "./types/client.interface";
 
 /**
  * A call made by `clientOf` did not give the response of its contract: the
@@ -19,7 +19,7 @@ export const ContractCallFailed = exceptionOf({
 			problem,
 		}: {
 			readonly status?: number;
-			readonly problem?: Problem;
+			readonly problem?: ContractProblem;
 		},
 		source,
 	) =>

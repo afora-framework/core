@@ -1,6 +1,5 @@
 import { InvalidClientDeclaration } from "./exceptions";
 import type {
-	FetchHandler,
 	FetchTransportOptions,
 	HandlerTransportOptions,
 	Transport,
@@ -72,6 +71,7 @@ export function fetchTransport(options: FetchTransportOptions): Transport {
 				method: request.method,
 				headers: await headersOf(headers, request),
 				...(request.body === undefined ? {} : { body: request.body }),
+				...(request.signal === undefined ? {} : { signal: request.signal }),
 			});
 		},
 	});
@@ -96,7 +96,9 @@ export function fetchTransport(options: FetchTransportOptions): Transport {
  * ```
  */
 export function handlerTransport(
-	handler: FetchHandler,
+	handler: {
+		fetch(request: Request): Response | Promise<Response>;
+	},
 	options: HandlerTransportOptions = {},
 ): Transport {
 	if (
@@ -122,6 +124,7 @@ export function handlerTransport(
 					method: request.method,
 					headers: await headersOf(headers, request),
 					...(request.body === undefined ? {} : { body: request.body }),
+					...(request.signal === undefined ? {} : { signal: request.signal }),
 				}),
 			);
 		},

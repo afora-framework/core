@@ -103,16 +103,11 @@ export {
 } from "./core/client/exceptions";
 export { fetchTransport, handlerTransport } from "./core/client/transports";
 export type {
-	ClientCall,
 	ClientOf,
-	ClientOptions,
-	ClientResult,
-	FetchHandler,
+	ContractProblem,
 	FetchTransportOptions,
 	HandlerTransportOptions,
-	RoutedContract,
 	Transport,
-	TransportHeaders,
 	TransportRequest,
 } from "./core/client/types/client.interface";
 export type { Clock } from "./core/clock";

@@ -8,7 +8,12 @@ import { exceptionOf } from "../exception/exception";
 import { clientOf } from "./client";
 import { ContractCallFailed, InvalidClientDeclaration } from "./exceptions";
 import { fetchTransport, handlerTransport } from "./transports";
-import type { Transport, TransportRequest } from "./types/client.interface";
+import type {
+	ClientOf,
+	ContractProblem,
+	Transport,
+	TransportRequest,
+} from "./types/client.interface";
 
 const TodoNotFound = exceptionOf({
 	layer: ExceptionLayers.UseCase,
@@ -557,5 +562,110 @@ describe("clientOf: cookies the route sets", () => {
 			email: "a@b.c",
 		});
 		expect(result).toEqual({ user: "u1" });
+	});
+});
+
+describe("clientOf: the frozen surface", () => {
+	test("gives ContractCallFailed a problem with only the fields it checked (#306)", async () => {
+		const { transport } = spy(() =>
+			problem({
+				type: "urn:afora:exception:Teapot",
+				title: "Teapot",
+				status: 418,
+				detail: 7,
+				issues: "many",
+				layer: "use-case",
+			}),
+		);
+		const error = await clientOf({ GetTodo }, { transport })
+			.GetTodo({ id: "t1" })
+			.catch((caught: unknown) => caught);
+		expect(error).toBeInstanceOf(ContractCallFailed);
+		const details = (error as InstanceType<typeof ContractCallFailed>).details;
+		expect(details.status).toBe(418);
+		const checked: ContractProblem | undefined = details.problem;
+		expect(checked).toEqual({
+			type: "urn:afora:exception:Teapot",
+			title: "Teapot",
+			status: 418,
+			layer: "use-case",
+		});
+	});
+
+	test("hands the signal of a call to the transport, fetch and the handler Request (#306)", async () => {
+		const controller = new AbortController();
+		const { requests, transport } = spy(() => json({ todo }, 201));
+		await clientOf({ AddTodo }, { transport }).AddTodo(
+			{ title: "a" },
+			{ signal: controller.signal },
+		);
+		expect(requests[0]?.signal).toBe(controller.signal);
+
+		const inits: RequestInit[] = [];
+		const viaFetch = fetchTransport({
+			baseUrl: "http://api.local",
+			fetch: async (_url, init) => {
+				inits.push(init);
+				return json({ todo }, 201);
+			},
+		});
+		await clientOf({ AddTodo }, { transport: viaFetch }).AddTodo(
+			{ title: "a" },
+			{ signal: controller.signal },
+		);
+		expect(inits[0]?.signal).toBe(controller.signal);
+
+		const seen: Request[] = [];
+		const viaHandler = handlerTransport({
+			fetch: async (request) => {
+				seen.push(request);
+				return json({ todo }, 201);
+			},
+		});
+		const api = clientOf({ AddTodo }, { transport: viaHandler });
+		await api.AddTodo({ title: "a" }, { signal: controller.signal });
+		expect(seen[0]?.signal.aborted).toBe(false);
+		controller.abort();
+		expect(seen[0]?.signal.aborted).toBe(true);
+		// A call aborted before it is sent fails as the transport does.
+		const aborted = await api
+			.AddTodo({ title: "b" }, { signal: controller.signal })
+			.catch((caught: unknown) => caught);
+		expect(aborted).toBeInstanceOf(ContractCallFailed);
+	});
+
+	test("ClientOf takes only contracts that clientOf can call (#306)", () => {
+		const Unrouted = contractOf({
+			name: "Unrouted",
+			blueprint: blueprintOf(() => ({})),
+			response: blueprintOf(() => ({})),
+		});
+		// @ts-expect-error: a contract without a route path cannot be called
+		type Refused = ClientOf<{ Unrouted: typeof Unrouted }>;
+		type Accepted = ClientOf<{ AddTodo: typeof AddTodo }>;
+		const accepted: keyof Accepted = "AddTodo";
+		expect(accepted).toBe("AddTodo");
+		expect(undefined as unknown as Refused).toBeUndefined();
+	});
+
+	test("exports only the client types users name (#306)", async () => {
+		for (const entry of ["client.ts", "index.ts"]) {
+			const source = await Bun.file(`${import.meta.dir}/../../${entry}`).text();
+			const block = source.match(
+				/export type \{([^}]*)\} from "\.\/core\/client\/types\/client\.interface";/,
+			);
+			const names = (block?.[1] ?? "")
+				.split(",")
+				.map((name) => name.trim())
+				.filter(Boolean);
+			expect(names).toEqual([
+				"ClientOf",
+				"ContractProblem",
+				"FetchTransportOptions",
+				"HandlerTransportOptions",
+				"Transport",
+				"TransportRequest",
+			]);
+		}
 	});
 });

@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 616 exports.
+Tier: stable. 611 exports.
 
 ### Access
 
@@ -393,31 +393,12 @@ checked against the values in scope, and the `return` against what the
 response (the collection `Response`, or a list) takes. Steps that are not a tuple (built at
 run time) are checked only when the use case is declared.
 
-### ClientCall
-
-*type* · tier: stable · `import type { ClientCall } from "@afora/core"`
-
-The function `clientOf` makes for `Contract`: it takes the input of the
-contract, optional when no key of it is required, and resolves with its
-checked response.
-
 ### ClientOf
 
 *type* · tier: stable · `import type { ClientOf } from "@afora/core"`
 
-What `clientOf(contracts, options)` gives: one function per key of `Contracts`.
-
-### ClientOptions
-
-*interface* · tier: stable · `import type { ClientOptions } from "@afora/core"`
-
-The options of `clientOf`.
-
-### ClientResult
-
-*type* · tier: stable · `import type { ClientResult } from "@afora/core"`
-
-What a call of `Contract` resolves with: nothing for a `204` route, its response otherwise.
+What `clientOf(contracts, options)` gives: one function per key of
+`Contracts`, each a contract with a `route` and its `path`.
 
 ### Clock
 
@@ -573,6 +554,14 @@ The HTTP method of `Contract`, in lower case; `undefined` without a route.
 *type* · tier: stable · `import type { ContractPath } from "@afora/core"`
 
 The path of `Contract` (`"/todos/{id}"`); `undefined` without one.
+
+### ContractProblem
+
+*interface* · tier: stable · `import type { ContractProblem } from "@afora/core"`
+
+The problem document a server answered with, as `clientOf` read it: `type`
+and `title` are checked strings, and each other field is kept only when it
+has its type (`issues` only when it is a list, whose items are not checked).
 
 ### ContractResponse
 
@@ -1060,12 +1049,6 @@ required date and time, as `createdAt`.
 *type* · tier: stable · `import type { ExpiringIdentity } from "@afora/core"`
 
 `Identity`, with `expiresAt` when `Expires` is `{ after }`.
-
-### FetchHandler
-
-*interface* · tier: stable · `import type { FetchHandler } from "@afora/core"`
-
-What `handlerTransport` calls: anything with `fetch(request)`, as a Hono app.
 
 ### FetchTransportOptions
 
@@ -2746,13 +2729,6 @@ whose method may be written in upper case.
 
 The status of a successful call of a route; `204` has no body.
 
-### RoutedContract
-
-*type* · tier: stable · `import type { RoutedContract } from "@afora/core"`
-
-A contract `clientOf` can call: one with a `route` that has a `path`, since
-the default path of a sink names the command, which a contract does not know.
-
 ### RuntimeServices
 
 *interface* · tier: stable · `import type { RuntimeServices } from "@afora/core"`
@@ -3241,13 +3217,8 @@ A stage that changes (or removes, with `null`) each operation.
 Where `clientOf` sends its requests: `fetchTransport` over the network,
 `handlerTransport` to a server in the same process, or any object that
 answers a {@link TransportRequest} with a `Response`. A transport that
-cannot answer rejects; `clientOf` raises that as `ContractCallFailed`.
-
-### TransportHeaders
-
-*type* · tier: stable · `import type { TransportHeaders } from "@afora/core"`
-
-Headers, or a function that gives them for each request (a token that changes, say).
+cannot answer rejects; `clientOf` raises that, and an answer that is not a
+`Response`, as `ContractCallFailed`.
 
 ### TransportRequest
 
@@ -3256,7 +3227,8 @@ Headers, or a function that gives them for each request (a token that changes, s
 A request `clientOf` hands to its transport: the HTTP `method` in upper
 case, the `path` of the route with its `{name}` segments filled and the
 query string, the `headers` and, for a method that sends one, the JSON
-`body`. `contract` is the name of the contract it calls.
+`body`. `contract` is the name of the contract it calls, and `signal` the
+one the call was given.
 
 ### Unauthenticated
 
@@ -5014,7 +4986,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 50 exports.
+Tier: stable. 45 exports.
 
 ### AnyContract
 
@@ -5031,31 +5003,12 @@ variant (optional or not), or a record class. `safeParse` and
 `~standard.validate` give the same result, never throw for an invalid value,
 and report issue paths from the value itself (a list starts at the index).
 
-### ClientCall
-
-*type* · tier: stable · `import type { ClientCall } from "@afora/core/client"`
-
-The function `clientOf` makes for `Contract`: it takes the input of the
-contract, optional when no key of it is required, and resolves with its
-checked response.
-
 ### ClientOf
 
 *type* · tier: stable · `import type { ClientOf } from "@afora/core/client"`
 
-What `clientOf(contracts, options)` gives: one function per key of `Contracts`.
-
-### ClientOptions
-
-*interface* · tier: stable · `import type { ClientOptions } from "@afora/core/client"`
-
-The options of `clientOf`.
-
-### ClientResult
-
-*type* · tier: stable · `import type { ClientResult } from "@afora/core/client"`
-
-What a call of `Contract` resolves with: nothing for a `204` route, its response otherwise.
+What `clientOf(contracts, options)` gives: one function per key of
+`Contracts`, each a contract with a `route` and its `path`.
 
 ### ContractCallFailed
 
@@ -5086,6 +5039,14 @@ The HTTP method of `Contract`, in lower case; `undefined` without a route.
 
 The path of `Contract` (`"/todos/{id}"`); `undefined` without one.
 
+### ContractProblem
+
+*interface* · tier: stable · `import type { ContractProblem } from "@afora/core/client"`
+
+The problem document a server answered with, as `clientOf` read it: `type`
+and `title` are checked strings, and each other field is kept only when it
+has its type (`issues` only when it is a list, whose items are not checked).
+
 ### ContractResponse
 
 *type* · tier: stable · `import type { ContractResponse } from "@afora/core/client"`
@@ -5114,12 +5075,6 @@ needs to call it and nothing it runs with. The same settings as
 The layer of the application an exception was raised or passed through.
 The set is closed: only afora's own layers, and a package cannot declare
 one of its own.
-
-### FetchHandler
-
-*interface* · tier: stable · `import type { FetchHandler } from "@afora/core/client"`
-
-What `handlerTransport` calls: anything with `fetch(request)`, as a Hono app.
 
 ### FetchTransportOptions
 
@@ -5227,13 +5182,6 @@ An HTTP method an operation can be routed to.
 
 The status of a successful call of a route; `204` has no body.
 
-### RoutedContract
-
-*type* · tier: stable · `import type { RoutedContract } from "@afora/core/client"`
-
-A contract `clientOf` can call: one with a `route` that has a `path`, since
-the default path of a sink names the command, which a contract does not know.
-
 ### StandardSchemaV1
 
 *interface* · tier: stable · `import type { StandardSchemaV1 } from "@afora/core/client"`
@@ -5250,13 +5198,8 @@ TanStack Form...) without a dependency.
 Where `clientOf` sends its requests: `fetchTransport` over the network,
 `handlerTransport` to a server in the same process, or any object that
 answers a {@link TransportRequest} with a `Response`. A transport that
-cannot answer rejects; `clientOf` raises that as `ContractCallFailed`.
-
-### TransportHeaders
-
-*type* · tier: stable · `import type { TransportHeaders } from "@afora/core/client"`
-
-Headers, or a function that gives them for each request (a token that changes, say).
+cannot answer rejects; `clientOf` raises that, and an answer that is not a
+`Response`, as `ContractCallFailed`.
 
 ### TransportRequest
 
@@ -5265,7 +5208,8 @@ Headers, or a function that gives them for each request (a token that changes, s
 A request `clientOf` hands to its transport: the HTTP `method` in upper
 case, the `path` of the route with its `{name}` segments filled and the
 query string, the `headers` and, for a method that sends one, the JSON
-`body`. `contract` is the name of the contract it calls.
+`body`. `contract` is the name of the contract it calls, and `signal` the
+one the call was given.
 
 ### UseCaseContract
 
@@ -6691,7 +6635,9 @@ blueprint of the class, then `defaults`, then `overrides`; a default made
 by `sequence(fn)` gives `fn(n)` on build `n`, from 1. The identity keys of
 an entity are left out, so the entity makes them, and each unique key the
 class declares gets a numbered sample on each build (`demo1@example.com`,
-`demo-slug-2`), so that two builds do not collide.
+`demo-slug-2`), so that two builds do not collide. That number counts the
+builds of every factory of the class, so two factories of it do not collide
+either; a sequence counts the builds of its own factory.
 
 **Throws** {
 

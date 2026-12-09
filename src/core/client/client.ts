@@ -8,7 +8,6 @@ import type {
 import { isContract } from "../contract/contract";
 import type { AnyContract } from "../contract/types/contract.interface";
 import { Exception } from "../exception/exception";
-import type { Problem } from "../output/types/output.interface";
 import type { Issue } from "../parse/types/parse.interface";
 import type { AnyUseCaseResponse } from "../use-case/response";
 import { parametersOfPath } from "../use-case/route";
@@ -17,13 +16,15 @@ import type { AnyExceptionClass } from "../use-case/use-case";
 import { ContractCallFailed, InvalidClientDeclaration } from "./exceptions";
 import type {
 	ClientOf,
-	ClientOptions,
-	RoutedContract,
+	ContractProblem,
 	Transport,
 	TransportRequest,
 } from "./types/client.interface";
 
 const ACCEPT = "application/json, application/problem+json";
+
+/** The options of one call: the `signal` that aborts it. */
+type CallOptions = { readonly signal?: AbortSignal } | undefined;
 const PROBLEM_TYPE = "urn:afora:exception:";
 /**
  * Path values the URL parser would not keep as one segment: `""` joins the
@@ -78,8 +79,13 @@ const DOT_SEGMENTS: ReadonlySet<string> = new Set(["", ".", ".."]);
  * ```
  */
 export function clientOf<
-	const Contracts extends Readonly<Record<string, RoutedContract>>,
->(contracts: Contracts, options: ClientOptions): ClientOf<Contracts> {
+	const Contracts extends Readonly<
+		Record<string, AnyContract & { readonly route: { readonly path: string } }>
+	>,
+>(
+	contracts: Contracts,
+	options: { readonly transport: Transport },
+): ClientOf<Contracts> {
 	const invalid = (reason: string): never => {
 		throw new InvalidClientDeclaration({
 			source: "clientOf",
@@ -89,7 +95,8 @@ export function clientOf<
 	if (typeof contracts !== "object" || contracts === null) {
 		invalid("Expected an object of contracts made by contractOf.");
 	}
-	const transport = (options as Partial<ClientOptions> | undefined)?.transport;
+	const transport = (options as { readonly transport?: Transport } | undefined)
+		?.transport;
 	if (
 		typeof transport !== "object" ||
 		transport === null ||
@@ -99,7 +106,10 @@ export function clientOf<
 			"Expected options.transport to be a transport, such as fetchTransport({ baseUrl }).",
 		);
 	}
-	const client: Record<string, (input?: unknown) => Promise<unknown>> = {};
+	const client: Record<
+		string,
+		(input?: unknown, options?: CallOptions) => Promise<unknown>
+	> = {};
 	for (const [key, contract] of Object.entries(contracts)) {
 		if (!isContract(contract)) {
 			invalid(`Expected "${key}" to be a contract made by contractOf.`);
@@ -119,7 +129,7 @@ export function clientOf<
 function callOf(
 	contract: AnyContract,
 	transport: Transport,
-): (input?: unknown) => Promise<unknown> {
+): (input?: unknown, options?: CallOptions) => Promise<unknown> {
 	const route = contract.route as RouteDeclaration & { readonly path: string };
 	const blueprint = contract.blueprint as AnyBlueprint;
 	const method = route.method.toUpperCase() as TransportRequest["method"];
@@ -143,7 +153,8 @@ function callOf(
 	const cookieKeys = Object.keys(route.setCookie ?? {});
 	const expected = responseOf(contract.response, cookieKeys);
 
-	return async (input: unknown = {}) => {
+	return async (input: unknown = {}, options: CallOptions = {}) => {
+		const signal = options?.signal;
 		blueprint.parse(input);
 		const values = input as Readonly<Record<string, unknown>>;
 
@@ -183,9 +194,11 @@ function callOf(
 			path: search.length > 0 ? `${path}?${search.join("&")}` : path,
 			headers: sent,
 			...(sendsBody ? { body: JSON.stringify(body) } : {}),
+			...(signal === undefined ? {} : { signal }),
 		};
 		let response: Response;
 		try {
+			signal?.throwIfAborted();
 			response = await transport.send(request);
 		} catch (cause) {
 			throw new ContractCallFailed({
@@ -294,29 +307,40 @@ function dotSegment(contract: string, key: string): Exception {
 	return invalidValueOf([issue], "blueprint");
 }
 
-/** The problem document of `response`, when its body is one. */
-async function problemOf(response: Response): Promise<Problem | undefined> {
+/**
+ * The problem document of `response`, when its body is one: `type` and
+ * `title` are strings, and each other field is kept only when it has its type.
+ */
+async function problemOf(
+	response: Response,
+): Promise<ContractProblem | undefined> {
 	let body: unknown;
 	try {
 		body = JSON.parse(await response.text());
 	} catch {
 		return undefined;
 	}
-	if (
-		typeof body !== "object" ||
-		body === null ||
-		typeof (body as Problem).type !== "string" ||
-		typeof (body as Problem).title !== "string"
-	) {
-		return undefined;
-	}
-	return body as Problem;
+	if (typeof body !== "object" || body === null) return undefined;
+	const { type, title, status, detail, layer, issues, trace } = body as Record<
+		string,
+		unknown
+	>;
+	if (typeof type !== "string" || typeof title !== "string") return undefined;
+	return {
+		type,
+		title,
+		...(typeof status === "number" ? { status } : {}),
+		...(typeof detail === "string" ? { detail } : {}),
+		...(typeof layer === "string" ? { layer } : {}),
+		...(Array.isArray(issues) ? { issues } : {}),
+		...(typeof trace === "string" ? { trace } : {}),
+	};
 }
 
 /** The class of `contract.errors` that `problem` names, if any. */
 function declaredErrorOf(
 	contract: AnyContract,
-	problem: Problem | undefined,
+	problem: ContractProblem | undefined,
 ): AnyExceptionClass | undefined {
 	if (problem === undefined || !problem.type.startsWith(PROBLEM_TYPE)) {
 		return undefined;
@@ -335,7 +359,7 @@ function declaredErrorOf(
 function raisedOf(
 	Declared: AnyExceptionClass,
 	source: string,
-	problem: Problem,
+	problem: ContractProblem,
 ): Exception {
 	return Reflect.construct(
 		Exception,
