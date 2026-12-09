@@ -756,6 +756,21 @@ describe("generation", () => {
 		expect(tsc.code).toBe(0);
 	}, 120_000);
 
+	test("an exception of the interface layer validates and generates (#187)", () => {
+		const spec = JSON.parse(JSON.stringify(accounts));
+		spec.exceptions.BadGateway = {
+			layer: "interface",
+			message: "The gateway failed.",
+		};
+		expect(catalog().exceptionLayers).toContain("interface");
+		expect(validateSpec(spec)).toEqual([]);
+		expect(Value.Check(specSchema, spec)).toBe(true);
+		const files = generate(spec);
+		const generated = files.map((f) => f.contents).join("\n");
+		expect(generated).toContain("BadGateway");
+		expect(generated).toContain("ExceptionLayers.Interface");
+	});
+
 	test("an import whose name is taken is aliased", () => {
 		const spec = JSON.parse(JSON.stringify(accounts));
 		spec.useCases.Greet.implementation = { import: "../handlers/greet#User" };

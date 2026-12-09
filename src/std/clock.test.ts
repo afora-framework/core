@@ -92,6 +92,97 @@ describe("configure({ clock })", () => {
 		await expect(jwt.verify(token)).rejects.toThrow();
 	});
 
+	test("updatedAt is stamped from the clock on a change, and on increment (#172)", async () => {
+		const clock = manualClock(START);
+		configure({ clock });
+		class Counter extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string, views: ctx.integer })),
+			{ change: ["title", "views"] },
+		) {}
+		const Counters = repositoryOf({
+			entity: Counter,
+			actions: ["create", "increment"],
+			provider: inMemoryProvider(),
+		});
+		const counter = await Counters.create(
+			new Counter({ title: "a", views: 0 }),
+		);
+		clock.advance({ hours: 2 });
+		counter.change.title("b");
+		expect(counter.updatedAt).toBe("2026-03-01T14:00:00.000Z");
+		clock.advance({ hours: 1 });
+		const next = await Counters.increment(counter.id, { views: 1 });
+		expect(next.views).toBe(1);
+		expect(next.updatedAt).toBe("2026-03-01T15:00:00.000Z");
+	});
+
+	test("deletedAt is stamped from the clock on destroy and on a soft delete (#172)", async () => {
+		const clock = manualClock(START);
+		configure({ clock });
+		const note = new Note({ title: "a" });
+		clock.advance({ hours: 3 });
+		note.destroy();
+		expect(note.deletedAt).toBe("2026-03-01T15:00:00.000Z");
+
+		const Notes = repositoryOf({
+			entity: Note,
+			actions: ["create", "delete"],
+			provider: inMemoryProvider(),
+			deletion: "soft",
+		});
+		const other = await Notes.create(new Note({ title: "b" }));
+		clock.advance({ hours: 1 });
+		const deleted = await Notes.delete(other.id);
+		expect(deleted.deletedAt).toBe("2026-03-01T16:00:00.000Z");
+	});
+
+	test("a token whose nbf is in the future is refused under the manual clock (#172)", async () => {
+		const clock = manualClock(START);
+		configure({ clock });
+		const jwt = jwtOf({ secret });
+		const encoder = new TextEncoder();
+		const encode = (value: object | Uint8Array) =>
+			btoa(
+				String.fromCharCode(
+					...(value instanceof Uint8Array
+						? value
+						: encoder.encode(JSON.stringify(value))),
+				),
+			)
+				.replaceAll("+", "-")
+				.replaceAll("/", "_")
+				.replaceAll("=", "");
+		const now = Date.parse(START) / 1000;
+		const issue = async (nbf: number) => {
+			const signing = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({
+				sub: "u1",
+				scope: "",
+				iat: now,
+				nbf,
+				exp: now + 3600,
+			})}`;
+			const key = await crypto.subtle.importKey(
+				"raw",
+				encoder.encode(secret),
+				{ name: "HMAC", hash: "SHA-256" },
+				false,
+				["sign"],
+			);
+			const signature = await crypto.subtle.sign(
+				"HMAC",
+				key,
+				encoder.encode(signing),
+			);
+			return `${signing}.${encode(new Uint8Array(signature))}`;
+		};
+		const token = await issue(now + 600);
+		await expect(jwt.verify(token)).rejects.toMatchObject({
+			name: "Unauthenticated",
+		});
+		clock.advance({ minutes: 11 });
+		expect(await jwt.verify(token)).toMatchObject({ subject: "u1" });
+	});
+
 	test("drives the expiry of a query", async () => {
 		const clock = manualClock(START);
 		configure({ clock });

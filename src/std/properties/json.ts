@@ -1,5 +1,4 @@
 import { type Static, type TOptional, type TSchema, Type } from "typebox";
-import { Meta } from "typebox/schema";
 import Value from "typebox/value";
 import { MAX_VALUE_DEPTH, TOO_DEEP_MESSAGE } from "../../core/parse/depth";
 import type { Issue, IssueCode } from "../../core/parse/types/parse.interface";
@@ -8,6 +7,7 @@ import { recordPropertyLineage } from "../../core/property/lineage";
 import { type PropertyClass, propertyOf } from "../../core/property/property";
 import { InvalidJsonData, InvalidJsonSchema } from "./exceptions";
 import { assertHeldSchema, MAX_SCHEMA_DEPTH } from "./held-schema";
+import { JSON_SCHEMA_2020_12 } from "./meta-schema";
 
 /** A value JSON can hold, as `JSON.parse` gives it. */
 export type JsonValue =
@@ -116,7 +116,7 @@ function notJson(
 
 const JSON_SCHEMA = Type.Unsafe({
 	type: "object",
-	allOf: [Meta["https://json-schema.org/draft/2020-12/schema"]],
+	allOf: [JSON_SCHEMA_2020_12],
 });
 
 /** Schemas found to be JSON Schemas, so each is checked once. */

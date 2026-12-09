@@ -264,6 +264,23 @@ describe("validation", () => {
 		]);
 	});
 
+	test("register takes the token keys needs an access that asks for scopes, an access without a scope is not enough (#216)", () => {
+		for (const access of [
+			{ scopes: [] },
+			{ context: { userId: "subject" } },
+			{ scopes: [], context: { userId: "subject" } },
+		]) {
+			const refused = draft((c) => {
+				c.entities.User.fields.roles = "text";
+				c.useCases.Register.options = { takesTokenKeys: true };
+				c.useCases.Register.access = access;
+			});
+			expect(issuesOf(refused)).toEqual([
+				"invalid_generic_option@useCases.Register.options.takesTokenKeys",
+			]);
+		}
+	});
+
 	test("update of an entity whose only change key is sensitive is refused", () => {
 		const refused = draft((c) => {
 			c.entities.User.change = [];

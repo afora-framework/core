@@ -812,13 +812,15 @@ describe("takesTokenKeys: an administrator-only register takes the token keys", 
 		});
 	});
 
-	test("is refused without an access that asks for scopes", () => {
+	test("is refused without an access that asks for scopes, authenticated alone included (#216)", () => {
 		for (const access of [
 			undefined,
 			{},
 			{ scopes: [] },
 			{ public: true },
 			{ context: { id: "subject" } },
+			{ authenticated: true },
+			{ authenticated: true, scopes: [] },
 		]) {
 			expect(
 				make("register", member(), {
