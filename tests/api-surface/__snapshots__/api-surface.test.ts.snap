@@ -3694,6 +3694,9 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) OpenAPIMethod": [
     "export type OpenAPIMethod = (typeof METHODS)[number];",
   ],
+  "(internal) OpenAPISchema": [
+    "export interface OpenAPISchema { readonly type?: string | readonly string[]; readonly properties?: { readonly [key: string]: OpenAPISchema; }; readonly required?: readonly string[]; readonly additionalProperties?: boolean | OpenAPISchema; readonly items?: OpenAPISchema; readonly $ref?: string; readonly title?: string; readonly description?: string; readonly examples?: readonly unknown[]; readonly deprecated?: boolean; readonly readOnly?: boolean; readonly writeOnly?: boolean; readonly [keyword: string]: unknown; }",
+  ],
   "(internal) OpenAPISecurityScheme": [
     "export type OpenAPISecurityScheme = { readonly type: "http"; readonly scheme: string; readonly bearerFormat?: string; readonly description?: string; } | { readonly type: "apiKey"; readonly name: string; readonly in: "header" | "query" | "cookie"; readonly description?: string; } | { readonly type: "oauth2"; readonly flows: { readonly [flow: string]: unknown; }; readonly description?: string; } | { readonly type: "openIdConnect"; readonly openIdConnectUrl: string; readonly description?: string; } | { readonly type: "mutualTLS"; readonly description?: string; };",
   ],
@@ -4218,6 +4221,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "requestIdHeaderOf": [
     "export declare function requestIdHeaderOf(options: RouteOptions): string | undefined;",
+  ],
+  "responseSchemaOf": [
+    "export declare function responseSchemaOf(response: BlueprintField): OpenAPISchema;",
   ],
   "routeOptionsIssue": [
     "export declare function routeOptionsIssue(options: RouteOptions, where: string): string | undefined;",

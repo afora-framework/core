@@ -55,6 +55,8 @@
 	},
 	"devDependencies": {
 		"@types/bun": "^1.4.4",
+		"happy-dom": "^21.0.4",
+		"mermaid": "^12.4.1",
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {

@@ -1,0 +1,136 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`diagramOf (#308) examples/blog: each view in each format matches its snapshot (#308): entities mermaid 1`] = `
+"erDiagram
+	Post {
+		uuid7 id PK
+		Title title
+		text content
+		Status status
+		User author FK
+		dateTime publishedAt "from publishable"
+		string[] tags "from taggable"
+	}
+	User {
+		uuid7 id PK
+		text name
+		email email UK "from authenticatable"
+		password password "sensitive, from authenticatable"
+	}
+	Post }o--|| User : "author"
+"
+`;
+
+exports[`diagramOf (#308) examples/blog: each view in each format matches its snapshot (#308): entities plantuml 1`] = `
+"@startuml
+hide circle
+skinparam linetype ortho
+entity "Post" as Post {
+	*id : uuid7 <<PK>>
+	title : Title
+	content : text
+	status : Status
+	author : User <<FK>>
+	publishedAt : dateTime <<from publishable>>
+	tags : string[] <<from taggable>>
+}
+entity "User" as User {
+	*id : uuid7 <<PK>>
+	name : text
+	email : email <<UK, from authenticatable>>
+	password : password <<sensitive, from authenticatable>>
+}
+Post }o--|| User : author
+@enduml
+"
+`;
+
+exports[`diagramOf (#308) examples/blog: each view in each format matches its snapshot (#308): operations mermaid 1`] = `
+"flowchart LR
+	command_Accounts[["Accounts"]]
+	command_Blog[["Blog"]]
+	exception_InvalidCredentials{{"InvalidCredentials"}}
+	exception_PostNotFound{{"PostNotFound"}}
+	exception_UserAlreadyExists{{"UserAlreadyExists"}}
+	output_Api[/"Api"/]
+	repository_Posts[("Posts")]
+	repository_Users[("Users")]
+	useCase_CreatePost("CreatePost")
+	useCase_DeletePost("DeletePost")
+	useCase_ListPosts("ListPosts")
+	useCase_Login("Login")
+	useCase_Publish("Publish")
+	useCase_Register("Register")
+	command_Accounts -->|"login"| useCase_Login
+	command_Accounts -->|"register"| useCase_Register
+	command_Blog -->|"createPost"| useCase_CreatePost
+	command_Blog -->|"deletePost"| useCase_DeletePost
+	command_Blog -->|"listPosts"| useCase_ListPosts
+	command_Blog -->|"publish"| useCase_Publish
+	output_Api -->|"serves"| command_Accounts
+	output_Api -->|"serves"| command_Blog
+	useCase_CreatePost -.->|"throws"| exception_InvalidCredentials
+	useCase_CreatePost -->|"uses"| repository_Posts
+	useCase_DeletePost -.->|"throws"| exception_PostNotFound
+	useCase_DeletePost -->|"uses"| repository_Posts
+	useCase_ListPosts -->|"uses"| repository_Posts
+	useCase_Login -.->|"throws"| exception_InvalidCredentials
+	useCase_Login -->|"uses"| repository_Users
+	useCase_Publish -.->|"throws"| exception_PostNotFound
+	useCase_Publish -->|"uses"| repository_Posts
+	useCase_Register -.->|"throws"| exception_UserAlreadyExists
+	useCase_Register -->|"uses"| repository_Users
+"
+`;
+
+exports[`diagramOf (#308) examples/blog: each view in each format matches its snapshot (#308): operations plantuml 1`] = `
+"@startuml
+left to right direction
+component "Accounts" as command_Accounts
+component "Blog" as command_Blog
+card "InvalidCredentials" as exception_InvalidCredentials
+card "PostNotFound" as exception_PostNotFound
+card "UserAlreadyExists" as exception_UserAlreadyExists
+node "Api" as output_Api
+database "Posts" as repository_Posts
+database "Users" as repository_Users
+rectangle "CreatePost" as useCase_CreatePost
+rectangle "DeletePost" as useCase_DeletePost
+rectangle "ListPosts" as useCase_ListPosts
+rectangle "Login" as useCase_Login
+rectangle "Publish" as useCase_Publish
+rectangle "Register" as useCase_Register
+command_Accounts --> useCase_Login : login
+command_Accounts --> useCase_Register : register
+command_Blog --> useCase_CreatePost : createPost
+command_Blog --> useCase_DeletePost : deletePost
+command_Blog --> useCase_ListPosts : listPosts
+command_Blog --> useCase_Publish : publish
+output_Api --> command_Accounts : serves
+output_Api --> command_Blog : serves
+useCase_CreatePost ..> exception_InvalidCredentials : throws
+useCase_CreatePost --> repository_Posts : uses
+useCase_DeletePost ..> exception_PostNotFound : throws
+useCase_DeletePost --> repository_Posts : uses
+useCase_ListPosts --> repository_Posts : uses
+useCase_Login ..> exception_InvalidCredentials : throws
+useCase_Login --> repository_Users : uses
+useCase_Publish ..> exception_PostNotFound : throws
+useCase_Publish --> repository_Posts : uses
+useCase_Register ..> exception_UserAlreadyExists : throws
+useCase_Register --> repository_Users : uses
+@enduml
+"
+`;
+
+exports[`diagramOf (#308) examples/blog: each view in each format matches its snapshot (#308): events mermaid 1`] = `
+"flowchart LR
+"
+`;
+
+exports[`diagramOf (#308) examples/blog: each view in each format matches its snapshot (#308): events plantuml 1`] = `
+"@startuml
+left to right direction
+@enduml
+"
+`;

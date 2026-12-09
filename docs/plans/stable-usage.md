@@ -11,18 +11,18 @@ Every name exported by `src/index.ts` (values and types) is looked up as a whole
 
 Cells show file counts (examples and packages by example or package name). **Referenced by** lists the used stable exports whose declaration names the export (from the `apiSurface` declaration text), so moving it out of stable would break code naming it; `(transitive)` means it is reached only through a chain of declarations (including non-exported ones) starting at a used export. "Used" means at least one file in Examples, Packages or Docs; a name is matched by identifier, not by import, so a common word may be over-counted.
 
-**Summary**: 616 stable exports, 327 used, 289 unused (13 unused and not referenced by a used export, 276 unused but referenced by a used export).
+**Summary**: 611 stable exports, 328 used, 283 unused (13 unused and not referenced by a used export, 270 unused but referenced by a used export).
 
 | Export | Kind | Examples | Packages | Docs | Tests | Referenced by |
 | --- | --- | --- | --- | --- | --- | --- |
-| `Access` | function | interop 1 | codegen 1, mcp 1 | 10 | 3 | - |
+| `Access` | function | interop 1 | codegen 1, mcp 1 | 10 | 4 | - |
 | `AccessDeclaration` | type | - | - | - | - | Access, AnyUseCaseClass |
 | `AnyApplication` | type | - | codegen 1 | 3 | - | RegisteredApplication, ServiceOf, applicationOf |
 | `AnyBlueprint` | type | - | - | - | - | AnyUseCaseClass, optionalOf, stripUndeclared |
 | `AnyBlueprintList` | type | - | - | - | - | optionalOf |
 | `AnyBlueprintVariant` | interface | - | - | - | - | optionalOf |
 | `AnyCommand` | type | - | - | 1 | - | isCommand |
-| `AnyContract` | type | - | - | 1 | - | ContractInput, ContractMethod, ContractPath, +2 |
+| `AnyContract` | type | - | - | 1 | - | ContractInput, ContractMethod, ContractPath, +3 |
 | `AnyEntityClass` | type | - | - | - | - | eventOf, isEntityClass |
 | `AnyEnvironment` | type | - | - | - | - | ApplicationContext, CommandOf, ServiceScope |
 | `AnyExceptionClass` | type | - | - | - | - | AnyUseCaseClass, UseCaseContract |
@@ -70,10 +70,7 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `BooleanProperty` | const | - | - | 1 | - | - |
 | `CallableProperty` | type | - | - | - | - | (transitive) |
 | `CheckedSteps` | type | - | - | - | - | UseCaseDeclaration |
-| `ClientCall` | type | - | - | - | - | (transitive) |
 | `ClientOf` | type | - | - | - | - | clientOf |
-| `ClientOptions` | interface | - | - | - | - | clientOf |
-| `ClientResult` | type | - | - | - | - | (transitive) |
 | `Clock` | type | - | - | 1 | - | (transitive) |
 | `CommandBuilder` | type | - | - | - | - | commandBuilderOf, commandOf |
 | `CommandBuilderSettings` | interface | - | - | - | - | (transitive) |
@@ -97,6 +94,7 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `ContractInput` | type | - | - | 1 | - | (transitive) |
 | `ContractMethod` | type | - | - | 1 | - | - |
 | `ContractPath` | type | - | - | 1 | - | - |
+| `ContractProblem` | interface | - | - | 1 | - | ContractCallFailed |
 | `ContractResponse` | type | - | - | 1 | 1 | (transitive) |
 | `ContractRouteOf` | type | - | - | - | - | contractOf |
 | `ContractSettings` | interface | - | - | - | - | contractOf |
@@ -172,7 +170,6 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `ExpiresAt` | class | - | - | 2 | - | - |
 | `ExpiresAtField` | type | - | - | - | - | (transitive) |
 | `ExpiringIdentity` | type | - | - | - | - | (transitive) |
-| `FetchHandler` | interface | - | - | - | - | handlerTransport |
 | `FetchTransportOptions` | interface | - | - | - | - | fetchTransport |
 | `FileClass` | type | - | - | - | - | fileOf |
 | `FileOptions` | interface | - | codegen 1 | - | - | fileOf |
@@ -280,9 +277,9 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `Logger` | const | - | codegen 5, mcp 2 | 5 | 3 | - |
 | `LoggerDeclaration` | interface | - | - | - | - | Logger |
 | `LoginMaker` | type | - | - | - | - | (transitive) |
-| `MASK` | const | agent-built 1 | - | 2 | 2 | - |
+| `MASK` | const | agent-built 1 | mcp 1 | 2 | 2 | - |
 | `MarkedUniqueKey` | type | - | - | - | - | (transitive) |
-| `Masked` | type | - | - | 1 | - | (transitive) |
+| `Masked` | type | - | mcp 1 | 1 | - | (transitive) |
 | `MemoryLogProvider` | interface | - | - | - | - | memoryLogProvider |
 | `MemorySpan` | interface | - | - | - | - | (transitive) |
 | `MemoryTracer` | interface | - | - | - | - | memoryTracer |
@@ -418,7 +415,6 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `RouteOptions` | interface | - | - | 1 | - | (transitive) |
 | `RouteSettings` | type | - | - | 1 | - | Route, contractOf |
 | `RouteStatus` | type | - | - | - | - | RouteOptions |
-| `RoutedContract` | type | - | - | - | - | clientOf |
 | `RuntimeServices` | interface | - | - | - | - | configure, withRuntime |
 | `SchemaLockMismatch` | const | - | - | 3 | - | - |
 | `SchemaMigrationInvalidRow` | interface | - | - | - | - | (transitive) |
@@ -481,15 +477,14 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `TMoney` | type | - | - | 1 | - | moneyOf |
 | `TagMaker` | type | - | - | - | - | (transitive) |
 | `Taggable` | const | - | - | 2 | - | - |
-| `Text` | const | - | drizzle 1, hono 1, +1 | 5 | - | - |
+| `Text` | const | - | codegen 1, drizzle 1, +2 | 5 | - | - |
 | `TextKey` | class | - | - | 1 | 1 | Key |
 | `TraceAttributes` | type | - | otel 1 | - | - | ITraceSpan, ITracer |
 | `TraceStatus` | type | - | otel 1 | - | - | ITraceSpan |
 | `TransformFactory` | type | - | - | - | - | select, transformOf |
 | `TransformSettings` | interface | - | - | - | - | transformOf |
 | `TransformStage` | interface | - | - | - | - | (transitive) |
-| `Transport` | interface | - | - | - | 1 | fetchTransport, handlerTransport |
-| `TransportHeaders` | type | - | - | - | - | (transitive) |
+| `Transport` | interface | - | - | - | 1 | clientOf, fetchTransport, handlerTransport |
 | `TransportRequest` | interface | - | - | 1 | - | (transitive) |
 | `Unauthenticated` | const | agent-built 2 | mcp 1 | 6 | 4 | - |
 | `UndeclaredBlueprintProperty` | const | - | - | 1 | - | - |
@@ -547,19 +542,19 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `VersionedIdentity` | type | - | - | - | - | (transitive) |
 | `applicationOf` | function | agent-built 1, blog 1, +1 | codegen 5, drizzle 2, +3 | 17 | 27 | - |
 | `blueprintBuilderOf` | function | interop 1 | - | 2 | - | - |
-| `blueprintOf` | const | agent-built 2, blog 2, +1 | codegen 1, drizzle 3, +2 | 30 | 49 | - |
+| `blueprintOf` | const | agent-built 2, blog 2, +1 | codegen 1, drizzle 3, +2 | 30 | 50 | - |
 | `blueprintPluginOf` | function | interop 1 | - | 2 | - | - |
 | `checkJsonSchema` | function | - | - | 4 | 1 | - |
 | `clientOf` | function | interop 1 | - | 1 | 4 | - |
 | `commandBuilderOf` | function | - | - | 2 | - | - |
-| `commandOf` | const | agent-built 1, blog 1, +1 | codegen 4, drizzle 2, +1 | 17 | 30 | - |
+| `commandOf` | const | agent-built 1, blog 1, +1 | codegen 4, drizzle 2, +1 | 17 | 31 | - |
 | `configure` | function | - | - | 9 | - | - |
 | `consoleLogProvider` | function | - | codegen 1 | 1 | 1 | - |
 | `contractOf` | function | - | - | 2 | 5 | - |
 | `currencyDecimals` | function | - | - | 1 | - | - |
 | `entityBuilderOf` | function | - | - | 2 | - | - |
-| `entityOf` | const | agent-built 1, blog 1, +1 | codegen 3, drizzle 5, +2 | 29 | 35 | - |
-| `enumOf` | function | blog 1 | codegen 3, drizzle 1 | 8 | 5 | Std, blueprintOf |
+| `entityOf` | const | agent-built 1, blog 1, +1 | codegen 4, drizzle 5, +2 | 29 | 36 | - |
+| `enumOf` | function | blog 1 | codegen 3, drizzle 1 | 8 | 6 | Std, blueprintOf |
 | `environmentOf` | function | blog 1 | codegen 1 | 11 | 5 | - |
 | `eventOf` | function | interop 1 | codegen 2 | 6 | 5 | - |
 | `eventPolicyOf` | function | - | codegen 2 | 3 | 1 | - |
@@ -589,7 +584,7 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `jsonOf` | function | - | codegen 1 | 5 | 1 | Std, blueprintOf |
 | `jsonSchemaIssues` | function | - | - | 3 | - | - |
 | `jsonSchemaOf` | function | interop 1 | codegen 2, drizzle 1 | 4 | 1 | - |
-| `listOf` | function | interop 2 | codegen 2, drizzle 3 | 14 | 14 | (transitive) |
+| `listOf` | function | interop 2 | codegen 2, drizzle 3, +1 | 14 | 15 | (transitive) |
 | `logFrom` | function | - | codegen 3 | 5 | 1 | - |
 | `logProviderOf` | function | - | - | 1 | 1 | - |
 | `memoryLogProvider` | function | - | drizzle 2 | 1 | - | - |
@@ -597,17 +592,17 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `moneyFromDecimal` | function | - | - | 1 | - | - |
 | `moneyOf` | function | - | codegen 5 | 2 | 1 | Std, blueprintOf |
 | `moneyToDecimal` | function | - | - | 1 | - | - |
-| `openapi` | const | agent-built 9, blog 4, +1 | codegen 3, hono 1, +1 | 17 | 15 | (transitive) |
+| `openapi` | const | agent-built 9, blog 4, +1 | codegen 3, hono 1, +1 | 17 | 16 | (transitive) |
 | `operationOf` | function | interop 1 | - | 1 | 1 | - |
 | `optionalOf` | function | - | codegen 1, drizzle 3, +1 | 11 | 10 | (transitive) |
-| `outputOf` | function | agent-built 1, blog 1, +1 | codegen 3 | 11 | 28 | - |
+| `outputOf` | function | agent-built 1, blog 1, +1 | codegen 3 | 11 | 29 | - |
 | `pluginsOf` | function | - | - | 1 | - | - |
 | `propertyInputOf` | function | - | - | 1 | - | - |
 | `propertyOf` | function | interop 2 | codegen 1, drizzle 1 | 8 | 3 | (transitive) |
 | `providerFrom` | function | blog 2 | codegen 1, mcp 1 | 9 | 2 | - |
 | `providerOf` | function | interop 1 | codegen 3, drizzle 1, +1 | 4 | 5 | - |
 | `providersOf` | function | blog 1 | codegen 4, mcp 1 | 3 | 2 | - |
-| `publishEvents` | const | interop 1 | codegen 5, mcp 5, +1 | 11 | 2 | - |
+| `publishEvents` | const | interop 1 | codegen 5, mcp 5, +1 | 11 | 3 | - |
 | `recordBuilderOf` | function | - | - | 1 | - | - |
 | `recordJsonOf` | function | - | - | 3 | 2 | - |
 | `recordNameOf` | function | - | dynamodb 1 | 6 | 1 | - |
@@ -621,13 +616,13 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `select` | const | - | codegen 3, drizzle 2, +1 | 6 | 5 | - |
 | `serviceOf` | function | interop 2 | codegen 1, mcp 1 | 6 | 5 | - |
 | `stripUndeclared` | function | - | hono 2 | 2 | - | - |
-| `toOpenAPI` | function | - | codegen 2, mcp 1, +1 | 5 | 4 | - |
+| `toOpenAPI` | function | - | codegen 2, mcp 1, +1 | 5 | 5 | - |
 | `transformOf` | function | interop 1 | - | 1 | 4 | - |
 | `useApplication` | function | blog 2 | - | 4 | 1 | - |
 | `useCaseCatalogOf` | function | - | - | 3 | - | - |
-| `useCaseOf` | function | agent-built 1, interop 6 | codegen 4, drizzle 2, +1 | 13 | 33 | - |
+| `useCaseOf` | function | agent-built 1, interop 6 | codegen 4, drizzle 2, +1 | 13 | 34 | - |
 | `useCasePluginOf` | function | - | - | 1 | - | - |
-| `variantOf` | function | - | codegen 4, mcp 1 | 7 | 3 | (transitive) |
+| `variantOf` | function | - | codegen 4, mcp 1 | 7 | 4 | (transitive) |
 | `withRuntime` | function | - | - | 3 | - | - |
 | `withStatus` | function | interop 1 | codegen 2, mcp 1 | 9 | 3 | - |
 | `wrapProvider` | function | interop 2 | - | 4 | 1 | - |
@@ -654,7 +649,7 @@ Unused and unreferenced: candidates to move out of stable.
 - `RepositoryWalkResult` (interface)
 - `ServiceValueOf` (type)
 
-### Unused but referenced by a used export (276)
+### Unused but referenced by a used export (270)
 
 Moving these out of stable would break code that names a type in the signature of a used export.
 
@@ -695,10 +690,7 @@ Moving these out of stable would break code that names a type in the signature o
 - `BlueprintVariants` (type)
 - `CallableProperty` (type)
 - `CheckedSteps` (type)
-- `ClientCall` (type)
 - `ClientOf` (type)
-- `ClientOptions` (interface)
-- `ClientResult` (type)
 - `CommandBuilder` (type)
 - `CommandBuilderSettings` (interface)
 - `CommandEnvOption` (type)
@@ -759,7 +751,6 @@ Moving these out of stable would break code that names a type in the signature o
 - `ExceptionScope` (interface)
 - `ExpiresAtField` (type)
 - `ExpiringIdentity` (type)
-- `FetchHandler` (interface)
 - `FetchTransportOptions` (interface)
 - `FileClass` (type)
 - `HandlerTransportOptions` (interface)
@@ -872,7 +863,6 @@ Moving these out of stable would break code that names a type in the signature o
 - `ResponseValue` (type)
 - `RestoreMaker` (type)
 - `RouteStatus` (type)
-- `RoutedContract` (type)
 - `RuntimeServices` (interface)
 - `SchemaMigrationInvalidRow` (interface)
 - `SchemaMigrationOptions` (interface)
@@ -913,7 +903,6 @@ Moving these out of stable would break code that names a type in the signature o
 - `TransformSettings` (interface)
 - `TransformStage` (interface)
 - `Transport` (interface), used only in type tests
-- `TransportHeaders` (type)
 - `UniqueMark` (type)
 - `UpdateMaker` (type)
 - `UrlOptions` (type)
@@ -963,7 +952,7 @@ Every name exported by `src/experimental.ts` (issue #305), looked up in the same
 | `UseCaseOriginInfo` | interface | - | - | - | - | - |
 | `ValueMask` | interface | - | - | 1 | - | - |
 | `eventPolicyDescriptionOf` | function | - | - | 1 | - | - |
-| `sliceOf` | const | - | - | 3 | types-compat 1 | - |
+| `sliceOf` | const | - | - | 3 | mcp tests 1, types-compat 1 | - |
 | `sliceValue` | const | - | - | 1 | - | - |
 | `useCaseOriginOf` | function | - | - | 1 | - | - |
 | `useCaseTargetOf` | function | - | - | 2 | - | - |
