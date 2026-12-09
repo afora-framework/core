@@ -524,3 +524,38 @@ describe("clientOf: declared errors", () => {
 		expect((error as { details: unknown }).details).toEqual({});
 	});
 });
+
+describe("clientOf: cookies the route sets", () => {
+	const Login = contractOf({
+		name: "Login",
+		route: {
+			method: "post",
+			path: "/login",
+			setCookie: { token: { name: "sid", httpOnly: true } },
+		},
+		blueprint: blueprintOf((ctx) => ({ email: ctx.string })),
+		response: blueprintOf((ctx) => ({ user: ctx.string, token: ctx.string })),
+	});
+
+	test("parses the response without the keys the route sends as cookies (#306)", async () => {
+		const { transport } = spy(() => json({ user: "u1" }));
+		const result = await clientOf({ Login }, { transport }).Login({
+			email: "a@b.c",
+		});
+		expect(result).toEqual({ user: "u1" });
+		expect(Object.hasOwn(result, "token")).toBe(false);
+		// The key is not part of the type of the result either.
+		const typed: { readonly user: string } = result;
+		// @ts-expect-error the cookie key left the body
+		result.token;
+		expect(typed.user).toBe("u1");
+	});
+
+	test("drops a cookie key that a server sends in the body anyway (#306)", async () => {
+		const { transport } = spy(() => json({ user: "u1", token: "secret" }));
+		const result = await clientOf({ Login }, { transport }).Login({
+			email: "a@b.c",
+		});
+		expect(result).toEqual({ user: "u1" });
+	});
+});

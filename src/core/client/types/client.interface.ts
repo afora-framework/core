@@ -77,11 +77,30 @@ export interface HandlerTransportOptions {
 	readonly headers?: TransportHeaders;
 }
 
-/** What a call of `Contract` resolves with: nothing for a `204` route, its response otherwise. */
+/** The keys of the response that the route of `Contract` sends as cookies. */
+type CookieKeysOf<Contract extends AnyContract> = Contract["route"] extends {
+	readonly setCookie: infer Cookies;
+}
+	? keyof Cookies
+	: never;
+
+/** `Response` without the keys the route sends as cookies, which leave the body. */
+type WithoutCookies<Response, Keys> = [Keys] extends [never]
+	? Response
+	: {
+			readonly [Key in keyof Response as Key extends Keys
+				? never
+				: Key]: Response[Key];
+		};
+
+/**
+ * What a call of `Contract` resolves with: nothing for a `204` route, its
+ * response otherwise, without the keys the route sends as cookies.
+ */
 export type ClientResult<Contract extends AnyContract> =
 	Contract["route"] extends { readonly status: 204 }
 		? undefined
-		: ContractResponse<Contract>;
+		: WithoutCookies<ContractResponse<Contract>, CookieKeysOf<Contract>>;
 
 /**
  * The function `clientOf` makes for `Contract`: it takes the input of the

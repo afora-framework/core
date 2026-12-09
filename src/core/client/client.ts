@@ -1,5 +1,10 @@
+import { blueprintFromProperties } from "../blueprint/blueprint";
+import { isBlueprint } from "../blueprint/is-blueprint";
 import { invalidValueOf } from "../blueprint/parse";
-import type { AnyBlueprint } from "../blueprint/types/blueprint.interface";
+import type {
+	AnyBlueprint,
+	IBlueprintCollection,
+} from "../blueprint/types/blueprint.interface";
 import { isContract } from "../contract/contract";
 import type { AnyContract } from "../contract/types/contract.interface";
 import { Exception } from "../exception/exception";
@@ -135,6 +140,8 @@ function callOf(
 	]);
 	const status = route.status ?? 200;
 	const statuses = route.statuses ?? [];
+	const cookieKeys = Object.keys(route.setCookie ?? {});
+	const expected = responseOf(contract.response, cookieKeys);
 
 	return async (input: unknown = {}) => {
 		blueprint.parse(input);
@@ -205,7 +212,10 @@ function callOf(
 					cause,
 				});
 			}
-			return (contract.response as AnyUseCaseResponse).parse(value);
+			if (cookieKeys.length > 0 && isPlainObject(value)) {
+				for (const key of cookieKeys) delete value[key];
+			}
+			return expected.parse(value);
 		}
 		const problem = await problemOf(response);
 		const declared = declaredErrorOf(contract, problem);
@@ -220,6 +230,31 @@ function callOf(
 					: { status: answered, problem },
 		});
 	};
+}
+
+/**
+ * The response `clientOf` parses with: the response of the contract, without
+ * the keys the route sends as cookies (`setCookie`), since the server takes
+ * them out of the body.
+ */
+function responseOf(
+	response: AnyUseCaseResponse,
+	cookieKeys: readonly string[],
+): AnyUseCaseResponse {
+	if (cookieKeys.length === 0 || !isBlueprint(response)) return response;
+	const kept = Object.fromEntries(
+		Object.entries(response.properties).filter(
+			([key]) => !cookieKeys.includes(key),
+		),
+	);
+	return blueprintFromProperties(
+		response.plugins,
+		kept as IBlueprintCollection,
+	);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** `value` as the text of a path segment, a query value, a header or a cookie; `undefined` for none. */
