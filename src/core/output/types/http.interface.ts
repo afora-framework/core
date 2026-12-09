@@ -51,11 +51,26 @@ export interface HttpOptions extends RouteOptions {
 	 * and, with `cookie`, from that cookie when the header is absent. The
 	 * document gets a matching security scheme unless `security` declares
 	 * its own. An `authenticator` given in the hooks of the sink replaces it.
+	 *
+	 * `check` reads, on each request with a token, the entity the token was
+	 * issued for from the repository it names (registered under that name in
+	 * the application that serves the output, or given in the hooks of the
+	 * sink as `repositories`), and answers 401 when the entity is gone or
+	 * its `versionFrom` key (the `token.versionFrom` of `login`) is no longer
+	 * the version the token carries: an access token stops working on the
+	 * next request after a logout everywhere, a password change or a revoked
+	 * role, not when it expires. It costs one read per request. Experimental.
 	 */
 	readonly auth?: {
 		readonly jwt: DescribedJwtOptions & {
 			readonly header?: string;
 			readonly cookie?: string;
+		};
+		readonly check?: {
+			/** The name of the repository of the entity, as the application registers it. */
+			readonly repository: string;
+			/** The key of the entity that holds its token version: the `token.versionFrom` of `login`. */
+			readonly versionFrom: string;
 		};
 	};
 }
@@ -164,6 +179,11 @@ export interface CompileRoutesSettings {
 	/** The name of the sink, for the messages of `InvalidOutputStage`. */
 	readonly source: string;
 	readonly authenticator?: Authenticator;
+	/**
+	 * Repositories by name, for `auth.check` to read; they come before the
+	 * repositories of the application that serves the output.
+	 */
+	readonly repositories?: Readonly<Record<string, unknown>>;
 	/** Changes the OpenAPI document before it is served (a sink with routes of its own kind). */
 	readonly document?: (document: unknown) => unknown;
 }

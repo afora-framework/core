@@ -4,6 +4,7 @@
 
 ### Added
 
+- `login`, `refresh` and `logout` take `sessions`, the name of a repository whose entity has the plugin `session` and lists `create`, `findById`, `increment` and `delete` (`invalid_generic_option` otherwise); it is generated as a reference to the repository and extracted back by name. A numeric change key of a plugin (the `generation` of `session`) counts for `increment` (#215).
 - `logout` takes `owner` and `token`, and `changePassword` takes `token`; the description of the `token` option covers `versionFrom` (a required, integer, sensitive key in the `change` list) and `rotate` (#193, #215).
 - `register` takes `takesTokenKeys: true`, accepted only with an `access` that asks for `scopes` (#216).
 - A field or a property declaration takes `{ "money": { "currency", "min", "max", "nonNegative", "name" } }`, generated as `ctx.money(...)` (`moneyOf` for a declaration) and extracted back from `describe()`. `validateSpec` checks the options as `moneyOf` does (`invalid_money`): a currency of three upper-case letters or a non-empty list of different ones, bounds that are safe integers, a `min` no greater than `max` (#196).

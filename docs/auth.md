@@ -193,7 +193,7 @@ const Api = outputOf({
 ```
 
 - **`login` with `token`** answers `{ item, token }`, and `refreshToken` too with `refresh`. The token is signed for the entity: its `id` is the subject, its scopes are `scopes` (a fixed list) plus the list held by the key `scopesFrom`, and `claims: { tenant: "tenantId" }` copies keys of the entity into claims. Each scope is a scope token: not empty, without spaces or control characters, since a token keeps its scopes space separated. A fixed scope that is not one throws `UseCaseUnavailable` when the use case is declared, and `login` gives no token to an entity that holds one (a 500). `claims` cannot name a registered claim (`sub`, `scope`, `iat`, `exp`, `nbf`, `iss`, `aud`, `use`): `UseCaseUnavailable` too.
-- **`register` does not take the keys a token is made from.** Whoever calls `register` would otherwise choose their own scopes and claims. So a `register` whose input takes a key that the `token.scopesFrom` or `token.claims` of a `login` or `refresh` of the same entity reads, or the `token.versionFrom` key of any use case of the same entity, throws `UseCaseUnavailable` at declaration, whichever of them is declared first and in whatever command: set the key with `values` (or leave an optional one out with `omit`), and change it with a use case that only an administrator can call. A register that only an administrator can call may take them instead: `takesTokenKeys: true` lets its input take the keys a token is made from. It needs an `access` that asks for `scopes` (`authenticated: true` alone, no `access`, a public one or any other value of the option throws `UseCaseUnavailable` at declaration), and the use case is then enforced as any other with that access. It does not lift the refusal for the key of `token.versionFrom`, which every `register` refuses: a new entity starts at its default version (set it with `values`).
+- **`register` does not take the keys a token is made from.** Whoever calls `register` would otherwise choose their own scopes and claims. So a `register` whose input takes a key that the `token.scopesFrom` or `token.claims` of a `login` or `refresh` of the same entity reads, or the `token.versionFrom` key of any use case of the same entity, throws `UseCaseUnavailable` at declaration, whichever of them is declared first and in whatever command: set the key with `values` (or leave an optional one out with `omit`), and change it with a use case that only an administrator can call. A register that only an administrator can call may take them instead: `takesTokenKeys: true` lets its input take the keys a token is made from. It needs an `access` that asks for `scopes` (`authenticated: true` alone, no `access`, a public one or any other value of the option throws `UseCaseUnavailable` at declaration), and the use case is then enforced as any other with that access. It does not lift the refusal for the key of `token.versionFrom`, which every `register` refuses: a new entity starts at its default version (set it with `values`). The record of these keys is kept per process, not per application: two applications in the same process can share one database or store (the same drizzle URL, or providers registered under one name), so a public register of one that takes `roles` next to a login of the other that reads them would still let a caller sign up as an admin and log in with it. So the check spans every command and application of the process, and `takesTokenKeys: true` is how an administrator's register takes those keys.
 - **`refresh`** takes `{ refreshToken }` and answers a new `{ token, refreshToken }`, if the entity still exists. A refresh token is signed for that use only: it is not accepted as an access token, nor the other way round.
 - **A refresh token belongs to its entity.** It is signed for the refresh of the entity that issued it (its `use` names the entity, `refresh:<Entity>`), so the `refresh` of another entity refuses it as it refuses any invalid token (`Unauthenticated`, 401), even when the two share the secret and an id. An access token names its entity by id only (the subject): where several authenticatable entities share a secret, scopes and owner checks read that id alone, so give such entities ids that cannot be the same (the default `Id`, a UUID v7) or tell them apart by their scopes.
 - **`auth.jwt`** in the options of a sink that serves HTTP is the authenticator: it reads `Authorization: Bearer <token>` (another header with `header`), verifies it and gives the `Principal` that the [access](#the-declaration) of each use case is checked against. The OpenAPI document gets the matching security scheme. An `authenticator` given in the hooks of the sink replaces it.
@@ -296,12 +296,12 @@ const Sessions = commandOf({
 - **Adding 1 ends the sessions.** `logout` and `changePassword` given the option add 1 to the version with `increment` (atomic, so a login at the same time loses nothing), after the password is stored: every refresh token issued before stops refreshing. Any other use case can do the same (`Members.increment(id, { sessionVersion: 1 })`), to end the sessions of a member whose roles were taken away, say.
 - **`logout` needs the caller.** With the option, it takes `owner: { key: "id", context }`, and the access that fills that context: it ends the sessions of whoever calls it, never of an id the input names. A call with no caller is refused (401 over HTTP, an invalid context in process) and changes nothing, cookies included. A caller that is no longer stored has nothing to end, and gets the empty tokens. `logout` and `changePassword` read only `versionFrom` of `token`: the options of `login` as they are, or `{ versionFrom }` alone.
 - **A write of the whole entity can undo an increment.** A use case that reads the entity and writes it back (`update`, `publish`, `tag`, one written by hand) stores the version it read: an increment that lands in between, a `logout` or a rotating `refresh`, is lost, and the refresh tokens it ended refresh again. `changePassword` reads the stored version again right before it writes, after the slow password checks, so the window is one read and one write. To close it, make the entity versioned (`versioned: true`, see [Entities](entities.md#versioned-entities)): such a write then fails with `RepositoryConcurrencyConflict` instead.
-- **Access tokens are not checked again.** An access token is verified by its signature only, with no read: one issued before a logout or a password change stays valid until it expires. Keep `expiresIn` short; a change takes effect for an access token within that time at most.
+- **Access tokens are not checked again, unless the sink checks them.** An access token is verified by its signature only, with no read: one issued before a logout or a password change stays valid until it expires. Keep `expiresIn` short; a change takes effect for an access token within that time at most. With `versionFrom`, the access token carries the version in its `ver` claim too, and `auth.check` on the sink compares it on each request (see [Checking the token on each request](#checking-the-token-on-each-request)). `token.claims` cannot then name `ver`.
 - **`rotate: true` makes a refresh token single-use.** `refresh` then adds 1 to the version and issues the new refresh token with the new value, so the refresh token it was given stops working. Since the version belongs to the entity, not to a device, a refresh on one device ends the sessions of the others: each must log in again. Of two refreshes of the same token, however close, exactly one succeeds: the version is compared after the atomic increment, and only the one that took it from the version the token carries to the next is accepted. The others still added 1, so a token refreshed twice at once (two tabs, a replay) can end the new session too. A refresh token that was already rotated is refused before any increment. `rotate` needs `versionFrom`, and `refresh` then needs the action `increment`.
 
 A key that is not a required, sensitive integer in the `change` list, `rotate` without `versionFrom`, a repository without `increment`, or a `logout` without `owner: { key: "id" }` throws `UseCaseUnavailable` when the use case is declared. Without `versionFrom` nothing changes: refresh tokens carry no version and `logout` only gives empty tokens.
 
-**What it does not do.** Tokens are not stored. Without `versionFrom`, a token already issued is valid until it expires, and `logout` only removes cookies; with it, refresh tokens can be ended, and access tokens still live until they expire. Keep `expiresIn` short and let `refresh` renew it; a deleted entity cannot refresh. For revoking access tokens before they expire, rotation by stored token ids with reuse detection, asymmetric keys or an identity provider, write the `authenticator` hook and your own use cases; the declaration of access does not change.
+**What it does not do.** Tokens are not stored. Without `versionFrom`, a token already issued is valid until it expires, and `logout` only removes cookies; with it, refresh tokens can be ended, and access tokens live until they expire unless the sink checks them on each request ([`auth.check`](#checking-the-token-on-each-request)). A session per device, with refresh tokens used once and a reuse that ends the session, is [`sessions`](#sessions-per-device). Keep `expiresIn` short and let `refresh` renew it; a deleted entity cannot refresh. For asymmetric keys, a deny-list of access tokens or an identity provider, write the `authenticator` hook and your own use cases; the declaration of access does not change.
 
 **By hand.** `jwtOf(options)` (stable, from `@afora/core/adapters`; `@afora/core/experimental` still re-exports the same objects, deprecated) is the same signer on its own: `sign({ subject, scopes?, claims? }, { expiresIn?, use? })`, `verify(token, { use? })` and `authenticator({ header?, cookie? })`. Here the secret may be the text itself. `sign` rejects with `InvalidJwtOptions` a scope that is not a scope token, and leaves out of the token a claim with a registered name: those are the token's own.
 
@@ -318,3 +318,101 @@ const jwt = jwtOf({ secret, issuer: "blog" });
 const token = await jwt.sign({ subject: user.id, scopes: ["posts:write"] });
 hono({}, { authenticator: jwt.authenticator() });
 ```
+
+### Sessions per device
+
+**Experimental.** `token.versionFrom` ends every session of an entity at once. To end one device and not the others, and to use each refresh token once without logging the other devices out, give `login`, `refresh` and `logout` a sessions repository: `sessions`, a repository of an entity with the `session` record plugin (`subject`, the id of who logged in, and `generation`), with the actions `create`, `findById`, `increment` and `delete`.
+
+```ts
+import { blueprintOf, commandOf, entityOf, repositoryOf } from "@afora/core";
+
+class Member extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text })),
+	{ plugins: (ctx) => [ctx.authenticatable] },
+) {}
+const Members = repositoryOf({
+	entity: Member,
+	actions: ["findById", "findByEmail", "create"],
+});
+
+class Device extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "Device",
+		plugins: (ctx) => [ctx.session],
+		expires: { after: { days: 30 } }, // the longest a session lives, refreshes included
+	},
+) {}
+const Devices = repositoryOf({
+	entity: Device,
+	actions: ["create", "findById", "increment", "delete"],
+});
+
+const token = {
+	secret: { env: "JWT_SECRET" },
+	issuer: "blog",
+	refresh: { expiresIn: 60 * 60 * 24 * 30 },
+} as const;
+const rid = { name: "rid", path: "/auth", maxAge: 60 * 60 * 24 * 30 };
+
+const Auth = commandOf({
+	name: "Auth",
+	useCases: (ctx) => ({
+		login: ctx.login(Members, {
+			token,
+			sessions: Devices,
+			route: {
+				method: "post",
+				path: "/auth/login",
+				setCookie: { refreshToken: rid },
+			},
+		}),
+		refresh: ctx.refresh(Members, {
+			token,
+			sessions: Devices,
+			route: {
+				method: "post",
+				path: "/auth/refresh",
+				cookie: { refreshToken: "rid" },
+				setCookie: { refreshToken: rid },
+			},
+		}),
+		logout: ctx.logout(Members, {
+			sessions: Devices,
+			route: {
+				method: "post",
+				path: "/auth/logout",
+				cookie: { refreshToken: "rid" },
+				setCookie: { refreshToken: rid },
+			},
+		}),
+	}),
+});
+```
+
+- **One session per login.** Each `login` stores a session for the entity, at generation 0, and its refresh token carries the session (`sid`), the generation (`gen`) and an id of its own (`jti`). Nothing else of the session or the entity goes into the token.
+- **Each refresh token is used once.** `refresh` reads the session the token names, and accepts the token only when the session belongs to its subject and is at the generation the token carries. It then adds 1 to the generation with `increment` and issues the new refresh token with the new value. A refresh on one device leaves the sessions of the other devices as they were.
+- **A reuse ends the session.** A refresh token of an older generation is one that was already used: a copy of it was stolen, or replayed. `refresh` then deletes the session, so every refresh token of it, the newest one included, is refused with `UseCaseInvalidCredentials` (401). Two refreshes of the same token at the same moment count as a reuse too: the generation is compared after the increment, and only the refresh that took it from the generation the token carries to the next is accepted; the other finds a generation it did not expect and deletes the session, so the winner's new token is refused as well. There is no grace window: two tabs that refresh at once log that device out (as the OAuth 2.0 security best current practice advises for refresh token rotation).
+- **The one use holds on every provider.** It rests on `increment`, which each provider does in one atomic write and which gives back the value it stored: the in-memory provider runs writes one at a time, drizzle runs one `UPDATE ... SET generation = generation + 1 ... RETURNING`, and DynamoDB one `UpdateItem` with `ReturnValues: ALL_NEW`. Of any number of concurrent refreshes of one token, at most one gets the generation that is accepted.
+- **`logout` ends its session only.** With `sessions` its input is `{ refreshToken }` (from the body, or from a cookie with `route.cookie`), and it needs no caller, so it works after the access token expired. It verifies the token as the `login` and `refresh` of the same sessions repository sign them, and deletes the session it names. A token that does not verify, or names no session of its subject, changes nothing and still gets the empty tokens. Give the refresh cookie a `path` that covers both `refresh` and `logout` (`/auth` above).
+- **With `token.versionFrom` as well**, `refresh` checks both: the version against the entity and the generation against the session. The version stays the way to end every session at once (`changePassword`, a log out everywhere, a role taken away). `token.rotate` cannot go with `sessions`: rotating the version would end the sessions of the other devices again.
+
+`sessions` without `token.refresh`, with `token.rotate`, or naming a repository without the `session` plugin or one of the four actions throws `UseCaseUnavailable` when the use case is declared. A session that is never refreshed lives until `expires`; expired rows stay in the database until you delete them. Each refresh costs one read and one atomic write on the sessions repository. Without `sessions` nothing changes: the same claims, the same steps, and `logout` takes no input.
+
+### Checking the token on each request
+
+**Experimental.** An access token is verified by its signature only. To refuse it as soon as its version changes, give the HTTP sink `auth.check`, with the name of the repository of the entity and the key of its token version (the `token.versionFrom` of `login`):
+
+```json
+{
+	"auth": {
+		"jwt": { "secret": { "env": "JWT_SECRET" }, "issuer": "blog" },
+		"check": { "repository": "Members", "versionFrom": "sessionVersion" }
+	}
+}
+```
+
+- **On each request with a token**, after the signature, the sink reads the entity the token was issued for (`findById` of its subject) and answers 401 (`Unauthenticated`) when it is gone, when its version is not the one the token carries in `ver`, or when the token carries none. A logout everywhere, a password change or a role taken away then stops the access tokens issued before on the next request, not when they expire.
+- **The repository is named.** The options are JSON, so `repository` is the name the application registers the repository under: an output served by an application (`app.outputs.Api.build()`) reads that repository, bound to the provider of the application. Outside an application, give it in the hooks of the sink, `hono(options, { repositories: { Members } })` (the other HTTP sinks take the same hook), which also comes first inside one. A name found in neither throws `InvalidOutputStage` when the output is built.
+- **It fails closed and says nothing.** An error of the read (the database is down, say) answers 401 too, with no word of the cause. A request with no token never reads the repository.
+- **It costs one read per request**, which short-lived access tokens exist to avoid: give it where a change must take effect at once. Without `auth.check` nothing is read. `mcpTools` refuses the option; check the token in an `authenticator` hook there.

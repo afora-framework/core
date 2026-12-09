@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- `mcpTools` refuses `auth.check`, the per-request check of the HTTP sinks, with `InvalidOutputStage`, rather than ignore it (#193).
+
 ### Added
 
 - `afora_project` gives each entity `id: { strategy, wire }` (`uuid7`, `uuid`, `key` or `serial`; `string` or `integer` on the wire) and each operation `ids: { input, response }`, the paths that hold an id with their wire type (`{}` when there are none), read from `afora.json` or from the application's `describe()`. Its `drift` reports an entity whose id strategy differs between them (#189).

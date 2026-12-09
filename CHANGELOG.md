@@ -21,6 +21,24 @@ An application that `afora.json` describes further: entities with methods and th
 
 - `moneyFromDecimal(value, currency)` and `moneyToDecimal(amount, currency)` convert between a decimal string of major units (`"12.34"`) and the integer of minor units, by the decimals of the currency, with no rounding. `InvalidMoneyAmount` (layer `property`) is thrown for a string that is not a plain decimal of that currency or an amount that is not a safe integer. The wire of `moneyOf` is unchanged. See [Std properties](docs/std-properties.md#money).
 
+### Sessions per device (#215)
+
+- `login`, `refresh` and `logout` take `sessions`, a repository of an entity with the new `session` record plugin (`subject`, `generation`; `ctx.session`) and the actions `create`, `findById`, `increment` and `delete`. Each login stores a session, and its refresh token carries `sid`, `gen` and `jti`. Experimental. See [Sessions per device](docs/auth.md#sessions-per-device).
+- `refresh` uses a session once: it adds 1 to the generation with `increment` and accepts the token only when the stored value is the one it carries plus 1, so the check holds under concurrency on the in-memory provider, drizzle and DynamoDB. A refresh token used again, two refreshes of one token at once included, deletes the session: every refresh token of it is refused. There is no grace window.
+- `logout` with `sessions` takes `{ refreshToken }` and ends that session only; a token that does not verify changes nothing. Other devices keep their sessions.
+- `sessions` composes with `token.versionFrom` (an increment of the version still ends every session). It throws `UseCaseUnavailable` at declaration with `token.rotate`, without `token.refresh`, or for a repository without the plugin or one of the actions. Without `sessions`, tokens and steps do not change.
+- In `afora.json`, `"sessions": "<Repository>"` names the repository, and an entity takes `"plugins": ["session"]`; `@afora/codegen` validates, generates and extracts it, and counts the numeric change keys of a plugin for `increment`.
+
+### A token checked on each request (#193)
+
+- The HTTP sinks take `auth.check: { repository, versionFrom }`, JSON beside `auth.jwt`: on each request with a token, the sink reads the entity of the token and answers 401 when it is gone, when its token version is not the one the token carries, or when the read fails, without saying why. A request with no token reads nothing. Experimental. See [Checking the token on each request](docs/auth.md#checking-the-token-on-each-request).
+- The repository is the one the application that serves the output registers under that name, bound to its provider (`StageContext.repositories`); `CompileRoutesSettings.repositories`, and the `repositories` hook of `@afora/hono`, `@afora/express`, `@afora/fastify` and `@afora/elysia`, give it outside an application and come first. A name found nowhere throws `InvalidOutputStage` when the output is built. `mcpTools` refuses the option.
+- With `token.versionFrom`, the access token now carries the version in its `ver` claim too (it was only in the refresh token), and `token.claims` cannot name `ver` then.
+
+### `takesTokenKeys` is checked per process (#216)
+
+- The record of the keys a token is made from stays per process, across applications, since two applications can share one database: [docs/auth.md](docs/auth.md) says so and why, and a test pins it.
+
 ### A command registers its use cases (#194)
 
 - Registering a command in `applicationOf({ commands })` also registers the use cases it holds, whether written by hand or made by a use case plugin (`ctx.create(Posts)`), under their `useCaseName`. They go through the checks of any other use case: their dependencies must be registered, and two different use cases with one name throw `ApplicationConflict`. Listing one in `useCases` as well stays valid, and the class is registered once. The type of `app.useCases` does not change: reach such a use case as `app.commands.Blog.useCases.create`. See [Commands](docs/commands.md) and [Applications](docs/applications.md).

@@ -3,14 +3,20 @@ import {
 	jwtOf,
 	jwtOptionsIssue,
 	REGISTERED,
+	VERSION_CLAIM,
 } from "../../core/auth/jwt";
 import { fieldOf } from "../../core/blueprint/callable";
 import { Exception } from "../../core/exception/exception";
 import type { JsonValue } from "../../core/json";
 import { coerceTextValues } from "../../core/output/coerce";
+import { Unauthenticated } from "../../core/output/exceptions";
 import { outputValueOf } from "../../core/output/problem";
 import { isProperty } from "../../core/property/is-property";
+import { hasPlugin } from "../../core/record/plugin";
 import { RepositoryEntityNotFound } from "../../core/repository/exceptions";
+import { isRepository } from "../../core/repository/repository";
+import { inspectRepository } from "../../core/repository/state";
+import type { AnyRepository } from "../../core/repository/types/repository.interface";
 import { rawTypeOf } from "../../core/schema/schema";
 import {
 	UseCaseEntityConflict,
@@ -24,6 +30,7 @@ import type {
 	UseCaseTargetInfo,
 } from "../../core/use-case/types/plugin.interface";
 import type { AnyExceptionClass } from "../../core/use-case/use-case";
+import { idKeyOf } from "../properties/identity";
 import { StringProperty } from "../properties/primitives";
 import { currentHasher, type PasswordHasher } from "../runtime";
 import { createCompilation } from "./crud";
@@ -60,8 +67,6 @@ const TOKEN_KEYS = [
 	"versionFrom",
 	"rotate",
 ];
-/** The claim of a refresh token that holds the token version it was issued with. */
-const VERSION_CLAIM = "ver";
 const isTexts = (value: unknown): value is string[] =>
 	Array.isArray(value) && value.every((item) => typeof item === "string");
 
@@ -260,6 +265,193 @@ const storedVersionOf =
 		return (stored ?? item)[version.key];
 	};
 
+/** The claims of a refresh token issued with `sessions`: its session, the generation it was issued at, and an id of its own. */
+const SESSION_CLAIM = "sid";
+const GENERATION_CLAIM = "gen";
+const TOKEN_ID_CLAIM = "jti";
+/** What a sessions repository must declare: login creates, refresh reads and adds 1, a reuse and logout delete. */
+const SESSION_ACTIONS = ["create", "findById", "increment", "delete"];
+
+/** A sessions repository, as the steps call it. */
+interface SessionsRepository {
+	create(entity: object): Promise<Record<string, unknown>>;
+	findById(id: unknown): Promise<Record<string, unknown> | undefined>;
+	increment(
+		id: unknown,
+		deltas: Readonly<Record<string, number>>,
+	): Promise<Record<string, unknown>>;
+	delete(id: unknown): Promise<unknown>;
+}
+
+/** What a verified refresh token says: its subject and its claims. */
+interface RefreshCaller {
+	readonly subject: unknown;
+	readonly claims?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * The option `sessions` of `login`, `refresh` and `logout`, checked: a
+ * repository of an entity with the `session` plugin, with every action of
+ * `SESSION_ACTIONS`. `undefined` without the option.
+ */
+function sessionsOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+): AnyRepository | undefined {
+	const given = options.sessions;
+	if (given === undefined) return undefined;
+	const info = isRepository(given) ? inspectRepository(given) : undefined;
+	if (!info || !hasPlugin(info.entity, "session")) {
+		return target.unavailable(
+			"the option sessions must be a repository of an entity with the session plugin (plugins: (ctx) => [ctx.session])",
+		);
+	}
+	const missing = SESSION_ACTIONS.filter(
+		(action) => !info.actions.includes(action),
+	);
+	if (missing.length > 0) {
+		return target.unavailable(
+			`the repository of the option sessions lacks the action ${missing.map((action) => `"${action}"`).join(", ")} (it needs ${SESSION_ACTIONS.map((action) => `"${action}"`).join(", ")})`,
+		);
+	}
+	return given as AnyRepository;
+}
+
+/**
+ * By sessions repository, how the refresh tokens of each login and refresh
+ * that store their sessions in it are verified, with the entity they are
+ * for: `logout`, which takes no token options, verifies with them the
+ * refresh token it is given.
+ */
+const sessionVerifiers = new WeakMap<
+	object,
+	{
+		readonly entity: object;
+		readonly verify: (token: string) => Promise<RefreshCaller>;
+	}[]
+>();
+
+/** The session and generation a refresh token carries, `undefined` for one issued without `sessions`. */
+function sessionClaimsOf(
+	caller: RefreshCaller,
+): { readonly sid: string | number; readonly gen: number } | undefined {
+	const sid = caller.claims?.[SESSION_CLAIM];
+	const gen = caller.claims?.[GENERATION_CLAIM];
+	const isId =
+		(typeof sid === "string" && sid !== "") ||
+		(typeof sid === "number" && Number.isInteger(sid));
+	return isId && Number.isInteger(gen) && (gen as number) >= 0
+		? { sid: sid as string | number, gen: gen as number }
+		: undefined;
+}
+
+/** Whether `session` is stored for the subject of `caller`. */
+const isSessionOf = (
+	session: Readonly<Record<string, unknown>> | undefined,
+	caller: RefreshCaller,
+): session is Readonly<Record<string, unknown>> =>
+	session !== undefined &&
+	session !== null &&
+	(typeof caller.subject === "string" || typeof caller.subject === "number") &&
+	idKeyOf(session.subject as string | number) === idKeyOf(caller.subject);
+
+/** Deletes the session `id`; one already gone is no error. */
+async function endSession(
+	repository: SessionsRepository,
+	id: unknown,
+): Promise<undefined> {
+	try {
+		await repository.delete(id);
+	} catch (error) {
+		if (!isNotFound(error)) throw error;
+	}
+	return undefined;
+}
+
+/**
+ * The function of a `run` step of `login` that opens a session for the
+ * entity that logged in, at generation 0; gives the session stored.
+ */
+const openSessionOf =
+	(sessions: AnyRepository) =>
+	(item: Readonly<Record<string, unknown>>, { dependencies }: RunOptions) => {
+		const Session = (
+			inspectRepository(sessions) as NonNullable<
+				ReturnType<typeof inspectRepository>
+			>
+		).entity as unknown as new (
+			values: unknown,
+		) => object;
+		return (dependencies.sessions as SessionsRepository).create(
+			new Session({ subject: item.id, generation: 0 }),
+		);
+	};
+
+/**
+ * The function of a `run` step of `refresh` that uses the session of a
+ * refresh token once: the session must be stored for the subject of the
+ * token, at the generation the token carries. Then 1 is added to it with
+ * `increment`, which the provider does atomically (one conditional write),
+ * and the token is accepted only if the generation stored after is the one
+ * it carries plus 1. A token of an older generation, or one that lost a race
+ * to another refresh of the same token, is a reuse: the session is deleted,
+ * so every refresh token of it, the newest too, is refused. Gives the
+ * session stored after, or `undefined` for a refusal.
+ */
+const useSession = async (
+	caller: RefreshCaller,
+	{ dependencies }: RunOptions,
+): Promise<Record<string, unknown> | undefined> => {
+	const claims = sessionClaimsOf(caller);
+	if (!claims) return undefined;
+	const repository = dependencies.sessions as SessionsRepository;
+	const session = await repository.findById(claims.sid);
+	if (!isSessionOf(session, caller)) return undefined;
+	if (session.generation !== claims.gen) {
+		return endSession(repository, claims.sid);
+	}
+	let stored: Record<string, unknown>;
+	try {
+		stored = await repository.increment(claims.sid, { generation: 1 });
+	} catch (error) {
+		// Ended since it was read, by a reuse or a logout.
+		if (isNotFound(error)) return undefined;
+		throw error;
+	}
+	if (stored.generation !== claims.gen + 1) {
+		return endSession(repository, claims.sid);
+	}
+	return stored;
+};
+
+/**
+ * The function of a `run` step of `logout` that ends the session of a
+ * refresh token: verified as the logins and refreshes of `sessions` sign
+ * them, for the entity of `entity`. A token that does not verify, or names
+ * no session of its subject, changes nothing.
+ */
+const closeSessionOf =
+	(sessions: AnyRepository, entity: object) =>
+	async (refreshToken: unknown, { dependencies }: RunOptions) => {
+		let caller: RefreshCaller | undefined;
+		for (const verifier of sessionVerifiers.get(sessions) ?? []) {
+			if (verifier.entity !== entity) continue;
+			try {
+				caller = await verifier.verify(String(refreshToken));
+				break;
+			} catch (error) {
+				if (!(error instanceof Exception && error.is(Unauthenticated))) {
+					throw error;
+				}
+			}
+		}
+		const claims = caller && sessionClaimsOf(caller);
+		if (!caller || !claims) return;
+		const repository = dependencies.sessions as SessionsRepository;
+		const session = await repository.findById(claims.sid);
+		if (isSessionOf(session, caller)) await endSession(repository, claims.sid);
+	};
+
 /**
  * `token` of `logout` and `changePassword`, which read only `versionFrom`:
  * the token options of `login` (checked as such), or `{ versionFrom }`
@@ -303,9 +495,19 @@ function versionOptionOf(
  * What issues and verifies the tokens of the `token` option, checked;
  * `undefined` without the option.
  */
-function tokensOf(target: UseCaseTargetInfo, options: Options, verb: string) {
+function tokensOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+	verb: string,
+	sessions?: AnyRepository,
+) {
 	const given = options.token;
-	if (given === undefined) return undefined;
+	if (given === undefined) {
+		if (sessions === undefined) return undefined;
+		return target.unavailable(
+			"the option sessions keeps a session for each refresh token: it needs the option token with refresh",
+		);
+	}
 	const bad = jwtOptionsIssue(given, "the option token", TOKEN_KEYS, true);
 	if (bad) return target.unavailable(bad);
 	const {
@@ -339,6 +541,18 @@ function tokensOf(target: UseCaseTargetInfo, options: Options, verb: string) {
 			"the option token.versionFrom is carried by the refresh tokens: it needs token.refresh",
 		);
 	}
+	if (sessions !== undefined && refresh === undefined) {
+		return target.unavailable(
+			"the option sessions keeps a session for each refresh token: it needs token.refresh",
+		);
+	}
+	// The session already makes a refresh token usable once; rotating the
+	// version as well would end the sessions of every other device.
+	if (sessions !== undefined && version?.rotate) {
+		return target.unavailable(
+			"the option token.rotate cannot go with sessions: each session already rotates its refresh token, and rotating the token version would end the sessions of the other devices",
+		);
+	}
 	if (scopes !== undefined && !isTexts(scopes)) {
 		return target.unavailable(
 			"the option token.scopes must be a list of scopes",
@@ -360,6 +574,11 @@ function tokensOf(target: UseCaseTargetInfo, options: Options, verb: string) {
 		);
 	}
 	const claimKeys = Object.entries(claims ?? {});
+	if (version && claimKeys.some(([claim]) => claim === VERSION_CLAIM)) {
+		return target.unavailable(
+			`the option token.claims cannot name the claim "${VERSION_CLAIM}" with token.versionFrom: the tokens carry the token version in it`,
+		);
+	}
 	const registered = claimKeys.find(([claim]) => REGISTERED.has(claim));
 	if (registered) {
 		return target.unavailable(
@@ -380,19 +599,30 @@ function tokensOf(target: UseCaseTargetInfo, options: Options, verb: string) {
 		],
 		metaOf(target, options, verb).name,
 	);
-	const issue = async (entity: Record<string, unknown>) => {
+	// With sessions, the steps give the session after the entity; without, the
+	// second argument is the options of the `run` step, never a session.
+	const issue = async (
+		entity: Record<string, unknown>,
+		given?: Readonly<Record<string, unknown>>,
+	) => {
+		const session = sessions === undefined ? undefined : given;
 		const held = scopesFrom === undefined ? [] : entity[scopesFrom];
 		const subject = {
 			subject: String(entity.id),
 			scopes: [...new Set([...(scopes ?? []), ...(isTexts(held) ? held : [])])],
-			...(claimKeys.length > 0
+			// The access token carries the token version too, for the
+			// auth.check of a sink to compare with the stored one.
+			...(claimKeys.length > 0 || version
 				? {
-						claims: Object.fromEntries(
-							claimKeys.map(([claim, key]) => [
+						claims: Object.fromEntries([
+							...claimKeys.map(([claim, key]) => [
 								claim,
 								outputValueOf(entity[key]) as JsonValue,
 							]),
-						),
+							...(version
+								? [[VERSION_CLAIM, entity[version.key] as number]]
+								: []),
+						]),
 					}
 				: {}),
 		};
@@ -403,10 +633,19 @@ function tokensOf(target: UseCaseTargetInfo, options: Options, verb: string) {
 						refreshToken: await jwt.sign(
 							{
 								subject: subject.subject,
-								...(version
+								...(version || session
 									? {
 											claims: {
-												[VERSION_CLAIM]: entity[version.key] as number,
+												...(version
+													? { [VERSION_CLAIM]: entity[version.key] as number }
+													: {}),
+												...(session
+													? {
+															[SESSION_CLAIM]: session.id as JsonValue,
+															[GENERATION_CLAIM]: session.generation as number,
+															[TOKEN_ID_CLAIM]: crypto.randomUUID(),
+														}
+													: {}),
 											},
 										}
 									: {}),
@@ -428,6 +667,22 @@ function tokensOf(target: UseCaseTargetInfo, options: Options, verb: string) {
 		};
 	};
 	return { issue, verifyRefresh, refresh: refresh !== undefined, version };
+}
+
+/**
+ * Records how the refresh tokens of a login or refresh that stores its
+ * sessions in `sessions` are verified, for `logout`; called once the use
+ * case compiled, so that one refused at declaration leaves nothing.
+ */
+function recordVerifier(
+	sessions: AnyRepository | undefined,
+	target: UseCaseTargetInfo,
+	verify: (token: string) => Promise<RefreshCaller>,
+): void {
+	if (sessions === undefined) return;
+	const known = sessionVerifiers.get(sessions) ?? [];
+	known.push({ entity: target.entity, verify });
+	sessionVerifiers.set(sessions, known);
 }
 
 /** The hash a login of an unknown email is checked against, by hasher: made once each, on first use. */
@@ -525,17 +780,19 @@ export const register = useCasePluginOf<"register", RegisterMaker>("register", {
 /** Gives the authenticatable entity of an email, when the password matches. */
 export const login = useCasePluginOf<"login", LoginMaker>("login", {
 	description:
-		"Gives the authenticatable entity of an email when the password matches, with a token (and a refresh token) for it when the option token is given.",
+		"Gives the authenticatable entity of an email when the password matches, with a token (and a refresh token) for it when the option token is given; with the option sessions, it stores a session for the device, which the refresh token names.",
 	...authenticatable(["findByEmail"]),
 	compile: (target, options) => {
-		checkOptions(target, options, ["as", "token"]);
-		const tokens = tokensOf(target, options, "Login");
+		checkOptions(target, options, ["as", "token", "sessions"]);
+		const sessions = sessionsOf(target, options);
+		const tokens = tokensOf(target, options, "Login", sessions);
 		const invalid = errorOf(
 			target,
 			options,
 			"invalid",
 			UseCaseInvalidCredentials,
 		);
+		if (tokens) recordVerifier(sessions, target, tokens.verifyRefresh);
 		return {
 			...metaOf(target, options, "Login"),
 			blueprint: fields(() => ({
@@ -547,7 +804,10 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 				...(tokens ? { token: StringProperty } : {}),
 				...(tokens?.refresh ? { refreshToken: StringProperty } : {}),
 			})),
-			dependencies: { repository: target.repository },
+			dependencies: {
+				repository: target.repository,
+				...(sessions ? { sessions } : {}),
+			},
 			errors: [invalid],
 			steps: [
 				{ find: "repository.findByEmail", args: ["$input.email"], as: "item" },
@@ -564,12 +824,22 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 					as: "matches",
 				},
 				{ ensure: "true", value: "$matches", error: invalid },
+				...(sessions
+					? [
+							{
+								run: "openSession",
+								fn: openSessionOf(sessions),
+								args: ["$item"],
+								as: "session",
+							},
+						]
+					: []),
 				...(tokens
 					? [
 							{
 								run: "issueTokens",
 								fn: tokens.issue,
-								args: ["$item"],
+								args: sessions ? ["$item", "$session"] : ["$item"],
 								as: "tokens",
 							},
 						]
@@ -752,11 +1022,12 @@ function versionSteps(
 /** Exchanges a refresh token for new tokens. */
 export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 	description:
-		"Exchanges a refresh token issued by login for a new token and a new refresh token, for the entity it names, if it still exists (and, with token.versionFrom, if the version it carries is the stored one; with token.rotate, it adds 1 to it, so a refresh token is used once). Experimental.",
+		"Exchanges a refresh token issued by login for a new token and a new refresh token, for the entity it names, if it still exists (and, with token.versionFrom, if the version it carries is the stored one; with token.rotate, it adds 1 to it, so a refresh token is used once; with sessions, it uses the session of the token once and ends it when a refresh token is used again). Experimental.",
 	requires: { actions: ["findById"] },
 	compile: (target, options) => {
-		checkOptions(target, options, ["token"]);
-		const tokens = tokensOf(target, options, "Refresh");
+		checkOptions(target, options, ["token", "sessions"]);
+		const sessions = sessionsOf(target, options);
+		const tokens = tokensOf(target, options, "Refresh", sessions);
 		if (!tokens?.refresh) {
 			return target.unavailable(
 				"it needs the option token with refresh, the same login was given",
@@ -774,6 +1045,7 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 			"invalid",
 			UseCaseInvalidCredentials,
 		);
+		recordVerifier(sessions, target, tokens.verifyRefresh);
 		return {
 			...metaOf(target, options, "Refresh"),
 			blueprint: fields(() => ({ refreshToken: StringProperty })),
@@ -781,7 +1053,10 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 				token: StringProperty,
 				refreshToken: StringProperty,
 			})),
-			dependencies: { repository: target.repository },
+			dependencies: {
+				repository: target.repository,
+				...(sessions ? { sessions } : {}),
+			},
 			errors: [invalid],
 			steps: [
 				{
@@ -797,10 +1072,26 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
 				},
 				{ ensure: "exists", value: "$item", error: invalid },
 				...(version ? versionSteps(version, invalid) : []),
+				// After every other check: a refusal before it leaves the
+				// session as it was.
+				...(sessions
+					? [
+							{
+								run: "useSession",
+								fn: useSession,
+								args: ["$caller"],
+								as: "session",
+							},
+							{ ensure: "exists", value: "$session", error: invalid },
+						]
+					: []),
 				{
 					run: "issueTokens",
 					fn: tokens.issue,
-					args: [version?.rotate ? "$rotated" : "$item"],
+					args: [
+						version?.rotate ? "$rotated" : "$item",
+						...(sessions ? ["$session"] : []),
+					],
 					as: "tokens",
 				},
 				{
@@ -820,9 +1111,10 @@ export const refresh = useCasePluginOf<"refresh", RefreshMaker>("refresh", {
  */
 export const logout = useCasePluginOf<"logout", LogoutMaker>("logout", {
 	description:
-		"Gives an empty token and refresh token: a route whose setCookie sends them removes the cookies. With token.versionFrom, it first adds 1 to the token version of the caller, so that no refresh token issued before refreshes; an access token stays valid until it expires. Experimental.",
+		"Gives an empty token and refresh token: a route whose setCookie sends them removes the cookies. With token.versionFrom, it first adds 1 to the token version of the caller, so that no refresh token issued before refreshes; an access token stays valid until it expires. With sessions, it takes the refresh token and ends its session only. Experimental.",
 	compile: (target, options) => {
-		checkOptions(target, options, ["token", "owner"]);
+		checkOptions(target, options, ["token", "owner", "sessions"]);
+		const sessions = sessionsOf(target, options);
 		const version = versionOptionOf(target, options, "logout");
 		const owner = version ? ownerOf(target, options) : undefined;
 		if (!version && options.owner !== undefined) {
@@ -837,18 +1129,33 @@ export const logout = useCasePluginOf<"logout", LogoutMaker>("logout", {
 		}
 		return {
 			...metaOf(target, options, "Logout"),
-			blueprint: fields(() => ({})),
+			// With sessions, the refresh token names the session it ends.
+			blueprint: fields(() => ({
+				...(sessions ? { refreshToken: StringProperty } : {}),
+			})),
 			response: fields(() => ({
 				token: StringProperty,
 				refreshToken: StringProperty,
 			})),
-			...(owner && version
+			...(owner && version ? contextOf(owner) : {}),
+			...(sessions || version
 				? {
-						...contextOf(owner),
-						dependencies: { repository: target.repository },
+						dependencies: {
+							...(version ? { repository: target.repository } : {}),
+							...(sessions ? { sessions } : {}),
+						},
 					}
 				: {}),
 			steps: [
+				...(sessions
+					? [
+							{
+								run: "endSession",
+								fn: closeSessionOf(sessions, target.entity),
+								args: ["$input.refreshToken"],
+							},
+						]
+					: []),
 				...(owner && version
 					? [
 							{
