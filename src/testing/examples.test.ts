@@ -143,6 +143,20 @@ describe("exampleOf", () => {
 		).toEqual(["undeclared_key"]);
 	});
 
+	test("keeps a __proto__ key of the overrides a key, which the blueprint rejects (#310)", () => {
+		const overrides = JSON.parse('{"__proto__": {"polluted": true}}');
+		let thrown: unknown;
+		try {
+			const value = exampleOf(Address, overrides) as Record<string, unknown>;
+			expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
+			expect(value.polluted).toBeUndefined();
+		} catch (error) {
+			thrown = error;
+		}
+		expect(thrown).toBeInstanceOf(InvalidBlueprintValue);
+		expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+	});
+
 	test("throws MissingSample naming the key of a required property without a default (#310)", () => {
 		const Code = propertyOf({ name: "code", schema: Type.String() });
 		const Order = blueprintOf(() => ({

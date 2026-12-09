@@ -98,4 +98,42 @@ describe("testApplicationOf({ ids })", () => {
 			InvalidApplicationDeclaration,
 		);
 	});
+
+	test("refuses runtime: null with ids, as without them (#310)", async () => {
+		await expect(
+			testApplicationOf(App, { ids: sequentialIds(), runtime: null as never }),
+		).rejects.toThrow(InvalidApplicationDeclaration);
+	});
+
+	test("keeps each counter apart when runs of two ids apps and a plain one interleave (#310)", async () => {
+		configure({ idGenerator: () => "01a173d2-051c-77bb-8166-a371e999573e" });
+		await using first = await testApplicationOf(App, { ids: sequentialIds() });
+		await using second = await testApplicationOf(App, {
+			ids: sequentialIds(),
+		});
+		await using plain = await testApplicationOf(App);
+
+		const runs = await Promise.all(
+			[1, 2, 3].flatMap((n) => [
+				first.run(AddNote, { title: `first ${n}` }),
+				second.run(AddNote, { title: `second ${n}` }),
+				plain.run(AddNote, { title: `plain ${n}` }),
+			]),
+		);
+		const ids = (prefix: string) =>
+			runs
+				.map(({ note }) => note)
+				.filter((note) => note.title.startsWith(prefix))
+				.map((note) => note.id)
+				.sort();
+		expect(ids("first")).toEqual([
+			"00000000-0000-7000-8000-000000000001",
+			"00000000-0000-7000-8000-000000000002",
+			"00000000-0000-7000-8000-000000000003",
+		]);
+		expect(ids("second")).toEqual(ids("first"));
+		expect(new Set(ids("plain"))).toEqual(
+			new Set(["01a173d2-051c-77bb-8166-a371e999573e"]),
+		);
+	});
 });

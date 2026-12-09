@@ -116,10 +116,15 @@ export async function testApplicationOf<
 		if (typeof ids !== "function") {
 			invalid("Expected ids to be an id generator, such as sequentialIds().");
 		}
-		if (runtime?.idGenerator !== undefined) {
+		// A runtime that is not an object is left as given, so that the
+		// application refuses it, as it does without ids.
+		const merges =
+			runtime === undefined ||
+			(typeof runtime === "object" && runtime !== null);
+		if (merges && runtime?.idGenerator !== undefined) {
 			invalid("Give ids or runtime.idGenerator, not both.");
 		}
-		runtime = { ...runtime, idGenerator: ids };
+		if (merges) runtime = { ...runtime, idGenerator: ids };
 	}
 	if (
 		provider !== undefined &&

@@ -89,9 +89,23 @@ function withOverrides(
 	const value = { ...samples };
 	for (const [key, given] of Object.entries(overrides)) {
 		if (given === undefined) delete value[key];
-		else value[key] = given;
+		else put(value, key, given);
 	}
 	return value;
+}
+
+/**
+ * Sets `key` of `target` as an own property: a `__proto__` key given in
+ * overrides (from `JSON.parse`) stays a key, which the blueprint rejects,
+ * instead of setting the prototype.
+ */
+function put(target: Record<string, unknown>, key: string, value: unknown) {
+	Object.defineProperty(target, key, {
+		value,
+		writable: true,
+		enumerable: true,
+		configurable: true,
+	});
 }
 
 function checkBlueprint(blueprint: unknown, source: string): void {
@@ -272,9 +286,10 @@ export function factoryOf<Class extends AnyRecordClass>(
 		uniqueCounts.set(Class, u);
 		const given: Record<string, unknown> = {};
 		for (const [key, value] of Object.entries(defaults)) {
-			given[key] = isSequence(value) ? value[SequenceBrand](n) : value;
+			put(given, key, isSequence(value) ? value[SequenceBrand](n) : value);
 		}
-		Object.assign(given, overrides);
+		for (const [key, value] of Object.entries(overrides))
+			put(given, key, value);
 		const skip = new Set([...identity, ...Object.keys(given)]);
 		const value = samplesOf(blueprint, [], skip);
 		for (const key of unique) {
