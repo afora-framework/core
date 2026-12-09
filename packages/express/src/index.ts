@@ -22,7 +22,7 @@ import createExpress, {
 /**
  * The options of the `express` sink: those of every sink that serves HTTP
  * (`basePath`, `route`, `responses`, `requestId`, `security`, `docs`,
- * `debug`, `context`, `auth`). JSON, so the stage can live in an
+ * `contracts`, `debug`, `context`, `auth`). JSON, so the stage can live in an
  * `afora.json`. The `variables` of `context` are what a middleware set in
  * `res.locals`, else on the request (`req.user`).
  */
@@ -195,8 +195,8 @@ function expressPath(path: string): string {
  * route table of the core (`compileRoutes`), as in every sink that serves
  * HTTP: the input from the body, the query, the path, headers and cookies,
  * the context, the access of each use case (401 and 403), statuses,
- * `application/problem+json` errors, the request id and the OpenAPI document
- * at `docs.path`.
+ * `application/problem+json` errors, the request id, the OpenAPI document
+ * at `docs.path` and the contracts at `contracts.path`.
  *
  * The body is read as text and parsed by the table, so it needs no
  * `express.json()`; behind one, the parsed body is used. `hooks` (the second
@@ -224,10 +224,11 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 				},
 			);
 		}
-		const docs = table.docs;
-		if (docs) {
-			app.get(docs.path, ...middlewares, (request, response) => {
-				send(response, docs.handle(requestOf(request, response)));
+		// The OpenAPI document and the contracts, when the options serve them.
+		for (const served of [table.docs, table.contracts]) {
+			if (!served) continue;
+			app.get(served.path, ...middlewares, (request, response) => {
+				send(response, served.handle(requestOf(request, response)));
 			});
 		}
 		if (!hooks?.app) {

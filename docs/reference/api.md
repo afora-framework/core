@@ -5515,7 +5515,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 99 exports.
+Tier: adapters. 100 exports.
 
 ### ApplicationDescription
 
@@ -6052,10 +6052,50 @@ only reads, coerces and runs:
   Errors are `application/problem+json`, with the status of `statusOf`
   (the output `statuses` first). `requestId` puts the request id on every
   result, `notFound` and `failure` included.
-- `docs.path` serves the `openapi` document of the same operations.
+- `docs.path` serves the `openapi` document of the same operations, and
+  `contracts.path` their contracts (`contractsDocumentOf`).
 
 Throws `InvalidOutputStage` (source `settings.source`) as `operationRoutes`
-does, and when `docs.path` is taken by a `get` route.
+does, when `docs.path` or `contracts.path` is taken by a `get` route (or
+by each other), and when `contracts.include` names no operation.
+
+### contractsDocumentOf
+
+*function* · tier: adapters · `import { contractsDocumentOf } from "@afora/core/adapters"`
+
+The contracts of `operations` as an `afora.json` document (`version: 1`),
+what an HTTP sink serves at `contracts.path`: each listed use case with
+the route it is served at (`basePath` and `route` of `options` applied),
+its input and response written in place, its declared `errors`, and the
+records, entities and exceptions they name. Nothing else: no repository,
+provider, environment, step, `import` or exception message. A sensitive
+key is described by its type, never with a value.
+
+Without `options.contracts.access: "all"`, an operation with an `access`
+other than `{ public: true }` is left out; `options.contracts.include`
+lists only the operations it names (by id or use case name).
+
+**Throws** `InvalidOutputStage` as `operationRoutes` does.
+
+**Example**
+
+```ts
+import { blueprintOf, commandOf, outputOf, useCaseOf } from "@afora/core";
+import { contractsDocumentOf } from "@afora/core/adapters";
+
+const Ping = useCaseOf({
+	name: "Ping",
+	blueprint: blueprintOf(() => ({})),
+	response: blueprintOf((ctx) => ({ ok: ctx.boolean })),
+	steps: [{ return: { ok: true } }],
+});
+const output = outputOf({
+	name: "Api",
+	commands: [commandOf({ name: "Api", useCases: { ping: Ping } })],
+});
+const document = contractsDocumentOf(output.operations, { contracts: {} });
+document.useCases; // { Ping: { route: { method: "post", path: "/api/ping" }, input, response } }
+```
 
 ### diffSchemas
 

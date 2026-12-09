@@ -7,6 +7,7 @@ import { takeStatus } from "../use-case/status";
 import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
 import { coerceTextValues } from "./coerce";
+import { contractsDocumentFrom, DEFAULT_CONTRACTS_PATH } from "./contracts";
 import {
 	InvalidOutputStage,
 	Unauthenticated,
@@ -66,6 +67,7 @@ function onlyKeys(value: Obj, allowed: readonly string[], where: string) {
 export const HTTP_OPTION_KEYS = [
 	...ROUTE_OPTION_KEYS,
 	"docs",
+	"contracts",
 	"debug",
 	"maxParts",
 	"context",
@@ -94,7 +96,36 @@ export function httpOptionsIssue(
 	) {
 		return `Expected ${where}.maxParts to be a whole number, 1 or more.`;
 	}
-	const { docs, context, auth } = given;
+	const { docs, contracts, context, auth } = given;
+	if (contracts !== undefined) {
+		if (!isObject(contracts)) {
+			return `Expected ${where}.contracts to be an object: { path?, access?, include? }.`;
+		}
+		const contractsBad = onlyKeys(
+			contracts,
+			["path", "access", "include"],
+			`${where}.contracts`,
+		);
+		if (contractsBad) return contractsBad;
+		if (contracts.path !== undefined && !isServedPath(contracts.path)) {
+			return `Expected ${where}.contracts.path to be a path such as "/.afora/contracts".`;
+		}
+		if (
+			contracts.access !== undefined &&
+			contracts.access !== "public" &&
+			contracts.access !== "all"
+		) {
+			return `Expected ${where}.contracts.access to be "public" or "all".`;
+		}
+		const { include } = contracts;
+		if (
+			include !== undefined &&
+			(!Array.isArray(include) ||
+				include.some((name) => typeof name !== "string" || name === ""))
+		) {
+			return `Expected ${where}.contracts.include to be a list of operation ids or use case names.`;
+		}
+	}
 	if (auth !== undefined) {
 		if (
 			!isObject(auth) ||
@@ -146,11 +177,7 @@ export function httpOptionsIssue(
 			`${where}.docs`,
 		);
 		if (docsBad) return docsBad;
-		if (
-			typeof docs.path !== "string" ||
-			!docs.path.startsWith("/") ||
-			/[{}?#\s:*]/.test(docs.path)
-		) {
+		if (!isServedPath(docs.path)) {
 			return `Expected ${where}.docs.path to be a path such as "/openapi.json".`;
 		}
 		// info and servers are checked by the openapi sink, with its messages.
@@ -202,6 +229,13 @@ export function httpOptionsIssue(
 		}
 	}
 	return undefined;
+}
+
+/** Whether `path` can be the path of a document a sink serves: no parameter, query or pattern. */
+function isServedPath(path: unknown): path is string {
+	return (
+		typeof path === "string" && path.startsWith("/") && !/[{}?#\s:*]/.test(path)
+	);
 }
 
 /** A request id worth propagating: visible ASCII, at most 200 characters. */
@@ -352,10 +386,12 @@ function tokenCheckOf(
  *   Errors are `application/problem+json`, with the status of `statusOf`
  *   (the output `statuses` first). `requestId` puts the request id on every
  *   result, `notFound` and `failure` included.
- * - `docs.path` serves the `openapi` document of the same operations.
+ * - `docs.path` serves the `openapi` document of the same operations, and
+ *   `contracts.path` their contracts (`contractsDocumentOf`).
  *
  * Throws `InvalidOutputStage` (source `settings.source`) as `operationRoutes`
- * does, and when `docs.path` is taken by a `get` route.
+ * does, when `docs.path` or `contracts.path` is taken by a `get` route (or
+ * by each other), and when `contracts.include` names no operation.
  */
 export function compileRoutes(
 	operations: readonly OperationDescriptor[],
@@ -738,9 +774,53 @@ export function compileRoutes(
 		});
 	}
 
+	let contracts: RouteTable["contracts"];
+	if (options.contracts) {
+		const path = options.contracts.path ?? DEFAULT_CONTRACTS_PATH;
+		const collides = (reason: string) =>
+			new InvalidOutputStage({
+				source,
+				details: { reason: `${source}.contracts.path "${path}" ${reason}.` },
+			});
+		if (
+			compiled.some((route) => route.method === "get" && route.path === path)
+		) {
+			throw collides("collides with a GET operation route");
+		}
+		if (docs?.path === path) throw collides("is also docs.path");
+		for (const name of options.contracts.include ?? []) {
+			if (
+				!operations.some(
+					(operation) => operation.id === name || operation.useCase === name,
+				)
+			) {
+				throw new InvalidOutputStage({
+					source,
+					details: {
+						reason: `${source}.contracts.include names "${name}", which is no operation id nor use case of the output.`,
+					},
+				});
+			}
+		}
+		const text = JSON.stringify(
+			contractsDocumentFrom(operations, routes, options.contracts),
+		);
+		const headers = Object.freeze({ "content-type": JSON_TYPE });
+		contracts = Object.freeze({
+			path,
+			handle: (request?: Pick<HttpRequest, "header">): HttpResult => ({
+				status: 200,
+				headers: headersOf(headers, request),
+				cookies: NO_COOKIES,
+				body: text,
+			}),
+		});
+	}
+
 	return Object.freeze({
 		routes: Object.freeze(compiled),
 		...(docs ? { docs } : {}),
+		...(contracts ? { contracts } : {}),
 		notFound: (request?: Pick<HttpRequest, "header">) =>
 			problem(
 				{

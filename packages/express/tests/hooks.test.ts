@@ -160,3 +160,23 @@ describe("express sink: hooks", () => {
 		});
 	});
 });
+
+describe("express sink: contracts (#311)", () => {
+	test("serves the contracts with the option, and 404 without it (#311)", async () => {
+		const served = await call(build({ contracts: {} }), "/.afora/contracts", {
+			method: "GET",
+		});
+		expect(served.status).toBe(200);
+		const document = (await served.json()) as {
+			version: number;
+			useCases: Record<string, { route: unknown }>;
+		};
+		expect(document.version).toBe(1);
+		expect(document.useCases.Whoami?.route).toEqual({
+			method: "post",
+			path: "/whoami",
+		});
+		const absent = await call(build(), "/.afora/contracts", { method: "GET" });
+		expect(absent.status).toBe(404);
+	});
+});

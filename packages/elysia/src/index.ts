@@ -14,7 +14,7 @@ import { type AnyElysia, Elysia, NotFound } from "elysia";
 /**
  * The options of the `elysia` sink: those of every sink that serves HTTP
  * (`basePath`, `route`, `responses`, `requestId`, `security`, `docs`,
- * `debug`, `context`, `auth`). JSON, so the stage can live in an
+ * `contracts`, `debug`, `context`, `auth`). JSON, so the stage can live in an
  * `afora.json`. The `variables` of `context` are what a plugin put in the
  * context of the request (`derive`, `resolve`, `decorate`), else in the
  * `store`.
@@ -170,8 +170,8 @@ function elysiaPath(path: string): string {
  * route table of the core (`compileRoutes`), as in every sink that serves
  * HTTP: the input from the body, the query, the path, headers and cookies,
  * the context, the access of each use case (401 and 403), statuses,
- * `application/problem+json` errors, the request id and the OpenAPI document
- * at `docs.path`.
+ * `application/problem+json` errors, the request id, the OpenAPI document
+ * at `docs.path` and the contracts at `contracts.path`.
  *
  * The routes carry no Elysia schema: the blueprint of each use case
  * validates, once, and the body reaches the table as the text that was
@@ -210,10 +210,11 @@ export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({
 				(call) => route.handle(requestOf(call)).then(send),
 			);
 		}
-		const docs = table.docs;
-		if (docs) {
-			app = app.route("GET", docs.path, TEXT_BODY, (call) =>
-				send(docs.handle(requestOf(call))),
+		// The OpenAPI document and the contracts, when the options serve them.
+		for (const served of [table.docs, table.contracts]) {
+			if (!served) continue;
+			app = app.route("GET", served.path, TEXT_BODY, (call) =>
+				send(served.handle(requestOf(call))),
 			);
 		}
 		return app as unknown as AnyElysia;

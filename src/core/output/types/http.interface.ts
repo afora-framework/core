@@ -21,6 +21,23 @@ export interface HttpOptions extends RouteOptions {
 		readonly servers?: OpenAPISinkOptions["servers"];
 	};
 	/**
+	 * Serves the contracts of the same operations at `path`
+	 * (`/.afora/contracts` by default): an `afora.json` document with each
+	 * use case, its route, input, response and errors, and the records,
+	 * entities and exceptions they name, from which `afora-codegen client`
+	 * writes a typed client (see `contractsDocumentOf`). Off by default.
+	 *
+	 * `access: "public"` (the default) lists only the operations with no
+	 * `access` or `{ public: true }`; `"all"` lists the others too (that they
+	 * exist, never what they return). `include` lists only the operations it
+	 * names, by operation id (`"Users.register"`) or use case name.
+	 */
+	readonly contracts?: {
+		readonly path?: string;
+		readonly access?: "public" | "all";
+		readonly include?: readonly string[];
+	};
+	/**
 	 * Adds the `trace` to problems and the real `detail` to 5xx ones.
 	 *
 	 * @default false
@@ -155,6 +172,11 @@ export interface RouteTable {
 	readonly routes: readonly CompiledRoute[];
 	/** The route that serves the OpenAPI document, with `docs`. */
 	readonly docs?: {
+		readonly path: string;
+		handle(request?: Pick<HttpRequest, "header">): HttpResult;
+	};
+	/** The route that serves the contracts of the operations, with `contracts`. */
+	readonly contracts?: {
 		readonly path: string;
 		handle(request?: Pick<HttpRequest, "header">): HttpResult;
 	};

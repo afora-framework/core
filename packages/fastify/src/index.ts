@@ -19,7 +19,7 @@ import Fastify, {
 /**
  * The options of the `fastify` sink: those of every sink that serves HTTP
  * (`basePath`, `route`, `responses`, `requestId`, `security`, `docs`,
- * `debug`, `context`, `auth`). JSON, so the stage can live in an
+ * `contracts`, `debug`, `context`, `auth`). JSON, so the stage can live in an
  * `afora.json`. The `variables` of `context` are properties a hook set on
  * the request (`request.tenant`, after `decorateRequest`).
  */
@@ -131,8 +131,8 @@ function fastifyPath(path: string): string {
  * route table of the core (`compileRoutes`), as in every sink that serves
  * HTTP: the input from the body, the query, the path, headers and cookies,
  * the context, the access of each use case (401 and 403), statuses,
- * `application/problem+json` errors, the request id and the OpenAPI document
- * at `docs.path`.
+ * `application/problem+json` errors, the request id, the OpenAPI document
+ * at `docs.path` and the contracts at `contracts.path`.
  *
  * The routes live in a plugin of their own, where the body is read as text
  * (the table parses it, so an invalid one is a problem like the others), so
@@ -184,10 +184,11 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 						send(reply, await route.handle(requestOf(request))),
 				});
 			}
-			const docs = table.docs;
-			if (docs) {
-				scope.get(docs.path, (request, reply) =>
-					send(reply, docs.handle(requestOf(request))),
+			// The OpenAPI document and the contracts, when the options serve them.
+			for (const served of [table.docs, table.contracts]) {
+				if (!served) continue;
+				scope.get(served.path, (request, reply) =>
+					send(reply, served.handle(requestOf(request))),
 				);
 			}
 		});

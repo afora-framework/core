@@ -55,8 +55,8 @@ export {
 /**
  * The options of the `hono` sink. JSON, so the stage can live in an
  * `afora.json`: the options of every sink that serves HTTP (`basePath`,
- * `route`, `responses`, `requestId`, `security`, `docs`, `debug`,
- * `context`; the `variables` of `context` are what a Hono middleware set
+ * `route`, `responses`, `requestId`, `security`, `docs`, `contracts`,
+ * `debug`, `context`; the `variables` of `context` are what a Hono middleware set
  * with `c.set`), plus `webhooks`.
  */
 export interface HonoOptions extends HttpOptions {
@@ -339,7 +339,8 @@ function honoPath(path: string): string {
  *   status of `statusOf` (the output `statuses` first). An unknown route is
  *   a 404 problem, and anything thrown outside an operation a 500 one.
  *   `requestId` puts the request id on every response.
- * - `docs.path` serves the `openapi` document of the same operations.
+ * - `docs.path` serves the `openapi` document of the same operations, and
+ *   `contracts.path` their contracts (`contractsDocumentOf`).
  *
  * - `auth.check` reads, on each request with a token, the entity the token
  *   was issued for, and answers 401 when its token version changed or it
@@ -473,8 +474,11 @@ export const hono = sinkOf<Hono, HonoOptions, HonoHooks>({
 			});
 		}
 
-		const docs = table.docs;
-		if (docs) app.get(docs.path, (c) => send(docs.handle(requestOf(c))));
+		// The OpenAPI document and the contracts, when the options serve them.
+		for (const served of [table.docs, table.contracts]) {
+			if (served)
+				app.get(served.path, (c) => send(served.handle(requestOf(c))));
+		}
 
 		return app;
 	},

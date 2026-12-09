@@ -77,3 +77,21 @@ describe("elysia sink: hooks", () => {
 		});
 	});
 });
+
+describe("elysia sink: contracts (#311)", () => {
+	test("serves the contracts with the option, and 404 without it (#311)", async () => {
+		const served = await get(build({ contracts: {} }), "/.afora/contracts");
+		expect(served.status).toBe(200);
+		const document = (await served.json()) as {
+			version: number;
+			useCases: Record<string, { route: unknown }>;
+		};
+		expect(document.version).toBe(1);
+		expect(document.useCases.Whoami?.route).toEqual({
+			method: "get",
+			path: "/whoami",
+		});
+		const absent = await get(build(), "/.afora/contracts");
+		expect(absent.status).toBe(404);
+	});
+});
