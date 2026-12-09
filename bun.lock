@@ -149,6 +149,18 @@
         "typebox": "^1",
       },
     },
+    "packages/mvc": {
+      "name": "@afora/mvc",
+      "version": "27.1.0-beta.1",
+      "devDependencies": {
+        "@afora/hono": "workspace:*",
+        "@types/bun": "^1.4.4",
+        "hono": "^4.13.14",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.1.0-beta.1",
+      },
+    },
     "packages/otel": {
       "name": "@afora/otel",
       "version": "27.1.0-beta.1",
@@ -199,6 +211,8 @@
     "@afora/hono": ["@afora/hono@workspace:packages/hono"],
 
     "@afora/mcp": ["@afora/mcp@workspace:packages/mcp"],
+
+    "@afora/mvc": ["@afora/mvc@workspace:packages/mvc"],
 
     "@afora/otel": ["@afora/otel@workspace:packages/otel"],
 
