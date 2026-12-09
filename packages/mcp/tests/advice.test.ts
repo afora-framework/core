@@ -67,10 +67,7 @@ export const App = applicationOf({
 `;
 
 const adviceOf = async (pieces: Pieces) => {
-	const client = await setup(
-		{ "src/app.ts": appOf(pieces) },
-		"src/app.ts#App",
-	);
+	const client = await setup({ "src/app.ts": appOf(pieces) }, "src/app.ts#App");
 	const { isError, data } = await client.call("afora_project");
 	expect(isError, JSON.stringify(data)).toBe(false);
 	return data;
@@ -133,7 +130,7 @@ describe("advice of afora_project", () => {
 	});
 
 	test("a use case with no dependency at all is not advised (#263)", async () => {
-		const data = await adviceOf({ useCase: "" });
+		const data = await adviceOf({ useCase: 'description: "Pure."' });
 		expect(data.advice).toEqual([]);
 	});
 
@@ -144,7 +141,11 @@ describe("advice of afora_project", () => {
 		});
 		expect(
 			data.advice.map((item: { code: string }) => item.code).sort(),
-		).toEqual(["scans_allowed", "update_not_versioned", "use_case_wraps_client"]);
+		).toEqual([
+			"scans_allowed",
+			"update_not_versioned",
+			"use_case_wraps_client",
+		]);
 		for (const item of data.advice) {
 			expect(Object.keys(item).sort()).toEqual(["code", "message", "path"]);
 		}
@@ -174,13 +175,19 @@ describe("advice of afora_project", () => {
 		expect(data.source).toBe("file");
 		expect(
 			data.advice.map((item: { code: string }) => item.code).sort(),
-		).toEqual(["scans_allowed", "update_not_versioned", "use_case_wraps_client"]);
+		).toEqual([
+			"scans_allowed",
+			"update_not_versioned",
+			"use_case_wraps_client",
+		]);
 	});
 
 	test("a clean file has advice: [] (#263)", async () => {
 		const spec = {
 			name: "docs",
-			entities: { Doc: { versioned: true, fields: { title: { type: "text" } } } },
+			entities: {
+				Doc: { versioned: true, fields: { title: { type: "text" } } },
+			},
 			repositories: {
 				Docs: { entity: "Doc", actions: ["create", "findById", "update"] },
 			},

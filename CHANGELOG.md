@@ -8,6 +8,10 @@ The same blueprints on the server and in a client: `@afora/core/client`, `safePa
 
 An application that `afora.json` describes further: entities with methods and the events they raise, the wire type of an id, and the parents of an entity, which the delete of a parent cascades to or is refused by. A standard `list` filtered by the keys of a parent, a `create` whose `before` computes keys the input does not take, a journal of the migration plans a provider applied, and MCP tools served over HTTP.
 
+### Advice in `afora_project` (#263)
+
+- `afora_project` of `@afora/mcp` gives `advice`: repositories that list with no declared indexes, `update` on an entity that is not `versioned`, and hand-written use cases that may be a `serviceOf`. Advice, never an error. See [`@afora/mcp`](packages/mcp/README.md#advice).
+
 ### Behavior changes
 
 - `invoke` of an output's operation without access rules passes only the context and the caller to its command, as an operation with `access` does (#175). See [Outputs](docs/outputs.md).

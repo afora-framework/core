@@ -20,6 +20,8 @@ interface UseCaseFacts {
 	readonly access?: Json;
 	readonly input?: readonly string[];
 	readonly ids?: UseCaseIds;
+	/** Hand-written, depends on no repository, use case or service, and on an environment. */
+	readonly wrapsClient?: true;
 }
 
 /** The id strategies of an entity, as `entities.<Name>.id` names them. */
@@ -85,6 +87,20 @@ export interface RouteView {
 	readonly access: string;
 }
 
+/**
+ * Something that may be done with what the project has now, never an error:
+ * `code` is stable, `path` is where in the project (as `SpecIssue.path`).
+ */
+interface AdviceView {
+	readonly code:
+		| "scans_allowed"
+		| "update_not_versioned"
+		| "use_case_wraps_client";
+	readonly path: readonly string[];
+	/** What to use instead, and the page of docs that says how. */
+	readonly message: string;
+}
+
 /** What `afora_project` gives: the project as a map. */
 export interface ProjectView {
 	readonly name?: string;
@@ -129,6 +145,8 @@ export interface ProjectView {
 	}[];
 	/** What deserves a look: operations that are open, or closed for lack of an authenticator. */
 	readonly notes: readonly string[];
+	/** What the core has that the project does not use (see `AdviceView`); `[]` when nothing. */
+	readonly advice: readonly AdviceView[];
 }
 
 /**
@@ -187,6 +205,61 @@ function accessText(access: Json | undefined): string {
 	if (isObject(access.owner))
 		parts.push(`owner: ${String(access.owner.input)}`);
 	return parts.join("; ");
+}
+
+/** The repository actions that list: they read many rows. */
+const isListing = (action: string) =>
+	action === "findMany" ||
+	action === "findPage" ||
+	action === "findCursor" ||
+	action.startsWith("findManyBy");
+
+/**
+ * Advice from what the project declares. Each rule reads only what both
+ * `describe()` and `afora.json` give: the provider capabilities are not
+ * among them, so `scans_allowed` is a repository that lists, keeps the
+ * default `scans: "allow"` and declares no `indexes`.
+ */
+function adviceOf(facts: ProjectFacts): AdviceView[] {
+	const advice: AdviceView[] = [];
+	for (const [name, repository] of Object.entries(facts.repositories)) {
+		const actions = Array.isArray(repository.actions)
+			? (repository.actions as string[])
+			: [];
+		const scans = repository.scans ?? "allow";
+		const indexed =
+			isObject(repository.indexes) &&
+			Object.keys(repository.indexes).length > 0;
+		const listing = actions.filter(isListing);
+		if (listing.length > 0 && scans === "allow" && !indexed) {
+			advice.push({
+				code: "scans_allowed",
+				path: ["repositories", name],
+				message: `The repository "${name}" has ${listing.join(", ")} and no declared indexes, with scans "allow": a provider without capabilities.indexes reads the whole table for each. Declare \`indexes\` for the queries it serves and set \`scans: "warn"\` or \`"reject"\`, on a provider that serves them (see docs/repositories.md#indexes).`,
+			});
+		}
+		const entity =
+			typeof repository.entity === "string"
+				? facts.entities[repository.entity]
+				: undefined;
+		if (actions.includes("update") && entity && entity.versioned !== true) {
+			advice.push({
+				code: "update_not_versioned",
+				path: ["repositories", name],
+				message: `The repository "${name}" has update and its entity "${repository.entity}" is not versioned: two writers overwrite each other's changes. Use \`versioned: true\` on the entity, so an update with a stale version throws RepositoryConcurrencyConflict (see docs/entities.md#versioned-entities).`,
+			});
+		}
+	}
+	for (const [name, useCase] of Object.entries(facts.useCases)) {
+		if (useCase.wrapsClient) {
+			advice.push({
+				code: "use_case_wraps_client",
+				path: ["useCases", name],
+				message: `The use case "${name}" is written by hand, depends on an environment and on no repository, use case or service: if it only wraps a client of something outside, make that a \`serviceOf\` and depend on it, so a test replaces it without a use case of its own (see docs/use-cases.md#services).`,
+			});
+		}
+	}
+	return advice;
 }
 
 const HTTP_SINKS = ["hono", "fastify", "express", "elysia", "openapi"];
@@ -319,6 +392,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 		operations,
 		outputs,
 		notes,
+		advice: adviceOf(facts),
 	};
 }
 
@@ -353,8 +427,24 @@ export function projectViewOfSpec(
 			isObject(value.input) && isObject(value.input.fields)
 				? Object.keys(value.input.fields)
 				: undefined;
+		const dependencies = isObject(value.dependencies)
+			? Object.values(value.dependencies)
+			: [];
+		const known = (key: string, dependency: unknown) =>
+			typeof dependency === "string" && dependency in collection(key);
 		useCases[name] = {
 			implementation,
+			...(implementation === "code" &&
+			dependencies.length > 0 &&
+			dependencies.some((dep) => known("environments", dep)) &&
+			!dependencies.some(
+				(dep) =>
+					known("repositories", dep) ||
+					known("useCases", dep) ||
+					known("services", dep),
+			)
+				? { wrapsClient: true as const }
+				: {}),
 			...(typeof value.description === "string"
 				? { description: value.description }
 				: {}),
@@ -527,6 +617,11 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 		const kind = isObject(value.implementation)
 			? value.implementation.kind
 			: undefined;
+		const kinds = isObject(value.dependencies)
+			? Object.values(value.dependencies).map((dependency) =>
+					isObject(dependency) ? dependency.kind : undefined,
+				)
+			: [];
 		useCases[name] = {
 			implementation:
 				typeof generic === "string"
@@ -534,6 +629,15 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 					: kind === "steps"
 						? "steps"
 						: "code",
+			...(kind === "opaque" &&
+			typeof generic !== "string" &&
+			kinds.includes("environment") &&
+			!kinds.some(
+				(each) =>
+					each === "repository" || each === "use-case" || each === "service",
+			)
+				? { wrapsClient: true as const }
+				: {}),
 			...(typeof value.description === "string"
 				? { description: value.description }
 				: {}),
@@ -580,12 +684,18 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			fields: value.fields,
 			plugins: value.plugins,
 			id: describedStrategyOf(value),
+			versioned: value.versioned,
 		};
 	}
 	const repositories: Record<string, Json> = {};
 	for (const [name, value] of Object.entries(collection("repositories"))) {
 		if (!isObject(value)) continue;
-		repositories[name] = { entity: value.entity, actions: value.actions };
+		repositories[name] = {
+			entity: value.entity,
+			actions: value.actions,
+			scans: value.scans,
+			indexes: value.indexes,
+		};
 	}
 	return viewOf({
 		...(typeof source.name === "string" ? { name: source.name } : {}),
