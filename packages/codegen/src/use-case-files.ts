@@ -12,6 +12,9 @@ export const USE_CASE_FILE_SUFFIX = ".use-case.ts";
 /** The suffix of the file of an entity a hand-written class needs (its `<Name>Base`, or a generated entity). */
 const ENTITY_FILE_SUFFIX = ".entity.ts";
 
+/** The suffix of the file of the `<Name>Base` of a record with a class written by hand. */
+const RECORD_FILE_SUFFIX = ".record.ts";
+
 /**
  * The names of the files `generate` can write, in the output directory, besides
  * `<kebab-name>.use-case.ts`: one per use case a hand-written class needs (see `useCaseFiles`).
@@ -89,9 +92,15 @@ export function useCaseFileOf(name: string): string {
 	return `${kebabOf(name)}${USE_CASE_FILE_SUFFIX}`;
 }
 
-/** The file of an entity kept out of `entities.ts`: `BookingSlot` -> `booking-slot.entity.ts`. */
-function entityFileOf(name: string): string {
-	return `${kebabOf(name)}${ENTITY_FILE_SUFFIX}`;
+/**
+ * The file of an entity kept out of `entities.ts` (`BookingSlot` ->
+ * `booking-slot.entity.ts`), or of a record kept out of `records.ts`
+ * (`Address` -> `address.record.ts`).
+ */
+function classFileOf(decl: Decl): string {
+	const suffix =
+		decl.kind === "record" ? RECORD_FILE_SUFFIX : ENTITY_FILE_SUFFIX;
+	return `${kebabOf(decl.name)}${suffix}`;
 }
 
 /** The names of the use cases a use case declaration depends on (its own or a standard one's options). */
@@ -299,7 +308,7 @@ function importedModules(
 /**
  * An import of the spec (relative to the output directory `dir`) that is a
  * file the generator writes there (`generated_file`): one of
- * `GENERATED_FILES`, or the `<kebab-name>.use-case.ts` or `<kebab-name>.entity.ts` of one of `files`. The
+ * `GENERATED_FILES`, or the `<kebab-name>.use-case.ts`, `<kebab-name>.entity.ts` or `<kebab-name>.record.ts` of one of `files`. The
  * generator would overwrite it, so the hand-written code has to live in a file
  * of another name.
  */
@@ -367,9 +376,15 @@ const MERGE_ORDER: readonly KindFile[] = [
 	"entities.ts",
 ];
 
-/** Whether `decl` is an entity of this spec with a class written by hand. */
-export const isImportedEntity = (decl: Decl | undefined): boolean =>
-	decl?.kind === "entity" && decl.via === undefined && isImported(decl.spec);
+/** Whether `decl` is an entity or a record of this spec with a class written by hand. */
+export const isImportedClass = (decl: Decl | undefined): boolean =>
+	(decl?.kind === "entity" || decl?.kind === "record") &&
+	decl.via === undefined &&
+	isImported(decl.spec);
+
+/** The collection of the spec an entity or a record is declared in. */
+const collectionOf = (decl: Decl | undefined): "entities" | "records" =>
+	decl?.kind === "record" ? "records" : "entities";
 
 /** The names a declaration uses: a repository its entity, relations, environments and parents; the others the types of their fields. */
 function namesUsedBy(decl: Decl): string[] {
@@ -453,13 +468,14 @@ export function fileLayoutOf(
 }
 
 /**
- * The entities that get a file of their own instead of `entities.ts`, by
- * name: every one with a class written by hand (its `<Name>Base`, which the
- * class extends), and every generated entity such a base needs through its
- * fields, at any depth of blueprints and records. None of these files
- * imports `entities.ts`, so `entities.ts` can name a class written by hand.
+ * The entities and records that get a file of their own instead of
+ * `entities.ts` or `records.ts`, by name: every one with a class written by
+ * hand (its `<Name>Base`, which the class extends), and every generated
+ * entity such a base needs through its fields, at any depth of blueprints and
+ * records. None of these files imports `entities.ts`, so `entities.ts` can
+ * name a class written by hand.
  */
-export function entityFiles(
+export function classFiles(
 	own: readonly Decl[],
 	scope: Scope,
 ): Map<string, string> {
@@ -481,15 +497,15 @@ export function entityFiles(
 	};
 	const visitEntity = (decl: Decl): void => {
 		if (files.has(decl.name)) return;
-		files.set(decl.name, entityFileOf(decl.name));
+		files.set(decl.name, classFileOf(decl));
 		visitFields(decl, new Set());
 	};
-	for (const decl of own) if (isImportedEntity(decl)) visitEntity(decl);
+	for (const decl of own) if (isImportedClass(decl)) visitEntity(decl);
 	return new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
-/** The module of the class written by hand of an entity. */
-function entityModule(decl: Decl): string | undefined {
+/** The module of the class written by hand of an entity or a record. */
+function classModule(decl: Decl): string | undefined {
 	const ref = parseImportRef(
 		(decl.spec.implementation as { import?: unknown } | undefined)?.import,
 	);
@@ -505,12 +521,12 @@ function entityFunctionModules(decl: Decl): string[] {
 }
 
 /**
- * The problems of the files of `entityFiles`: two entities whose files would
+ * The problems of the files of `classFiles`: two entities or records whose files would
  * have the same name (`file_collision`), and a loop of imports
  * (`import_cycle`) between the files of blueprints, records and entities and
  * the modules of the classes written by hand, as `fileOf` lays them out.
  */
-export function entityFileIssues(
+export function classFileIssues(
 	files: ReadonlyMap<string, string>,
 	own: readonly Decl[],
 	scope: Scope,
@@ -522,7 +538,7 @@ export function entityFileIssues(
 		const seen = byFile.get(file);
 		if (seen !== undefined) {
 			issues.push({
-				path: ["entities", name],
+				path: [collectionOf(scope.decls.get(name)), name],
 				code: "file_collision",
 				message: `"${name}" and "${seen}" would both be generated as ${file} (a class written by hand needs them, so each has a file of its own, named in lowercase kebab-case). Rename one of them.`,
 			});
@@ -540,8 +556,8 @@ export function entityFileIssues(
 	// A module of a class written by hand -> the file of the base it extends.
 	const modules = new Set<string>();
 	for (const decl of own) {
-		if (!isImportedEntity(decl)) continue;
-		const module = entityModule(decl);
+		if (!isImportedClass(decl)) continue;
+		const module = classModule(decl);
 		if (module === undefined) continue;
 		modules.add(module);
 		edge(`module ${module}`, fileOf(decl.name));
@@ -560,8 +576,8 @@ export function entityFileIssues(
 		for (const name of fields ? typesIn(fields) : []) {
 			const target = scope.decls.get(name);
 			if (target === undefined || target.via !== undefined) continue;
-			if (isImportedEntity(target)) {
-				const module = entityModule(target);
+			if (isImportedClass(target)) {
+				const module = classModule(target);
 				if (module !== undefined) edge(from, `module ${module}`);
 			} else edge(from, fileOf(name));
 		}
@@ -578,23 +594,22 @@ export function entityFileIssues(
 		true,
 	);
 	if (found === undefined) return issues;
-	// Where to report it: the entity whose class closes the loop, else the first entity file in it.
+	// Where to report it: the entity or record whose class closes the loop, else the first file of one in it.
 	const entityOfFile = new Map([...files].map(([name, file]) => [file, name]));
 	const at = found.findIndex((node) => node.startsWith("module "));
 	const baseFile = at >= 0 ? found[at + 1] : undefined;
 	const name =
 		(baseFile !== undefined ? entityOfFile.get(baseFile) : undefined) ??
 		found.map((node) => entityOfFile.get(node)).find((n) => n !== undefined);
-	const imported = isImportedEntity(
-		name === undefined ? undefined : scope.decls.get(name),
-	);
+	const named = name === undefined ? undefined : scope.decls.get(name);
+	const imported = isImportedClass(named);
 	issues.push({
 		path:
 			name === undefined
 				? ["entities"]
 				: imported && baseFile !== undefined
-					? ["entities", name, "implementation"]
-					: ["entities", name],
+					? [collectionOf(named), name, "implementation"]
+					: [collectionOf(named), name],
 		code: "import_cycle",
 		message: `The generated files would import each other in a loop: ${found
 			.map((node) =>

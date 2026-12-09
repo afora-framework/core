@@ -125,7 +125,12 @@ describe("afora_project", () => {
 		expect(data.source).toBe("app");
 		expect(data.name).toBe("blog");
 		expect(data.entities).toEqual([
-			{ name: "Post", fields: ["slug", "title"], plugins: [] },
+			{
+				name: "Post",
+				fields: ["slug", "title"],
+				plugins: [],
+				id: { strategy: "uuid7", wire: "string" },
+			},
 		]);
 		expect(data.repositories).toEqual([
 			{ name: "Posts", entity: "Post", actions: ["findBySlug", "create"] },

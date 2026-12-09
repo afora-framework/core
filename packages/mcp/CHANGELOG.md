@@ -4,12 +4,14 @@
 
 ### Added
 
+- `afora_project` gives each entity `id: { strategy, wire }` (`uuid7`, `uuid`, `key` or `serial`; `string` or `integer` on the wire) and each operation `ids: { input, response }`, the paths that hold an id with their wire type (`{}` when there are none), read from `afora.json` or from the application's `describe()`. Its `drift` reports an entity whose id strategy differs between them (#189).
 - `fetch(request)`, a new member of what an `mcpTools` output builds (`const mcp = Tools.build()`), serves the tools over Streamable HTTP, stateless, on web `Request` and `Response` (Bun, Node >= 22, Workers). Only `POST` is accepted (405 with `Allow: POST` otherwise). With an authenticator (the `auth` option or the `authenticator` hook), a request without a principal is a 401 with `WWW-Authenticate` before the handshake, so the whole endpoint is private; only headers reach the authenticator, so a token read from a cookie alone does not apply. Each tool still checks the access its use case declares. See [Serve over HTTP](README.md#serve-over-http) (#245).
 - `requiredScopes`, an option of `mcpTools`: a principal that lacks any of the scopes listed is a 403 with `error="insufficient_scope"`. It needs an authenticator (#245).
 - `afora_project` reads a stage that `afora.json` names by an import (`{ "import": "./stages.ts#api" }`) from the application when it is known, so its sink, options and hooks show as for a stage written in JSON. With `compare: false` the application is not imported and the stage stays opaque (#217).
 
 ### Changed
 
+- The guide and the description of `afora_spec_write` say that a record takes `implementation`, a class written by hand, as an entity does (#200).
 - The guide of the server says that registering a command in an application registers the use cases it holds, so an agent no longer lists them in `useCases` as well (#194).
 - The `mcpTools` sink imports `jwtOf` from `@afora/core/adapters`, where it is now stable, and [the README](README.md#expose-an-output-as-mcp-tools) no longer calls the `auth` option experimental (#186).
 - Gets the options of `@afora/codegen` for ending sessions (`token.versionFrom`, `token.rotate`, `owner` and `token` of `logout`, `token` of `changePassword`) and `takesTokenKeys` of `register` (#193, #215, #216).

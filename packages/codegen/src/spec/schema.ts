@@ -555,7 +555,7 @@ const RecordDeclaration = Type.Object(
 				{
 					additionalProperties: false,
 					description:
-						'Entities only: the class written by hand that extends the generated <Name>Base, { "import": "../domain/booking.ts#Booking" }. Repositories, events, fields and the application use it.',
+						'The class written by hand that extends the generated <Name>Base, { "import": "../domain/booking.ts#Booking" }. Repositories, events, fields, lists and the application use it.',
 				},
 			),
 		),
