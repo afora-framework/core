@@ -1,8 +1,8 @@
 /**
  * What `ctx.slug`, `ctx.url`, `ctx.email` and `ctx.schema` give, pinned as it
- * was before the heavy members of `Std` loaded lazily (#235): their JSON
- * Schema, what they accept and the issues they report. Loading them later
- * must not change any of it.
+ * was before `Slug` stopped using slugify and `ctx.schema` stopped importing
+ * TypeBox's `Meta` (#235): their JSON Schema, what they accept and the issues
+ * they report. Every Std member stays in `ctx`; none of this may change.
  */
 import { describe, expect, test } from "bun:test";
 import { Type } from "typebox";

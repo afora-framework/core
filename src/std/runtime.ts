@@ -41,7 +41,7 @@ export const SyncVerifyUnsupported = exceptionOf({
 		"The configured password hasher has no verifySync. Use verify, or configure a hasher that provides verifySync.",
 });
 
-// The two the package exports count as core exceptions for `useCaseOf({ errors })`.
+// The three the package exports count as core exceptions for `useCaseOf({ errors })`.
 markExported(
 	PasswordHasherRequired,
 	RandomSourceRequired,

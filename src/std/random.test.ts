@@ -4,7 +4,9 @@ import {
 	blueprintOf,
 	configure,
 	entityOf,
+	ExceptionLayers,
 	InvalidApplicationDeclaration,
+	RandomSourceRequired,
 	resetRuntime,
 	useCaseOf,
 	withRuntime,
@@ -77,6 +79,58 @@ describe("a random source for ids", () => {
 		expect(error.message).toContain("expo-crypto");
 		expect(error.message).toContain("react-native-get-random-values");
 		expect(error.message).toContain("configure({ random })");
+	});
+
+	test("by default the ids read crypto.getRandomValues, 64 ids per call (#282)", () => {
+		const platform = globalThis.crypto;
+		const sizes: number[] = [];
+		Object.defineProperty(globalThis, "crypto", {
+			value: {
+				getRandomValues: (bytes: Uint8Array) => {
+					sizes.push(bytes.length);
+					return platform.getRandomValues(bytes);
+				},
+			},
+			configurable: true,
+			writable: true,
+		});
+		resetRuntime();
+		for (let i = 0; i < 128; i++) uuidv7();
+		expect(sizes).toEqual([640, 640]);
+	});
+
+	test("without crypto it never falls back to Math.random (#282)", () => {
+		const random = Math.random;
+		let calls = 0;
+		Math.random = () => {
+			calls++;
+			return random();
+		};
+		try {
+			removeCrypto();
+			const error = caught(() => makeMany(() => uuidv7()));
+			expect((error as Error).name).toBe("RandomSourceRequired");
+			Object.defineProperty(globalThis, "crypto", {
+				value: { getRandomValues: "not a function" },
+				configurable: true,
+				writable: true,
+			});
+			resetRuntime();
+			expect((caught(() => uuidv7()) as Error).name).toBe(
+				"RandomSourceRequired",
+			);
+			expect(calls).toBe(0);
+		} finally {
+			Math.random = random;
+		}
+	});
+
+	test("RandomSourceRequired is an exception of the property layer, raised for an id (#282)", () => {
+		removeCrypto();
+		const error = caught(() => makeMany(() => uuidv7())) as Exception;
+		expect(error).toBeInstanceOf(RandomSourceRequired);
+		expect(error.layer).toBe(ExceptionLayers.Property);
+		expect(error.source).toBe("id");
 	});
 
 	test("configure({ random }) makes ids without crypto, from the bytes it fills (#282)", () => {
