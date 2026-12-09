@@ -57,7 +57,7 @@ describe("a frozen repository is a Proxy that says why (#177)", () => {
 			) as Details & { message: string };
 			expect(error).toBeInstanceOf(RepositoryIsFrozen);
 			expect(error.details.member).toBe("findMany");
-			expect(error.details.repository).toBe("Projects");
+			expect(error.details.repository).toBe("ProjectRepository");
 			expect(error.message).toContain("spyProvider");
 		});
 
@@ -82,12 +82,17 @@ describe("a frozen repository is a Proxy that says why (#177)", () => {
 			expect(added.details.member).toBe("extra");
 		});
 
-		test(`${label}: deleting a member throws RepositoryIsFrozen (#177)`, () => {
-			const error = thrownBy(() => {
-				delete (repository() as Record<string, unknown>).findMany;
-			}) as Details;
-			expect(error).toBeInstanceOf(RepositoryIsFrozen);
-			expect(error.details.member).toBe("findMany");
+		// vitest and jest restore a failed spyOn by deleting the member from the
+		// object: a throwing delete would fail every later restoreAllMocks.
+		test(`${label}: deleting a member changes nothing, and does not throw (#177)`, async () => {
+			const target = repository() as Record<string, unknown>;
+			const before = target.findMany;
+			expect(Reflect.deleteProperty(target, "findMany")).toBe(true);
+			expect(delete target.findMany).toBe(true);
+			expect(target.findMany).toBe(before);
+			expect(
+				await (target as unknown as typeof Projects).findMany(),
+			).toBeArray();
 		});
 
 		test(`${label}: its methods still work and the member is untouched (#177)`, async () => {
