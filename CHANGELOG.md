@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### A random source for ids, and a named error without crypto (#282)
+
+- Added: `random`, a runtime service, `(bytes: Uint8Array) => void`, that fills the bytes of the default ids. It is given to `configure({ random })`, `withRuntime({ random }, fn)` and the `runtime` of an application (shown by `describe()` as opaque), and resolved as the other services are: scope, application, `configure`, platform. A runtime without `crypto.getRandomValues` can now make ids without touching `globalThis`. `RandomSource` is its type. See [Runtime](docs/runtime.md#the-random-source).
+- Fixed: where `crypto.getRandomValues` is missing (React Native with Hermes), the first id threw an opaque `TypeError`. It throws `RandomSourceRequired` now, whose message names `expo-crypto`, `react-native-get-random-values` and `configure({ random })`.
+
 Testing an application without touching the process: a test application with a store of its own (`testApplicationOf`), registrations replaced across the graph (`app.with`, `replace`), a clock the test moves (`manualClock`) and runtime services per application and per call (`runtime`, `withRuntime`). A command now registers the use cases it holds, and a repository method that a spy tries to assign says what to do instead.
 
 The same blueprints on the server and in a client: `@afora/core/client`, `safeParse` on lists and variants, and an exception layer for interfaces. Money in Std, and an index that may look up a sensitive key by equality.
@@ -165,6 +170,10 @@ An application that `afora.json` describes further: entities with methods and th
 
 - `ServiceOf<typeof App, "name">` is what the factory of a service of an application makes, awaited, those it inherits through `extends` included; a name the application does not give is a type error. An application now keeps the types of its service factories (`IApplication` and `ApplicationSettings` take them as a type parameter with a default). See [Services](docs/use-cases.md#services).
 - `@afora/codegen`: a use case that depends on a service of a spec extended as a package is generated with `serviceOf<ServiceOf<typeof LibApp, "name">>("name")` and `import type { App as LibApp }` from the package, instead of an `unknown` value. A service of the spec itself, or one whose factory is importable from the child, keeps the type of its factory. See [afora.json](docs/afora-json.md).
+
+### A lighter plain blueprint (#235)
+
+- **Performance.** A browser bundle of `blueprintOf((ctx) => ({ name: ctx.string }))` and one `safeParse` goes from 210 kB minified and 60.4 kB gzipped to 190 kB and 57.4 kB, and `@afora/core/client` validating one object from 60.0 kB to 57.4 kB gzipped. Every Std member stays in `ctx`, and what each one accepts, gives and reports is the same. `Slug` no longer uses slugify: it makes the same slugs from slugify's character map, reduced to what its strict mode keeps (a test compares the two on every character of the BMP and on random text), so `@afora/core` has no dependency left. `ctx.schema` and `jsonOf` check against the JSON Schema draft 2020-12 meta-schema held by afora, the same object as TypeBox's, instead of TypeBox's `Meta`, which brought five other drafts with it. The rest is mostly TypeBox: any compiled validator takes its format registry, the URI and IDNA formats included. `bun run bench:guard` holds the plain blueprint under 58.5 kB gzipped and the client entry under 59 kB (was 62 kB). See [Performance](docs/performance.md#what-the-numbers-say).
 
 ### Security
 

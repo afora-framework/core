@@ -661,11 +661,13 @@ export { resourceOf } from "./std/resource";
 export type {
 	IdGenerator,
 	PasswordHasher,
+	RandomSource,
 	RuntimeServices,
 } from "./std/runtime";
 export {
 	configure,
 	PasswordHasherRequired,
+	RandomSourceRequired,
 	resetRuntime,
 	SyncVerifyUnsupported,
 } from "./std/runtime";
