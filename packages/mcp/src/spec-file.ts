@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
 	COLLECTION_KEYS,
 	type CodegenOptions,
@@ -125,37 +125,63 @@ function ordered(spec: Spec): Spec {
 	) as unknown as Spec;
 }
 
-/** The specs `spec` extends, loaded from the project; a failure becomes an issue. */
+/**
+ * The specs `spec` extends, loaded from the project one entry at a time; an
+ * entry that cannot be loaded becomes one `invalid_extends` issue on its index,
+ * with the message of the loader.
+ */
 async function extendedOf(
 	project: Project,
 	spec: Spec,
 ): Promise<{ extended: Record<string, ResolvedSpec>; issues: SpecIssue[] }> {
-	try {
-		return {
-			extended: await resolveExtended(spec, join(project.root, SPEC_FILE), {
-				root: project.root,
-			}),
-			issues: [],
-		};
-	} catch (error) {
-		if (!(error instanceof SpecLoadError)) throw error;
-		return {
-			extended: {},
-			issues: [
-				{
-					path: ["extends"],
-					code: "unresolved_extends",
-					// Paths in the project are given from its root (the loader
-					// already does; the root itself is ".").
-					message: error.message
-						.split(`${project.root}${sep}`)
-						.join("")
-						.split(project.root)
-						.join("."),
-				},
-			],
-		};
+	const extended: Record<string, ResolvedSpec> = {};
+	const issues: SpecIssue[] = [];
+	const refs: unknown[] = Array.isArray(spec.extends) ? spec.extends : [];
+	for (const [index, ref] of refs.entries()) {
+		if (typeof ref !== "string") continue;
+		try {
+			Object.assign(
+				extended,
+				await resolveExtended(
+					{ ...spec, extends: [ref] },
+					join(project.root, SPEC_FILE),
+					{
+						root: project.root,
+					},
+				),
+			);
+		} catch (error) {
+			if (!(error instanceof SpecLoadError)) throw error;
+			issues.push({
+				path: ["extends", index],
+				code: "invalid_extends",
+				// Paths in the project are given from its root (the loader
+				// already does; the root itself is ".").
+				message: error.message
+					.split(`${project.root}${sep}`)
+					.join("")
+					.split(project.root)
+					.join("."),
+			});
+		}
 	}
+	return { extended, issues };
+}
+
+/**
+ * Whether an `extends` entry is a path that, as spelled, goes out of `root`:
+ * a wrong entry, told once by the boundary (a link or a package path that
+ * leaves is found by looking further, and keeps its other issues).
+ */
+function leavesByPath(spec: unknown, root: string): boolean {
+	const refs = (spec as { extends?: unknown } | null)?.extends;
+	if (!Array.isArray(refs)) return false;
+	return refs.some((ref) => {
+		if (typeof ref !== "string") return false;
+		if (!ref.startsWith(".") && !isAbsolute(ref)) return false;
+		const path = relative(root, resolve(root, ref));
+		return path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
+	});
 }
 
 /** Validates `spec` as the project's, resolving what it extends. */
@@ -173,14 +199,16 @@ export async function validateInProject(
 			: { extended: {}, issues: [] };
 	// The spec comes from an agent: nothing it names may leave the project.
 	const boundary = projectBoundaryIssues(spec, project.root);
-	// When loading what it extends failed, the loader says why (a spec that
-	// leaves the project, a cycle, a missing file): its message replaces the
-	// "not loaded" of validateSpec.
-	const failed = loaded.issues.length > 0;
+	// When what it extends could not be loaded (a spec that leaves the project,
+	// a cycle, a missing file), the reason is told once, on the entry: neither
+	// the "not loaded" of validateSpec nor the declarations missing for it.
+	const failed = loaded.issues.length > 0 || leavesByPath(spec, project.root);
 	const issues = [
 		...boundary,
 		...validateSpec(spec, loaded.extended, codegenOptionsOf(project)).filter(
-			(issue) => !failed || issue.code !== "unresolved_extends",
+			(issue) =>
+				!failed ||
+				(issue.code !== "unresolved_extends" && issue.code !== "unknown_type"),
 		),
 	];
 	const known = new Set(
