@@ -6056,8 +6056,10 @@ only reads, coerces and runs:
   `contracts.path` their contracts (`contractsDocumentOf`).
 
 Throws `InvalidOutputStage` (source `settings.source`) as `operationRoutes`
-does, when `docs.path` or `contracts.path` is taken by a `get` route (or
-by each other), and when `contracts.include` names no operation.
+does, when `docs.path` or `contracts.path` is matched by the pattern of a
+`get` route (`/.afora/{name}`) or by each other, and as
+`contractsDocumentOf` does (`include`, and what would make the contracts
+an invalid spec).
 
 ### contractsDocumentOf
 
@@ -6068,14 +6070,26 @@ what an HTTP sink serves at `contracts.path`: each listed use case with
 the route it is served at (`basePath` and `route` of `options` applied),
 its input and response written in place, its declared `errors`, and the
 records, entities and exceptions they name. Nothing else: no repository,
-provider, environment, step, `import` or exception message. A sensitive
-key is described by its type, never with a value.
+provider, environment, step, `import`, command, output, `access` or
+exception message. A sensitive key or property is described by its type,
+never with a value: an object or a list held by a sensitive key is `json`,
+an enum a `string`. The other properties keep the options of `with` they
+were given (`examples` and `default` included).
 
 Without `options.contracts.access: "all"`, an operation with an `access`
-other than `{ public: true }` is left out; `options.contracts.include`
-lists only the operations it names (by id or use case name).
+other than `{ public: true }` is left out; with it, the operation is
+listed as the others are, its authorization rules never.
+`options.contracts.include` lists only the operations it names (by id or
+use case name). A use case held by two operations is listed once, with
+the route of the first.
 
-**Throws** `InvalidOutputStage` as `operationRoutes` does.
+**Throws** `InvalidOutputStage` as `operationRoutes` does, for a name of
+`include` that matches no operation or only ones `access` leaves out, and
+when the document would not be a valid spec: names that are not
+PascalCase, taken twice (one namespace for use cases, records, entities
+and exceptions) or exported by `@afora/core`, keys a spec cannot write,
+an `idOf` whose property is neither a string nor an integer. Each reason
+is named; nothing is renamed.
 
 **Example**
 
