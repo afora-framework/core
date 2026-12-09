@@ -57,6 +57,15 @@
 			"entry": ["src/index.ts", "tests/**/*.test.ts"],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/mvc": {
+			"entry": [
+				"src/index.ts",
+				"src/experimental.ts",
+				"src/testing.ts",
+				"tests/**/*.test.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
 		"packages/mcp": {
 			"entry": [
 				"src/index.ts",

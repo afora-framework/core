@@ -143,7 +143,7 @@ jobs:
           out="$RUNNER_TEMP/packages"
           mkdir -p "$out"
           : > "$out/packages.txt"
-          for dir in . packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel; do
+          for dir in . packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel packages/mvc; do
             name="$(node -p "require('./$dir/package.json').name")"
             file="$(cd "$dir" && npm pack --ignore-scripts --pack-destination "$out" | tail -n 1)"
             echo "$name $file" >> "$out/packages.txt"
