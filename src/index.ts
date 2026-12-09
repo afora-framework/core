@@ -51,6 +51,7 @@ export type {
 export { blueprintBuilderOf } from "./core/blueprint/blueprint";
 export { blueprintPluginOf } from "./core/blueprint/blueprint-plugin";
 export {
+	InvalidBlueprintValue,
 	InvalidBlueprintVariant,
 	ReservedBlueprintKey,
 	UndeclaredBlueprintProperty,

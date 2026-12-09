@@ -61,7 +61,7 @@ describe("parse on blueprints, lists and variants (#188)", () => {
 
 	test("a blueprint throws InvalidBlueprintValue with the issues of safeParse (#188)", () => {
 		const error = thrownBy(Address, { street: 1, number: "a" }) as Exception & {
-			details: { issues: { path: unknown[]; code: string }[] };
+			details: { issues: { path: readonly unknown[]; code: string }[] };
 		};
 		expect(error).toBeInstanceOf(InvalidBlueprintValue);
 		expect(error).toBeInstanceOf(Exception);
@@ -77,8 +77,12 @@ describe("parse on blueprints, lists and variants (#188)", () => {
 	});
 
 	test("the issues are in details, not enumerable, and the message comes from the first (#188)", () => {
-		const error = thrownBy(Address, { street: 1, number: 1 }) as Exception;
-		expect(Object.keys(error)).not.toContain("details");
+		const error = thrownBy(Address, { street: 1, number: 1 }) as Exception & {
+			details: { issues: unknown[] };
+		};
+		expect(error.details.issues).toBeArray();
+		expect(error.details.issues.length).toBeGreaterThan(0);
+		expect(Object.keys(error.details)).not.toContain("issues");
 		expect(error.message).toContain("must be string");
 	});
 

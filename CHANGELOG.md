@@ -77,9 +77,10 @@ An application that `afora.json` describes further: entities with methods and th
 
 - `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject` and `JwtTokenOptions` come from `@afora/core/adapters` and follow the compatibility policy. `@afora/core/experimental` still re-exports the same objects, each marked `@deprecated`: import them from `@afora/core/adapters`. The ready-made sessions (`login`, `refresh`, `logout` with `StdTokenOptions`) stay experimental. See [API tiers](docs/api-tiers.md) and [Tokens and sessions](docs/auth.md#tokens-and-sessions).
 
-### `safeParse` on lists and variants (#188)
+### `safeParse` and `parse` on lists and variants (#188)
 
-- What `listOf` and `variantOf` return, and their `optionalOf` forms, have `safeParse(value)`. It gives `{ value }` or `{ issues }`, the same result and the same issues as `~standard.validate`; for a list, the path of an issue starts at the index (`[1, "id"]`). There is no throwing `parse`. See [Blueprints](docs/blueprints.md).
+- What `listOf` and `variantOf` return, and their `optionalOf` forms, have `safeParse(value)`. It gives `{ value }` or `{ issues }`, the same result and the same issues as `~standard.validate`; for a list, the path of an issue starts at the index (`[1, "id"]`). See [Blueprints](docs/blueprints.md).
+- Blueprints, lists and variants, and their `optionalOf` forms, have `parse(value)` too: the value `safeParse` gives, or it throws `InvalidBlueprintValue` (layer `blueprint`, exported by `@afora/core` and `@afora/core/client`). Its `details.issues` are the issues of `safeParse` (not enumerable, as in `InvalidRecordValue`), its message comes from the first, and `statusOf` answers 400. `parse` is not an enumerable key, so a spread copy of a list gets its own. Record classes do not get it: their constructor already throws `InvalidRecordValue`.
 - `AnyParsable` is the type of anything that parses: a blueprint, a list, a variant or a record class. It needs only `safeParse` and `~standard`. `AnyBlueprint` does not change.
 
 ### An exception layer for interfaces (#187)

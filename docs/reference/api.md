@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 592 exports.
+Tier: stable. 593 exports.
 
 ### Access
 
@@ -1324,6 +1324,15 @@ An integer. Narrow it with `Integer.with({ min, max })`.
 
 `app.start()` found environments whose variables are missing or rejected;
 `details.environments` gives the keys of each, by name.
+
+### InvalidBlueprintValue
+
+*const* · tier: stable · `import { InvalidBlueprintValue } from "@afora/core"`
+
+`parse` of a blueprint, a list or a variant got a value that `safeParse`
+rejects; `details.issues` holds every issue (not enumerable), and the
+message comes from the first. `source` is `"blueprint"`, `"list"` or
+`"variant"`.
 
 ### InvalidBlueprintVariant
 
@@ -4726,7 +4735,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 33 exports.
+Tier: stable. 34 exports.
 
 ### AnyContract
 
@@ -4787,6 +4796,15 @@ needs to call it and nothing it runs with. The same settings as
 *enum* · tier: stable · `import { ExceptionLayers } from "@afora/core/client"`
 
 The layer of the application an exception was raised or passed through.
+
+### InvalidBlueprintValue
+
+*const* · tier: stable · `import { InvalidBlueprintValue } from "@afora/core/client"`
+
+`parse` of a blueprint, a list or a variant got a value that `safeParse`
+rejects; `details.issues` holds every issue (not enumerable), and the
+message comes from the first. `source` is `"blueprint"`, `"list"` or
+`"variant"`.
 
 ### InvalidContractDeclaration
 

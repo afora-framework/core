@@ -10,6 +10,7 @@ import { Kind } from "../symbols/kind";
 import { fieldOf } from "./callable";
 import { isBlueprint } from "./is-blueprint";
 import { isBlueprintList, standardListOf } from "./list";
+import { withParse } from "./parse";
 import { isOptionalRecord, isRecordClass } from "./record-field";
 import { deriveBlueprint } from "./sources";
 import type {
@@ -88,7 +89,13 @@ export function optionalOf(given: BlueprintField): unknown {
 			safeParse: (value: unknown) =>
 				value === undefined ? { value } : field.safeParse(value),
 		};
-		Object.freeze(withStandard(optional, (value) => optional.safeParse(value)));
+		Object.freeze(
+			withParse(
+				withStandard(optional, (value) => optional.safeParse(value)),
+				optional.safeParse,
+				"blueprint",
+			),
+		);
 		// What the records of `field` declare follows the copy.
 		deriveBlueprint(optional, [field]);
 		cache.set(field, optional);
