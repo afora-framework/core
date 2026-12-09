@@ -266,6 +266,21 @@ A use case that needs what is not a repository (a cache, a storage, a client of 
 
 `services.ts` exports the factory, `(scope: ServiceScope) => value`, maybe async. The use case is generated with `cache: serviceOf<Awaited<ReturnType<typeof cache>>>("cache")`, so its hand-written `execute` reads `this.dependencies.cache` typed by what the factory returns (imported with `import type`, so loading the use case never loads `services.ts`), and the application with `services: { cache }`. A spec that extends this one can name `cache` too, typed the same when this spec is extended by a relative path or the factory is imported from a package. A factory relative to a spec reached as a package, or one of a spec that an extended spec extends in turn, is not importable from the child, so the service is typed through the application of the extended spec that gives it: `serviceOf<ServiceOf<typeof LibApp, "cache">>("cache")`, with `import type { App as LibApp } from "@acme/lib"` (the alias `application.ts` gives that application) and `ServiceOf` from `@afora/core` (see [Services](use-cases.md#services)). Either way, `this.dependencies.cache` is what the factory makes. Steps do not read a service. A name of `services` must be an identifier other than `Logger` (`invalid_name`) and cannot be the name of a declaration (`duplicate_name`); a dependency that names neither a declaration nor a service is `unknown_dependency`. Extraction needs `services.<name>` in `imports` for a factory written by hand.
 
+The events come from the lifecycle of the entities and from their methods. An entity (not a record) declares those of each cycle by `onCreate`, `onUpdate` and `onDelete`, and those its methods raise with `this.emit` in `emits`, each one event or a list:
+
+```json afora:entities
+"Post": {
+	"fields": { "title": "text" },
+	"events": {
+		"onCreate": "created",
+		"onUpdate": ["changed", { "name": "audited", "handler": { "import": "../audit.ts#onAudited" } }],
+		"emits": ["published"]
+	}
+}
+```
+
+A name alone is an event without a handler, raised to be published; `{ name, handler }` runs a handler written by hand first (with `publishEvents`, unless `handle: false`). They are generated as `export const PostEvents = { created: eventOf("created", Post), ... }`, and the entity gets `onCreate: () => PostEvents.created`; so no declaration may be called `PostEvents` (`name_collision`). The entity gets `emits: () => [PostEvents.published]`, and `describe()` lists them. One name is one event: naming it in two keys (a cycle and `emits`, say) with different handlers is `event_conflict`. The methods that raise the events in `emits` need a class written by hand (see [Entities with methods](#entities-with-methods)), which raises them as `this.emit(BookingEvents.confirmed)`; `emit` still accepts an event that is not declared. Extraction gives them back from `describe()`, and needs `entities.<Name>.events.<event>` in `imports` for each handler.
+
 ### Services from a catalog
 
 A service that a package offers (a mail sender, a geocoder, a payment gateway) is named by its builder instead of imported, the way `provider.use` names a provider:
@@ -282,7 +297,7 @@ A service that a package offers (a mail sender, a geocoder, a payment gateway) i
 }
 ```
 
-`use` is the `name` of an entry of the service catalog given to codegen (`--services`, see [Catalogs](#catalogs-providers-stages-event-policies-and-services)), and `options` is a JSON object. The entry can declare the JSON Schema of the options, and the validator checks them against it. The generated application calls the builder with the options, `services: { mail: smtpMail({ host: "smtp.example.com", port: 587 }), cache }`, and the use case types the service by what the factory the builder gives makes: `serviceOf<Awaited<ReturnType<ReturnType<typeof smtpMail>>>>("mail")`.
+`use` is the `name` of an entry of the service catalog given to codegen (`--services`, see [Catalogs](#catalogs-providers-stages-event-policies-and-services)), and `options`, when given, is a JSON object. The entry can declare the JSON Schema of the options, and the validator checks them against it. The generated application calls the builder with the options, `services: { mail: smtpMail({ host: "smtp.example.com", port: 587 }), cache }`, and the use case types the service by what the builder's factory makes: `serviceOf<Awaited<ReturnType<ReturnType<typeof smtpMail>>>>("mail")`.
 
 The builder makes its factory with `serviceFactoryOf({ name, options, create })` of `@afora/core/adapters`, under the same `name` as its catalog entry. The application then describes the service as `{ kind: "catalog", use: "smtpMail", options: {...} }` instead of a factory written by hand, so extraction writes `{ "use": "smtpMail", "options": {...} }` back with no `imports` entry. A builder that does not use `serviceFactoryOf` still generates and runs; its service is extracted only through `imports`, like a factory written by hand.
 
@@ -293,21 +308,6 @@ The builder makes its factory with `serviceFactoryOf({ name, options, create })`
 | `invalid_service`         | The service has both `use` and `import`.                                                         |
 | `unknown_key`             | A key other than `use` and `options`.                                                            |
 | `duplicate_name`          | The name of the service is also the name of a declaration.                                       |
-
-The events come from the lifecycle of the entities and from their methods. An entity (not a record) declares those of each cycle by `onCreate`, `onUpdate` and `onDelete`, and those its methods raise with `this.emit` in `emits`, each one event or a list:
-
-```json afora:entities
-"Post": {
-	"fields": { "title": "text" },
-	"events": {
-		"onCreate": "created",
-		"onUpdate": ["changed", { "name": "audited", "handler": { "import": "../audit.ts#onAudited" } }],
-		"emits": ["published"]
-	}
-}
-```
-
-A name alone is an event without a handler, raised to be published; `{ name, handler }` runs a handler written by hand first (with `publishEvents`, unless `handle: false`). They are generated as `export const PostEvents = { created: eventOf("created", Post), ... }`, and the entity gets `onCreate: () => PostEvents.created`; so no declaration may be called `PostEvents` (`name_collision`). The entity gets `emits: () => [PostEvents.published]`, and `describe()` lists them. One name is one event: naming it in two keys (a cycle and `emits`, say) with different handlers is `event_conflict`. The methods that raise the events in `emits` need a class written by hand (see [Entities with methods](#entities-with-methods)), which raises them as `this.emit(BookingEvents.confirmed)`; `emit` still accepts an event that is not declared. Extraction gives them back from `describe()`, and needs `entities.<Name>.events.<event>` in `imports` for each handler.
 
 ## Tracing
 

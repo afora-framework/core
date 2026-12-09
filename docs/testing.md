@@ -558,10 +558,10 @@ serviceContract(
 
 Besides the cases, it checks what every service shares, each under its own name:
 
-- **`create gives a value, sync or async`.** The factory is called with a scope as an application gives one (a silent logger, no context; `scope` overrides it) and awaited.
+- **`create gives a value, sync or async`.** The factory is called with a scope of the contract's own (the `name`, a silent logger, no context, no principal and no environment; `scope` overrides any of it) and awaited, and must not give `undefined`.
 - **`each call to create gives an independent value`.** Two calls do not give the same object.
-- **`nothing leaks between two values`.** Every case runs on a first value, then again on a second one; a case that passes on the first and fails on the second shares state through the module (an outbox at the top level, a cache kept between calls).
-- **`an error it throws is an Exception of the layer "service"`** (with `failure`). What a service throws, from `create` or from a call the cases make, must be an `Exception` of `ExceptionLayers.Service`, or wrapped into one with `guard({ layer: ExceptionLayers.Service, source }, fn)`, so `statusOf` and the problem a sink answers carry `layer: "service"`. A plain `Error`, even one the case catches, fails the case that met it.
+- **`nothing leaks between two values`.** Every case runs on a first value, then again on a second one; a case that passes on the first and fails on the second shares state between values (an outbox at the top level of the module, a cache kept between calls).
+- **`an error it throws is an Exception of the layer "service"`** (with `failure`). What a service throws, from `create` or from a call the cases make, must be an `Exception` of `ExceptionLayers.Service`, or wrapped into one with `guard({ layer: ExceptionLayers.Service, source }, fn)`, so `statusOf` and the problem a sink answers carry `layer: "service"`. A plain `Error`, even one the case catches, fails the case that met it. The check of this name runs only when `failure` is given; without it, the errors the cases meet are still checked.
 
 A failure names its case and says what to change.
 
