@@ -17,6 +17,7 @@ import type {
 	RecordPluginContext,
 } from "../record/types/plugin.interface";
 import { rawTypeOf } from "../schema/schema";
+import { Kind } from "../symbols/kind";
 import type { ISchema } from "../schema/types/schema.interface";
 import {
 	AbstractEntity,
@@ -250,16 +251,17 @@ export function isEntityClass(
 }
 
 /**
- * Whether `Class`, an entity class, declares members of its own between itself
- * and the class `entityOf` made: a method, a getter or a field on a prototype
- * in between (`constructor` aside). An empty subclass, as generated code
- * writes, does not. @internal
+ * Whether `Class`, a record or entity class, declares members of its own
+ * between itself and the class `recordOf` or `entityOf` made: a method, a
+ * getter or a field on a prototype in between (`constructor` aside). An empty
+ * subclass, as generated code writes, does not. @internal
  */
 export function declaresOwnMembers(Class: object): boolean {
 	let current: unknown = Class;
 	while (
 		typeof current === "function" &&
-		!Object.hasOwn(current, EntityClassBrand)
+		!Object.hasOwn(current, EntityClassBrand) &&
+		!Object.hasOwn(current, Kind)
 	) {
 		const prototype = (current as { prototype?: object }).prototype;
 		if (

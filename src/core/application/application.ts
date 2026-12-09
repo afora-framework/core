@@ -1195,9 +1195,7 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 		...(settings !== undefined && settings.previousNames.length > 0
 			? { previousNames: [...settings.previousNames] }
 			: {}),
-		...(entry.collection === "entities" && declaresOwnMembers(Record)
-			? { implementation: "class" as const }
-			: {}),
+		...(declaresOwnMembers(Record) ? { implementation: "class" as const } : {}),
 	};
 }
 

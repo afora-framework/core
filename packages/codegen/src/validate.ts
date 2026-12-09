@@ -58,8 +58,8 @@ import {
 } from "./spec/types";
 import { checkException, checkUseCase } from "./use-case";
 import {
-	entityFileIssues,
-	entityFiles,
+	classFileIssues,
+	classFiles,
 	fileLayoutOf,
 	generatedFileIssues,
 	useCaseFileIssues,
@@ -784,7 +784,14 @@ function checkFieldsOf(
 					"implementation",
 				]
 			: owner === "record"
-				? ["fields", "sensitive", "unique", "change", "plugins"]
+				? [
+						"fields",
+						"sensitive",
+						"unique",
+						"change",
+						"plugins",
+						"implementation",
+					]
 				: ["fields"];
 	for (const key of keys) {
 		if (!allowed.includes(key)) {
@@ -890,7 +897,10 @@ function checkRecord(
 		checkEntitySchema(decl.name, decl.spec, path, issues);
 	}
 
-	if (owner === "entity" && decl.spec.implementation !== undefined) {
+	if (
+		(owner === "entity" || owner === "record") &&
+		decl.spec.implementation !== undefined
+	) {
 		const implementation = decl.spec.implementation;
 		const implPath = [...path, "implementation"];
 		if (!isObject(implementation) || !isImportObject(implementation)) {
@@ -898,7 +908,7 @@ function checkRecord(
 				issue(
 					implPath,
 					"invalid_implementation",
-					'"implementation" of an entity is { "import": "./file.ts#Class" }: the class written by hand that extends the generated base.',
+					`"implementation" of ${owner === "entity" ? "an entity" : "a record"} is { "import": "./file.ts#Class" }: the class written by hand that extends the generated base.`,
 				),
 			);
 		} else {
@@ -1705,16 +1715,11 @@ function check(
 	// The files of the use cases and entities hand-written classes need, and imports of generated files.
 	const useCases = useCaseFiles(own, scope);
 	issues.push(...useCaseFileIssues(useCases, scope));
-	const entities = entityFiles(own, scope);
-	const files = new Map([...useCases, ...entities]);
+	const classes = classFiles(own, scope);
+	const files = new Map([...useCases, ...classes]);
 	if (!issues.some((i) => i.code === "cycle")) {
 		issues.push(
-			...entityFileIssues(
-				entities,
-				own,
-				scope,
-				fileLayoutOf(own, scope, files),
-			),
+			...classFileIssues(classes, own, scope, fileLayoutOf(own, scope, files)),
 		);
 	}
 	const dir = isObject(input.output) ? input.output.dir : DEFAULT_OUTPUT_DIR;

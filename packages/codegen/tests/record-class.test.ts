@@ -114,7 +114,7 @@ describe("a record with a class written by hand: generation", () => {
 		expect(files["address.record.ts"]).toContain(
 			"export class AddressBase extends recordOf(",
 		);
-		expect(files["address.record.ts"]).toContain('name: "Address",');
+		expect(files["address.record.ts"]).toContain('{ name: "Address" },');
 		expect(files["entities.ts"]).toContain(
 			'import { Address } from "../domain-code/address";',
 		);

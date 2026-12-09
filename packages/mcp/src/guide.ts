@@ -287,6 +287,8 @@ An entity with methods (a state transition that changes it and \`emit\`s an even
 \`"implementation": { "import": "../handlers/booking#Booking" }\` beside its fields: \`afora_generate\` writes
 \`export class BookingBase extends entityOf(...)\` in \`booking.entity.ts\`, your class extends it (import the base from that file),
 and repositories, fields, \`build\` steps and the application use your class. \`afora_extract\` needs \`imports\` for \`entities.<Name>\`.
+A record with methods does the same: \`export class AddressBase extends recordOf(...)\` in \`address.record.ts\`, used by fields, lists
+and the application; \`afora_extract\` writes its \`implementation\` only when \`imports\` maps \`records.<Name>\`.
 
 ## A project written in code
 
