@@ -38,7 +38,11 @@ export const ENTITY_LIMITS: Record<string, { limit: number; why: string }> = {
  */
 export const SIZE_LIMITS: Record<string, { gzip: number; why: string }> = {
 	"afora-client": {
-		gzip: 62_000,
-		why: "`@afora/core/client` validating the flat object: 209 kB minified and 60.0 kB gzipped (November 2026), about 154 kB of it TypeBox and its formats; the limit is that plus 2 kB. A module only a server runs (records, entities, repositories, use cases, outputs) is kept out by `src/client.test.ts`, not by this limit.",
+		gzip: 59_000,
+		why: "`@afora/core/client` validating the flat object: 57.4 kB gzipped (December 2026, from 60.0 kB once `Slug` stopped using slugify and `ctx.schema` held only the draft 2020-12 meta-schema, #235), most of it TypeBox and its formats; the limit is that plus about 1.6 kB. A module only a server runs (records, entities, repositories, use cases, outputs) is kept out by `src/client.test.ts`, not by this limit.",
+	},
+	"afora-blueprint": {
+		gzip: 58_500,
+		why: "`blueprintOf` from `@afora/core` with `ctx.string` and nothing else: 57.4 kB gzipped (December 2026, from 60.4 kB), with no byte of slugify or of TypeBox's six meta-schemas (#235); the limit is that plus about 1.1 kB. What is left is mostly TypeBox's compiler and the formats its registry loads with it (the URI and IDNA ones included), which any compiled validator takes. `tests/bundle-size` checks the same on `dist/`, for the browser.",
 	},
 };

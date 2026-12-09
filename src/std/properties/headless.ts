@@ -1,5 +1,4 @@
 import { type TSchema, Type } from "typebox";
-import { Meta } from "typebox/schema";
 import { takesAnyValue } from "../../core/property/define-property";
 import { InvalidPropertyValue } from "../../core/property/exceptions";
 import { propertyOf } from "../../core/property/property";
@@ -7,11 +6,12 @@ import { schemaOf } from "../../core/schema/schema";
 import type { ISchema } from "../../core/schema/types/schema.interface";
 import { assertHeldSchema, MAX_SCHEMA_DEPTH } from "./held-schema";
 import { assertDepth } from "./json";
+import { JSON_SCHEMA_2020_12 } from "./meta-schema";
 
 /** A JSON Schema (draft 2020-12) object; boolean schemas are not accepted. */
 const JSON_SCHEMA = Type.Unsafe<TSchema>({
 	type: "object",
-	allOf: [Meta["https://json-schema.org/draft/2020-12/schema"]],
+	allOf: [JSON_SCHEMA_2020_12],
 });
 
 /**
