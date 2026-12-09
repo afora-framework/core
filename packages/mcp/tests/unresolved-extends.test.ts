@@ -92,7 +92,9 @@ describe("an extends that cannot be resolved", () => {
 		});
 		const found = codes(result.data.issues);
 		expect(found.filter((code) => code.startsWith("unknown_type"))).toEqual([]);
-		expect(found.filter((code) => code.endsWith("@extends.0")).length).toBe(1);
+		expect(found.filter((code) => code.endsWith("@extends.0"))).toEqual([
+			"outside_project@extends.0",
+		]);
 	});
 
 	test("afora_spec_write answers the same issue and writes nothing (#278)", async () => {
