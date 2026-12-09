@@ -43,7 +43,11 @@ export const SIZE_LIMITS: Record<string, { gzip: number; why: string }> = {
 	},
 	"afora-aot": {
 		gzip: 8_000,
-		why: "A validator `afora-codegen validators` writes for the flat object, with the runtime it shares (`bench/aot/generated`, from `bench/aot/afora.json`): 7.1 kB gzipped (7,120 B, December 2026, #301), with no byte of TypeBox or of `@afora/core`. The runtime carries every step and format of the Std properties, used or not, since a validator names its steps in data a bundler cannot follow; the character map of `toSlug` is most of that. #301 asks for less than 10 kB; the limit is the measure plus about 0.9 kB.",
+		why: "A validator `afora-codegen validators` writes for the flat object, with the runtime it shares (`bench/aot/generated`, from `bench/aot/afora.json`): 7.2 kB gzipped (December 2026, #301), with no byte of TypeBox or of `@afora/core`. The runtime is about 7 kB of that and is paid once: every step and format of the Std properties is in it, the character map of `toSlug` most of it, since a validator names its steps in data, not in code. Each validator adds about 0.2 kB (this one, three fields) to 1.1 kB (`afora-aot-realistic`). The limit is the measure plus about 0.8 kB.",
+	},
+	"afora-aot-realistic": {
+		gzip: 10_000,
+		why: "The validator of a realistic form, `Everything` of the codegen fixtures (forty fields: every Std property, money, files, enums, lists with bounds, a nested blueprint, a variant and a list of variants; `bench/aot/realistic`), with the runtime: 8.3 kB gzipped (December 2026, #301), the runtime's 7 kB and 1.1 kB for the validator. The limit is the 10 kB #301 sets for a client entry.",
 	},
 	"afora-blueprint": {
 		gzip: 58_500,
