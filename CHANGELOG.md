@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Typed MCP results (#307)
+
+- Each tool of `mcpTools` has an `outputSchema`, the JSON Schema of the operation response as it is sent, inline like `inputSchema`. `McpToolDefinition.outputSchema` is optional on the type. A response made by `listOf` is described as `{ items: [...] }`, since MCP asks for an object, and a sensitive key as it is sent, the string `"********"`.
+- A call answers `structuredContent` with the response, valid against the `outputSchema`, beside the text content, which stays as it was (an array for a list). Sensitive values are masked in both, and an error result has none. Before, a result had the text content only. See [Expose an output as MCP tools](packages/mcp/README.md#expose-an-output-as-mcp-tools).
+- `toTypeScript(tools)` in `@afora/mcp` gives the text of a `.d.ts` for a tool list, one function per tool typed from its schemas with its description as a doc comment, for `mcp.tools` or the tools a client read with `tools/list`. Its grammar is small (objects, arrays, unions, string, number, boolean, null), and a schema outside it is `unknown` with a comment saying why. See [Typed results and declarations](packages/mcp/README.md#typed-results-and-declarations).
+
+- `responseSchemaOf(response)` in `@afora/core/adapters` gives the JSON Schema of a use case response as a sink sends it: `toOpenAPI` of it, with the keys a record declares `sensitive` marked `writeOnly` also where the record's blueprint, or one derived from it (`join`, `sliceOf`, `optionalOf`), is used outside the record. `mcpTools` builds `outputSchema` from it, so such a response validates on the client. See [API tiers](docs/api-tiers.md).
+- `toTypeScript` types an object with no keys that takes no others as `Record<string, never>`.
+
+### Diagrams of a spec (#308)
+
+- `diagramOf(spec, { format, view })` in `@afora/codegen` draws an application as Mermaid or PlantUML text. `entities` gives the entities and records, their keys (unique ones marked `UK`, sensitive ones marked `sensitive`, never with a value or an example) and their relations; `operations` gives the outputs, commands and use cases with their declared route and access, and what each use case uses and throws; `events` gives the entity events, the commands whose `events` (a policy, a handler or `manual`) takes them, and the publishers they reach. The output is sorted and has no dates, and a spec and the application generated from it draw the same. The node names are not part of the contract.
+- `afora-codegen diagram [afora.json | <file.ts>#App] [--view] [--format] [--out]` prints it, with exit `2` for an unknown view or format and `1` for an invalid spec. See [the command line](docs/cli.md#afora-codegen-diagram).
+- `afora_diagram`, a read-only tool of `@afora/mcp`, gives it to an agent, from `afora.json` or the application.
+
+### Setting up an agent (#309)
+
+- `afora-codegen init --agent claude|agents|cursor [--app] [--dry-run] [--force]` writes, inside the project, the MCP entry of the client (`claude` and `cursor`; `agents` has none), a block of instructions between markers and an `afora:check` script, which never touches a `check` script of the project. It merges into the files that are there, and a second run changes nothing. An `afora` MCP entry or an `afora:check` script that someone changed is refused, and nothing is written, unless `--force` is given; the block between the markers belongs to `init` and is rewritten on each run. A file that links to another file of the project is written through the link; a path that resolves outside the project, or into `node_modules` or `.git`, is refused, and then nothing is written. See [the command line](docs/cli.md#afora-codegen-init) and [Building with an agent](docs/building-with-an-agent.md).
+- `afora-codegen generate --check` writes nothing and exits `1` when a generated file differs from what the spec gives, printing `stale <path>` for each. See [the command line](docs/cli.md#afora-codegen-generate).
+- `afora_docs`, a read-only tool of `@afora/mcp`, serves the documentation packaged with the installed version: the list of pages, a page by name from that list, or the pages that contain a term. A name is never read as a path.
+- `@afora/mcp` ships the pages of `docs/nav.json` under `docs/`, except the ones about the repository (contributing, the brand, the site, the benchmark tables), and `llms.txt` at its root, an index of them with one line each.
+- No afora package declares an install script (`preinstall`, `install` or `postinstall`), and a test keeps it so: installing one runs no script of afora and writes nothing into the project.
+
 ### Services by catalog, and a contract for services (#313)
 
 - `services.<name>` in `afora.json` also takes `{ "use": "<name>", "options": { ... } }`, which names a builder of the service catalog the way `provider.use` names a provider. The `import` form keeps working. See [Services from a catalog](docs/afora-json.md#services-from-a-catalog).

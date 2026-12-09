@@ -86,3 +86,15 @@ function openAPIScope(
 ): Scope {
 	return { dialect: "openapi", names, prefix };
 }
+
+/**
+ * The JSON Schema of a use case response as a sink sends it: `toOpenAPI`
+ * of it, with every key a record declares `sensitive` marked `writeOnly`
+ * also where the blueprint of the record (or one derived from it, by
+ * `join`, `sliceOf` or `optionalOf`) is used outside the record, since
+ * `outputValueOf` masks those values there too. Every record inline.
+ */
+export function responseSchemaOf(response: BlueprintField): OpenAPISchema {
+	return componentsOf({ response }, "#/components/schemas/", () => true).schemas
+		.response as OpenAPISchema;
+}

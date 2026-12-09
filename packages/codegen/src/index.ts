@@ -12,6 +12,15 @@ export {
 	type StdPropertyInfo,
 } from "./catalog";
 export { loadCatalog } from "./catalog-module";
+
+export {
+	DIAGRAM_FORMATS,
+	DIAGRAM_VIEWS,
+	type DiagramFormat,
+	type DiagramOptions,
+	type DiagramView,
+	diagramOf,
+} from "./diagram";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
 export {
 	BANNER,
