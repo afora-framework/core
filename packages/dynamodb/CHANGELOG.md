@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Declared `indexes` are served from the GSIs of the table, `gsi1` to `gsi5` by position (#260). `capabilities.indexes` is `true`; the option `indexes` names the GSIs, or is `false` for a table without them. An item holds `gsiNpk` and `gsiNsk` for each index whose `where` values it has; a read by an index is one `Query` on its GSI, and a cursor over it pages with `Limit` and `ExclusiveStartKey`. `migrate`, which `app.migrate({ mode: "apply" })` calls, writes those keys on the items written before an index was declared. A repository that declares more indexes than there are GSIs throws `InvalidRepositoryDeclaration` on first use. See [Indexes](README.md#indexes).
+
 ### Changed
 
 - `selectRows` and `matchesQuery` are imported from `@afora/core/adapters`, where they are stable (#262); `@afora/core/experimental` keeps them, deprecated, for one release. Nothing changes for an application.

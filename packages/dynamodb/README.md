@@ -1,6 +1,6 @@
 # @afora/dynamodb
 
-A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality and `in`, `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, expected versions, atomic increments and records that expire, and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
+A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality and `in`, `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, declared indexes served from GSIs, expected versions, atomic increments and records that expire, and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
 
 ```bash
 bun add @afora/core typebox @afora/dynamodb @aws-sdk/client-dynamodb @aws-sdk/lib-dynamodb
@@ -45,21 +45,22 @@ export const App = applicationOf({
 });
 ```
 
-`dynamoDbProvider({ table, client, logger?, retry? })`:
+`dynamoDbProvider({ table, client, logger?, retry?, indexes? })`:
 
 - `table`: the name of the table (below).
 - `client`: a `DynamoDBClient`, or a `DynamoDBDocumentClient` made from one. A plain client is wrapped with `removeUndefinedValues`; the provider also leaves `undefined` out itself, so a document client of your own works as it is.
 - `logger`: an object with `debug` and `warn` (an application's `ILogger` fits). Retries are told as `debug` `dynamodb.retry`, errors that are not afora's own as `warn` `dynamodb.error` (`{ operation, repository, error, message }`); the error is still thrown. Nothing is logged without it.
 - `retry`: `{ attempts, baseDelayMs }`, 10 and 25 ms by default: how often a request DynamoDB refuses for now is sent again, with an exponential backoff (full jitter, capped at 2 s).
+- `indexes`: the GSIs that serve declared indexes, by position, `["gsi1", "gsi2", "gsi3", "gsi4", "gsi5"]` by default; `false` for a table without them. See [Indexes](#indexes).
 
 ## Single-table layout
 
 One table, with two string keys, `pk` (partition) and `sk` (sort), holds every repository:
 
-| Item   | `pk`                        | `sk`               | Attributes                             |
-| ------ | --------------------------- | ------------------ | -------------------------------------- |
-| Entity | `E#<repository name>`       | the id             | `data` (the stored value), `m`         |
-| Marker | `U#<repository name>#<key>` | the value, encoded | `id` (of the entity holding the value) |
+| Item   | `pk`                        | `sk`               | Attributes                                                                  |
+| ------ | --------------------------- | ------------------ | --------------------------------------------------------------------------- |
+| Entity | `E#<repository name>`       | the id             | `data` (the stored value), `m`, `gsiNpk` and `gsiNsk` ([Indexes](#indexes)) |
+| Marker | `U#<repository name>#<key>` | the value, encoded | `id` (of the entity holding the value)                                      |
 
 - **Keyed by the repository name** (`context.name`, `EntryRepository`), which comes from the `name` option of `entityOf` and so stays the same under minification and across Lambda containers: declare it. Two repositories never share items.
 - **Unique keys other than `id`** are enforced with marker items, written in the same `TransactWriteItems` as the entity with `attribute_not_exists(pk)`. A failed marker condition is a `RepositoryUniqueViolation` on that key, a failed entity condition on insert one on `id`. An `update` moves the markers of the values that changed, and `remove` deletes them.
@@ -73,33 +74,74 @@ A read gets its candidates the cheapest way: by `id` (`BatchGetItem`), through t
 
 One read pages in DynamoDB instead: `findMany` with a `limit`, ordered by `id` ascending (or not ordered, without `after`), with no `offset` and no `where` on `id` or a unique key, which is how the backfill of `app.migrate` and a cursor by `id` read. It queries the partition from the `after` id (`sk > :after`) with `Limit`, applies `withDeleted`, expiry and `where` in memory, and queries on (`ExclusiveStartKey`) until `limit` rows match or the partition ends, so a walk reads each item once instead of the whole partition per page.
 
-This suits repositories of thousands of items, not millions: every other read without an id or a unique key reads the whole partition. Declared `indexes` are accepted and ignored for now (`capabilities.indexes` is unset); they will become GSIs.
+A read through a declared index queries its GSI instead of the partition (see [Indexes](#indexes)). Without one, this suits repositories of thousands of items, not millions: every other read without an id or a unique key reads the whole partition.
 
 ### Capabilities
 
-- `keyset`: `findCursor` works (`after` is applied in memory).
+- `keyset`: `findCursor` works (`after` is applied in memory, or by `ExclusiveStartKey` on a partition or a GSI).
+- `indexes`: declared indexes are served from GSIs, unless the option `indexes` is `false`. See [Indexes](#indexes).
 - `versioning`: `update` with an expected version conditions the `Put` on `data.version`; a stale one is `RepositoryConcurrencyConflict`.
 - `atomic`: `increment` is one `UpdateItem` (`SET data.views = if_not_exists(data.views, 0) + :d`), conditioned on the item existing, not soft-deleted and not expired. With `create`, a missing id is inserted (a concurrent insert of the same id gets the deltas added instead), an expired item is replaced, and a soft-deleted one is `RepositoryUniqueViolation` on `id`. An increment cannot change a unique key (`InvalidRepositoryQuery`).
 - `expiry`: reads leave out records whose date is at or before `query.now`, unless `withExpired`. Expired items stay in the table and keep their unique values; the `UpdateItem` of `increment` compares the dates as strings, so keep them in UTC ISO 8601 (`toISOString()`, as the entity writes them).
 - `transactions` is **not** a capability: DynamoDB writes up to 100 items at once, without reads in between, so `commandOf({ transaction: true })` cannot run on it.
 - `generatedIds` is **not** a capability: DynamoDB has no auto-increment, so an entity declared with `Serial` ids cannot be created through it (`repositoryOf` with `create` throws `UnsupportedIdentity`). Use UUIDs (the default), `Uuid` or a natural `Key`.
 
+## Indexes
+
+A repository declares its access patterns with `indexes` (see [Indexes](../../docs/repositories.md#indexes)); the provider serves them from the GSIs of the table:
+
+```ts
+import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+
+class Entry extends entityOf(
+	blueprintOf((ctx) => ({
+		type: ctx.string,
+		status: ctx.string,
+		publishedAt: ctx.optionalOf(ctx.string),
+		ownerSub: ctx.string,
+	})),
+	{ name: "Entry" },
+) {}
+
+const Entries = repositoryOf({
+	entity: Entry,
+	actions: ["findMany", "findCursor"],
+	indexes: {
+		byTypeStatus: { where: ["type", "status"], orderBy: "publishedAt" }, // gsi1
+		byOwner: { where: ["ownerSub"] }, // gsi2
+	},
+});
+```
+
+- **By position.** The first index a repository declares is served by `gsi1`, the second by `gsi2`, and so on. The GSIs are shared by every repository, as the table is: a new index, or a new repository, needs no change to the table.
+- **Keys on the entity item.** Each `Put` writes, for each index whose `where` values the entity has, `gsiNpk = I#<repository name>#<index>#<where values, encoded>` and `gsiNsk` = the `orderBy` value, encoded so that it sorts as `orderBy` does (numbers by value, strings by code point, a missing value first), then the id; the id alone without an `orderBy`. An entity with a missing `where` value is left out of that index, since no query matches a missing value. No marker or extra item is written.
+- **Reads.** A read that `explain` plans as `index` is one `Query` on the GSI, never on the partition; `count` and `findOne` too. With an order the GSI holds (the `orderBy` of the index, then `id` the same way), `findMany` with a `limit` and `findCursor` page in DynamoDB: `Limit`, `ScanIndexForward` from the direction, `ExclusiveStartKey` from `after`. The other conditions, soft delete and expiry are applied to each page, which is read on until it is full, so a cursor reads each item once. Any other order reads the partition of the index and orders it in memory.
+- **Consistency.** A GSI is eventually consistent: a write shows in an index read a moment later. Reads by id and by unique key stay strongly consistent.
+- **The cap.** A repository declares at most as many indexes as there are GSIs, five by default. One more throws `InvalidRepositoryDeclaration` on its first read or write.
+- **The option.** `indexes: ["byA", "byB"]` names the GSIs, by position (keys `byApk`, `byAsk`...); the number of names is the cap. `indexes: false` is for a table without GSIs: reads by an index query the partition as before, nothing is written for them, and `capabilities.indexes` is `false`.
+- **Costs.** Each GSI an item is in costs a write of its own on every `Put` that changes its keys, and the storage of a copy of the item (projection `ALL`). A read costs what it reads in its index partition, not in the whole repository.
+
+### Backfill
+
+Items written before an index was declared, or by a provider with `indexes: false`, have no GSI keys. `app.migrate({ mode: "apply" })` calls the provider's `migrate`, which reads the partition of each repository once and writes the missing or stale keys with one `UpdateItem` per item that needs it, conditioned on the indexed values it read. Run it after declaring an index, before reading through it. An `update` of an item writes its keys as well.
+
 ## Limits
 
 - **100 items per write**: an entity and the markers of its unique keys are written in one transaction, so an entity with more than 99 present unique values throws `DynamoDbLimitExceeded` (it is never split, since the parts would not be atomic).
 - **400 KB per item**, DynamoDB's own limit, for the stored value.
-- **1024 bytes per sort key**: an id or an encoded unique value.
+- **1024 bytes per sort key**: an id, an encoded unique value, or the encoded order value and the id of an index. A partition key of an index (the repository, the index and its `where` values) holds up to 2048 bytes. Past either, the write throws `DynamoDbLimitExceeded`.
+- **As many indexes per repository as GSIs**: five by default.
 
 ## Schema evolution
 
-DynamoDB has no schema to change, so `migrate` is a no-op, and a change of an entity relies on the upgrade on read and the backfill of `app.migrate` (see [Schema evolution, issue #28](https://github.com/afora-framework/core/issues/28)):
+DynamoDB has no schema to change, so `migrate` only writes the keys of declared indexes ([Backfill](#backfill)), and a change of an entity relies on the upgrade on read and the backfill of `app.migrate` (see [Schema evolution, issue #28](https://github.com/afora-framework/core/issues/28)):
 
 - The schema version key (`$v`, `context.schema.key`) and any other key of the stored value are kept as they are in `data`, so rows round-trip it.
 - An entity renamed with `previousNames: ["Post"]` reads its old rows from the partition of the old repository name (`E#PostRepository`), since every item is keyed by `context.name`; the backfill writes them under the new name.
 
 ## The table
 
-`PAY_PER_REQUEST`, string `pk` and `sk`, nothing else. With the AWS CDK:
+`PAY_PER_REQUEST`, string `pk` and `sk`, and the five GSIs of [Indexes](#indexes) (leave them out, with `indexes: false`, if no repository declares an index). With the AWS CDK:
 
 <!-- docs:code skip: needs aws-cdk-lib (about 150 MB) for this one block; the CloudFormation below declares the same table -->
 ```ts
@@ -112,6 +154,11 @@ const table = new TableV2(this, "Table", {
 	billing: Billing.onDemand(),
 	pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
 	removalPolicy: RemovalPolicy.RETAIN,
+	globalSecondaryIndexes: [1, 2, 3, 4, 5].map((n) => ({
+		indexName: `gsi${n}`,
+		partitionKey: { name: `gsi${n}pk`, type: AttributeType.STRING },
+		sortKey: { name: `gsi${n}sk`, type: AttributeType.STRING },
+	})), // projection ALL, the default
 });
 table.grantReadWriteData(handler); // GetItem, BatchGetItem, Query, PutItem, UpdateItem, DeleteItem, TransactWriteItems
 handler.addEnvironment("TABLE_NAME", table.tableName);
@@ -130,14 +177,24 @@ Resources:
       AttributeDefinitions:
         - { AttributeName: pk, AttributeType: S }
         - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: gsi1pk, AttributeType: S }
+        - { AttributeName: gsi1sk, AttributeType: S }
+        # ... gsi2pk, gsi2sk up to gsi5pk, gsi5sk
       KeySchema:
         - { AttributeName: pk, KeyType: HASH }
         - { AttributeName: sk, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: gsi1
+          KeySchema:
+            - { AttributeName: gsi1pk, KeyType: HASH }
+            - { AttributeName: gsi1sk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        # ... gsi2 up to gsi5, the same way
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 ```
 
-The provider needs `dynamodb:GetItem`, `BatchGetItem`, `Query`, `PutItem`, `UpdateItem`, `DeleteItem` and `TransactWriteItems` on the table.
+The provider needs `dynamodb:GetItem`, `BatchGetItem`, `Query`, `PutItem`, `UpdateItem`, `DeleteItem` and `TransactWriteItems` on the table, and `Query` on its indexes (`<table arn>/index/*`; `grantReadWriteData` covers both).
 
 ## Codegen and extraction
 
@@ -162,6 +219,5 @@ DYNAMODB_ENDPOINT=http://localhost:8000 bun run test:dynamodb
 
 ## Later
 
-- The declared `indexes` as GSIs (`capabilities.indexes`), so reads by them stop scanning the partition.
 - The expiry of records as DynamoDB TTL (a number attribute in seconds), so expired items are purged.
 - Paging the partition query by `limit` for orders other than `id` (it needs a GSI on the order key).

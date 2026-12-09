@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
 	applicationOf,
 	blueprintOf,
+	InvalidRepositoryDeclaration,
 	entityOf,
 	repositoryOf,
 } from "@afora/core";
@@ -171,14 +172,19 @@ describe("declared indexes served from a GSI, through a client that records its 
 		expect(item).toHaveProperty("gsi1pk");
 		expect(item).not.toHaveProperty("gsi2pk");
 		expect(item).not.toHaveProperty("gsi2sk");
-		// A missing order value leaves the index with a where as well.
+		// A missing order value keeps the item in the index, first in its
+		// order: the query of the index finds it, as the scan does.
 		const second = recordingClient();
 		await dynamoDbProvider({ table: "t", client: second.client }).insert(
 			contextOf(),
 			{ id: "r2", group: 1 },
 		);
 		const bare = second.puts().find((put) => put.pk === "E#RowRepository");
-		expect(bare).not.toHaveProperty("gsi1pk");
+		expect(bare).toMatchObject({
+			gsi1pk: indexPartitionOf("RowRepository", "byGroup", [1]),
+			gsi1sk: indexSortKeyOf(null, "r2"),
+		});
+		expect(indexSortKeyOf(null, "r2") < indexSortKeyOf(-1e21, "a")).toBe(true);
 	});
 
 	test("changing an indexed value rewrites the attributes of the item, and clearing it drops them (#260)", async () => {
@@ -349,6 +355,24 @@ describe("declared indexes served from a GSI, through a client that records its 
 		).toEqual([]);
 	});
 
+	test("a repository declaring more indexes than the table has GSIs fails on first use, by name (#260)", async () => {
+		const { client, commands } = recordingClient();
+		const provider = dynamoDbProvider({
+			table: "t",
+			client,
+			indexes: ["only"],
+		} as never);
+		const error = await provider
+			.insert(contextOf(), { id: "r1", group: 1 })
+			.catch((caught: unknown) => caught);
+		expect(error).toBeInstanceOf(InvalidRepositoryDeclaration);
+		expect(String((error as Error).message)).toContain("RowRepository");
+		expect(commands).toHaveLength(0);
+		expect(() =>
+			dynamoDbProvider({ table: "t", client, indexes: ["a", "a"] } as never),
+		).toThrow(InvalidRepositoryDeclaration);
+	});
+
 	test("the GSIs can be named by the option, by position (#260)", async () => {
 		const { client, queries } = recordingClient(() => ({ Items: [] }));
 		const provider = dynamoDbProvider({
@@ -431,6 +455,27 @@ describe.skipIf(!endpoint)("declared indexes on DynamoDB Local", () => {
 				where: { name: "Ana" },
 			}),
 		).toEqual([]);
+	});
+
+	test("an increment of an indexed value moves the item in the order of the index (#260)", async () => {
+		const provider = dynamoDbProvider({
+			table: await freshTable(),
+			client: localClient,
+		});
+		const context = contextOf();
+		await provider.insert(context, { id: "a", group: 1, n: 1 });
+		await provider.insert(context, { id: "b", group: 1, n: 2 });
+		await provider.increment?.(context, "a", { n: 5 });
+		const rows = await provider.findMany(context, {
+			index: "byGroup",
+			where: { group: 1 },
+			orderBy: BY_GROUP_ORDER,
+			limit: 2,
+		});
+		expect(rows.map((row) => [row.id, row.n])).toEqual([
+			["b", 2],
+			["a", 6],
+		]);
 	});
 
 	test("a cursor over an index walks every row once, page by page (#260)", async () => {

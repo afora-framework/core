@@ -80,6 +80,10 @@ An application that `afora.json` describes further: entities with methods and th
 
 - `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery`, the rules of `inMemoryProvider` for a provider that filters, orders and pages rows itself, come from `@afora/core/adapters` and follow the compatibility policy. `@afora/core/experimental` still re-exports the same objects, each marked `@deprecated`: import them from `@afora/core/adapters`. See [API tiers](docs/api-tiers.md) and [Repositories](docs/repositories.md).
 
+### `@afora/dynamodb` serves declared indexes (#260)
+
+- `@afora/dynamodb` serves the `indexes` a repository declares from the GSIs of its table and says `capabilities.indexes: true`. The first index of a repository is served by `gsi1` (keys `gsi1pk` and `gsi1sk`), the second by `gsi2`, up to `gsi5`, shared by every repository: a new index needs no change to the table. A read that `explain` plans as `index` is one `Query` on the GSI, and `findCursor` over it pages in DynamoDB (`Limit`, `ExclusiveStartKey`). The option `indexes` names the GSIs (as many names as indexes a repository may declare), or is `false` for a table without them, whose reads query the partition as before. `app.migrate({ mode: "apply" })` writes the keys of the items written before an index was declared. Reads through a GSI are eventually consistent; reads by id and by unique key stay strong. See [the dynamodb README](packages/dynamodb/README.md#indexes).
+
 ### `safeParse` on lists and variants (#188)
 
 - What `listOf` and `variantOf` return, and their `optionalOf` forms, have `safeParse(value)`. It gives `{ value }` or `{ issues }`, the same result and the same issues as `~standard.validate`; for a list, the path of an issue starts at the index (`[1, "id"]`). There is no throwing `parse`. See [Blueprints](docs/blueprints.md).
