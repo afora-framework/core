@@ -10,7 +10,7 @@
 
 ### Changed
 
-- An `extends` entry that cannot be resolved (a package that is not installed, a file that is not there, a cycle, a spec that leaves the project) is one issue, `invalid_extends`, at `["extends", <index>]` with the reason, in place of `unresolved_extends` on `extends` and an `unknown_type` for each use of what it would have declared. `afora_spec_write` writes nothing. A package that is a workspace member linked inside the project is extended (#278, #279).
+- An `extends` entry that cannot be resolved (a package that is not installed, a file that is not there, a cycle, a spec that leaves the project, as spelled, through a link or by a package path) is one issue, `invalid_extends`, at `["extends", <index>]` with the reason, in place of `unresolved_extends` on `extends` and an `unknown_type` for each use of what it would have declared. `afora_spec_write` writes nothing. A package that is a workspace member linked inside the project is extended (#278, #279).
 - The guide of the server says that registering a command in an application registers the use cases it holds, so an agent no longer lists them in `useCases` as well (#194).
 - The `mcpTools` sink imports `jwtOf` from `@afora/core/adapters`, where it is now stable, and [the README](README.md#expose-an-output-as-mcp-tools) no longer calls the `auth` option experimental (#186).
 - Gets the options of `@afora/codegen` for ending sessions (`token.versionFrom`, `token.rotate`, `owner` and `token` of `logout`, `token` of `changePassword`) and `takesTokenKeys` of `register` (#193, #215, #216).

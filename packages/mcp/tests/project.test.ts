@@ -731,10 +731,11 @@ describe("the project boundary", () => {
 				code: "outside_project",
 				path: ["extends", 0],
 			});
-			// "Secret" was not read from outside.
+			// "Secret" was not read from outside, and the reason is told once,
+			// on the entry: no unknown_type for what it would declare (#278).
 			expect(
 				result.data.issues.map((issue: { code: string }) => issue.code),
-			).toContain("unknown_type");
+			).not.toContain("unknown_type");
 		}
 	});
 
