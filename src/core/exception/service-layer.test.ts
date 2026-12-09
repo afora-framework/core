@@ -39,7 +39,7 @@ describe("ExceptionLayers.Service (#187)", () => {
 	});
 
 	test("the set of layers stays closed: only afora's own, with Service added (#187)", () => {
-		expect(Object.values(ExceptionLayers).sort()).toEqual(
+		expect(Object.values<string>(ExceptionLayers).sort()).toEqual(
 			[
 				"schema",
 				"property",
