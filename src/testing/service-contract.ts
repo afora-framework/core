@@ -1,5 +1,6 @@
 import { problemOf, statusOf } from "../adapters";
 import { silentLogger } from "../core/logger/logger";
+import { catalogServiceOf } from "../core/use-case/service";
 import {
 	Exception,
 	ExceptionLayers,
@@ -26,6 +27,15 @@ export interface ServiceContractSettings<
 > {
 	/** Names the suite: `service contract (<name>)`. */
 	readonly name?: string;
+	/**
+	 * The name the factory is listed under in the service catalog
+	 * (`--services`). When given, a shared case checks that the factory is
+	 * made by `serviceFactoryOf` with that name, so an application describes
+	 * it as `{ kind: "catalog", use }` and extraction gives the same `use`.
+	 */
+	readonly use?: string;
+	/** The key an application binds the service under, given to `create` as `scope.name`; `"service"` by default. */
+	readonly key?: string;
 	/**
 	 * The factory under test, as an application would bind it in
 	 * `services`: called once per value, sync or async.
@@ -64,31 +74,98 @@ class ContractFailure extends Error {
 	override readonly name = "ServiceContractFailure";
 }
 
+/** Values a watched member is not wrapped into: data, not the service. */
+const DATA = [
+	Array,
+	Date,
+	Map,
+	Set,
+	RegExp,
+	Promise,
+	ArrayBuffer,
+	Error,
+] as const;
+
+const isData = (value: object): boolean =>
+	ArrayBuffer.isView(value) || DATA.some((type) => value instanceof type);
+
 /**
- * The value seen by a case: the service, with every function it has
- * called on the service itself (so private fields work) and every error
- * they throw or reject with recorded in `errors`.
+ * The value seen by a case: the service, with every function it has (the
+ * service itself when it is one, its methods and those of the objects it
+ * holds, at any depth) watched, and every error they throw or reject with
+ * recorded in `errors`. A method runs on the object that holds it, so
+ * private fields work; the proxies stand over targets of their own, so a
+ * frozen service works too. What a call returns is not watched.
  */
 function watched<Value>(value: Value, errors: unknown[]): Value {
-	if (typeof value !== "object" || value === null) return value;
-	const record = (error: unknown) => {
+	const proxies = new WeakMap<object, object>();
+	const reals = new WeakMap<object, object>();
+	const record = (error: unknown): never => {
 		errors.push(error);
 		throw error;
 	};
-	return new Proxy(value as object, {
-		get(target, key) {
-			const member = Reflect.get(target, key, target) as unknown;
-			if (typeof member !== "function") return member;
-			return (...args: unknown[]) => {
-				try {
-					const result = Reflect.apply(member, target, args) as unknown;
-					return result instanceof Promise ? result.catch(record) : result;
-				} catch (error) {
-					return record(error);
-				}
-			};
-		},
-	}) as Value;
+	const call = (
+		fn: (...args: never[]) => unknown,
+		self: unknown,
+		args: unknown[],
+	): unknown => {
+		try {
+			const result = Reflect.apply(fn, self, args) as unknown;
+			return result instanceof Promise ? result.catch(record) : result;
+		} catch (error) {
+			return record(error);
+		}
+	};
+	const wrap = (item: unknown, holder?: object): unknown => {
+		if (typeof item === "function") {
+			// A method is bound to its holder; a service that is a function to its caller.
+			const key = holder === undefined ? item : undefined;
+			if (key !== undefined && proxies.has(key)) return proxies.get(key);
+			const proxy = new Proxy(() => {}, {
+				apply: (_, self, args) =>
+					call(
+						item as (...args: never[]) => unknown,
+						holder ??
+							(typeof self === "object" && self !== null
+								? (reals.get(self) ?? self)
+								: self),
+						args,
+					),
+				get: (_, prop) => wrap(Reflect.get(item, prop), item),
+				has: (_, prop) => Reflect.has(item, prop),
+			});
+			if (key !== undefined) proxies.set(key, proxy);
+			reals.set(proxy, item);
+			return proxy;
+		}
+		if (typeof item !== "object" || item === null || isData(item)) {
+			return item;
+		}
+		const known = proxies.get(item);
+		if (known !== undefined) return known;
+		const proxy = new Proxy(Object.create(null) as object, {
+			get: (_, prop) => wrap(Reflect.get(item, prop, item), item),
+			has: (_, prop) => Reflect.has(item, prop),
+			ownKeys: () => Reflect.ownKeys(item),
+			getOwnPropertyDescriptor: (_, prop) => {
+				const descriptor = Reflect.getOwnPropertyDescriptor(item, prop);
+				if (descriptor === undefined) return undefined;
+				return "value" in descriptor
+					? {
+							...descriptor,
+							value: wrap(descriptor.value, item),
+							configurable: true,
+						}
+					: { ...descriptor, configurable: true };
+			},
+			getPrototypeOf: () => Reflect.getPrototypeOf(item),
+			set: (_, prop, next) => Reflect.set(item, prop, next, item),
+		});
+		proxies.set(item, proxy);
+		reals.set(proxy, item);
+		return proxy;
+	};
+	return wrap(value) as Value;
 }
 
 /**
@@ -144,9 +221,9 @@ export function serviceContract<
 	settings: ServiceContractSettings<Value, Runner["expect"]>,
 ): void {
 	const { describe, it, expect } = runner;
-	const { create, cases, failure } = settings;
+	const { create, cases, failure, use } = settings;
 	const scope: ServiceScope = {
-		name: settings.name ?? "service",
+		name: settings.key ?? "service",
 		context: undefined,
 		principal: undefined,
 		native: undefined,
@@ -182,20 +259,31 @@ export function serviceContract<
 		return value;
 	}
 
-	/** Runs `run` on `value`; a failure that names `where` for an error the service threw outside its layer. */
+	/**
+	 * Runs `run` on `value`; a failure that names `where` for an error the
+	 * service threw outside its layer, whether the case caught it or not.
+	 */
 	async function runOn(
 		where: string,
 		value: Value,
 		run: (service: Value) => unknown,
 	): Promise<void> {
 		const errors: unknown[] = [];
-		await run(watched(value, errors));
-		const wrong = errors.find((error) => !isServiceError(error));
-		if (wrong !== undefined) {
-			throw new ContractFailure(
-				`"${where}": the service threw ${describeError(wrong)}, which is not ${LAYER_HINT}.`,
-			);
+		let thrown: { readonly error: unknown } | undefined;
+		try {
+			await run(watched(value, errors));
+		} catch (error) {
+			thrown = { error };
+		} finally {
+			const wrong = errors.find((error) => !isServiceError(error));
+			if (wrong !== undefined) {
+				// biome-ignore lint/correctness/noUnsafeFinally: the layer is what the case must report
+				throw new ContractFailure(
+					`"${where}": the service threw ${describeError(wrong)}, which is not ${LAYER_HINT}.`,
+				);
+			}
 		}
+		if (thrown !== undefined) throw thrown.error;
 	}
 
 	const title =
@@ -204,6 +292,24 @@ export function serviceContract<
 			: `service contract (${settings.name})`;
 	describe(title, () => {
 		describe("shared", () => {
+			if (use !== undefined) {
+				const where = `is described by the catalog as "${use}"`;
+				it(where, () => {
+					const described = catalogServiceOf(create);
+					if (described === undefined) {
+						throw new ContractFailure(
+							`"${where}": create was not made by serviceFactoryOf, so an application describes the service as a factory written by hand; make it with serviceFactoryOf({ name: "${use}", options, create }).`,
+						);
+					}
+					if (described.use !== use) {
+						throw new ContractFailure(
+							`"${where}": create is described as "${described.use}"; give serviceFactoryOf the name of its catalog entry, "${use}", or extraction writes a use the catalog does not have.`,
+						);
+					}
+					expect(described.use).toBe(use);
+				});
+			}
+
 			it("create gives a value, sync or async", async () => {
 				const value = await made("create gives a value, sync or async");
 				expect(value === undefined).toBe(false);

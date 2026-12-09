@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { ExceptionLayers, exceptionOf, guard } from "../index";
+import { serviceFactoryOf } from "../adapters";
+import {
+	ExceptionLayers,
+	exceptionOf,
+	guard,
+	type ServiceScope,
+} from "../index";
 import type { ContractRunner } from "./provider-contract";
 import { type ServiceContractCase, serviceContract } from "./service-contract";
 
@@ -241,5 +247,173 @@ describe("serviceContract (#313)", () => {
 			}),
 		);
 		expect(failed(quiet)[0]?.error).toContain("did not throw");
+	});
+
+	it("checks that the factory is described by the catalog name it is listed under (#313)", async () => {
+		const builder = (name: string) =>
+			serviceFactoryOf({ name, create: memoryMailer });
+		const named = await outcomesOf((runner) =>
+			serviceContract(runner, {
+				use: "memoryMail",
+				create: builder("memoryMail"),
+				cases: MAIL_CASES,
+			}),
+		);
+		expect(failed(named)).toEqual([]);
+		expect(
+			named.some((outcome) =>
+				outcome.name.endsWith('is described by the catalog as "memoryMail"'),
+			),
+		).toBe(true);
+
+		const mismatch = await outcomesOf((runner) =>
+			serviceContract(runner, {
+				use: "memoryMail",
+				create: builder("smtp"),
+				cases: [],
+			}),
+		);
+		const wrong = failed(mismatch)[0];
+		expect(wrong?.name).toEndWith(
+			'is described by the catalog as "memoryMail"',
+		);
+		expect(wrong?.error).toContain('"smtp"');
+
+		const undescribed = await outcomesOf((runner) =>
+			serviceContract(runner, {
+				use: "memoryMail",
+				create: memoryMailer,
+				cases: [],
+			}),
+		);
+		expect(failed(undescribed)[0]?.error).toContain("serviceFactoryOf");
+	});
+
+	it("works with a frozen service (#313)", async () => {
+		const frozen = (): Mailer => Object.freeze(memoryMailer());
+		const outcomes = await outcomesOf((runner) =>
+			serviceContract(runner, { create: frozen, cases: MAIL_CASES }),
+		);
+		expect(failed(outcomes)).toEqual([]);
+
+		const plain = (): Mailer =>
+			Object.freeze({
+				async send(to: string) {
+					if (!to.includes("@")) throw new Error("bad address");
+				},
+				outbox: () => [],
+			});
+		const caught = await outcomesOf((runner) =>
+			serviceContract(runner, { create: plain, cases: MAIL_CASES }),
+		);
+		expect(
+			failed(caught).find((found) =>
+				found.name.endsWith("refuses an address without @"),
+			)?.error,
+		).toContain('layer "service"');
+	});
+
+	it("sees a plain Error thrown by a service that is a function (#313)", async () => {
+		type Geocode = (place: string) => Promise<{ lat: number }>;
+		const geocoder = (): Geocode => async (place) => {
+			if (place === "") throw new Error("empty place");
+			return { lat: 1 };
+		};
+		const outcomes = await outcomesOf((runner) =>
+			serviceContract(runner, {
+				create: geocoder,
+				cases: [
+					{
+						name: "refuses an empty place",
+						async run(geocode, expect) {
+							const error = await geocode("").catch((e: unknown) => e);
+							expect(error === undefined).toBe(false);
+						},
+					},
+				],
+			}),
+		);
+		expect(
+			failed(outcomes).find((found) =>
+				found.name.endsWith("refuses an empty place"),
+			)?.error,
+		).toContain("empty place");
+	});
+
+	it("sees a plain Error thrown by a nested member (#313)", async () => {
+		interface Client {
+			readonly client: { send(to: string): void };
+		}
+		const nested = (): Client => ({
+			client: {
+				send(to) {
+					if (!to.includes("@")) throw new Error("nested refusal");
+				},
+			},
+		});
+		const outcomes = await outcomesOf((runner) =>
+			serviceContract(runner, {
+				create: nested,
+				cases: [
+					{
+						name: "refuses through its client",
+						run(service, expect) {
+							let thrown = false;
+							try {
+								service.client.send("nobody");
+							} catch {
+								thrown = true;
+							}
+							expect(thrown).toBe(true);
+						},
+					},
+				],
+			}),
+		);
+		expect(
+			failed(outcomes).find((found) =>
+				found.name.endsWith("refuses through its client"),
+			)?.error,
+		).toContain("nested refusal");
+	});
+
+	it("gives the layer message for a plain Error the case does not catch (#313)", async () => {
+		const plain = (): Mailer => ({
+			async send() {
+				throw new Error("uncaught refusal");
+			},
+			outbox: () => [],
+		});
+		const outcomes = await outcomesOf((runner) =>
+			serviceContract(runner, {
+				create: plain,
+				cases: [
+					{
+						name: "sends",
+						run: (mailer) => mailer.send("ada@example.com"),
+					},
+				],
+			}),
+		);
+		const error = failed(outcomes).find((found) =>
+			found.name.endsWith("sends"),
+		)?.error;
+		expect(error).toContain('layer "service"');
+		expect(error).toContain("uncaught refusal");
+	});
+
+	it("gives create the binding key as scope.name, not the suite name (#313)", async () => {
+		const names: string[] = [];
+		const create = (scope: ServiceScope) => {
+			names.push(scope.name);
+			return memoryMailer();
+		};
+		await outcomesOf((runner) =>
+			serviceContract(runner, { name: "memoryMail suite", create, cases: [] }),
+		);
+		await outcomesOf((runner) =>
+			serviceContract(runner, { key: "mail", create, cases: [] }),
+		);
+		expect(new Set(names)).toEqual(new Set(["service", "mail"]));
 	});
 });
