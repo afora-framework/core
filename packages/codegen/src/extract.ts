@@ -894,19 +894,27 @@ export function extractSpec(
 				},
 			]),
 	);
-	// Its own services: inherited ones belong to the spec it extends.
+	// Its own services: inherited ones belong to the spec it extends. One
+	// made by `serviceFactoryOf` is its builder of the catalog and options.
 	const services = Object.fromEntries(
 		Object.entries(description.services ?? {})
 			.filter(([, { from }]) => from === description.name)
-			.map(([key]) => [
+			.map(([key, service]) => [
 				key,
-				{
-					import: importFor(
-						options.imports,
-						`services.${key}`,
-						`The factory of the service "${key}"`,
-					),
-				},
+				service.kind === "catalog"
+					? {
+							use: service.use,
+							...(Object.keys(service.options).length > 0
+								? { options: JSON.parse(JSON.stringify(service.options)) }
+								: {}),
+						}
+					: {
+							import: importFor(
+								options.imports,
+								`services.${key}`,
+								`The factory of the service "${key}" was written by hand, so it`,
+							),
+						},
 			]),
 	);
 	const spec: Json = {

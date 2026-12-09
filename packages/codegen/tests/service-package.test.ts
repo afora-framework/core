@@ -41,7 +41,7 @@ describe("a service of a spec extended as a package", () => {
 		const files = generate(app(), { "@acme/lib": { spec: lib } });
 		const useCase = fileOf(files, "quote.use-case.ts");
 		expect(useCase).toContain(
-			'sources: serviceOf<ServiceOf<typeof LibApp, "priceSources">>("priceSources")',
+			'sources:\n\t\t\tserviceOf<ServiceOf<typeof LibApp, "priceSources">>("priceSources")',
 		);
 		expect(useCase).not.toContain('serviceOf("priceSources")');
 	});
@@ -84,7 +84,7 @@ describe("a service of a spec extended as a package", () => {
 			'clock: serviceOf<Awaited<ReturnType<typeof clock>>>("clock")',
 		);
 		expect(useCase).toContain(
-			'sources: serviceOf<ServiceOf<typeof LibApp, "priceSources">>("priceSources")',
+			'sources:\n\t\t\tserviceOf<ServiceOf<typeof LibApp, "priceSources">>("priceSources")',
 		);
 	});
 

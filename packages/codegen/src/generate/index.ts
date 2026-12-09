@@ -22,6 +22,7 @@ import {
 	type EventPolicyCatalogEntry,
 	type ProviderCatalogEntry,
 	type ResolvedSpec,
+	type ServiceCatalogEntry,
 	type Spec,
 	type SpecIssue,
 	type StageCatalogEntry,
@@ -694,6 +695,8 @@ interface Providers {
 	readonly stages: ReadonlyMap<string, StageCatalogEntry>;
 	/** The event policy factories supplied to codegen, by name. */
 	readonly policies: ReadonlyMap<string, EventPolicyCatalogEntry>;
+	/** The service builders supplied to codegen, by name. */
+	readonly services: ReadonlyMap<string, ServiceCatalogEntry>;
 	readonly taken: ReadonlySet<string>;
 	/** The keys of `providers` in scope, and where an inherited one is imported from. */
 	readonly keys: ReadonlyMap<string, { readonly from?: string }>;
@@ -1101,7 +1104,10 @@ function useCaseDoc(
 							name === "Logger" && !scope.decls.has(name)
 								? e.use("Logger")
 								: !scope.decls.has(name) && scope.serviceNames.has(name)
-									? serviceDoc(name, e, scope, providers)
+									? // Biome breaks after the key a call it cannot break well.
+										group(
+											indent([softline, serviceDoc(name, e, scope, providers)]),
+										)
 									: useCaseRefDoc(name, e, scope, providers),
 						] as const,
 				),
@@ -1205,6 +1211,12 @@ function serviceDoc(
 ): string {
 	const factory = scope.serviceNames.get(name);
 	const serviceOf = e.use("serviceOf");
+	// A builder of the catalog: typed by what the factory it gives makes.
+	const used = catalogServiceOf(factory, providers);
+	if (used !== undefined) {
+		const local = e.bindType(used.module, used.export, providers.taken);
+		return `${serviceOf}<Awaited<ReturnType<ReturnType<typeof ${local}>>>>(${JSON.stringify(name)})`;
+	}
 	const { module, name: exported } =
 		factory === undefined
 			? (providers.inheritedServices.get(name) ?? {})
@@ -1223,6 +1235,30 @@ function serviceDoc(
 	}
 	const local = e.bindType(module, exported, providers.taken);
 	return `${serviceOf}<Awaited<ReturnType<typeof ${local}>>>(${JSON.stringify(name)})`;
+}
+
+/** The catalog entry of a service written `{ "use": name }`; `undefined` for any other. */
+function catalogServiceOf(
+	service: unknown,
+	providers: Providers,
+): ServiceCatalogEntry | undefined {
+	const use = (service as { use?: unknown } | undefined)?.use;
+	return typeof use === "string" ? providers.services.get(use) : undefined;
+}
+
+/** `services.<name>` in the application: the factory imported as it is, or the builder of the catalog called with its options. */
+function serviceFactoryDoc(
+	service: unknown,
+	e: Emitter,
+	providers: Providers,
+): Doc {
+	const entry = catalogServiceOf(service, providers);
+	if (entry === undefined) return importedDoc(service, e, providers);
+	const builder = e.bind(entry.module, entry.export, providers.taken);
+	const { options } = service as { options?: Record<string, unknown> };
+	return options !== undefined && Object.keys(options).length > 0
+		? callWithObject(builder, literal(options))
+		: `${builder}()`;
 }
 
 /**
@@ -1568,6 +1604,9 @@ export function generate(
 		policies: new Map(
 			(options.policies ?? []).map((entry) => [entry.name, entry]),
 		),
+		services: new Map(
+			(options.services ?? []).map((entry) => [entry.name, entry]),
+		),
 		taken: new Set([
 			...catalog().reservedDeclarationNames,
 			...takenNames,
@@ -1877,7 +1916,7 @@ export function generate(
 			objectDoc(
 				Object.entries(services).map(
 					([key, factory]) =>
-						[key, importedDoc(factory, app, providers)] as const,
+						[key, serviceFactoryDoc(factory, app, providers)] as const,
 				),
 				false,
 				true,
