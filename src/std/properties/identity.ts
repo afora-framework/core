@@ -1,8 +1,8 @@
-import slugify from "slugify";
 import { Type } from "typebox";
 import { databaseIdOf, idOf, vouchedIdOf } from "../../core/entity/id";
 import { propertyOf } from "../../core/property/property";
 import { generateId, makesDefaultIds } from "../runtime";
+import { toSlug } from "./to-slug";
 
 const UUID_V7 =
 	"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$";
@@ -125,6 +125,5 @@ export class Slug extends propertyOf({
 	}),
 	default: "demo-slug",
 	unique: true,
-	preHandle: (value) =>
-		slugify(value, { lower: true, strict: true, trim: true }),
+	preHandle: (value) => toSlug(value),
 }) {}
