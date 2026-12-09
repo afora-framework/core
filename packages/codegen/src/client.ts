@@ -5,6 +5,7 @@ import {
 	callHuggingLast,
 	callWithObject,
 	type GeneratedFile,
+	InvalidSpecError,
 	importDoc,
 	literal,
 	objectDoc,
@@ -18,16 +19,22 @@ import {
 } from "./model";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isDeclarationName, isListResponseSpec, isObject } from "./spec/field";
-import type { ResolvedSpec, Spec, SpecIssue } from "./spec/types";
+import type {
+	CodegenOptions,
+	ResolvedSpec,
+	Spec,
+	SpecIssue,
+} from "./spec/types";
+import { validateSpec } from "./validate";
 
-/** What `generateClient` takes besides the spec. */
-export interface ClientOptions {
+/** What `generateClient` takes besides the spec: the catalogs it is validated with, and where it writes. */
+export interface GenerateClientOptions extends CodegenOptions {
 	/** The directory the two modules are written to. `src/client` by default. */
 	readonly dir?: string;
 }
 
 /** The modules of the client, and what the spec holds that they leave out. */
-export interface ClientResult {
+export interface GeneratedClient {
 	readonly files: readonly GeneratedFile[];
 	/** A use case or declaration the client cannot call or describe in full. */
 	readonly issues: readonly SpecIssue[];
@@ -57,10 +64,14 @@ const defined = (entries: Json): Json =>
 		Object.entries(entries).filter(([, value]) => value !== undefined),
 	);
 
-/** Thrown for a name the generated code could not hold as it is: validation rules it out. */
+/** `InvalidSpecError` for what validation rules out, should it get this far. */
+const invalid = (message: string): InvalidSpecError =>
+	new InvalidSpecError([{ path: [], code: "invalid_spec", message }]);
+
+/** A name the generated code can hold as it is: validation rules out any other. */
 function checkedName(name: string): string {
 	if (!isDeclarationName(name)) {
-		throw new Error(`"${name}" is not a declaration name (PascalCase).`);
+		throw invalid(`"${name}" is not a declaration name (PascalCase).`);
 	}
 	return name;
 }
@@ -76,14 +87,18 @@ function checkedName(name: string): string {
  * checks and hashes it.
  *
  * What a client cannot call (a standard use case, a use case without a
- * route) is not written, and reported in `issues`. The spec is expected to
- * be valid (`validateSpec`).
+ * route) is not written, and reported in `issues`. Throws
+ * `InvalidSpecError` when the spec does not validate (`validateSpec`, with
+ * the catalogs of `options`).
  */
 export function generateClient(
 	spec: Spec,
 	extended: Readonly<Record<string, ResolvedSpec>> = {},
-	options: ClientOptions = {},
-): ClientResult {
+	options: GenerateClientOptions = {},
+): GeneratedClient {
+	const { dir: _dir, ...catalogs } = options;
+	const invalidities = validateSpec(spec, extended, catalogs);
+	if (invalidities.length > 0) throw new InvalidSpecError(invalidities);
 	const dir = (options.dir ?? DEFAULT_CLIENT_DIR).replace(/\/+$/, "");
 	const writer = new ClientWriter(
 		scopeOf(spec as unknown as Json, extended, []),
@@ -532,7 +547,7 @@ class ClientWriter {
 /** A standard property on the client: a password is text, which the server checks. */
 function stdType(type: string): string {
 	if (!STD_NAME.test(type)) {
-		throw new Error(`"${type}" is not the name of a standard property.`);
+		throw invalid(`"${type}" is not the name of a standard property.`);
 	}
 	return type === "password" ? "string" : type;
 }

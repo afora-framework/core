@@ -2,11 +2,21 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { outputOf } from "@afora/core";
+import { contractsDocumentOf } from "@afora/core/adapters";
 import { Value } from "typebox/value";
-import { generate, generateClient, validateSpec } from "../src";
+import {
+	generate,
+	generateClient,
+	InvalidSpecError,
+	validateSpec,
+} from "../src";
 import type { Spec } from "../src/spec/types";
 import { ABSENT, servedContracts } from "./contracts-fixture";
 import { makeProject, removeProject, run } from "./project";
+import { AccountsApp } from "./roundtrip/apps/accounts";
+import { SchoolApp } from "./roundtrip/apps/school";
+import { StorefrontApp } from "./roundtrip/apps/storefront";
 
 const CLI = resolve(import.meta.dir, "../src/cli.ts");
 const SCHEMA = JSON.parse(
@@ -27,8 +37,43 @@ afterEach(async () => {
 const answers = new Map<string, { body: string; type?: string }>();
 const server = Bun.serve({
 	port: 0,
-	fetch(request) {
-		const answer = answers.get(new URL(request.url).pathname);
+	async fetch(request) {
+		const { pathname } = new URL(request.url);
+		if (pathname === "/slow") {
+			await Bun.sleep(3_000);
+			return Response.json({ version: 1 });
+		}
+		if (pathname === "/stalled") {
+			// The headers at once, then a body that never ends.
+			return new Response(
+				new ReadableStream({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode('{"version":1,'));
+					},
+				}),
+				{ headers: { "content-type": "application/json" } },
+			);
+		}
+		if (pathname === "/endless") {
+			// Chunked, with no content-length, past any limit.
+			let sent = 0;
+			return new Response(
+				new ReadableStream({
+					pull(controller) {
+						if (sent++ > 1_000) controller.close();
+						else controller.enqueue(new Uint8Array(1_024).fill(32));
+					},
+				}),
+				{ headers: { "content-type": "application/json" } },
+			);
+		}
+		if (pathname === "/to-file") {
+			return new Response(null, {
+				status: 302,
+				headers: { location: "file:///etc/hosts" },
+			});
+		}
+		const answer = answers.get(pathname);
 		if (!answer) return new Response("missing", { status: 404 });
 		return new Response(answer.body, {
 			headers: { "content-type": answer.type ?? "application/json" },
@@ -223,5 +268,138 @@ describe("afora-codegen client (#311)", () => {
 		expect(result.issues.map((issue) => issue.code)).toEqual([
 			"client_no_route",
 		]);
+	});
+});
+
+describe("client --from, after review (#311)", () => {
+	test("a server too slow, or a body that stalls, exits 1 after --timeout and writes nothing (#311)", async () => {
+		const dir = await temp();
+		for (const path of ["/slow", "/stalled"]) {
+			const failed = await run(
+				dir,
+				"bun",
+				CLI,
+				"client",
+				"--from",
+				urlOf(path),
+				"--timeout",
+				"300",
+			);
+			expect(failed.output).toContain("did not answer in 300 ms");
+			expect(failed.output).toContain("Nothing was written");
+			expect(failed.code).toBe(1);
+		}
+		expect(existsSync(join(dir, "src"))).toBe(false);
+		const misused = await run(
+			dir,
+			"bun",
+			CLI,
+			"client",
+			"--from",
+			"a.json",
+			"--timeout",
+			"soon",
+		);
+		expect(misused.code).toBe(2);
+	});
+
+	test("a chunked body with no content-length stops at --max-bytes; a redirect out of http(s) is refused (#311)", async () => {
+		const dir = await temp();
+		const large = await run(
+			dir,
+			"bun",
+			CLI,
+			"client",
+			"--from",
+			urlOf("/endless"),
+			"--max-bytes",
+			"4096",
+		);
+		expect(large.output).toContain("more than 4096 bytes");
+		expect(large.code).toBe(1);
+		const redirected = await run(
+			dir,
+			"bun",
+			CLI,
+			"client",
+			"--from",
+			urlOf("/to-file"),
+		);
+		expect(redirected.output).toContain("Nothing was written");
+		expect(redirected.code).toBe(1);
+		expect(existsSync(join(dir, "src"))).toBe(false);
+	});
+
+	test("takes the catalogs, as generate does (#311)", async () => {
+		const dir = await temp();
+		await writeFile(
+			join(dir, "spec.json"),
+			JSON.stringify({
+				version: 1,
+				entities: { Note: { fields: { t: "text" } } },
+				repositories: {
+					Notes: {
+						entity: "Note",
+						actions: ["create"],
+						provider: { use: "dynamo", options: {} },
+					},
+				},
+				useCases: {
+					Add: {
+						route: { method: "post", path: "/n" },
+						input: { fields: { t: "text" } },
+						response: { fields: { ok: "boolean" } },
+						implementation: { steps: [{ return: { ok: true } }] },
+					},
+				},
+			}),
+		);
+		await writeFile(
+			join(dir, "catalogs.ts"),
+			'export const providers = [{ name: "dynamo", module: "@afora/dynamodb", export: "dynamoProvider" }];\n',
+		);
+		const without = await run(dir, "bun", CLI, "client", "--from", "spec.json");
+		expect(without.output).toContain("unknown_provider");
+		expect(without.code).toBe(1);
+		const made = await run(
+			dir,
+			"bun",
+			CLI,
+			"client",
+			"--from",
+			"spec.json",
+			"--providers",
+			"./catalogs.ts",
+		);
+		expect(made.output).toContain("wrote");
+		expect(made.code).toBe(0);
+		expect(existsSync(join(dir, "src/client/client.ts"))).toBe(true);
+	});
+
+	test("generateClient validates the spec and throws InvalidSpecError (#311)", () => {
+		const bad = {
+			version: 1,
+			useCases: {
+				bad: {
+					route: { method: "post", path: "/x" },
+					input: { fields: {} },
+					response: { fields: {} },
+				},
+			},
+		} as unknown as Spec;
+		expect(() => generateClient(bad)).toThrow(InvalidSpecError);
+	});
+
+	test("the contracts of realistic applications are valid specs (#311)", () => {
+		for (const app of [AccountsApp, SchoolApp, StorefrontApp]) {
+			const { operations } = outputOf({ name: "Api", commands: app });
+			for (const access of ["public", "all"] as const) {
+				const document = contractsDocumentOf(operations, {
+					contracts: { access },
+				});
+				expect(validateSpec(document)).toEqual([]);
+				expect(Value.Check(SCHEMA, document)).toBe(true);
+			}
+		}
 	});
 });

@@ -59,7 +59,7 @@ Usage:
                                                     write validators for a client, which parse
                                                     as the blueprints do without @afora/core
                                                     (to <output.dir>/validators, or --out)
-  afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--allow-skipped]
+  afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module]
                                                     write a typed client (contractOf + clientOf) of
                                                     the use cases of a spec, or of the contracts a
                                                     server serves (to src/client, or --out)
@@ -288,22 +288,33 @@ async function validators(args: string[]): Promise<number> {
 
 /** The most bytes `client --from <url>` reads, unless `--max-bytes` says otherwise. */
 const DEFAULT_MAX_BYTES = 1_000_000;
+/** The most milliseconds `client --from <url>` waits for the whole answer, unless `--timeout` says otherwise. */
+const DEFAULT_TIMEOUT = 30_000;
 
 /** The text of the answer of `url`, at most `limit` bytes; why not, as `reason`. */
 async function fetchText(
 	url: string,
 	limit: number,
+	timeout: number,
 ): Promise<{ readonly text: string } | { readonly reason: string }> {
+	// One deadline for the answer and its body; a redirect is followed only to http(s), as fetch does.
+	const signal = AbortSignal.timeout(timeout);
+	const failed = (error: unknown) => ({
+		reason: signal.aborted
+			? `${url} did not answer in ${timeout} ms (--timeout).`
+			: `${url} could not be fetched: ${error instanceof Error ? error.message : String(error)}`,
+	});
 	let response: Response;
 	try {
-		response = await fetch(url, { headers: { accept: "application/json" } });
+		response = await fetch(url, {
+			headers: { accept: "application/json" },
+			signal,
+		});
 	} catch (error) {
-		return {
-			reason: `${url} could not be fetched: ${error instanceof Error ? error.message : String(error)}`,
-		};
+		return failed(error);
 	}
 	if (!response.ok) {
-		await response.body?.cancel();
+		await response.body?.cancel().catch(() => {});
 		return { reason: `${url} answered ${response.status}.` };
 	}
 	const tooLarge = {
@@ -311,22 +322,26 @@ async function fetchText(
 	};
 	const declared = Number(response.headers.get("content-length"));
 	if (Number.isFinite(declared) && declared > limit) {
-		await response.body?.cancel();
+		await response.body?.cancel().catch(() => {});
 		return tooLarge;
 	}
 	const chunks: Uint8Array[] = [];
 	let size = 0;
 	if (response.body) {
 		const reader = response.body.getReader();
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			size += value.byteLength;
-			if (size > limit) {
-				await reader.cancel();
-				return tooLarge;
+		try {
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				size += value.byteLength;
+				if (size > limit) {
+					await reader.cancel().catch(() => {});
+					return tooLarge;
+				}
+				chunks.push(value);
 			}
-			chunks.push(value);
+		} catch (error) {
+			return failed(error);
 		}
 	}
 	const bytes = new Uint8Array(size);
@@ -346,17 +361,23 @@ async function client(args: string[]): Promise<number> {
 	const from = flag(args, "--from");
 	const out = flag(args, "--out") ?? DEFAULT_CLIENT_DIR;
 	const maxBytes = flag(args, "--max-bytes");
+	const timeoutFlag = flag(args, "--timeout");
 	const allowSkipped = args.includes("--allow-skipped");
+	const options = await catalogOptions(args);
 	const rest = args.filter((arg) => arg !== "--allow-skipped");
 	const limit = maxBytes === undefined ? DEFAULT_MAX_BYTES : Number(maxBytes);
+	const timeout =
+		timeoutFlag === undefined ? DEFAULT_TIMEOUT : Number(timeoutFlag);
 	if (
 		from === undefined ||
 		rest.length > 0 ||
 		!Number.isInteger(limit) ||
-		limit < 1
+		limit < 1 ||
+		!Number.isInteger(timeout) ||
+		timeout < 1
 	) {
 		console.error(
-			`client needs --from <url | afora.json>${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}, and --max-bytes a whole number of bytes, 1 or more.\n\n${USAGE}`,
+			`client needs --from <url | afora.json>${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}, and --max-bytes and --timeout whole numbers (bytes and milliseconds), 1 or more.\n\n${USAGE}`,
 		);
 		return 2;
 	}
@@ -370,7 +391,7 @@ async function client(args: string[]): Promise<number> {
 	let spec: unknown;
 	let extended: Awaited<ReturnType<typeof loadSpec>>["extended"] = {};
 	if (remote) {
-		const answer = await fetchText(from, limit);
+		const answer = await fetchText(from, limit, timeout);
 		if ("reason" in answer) {
 			console.error(`${answer.reason} Nothing was written.`);
 			return 1;
@@ -403,13 +424,16 @@ async function client(args: string[]): Promise<number> {
 		spec = loaded.spec;
 		extended = loaded.extended;
 	}
-	const issues = validateSpec(spec, extended);
+	const issues = validateSpec(spec, extended, options);
 	if (issues.length > 0) {
 		report(issues);
 		console.error("Nothing was written.");
 		return 1;
 	}
-	const result = generateClient(spec as Spec, extended, { dir: out });
+	const result = generateClient(spec as Spec, extended, {
+		...options,
+		dir: out,
+	});
 	const written = await writeGenerated(process.cwd(), result.files);
 	if (written.refused.length > 0) {
 		for (const item of written.refused) {

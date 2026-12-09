@@ -13,8 +13,8 @@ export {
 } from "./catalog";
 export { loadCatalog } from "./catalog-module";
 export {
-	type ClientOptions,
-	type ClientResult,
+	type GenerateClientOptions,
+	type GeneratedClient,
 	generateClient,
 } from "./client";
 
