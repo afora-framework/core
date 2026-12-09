@@ -3947,7 +3947,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type ServiceDescription = { readonly from: string; readonly kind?: undefined; } | { readonly from: string; readonly kind: "catalog"; readonly use: string; readonly options: ServiceOptions; };",
   ],
   "ServiceFactorySettings": [
-    "export interface ServiceFactorySettings<Value> { readonly name: string; readonly options?: object; readonly create: ServiceFactory<Value>; }",
+    "export interface ServiceFactorySettings<Value, Options extends object = ServiceOptions> { readonly name: string; readonly options?: Options; create(scope: ServiceScope, options: Readonly<Options>): Value | Promise<Value>; }",
   ],
   "ServiceOptions": [
     "export type ServiceOptions = { readonly [key: string]: JsonValue; };",
@@ -4022,7 +4022,7 @@ exports[`adapters entry (contract) 1`] = `
     "export declare function selectRows(rows: Iterable<RepositoryData>, query: ProviderQuery, expiry?: string): RepositoryData[];",
   ],
   "serviceFactoryOf": [
-    "export declare function serviceFactoryOf<Value>(settings: ServiceFactorySettings<Value>): ServiceFactory<Value>;",
+    "export declare function serviceFactoryOf<Value, Options extends object = ServiceOptions>(settings: ServiceFactorySettings<Value, Options>): ServiceFactory<Value>;",
   ],
   "sinkOf": [
     "export declare function sinkOf<Result, Options extends object = StageOptions, Hooks = never>(settings: SinkSettings<Result, Options, Hooks>): SinkFactory<Result, Options, Hooks>;",
@@ -5821,7 +5821,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ServiceContractCase<Value, Expect = ContractRunner["expect"]> { readonly name: string; run(service: Value, expect: Expect): unknown; }",
   ],
   "ServiceContractSettings": [
-    "export interface ServiceContractSettings<Value, Expect = ContractRunner["expect"]> { readonly name?: string; readonly create: ServiceFactory<Value>; readonly cases: readonly ServiceContractCase<Value, Expect>[]; readonly failure?: (service: Value) => unknown; readonly scope?: Partial<ServiceScope>; }",
+    "export interface ServiceContractSettings<Value, Expect = ContractRunner["expect"]> { readonly name?: string; readonly use?: string; readonly key?: string; readonly create: ServiceFactory<Value>; readonly cases: readonly ServiceContractCase<Value, Expect>[]; readonly failure?: (service: Value) => unknown; readonly scope?: Partial<ServiceScope>; }",
   ],
   "SpiedCall": [
     "export interface SpiedCall { readonly operation: ProviderOperation; readonly entity: string; readonly args: readonly unknown[]; }",

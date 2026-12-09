@@ -5883,11 +5883,16 @@ in a catalog and the JSON options it was made with. An application that
 binds it describes the service as `{ kind: "catalog", use, options }`
 instead of an opaque factory, so it can be written in an `afora.json`
 (`{ "use": name, "options": {...} }`) and extracted back. A package that
-offers a service exports a builder that calls it:
+offers a service exports a builder that calls it, and applies its
+defaults inside `create`:
 
 ```ts
-export const smtpMail = (options: { host: string }) =>
-	serviceFactoryOf({ name: "smtpMail", options, create: () => connect(options) });
+export const smtpMail = (options: { host: string; port?: number }) =>
+	serviceFactoryOf({
+		name: "smtpMail",
+		options,
+		create: (scope, { host, port = 587 }) => connect(host, port),
+	});
 ```
 
 **Throws** {

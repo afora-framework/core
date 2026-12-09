@@ -558,10 +558,11 @@ serviceContract(
 
 Besides the cases, it checks what every service shares, each under its own name:
 
-- **`create gives a value, sync or async`.** The factory is called with a scope of the contract's own (the `name`, a silent logger, no context, no principal and no environment; `scope` overrides any of it) and awaited, and must not give `undefined`.
+- **`is described by the catalog as "<use>"`** (with `use`). The factory is made by `serviceFactoryOf` under the name of its catalog entry, so an application describes it with that `use` and extraction writes a spec the catalog validates.
+- **`create gives a value, sync or async`.** The factory is called with a scope of the contract's own (`key` as its `name`, `"service"` by default, a silent logger, no context, no principal and no environment; `scope` overrides any of it) and awaited, and must not give `undefined`.
 - **`each call to create gives an independent value`.** Two calls do not give the same object.
 - **`nothing leaks between two values`.** Every case runs on a first value, then again on a second one; a case that passes on the first and fails on the second shares state between values (an outbox at the top level of the module, a cache kept between calls).
-- **`an error it throws is an Exception of the layer "service"`** (with `failure`). What a service throws, from `create` or from a call the cases make, must be an `Exception` of `ExceptionLayers.Service`, or wrapped into one with `guard({ layer: ExceptionLayers.Service, source }, fn)`, so `statusOf` and the problem a sink answers carry `layer: "service"`. A plain `Error`, even one the case catches, fails the case that met it. The check of this name runs only when `failure` is given; without it, the errors the cases meet are still checked.
+- **`an error it throws is an Exception of the layer "service"`** (with `failure`). What a service throws, from `create` or from a call the cases make, must be an `Exception` of `ExceptionLayers.Service`, or wrapped into one with `guard({ layer: ExceptionLayers.Service, source }, fn)`, so `statusOf` and the problem a sink answers carry `layer: "service"`. A plain `Error`, even one the case catches, fails the case that met it with that message. The contract watches the service itself when it is a function, its methods and those of the objects it holds, at any depth, frozen ones included; it does not watch what a call returns. The check of this name runs only when `failure` is given; without it, the errors the cases meet are still checked.
 
 A failure names its case and says what to change.
 
