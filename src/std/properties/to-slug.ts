@@ -1,4 +1,4 @@
-/*! The character map of `toSlug` is ported from slugify 1.6.9, Copyright (c) Simeon Velichkov, MIT License: https://github.com/simov/slugify/blob/master/LICENSE */
+/*! The character map of `toSlug` is ported from slugify 1.6.9, Copyright (c) Simeon Velichkov <simeonvelichkov@gmail.com>, MIT License; its full text is in THIRD_PARTY_NOTICES of @afora/core and at https://github.com/simov/slugify/blob/master/LICENSE */
 
 /**
  * The characters `toSlug` replaces, by what they become: the character map

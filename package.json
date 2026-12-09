@@ -69,7 +69,8 @@
 		"./package.json": "./package.json"
 	},
 	"files": [
-		"dist"
+		"dist",
+		"THIRD_PARTY_NOTICES"
 	],
 	"engines": {
 		"bun": ">=1.4.4",
@@ -130,7 +131,7 @@
 		"ajv-formats": "^3.0.1",
 		"husky": "^9.1.7",
 		"knip": "^6.45.1",
-		"slugify": "^1.6.9",
+		"slugify": "1.6.9",
 		"typebox": "^1.4.7",
 		"typescript": "^7.0.2",
 		"typescript-language-service": "npm:typescript@5.9.3"

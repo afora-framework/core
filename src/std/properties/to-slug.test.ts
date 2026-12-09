@@ -3,6 +3,8 @@
  * with the options `Slug` gave it: the same slug for every value.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import slugify from "slugify";
 import { toSlug } from "./to-slug";
 
@@ -10,7 +12,7 @@ const reference = (value: string) =>
 	slugify(value, { lower: true, strict: true, trim: true });
 
 describe("toSlug makes the slug slugify made", () => {
-	test("the examples", () => {
+	test("the examples (#235)", () => {
 		const cases: [string, string][] = [
 			["Hello World!", "hello-world"],
 			["Olá, Mundo & Cia", "ola-mundo-and-cia"],
@@ -37,7 +39,7 @@ describe("toSlug makes the slug slugify made", () => {
 		}
 	});
 
-	test("every character of the BMP, alone and between letters", () => {
+	test("every character of the BMP, alone and between letters (#235)", () => {
 		const differ: string[] = [];
 		for (let code = 0; code <= 0xffff; code++) {
 			const char = String.fromCharCode(code);
@@ -48,7 +50,7 @@ describe("toSlug makes the slug slugify made", () => {
 		expect(differ).toEqual([]);
 	});
 
-	test("random text of letters, symbols, spaces and other scripts", () => {
+	test("random text of letters, symbols, spaces and other scripts (#235)", () => {
 		const alphabet = [
 			..."abcXYZ019 \t\n-–—_.,;:!?&$%<>|'\"()[]{}@#*+~/\\",
 			..."àÁçÇßẞøØæÆœŒðÞñÑüÜ€£¥¢©®™°±×÷",
@@ -77,4 +79,21 @@ describe("toSlug makes the slug slugify made", () => {
 		}
 		expect(differ).toEqual([]);
 	});
+});
+
+test("the licence of slugify ships with the port: its notice in the code and its MIT text in THIRD_PARTY_NOTICES (#235)", () => {
+	const root = join(import.meta.dir, "../../..");
+	const code = readFileSync(join(import.meta.dir, "to-slug.ts"), "utf8");
+	const notices = readFileSync(join(root, "THIRD_PARTY_NOTICES"), "utf8");
+	const license = readFileSync(
+		join(root, "node_modules/slugify/LICENSE"),
+		"utf8",
+	);
+	expect(code.startsWith("/*! ")).toBe(true);
+	expect(code).toContain("slugify 1.6.9, Copyright (c) Simeon Velichkov");
+	expect(code).toContain("THIRD_PARTY_NOTICES");
+	expect(notices).toContain(license.trim());
+	const files = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+		.files as string[];
+	expect(files).toContain("THIRD_PARTY_NOTICES");
 });
