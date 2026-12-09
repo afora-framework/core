@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Validators for a client (#301)
+
+- `afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped]` writes one validator per property, blueprint, record and entity, for a client that should not load `@afora/core` or TypeBox. A record or an entity `Name` gives `NameJson`, which checks what its `toJSON()` gives. Each validator has `safeParse` and `~standard` (Standard Schema V1, vendor `afora`) and exports its output type; the folder holds a `runtime.ts` they share. See [Validators for a client](docs/client-validators.md).
+- A validator gives what the blueprint gives for every value: the same value, with the steps of the Std properties (trim, lowercase, `toSlug`...), or the same issues (`code`, `path`, `message`, `source`, order, at most 100). A differential test of `@afora/codegen` compares both on more than 120,000 values of eight specs, and another checks the messages, keywords and formats the runtime copies against TypeBox, and its `toSlug` against the one of `@afora/core`.
+- About 7.1 kB gzipped for the flat object of the benchmarks with its runtime, against 57.7 kB for `@afora/core/client`; `bun run bench:guard` holds it under 8 kB (`afora-aot`).
+- What has no validator is reported, never dropped: an opaque property (a `propertyOf` with steps of its own, `jsonOf({ schema })`, `SchemaProperty`), a field of a blueprint that holds a record, and what uses them. The command prints each and exits `1`, unless `--allow-skipped`.
+- `generateValidators(spec, extended?, { dir? })` and `generateApplicationValidators(app, { dir? })` in `@afora/codegen` give the same files and issues, and write nothing.
+
 ## 27.1.0-beta.1 — 2026-12-09
 
 Testing an application without touching the process: a test application with a store of its own (`testApplicationOf`), registrations replaced across the graph (`app.with`, `replace`), a clock the test moves (`manualClock`) and runtime services per application and per call (`runtime`, `withRuntime`), among them a `random` source for ids where `crypto.getRandomValues` is missing. A command now registers the use cases it holds, and a repository method that a spy tries to assign says what to do instead.

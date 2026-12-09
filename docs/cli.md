@@ -21,6 +21,7 @@ afora-codegen generate [afora.json] [--out dir] [--providers module] [--stages m
 afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
 afora-codegen schema lock <file.ts>#App [--out afora.lock.json] [--force]
 afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
+afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped]
 ```
 
 Problems print one per line to standard error as `path: [code] message`, then `N problems.` (the path is `(root)` for the spec itself).
@@ -78,6 +79,21 @@ Prints the `afora.json` of an application written in TypeScript.
 ```bash
 bunx afora-codegen extract src/app.ts#App > afora.json
 bunx afora-codegen extract src/app.ts#App --import provider=./db.ts#provider > afora.json
+```
+
+### afora-codegen validators
+
+Writes validators for a client: one module per property, blueprint, record and entity, which parse as `@afora/core` does without loading it or TypeBox. See [Validators for a client](client-validators.md).
+
+- **Argument.** The spec file (`afora.json` by default), or `<file.ts>#ExportName` for an application written in TypeScript, whose spec is read as `extract` reads it.
+- **`--out dir`.** Where to write. `<output.dir>/validators` of the spec by default. Relative to the directory of the spec file, or to the current directory for an application.
+- **`--allow-skipped`.** Exits `0` even when a declaration has no validator.
+- **Catalog flags.** As in `check`.
+- **Output.** As `generate`: `wrote <path>` per file, or `Everything is up to date.`, and `refused <path>: <reason>` with exit `1` for a file without the banner. Then each declaration it could not write, `skipped <path>: [code] message` (an opaque property, a field that holds a record...), then `N declarations have no validator.` and exit `1`, or `0` with `--allow-skipped`. An invalid spec is reported as in `check`, nothing written, exit `1`.
+
+```bash
+bunx afora-codegen validators --out web/src/validators
+bunx afora-codegen validators src/app.ts#App --out web/src/validators --allow-skipped
 ```
 
 ### afora-codegen schema
