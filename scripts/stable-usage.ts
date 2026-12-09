@@ -1,10 +1,12 @@
 /**
  * Usage report of the stable exports of `@afora/core` (issue #59): for every
  * name exported by `src/index.ts`, where it is used in the examples, the
- * companion packages, the reader path of the docs and the type tests, and
+ * companion packages, the reader path of the docs and the tests, and
  * whether it is named by the declaration of another stable export that is
- * used. Reads `dist/index.d.ts` (run `bun run build` first) and writes
- * `docs/plans/stable-usage.md`. Run through `bun run stable:usage`.
+ * used. The same for every name of `src/experimental.ts` (issue #305), with
+ * the used stable exports whose declaration names it. Reads
+ * `dist/index.d.ts` and `dist/experimental.d.ts` (run `bun run build` first)
+ * and writes `docs/plans/stable-usage.md`. Run through `bun run stable:usage`.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -12,8 +14,9 @@ import { apiSurface } from "../tests/api-surface/surface";
 
 const root = join(import.meta.dir, "..");
 const entry = join(root, "dist/index.d.ts");
+const experimentalEntry = join(root, "dist/experimental.d.ts");
 const reportPath = join(root, "docs/plans/stable-usage.md");
-if (!existsSync(entry))
+if (!existsSync(entry) || !existsSync(experimentalEntry))
 	throw new Error("dist/ is missing: run `bun run build`.");
 
 const SOURCE = /\.(?:[cm]?[jt]sx?|json|md)$/;
@@ -68,6 +71,9 @@ for (const file of [
 for (const dir of ["types-compat", "type-perf"])
 	for (const file of walk(join(root, "tests", dir)))
 		scanned.push({ file: rel(file), owner: dir, group: "tests" });
+for (const pkg of readdirSync(join(root, "packages")).sort())
+	for (const file of walk(join(root, "packages", pkg, "tests")))
+		scanned.push({ file: rel(file), owner: `${pkg} tests`, group: "tests" });
 
 const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
 const identifiersOf = (text: string) => new Set(text.match(IDENTIFIER) ?? []);
@@ -84,8 +90,15 @@ const exported = Object.keys(surface).filter(
 const exportedSet = new Set(exported);
 
 function kindOf(name: string): string {
+	return kindOfIn(surface, name);
+}
+
+function kindOfIn(
+	declarations: Record<string, readonly string[]>,
+	name: string,
+): string {
 	const kinds = new Set<string>();
-	for (const text of surface[name] ?? []) {
+	for (const text of declarations[name] ?? []) {
 		const head = text.replace(/^(export |declare )+/, "");
 		if (head.startsWith("abstract class")) kinds.add("class");
 		else if (head.startsWith("class")) kinds.add("class");
@@ -103,14 +116,15 @@ function kindOf(name: string): string {
 }
 
 type Usage = Record<Group, Scanned[]>;
-const usage = new Map<string, Usage>();
-for (const name of exported) {
+function usageOf(name: string): Usage {
 	const found: Usage = { examples: [], packages: [], docs: [], tests: [] };
 	for (const f of files)
 		if (f.identifiers.has(name))
 			found[f.group].push({ file: f.file, owner: f.owner, group: f.group });
-	usage.set(name, found);
+	return found;
 }
+const usage = new Map<string, Usage>();
+for (const name of exported) usage.set(name, usageOf(name));
 
 const isUsed = (name: string) => {
 	const u = usage.get(name) as Usage;
@@ -183,6 +197,29 @@ const rows = exported.map((name) => {
 	return `| \`${name}\` | ${kindOf(name)} | ${summarize(u.examples)} | ${summarize(u.packages)} | ${docsCell(u.docs)} | ${docsCell(u.tests)} | ${referencedCell(name)} |`;
 });
 
+// The experimental entry: the same usage, and the used stable exports whose
+// declaration names each one (a stable signature that needs it).
+const experimentalSurface = apiSurface(experimentalEntry);
+const experimental = Object.keys(experimentalSurface)
+	.filter((n) => !n.startsWith("(internal)"))
+	.sort();
+const experimentalRows = experimental.map((name) => {
+	const u = usageOf(name);
+	const named = used
+		.filter((user) => edges.get(user)?.has(`(internal) ${name}`))
+		.sort();
+	const stableCell =
+		named.length === 0
+			? reachable.has(`(internal) ${name}`)
+				? "(transitive)"
+				: "-"
+			: named.length > 3
+				? `${named.slice(0, 3).join(", ")}, +${named.length - 3}`
+				: named.join(", ");
+	const also = exportedSet.has(name) ? " (also stable)" : "";
+	return `| \`${name}\`${also} | ${kindOfIn(experimentalSurface, name)} | ${summarize(u.examples)} | ${summarize(u.packages)} | ${docsCell(u.docs)} | ${summarize(u.tests, 3)} | ${stableCell} |`;
+});
+
 const list = (names: string[]) =>
 	names.length === 0
 		? "None.\n"
@@ -197,7 +234,7 @@ Every name exported by \`src/index.ts\` (values and types) is looked up as a who
 - **Examples**: \`examples/interop\`, \`examples/blog\`, \`examples/agent-built\` (sources, \`afora.json\` and Markdown; no \`node_modules\`, lockfiles or \`package.json\`).
 - **Packages**: \`packages/*/src\`, which includes the import lines that \`packages/codegen\` emits into generated code.
 - **Docs**: the reader path, \`README.md\` and \`docs/*.md\`, without \`docs/api-tiers.md\`, \`docs/plans/**\` and \`CHANGELOG.md\`.
-- **Tests**: \`tests/types-compat\` and \`tests/type-perf\`. Lower weight, reported separately and not counted as use.
+- **Tests**: \`tests/types-compat\`, \`tests/type-perf\` and the tests of each package (\`packages/*/tests\`). Lower weight, reported separately and not counted as use.
 
 Cells show file counts (examples and packages by example or package name). **Referenced by** lists the used stable exports whose declaration names the export (from the \`apiSurface\` declaration text), so moving it out of stable would break code naming it; \`(transitive)\` means it is reached only through a chain of declarations (including non-exported ones) starting at a used export. "Used" means at least one file in Examples, Packages or Docs; a name is matched by identifier, not by import, so a common word may be over-counted.
 
@@ -220,9 +257,19 @@ ${list(unusedFree)}
 
 Moving these out of stable would break code that names a type in the signature of a used export.
 
-${list(unusedReferenced)}`;
+${list(unusedReferenced)}
+## Experimental exports
+
+Every name exported by \`src/experimental.ts\` (issue #305), looked up in the same files. **Named by stable** lists the used stable exports whose declaration names it, which a promotion would let code name from a stable entry; \`(transitive)\` means it is reached only through a chain of declarations from a used stable export. A name marked \`(also stable)\` is the same object as a stable export of \`@afora/core\`; a name of \`@afora/core/adapters\` is not looked up, so a deprecated re-export of one shows only its usage.
+
+**Summary**: ${experimental.length} experimental exports.
+
+| Export | Kind | Examples | Packages | Docs | Tests | Named by stable |
+| --- | --- | --- | --- | --- | --- | --- |
+${experimentalRows.join("\n")}
+`;
 
 writeFileSync(reportPath, report);
 console.log(
-	`${exported.length} exports, ${used.length} used, ${unusedFree.length} unused and unreferenced, ${unusedReferenced.length} unused but referenced.`,
+	`${exported.length} exports, ${used.length} used, ${unusedFree.length} unused and unreferenced, ${unusedReferenced.length} unused but referenced; ${experimental.length} experimental exports.`,
 );
