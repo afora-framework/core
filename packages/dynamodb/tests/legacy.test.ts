@@ -395,6 +395,41 @@ describe.skipIf(!endpoint)("the legacy layout on DynamoDB Local", () => {
 		expect(await provider.count(context)).toBe(3);
 	});
 
+	test("unique values hold while the move runs beside writes that take them (#261)", async () => {
+		const table = await freshTable();
+		const slugs = Array.from({ length: 12 }, (_, n) => `s${n}`);
+		for (const [n, slug] of slugs.entries())
+			for (const Item of legacyItems(row(`old${n}`, slug)))
+				await db.send(new PutCommand({ TableName: table, Item }));
+		const provider = withLegacy(localClient as never, table);
+		// Each value is taken by an insert while the move runs, and while
+		// other inserts race for it, then the move and the inserts settle.
+		const outcomes = await Promise.allSettled([
+			provider.migrate(context, plan),
+			...slugs.flatMap((slug, n) => [
+				provider.insert(context, row(`new${n}a`, slug)),
+				provider.insert(context, row(`new${n}b`, slug)),
+				provider.update(context, row(`old${(n + 1) % slugs.length}`, slug)),
+			]),
+		]);
+		for (const outcome of outcomes)
+			if (outcome.status === "rejected")
+				expect(outcome.reason instanceof RepositoryUniqueViolation).toBe(true);
+		await provider.migrate(context, plan);
+		expect(await provider.legacyRemaining(context)).toBe(0);
+		const rows = await provider.findMany(context);
+		const holders = new Map<unknown, number>();
+		for (const one of rows)
+			holders.set(one.slug, (holders.get(one.slug) ?? 0) + 1);
+		expect([...holders.values()].every((count) => count === 1)).toBe(true);
+		// Every value has its marker, naming the entity that holds it.
+		for (const one of rows) {
+			expect(
+				(await provider.findOne(context, { where: { slug: one.slug } }))?.id,
+			).toBe(one.id);
+		}
+	});
+
 	test("app.migrate reports the items left in the legacy layout and moves them (#261)", async () => {
 		const table = await freshTable();
 		const seeded = [
