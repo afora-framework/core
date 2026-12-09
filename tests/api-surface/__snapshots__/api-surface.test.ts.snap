@@ -1168,7 +1168,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type EntityKeyOf<Entity> = keyof EntityPropertiesOf<Entity> & string;",
   ],
   "EntityMigrationReport": [
-    "export interface EntityMigrationReport { readonly scanned: number; readonly upToDate: number; readonly upgraded: number; readonly removalPending: number; readonly invalid: readonly SchemaMigrationInvalidRow[]; readonly movedFromPreviousNames: number; readonly removedKeys: readonly string[]; readonly deferred: boolean; readonly alreadyApplied: boolean; }",
+    "export interface EntityMigrationReport { readonly scanned: number; readonly upToDate: number; readonly upgraded: number; readonly removalPending: number; readonly invalid: readonly SchemaMigrationInvalidRow[]; readonly movedFromPreviousNames: number; readonly removedKeys: readonly string[]; readonly deferred: boolean; readonly alreadyApplied: boolean; readonly legacyRemaining?: number; }",
   ],
   "EntityNonUniqueKeyOf": [
     "export type EntityNonUniqueKeyOf<Entity> = string extends EntityUniqueKeyOf<Entity> ? EntityKeyOf<Entity> : Exclude<EntityKeyOf<Entity>, EntityUniqueKeyOf<Entity>>;",
@@ -3907,11 +3907,17 @@ exports[`adapters entry (contract) 1`] = `
   "jwtOf": [
     "export declare function jwtOf(options: JwtOptions): Jwt;",
   ],
+  "matchesQuery": [
+    "export declare function matchesQuery(data: RepositoryData, query: ProviderQuery, expiry?: string, now?: number): boolean;",
+  ],
   "operationRoutes": [
     "export declare function operationRoutes(operations: readonly OperationDescriptor[], options: RouteOptions, source?: string): ReadonlyMap<string, OperationRoute>;",
   ],
   "outputValueOf": [
     "export declare function outputValueOf(value: unknown): unknown;",
+  ],
+  "prepareQuery": [
+    "export declare function prepareQuery(context: RepositoryContext, input?: unknown, map?: (key: string, value: unknown) => unknown, options?: readonly string[]): RepositoryQuery;",
   ],
   "problemOf": [
     "export declare function problemOf(error: unknown, options: ProblemOptions): Problem;",
@@ -3922,11 +3928,17 @@ exports[`adapters entry (contract) 1`] = `
   "routeOptionsIssue": [
     "export declare function routeOptionsIssue(options: RouteOptions, where: string): string | undefined;",
   ],
+  "sameValue": [
+    "export declare function sameValue(a: unknown, b: unknown): boolean;",
+  ],
   "schemaLockOf": [
     "export declare function schemaLockOf(description: ApplicationDescription): SchemaLock;",
   ],
   "schemaLockProblemsOf": [
     "export declare function schemaLockProblemsOf(lock: SchemaLock, current: SchemaLock): readonly string[];",
+  ],
+  "selectRows": [
+    "export declare function selectRows(rows: Iterable<RepositoryData>, query: ProviderQuery, expiry?: string): RepositoryData[];",
   ],
   "sinkOf": [
     "export declare function sinkOf<Result, Options extends object = StageOptions, Hooks = never>(settings: SinkSettings<Result, Options, Hooks>): SinkFactory<Result, Options, Hooks>;",
@@ -5060,7 +5072,7 @@ exports[`testing entry (contract) 1`] = `
     "export type EntityKeyOf<Entity> = keyof EntityPropertiesOf<Entity> & string;",
   ],
   "(internal) EntityMigrationReport": [
-    "export interface EntityMigrationReport { readonly scanned: number; readonly upToDate: number; readonly upgraded: number; readonly removalPending: number; readonly invalid: readonly SchemaMigrationInvalidRow[]; readonly movedFromPreviousNames: number; readonly removedKeys: readonly string[]; readonly deferred: boolean; readonly alreadyApplied: boolean; }",
+    "export interface EntityMigrationReport { readonly scanned: number; readonly upToDate: number; readonly upgraded: number; readonly removalPending: number; readonly invalid: readonly SchemaMigrationInvalidRow[]; readonly movedFromPreviousNames: number; readonly removedKeys: readonly string[]; readonly deferred: boolean; readonly alreadyApplied: boolean; readonly legacyRemaining?: number; }",
   ],
   "(internal) EntityNonUniqueKeyOf": [
     "export type EntityNonUniqueKeyOf<Entity> = string extends EntityUniqueKeyOf<Entity> ? EntityKeyOf<Entity> : Exclude<EntityKeyOf<Entity>, EntityUniqueKeyOf<Entity>>;",

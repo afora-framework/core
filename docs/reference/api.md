@@ -5097,7 +5097,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 85 exports.
+Tier: adapters. 89 exports.
 
 ### ApplicationDescription
 
@@ -5655,6 +5655,15 @@ no space or control character). Throws `InvalidJwtOptions` for options
 it cannot use, and when the secret of `{ env }` is missing or shorter than
 32 characters, on the first token.
 
+### matchesQuery
+
+*function* · tier: adapters · `import { matchesQuery } from "@afora/core/adapters"`
+
+Whether `data` is a row of `query`: alive unless `withDeleted`, not expired
+by `expiry` (the key of `context.expiry`) unless `withExpired`, and matching
+`where`, where a missing value (`undefined` or `null`), also inside `in`,
+matches no row.
+
 ### operationRoutes
 
 *function* · tier: adapters · `import { operationRoutes } from "@afora/core/adapters"`
@@ -5676,6 +5685,12 @@ goes through its `toJSON`, and a response declared by a blueprint is
 masked by it, so sensitive values are always masked. A
 status chosen with `withStatus` is not part of the value: a sink that does
 not speak HTTP ignores it.
+
+### prepareQuery
+
+*function* · tier: adapters · `import { prepareQuery } from "@afora/core/adapters"`
+
+Validates query structure and optionally normalizes domain values for storage.
 
 ### problemOf
 
@@ -5706,6 +5721,12 @@ Why the {@link RouteOptions} (`basePath`, `route`, `responses`,
 `requestId`, `security`) are not valid, naming them `where.<option>`;
 `undefined` when they are. Other keys of `options` are not looked at.
 
+### sameValue
+
+*function* · tier: adapters · `import { sameValue } from "@afora/core/adapters"`
+
+Structural JSON/data equality without depending on object key insertion order.
+
 ### schemaLockOf
 
 *function* · tier: adapters · `import { schemaLockOf } from "@afora/core/adapters"`
@@ -5725,6 +5746,12 @@ and the keys of record plugins are left out.
 Why the code cannot run over the stores `lock` describes: an entity of
 the lock that no entity is named, or lists in its `previousNames`, or an
 entity whose `schemaVersion` is lower than the lock's. Empty when it can.
+
+### selectRows
+
+*function* · tier: adapters · `import { selectRows } from "@afora/core/adapters"`
+
+The rows of `query` after ordering, `after`, offset and limit.
 
 ### sinkOf
 

@@ -655,7 +655,7 @@ Exports that are new since the audit, with their tier:
 - **`@afora/core/testing`** (#75): `httpProviderContract` and the type `HttpProviderContractSettings`, which packages that serve HTTP test against, as repository providers do with `providerContract`.
 - **`@afora/core/adapters`:** what providers and code generators need for schema evolution: `SCHEMA_VERSION_KEY` (a reserved storage key, like the other reserved keys), `schemaLockOf`, `diffSchemas`, `schemaLockProblemsOf`, and the types `RepositorySchema`, `ProviderMigrationResult`, `SchemaPlan`, `SchemaChange`, `SchemaChangeKind`, `SchemaChangeClass`, `SchemaLock`, `SchemaLockEntity` and `SchemaLockField`.
 - **`@afora/core/adapters`** (#60, promoted in #186): `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject` and `JwtTokenOptions`. `@afora/core/experimental` re-exports the same objects, deprecated, for one release. `StdTokenOptions` stays experimental: the ready-made tokens and sessions ([Access](auth.md#tokens-and-sessions)) are promoted once an application has run on them (#61).
-- **`@afora/core/experimental`:** `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery`, the query rules of `inMemoryProvider` for providers that filter, order and page rows themselves (`@afora/dynamodb`).
+- **`@afora/core/adapters`** (#262): `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery`, the query rules of `inMemoryProvider` for providers that filter, order and page rows themselves (`@afora/dynamodb`). They were experimental in 0.0.9; `@afora/core/experimental` re-exports the same objects, deprecated, for one release.
 
 ## `@afora/core/experimental` (already there at 0.0.8)
 

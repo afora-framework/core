@@ -399,7 +399,20 @@ export async function migrateRepository(
 		});
 	}
 
-	return { ...reportOf(tally), deferred: false, alreadyApplied };
+	// Not a member of IRepositoryProvider (whose operations a wrapper's
+	// exhaustive switch lists): a provider that adopted a table may have it.
+	const counting = (provider as { readonly legacyRemaining?: unknown })
+		.legacyRemaining;
+	const remaining =
+		typeof counting === "function"
+			? await counting.call(provider, context)
+			: undefined;
+	return {
+		...reportOf(tally),
+		deferred: false,
+		alreadyApplied,
+		...(typeof remaining === "number" ? { legacyRemaining: remaining } : {}),
+	};
 }
 
 /** The counts of `tally`. */
