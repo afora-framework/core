@@ -41,7 +41,7 @@ export type BindingError<Contract extends RoutedContract> = InstanceType<
  * The state of one binding, typed from its contract:
  *
  * - `idle`: no call yet;
- * - `pending`: a call is on its way;
+ * - `pending`: a call with a valid input is on its way;
  * - `success`: the last call resolved, with its checked `value`;
  * - `failure`: the last call failed, with its `error` and the `issues` it
  *   carries (empty when it carries none).
@@ -100,7 +100,7 @@ export type ClientOfBindings<Bindings extends AnyBindings> = {
 
 /**
  * One binding as a view sees it: its `name`, its current `state()`, `call`
- * and `subscribe`. A host is given one per view it mounts.
+ * and `subscribe`. A view host is given one per view it mounts.
  */
 export interface BindingHandle<
 	Contract extends RoutedContract = RoutedContract,
@@ -109,7 +109,7 @@ export interface BindingHandle<
 	readonly name: string;
 	/** The current state. */
 	state(): BindingState<Contract>;
-	/** Calls the contract; resolves with the state the call ends in, and never rejects. */
+	/** Calls the contract; resolves with the state the call ends in, and does not reject when the call fails. */
 	call(...args: BindingCallArgs<Contract>): Promise<BindingState<Contract>>;
 	/** Calls `listener` with each new state; returns the function that stops it. */
 	subscribe(listener: BindingListener<Contract>): () => void;
@@ -147,11 +147,11 @@ export interface ControllerSettings<Bindings extends AnyBindings> {
 export interface Controller<Bindings extends AnyBindings> {
 	/**
 	 * Calls the contract of `name`: the state goes to `pending`, then to
-	 * `success` or `failure`, and the promise resolves with that state; it
-	 * never rejects. An input that does not fit the blueprint of the contract
-	 * is a `failure` at once, with its issues, and no request is made. When
-	 * a later call of the same binding starts first, the state stays with the
-	 * later one.
+	 * `success` or `failure`, and the promise resolves with that state; a
+	 * failed call does not reject. An input that does not fit the blueprint
+	 * of the contract goes straight to `failure`, with its issues, and no
+	 * request is made. When a later call of the same binding starts before an
+	 * earlier one ends, the state stays with the later one.
 	 */
 	call<Name extends keyof Bindings & string>(
 		name: Name,
@@ -163,8 +163,8 @@ export interface Controller<Bindings extends AnyBindings> {
 	): BindingState<ContractOfBinding<Bindings, Name>>;
 	/**
 	 * Calls `listener` with each new state of `name`; returns the function
-	 * that stops it. A listener that throws does not stop the others, nor the
-	 * call.
+	 * that stops it. A listener that throws is reported to `onListenerError`
+	 * and stops neither the others nor the call.
 	 */
 	subscribe<Name extends keyof Bindings & string>(
 		name: Name,
@@ -177,7 +177,7 @@ export interface Controller<Bindings extends AnyBindings> {
 	/**
 	 * Mounts the view of each binding on `host`, with its handle, and returns
 	 * the function that unmounts them all. After it, no listener added
-	 * through those handles is left, whether or not the host removed it.
+	 * through those handles is left, whether or not the view host removed it.
 	 * `ViewHost` is experimental (`@afora/mvc/experimental`).
 	 */
 	mount(host: ViewHost<ViewOfBindings<Bindings>>): () => void;

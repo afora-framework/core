@@ -1,6 +1,6 @@
 # Views over contracts
 
-A frontend that calls an afora application does the same few things for each use case: it makes the call, shows that it is pending, then shows the response or the error. [`@afora/mvc`](../packages/mvc/README.md) does that once, from the use-case contract, and leaves the screen to your view library. A **controller** holds the state of each call, typed from its contract. A **view host** puts each view on screen with the handle of its binding. The controller never touches a view.
+A frontend that calls an afora application does the same few things for each use case: it makes the call, shows that it is pending, then shows the response or the error. [`@afora/mvc`](../packages/mvc/README.md) does that once, from the use-case contract, and leaves the screen to your view library. A **controller** holds the state of each binding, typed from its contract. A **view host** puts each view on screen with the handle of its binding. The controller never touches a view.
 
 The package sits outside `@afora/core` and imports only `@afora/core/client`, so a browser bundle takes the contracts, the client and the controller, and no module only a server runs.
 
@@ -64,7 +64,7 @@ Each binding has one state, a `BindingState` of its contract:
 | `status`    | Holds             | When                                                                                   |
 | ----------- | ----------------- | -------------------------------------------------------------------------------------- |
 | `"idle"`    | nothing           | No call yet.                                                                           |
-| `"pending"` | nothing           | A call is on its way.                                                                  |
+| `"pending"` | nothing           | A call with a valid input is on its way.                                               |
 | `"success"` | `value`           | The last call resolved. `value` is what the client call resolves with.                 |
 | `"failure"` | `error`, `issues` | The last call failed. `issues` are the ones the error carries, empty when it has none. |
 
@@ -73,13 +73,13 @@ Each binding has one state, a `BindingState` of its contract:
 
 The controller has five members:
 
-- **`call(name, input, { signal }?)`** moves the state to `pending`, then to `success` or `failure`, and resolves with that state. It never rejects. The input is checked with the blueprint of the contract first: an invalid input is a `failure` with its `issues` at once, and no request is made. `signal` reaches the transport, and an aborted call is a `failure` with `ContractCallFailed`. When a later call of the same binding starts before an earlier one ends, the state stays with the later one; the earlier call still resolves with its own state.
+- **`call(name, input, { signal }?)`** checks the input with the blueprint of the contract first: an invalid input goes straight to `failure` with its `issues`, without `pending`, and no request is made. A valid input moves the state to `pending`, then to `success` or `failure`. The call resolves with the state it ends in: a failed call does not reject. `signal` reaches the transport, and an aborted call is a `failure` with `ContractCallFailed`. When a later call of the same binding starts before an earlier one ends, the state stays with the later one; the earlier call still resolves with its own state.
 - **`state(name)`** is the current state.
 - **`subscribe(name, listener)`** calls `listener` with each new state and returns the function that stops it. A listener that throws is reported to `onListenerError(error, name)`, `console.error` by default, and stops neither the other listeners nor the call.
 - **`handle(name)`** is one binding as a view sees it: `{ name, state, call, subscribe }`, a `BindingHandle`.
 - **`mount(host)`** mounts the view of each binding on a view host, and returns the function that unmounts them all.
 
-`controllerOf` throws `InvalidControllerDeclaration` (layer `interface`) when a binding holds no contract made by `contractOf`, or when the client has no function under the name of a binding. A name that is not a binding throws it too.
+`controllerOf` throws `InvalidControllerDeclaration` (layer `interface`) when a binding holds no contract made by `contractOf`, or when the client has no function under the name of a binding. The members throw it too for a name that is not a binding (`call` rejects with it), and `mount` for a view host whose `mount` does not return a function. The types refuse an unknown name before it runs.
 
 ## The view host
 
@@ -103,16 +103,16 @@ const textViewHost: ViewHost<TextView> = {
 };
 ```
 
-The unmount that `controller.mount(host)` returns calls the unmount of each view, then removes every listener added through the handles it gave, whether or not the host removed it. After it, those handles add no listener, so nothing is left behind.
+The unmount that `controller.mount(host)` returns calls the unmount of each view, then removes every listener added through the handles it gave, whether or not the view host removed it. After it, those handles add no listener, and calling it again does nothing.
 
-`ViewHost` is in `@afora/mvc/experimental`, outside the compatibility policy, and so is the type `controller.mount` takes. It is promoted to `@afora/mvc` once one view host outside this repository passes the contract test below. Until then, its shape may change in a minor.
+`ViewHost` is in `@afora/mvc/experimental`, outside the compatibility policy (see [API tiers](api-tiers.md)). `controller.mount` is in `@afora/mvc`, but the `ViewHost` it takes may change in any release until it is promoted: once one view host outside this repository passes the contract test below.
 
 ## Testing
 
 `@afora/mvc/testing` has two things:
 
 - **`memoryViewHost()`**, the reference view host. It records every state it is shown in `shown`, as `{ view, name, state }`: the state at mount, then each new one. It keeps the views mounted now in `mounted`, and `clear()` forgets what was shown. Test a controller with it, or read it as the smallest view host there is.
-- **`viewHostContract({ describe, it, expect }, () => host, { view? })`**, the contract test every view host should pass, in the style of [`providerContract`](repositories.md#testing-a-provider). `bun:test`, vitest and jest fit the runner. `view` makes the views it mounts, `"view"` by default. Its cases check that the host subscribes to the handle it is given, and that each of its listeners is given `pending` and then `success` or `failure`, in order. They check that its unmount removes every listener it added and can be called twice, that no state reaches it after unmount, and that a listener that throws breaks neither the controller nor the host.
+- **`viewHostContract({ describe, it, expect }, () => host, { view? })`**, the contract test every view host should pass, in the style of [`providerContract`](repositories.md#testing-a-provider). `bun:test`, vitest and jest fit the runner. `view` makes the views it mounts, `"view"` by default. Its cases check that the view host subscribes to the handle it is given, and that each of its listeners is given `pending` and then `success` or `failure`, in order. They check that its unmount removes every listener it added and can be called twice, that no state reaches it after unmount, and that a listener that throws breaks neither the controller nor the view host.
 
 <!-- docs:code context
 import type { ViewHost } from "@afora/mvc/experimental";

@@ -22,11 +22,11 @@ export interface ViewHostContractRunner {
 	};
 }
 
-/** What {@link viewHostContract} takes besides the host. */
+/** What {@link viewHostContract} takes besides the view host. */
 export interface ViewHostContractOptions<View = unknown> {
 	/**
-	 * A view the host can mount, made fresh for each mount: a component of
-	 * your library, say. `"view"` by default.
+	 * A view the view host can mount, made fresh for each mount: a component
+	 * of your view library, say. `"view"` by default.
 	 */
 	readonly view?: () => View;
 }
@@ -108,15 +108,15 @@ function tracked(handle: BindingHandle<RoutedContract>) {
 
 /**
  * Registers the behavior every view host must have. Pass the `describe`,
- * `it` and `expect` of your runner and a factory of fresh hosts (called once
- * per case); `options.view` makes the views it mounts.
+ * `it` and `expect` of your runner and a factory of fresh view hosts (called
+ * once per case); `options.view` makes the views it mounts.
  *
- * The cases mount a binding of a small contract, call it, and check what the
- * host did with the handle: that it subscribes, that each listener it added
- * is given the states in order (`pending`, then `success` or `failure`),
- * that its unmount removes every listener it added and can be called twice,
- * that no state reaches it after unmount, and that a listener that throws
- * breaks neither the controller nor the host.
+ * The cases mount a binding of a small use-case contract, call it, and check
+ * what the view host did with the handle: that it subscribes, that each
+ * listener it added is given the states in order (`pending`, then `success`
+ * or `failure`), that its unmount removes every listener it added and can be
+ * called twice, that no state reaches it after unmount, and that a listener
+ * that throws breaks neither the controller nor the view host.
  *
  * @example
  * ```ts

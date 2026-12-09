@@ -1,6 +1,6 @@
 # @afora/mvc
 
-Binds the use-case contracts of an [`@afora/core`](../../README.md) application to views. A controller holds the state of each call, typed from its contract (`idle`, `pending`, `success`, `failure`), and calls it through the client of [`clientOf`](../../docs/use-cases.md#calling-a-contract). A view host puts each view on screen with the handle of its binding. The controller never touches a view, and the package names no view library. The whole guide is in [Views over contracts](../../docs/views.md).
+Binds the use-case contracts of an [`@afora/core`](../../README.md) application to views. A controller holds the state of each binding, typed from its contract (`idle`, `pending`, `success`, `failure`), and calls it through the client of [`clientOf`](../../docs/use-cases.md#calling-a-contract). A view host puts each view on screen with the handle of its binding. The controller never touches a view, and the package names no view library. The whole guide is in [Views over contracts](../../docs/views.md).
 
 ```bash
 bun add @afora/core @afora/mvc
@@ -51,31 +51,32 @@ export const todos = controllerOf({
 	},
 });
 
-todos.subscribe("GetTodo", (state) => {
+todos.subscribe("AddTodo", (state) => {
 	if (state.status === "success") console.log(state.value.todo.title);
 	if (state.status === "failure") console.log(state.error.name, state.issues);
 });
 
 await todos.call("AddTodo", { title: "Buy milk" }); // pending, then success
-await todos.call("AddTodo", { title: 42 } as never); // failure with the issues; no request
+await todos.call("AddTodo", { title: 42 } as never); // failure with the issues, no pending, no request
 ```
 
 ## API
 
 - **`controllerOf({ client, bindings, onListenerError? })`** (stable): `bindings` maps a name to `{ contract, view }`, and `client` is a client made by `clientOf` with a function under each of those names. The types refuse a client without one, and at run time `InvalidControllerDeclaration` does. The controller has:
-  - `call(name, input, { signal }?)`: the state goes to `pending`, then to `success` with the checked response or `failure`, and the promise resolves with that state; it never rejects. The input is checked with the blueprint of the contract first: an invalid input is a `failure` with its `issues`, and no request is made. `signal` reaches the transport. When a later call of the same binding starts before an earlier one ends, the state stays with the later one.
+  - `call(name, input, { signal }?)`: the input is checked with the blueprint of the contract first, and an invalid input goes straight to `failure` with its `issues`, with no request. A valid one moves the state to `pending`, then to `success` with the checked response or to `failure`. The promise resolves with that state: a failed call does not reject. `signal` reaches the transport, and an aborted call is a `failure` with `ContractCallFailed`. When a later call of the same binding starts before an earlier one ends, the state stays with the later one.
   - `state(name)`: the current state, a `BindingState` of the contract.
   - `subscribe(name, listener)`: calls `listener` with each new state and returns the function that stops it. A listener that throws is reported to `onListenerError` (`console.error` by default) and stops neither the others nor the call.
   - `handle(name)`: the `BindingHandle` of one binding, `{ name, state, call, subscribe }`, as a view sees it.
-  - `mount(host)`: mounts the view of each binding on a `ViewHost` with its handle, and returns the function that unmounts them all. After it, no listener added through those handles is left, whether or not the host removed it.
-- **`BindingState<C>`**: `{ status: "idle" }`, `{ status: "pending" }`, `{ status: "success", value }`, where `value` is what the client call resolves with (`ContractResponse<C>` without the keys the route sends as cookies, `undefined` for a `204` route), and `{ status: "failure", error, issues }`. `error` is an instance of a class of the contract `errors`, a `ContractCallFailed` or an `InvalidBlueprintValue`. `issues` are the ones the error carries in `details.issues`, empty when it carries none.
+  - `mount(host)`: mounts the view of each binding on a `ViewHost` with its handle, and returns the function that unmounts them all. After it, no listener added through those handles is left, whether or not the view host removed it, and calling it twice does nothing more.
+  - A name that is not a binding throws `InvalidControllerDeclaration` (`call` rejects with it); the types refuse it first.
+- **`BindingState<C>`**: `{ status: "idle" }`, `{ status: "pending" }`, `{ status: "success", value }`, where `value` is what the client call resolves with (`ContractResponse<C>` without the keys the route sends as cookies, `undefined` for a `204` route), and `{ status: "failure", error, issues }`. `error` is an instance of a class of the contract `errors`, a `ContractCallFailed` or an `InvalidBlueprintValue`; narrow it with `instanceof`, since the type of a contract does not keep its `errors`. `issues` are the ones the error carries in `details.issues`, empty when it carries none.
 - **`ViewHost`** (`@afora/mvc/experimental`): what a view library implements, `mount(view, handle)`, which returns `unmount`. It stays experimental until one view host outside this repository passes the contract test below.
-- **`memoryViewHost()`** (`@afora/mvc/testing`): the reference view host. It records every state it is shown in `shown` (`{ view, name, state }`, the state at mount and then each new one), and the views mounted now in `mounted`.
-- **`viewHostContract({ describe, it, expect }, () => host, { view? })`** (`@afora/mvc/testing`): the contract test of a view host. It checks that the host subscribes, that each of its listeners is given `pending` and then `success` or `failure`, in order, that its unmount removes every listener and can be called twice, that no state reaches it after unmount, and that a listener that throws breaks neither the controller nor the host.
+- **`memoryViewHost()`** (`@afora/mvc/testing`): the reference view host. It records every state it is shown in `shown` (`{ view, name, state }`, the state at mount and then each new one), and the views mounted now in `mounted`; `clear()` forgets what was shown.
+- **`viewHostContract({ describe, it, expect }, () => host, { view? })`** (`@afora/mvc/testing`): the contract test of a view host. It checks that the view host subscribes to the handle it is given, that each of its listeners is given `pending` and then `success` or `failure`, in order, that its unmount removes every listener it added and can be called twice, that no state reaches it after unmount, and that a listener that throws breaks neither the controller nor the view host.
 
 ## A view host
 
-A view host is a few lines over a view library. This one shows the status of each binding in a view that prints a line of text:
+A view host is what a view library implements. This one shows the status of each binding in a view that prints a line of text:
 
 ```ts
 import type { ViewHost } from "@afora/mvc/experimental";

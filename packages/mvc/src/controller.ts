@@ -68,9 +68,10 @@ function failureOf(error: unknown, source: string): AnyState {
  * view and the handle of its binding to a {@link ViewHost}.
  *
  * - `call(name, input, { signal }?)` checks the input with the blueprint of
- *   the contract first: an invalid input is a `failure` with its issues, and
- *   no request is made. Then it calls `client[name]`, and resolves with the
- *   state the call ends in; it never rejects.
+ *   the contract first: an invalid input goes straight to `failure` with its
+ *   issues, and no request is made. Then it moves the state to `pending`,
+ *   calls `client[name]`, and resolves with the state the call ends in; a
+ *   failed call does not reject.
  * - `state(name)` is the current state; `subscribe(name, listener)` calls
  *   `listener` with each new state and returns the function that stops it.
  *   A listener that throws is reported to `onListenerError` and does not
@@ -78,7 +79,7 @@ function failureOf(error: unknown, source: string): AnyState {
  *
  * It imports nothing from `@afora/core` beyond `@afora/core/client`.
  *
- * @throws {@link InvalidControllerDeclaration} when a binding has no contract, or `client` has no function under the name of a binding.
+ * @throws {@link InvalidControllerDeclaration} when a binding holds no contract made by `contractOf`, or `client` has no function under the name of a binding. The members throw it for a name that is not a binding (`call` rejects with it).
  *
  * @example
  * ```ts

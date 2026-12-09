@@ -1,9 +1,9 @@
 /**
  * `@afora/mvc`: binds use-case contracts to views. `controllerOf` holds the
  * typed state of each binding and calls it through a client made by
- * `clientOf` (`@afora/core/client`); a view host shows it. The view host
- * interface is in `@afora/mvc/experimental`, and the reference host and its
- * contract test in `@afora/mvc/testing`.
+ * `clientOf` (`@afora/core/client`); a view host shows it. The `ViewHost`
+ * interface is in `@afora/mvc/experimental`, and the reference view host and
+ * its contract test in `@afora/mvc/testing`.
  */
 
 export { controllerOf } from "./controller";
