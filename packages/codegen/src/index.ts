@@ -12,6 +12,11 @@ export {
 	type StdPropertyInfo,
 } from "./catalog";
 export { loadCatalog } from "./catalog-module";
+export {
+	type GenerateClientOptions,
+	type GeneratedClient,
+	generateClient,
+} from "./client";
 
 export {
 	DIAGRAM_FORMATS,

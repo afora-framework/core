@@ -1730,7 +1730,7 @@
 					"anyOf": [
 						{
 							"type": "object",
-							"required": ["input", "response", "implementation"],
+							"required": ["input", "response"],
 							"properties": {
 								"description": {
 									"type": "string"
@@ -2464,7 +2464,7 @@
 											"additionalProperties": false
 										}
 									],
-									"description": "{ \"steps\": [...] } (complete, no hand-written file) or { \"import\": \"./file.ts#Class\" } (a class extending the generated <Name>Base)."
+									"description": "{ \"steps\": [...] } (complete, no hand-written file) or { \"import\": \"./file.ts#Class\" } (a class extending the generated <Name>Base). Without it, the use case is a contract (contractOf): what a client calls, which no command runs."
 								}
 							},
 							"additionalProperties": false

@@ -86,3 +86,24 @@ describe("fastify sink: hooks", () => {
 		});
 	});
 });
+
+describe("fastify sink: contracts (#311)", () => {
+	test("serves the contracts with the option, and 404 without it (#311)", async () => {
+		const served = await build({ contracts: {} }).inject({
+			method: "GET",
+			url: "/.afora/contracts",
+		});
+		expect(served.statusCode).toBe(200);
+		const document = served.json();
+		expect(document.version).toBe(1);
+		expect(document.useCases.Whoami.route).toEqual({
+			method: "get",
+			path: "/whoami",
+		});
+		const absent = await build().inject({
+			method: "GET",
+			url: "/.afora/contracts",
+		});
+		expect(absent.statusCode).toBe(404);
+	});
+});

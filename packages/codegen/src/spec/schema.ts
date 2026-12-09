@@ -1049,18 +1049,20 @@ const WrittenUseCaseDeclaration = Type.Object(
 				"Declared exceptions, or exceptions exported by @afora/core (afora_catalog coreExceptions), a caller should expect.",
 			),
 		),
-		implementation: Type.Union(
-			[
-				Type.Object(
-					{ steps: Type.Array(Step, { minItems: 1 }) },
-					{ additionalProperties: false },
-				),
-				ImportRef,
-			],
-			{
-				description:
-					'{ "steps": [...] } (complete, no hand-written file) or { "import": "./file.ts#Class" } (a class extending the generated <Name>Base).',
-			},
+		implementation: Type.Optional(
+			Type.Union(
+				[
+					Type.Object(
+						{ steps: Type.Array(Step, { minItems: 1 }) },
+						{ additionalProperties: false },
+					),
+					ImportRef,
+				],
+				{
+					description:
+						'{ "steps": [...] } (complete, no hand-written file) or { "import": "./file.ts#Class" } (a class extending the generated <Name>Base). Without it, the use case is a contract (contractOf): what a client calls, which no command runs.',
+				},
+			),
 		),
 	},
 	{ additionalProperties: false },

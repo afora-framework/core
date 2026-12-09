@@ -7,6 +7,7 @@ import { takeStatus } from "../use-case/status";
 import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
 import { coerceTextValues } from "./coerce";
+import { contractsDocumentFrom, DEFAULT_CONTRACTS_PATH } from "./contracts";
 import {
 	InvalidOutputStage,
 	Unauthenticated,
@@ -66,6 +67,7 @@ function onlyKeys(value: Obj, allowed: readonly string[], where: string) {
 export const HTTP_OPTION_KEYS = [
 	...ROUTE_OPTION_KEYS,
 	"docs",
+	"contracts",
 	"debug",
 	"maxParts",
 	"context",
@@ -94,7 +96,36 @@ export function httpOptionsIssue(
 	) {
 		return `Expected ${where}.maxParts to be a whole number, 1 or more.`;
 	}
-	const { docs, context, auth } = given;
+	const { docs, contracts, context, auth } = given;
+	if (contracts !== undefined) {
+		if (!isObject(contracts)) {
+			return `Expected ${where}.contracts to be an object: { path?, access?, include? }.`;
+		}
+		const contractsBad = onlyKeys(
+			contracts,
+			["path", "access", "include"],
+			`${where}.contracts`,
+		);
+		if (contractsBad) return contractsBad;
+		if (contracts.path !== undefined && !isServedPath(contracts.path)) {
+			return `Expected ${where}.contracts.path to be a path such as "/.afora/contracts".`;
+		}
+		if (
+			contracts.access !== undefined &&
+			contracts.access !== "public" &&
+			contracts.access !== "all"
+		) {
+			return `Expected ${where}.contracts.access to be "public" or "all".`;
+		}
+		const { include } = contracts;
+		if (
+			include !== undefined &&
+			(!Array.isArray(include) ||
+				include.some((name) => typeof name !== "string" || name === ""))
+		) {
+			return `Expected ${where}.contracts.include to be a list of operation ids or use case names.`;
+		}
+	}
 	if (auth !== undefined) {
 		if (
 			!isObject(auth) ||
@@ -146,11 +177,7 @@ export function httpOptionsIssue(
 			`${where}.docs`,
 		);
 		if (docsBad) return docsBad;
-		if (
-			typeof docs.path !== "string" ||
-			!docs.path.startsWith("/") ||
-			/[{}?#\s:*]/.test(docs.path)
-		) {
+		if (!isServedPath(docs.path)) {
 			return `Expected ${where}.docs.path to be a path such as "/openapi.json".`;
 		}
 		// info and servers are checked by the openapi sink, with its messages.
@@ -202,6 +229,34 @@ export function httpOptionsIssue(
 		}
 	}
 	return undefined;
+}
+
+/** Whether `path` can be the path of a document a sink serves: no parameter, query or pattern. */
+function isServedPath(path: unknown): path is string {
+	return (
+		typeof path === "string" && path.startsWith("/") && !/[{}?#\s:*]/.test(path)
+	);
+}
+
+/** `path` without the `/` it may end with, as routers match it. */
+const trimmed = (path: string): string =>
+	path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+
+/**
+ * Whether the route `pattern` (`/notes/{id}`, a `{name}` being one segment)
+ * matches the served `path`, so that one of them would hide the other.
+ */
+function patternMatches(pattern: string, path: string): boolean {
+	const want = trimmed(pattern).split("/");
+	const have = trimmed(path).split("/");
+	return (
+		want.length === have.length &&
+		want.every((segment, index) =>
+			/^\{[^/{}]+\}$/.test(segment)
+				? (have[index] as string).length > 0
+				: segment === have[index],
+		)
+	);
 }
 
 /** A request id worth propagating: visible ASCII, at most 200 characters. */
@@ -352,10 +407,14 @@ function tokenCheckOf(
  *   Errors are `application/problem+json`, with the status of `statusOf`
  *   (the output `statuses` first). `requestId` puts the request id on every
  *   result, `notFound` and `failure` included.
- * - `docs.path` serves the `openapi` document of the same operations.
+ * - `docs.path` serves the `openapi` document of the same operations, and
+ *   `contracts.path` their contracts (`contractsDocumentOf`).
  *
  * Throws `InvalidOutputStage` (source `settings.source`) as `operationRoutes`
- * does, and when `docs.path` is taken by a `get` route.
+ * does, when `docs.path` or `contracts.path` is matched by the pattern of a
+ * `get` route (`/.afora/{name}`) or by each other, and as
+ * `contractsDocumentOf` does (`include`, and what would make the contracts
+ * an invalid spec).
  */
 export function compileRoutes(
 	operations: readonly OperationDescriptor[],
@@ -686,13 +745,14 @@ export function compileRoutes(
 	let docs: RouteTable["docs"];
 	if (options.docs) {
 		const { path, info, servers } = options.docs;
-		if (
-			compiled.some((route) => route.method === "get" && route.path === path)
-		) {
+		const route = compiled.find(
+			(route) => route.method === "get" && patternMatches(route.path, path),
+		);
+		if (route) {
 			throw new InvalidOutputStage({
 				source,
 				details: {
-					reason: `${source}.docs.path "${path}" collides with a GET operation route.`,
+					reason: `${source}.docs.path "${path}" collides with the GET operation route "${route.path}".`,
 				},
 			});
 		}
@@ -738,9 +798,42 @@ export function compileRoutes(
 		});
 	}
 
+	let contracts: RouteTable["contracts"];
+	if (options.contracts) {
+		const path = options.contracts.path ?? DEFAULT_CONTRACTS_PATH;
+		const collides = (reason: string) =>
+			new InvalidOutputStage({
+				source,
+				details: { reason: `${source}.contracts.path "${path}" ${reason}.` },
+			});
+		const route = compiled.find(
+			(route) => route.method === "get" && patternMatches(route.path, path),
+		);
+		if (route) {
+			throw collides(`collides with the GET operation route "${route.path}"`);
+		}
+		if (docs !== undefined && trimmed(docs.path) === trimmed(path)) {
+			throw collides("is also docs.path");
+		}
+		const text = JSON.stringify(
+			contractsDocumentFrom(operations, routes, options.contracts, source),
+		);
+		const headers = Object.freeze({ "content-type": JSON_TYPE });
+		contracts = Object.freeze({
+			path,
+			handle: (request?: Pick<HttpRequest, "header">): HttpResult => ({
+				status: 200,
+				headers: headersOf(headers, request),
+				cookies: NO_COOKIES,
+				body: text,
+			}),
+		});
+	}
+
 	return Object.freeze({
 		routes: Object.freeze(compiled),
 		...(docs ? { docs } : {}),
+		...(contracts ? { contracts } : {}),
 		notFound: (request?: Pick<HttpRequest, "header">) =>
 			problem(
 				{

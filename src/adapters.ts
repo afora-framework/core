@@ -44,6 +44,7 @@ export { eventPolicyCatalogOf } from "./core/event-policy/event-policy";
 export type { EventPolicyDescription } from "./core/event-policy/types/event-policy.interface";
 export { responseSchemaOf } from "./core/openapi/openapi";
 export { coerceTextValues } from "./core/output/coerce";
+export { contractsDocumentOf } from "./core/output/contracts";
 export {
 	compileRoutes,
 	HTTP_OPTION_KEYS,

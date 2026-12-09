@@ -3,7 +3,11 @@ import { checkImport, isImportObject } from "./provider";
 import { checkEnvironmentNames, type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
-import { checkBlueprintRef, type InlineChecker } from "./use-case";
+import {
+	checkBlueprintRef,
+	type InlineChecker,
+	isContractUseCase,
+} from "./use-case";
 
 type Path = readonly (string | number)[];
 
@@ -136,6 +140,14 @@ export function checkCommand(
 						target
 							? `"${name}" is a ${target.kind}; an operation needs a use case.`
 							: `${typeof name === "string" ? `"${name}"` : "The operation"} is not a declared use case. Declare it in useCases first.`,
+					),
+				);
+			} else if (isContractUseCase(target)) {
+				issues.push(
+					issue(
+						here,
+						"contract_only",
+						`"${name}" has no "implementation": it is a contract, which a command cannot run.`,
 					),
 				);
 			}
