@@ -180,15 +180,6 @@ describe("services: generation", () => {
 		expect(useCase).toContain(
 			'serviceOf<Awaited<ReturnType<typeof cache>>>("cache")',
 		);
-		// Relative to a spec reached as a package: not importable, unknown.
-		const packaged = generate(
-			edit((c) => {
-				c.extends = ["@acme/base"];
-				delete c.services;
-			}),
-			{ "@acme/base": { spec: base } },
-		).find((f) => f.path.endsWith("remember.use-case.ts"))?.contents as string;
-		expect(packaged).toContain('cache: serviceOf("cache")');
 	});
 
 	test("clean for Biome and type-checks", async () => {

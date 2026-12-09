@@ -37,7 +37,7 @@ import type {
 import type { RuntimeServices } from "../../runtime-scope";
 import type { Kind } from "../../symbols/kind";
 import type { ITracer } from "../../tracing/tracing";
-import type { ServiceFactory } from "../../use-case/service";
+import type { ServiceFactories } from "../../use-case/service";
 import type { UseCaseStepDescription } from "../../use-case/steps/types/steps.interface";
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
@@ -118,6 +118,7 @@ export interface ApplicationSettings<
 	Name extends string,
 	Extended extends readonly AnyApplication[],
 	Collections extends ApplicationCollections,
+	Services extends ServiceFactories = ServiceFactories,
 > {
 	/** The name of the application; the `from` of each declaration it registers. */
 	readonly name: Name;
@@ -192,9 +193,10 @@ export interface ApplicationSettings<
 	 * cases that declare it execute; `execute` can replace the value. Those of
 	 * the extended applications are inherited, a later one winning a name. A
 	 * use case that depends on a service not here throws
-	 * `UnregisteredUseCaseDependency`.
+	 * `UnregisteredUseCaseDependency`. The application keeps what each makes:
+	 * `ServiceOf<typeof App, "cache">` is the value of `cache`.
 	 */
-	readonly services?: Readonly<Record<string, ServiceFactory>>;
+	readonly services?: Services & ServiceFactories;
 }
 
 /**
@@ -260,16 +262,22 @@ export interface ApplicationReplacementSettings<
 			Collections["environments"][Key]
 		>;
 	};
-	readonly services?: Readonly<Record<string, ServiceFactory>>;
+	readonly services?: ServiceFactories;
 	readonly publishers?: Readonly<Record<string, IEventPublisher>>;
 }
+
+/** Carries the types of the service factories of an application; never set at run time. */
+declare const ApplicationServiceTypes: unique symbol;
 
 /** A named, immutable manifest of what an application declares. */
 export interface IApplication<
 	Name extends string,
 	Collections extends ApplicationCollections,
+	Services extends ServiceFactories = ServiceFactories,
 > {
 	readonly [Kind]: "application";
+	/** @internal The types of its service factories, inherited ones included. */
+	readonly [ApplicationServiceTypes]?: Services;
 	readonly name: Name;
 	/** The applications it extends directly. */
 	readonly extends: readonly AnyApplication[];
@@ -340,7 +348,11 @@ export interface IApplication<
 	/** A new application with the declarations of `others` too; this one is left as it is. */
 	extend<const Others extends readonly AnyApplication[]>(
 		...others: Others
-	): IApplication<Name, MergedCollections<Collections, Others>>;
+	): IApplication<
+		Name,
+		MergedCollections<Collections, Others>,
+		Services & InheritedServices<Others>
+	>;
 	/**
 	 * A new application that extends this one with the registrations of
 	 * `replacements` replaced, by key, everywhere: in its use cases at any
@@ -353,7 +365,7 @@ export interface IApplication<
 	 */
 	with(
 		replacements: ApplicationReplacementSettings<Collections>,
-	): IApplication<Name, Collections>;
+	): IApplication<Name, Collections, Services>;
 	/** A format-neutral, JSON-serializable graph of its declarations. */
 	describe(): ApplicationDescription;
 	/**
@@ -364,7 +376,7 @@ export interface IApplication<
 	 */
 	start(
 		options?: ApplicationStartOptions,
-	): Promise<IApplication<Name, Collections>>;
+	): Promise<IApplication<Name, Collections, Services>>;
 	/**
 	 * Closes its provider (`close`, if it has one); a provider of
 	 * `providerFrom` is made again by the next `start()`. It stops being the
@@ -401,6 +413,53 @@ export interface IApplication<
 	/** Whether `start()` completed and `stop()` was not called since. */
 	readonly started: boolean;
 }
+
+/**
+ * The service factories of `Application` by name, those it inherits through
+ * `extends` included.
+ * @internal
+ */
+export type ApplicationServices<Application extends AnyApplication> =
+	NonNullable<Application[typeof ApplicationServiceTypes]>;
+
+/**
+ * The service factories the applications of `Extended` give, merged; a name
+ * two of them give has the intersection of their types.
+ * @internal
+ */
+export type InheritedServices<Extended extends readonly AnyApplication[]> =
+	UnionToIntersection<ApplicationServices<Extended[number]>>;
+
+/**
+ * `Own` with the services of `Extended` merged in, its own winning a name.
+ * @internal
+ */
+export type MergedServices<
+	Own extends ServiceFactories,
+	Extended extends readonly AnyApplication[],
+> = Own & Omit<InheritedServices<Extended>, keyof Own>;
+
+/**
+ * What the factory of the service `Name` of `Application` makes, awaited:
+ * the value a use case that depends on it reads. A service the application
+ * gets through `extends` is found too; a name it does not have is an error.
+ *
+ * @example
+ * ```ts
+ * import { applicationOf, type ServiceOf, serviceOf } from "@afora/core";
+ *
+ * const App = applicationOf({
+ * 	name: "content",
+ * 	services: { cache: () => new Map<string, string>() },
+ * });
+ * // Map<string, string>
+ * const Cache = serviceOf<ServiceOf<typeof App, "cache">>("cache");
+ * ```
+ */
+export type ServiceOf<
+	Application extends AnyApplication,
+	Name extends keyof ApplicationServices<Application> & string,
+> = Awaited<ReturnType<ApplicationServices<Application>[Name]>>;
 
 /** What `app.start()` takes. */
 export interface ApplicationStartOptions {

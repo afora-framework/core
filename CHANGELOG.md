@@ -15,6 +15,7 @@ An application that `afora.json` describes further: entities with methods and th
 
 ### Behavior changes
 
+- `extends` of a package of a workspace (a link in `node_modules` to a directory inside the project) works with a project root, and an `extends` that cannot be resolved is one `invalid_extends` issue on its entry in `@afora/mcp` (#278, #279). See the JSON guide, docs/afora-json.md.
 - `invoke` of an output's operation without access rules passes only the context and the caller to its command, as an operation with `access` does (#175). See [Outputs](docs/outputs.md).
 - Assigning a method of a repository (`Users.findMany = ...`) throws `RepositoryIsFrozen` instead of the engine's `TypeError`. The actions of a repository are now accessors on the prototype of its declared class, and they cannot be configured (#177). See [Spying on the database](docs/testing.md#spying-on-the-database).
 
@@ -172,6 +173,15 @@ An application that `afora.json` describes further: entities with methods and th
 
 - `@afora/mcp`: `fetch(request)`, a new member of what an `mcpTools` output builds, serves its tools over Streamable HTTP, stateless, on web `Request` and `Response`. With an authenticator, a request without a principal is a 401 before the handshake, and `requiredScopes` refuses a principal that lacks a scope with a 403. `@afora/hono`: `mountMcp(app, "/mcp", tools)` mounts it on the app of the `hono` sink. See [Serve over HTTP](packages/mcp/README.md#serve-over-http).
 - `@afora/mcp`: `afora_project` reads a stage that `afora.json` names by an import from the application, so its sink, options and hooks show as for a stage written in JSON.
+
+### Editing the specs a project extends (#281)
+
+- `@afora/mcp`: the tools that read, edit, validate and generate a spec take `spec` (`path` for `afora_spec_write`), the path of a spec that the root `afora.json` extends, at any depth. A spec outside that chain, or a file of it that is not named `afora.json`, is refused. A change to an extended spec is written when it stays valid on its own, and the issues it causes in the root are reported with the file they are in. See [Specs the project extends](packages/mcp/README.md#specs-the-project-extends).
+
+### The services of an extended package are typed (#280)
+
+- `ServiceOf<typeof App, "name">` is what the factory of a service of an application makes, awaited, those it inherits through `extends` included; a name the application does not give is a type error. An application now keeps the types of its service factories (`IApplication` and `ApplicationSettings` take them as a type parameter with a default). See [Services](docs/use-cases.md#services).
+- `@afora/codegen`: a use case that depends on a service of a spec extended as a package is generated with `serviceOf<ServiceOf<typeof LibApp, "name">>("name")` and `import type { App as LibApp }` from the package, instead of an `unknown` value. A service of the spec itself, or one whose factory is importable from the child, keeps the type of its factory. See [afora.json](docs/afora-json.md).
 
 ### A lighter plain blueprint (#235)
 

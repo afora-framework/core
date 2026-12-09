@@ -224,7 +224,12 @@ class Emitter {
 	}
 
 	/** The local name of `exported` imported from `module`, aliased when the name is taken. */
-	bind(module: string, exported: string, taken: ReadonlySet<string>): string {
+	bind(
+		module: string,
+		exported: string,
+		taken: ReadonlySet<string>,
+		preferred: string = exported,
+	): string {
 		const names = this.opaqueImports.get(module) ?? new Map<string, string>();
 		this.opaqueImports.set(module, names);
 		for (const [local, name] of names) {
@@ -237,8 +242,8 @@ class Emitter {
 		for (const imported of this.opaqueImports.values()) {
 			for (const local of imported.keys()) used.add(local);
 		}
-		let local = exported;
-		for (let n = 2; used.has(local); n++) local = `${exported}${n}`;
+		let local = preferred;
+		for (let n = 2; used.has(local); n++) local = `${preferred}${n}`;
 		names.set(local, exported);
 		return local;
 	}
@@ -252,11 +257,12 @@ class Emitter {
 		module: string,
 		exported: string,
 		taken: ReadonlySet<string>,
+		preferred: string = exported,
 	): string {
 		const known = this.opaqueImports.get(module);
 		const bound = [...(known ?? [])].find(([, name]) => name === exported);
 		if (bound) return bound[0];
-		const local = this.bind(module, exported, taken);
+		const local = this.bind(module, exported, taken, preferred);
 		const types = this.typeOnly.get(module) ?? new Set<string>();
 		types.add(local);
 		this.typeOnly.set(module, types);
@@ -699,6 +705,15 @@ interface Providers {
 	readonly inheritedServices: ReadonlyMap<
 		string,
 		{ readonly module: string; readonly name: string }
+	>;
+	/**
+	 * The application of the directly extended spec that gives each inherited
+	 * service (declared there or in a spec it extends in turn, a later spec
+	 * winning a name): where it is imported from and the alias of its `App`.
+	 */
+	readonly serviceApps: ReadonlyMap<
+		string,
+		{ readonly from: string; readonly alias: string }
 	>;
 }
 
@@ -1172,8 +1187,11 @@ function useCaseRefDoc(
 
 /**
  * A service of the top-level \`services\`, typed by what its factory makes:
- * \`serviceOf<Awaited<ReturnType<typeof cache>>>("cache")\`. One inherited from
- * an extended spec is \`unknown\` (its factory is imported there).
+ * \`serviceOf<Awaited<ReturnType<typeof cache>>>("cache")\`. One inherited
+ * from an extended spec whose factory is importable from here is typed the
+ * same way; any other (a spec extended as a package, whose factory is
+ * relative to it, or a spec it extends in turn) through the application
+ * that gives it: \`serviceOf<ServiceOf<typeof LibApp, "cache">>("cache")\`.
  */
 function serviceDoc(
 	name: string,
@@ -1191,7 +1209,13 @@ function serviceDoc(
 					name: string;
 				});
 	if (module === undefined || exported === undefined) {
-		return `${serviceOf}(${JSON.stringify(name)})`;
+		const app = providers.serviceApps.get(name);
+		if (app === undefined) return `${serviceOf}(${JSON.stringify(name)})`;
+		e.use("type ServiceOf");
+		const taken = new Set(providers.taken);
+		taken.delete(app.alias);
+		const local = e.bindType(app.from, "App", taken, app.alias);
+		return `${serviceOf}<ServiceOf<typeof ${local}, ${JSON.stringify(name)}>>(${JSON.stringify(name)})`;
 	}
 	const local = e.bindType(module, exported, providers.taken);
 	return `${serviceOf}<Awaited<ReturnType<typeof ${local}>>>(${JSON.stringify(name)})`;
@@ -1228,6 +1252,45 @@ function inheritedServicesOf(
 				module: joined.startsWith(".") ? joined : `./${joined}`,
 				name: parsed.name,
 			});
+		}
+	}
+	return found;
+}
+
+/** Every name of \`services\` that \`resolved\` declares or inherits. */
+function serviceNamesIn(
+	resolved: ResolvedSpec,
+	found: Set<string>,
+	seen = new Set<ResolvedSpec>(),
+): Set<string> {
+	if (seen.has(resolved)) return found;
+	seen.add(resolved);
+	for (const child of Object.values(resolved.extends ?? {})) {
+		serviceNamesIn(child, found, seen);
+	}
+	const declared = (resolved.spec as { services?: unknown }).services;
+	if (isObject(declared)) {
+		for (const name of Object.keys(declared)) found.add(name);
+	}
+	return found;
+}
+
+/**
+ * The application of the directly extended spec that gives each inherited
+ * service, a later spec winning a name, as an application does.
+ */
+function serviceAppsOf(
+	scope: Scope,
+	extendedInfo: ReadonlyMap<
+		string,
+		{ readonly from: string; readonly alias: string }
+	>,
+): Map<string, { from: string; alias: string }> {
+	const found = new Map<string, { from: string; alias: string }>();
+	for (const [ref, resolved] of scope.extended) {
+		const info = extendedInfo.get(ref) as { from: string; alias: string };
+		for (const name of serviceNamesIn(resolved, new Set())) {
+			found.set(name, info);
 		}
 	}
 	return found;
@@ -1525,6 +1588,7 @@ export function generate(
 				]),
 		),
 		inheritedServices: inheritedServicesOf(scope, extendedInfo),
+		serviceApps: serviceAppsOf(scope, extendedInfo),
 	};
 
 	const emitterOf = (file: string): Emitter =>

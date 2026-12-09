@@ -1,4 +1,4 @@
-export { projectBoundaryIssues } from "./boundary";
+export { boundaryIssues, projectBoundaryIssues } from "./boundary";
 export {
 	type Catalog,
 	catalog,
