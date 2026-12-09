@@ -16,22 +16,42 @@ export const UNEXPECTED_ERROR = "UnexpectedError";
 export const QUERY_ERROR_MESSAGE =
 	"A database query failed; its SQL and parameters are not kept.";
 
+/** Whether `error` itself holds a query with its bound parameters. */
+function holdsQuery(error: Error): boolean {
+	const fields = error as Error & { query?: unknown; params?: unknown };
+	return (
+		(typeof fields.query === "string" && Array.isArray(fields.params)) ||
+		error.message.includes("Failed query:")
+	);
+}
+
 /**
- * The message of `error`, unless it holds a query with its bound parameters
- * (as the `DrizzleQueryError` of drizzle-orm does: `query`, `params` and a
- * message made of both), which can carry any value of a row, sensitive ones
- * included: such a message is never copied into an exception, a log or a
- * problem.
+ * Whether `error` or one of its causes (8 at most, each once) holds a query
+ * with its bound parameters.
+ */
+function chainHoldsQuery(error: Error): boolean {
+	const seen = new Set<unknown>();
+	for (
+		let current: unknown = error, depth = 0;
+		current instanceof Error && depth < 8 && !seen.has(current);
+		current = current.cause, depth++
+	) {
+		seen.add(current);
+		if (holdsQuery(current)) return true;
+	}
+	return false;
+}
+
+/**
+ * The message of `error`, unless it or one of its causes holds a query with
+ * its bound parameters (as the `DrizzleQueryError` of drizzle-orm does:
+ * `query`, `params` and a message made of both), which can carry any value
+ * of a row, sensitive ones included: such a message is never copied into an
+ * exception, a log or a problem.
  */
 export function errorMessageOf(error: unknown): string {
 	if (!(error instanceof Error)) return String(error);
-	const fields = error as Error & { query?: unknown; params?: unknown };
-	if (
-		(typeof fields.query === "string" && Array.isArray(fields.params)) ||
-		/^Failed query:/.test(error.message)
-	)
-		return QUERY_ERROR_MESSAGE;
-	return error.message;
+	return chainHoldsQuery(error) ? QUERY_ERROR_MESSAGE : error.message;
 }
 
 /**
@@ -88,7 +108,7 @@ export class Exception<Details = unknown> extends Error {
 			name: UNEXPECTED_ERROR,
 			message,
 			cause:
-				error instanceof Error && message !== error.message
+				error instanceof Error && chainHoldsQuery(error)
 					? queryErrorCopyOf(error)
 					: error,
 		});

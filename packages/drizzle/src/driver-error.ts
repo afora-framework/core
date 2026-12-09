@@ -41,7 +41,7 @@ function holdsQuery(error: Error): boolean {
 	const fields = error as Error & { query?: unknown; params?: unknown };
 	return (
 		(typeof fields.query === "string" && Array.isArray(fields.params)) ||
-		/^Failed query:/.test(error.message)
+		error.message.includes("Failed query:")
 	);
 }
 
@@ -80,6 +80,11 @@ function redacted(message: string): string {
 		break;
 	}
 	const text = kept.replace(/\b0x[0-9a-f]+(?:\s+0x[0-9a-f]+)*/gi, "0x…");
+	return capped(text);
+}
+
+/** `text` cut to `MAX_MESSAGE` characters. */
+function capped(text: string): string {
 	return text.length > MAX_MESSAGE ? `${text.slice(0, MAX_MESSAGE)}…` : text;
 }
 
@@ -123,7 +128,7 @@ export function driverFailure(
 	if (!chain.some((link) => holdsQuery(link) || isDriverError(link)))
 		return error;
 	const driver = chain.find(
-		(link) => !/^Failed query:/.test(link.message) && !isWrapper(link),
+		(link) => !link.message.includes("Failed query:") && !isWrapper(link),
 	);
 	const reason = (driver && redacted(driver.message)) || REFUSED;
 	const fields = (driver ?? {}) as Record<string, unknown>;
@@ -137,12 +142,13 @@ export function driverFailure(
 		);
 		if (typeof value === "string") details[field] = value;
 	}
-	// DDL binds no parameters: the statement holds no value of a row.
+	// DDL binds no parameters: the statement holds no value of a row (a
+	// DEFAULT of the schema can appear in it).
 	if (extra.statement !== undefined) details.statement = extra.statement;
 	const message =
 		extra.statement === undefined
 			? reason
-			: `${reason} (in: ${extra.statement})`;
+			: `${reason} (in: ${capped(extra.statement)})`;
 	const cause = new Error(reason);
 	cause.name = driver?.name ?? "Error";
 	if (code !== undefined)

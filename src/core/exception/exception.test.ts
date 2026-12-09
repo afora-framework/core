@@ -157,6 +157,20 @@ test("SEC-57: from never copies the message of an error holding a query and its 
 	const other = Object.assign(new Error("boom"), { params: ["x"] });
 	expect(Exception.from(other, scope).message).toBe("boom");
 	expect(Exception.from(other, scope).cause).toBe(other);
+	// A query error among the causes counts too.
+	const outer = new Error("save failed", { cause: query });
+	const fromOuter = Exception.from(outer, scope);
+	expect(fromOuter.message).toBe(QUERY_ERROR_MESSAGE);
+	expect((fromOuter.cause as Error).message).toBe(QUERY_ERROR_MESSAGE);
+	expect((fromOuter.cause as Error).cause).toBeUndefined();
+	expect(inspect(fromOuter)).not.toContain("test-value");
+	// A plain error with a plain cause, a cycle included, stays as it was.
+	const inner = new Error("inner");
+	const plain = new Error("plain", { cause: inner });
+	(inner as Error & { cause?: unknown }).cause = plain;
+	const fromPlain = Exception.from(plain, scope);
+	expect(fromPlain.message).toBe("plain");
+	expect(fromPlain.cause).toBe(plain);
 });
 
 test("guard resolves an exception with a value", () => {

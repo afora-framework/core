@@ -158,6 +158,43 @@ describe("SEC-57: driverFailure", () => {
 		expect(JSON.stringify(failure)).not.toContain("test-value");
 	});
 
+	it("SEC-57: never reads a wrapper whose message holds the query further in", () => {
+		const outer = Object.assign(
+			new Error(
+				"save failed: Failed query: insert into t values ($1)\nparams: test-value",
+			),
+			{ code: "E_SAVE" },
+		);
+		const failure = driverFailure(outer, "R", "insert") as Exception;
+		expect(failure.message).toBe("The database refused the query.");
+		expect(JSON.stringify(failure)).not.toContain("test-value");
+		expect(String(failure.cause)).not.toContain("test-value");
+		const withCause = driverFailure(
+			Object.assign(
+				new Error("save failed: Failed query: x\nparams: test-value"),
+				{
+					cause: Object.assign(new Error('violates check constraint "t_c"'), {
+						code: "23514",
+					}),
+				},
+			),
+			"R",
+			"insert",
+		) as Exception;
+		expect(withCause.message).toBe('violates check constraint "t_c"');
+	});
+
+	it("SEC-57: caps the statement a migration error names", () => {
+		const failure = driverFailure(
+			Object.assign(new Error("syntax error"), { code: "SQLITE_ERROR" }),
+			"R",
+			"migrate",
+			{ statement: `ALTER TABLE "t" ${"x".repeat(1000)}` },
+		) as Exception;
+		expect(failure.message.length).toBeLessThan(330);
+		expect(failure.message.endsWith("…)")).toBe(true);
+	});
+
 	it("passes an error that is neither a query nor of a driver as it is", () => {
 		const bug = new TypeError("not a function");
 		expect(driverFailure(bug, "R", "insert")).toBe(bug);
