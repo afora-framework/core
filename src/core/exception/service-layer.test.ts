@@ -60,7 +60,7 @@ describe("ExceptionLayers.Service (#187)", () => {
 	});
 
 	test("an exception of the layer keeps it, and is not told apart as another layer (#187)", () => {
-		expect(Service).toBe("service");
+		expect(Service as string).toBe("service");
 		const error = new SourceSkipped({ source: "geocoder" });
 		expect(error.layer).toBe(Service);
 		expect(error.passedThrough(ExceptionLayers.UseCase)).toBe(false);
@@ -68,7 +68,7 @@ describe("ExceptionLayers.Service (#187)", () => {
 	});
 
 	test("passes through the use case layer after propagate, and keeps both layers (#187)", () => {
-		expect(Service).toBe("service");
+		expect(Service as string).toBe("service");
 		const error = new SourceSkipped({ source: "geocoder" }).propagate({
 			layer: ExceptionLayers.UseCase,
 			source: "Lookup",
@@ -78,7 +78,7 @@ describe("ExceptionLayers.Service (#187)", () => {
 	});
 
 	test("passes through a real use case run, still told apart from the use case (#187)", async () => {
-		expect(Service).toBe("service");
+		expect(Service as string).toBe("service");
 		const app = applicationOf({
 			name: "geo",
 			useCases: { Lookup },
@@ -95,7 +95,7 @@ describe("ExceptionLayers.Service (#187)", () => {
 	});
 
 	test("statusOf answers 500, the statuses mapping, or 422 when declared in errors (#187)", () => {
-		expect(Service).toBe("service");
+		expect(Service as string).toBe("service");
 		const error = new SourceSkipped({ source: "geocoder" });
 		expect(statusOf(error)).toBe(500);
 		expect(statusOf(error, undefined, { SourceSkipped: 502 })).toBe(502);
@@ -134,5 +134,15 @@ describe("ExceptionLayers.Service (#187)", () => {
 				message: "closed",
 			});
 		};
+	});
+});
+
+describe("ExceptionLayers members as types (#187)", () => {
+	test("a member is still a type of its own, as with the enum of 27.0 (#187)", () => {
+		const layer: ExceptionLayers.Service = ExceptionLayers.Service;
+		const held: { layer: ExceptionLayers.UseCase } = {
+			layer: ExceptionLayers.UseCase,
+		};
+		expect([layer, held.layer] as string[]).toEqual(["service", "use-case"]);
 	});
 });
