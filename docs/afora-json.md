@@ -56,6 +56,21 @@ An entity takes `"id"`, how its ids are made: `"uuid7"` (the default, as when it
 
 The spec therefore says the type of an id on the wire: a string for `"uuid7"`, `"uuid"` and `"key"`, and an integer (a JSON number) for `"serial"`. A client built from the spec types the `id` of an entity from it, as `string` or `number`, and need not accept any JSON. `catalog().idStrategies` lists the values with their `wire` type, and `idWireTypeOf(entity)` reads it from a declaration (`"string"` when `id` is left out). `toOpenAPI` and `jsonSchemaOf` give the generated entity the same type (`type: "string"` or `type: "integer"`), which the tests of `@afora/codegen` compare.
 
+Each use case says where its ids are. `useCaseIdsOf(spec, name)` gives the paths of its input and its response that hold an id, dotted with `[]` for the item of a list, each with the wire type of its entity: an entity is given whole (its `id`, and the ids of the entities it holds), a standard use case takes the entity of a key by its id (`authorId`), and a field of type `id` is a string. For a spec whose `serial` `Post` holds a `uuid7` `Author` (`"author": "Author"`), served by the standard `get` and `create`:
+
+```ts
+import { type Spec, useCaseIdsOf } from "@afora/codegen";
+
+declare const spec: Spec;
+
+useCaseIdsOf(spec, "GetPost");
+// { input: { id: "integer" }, response: { "item.id": "integer", "item.author.id": "string" } }
+useCaseIdsOf(spec, "CreatePost");
+// { input: { authorId: "string" }, response: { "item.id": "integer", "item.author.id": "string" } }
+```
+
+`catalog().useCases` lists, for each standard use case, the paths that hold the id of its own entity (`ids: { input: ["id"], response: ["item.id"] }` for `get`, `items[].id` for `list`), and `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) shows the same per operation, read from the file or from the application. The paths are those `toOpenAPI` describes, which the tests compare.
+
 ```json
 {
 	"entities": {

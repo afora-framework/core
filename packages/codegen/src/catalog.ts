@@ -96,6 +96,17 @@ export interface GenericUseCaseInfo {
 	readonly plugins: readonly string[];
 	/** The options it takes, beside name, description, tags, deprecated and errors. */
 	readonly options: readonly string[];
+	/**
+	 * The paths of its input and response that hold the id of its entity
+	 * (dotted, `[]` for the item of a list), the response key as `as` leaves
+	 * it by default (`item`). A path is typed by the `id` of the entity (see
+	 * `idWireTypeOf`); `useCaseIdsOf` resolves them for a spec, with the ids
+	 * of the keys of the entity.
+	 */
+	readonly ids?: {
+		readonly input: readonly string[];
+		readonly response: readonly string[];
+	};
 }
 
 export interface FactoryInfo {
@@ -339,6 +350,7 @@ function build(): Catalog {
 				actions: requires.actions,
 				plugins: requires.plugins,
 				options: GENERIC_OPTIONS[name] ?? [],
+				...(GENERIC_IDS[name] === undefined ? {} : { ids: GENERIC_IDS[name] }),
 			};
 		}),
 	};
@@ -349,6 +361,37 @@ function build(): Catalog {
  * after the write (imports), the dependencies they get, the exceptions they throw.
  */
 const GENERIC_HOOKS = ["before", "after", "dependencies", "throws"];
+
+/** The paths of a standard use case that hold the id of its entity. */
+const BY_ID = { input: ["id"], response: ["item.id"] } as const;
+const MAKES = { input: [], response: ["item.id"] } as const;
+const NO_IDS = { input: [], response: [] } as const;
+
+/**
+ * The ids of the entity of each standard use case, which a plugin does not
+ * describe: checked against `toOpenAPI` by the tests of `useCaseIdsOf`.
+ */
+const GENERIC_IDS: Readonly<
+	Record<string, NonNullable<GenericUseCaseInfo["ids"]>>
+> = {
+	create: MAKES,
+	get: BY_ID,
+	list: { input: [], response: ["items[].id"] },
+	update: BY_ID,
+	delete: BY_ID,
+	restore: BY_ID,
+	publish: BY_ID,
+	unpublish: BY_ID,
+	archive: BY_ID,
+	unarchive: BY_ID,
+	tag: BY_ID,
+	untag: BY_ID,
+	register: MAKES,
+	login: MAKES,
+	changePassword: BY_ID,
+	refresh: NO_IDS,
+	logout: NO_IDS,
+};
 
 /**
  * The options of each standard use case, which a plugin does not describe:

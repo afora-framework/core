@@ -151,6 +151,7 @@ An application that `afora.json` describes further: entities with methods and th
 ### The wire type of an id (#189)
 
 - In `afora.json`, the `id` of an entity declares its type on the wire: a string for `"uuid7"`, `"uuid"` and `"key"`, an integer for `"serial"`. A client built from the spec types an `id` as `string` or `number`, and need not accept any JSON. `toOpenAPI` and `jsonSchemaOf` give the generated entity the same type, and `@afora/codegen` gives it with `idWireTypeOf(entity)` and `catalog().idStrategies`. See [Ids](docs/afora-json.md#ids).
+- Each use case says where its ids are on the wire: `useCaseIdsOf(spec, name)` of `@afora/codegen` gives the paths of its input and response that hold an id (`id`, `authorId`, `item.id`, `items[].author.id`), each `"string"` or `"integer"`, and `catalog().useCases` lists the paths of the id of each standard use case's entity. `afora_project` of `@afora/mcp` shows `id: { strategy, wire }` on each entity and `ids` on each operation, from the file or the application, and its drift reports an entity whose ids are made another way. The paths are those `toOpenAPI` describes.
 
 ### MCP tools over HTTP (#245, #217)
 

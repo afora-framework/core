@@ -80,22 +80,26 @@ describe("the wire type of ids per use case: the catalog and useCaseIdsOf", () =
 	test("a standard use case resolves its paths with the id of its entity (#189)", () => {
 		expect(useCaseIdsOf(idsSpec, "GetPost")).toEqual({
 			input: { id: "integer" },
-			response: { "item.id": "integer", "item.author": "string" },
+			response: { "item.id": "integer", "item.author.id": "string" },
 		});
 		expect(useCaseIdsOf(idsSpec, "ListPosts")).toEqual({
 			input: {},
-			response: { "items[].id": "integer", "items[].author": "string" },
+			response: { "items[].id": "integer", "items[].author.id": "string" },
 		});
 		expect(useCaseIdsOf(idsSpec, "CreatePost")).toEqual({
-			input: { author: "string" },
-			response: { "item.id": "integer", "item.author": "string" },
+			input: { authorId: "string" },
+			response: { "item.id": "integer", "item.author.id": "string" },
 		});
 	});
 
 	test("a use case with steps is read from its input and response fields (#189)", () => {
 		expect(useCaseIdsOf(idsSpec, "Reassign")).toEqual({
-			input: { post: "integer", author: "string" },
-			response: { "item.id": "integer", "item.author": "string" },
+			input: {
+				"post.id": "integer",
+				"post.author.id": "string",
+				"author.id": "string",
+			},
+			response: { "item.id": "integer", "item.author.id": "string" },
 		});
 	});
 });

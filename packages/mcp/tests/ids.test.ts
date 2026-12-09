@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { generate, type Spec } from "@afora/codegen";
+import { generate, type Spec, useCaseIdsOf } from "@afora/codegen";
+import { toOpenAPI } from "@afora/core";
 import {
 	projectDifferences,
 	projectViewOfDescription,
@@ -65,18 +66,22 @@ const spec = {
 const EXPECTED = {
 	"Blog.get": {
 		input: { id: "integer" },
-		response: { "item.id": "integer", "item.author": "string" },
+		response: { "item.id": "integer", "item.author.id": "string" },
 	},
 	"Blog.list": {
-		response: { "items[].id": "integer", "items[].author": "string" },
+		response: { "items[].id": "integer", "items[].author.id": "string" },
 	},
 	"Blog.create": {
-		input: { author: "string" },
-		response: { "item.id": "integer", "item.author": "string" },
+		input: { authorId: "string" },
+		response: { "item.id": "integer", "item.author.id": "string" },
 	},
 	"Blog.reassign": {
-		input: { post: "integer", author: "string" },
-		response: { "item.id": "integer", "item.author": "string" },
+		input: {
+			"post.id": "integer",
+			"post.author.id": "string",
+			"author.id": "string",
+		},
+		response: { "item.id": "integer", "item.author.id": "string" },
 	},
 } as const;
 
@@ -86,7 +91,8 @@ type Loose = any;
 const idsOf = (view: Loose, operation: string) =>
 	view.operations.find((item: Loose) => item.id === operation)?.ids;
 
-async function applicationView() {
+/** The modules the generated application exports. */
+async function generatedDomain(): Promise<Loose> {
 	const dir = await makeProject();
 	projects.push(dir);
 	const { writeFile, mkdir } = await import("node:fs/promises");
@@ -94,8 +100,23 @@ async function applicationView() {
 		await mkdir(join(dir, file.path, ".."), { recursive: true });
 		await writeFile(join(dir, file.path), file.contents);
 	}
-	const domain = await import(join(dir, "src/domain/index.ts"));
+	return import(join(dir, "src/domain/index.ts"));
+}
+
+async function applicationView() {
+	const domain = await generatedDomain();
 	return projectViewOfDescription(domain.App.describe());
+}
+
+/** The type of the schema at `path` (dotted, `[]` for the item of a list) in an OpenAPI schema. */
+function typeAt(schema: Loose, path: string): unknown {
+	let current = schema;
+	for (const segment of path.split(".")) {
+		const key = segment.endsWith("[]") ? segment.slice(0, -2) : segment;
+		current = current?.properties?.[key];
+		if (segment.endsWith("[]")) current = current?.items;
+	}
+	return current?.type;
 }
 
 describe("afora_project: the wire type of ids per operation", () => {
@@ -137,11 +158,12 @@ describe("afora_project: the wire type of ids per operation", () => {
 		const view = projectViewOfSpec(uuids);
 		expect(idsOf(view, "Blog.get")).toEqual({
 			input: { id: "string" },
-			response: { "item.id": "string", "item.author": "string" },
+			response: { "item.id": "string", "item.author.id": "string" },
 		});
 		expect(idsOf(view, "Blog.reassign").input).toEqual({
-			post: "string",
-			author: "string",
+			"post.id": "string",
+			"post.author.id": "string",
+			"author.id": "string",
 		});
 	});
 
@@ -160,6 +182,23 @@ describe("afora_project: the wire type of ids per operation", () => {
 			).toBe("integer");
 		} finally {
 			await client.close();
+		}
+	});
+
+	test("the wire types agree with toOpenAPI for the same app (#189)", async () => {
+		const domain = await generatedDomain();
+		for (const name of ["GetPost", "ListPosts", "CreatePost", "Reassign"]) {
+			const ids = useCaseIdsOf(spec, name);
+			const UseCase = domain[name];
+			const input = toOpenAPI(UseCase.blueprint);
+			const response = toOpenAPI(UseCase.response);
+			expect(Object.keys(ids.response).length, name).toBeGreaterThan(0);
+			for (const [path, wire] of Object.entries(ids.input)) {
+				expect(typeAt(input, path), `${name} input ${path}`).toBe(wire);
+			}
+			for (const [path, wire] of Object.entries(ids.response)) {
+				expect(typeAt(response, path), `${name} response ${path}`).toBe(wire);
+			}
 		}
 	});
 

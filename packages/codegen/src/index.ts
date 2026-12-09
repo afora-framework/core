@@ -3,6 +3,7 @@ export {
 	type Catalog,
 	catalog,
 	type FactoryInfo,
+	type GenericUseCaseInfo,
 	type IdStrategyInfo,
 	type IdWireType,
 	idWireTypeOf,
@@ -27,6 +28,7 @@ export {
 } from "./load";
 export { compactSpec, normalizeSpec } from "./normalize";
 export { declarationSchemas, fieldDefinition, specSchema } from "./spec/schema";
+export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export type {
 	AccessSpec,
 	BlueprintRefSpec,
