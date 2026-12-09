@@ -182,13 +182,15 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			invoke: guard
 				? async (input: unknown, options?: OperationCallOptions) =>
 						run(name, input, withOrigin(guard(input, options), options))
-				: (input: unknown, options?: OperationCallOptions) =>
+				: // Only what an operation call carries reaches the command: never
+					// what a caller could add to it, such as a `replace`.
+					(input: unknown, options?: OperationCallOptions) =>
 						run(
 							name,
 							input,
-							options && ("principal" in options || "native" in options)
-								? withOrigin({ context: options.context }, options)
-								: options,
+							options === undefined
+								? undefined
+								: withOrigin({ context: options.context }, options),
 						),
 		});
 	});
@@ -294,9 +296,11 @@ function make(
 	operations: readonly OperationDescriptor[],
 	stages: readonly Stage[],
 	statuses: OutputStatuses,
+	repositories?: Readonly<Record<string, unknown>>,
 ): AnyOutput {
 	const context: StageContext = Object.freeze({
 		output: Object.freeze({ name, statuses }),
+		...(repositories === undefined ? {} : { repositories }),
 	});
 	let built: { readonly value: unknown } | undefined;
 	const output = {
@@ -331,6 +335,7 @@ function make(
 				ops,
 				Object.freeze([...stages, ...next]),
 				statuses,
+				repositories,
 			);
 		},
 	};
@@ -391,6 +396,42 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 		stages,
 		statuses,
 	) as unknown as OutputOf<PipeResult<Pipe>>;
+}
+
+/**
+ * Whether a stage of `output` names a repository in its options (the
+ * `auth.check` of the HTTP sinks), which the application that serves it
+ * then gives it.
+ */
+export function readsRepositories(output: AnyOutput): boolean {
+	return output.stages.some((stage) => {
+		const auth = (stage.options as { readonly auth?: unknown } | undefined)
+			?.auth;
+		return (
+			typeof auth === "object" &&
+			auth !== null &&
+			(auth as { readonly check?: unknown }).check !== undefined
+		);
+	});
+}
+
+/**
+ * `output` as an application serves it: the same operations and stages,
+ * with `repositories` (the repositories of the application, by name) in the
+ * context of its stages. Built again when called, as the declared output.
+ */
+export function servedOutputOf(
+	output: AnyOutput,
+	repositories: Readonly<Record<string, unknown>>,
+): AnyOutput {
+	return make(
+		output.outputName,
+		output.commands,
+		output.operations,
+		output.stages,
+		output.statuses,
+		Object.freeze({ ...repositories }),
+	);
 }
 
 /** Whether `value` is an output made by `outputOf`. */

@@ -55,26 +55,27 @@ POST /api/users/register  { "email": "nope" }
 
 All options are JSON, so the stage can live in an `afora.json` (`{ "sink": "hono", "options": { ... } }`).
 
-| Option      | Meaning                                                                                                                                                                                                                                    |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `basePath`  | Prefix of every route, e.g. `"/api"`.                                                                                                                                                                                                      |
-| `route`     | `{ [operationId]: { method?, path?, status? } }`, as in the `openapi` sink: `path` may hold `{name}` parameters, `status` is `200` (default), `201`, `202` or `204`. See [Routes, statuses and headers](#routes-statuses-and-headers).     |
-| `responses` | `{ [operationId]: { headers: { name: value } } }`: static headers of the success responses, such as `cache-control`.                                                                                                                       |
-| `requestId` | `true` (`x-request-id`) or a header name: every response carries the request's id, or a new one.                                                                                                                                           |
-| `security`  | `{ schemes, operations?, default? }`: security schemes and requirements for the OpenAPI document. What is enforced is the `access` of each use case: see [Authentication](#authentication).                                                |
-| `docs`      | `{ path, info: { title, version, description? }, servers? }`: serves the `openapi` document of the same operations, routes and `basePath` at `path` (not under `basePath`). A `path` that is also a GET route throws `InvalidOutputStage`. |
-| `debug`     | `true` adds the `trace` to problems and the real `detail` to 5xx ones. Off by default.                                                                                                                                                     |
-| `context`   | `{ headers?: { [contextKey]: headerName }, variables?: { [contextKey]: variableName } }`: the context of an operation from request headers and from what a middleware set with `c.set`.                                                    |
-| `auth`      | `{ jwt: { secret: { env }, issuer?, audience?, algorithm?, header?, cookie? } }`: authenticates callers from a JSON Web Token. Experimental: see [Tokens and sessions](../../docs/auth.md#tokens-and-sessions).                            |
-| `webhooks`  | `{ [operationId]: { scheme, secret, ... } }`: verifies the signature of each request to these operations before parsing it. See [Webhooks](#webhooks).                                                                                     |
+| Option      | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `basePath`  | Prefix of every route, e.g. `"/api"`.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `route`     | `{ [operationId]: { method?, path?, status? } }`, as in the `openapi` sink: `path` may hold `{name}` parameters, `status` is `200` (default), `201`, `202` or `204`. See [Routes, statuses and headers](#routes-statuses-and-headers).                                                                                                                                                                                                                    |
+| `responses` | `{ [operationId]: { headers: { name: value } } }`: static headers of the success responses, such as `cache-control`.                                                                                                                                                                                                                                                                                                                                      |
+| `requestId` | `true` (`x-request-id`) or a header name: every response carries the request's id, or a new one.                                                                                                                                                                                                                                                                                                                                                          |
+| `security`  | `{ schemes, operations?, default? }`: security schemes and requirements for the OpenAPI document. What is enforced is the `access` of each use case: see [Authentication](#authentication).                                                                                                                                                                                                                                                               |
+| `docs`      | `{ path, info: { title, version, description? }, servers? }`: serves the `openapi` document of the same operations, routes and `basePath` at `path` (not under `basePath`). A `path` that is also a GET route throws `InvalidOutputStage`.                                                                                                                                                                                                                |
+| `debug`     | `true` adds the `trace` to problems and the real `detail` to 5xx ones. Off by default.                                                                                                                                                                                                                                                                                                                                                                    |
+| `context`   | `{ headers?: { [contextKey]: headerName }, variables?: { [contextKey]: variableName } }`: the context of an operation from request headers and from what a middleware set with `c.set`.                                                                                                                                                                                                                                                                   |
+| `auth`      | `{ jwt: { secret: { env }, issuer?, audience?, algorithm?, header?, cookie? }, check?: { repository, versionFrom } }`: authenticates callers from a JSON Web Token; `check` reads the entity of each token and answers 401 once its token version changed or it is gone. Experimental: see [Tokens and sessions](../../docs/auth.md#tokens-and-sessions) and [Checking the token on each request](../../docs/auth.md#checking-the-token-on-each-request). |
+| `webhooks`  | `{ [operationId]: { scheme, secret, ... } }`: verifies the signature of each request to these operations before parsing it. See [Webhooks](#webhooks).                                                                                                                                                                                                                                                                                                    |
 
-What JSON cannot hold goes in a second argument, the hooks: `hono(options, { authenticator, middlewares, app })`.
+What JSON cannot hold goes in a second argument, the hooks: `hono(options, { authenticator, repositories, middlewares, app })`.
 
-| Hook            | Meaning                                                                                                                                                             |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `authenticator` | `(request) => Principal \| null`: who calls, from the credentials of the request. See [Authentication](#authentication).                                            |
-| `middlewares`   | Hono middlewares (`cors()`, a rate limiter, your own), run in order before every route of the sink.                                                                 |
-| `app`           | A Hono app to add the routes to, instead of a new one. Its own middlewares, `notFound` and `onError` are kept, so the sink does not replace them with problem ones. |
+| Hook            | Meaning                                                                                                                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authenticator` | `(request) => Principal \| null`: who calls, from the credentials of the request. See [Authentication](#authentication).                                                                      |
+| `repositories`  | `{ [name]: repository }`: the repository `auth.check` names, for an output served outside an application; inside one, the application's repository of that name is read unless this gives it. |
+| `middlewares`   | Hono middlewares (`cors()`, a rate limiter, your own), run in order before every route of the sink.                                                                                           |
+| `app`           | A Hono app to add the routes to, instead of a new one. Its own middlewares, `notFound` and `onError` are kept, so the sink does not replace them with problem ones.                           |
 
 Hooks are not part of the description of the stage (`describe()`, `afora.json`).
 
@@ -271,6 +272,23 @@ hono(
 ```
 
 The context only reaches the use case for operations that declare one, so the key (`tenant` here) must be in the `context` blueprint of the command or use case.
+
+## Serve MCP tools on the same app
+
+`mountMcp(app, path, tools)` mounts the tools of an `@afora/mcp` output, Streamable HTTP and stateless, at a path of a Hono app, beside the routes of the `hono` sink. The tools answer 401, 403 and 405 themselves (see "Serve over HTTP" in [`@afora/mcp`](../mcp/README.md)).
+
+<!-- docs:code context
+import type { Hono } from "hono";
+
+declare const Api: { build(): Hono }; // the `hono` output
+declare const Tools: { build(): { fetch(request: Request): Promise<Response> } }; // the `mcpTools` output
+-->
+```ts
+import { mountMcp } from "@afora/hono";
+
+const app = Api.build(); // the Hono app of the `hono` output
+mountMcp(app, "/mcp", Tools.build()); // the `mcpTools` output
+```
 
 ## Catalog
 

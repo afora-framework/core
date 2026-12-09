@@ -183,6 +183,16 @@ describe("event policies: validation", () => {
 			"event_conflict@entities.Post.events.onUpdate",
 		],
 		[
+			"emits is an event list like a cycle",
+			(c) => (c.entities.Post.events.emits = ["not ok"]),
+			"invalid_event@entities.Post.events.emits.0",
+		],
+		[
+			"a name in emits and a cycle is one event",
+			(c) => (c.entities.Post.events.emits = ["audited"]),
+			"event_conflict@entities.Post.events.emits.0",
+		],
+		[
 			"records have no events",
 			(c) => {
 				c.records = {
@@ -293,6 +303,48 @@ describe("event policies: generation", () => {
 			?.contents as string;
 		expect(commands).toContain('from "../policies"');
 		expect(commands).toContain('audit({ label: "x" })');
+	});
+});
+
+describe("event policies: an event an entity emits from its methods", () => {
+	// biome-ignore lint/suspicious/noExplicitAny: the generated application is loaded dynamically
+	type Any = any;
+	const emitting = edit((c) => {
+		c.entities.Post.events.emits = [
+			"touched",
+			{ name: "retitled", handler: { import: "../realtime#onAudited" } },
+		];
+	});
+	const imports = {
+		...IMPORTS,
+		"entities.Post.events.retitled": "../realtime#onAudited",
+	};
+
+	test("an event in emits with a handler import validates and generates the binding (#201)", () => {
+		expect(validateSpec(emitting)).toEqual([]);
+		expect(Value.Check(specSchema, emitting)).toBe(true);
+		const entities = generate(emitting).find((f) =>
+			f.path.endsWith("entities.ts"),
+		)?.contents as string;
+		expect(entities).toContain('touched: eventOf("touched", Post)');
+		expect(entities).toContain(
+			'retitled: eventOf("retitled", Post, onAudited)',
+		);
+	});
+
+	test("an event in emits with a handler round-trips through the application (#201)", async () => {
+		const dir = await makeProject(generate(emitting), {
+			"src/realtime.ts": REALTIME_TS,
+			"src/policies.ts": POLICY_TS,
+		});
+		projects.push(dir);
+		const domain = (await import(join(dir, "src/domain/index.ts"))) as Any;
+		expect(domain.App.describe().entities.Post.events.emits).toEqual([
+			{ name: "touched", handler: false },
+			{ name: "retitled", handler: true },
+		]);
+		const extracted = extractSpec(domain.App, { imports });
+		expect(canonical(extracted)).toEqual(canonical(emitting));
 	});
 });
 

@@ -1,6 +1,6 @@
 /**
  * Generates docs/reference/exceptions.md: every exception class exported by
- * `@afora/core`, `/adapters`, `/experimental` and `/testing` (found at
+ * `@afora/core`, `/client`, `/adapters`, `/experimental` and `/testing` (found at
  * runtime with `isDeclaredException`), grouped by layer, with what throws it
  * (its JSDoc summary), the status `statusOf` gives it and how to handle it
  * (`HANDLING` below), plus the names raised without a class. Reads `src/`,
@@ -67,11 +67,13 @@ const HANDLING: Record<string, string> = {
 		"Install the plugin version the catalog reference asks for, or update the reference.",
 	InvalidApplicationDeclaration: DECLARATION,
 	InvalidApplicationEnvironment: `${START} \`details.environments\` lists the keys to set.`,
+	InvalidBlueprintValue: `${INPUT} Use \`safeParse\` where invalid input is expected.`,
 	InvalidBlueprintVariant: DECLARATION,
 	InvalidCommandContext: INPUT,
 	InvalidCommandDeclaration: DECLARATION,
 	InvalidCommandEnvironment:
 		"Configuration, not input (an output answers 500): fix the `env` given to the call or the environment blueprint.",
+	InvalidContractDeclaration: DECLARATION,
 	InvalidEntityExpiry: DECLARATION,
 	InvalidIdStrategy: DECLARATION,
 	InvalidEntitySchemaVersion: DECLARATION,
@@ -85,6 +87,9 @@ const HANDLING: Record<string, string> = {
 		"Fix the schema; for a schema loaded at runtime, check it when it is saved, not when it is used.",
 	InvalidJwtOptions: `${DECLARATION} Set the secret in the environment.`,
 	InvalidLogDeclaration: DECLARATION,
+	InvalidMoneyAmount:
+		"Check the string or the amount before the call (a plain decimal of the currency's decimals, no exponent or separator); a string from a caller is `invalid_value` input to refuse, not to round.",
+	InvalidMoneyOptions: DECLARATION,
 	InvalidTraceDeclaration: DECLARATION,
 	InvalidUrlOptions: DECLARATION,
 	InvalidOpenAPIModel: DECLARATION,
@@ -92,6 +97,7 @@ const HANDLING: Record<string, string> = {
 	InvalidPropertyValue:
 		"Thrown by a property built on its own. A record passes it up to the `Record` layer with the key in `details`, and a use case reports it as an issue; use `safeParse` to collect every issue instead of catching it.",
 	InvalidRecordDeclaration: DECLARATION,
+	InvalidRecordJson: DECLARATION,
 	InvalidRecordPlugin: DECLARATION,
 	InvalidRecordValue: `${INPUT} Use \`Record.safeParse\` where invalid input is expected.`,
 	InvalidRepositoryCursor: INPUT,
@@ -111,6 +117,8 @@ const HANDLING: Record<string, string> = {
 	InvalidUseCaseStep: `${DECLARATION} \`details.index\` is the step. Raised while a call runs, an output answers a 500 whose detail is masked and that has no \`issues\`.`,
 	PasswordHasherRequired:
 		"Call `configure({ hasher })` at start on a runtime without argon2 (browsers, Workers, Node < 24.7). See [Runtime](../runtime.md).",
+	RandomSourceRequired:
+		"Load `expo-crypto` or `react-native-get-random-values` before afora, or call `configure({ random })` at start, on a runtime without `crypto.getRandomValues` (React Native with Hermes). See [Runtime](../runtime.md#the-random-source).",
 	PropertyRequired:
 		"Thrown by a property built on its own (`new Email(undefined)`). A record, a blueprint or a use case reports it as a `required` issue instead; use `safeParse` to collect it.",
 	ProviderNotBound:
@@ -120,11 +128,17 @@ const HANDLING: Record<string, string> = {
 	RecordPluginConflict: DECLARATION,
 	RepositoryConcurrencyConflict:
 		"An output answers 409. Reload the entity, apply the change again and retry, or ask the caller to.",
+	RepositoryDeleteRestricted:
+		'An output answers 409; `details.child` names the entity that still references it. Delete or reassign the children first, or declare the parent with `onDelete: "cascade"`.',
 	RepositoryEntityNotFound: "An output answers 404.",
+	RepositoryIsFrozen:
+		"Wrap the provider with `spyProvider` from `@afora/core/testing` to observe it, or override the member in `execute` for one call.",
 	RepositoryUniqueViolation:
 		"An output answers 409; `details.key` names the unique key.",
 	RepositoryUsedOutsideApplication:
 		"Call it through the application: `app.repositories.<key>`, its use cases, or a repository given to `execute`.",
+	RepositoryWrittenOutsideApplication:
+		"Register the repository in the application and call it through `app.repositories`, its use cases, or a repository given to `execute`.",
 	ReservedBlueprintKey: DECLARATION,
 	ReservedEntityKey: DECLARATION,
 	ReservedRecordKey: `${DECLARATION} Rename the key or the member.`,
@@ -146,6 +160,7 @@ const HANDLING: Record<string, string> = {
 	UnregisteredApplicationReference: `${DECLARATION} Register it in the application.`,
 	UnregisteredRepositoryDependency: `${DECLARATION} Register it in the application.`,
 	UnregisteredUseCaseDependency: `${DECLARATION} Register it in the application.`,
+	UnusedUseCaseReplacement: `${BUG} Replace only what a use case of the call declares; a renamed or removed dependency is listed in \`details.replacements\`.`,
 	UseCaseAlreadyExecuted: `${BUG} Create a new instance for each call (\`app.run\` and commands do).`,
 	UseCaseEntityConflict:
 		"An output answers 409. Pass your own error in the use case's options to name it in your domain.",

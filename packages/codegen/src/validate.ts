@@ -1,12 +1,25 @@
-import { catalog, identityKeysOf, recordPlugin } from "./catalog";
+import {
+	catalog,
+	identityKeysOf,
+	numericPluginChangeKeys,
+	recordPlugin,
+} from "./catalog";
 import { checkCommand } from "./command";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
-import { fieldsOfDecl, flagOf, orderOf, type Root, rootOf } from "./graph";
+import {
+	fieldsOfDecl,
+	flagOf,
+	orderOf,
+	parentRepositoriesOf,
+	type Root,
+	rootOf,
+} from "./graph";
 import {
 	checkEnum,
 	checkFile,
+	checkMoney,
 	type Field,
 	parseFields,
 	targetOf,
@@ -20,10 +33,12 @@ import {
 } from "./policy";
 import {
 	checkCatalog,
+	checkImport,
 	checkLog,
 	checkProvider,
 	checkProviders,
 	checkTrace,
+	isImportObject,
 } from "./provider";
 import { isRooted } from "./rooted";
 import {
@@ -48,6 +63,9 @@ import {
 } from "./spec/types";
 import { checkException, checkUseCase } from "./use-case";
 import {
+	classFileIssues,
+	classFiles,
+	fileLayoutOf,
 	generatedFileIssues,
 	useCaseFileIssues,
 	useCaseFiles,
@@ -223,6 +241,18 @@ function checkField(
 					path,
 					"invalid_environment_field",
 					"An environment variable cannot be a file.",
+				),
+			);
+		}
+		return;
+	}
+	if (field.kind === "money") {
+		if (owner === "environment" && typeof field.currency !== "string") {
+			issues.push(
+				issue(
+					path,
+					"invalid_environment_field",
+					'An environment variable is a property, not an object: an amount of money in one "currency" is an integer, and can be one.',
 				),
 			);
 		}
@@ -482,7 +512,7 @@ function keysOf(decl: Decl): string[] {
 function numericChangeKeysOf(decl: Decl, scope: Scope): string[] {
 	const fields = fieldsOfDecl(decl) ?? {};
 	const change = Array.isArray(decl.spec.change) ? decl.spec.change : [];
-	return change.filter((key): key is string => {
+	const own = change.filter((key): key is string => {
 		if (typeof key !== "string") return false;
 		const field = fields[key];
 		if (field?.kind !== "type" || field.list) return false;
@@ -492,6 +522,14 @@ function numericChangeKeysOf(decl: Decl, scope: Scope): string[] {
 			(root.info.schemaType === "number" || root.info.schemaType === "integer")
 		);
 	});
+	// A plugin's numeric change keys count too (the `generation` of `session`).
+	const plugins = Array.isArray(decl.spec.plugins) ? decl.spec.plugins : [];
+	return [
+		...own,
+		...plugins.flatMap((name) =>
+			typeof name === "string" ? numericPluginChangeKeys(name) : [],
+		),
+	];
 }
 
 function uniqueKeysOf(decl: Decl, scope: Scope): Set<string> {
@@ -569,13 +607,15 @@ function checkStringList(
 function checkProperty(decl: Decl, scope: Scope, issues: SpecIssue[]): void {
 	const path = ["properties", decl.name];
 	const { spec } = decl;
-	const forms = ["base", "enum", "file", "opaque"].filter((key) => key in spec);
+	const forms = ["base", "enum", "file", "money", "opaque"].filter(
+		(key) => key in spec,
+	);
 	if (forms.length !== 1) {
 		issues.push(
 			issue(
 				path,
 				"invalid_property",
-				'A property declares exactly one of "base" (a Std or declared property), "enum", "file" or "opaque".',
+				'A property declares exactly one of "base" (a Std or declared property), "enum", "file", "money" or "opaque".',
 			),
 		);
 		return;
@@ -644,6 +684,11 @@ function checkProperty(decl: Decl, scope: Scope, issues: SpecIssue[]): void {
 	if (forms[0] === "file") {
 		allowKeys(["file", "optional"]);
 		checkFile(spec.file, [...path, "file"], issues);
+		return;
+	}
+	if (forms[0] === "money") {
+		allowKeys(["money", "optional"]);
+		checkMoney(spec.money, [...path, "money"], issues);
 		return;
 	}
 	allowKeys(["base", "with", "optional"]);
@@ -749,9 +794,17 @@ function checkFieldsOf(
 					"schemaVersion",
 					"upgrade",
 					"previousNames",
+					"implementation",
 				]
 			: owner === "record"
-				? ["fields", "sensitive", "unique", "change", "plugins"]
+				? [
+						"fields",
+						"sensitive",
+						"unique",
+						"change",
+						"plugins",
+						"implementation",
+					]
 				: ["fields"];
 	for (const key of keys) {
 		if (!allowed.includes(key)) {
@@ -855,6 +908,34 @@ function checkRecord(
 
 	if (owner === "entity") {
 		checkEntitySchema(decl.name, decl.spec, path, issues);
+	}
+
+	if (
+		(owner === "entity" || owner === "record") &&
+		decl.spec.implementation !== undefined
+	) {
+		const implementation = decl.spec.implementation;
+		const implPath = [...path, "implementation"];
+		if (!isObject(implementation) || !isImportObject(implementation)) {
+			issues.push(
+				issue(
+					implPath,
+					"invalid_implementation",
+					`"implementation" of ${owner === "entity" ? "an entity" : "a record"} is { "import": "./file.ts#Class" }: the class written by hand that extends the generated base.`,
+				),
+			);
+		} else {
+			checkImport(implementation, implPath, issues);
+			if (scope.decls.has(`${decl.name}Base`)) {
+				issues.push(
+					issue(
+						implPath,
+						"name_collision",
+						`"${decl.name}Base" is the generated base of "${decl.name}" and is already a declaration.`,
+					),
+				);
+			}
+		}
 	}
 
 	if (owner === "entity" && decl.spec.expires !== undefined) {
@@ -1023,12 +1104,12 @@ function checkIndexes(
 					),
 				);
 				valid = false;
-			} else if (sensitive.has(key)) {
+			} else if (at.at(-1) === "orderBy" && sensitive.has(key)) {
 				issues.push(
 					issue(
 						at,
 						"invalid_index",
-						`"${key}" is sensitive and cannot be indexed.`,
+						`"${key}" is sensitive and cannot order an index.`,
 					),
 				);
 				valid = false;
@@ -1074,7 +1155,12 @@ function checkIndexes(
 
 /** Whether `field` holds one scalar: not a list, an inline object, a variant, or a blueprint, record or entity. */
 function isScalarField(field: Field, scope: Scope): boolean {
-	if (field.list || field.kind === "inline" || field.kind === "variant")
+	if (
+		field.list ||
+		field.kind === "inline" ||
+		field.kind === "variant" ||
+		(field.kind === "money" && typeof field.currency !== "string")
+	)
 		return false;
 	if (field.kind !== "type" || !/^[A-Z]/.test(field.type)) return true;
 	const decl = scope.decls.get(field.type);
@@ -1105,13 +1191,14 @@ function checkRepository(
 				"environments",
 				"indexes",
 				"scans",
+				"parents",
 			].includes(key)
 		) {
 			issues.push(
 				issue(
 					[...path, key],
 					"unknown_key",
-					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, indexes, scans.`,
+					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, indexes, scans, parents.`,
 				),
 			);
 		}
@@ -1341,6 +1428,118 @@ function checkRepository(
 		scope,
 		issues,
 	);
+	checkParents(
+		decl,
+		target?.kind === "entity" ? target : undefined,
+		scope,
+		issues,
+	);
+}
+
+/**
+ * The `parents` of a repository: `{ key: { repository, onDelete } }`, each
+ * key holding one scalar of its entity (the id of the parent), each
+ * repository declared, and no repository above it of its own entity (a
+ * cycle, which a delete could not walk).
+ */
+function checkParents(
+	decl: Decl,
+	entity: Decl | undefined,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const { parents } = decl.spec;
+	const path = ["repositories", decl.name, "parents"];
+	if (parents === undefined) return;
+	if (!isObject(parents)) {
+		issues.push(
+			issue(
+				path,
+				"invalid_parents",
+				'Expected an object of parents by the key holding the id of the parent: { "moduleId": { "repository": "Modules", "onDelete": "cascade" } }.',
+			),
+		);
+		return;
+	}
+	const fields = entity ? (fieldsOfDecl(entity) ?? {}) : undefined;
+	const identity = new Set(["id", "createdAt", "updatedAt", "deletedAt"]);
+	for (const [key, parent] of Object.entries(parents)) {
+		const here = [...path, key];
+		if (
+			!isObject(parent) ||
+			Object.keys(parent).some(
+				(option) => option !== "repository" && option !== "onDelete",
+			) ||
+			typeof parent.repository !== "string" ||
+			(parent.onDelete !== "cascade" && parent.onDelete !== "restrict")
+		) {
+			issues.push(
+				issue(
+					here,
+					"invalid_parents",
+					'Expected { "repository": name, "onDelete": "cascade" | "restrict" }.',
+				),
+			);
+			continue;
+		}
+		if (fields !== undefined) {
+			const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
+			if (field === undefined || identity.has(key)) {
+				issues.push(
+					issue(
+						here,
+						"invalid_parents",
+						identity.has(key)
+							? `"${key}" is an identity key; a parent is held by a key of its own.`
+							: `"${key}" is not a key of "${entity?.name}". Keys: ${Object.keys(fields).join(", ")}.`,
+					),
+				);
+				continue;
+			}
+			if (!isScalarField(field, scope)) {
+				issues.push(
+					issue(
+						here,
+						"invalid_parents",
+						`"${key}" must hold the id of the parent, a single value, not an entity, a record or a list.`,
+					),
+				);
+				continue;
+			}
+		}
+		const other = scope.decls.get(parent.repository);
+		if (other?.kind !== "repository") {
+			issues.push(
+				issue(
+					[...here, "repository"],
+					"unknown_repository",
+					`"${parent.repository}" is not a declared repository.`,
+				),
+			);
+			continue;
+		}
+		// Walks the repositories above it: none may be of its own entity.
+		const above = [other];
+		for (let index = 0; index < above.length; index++) {
+			const current = above[index] as Decl;
+			if (current.spec.entity === decl.spec.entity) {
+				issues.push(
+					issue(
+						[...here, "repository"],
+						"parent_cycle",
+						`"${parent.repository}" makes a cycle: "${current.name}" is a repository of "${String(decl.spec.entity)}", the entity of this repository. A delete walks parents to children, so they cannot loop.`,
+					),
+				);
+				break;
+			}
+			for (const name of parentRepositoriesOf(current.spec.parents)) {
+				const next = scope.decls.get(name);
+				if (next?.kind === "repository" && !above.includes(next)) {
+					above.push(next);
+				}
+			}
+		}
+	}
 }
 
 /** Everything that makes `input` an invalid `afora.json`, never throwing. */
@@ -1526,9 +1725,16 @@ function check(
 			),
 		);
 	}
-	// The files of the use cases hand-written classes need, and imports of generated files.
-	const files = useCaseFiles(own, scope);
-	issues.push(...useCaseFileIssues(files, scope));
+	// The files of the use cases and entities hand-written classes need, and imports of generated files.
+	const useCases = useCaseFiles(own, scope);
+	issues.push(...useCaseFileIssues(useCases, scope));
+	const classes = classFiles(own, scope);
+	const files = new Map([...useCases, ...classes]);
+	if (!issues.some((i) => i.code === "cycle")) {
+		issues.push(
+			...classFileIssues(classes, own, scope, fileLayoutOf(own, scope, files)),
+		);
+	}
 	const dir = isObject(input.output) ? input.output.dir : DEFAULT_OUTPUT_DIR;
 	if (
 		!issues.some((i) => i.code === "invalid_output") &&

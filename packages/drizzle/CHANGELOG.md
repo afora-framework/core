@@ -1,5 +1,27 @@
 # Changelog
 
+## 27.1.0-beta.1 — 2026-12-09
+
+### Added
+
+- `drizzleTableOf(Entity, { dialect, name, indexes, overrides, schemaVersionColumn })` gives the Drizzle table of an entity, `sqliteTable` for `"sqlite"` or `pgTable` for `"postgres"`, from the same entity, so the blueprint is the one description of the data. A key is `NOT NULL` unless it is optional, a unique key is `.unique()`, and each index of the repository is an index on its `where` keys, then its `orderBy` key. `overrides` gives a key the SQL name or the column of an existing database. A key whose value is not JSON, and an override or an index naming a key the entity lacks, throw `InvalidRepositoryDeclaration`. Types: `DrizzleTableOf`, `DrizzleTableOptions`, `DrizzleTableIndex`, `DrizzleColumnOverride` and `DrizzleDialect`. See [Tables from entities](README.md#tables-from-entities) (#157).
+- `drizzleCatalogOf({ dialect })` is the provider entry of `afora-codegen --providers` with the tables generated from the spec: `schema.ts` for one dialect, given to the provider as its `tables`, or `schema.sqlite.ts` and `schema.pg.ts` for both. See [Codegen and extraction](README.md#codegen-and-extraction) (#157).
+- With `migrations: "apply"` the provider has a `journal`: `app.migrate` records each plan it applied in a table of its own, `afora_migrations` (created with `CREATE TABLE IF NOT EXISTS` on first use, the same on SQLite and Postgres), and a later run, in this process or another over the same database, skips a plan that is still the last applied to its entity (`alreadyApplied: true`). Leave the table out of your drizzle-kit schema. With `{ file }` there is no journal: drizzle-kit keeps the history. See [Schema evolution](README.md#schema-evolution) and the [root CHANGELOG](../../CHANGELOG.md) (#157).
+
+### Security
+
+- A query refused by the database for a reason other than a unique key (a `CHECK`, `NOT NULL` or foreign key constraint, a type or length, a closed connection), in a read, a write, a transaction, a migration or the journal, throws an `UnexpectedError` of the repository layer that keeps only the database's own message, cut before the first value it quotes, and the `code`, `constraint`, `table` and `column` the driver names (a failed migration also names its DDL statement): never the SQL, the bound parameters or the Postgres `detail`, which can hold the values of a row, sensitive ones included. Unique violations are still `RepositoryUniqueViolation`. See [Driver errors](README.md#driver-errors) and the [root CHANGELOG](../../CHANGELOG.md). (SEC-57)
+
+### Fixed
+
+- A transaction of a synchronous SQLite driver that cannot begin no longer holds the operations that come after it.
+
+## 27.0.0 — 2026-12-01
+
+The stable release of 27.0.0-rc.6, with no changes since. See the [root CHANGELOG](../../CHANGELOG.md).
+
+Since 0.0.13, it went through [27.0.0-rc.1](#2700-rc1--2026-11-16), [27.0.0-rc.2](#2700-rc2--2026-11-16), [27.0.0-rc.3](#2700-rc3--2026-11-16), [27.0.0-rc.4](#2700-rc4--2026-11-16), [27.0.0-rc.5](#2700-rc5--2026-11-24) and [27.0.0-rc.6](#2700-rc6--2026-11-24); their sections below list the changes.
+
 ## 27.0.0-rc.6 — 2026-11-24
 
 ### Security

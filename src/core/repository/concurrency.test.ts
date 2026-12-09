@@ -406,3 +406,41 @@ describe("increment", () => {
 		});
 	});
 });
+
+describe("turning versioned on for stored rows", () => {
+	const entityNamed = (versioned: boolean) => {
+		class Note extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{ change: ["title"], versioned, name: "Note" },
+		) {}
+		return Note;
+	};
+
+	test("a row stored before reads as version 1 and updates once (#263)", async () => {
+		const provider = inMemoryProvider();
+		const Before = repositoryOf({
+			entity: entityNamed(false),
+			actions: ["create"],
+			provider,
+		});
+		const { id } = await Before.create({ title: "a" });
+		const Notes = repositoryOf({
+			entity: entityNamed(true),
+			actions: ["update", "findById"],
+			provider,
+		});
+		const first = (await Notes.findById(id)) as InstanceType<
+			ReturnType<typeof entityNamed>
+		> & { version: number };
+		const second = (await Notes.findById(id)) as typeof first;
+		expect(first.version).toBe(1);
+		await Notes.update(first.change.title("b"));
+		expect(first.version).toBe(2);
+		const error = await Notes.update(second.change.title("c")).catch(
+			(caught: unknown) => caught,
+		);
+		expect(error).toBeInstanceOf(RepositoryConcurrencyConflict);
+		const stored = (await Notes.findById(id)) as typeof first;
+		expect([stored.title, stored.version]).toEqual(["b", 2]);
+	});
+});

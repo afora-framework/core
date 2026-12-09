@@ -1,5 +1,5 @@
 import type { IdValue } from "../entity/types/id.interface";
-import { declaredRecordNameOf } from "../record/name";
+import { declaredRecordNameOf, recordNameOf } from "../record/name";
 import {
 	InvalidRepositoryDeclaration,
 	RepositoryConcurrencyConflict,
@@ -9,10 +9,15 @@ import {
 import { providerOf } from "./provider";
 import { matchesQuery, nowOf, sameValue, selectRows } from "./query";
 import type {
+	AnyRepositoryEntity,
 	IRepositoryProvider,
 	RepositoryContext,
 	RepositoryData,
 } from "./types/repository.interface";
+import type {
+	MigrationJournal,
+	MigrationJournalEntry,
+} from "./types/schema.interface";
 
 /**
  * The provider of `inMemoryProvider`: it runs transactions, reads by cursor,
@@ -20,6 +25,16 @@ import type {
  * out and assigns `Serial` ids.
  */
 export type InMemoryProvider = IRepositoryProvider & {
+	/**
+	 * Empties the provider once no transaction is running: every table, and
+	 * the `Serial` sequences start again at 1. With `entity` (the name an
+	 * entity declares, its class name without one, or the class itself),
+	 * only the table of that entity and its sequence. It also empties its
+	 * `journal`, or only the entries of that entity.
+	 */
+	clear(entity?: string | AnyRepositoryEntity): Promise<void>;
+	/** The plans `app.migrate` applied through it, kept in memory. */
+	readonly journal: MigrationJournal;
 	readonly capabilities: {
 		readonly transactions: true;
 		readonly keyset: true;
@@ -185,7 +200,10 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
 					});
 				}
 				const { expectedVersion: expected } = options;
-				if (expected !== undefined && stored.version !== expected) {
+				// A row stored before the entity was versioned holds no version:
+				// it reads back as version 1, so 1 matches it.
+				const current = stored.version ?? 1;
+				if (expected !== undefined && current !== expected) {
 					throw new RepositoryConcurrencyConflict({
 						source: context.name,
 						details: {
@@ -278,6 +296,70 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
 		},
 	};
 
+	// The root alone can be emptied and keeps the journal; the provider of a
+	// transaction cannot and has none.
+	if (root) {
+		// By entity, its plans by checksum in the order they were recorded:
+		// the last one is the plan its store is at.
+		const journal = new Map<string, Map<string, MigrationJournalEntry>>();
+		const latestOf = (entity: string): string | undefined => {
+			const plans = journal.get(entity);
+			return plans === undefined ? undefined : [...plans.keys()].at(-1);
+		};
+		Object.defineProperty(provider, "journal", {
+			enumerable: true,
+			value: Object.freeze({
+				applied: async (entity: string, checksum: string) =>
+					latestOf(entity) === checksum,
+				record: async (entry: MigrationJournalEntry) => {
+					if (latestOf(entry.entity) === entry.checksum) return;
+					const plans = journal.get(entry.entity) ?? new Map();
+					plans.delete(entry.checksum);
+					plans.set(entry.checksum, structuredClone(entry));
+					journal.set(entry.entity, plans);
+				},
+			} satisfies MigrationJournal),
+		});
+		const matches = (key: string | object, entity: string | object) =>
+			typeof entity === "string"
+				? key === entity ||
+					(typeof key !== "string" && recordNameOf(key as never) === entity)
+				: key === tableKeyOf(entity);
+		Object.defineProperty(provider, "clear", {
+			enumerable: true,
+			value: (entity?: string | AnyRepositoryEntity) =>
+				whenIdle(() => {
+					if (entity === undefined) {
+						tables.clear();
+						counters.clear();
+						journal.clear();
+						return;
+					}
+					if (
+						(typeof entity !== "string" && typeof entity !== "function") ||
+						entity === ""
+					) {
+						throw new InvalidRepositoryDeclaration({
+							source: "inMemory",
+							details: {
+								reason:
+									"Expected clear to take the name of an entity or its class.",
+							},
+						});
+					}
+					for (const key of [...tables.keys()]) {
+						if (matches(key, entity)) tables.delete(key);
+					}
+					for (const key of [...counters.keys()]) {
+						if (matches(key, entity)) counters.delete(key);
+					}
+					journal.delete(
+						typeof entity === "string" ? entity : recordNameOf(entity),
+					);
+				}),
+		});
+	}
+
 	return {
 		provider,
 		/** Ends the scope, giving back what it holds. */
@@ -294,7 +376,8 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
  * own; repositories given the same one share the tables of their entities.
  * Its `transaction` works on isolated snapshots: commits on success, discards
  * on rejection, runs one at a time and makes other operations wait; nested
- * transactions are savepoints.
+ * transactions are savepoints. Its `journal` keeps the plans `app.migrate`
+ * applied, in memory.
  */
 export function inMemoryProvider(): InMemoryProvider {
 	return providerOf({

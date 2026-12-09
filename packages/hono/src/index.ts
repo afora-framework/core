@@ -24,6 +24,25 @@ import {
 	type WebhookOptions,
 } from "./webhook";
 
+/** What `mountMcp` needs of the tools of `@afora/mcp`: its `fetch`. */
+export interface McpFetch {
+	fetch(request: Request): Promise<Response>;
+}
+
+/**
+ * Serves the MCP tools of an output (`app.outputs.Mcp.build()`) over
+ * Streamable HTTP at `path` of a Hono app. Every method reaches `tools.fetch`,
+ * which answers 401, 403 and 405 itself.
+ */
+export function mountMcp<App extends { all: Hono["all"] }>(
+	app: App,
+	path: string,
+	tools: McpFetch,
+): App {
+	app.all(path, (c) => tools.fetch(c.req.raw));
+	return app;
+}
+
 export { InvalidWebhookSignature, WebhookSecretMissing } from "./exceptions";
 export {
 	verifyWebhook,
@@ -62,6 +81,12 @@ export interface HonoHooks {
 	 * `public`; without it those operations answer 401.
 	 */
 	readonly authenticator?: Authenticator;
+	/**
+	 * Repositories by name, for `auth.check` to read the one it names;
+	 * they come before the repositories of the application that serves the
+	 * output (an output served outside an application needs them).
+	 */
+	readonly repositories?: Readonly<Record<string, unknown>>;
 	/** Hono middlewares, run in order before every route of the sink. */
 	readonly middlewares?: readonly MiddlewareHandler[];
 	/**
@@ -316,8 +341,13 @@ function honoPath(path: string): string {
  *   `requestId` puts the request id on every response.
  * - `docs.path` serves the `openapi` document of the same operations.
  *
+ * - `auth.check` reads, on each request with a token, the entity the token
+ *   was issued for, and answers 401 when its token version changed or it
+ *   is gone.
+ *
  * `hooks` (the second argument) holds what is not JSON: `authenticator`,
- * `middlewares` and an `app` to add the routes to.
+ * `repositories` (for `auth.check`), `middlewares` and an `app` to add the
+ * routes to.
  */
 export const hono = sinkOf<Hono, HonoOptions, HonoHooks>({
 	name: "hono",
@@ -352,6 +382,7 @@ export const hono = sinkOf<Hono, HonoOptions, HonoHooks>({
 		const table = compileRoutes(operations, shared, context, {
 			source: "hono",
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
+			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
 			...(Object.keys(webhooks).length > 0
 				? {
 						document: (document: unknown) =>

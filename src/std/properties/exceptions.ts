@@ -1,6 +1,6 @@
 import { ExceptionLayers } from "../../core/exception/enums/exception-layers";
 import { exceptionOf } from "../../core/exception/exception";
-import { markExported } from "../../core/exception/exported";
+import { markExported } from "../../core/exception/exported-mark";
 import type { Issue } from "../../core/parse/types/parse.interface";
 
 /**
@@ -56,4 +56,44 @@ export const InvalidUrlOptions = exceptionOf({
 		`Invalid options for the URL property "${source}": ${reason}`,
 });
 
-markExported(InvalidFile, InvalidFileOptions, InvalidUrlOptions);
+/**
+ * Options of `moneyOf` that are not valid: a currency that is not an ISO
+ * 4217 code, bounds that are not integers of minor units, or bounds that no
+ * amount meets.
+ */
+export const InvalidMoneyOptions = exceptionOf({
+	layer: ExceptionLayers.Schema,
+	name: "InvalidMoneyOptions",
+	message: ({ reason }: { readonly reason: string }, source) =>
+		`Invalid options for the money property "${source}": ${reason}`,
+});
+
+/**
+ * A decimal string or an amount that `moneyFromDecimal` or `moneyToDecimal`
+ * cannot take: not a plain decimal of the currency's decimals, or not a safe
+ * integer of minor units. `details` holds the `value`, the `currency` and its `decimals`.
+ */
+export const InvalidMoneyAmount = exceptionOf({
+	layer: ExceptionLayers.Property,
+	name: "InvalidMoneyAmount",
+	message: (
+		{
+			currency,
+			decimals,
+		}: {
+			readonly value: unknown;
+			readonly currency: string;
+			readonly decimals: number;
+		},
+		source,
+	) =>
+		`"${source}" is not an amount of ${currency}: expected a plain decimal with at most ${decimals} decimals and an integer of minor units within the safe range.`,
+});
+
+markExported(
+	InvalidFile,
+	InvalidFileOptions,
+	InvalidMoneyAmount,
+	InvalidMoneyOptions,
+	InvalidUrlOptions,
+);

@@ -1,5 +1,6 @@
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { exceptionOf } from "../exception/exception";
+import type { Issue } from "../parse/types/parse.interface";
 
 /**
  * A plugin declares a key the blueprint context reserves (`source` is the
@@ -34,4 +35,27 @@ export const UndeclaredBlueprintProperty = exceptionOf({
 	name: "UndeclaredBlueprintProperty",
 	message: ({ key }: { readonly key: string }) =>
 		`Property "${key}" of the blueprint is not declared.`,
+});
+
+/**
+ * `parse` of a blueprint, a list or a variant got a value that `safeParse`
+ * rejects; `details.issues` holds every issue (not enumerable), and the
+ * message comes from the first. `source` is `"blueprint"`, `"list"` or
+ * `"variant"`.
+ */
+export const InvalidBlueprintValue = exceptionOf({
+	layer: ExceptionLayers.Blueprint,
+	name: "InvalidBlueprintValue",
+	message: (
+		{
+			key,
+			errors,
+		}: {
+			readonly key: string;
+			readonly errors: readonly string[];
+			readonly issues: readonly Issue[];
+		},
+		source,
+	) =>
+		`Invalid value for ${key ? `"${key}" of ` : ""}the ${source}: ${errors.join("; ")}`,
 });

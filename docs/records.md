@@ -70,6 +70,30 @@ Keys are resolved in the order of the blueprint.
 
 **Spread caveat.** The value of a record lives in a `WeakMap`, and each key is a getter on the record's prototype, not an own property. So `Object.keys(user)` is `[]` and `{ ...user }` is `{}` (unless a subclass adds own properties). Metadata is available through `user[Meta].blueprint` and `user[Meta].options` (`Meta` is exported by `@afora/core`), or the class statics `User.blueprint` and `User.options`. The string keys `blueprint` and `options` are available for domain data. For plain data use `user.toJSON()` (frozen, sensitive values masked), or `blueprint.safeParse(value)` to handle plain input into a plain object (a copy of your own, not frozen). A record freezes every object and array it keeps, at any depth, so `user.tags.push(x)` throws: values change only through `set` and `change`. The value of a property that is an object or an array, such as `ctx.json` or `jsonOf`, is copied before it is frozen, so the record never shares it with the caller: changing the object passed in leaves the record as it was. Other objects a property holds, such as a `File`, are kept as they are. An object or an array nested more than 1000 levels below the key (`[[[[...]]]]`, in a property whose schema takes any value) is not kept: `safeParse` gives an `invalid_value` issue at the key (`is nested too deeply`), and the constructor, `set` and `change` throw it, so every value a record keeps can be output by `toJSON` and `JSON.stringify` on every runtime. A key declared `sensitive` is masked whatever it holds; past that depth, inside an object of a class, the rest is one mask. To build a record from another one, pass a plain object of its keys, rather than relying on enumeration of the record itself.
 
+## The blueprint of toJSON
+
+`recordJsonOf(Record)` is the blueprint of what `toJSON` of a record gives, an entity's identity (`id`, `createdAt`, `updatedAt`, `deletedAt`, and `version` or `expiresAt` when it has them) included, so the JSON a use case sends is described without a second declaration:
+
+```ts
+import { blueprintOf, entityOf, Password, recordJsonOf } from "@afora/core";
+
+class Account extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text, password: Password })),
+) {}
+
+const AccountJson = recordJsonOf(Account);
+const wire = JSON.parse(
+	JSON.stringify(new Account({ name: "Ana", password: Password.demo().value })),
+);
+AccountJson.safeParse(wire).issues; // undefined
+```
+
+- **Each key keeps its field**, except what `toJSON` masks: a key of `options.sensitive` and a property declared `sensitive` (`Password`) become their mask, text for a property and any value for an object or a list. A nested record or entity is the blueprint of its own `toJSON`, at any depth of blueprints, lists, `optionalOf` and variants.
+- **Its value is plain**: a frozen object, never an instance, typed as `toJSON()` is (`RecordJsonBlueprint`), so a client parses a response with it.
+- **The masks are `sensitive`**: a use case whose response holds the blueprint and that returns the record itself, rather than its `toJSON()`, is still sent masked by every output.
+- **One class, one blueprint**: `recordJsonOf(Account)` gives the same object each time. It throws `InvalidRecordJson` for what is not a class made by `recordOf` or `entityOf`.
+- **On a client** it comes from `@afora/core/client` too. The record class it reads is code of the record and the entity, not of the server: a client bundle that declares an entity and a contract with `recordJsonOf` reaches no repository, use case, environment or logging.
+
 ## Plugins
 
 A plugin carries keys, options and behavior that records and entities share, with no identity of its own. It is made from a record class: the keys of its blueprint, its `sensitive`, `unique` and `change` keys, the methods and getters its class declares, and its `onSet` and `onSetAll`. A record or an entity lists plugins in `options.plugins`, and gets all of that:

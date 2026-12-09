@@ -1,5 +1,15 @@
 # Changelog
 
+## 27.1.0-beta.1 — 2026-12-09
+
+A candidate of 27.1.0, with no changes since 27.0.0. See the [root CHANGELOG](../../CHANGELOG.md).
+
+## 27.0.0 — 2026-12-01
+
+The stable release of 27.0.0-rc.6, with no changes since. See the [root CHANGELOG](../../CHANGELOG.md).
+
+Since 0.0.13, it went through [27.0.0-rc.1](#2700-rc1--2026-11-16), [27.0.0-rc.2](#2700-rc2--2026-11-16), [27.0.0-rc.3](#2700-rc3--2026-11-16), [27.0.0-rc.4](#2700-rc4--2026-11-16), [27.0.0-rc.5](#2700-rc5--2026-11-24) and [27.0.0-rc.6](#2700-rc6--2026-11-24); their sections below list the changes.
+
 ## 27.0.0-rc.6 — 2026-11-24
 
 A candidate of 27.0.0, with no changes since 27.0.0-rc.5. See the [root CHANGELOG](../../CHANGELOG.md).

@@ -26,6 +26,15 @@ export type {
 	UseCaseDependencyDescription,
 	UseCaseDescription,
 } from "./core/application/types/application.interface";
+export { InvalidJwtOptions, jwtOf } from "./core/auth/jwt";
+export type {
+	DescribedJwtOptions,
+	Jwt,
+	JwtAlgorithm,
+	JwtOptions,
+	JwtSubject,
+	JwtTokenOptions,
+} from "./core/auth/types/jwt.interface";
 export {
 	ENTITY_IDENTITY_KEYS,
 	RESERVED_ENTITY_KEYS,
@@ -72,6 +81,14 @@ export type {
 	StageDescription,
 } from "./core/output/types/output.interface";
 export { RESERVED_RECORD_KEYS } from "./core/record/abstract-record";
+// For providers that filter, order and page rows themselves (document stores):
+// the same rules as `inMemoryProvider`.
+export {
+	matchesQuery,
+	prepareQuery,
+	sameValue,
+	selectRows,
+} from "./core/repository/query";
 export { SCHEMA_VERSION_KEY } from "./core/repository/state";
 export type {
 	ProviderCapabilities,
@@ -89,6 +106,8 @@ export type {
 	RepositorySchema,
 } from "./core/repository/types/repository.interface";
 export type {
+	MigrationJournal,
+	MigrationJournalEntry,
 	SchemaChange,
 	SchemaChangeClass,
 	SchemaChangeKind,

@@ -55,10 +55,14 @@ a file of your own.
   \`{ "file": { "types": ["image/png", "image/*"], "maxBytes": 5000000 } }\`; \`optional\` and \`list\` apply. Only the
   input of a post, put or patch route (or a delete with body: true) can hold one, at the top level. An entity cannot
   hold a file (store its URL instead), and a file cannot be sensitive or unique.
+- Money (ctx.money), an integer of minor units (cents), never a float: \`{ "money": { "currency": "BRL" } }\` holds the
+  integer alone (1999 is R$ 19.99); \`{ "money": { "currency": ["BRL", "USD"] } }\` or \`{ "money": {} }\` (any ISO 4217 code)
+  holds \`{ "amount": 1999, "currency": "BRL" }\`. \`min\` and \`max\` are in minor units, \`nonNegative\` rejects below zero;
+  \`optional\` and \`list\` apply.
 - One of several objects (variantOf): \`{ "variant": { "key": "type", "of": { "click": "Click", "visit": { "fields": { "path": "string" } } } } }\`.
   Each value of \`of\` is a declared blueprint, record or entity, or fields in place; none declares \`key\`, which the field
   adds with the name of the variant (\`{ "type": "click", ... }\`). \`optional\` and \`list\` apply; an entity among them needs a relation.
-- A property of your own: \`{ "base": "integer", "with": {...} }\`, \`{ "enum": [...] }\`, \`{ "file": {...} }\`, or
+- A property of your own: \`{ "base": "integer", "with": {...} }\`, \`{ "enum": [...] }\`, \`{ "file": {...} }\`, \`{ "money": {...} }\`, or
   \`{ "opaque": true, "import": "./my-property" }\` for a hand-written one (imported as it is).
 
 ## Rules the validator enforces
@@ -75,7 +79,7 @@ a file of your own.
   which needs a provider that assigns ids (in memory, Drizzle; not DynamoDB).
 - \`unique\`, \`sensitive\`, \`change\` must name fields (or keys of its plugins); \`change\` cannot name an identity key.
   \`password\` is always sensitive and \`slug\` always unique; \`id\` is always unique.
-- \`plugins\`: Std record plugins (publishable, archivable, taggable, ownable, authenticatable); their keys cannot be declared again.
+- \`plugins\`: Std record plugins (publishable, archivable, taggable, ownable, authenticatable, session); their keys cannot be declared again.
 - Repository actions: \`findById\`; \`findBy<Key>\` only for unique keys (id, \`unique\`, slug fields, unique plugin keys such as
   \`email\` of authenticatable); \`findManyBy<Key>\` only for keys that are not unique; \`create\`, \`update\`, \`delete\`, \`restore\` (only with \`"deletion": "soft"\`),
   \`increment\` (atomic \`increment(id, { views: 1 }, { create? })\`, for the number keys of the entity's \`change\`; not a step), \`count\`, and the
@@ -160,11 +164,12 @@ a file of your own.
   owns the entity; \`"key": "id"\` when the entity is the caller, as a user changing itself, not for create and register; restore with
   \`owner\` needs the action \`exists\`), \`errors\` (\`{ "notFound" | "conflict" | "invalid" | "owner": an exception name }\`), and \`omit\`,
   \`values\`, \`relations\` (create, register: \`{ "<key>": { "shared": true } }\` lets the input name an entity of another owner),
-  \`set\` (publish, archive...), \`orderBy\` and \`maxLimit\` (list: the largest \`limit\`, 100 by default). \`description\`, \`tags\` and \`deprecated\` go beside \`generic\`.
+  \`computed\` (create: keys the input does not take, which \`before\`, required with it, gives back; may be required keys of the entity), \`set\` (publish, archive...), \`where\` (list: keys of the entity that become required input keys, matched by equality), \`orderBy\` and \`maxLimit\` (list: the largest \`limit\`, 100 by default). \`description\`, \`tags\` and \`deprecated\` go beside \`generic\`.
   The ones that write (all but get, list, login) also take \`before\` and \`after\` (\`{ "import": "./file.ts#fn" }\`, run before and
   after the write; \`before\` may give back the input to write), \`dependencies\` (key -> declared name, for them) and \`throws\`
   (the exceptions they throw). Write steps only for what no standard use case does, nor its \`before\`/\`after\`.
-- \`afora_extract\` needs \`imports\` for \`useCases.<Name>\` (hand-written execute) and \`useCases.<Name>.run.<name>\` (run functions);
+- \`afora_extract\` needs \`imports\` for \`useCases.<Name>\` (hand-written execute), \`useCases.<Name>.run.<name>\` (run functions) and
+  \`entities.<Name>\` (an entity class with methods);
   a standard use case needs none, but \`useCases.<Name>.before\` and \`.after\` for its hooks; a stage written by hand, or a sink given
   hooks in code (an authenticator, middlewares), needs \`outputs.<Name>.pipe.<index>\`.
 
@@ -201,7 +206,7 @@ a file of your own.
   \`publisher\` is a key of the top-level \`"publishers": { "realtime": { "import": "./realtime.ts#hub" } }\` (own or of an extended spec), and the topic takes
   \`{event}\`, \`{command}\`, \`{operation}\` and \`{id}\`. Other policies come from \`--policies\` (\`policies\` of \`afora_catalog\`).
   The events come from the entities: \`"events": { "onCreate": "created", "onUpdate": ["changed", { "name": "audited", "handler": { "import": "./audit.ts#onAudited" } }] }\`
-  on an entity (not a record); a name alone is an event with no handler, raised to be published. They are generated as \`<Name>Events\`, so no declaration may take that name. Defaults (\`transaction: false\`, \`events: "after-commit"\`, no tags) are not written.
+  on an entity (not a record), with \`"emits": [names]\` for the events its methods raise (\`this.emit\`); a name alone is an event with no handler, raised to be published. They are generated as \`<Name>Events\`, so no declaration may take that name. Defaults (\`transaction: false\`, \`events: "after-commit"\`, no tags) are not written.
 - \`outputs\`: \`commands\` are declared commands; \`statuses\` maps an exception name (declared or exported by @afora/core) to a status from 400 to 599;
   \`pipe\` is transforms and, last, at most one sink, each \`{ "transform" | "sink": name, "options"?: {...JSON} }\` with a name from the \`stages\` of
   \`afora_catalog\` (\`select\`, \`openapi\`, plus the ones given to the server with \`--stages\`), or \`{ "import": "./stages.ts#auth" }\` for a stage written by hand.
@@ -278,6 +283,13 @@ export class Reserve extends ReserveBase {
 \`await this.dependencies.charge(input)\`. Throw only exceptions the spec lists in \`errors\`. A steps use case may depend on an \`import\` one
 and \`call\` it, so moving one use case to code does not move the ones that use it.
 
+An entity with methods (a state transition that changes it and \`emit\`s an event) names its class the same way,
+\`"implementation": { "import": "../handlers/booking#Booking" }\` beside its fields: \`afora_generate\` writes
+\`export class BookingBase extends entityOf(...)\` in \`booking.entity.ts\`, your class extends it (import the base from that file),
+and repositories, fields, \`build\` steps and the application use your class. \`afora_extract\` needs \`imports\` for \`entities.<Name>\`.
+A record with methods does the same: \`export class AddressBase extends recordOf(...)\` in \`address.record.ts\`, used by fields, lists
+and the application; \`afora_extract\` writes its \`implementation\` only when \`imports\` maps \`records.<Name>\`.
+
 ## A project written in code
 
 A project may have no afora.json at all: its declarations are TypeScript. The server still works on it when started with
@@ -306,6 +318,6 @@ export class PublishPost extends useCaseOf({
 
   The same without decorators is \`route: { method: "post", path: "..." }\` and \`access: { ... }\` in the settings of \`useCaseOf\`; use the form
   the project already uses. Then add the class to a command (\`commandOf({ name, useCases: { publish: PublishPost } })\`) and register the
-  use case and the command in the application. Call \`afora_project\` again: the operation must be listed, with its route and access.
+  command in the application (it registers the use cases it holds). Call \`afora_project\` again: the operation must be listed, with its route and access.
 - \`afora_extract\` turns such an application into a spec, when the project wants to move to afora.json; it needs \`imports\` for what is hand-written.
 `;

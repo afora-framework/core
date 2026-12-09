@@ -11,6 +11,12 @@ import {
 const VERSION_KEY = "version";
 
 /**
+ * The types of `@afora/core` the generated code imports (`import { type X }`):
+ * not in `Object.keys(core)`, which lists its values only, and as taken.
+ */
+const CORE_TYPE_IMPORTS = ["EventDefinition", "ServiceOf"] as const;
+
+/**
  * The identity keys of an entity declaration: those of every entity, and
  * `version` when it is `versioned`.
  */
@@ -19,6 +25,38 @@ export function identityKeysOf(spec: {
 }): readonly string[] {
 	const keys = catalog().identityKeys;
 	return spec.versioned === true ? [...keys, VERSION_KEY] : keys;
+}
+
+/** The type an id has on the wire, in JSON and in the schemas `toOpenAPI` and `jsonSchemaOf` give. */
+export type IdWireType = "string" | "integer";
+
+/** One value of `id` in an entity declaration, and what an id of it is. */
+export interface IdStrategyInfo {
+	/** The value of `entities.<Name>.id`. */
+	readonly name: "uuid7" | "uuid" | "key" | "serial";
+	/** The type of the id on the wire: what a client types it as (`string`, or `integer` for a `number`). */
+	readonly wire: IdWireType;
+	/** The export of `@afora/core` the generated entity passes as `id`; none for the default. */
+	readonly export?: "Uuid" | "Key" | "Serial";
+}
+
+/** The id strategies, in the order the schema lists them. */
+const ID_STRATEGIES: readonly IdStrategyInfo[] = [
+	{ name: "uuid7", wire: "string" },
+	{ name: "uuid", wire: "string", export: "Uuid" },
+	{ name: "key", wire: "string", export: "Key" },
+	{ name: "serial", wire: "integer", export: "Serial" },
+];
+
+/**
+ * The wire type of the id of an entity declaration: `"integer"` for a
+ * `serial`, `"string"` for the others (a left out `id` is `uuid7`).
+ */
+export function idWireTypeOf(spec: { readonly id?: unknown }): IdWireType {
+	return (
+		ID_STRATEGIES.find((strategy) => strategy.name === spec.id)?.wire ??
+		"string"
+	);
 }
 
 /** The kind of JSON Schema a Std property validates; it tells which `with` options apply. */
@@ -64,6 +102,17 @@ export interface GenericUseCaseInfo {
 	readonly plugins: readonly string[];
 	/** The options it takes, beside name, description, tags, deprecated and errors. */
 	readonly options: readonly string[];
+	/**
+	 * The paths of its input and response that hold the id of its entity
+	 * (dotted, `[]` for the item of a list), the response key as `as` leaves
+	 * it by default (`item`). A path is typed by the `id` of the entity (see
+	 * `idWireTypeOf`); `useCaseIdsOf` resolves them for a spec, with the ids
+	 * of the keys of the entity.
+	 */
+	readonly ids?: {
+		readonly input: readonly string[];
+		readonly response: readonly string[];
+	};
 }
 
 export interface FactoryInfo {
@@ -90,6 +139,8 @@ export interface Catalog {
 	readonly reservedEntityKeys: readonly string[];
 	/** The keys an entity gets by itself. */
 	readonly identityKeys: readonly string[];
+	/** The values of an entity's `id` and the wire type of each. */
+	readonly idStrategies: readonly IdStrategyInfo[];
 	/** The actions a repository can list, and the rule of each. */
 	readonly repositoryActions: readonly { action: string; rule: string }[];
 	/** The values of `ExceptionLayers`: what an exception's `layer` may be. */
@@ -103,7 +154,7 @@ export interface Catalog {
 		readonly name: string;
 		readonly builtin: true;
 	}[];
-	/** Everything `@afora/core` exports; a declaration cannot take one of these names. */
+	/** Everything `@afora/core` exports, its types the generated code imports included; a declaration cannot take one of these names. */
 	readonly reservedDeclarationNames: readonly string[];
 	/** The standard use cases a use case declaration can name in `generic`. */
 	readonly useCases: readonly GenericUseCaseInfo[];
@@ -198,7 +249,9 @@ function build(): Catalog {
 						? '"json" for any JSON value; a property made by jsonOf({ schema }) is imported ({ "import": "./file.ts#Property" })'
 						: name === "fileOf"
 							? '{ "file": { "types": ["image/png", "image/*"], "maxBytes": 5000000 } } (a field or a property declaration), read from a multipart/form-data body; "file" for any file'
-							: name,
+							: name === "money"
+								? '{ "money": { "currency": "BRL", "min": 0 } } (a field or a property declaration): an integer of minor units for one currency; with a list of currencies, or none, { amount, currency }'
+								: name,
 		})),
 		recordPlugins: StdRecordPlugins.list.map((plugin) => {
 			const { description, ...rest } = plugin.toJSON();
@@ -216,6 +269,7 @@ function build(): Catalog {
 		reservedRecordKeys: [...RESERVED_RECORD_KEYS],
 		reservedEntityKeys: [...RESERVED_ENTITY_KEYS],
 		identityKeys: [...ENTITY_IDENTITY_KEYS],
+		idStrategies: ID_STRATEGIES,
 		repositoryActions: [
 			{ action: "findById", rule: "Always available: `id` is unique." },
 			{
@@ -292,7 +346,12 @@ function build(): Catalog {
 		policies: Object.keys(core.StdEventPolicies.policies)
 			.sort()
 			.map((name) => ({ name, builtin: true as const })),
-		reservedDeclarationNames: [...Object.keys(core), "App", "Providers"].sort(),
+		reservedDeclarationNames: [
+			...Object.keys(core),
+			...CORE_TYPE_IMPORTS,
+			"App",
+			"Providers",
+		].sort(),
 		useCases: core.StdUseCases.list.map((plugin) => {
 			const { name, version, description, requires } = plugin.toJSON();
 			return {
@@ -302,6 +361,7 @@ function build(): Catalog {
 				actions: requires.actions,
 				plugins: requires.plugins,
 				options: GENERIC_OPTIONS[name] ?? [],
+				...(GENERIC_IDS[name] === undefined ? {} : { ids: GENERIC_IDS[name] }),
 			};
 		}),
 	};
@@ -313,14 +373,53 @@ function build(): Catalog {
  */
 const GENERIC_HOOKS = ["before", "after", "dependencies", "throws"];
 
+/** The paths of a standard use case that hold the id of its entity. */
+const BY_ID = { input: ["id"], response: ["item.id"] } as const;
+const MAKES = { input: [], response: ["item.id"] } as const;
+const NO_IDS = { input: [], response: [] } as const;
+
+/**
+ * The ids of the entity of each standard use case, which a plugin does not
+ * describe: checked against `toOpenAPI` by the tests of `useCaseIdsOf`.
+ */
+const GENERIC_IDS: Readonly<
+	Record<string, NonNullable<GenericUseCaseInfo["ids"]>>
+> = {
+	create: MAKES,
+	get: BY_ID,
+	list: { input: [], response: ["items[].id"] },
+	update: BY_ID,
+	delete: BY_ID,
+	restore: BY_ID,
+	publish: BY_ID,
+	unpublish: BY_ID,
+	archive: BY_ID,
+	unarchive: BY_ID,
+	tag: BY_ID,
+	untag: BY_ID,
+	register: MAKES,
+	login: MAKES,
+	changePassword: BY_ID,
+	refresh: NO_IDS,
+	logout: NO_IDS,
+};
+
 /**
  * The options of each standard use case, which a plugin does not describe:
  * checked against the plugins themselves by the tests of the catalog.
  */
 const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
-	create: ["as", "owner", "omit", "values", "relations", ...GENERIC_HOOKS],
+	create: [
+		"as",
+		"owner",
+		"omit",
+		"computed",
+		"values",
+		"relations",
+		...GENERIC_HOOKS,
+	],
 	get: ["as", "owner"],
-	list: ["owner", "orderBy", "maxLimit"],
+	list: ["owner", "where", "orderBy", "maxLimit"],
 	update: ["as", "owner", ...GENERIC_HOOKS],
 	delete: ["as", "owner", ...GENERIC_HOOKS],
 	restore: ["as", "owner", ...GENERIC_HOOKS],
@@ -330,11 +429,19 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	unarchive: ["as", "owner", "set", ...GENERIC_HOOKS],
 	tag: ["as", "owner", ...GENERIC_HOOKS],
 	untag: ["as", "owner", ...GENERIC_HOOKS],
-	register: ["as", "owner", "omit", "values", "relations", ...GENERIC_HOOKS],
-	login: ["as", "token"],
-	changePassword: ["as", "owner", ...GENERIC_HOOKS],
-	refresh: ["token"],
-	logout: [],
+	register: [
+		"as",
+		"owner",
+		"omit",
+		"values",
+		"relations",
+		"takesTokenKeys",
+		...GENERIC_HOOKS,
+	],
+	login: ["as", "token", "sessions"],
+	changePassword: ["as", "owner", "token", ...GENERIC_HOOKS],
+	refresh: ["token", "sessions"],
+	logout: ["owner", "token", "sessions"],
 };
 
 let cached: Catalog | undefined;
@@ -363,4 +470,24 @@ export function genericUseCase(name: string): GenericUseCaseInfo | undefined {
 /** The info of a Std record plugin by name. */
 export function recordPlugin(name: string): RecordPluginInfo | undefined {
 	return catalog().recordPlugins.find((plugin) => plugin.name === name);
+}
+
+/**
+ * The change keys of the Std record plugin `name` that hold a number (the
+ * `generation` of `session`), which `increment` can add to.
+ */
+export function numericPluginChangeKeys(name: string): readonly string[] {
+	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	if (!plugin) return [];
+	const properties = (
+		plugin.record as unknown as {
+			readonly blueprint: { readonly properties: Record<string, unknown> };
+		}
+	).blueprint.properties;
+	return plugin.toJSON().change.filter((key) => {
+		const property = properties[key] as RuntimeProperty | undefined;
+		if (typeof property?.type?.schema?.type?.Type !== "function") return false;
+		const kind = schemaKindOf(property.type.schema.type.Type());
+		return kind === "integer" || kind === "number";
+	});
 }

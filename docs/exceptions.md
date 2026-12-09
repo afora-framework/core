@@ -1,6 +1,6 @@
 # Exceptions
 
-Every error the library raises is an `Exception` that knows its `layer` (`ExceptionLayers`: `Schema`, `Property`, `Blueprint`, `Record`, `Entity`, `UseCase`, `Repository`, `Environment`, `Event`, `Command`, `Application`, `Output`), its `name` and its `source` (who raised it). Passing it up keeps the whole `trace`:
+Every error the library raises is an `Exception` that knows its `layer` (`ExceptionLayers`: `Schema`, `Property`, `Blueprint`, `Record`, `Entity`, `UseCase`, `Repository`, `Environment`, `Event`, `Command`, `Application`, `Output`, `Interface`, `Service`), its `name` and its `source` (who raised it). Passing it up keeps the whole `trace`:
 
 ```ts
 import {
@@ -64,5 +64,7 @@ try {
 ```
 
 `exception.is(Class)` (or `is("Name")`) also looks at the causes, so it is the check to use when the exception may have been wrapped: `propagate` with another `name` or new `details` gives a plain `Exception` with the original as its cause, as a record does for an invalid value (`is(InvalidPropertyValue)` is true, `instanceof` is not), and so does `new UserNotCreated({ cause })`. The constructor of the class does not run again when the exception goes up, and a hand-written `class X extends Exception` is passed up as a plain `Exception`.
+
+`ExceptionLayers.Service` is the layer of an error of a service the application calls that is not its own storage: a geocoder, a payment gateway, a mail provider. It passes through a use case as any other layer does (`passedThrough(ExceptionLayers.Service)` and `passedThrough(ExceptionLayers.UseCase)` are both true), `statusOf` answers 500 for it, the status in `statuses` or 422 when a use case declares it in `errors`, and the problem carries `layer: "service"`. The set of layers is closed: a package cannot declare one of its own. In `afora.json`, an exception declares it with `"layer": "service"`.
 
 [Exceptions reference](reference/exceptions.md) lists every exception afora exports, by layer: what throws it, the status an output answers with, and how to handle it.

@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import {
 	blueprintOf,
 	commandOf,
+	entityOf,
+	inMemoryProvider,
 	listOf,
 	outputOf,
+	repositoryOf,
 	StdStages,
 	useCaseOf,
 	withStatus,
@@ -67,6 +70,45 @@ describe("mcpTools sink", () => {
 		expect(
 			build({ include: ["Posts.list"] }).tools.map((t) => t.operation),
 		).toEqual(["Posts.list"]);
+	});
+
+	test("a computed key is absent from the inputSchema of the create tool (#247)", async () => {
+		class Lesson extends entityOf(
+			blueprintOf((ctx) => ({
+				title: ctx.string,
+				position: ctx.integer,
+			})),
+		) {}
+		const Lessons = repositoryOf({
+			entity: Lesson,
+			provider: inMemoryProvider(),
+			actions: ["create", "count"],
+		});
+		const mcp = outputOf({
+			name: "School",
+			commands: [
+				commandOf({
+					name: "Course",
+					useCases: (ctx) => ({
+						add: ctx.create(Lessons, {
+							computed: ["position"],
+							dependencies: { lessons: Lessons },
+							before: async ({ input, dependencies }) => ({
+								...input,
+								position: await dependencies.lessons.count(),
+							}),
+						}),
+					}),
+				}),
+			],
+			pipe: [mcpTools({ name: "school", version: "1.0.0" })],
+		}).build() as McpTools;
+		const add = mcp.tools.find((tool) => tool.operation === "Course.add");
+		expect(Object.keys(add?.inputSchema.properties ?? {})).toEqual(["title"]);
+		expect(add?.inputSchema.required).toEqual(["title"]);
+		const result = await mcp.call("course_add", { title: "a" });
+		expect(result.isError).toBeUndefined();
+		expect(parse(result).item.position).toBe(0);
 	});
 
 	test("a call returns the masked response", async () => {
@@ -163,6 +205,17 @@ describe("mcpTools sink", () => {
 			mcpTools({ name: "a", version: "1", extra: 1 } as never),
 		).toThrow();
 		expect(() => build({ include: ["Nope.x"] })).toThrow();
+		// auth.check of the HTTP sinks is refused, never ignored (#193).
+		expect(() =>
+			mcpTools({
+				name: "a",
+				version: "1",
+				auth: {
+					jwt: { secret: { env: "AFORA_MCP_CHECK_SECRET" } },
+					check: { repository: "Members", versionFrom: "v" },
+				},
+			} as never),
+		).toThrow(/auth\.check/);
 		expect(
 			stageDescriptionOf(mcpTools({ name: "a", version: "1" })),
 		).toMatchObject({

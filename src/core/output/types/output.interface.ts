@@ -87,6 +87,13 @@ export interface StageContext {
 		readonly name: string;
 		readonly statuses: OutputStatuses;
 	};
+	/**
+	 * The repositories of the application that serves the output, by the
+	 * name it registers them under, for a sink option that names one (the
+	 * `auth.check` of the HTTP sinks); absent for an output built outside
+	 * an application.
+	 */
+	readonly repositories?: Readonly<Record<string, unknown>>;
 }
 
 /** A stage that changes (or removes, with `null`) each operation. */

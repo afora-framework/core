@@ -115,6 +115,8 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 - [Uploading a file to a storage](recipes/file-upload.md)
 - [Overriding a repository method in a test](recipes/override-repository-method.md)
 
+[From a hand-written application to the current core](recipes/from-hand-written.md) is a longer page, for an application that wrote some features by hand before afora had them: a DynamoDB provider, updates that overwrite, listings that read everything, clients passed beside the application, renames applied on read, an OpenAPI document and MCP tools. For each one, it gives what replaces it, how to move without downtime and what to delete. Its code is type-checked by `bun run docs:code`, not run.
+
 ## Packages
 
 Each package has its own README: [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md) (with the [command line](cli.md) reference of both), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, and the storage providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
@@ -140,12 +142,13 @@ Every export belongs to a tier, and the tier says where to import it from. [API 
 | Tier         | Import from                | What it holds                                                                                                                            | Semver |
 | ------------ | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------ |
 | stable       | `@afora/core`              | The concepts of these pages: what application code declares, runs and catches.                                                           | yes    |
+| stable       | `@afora/core/client`       | For an interface: blueprints and parsing, the same objects as `@afora/core`, without the modules only a server runs.                     | yes    |
 | adapters     | `@afora/core/adapters`     | Plumbing for sinks, providers and code generators: `IRepositoryProvider`, `sinkOf`, `problemOf`, `statusOf`, the `app.describe()` types. | yes    |
 | testing      | `@afora/core/testing`      | `providerContract` and `memoryPublisher`, for packages that implement a provider or a publisher.                                         | yes    |
 | experimental | `@afora/core/experimental` | Slicing, and description helpers such as `stageDescriptionOf` and `useCaseTargetOf`.                                                     | no     |
 | internal     | not exported               | Base classes (`AbstractEntity`...), runtime guards, constants of a rule.                                                                 | no     |
 
-Only stable, adapters and testing are the contract of [VERSIONING.md](../VERSIONING.md): before 27.0 a break there is marked **Breaking.** in the CHANGELOG with a Migration block (before and after), and from 27.0 on it waits for the next year's major. Experimental exports may change in any release, and internal code is not the API. Application code needs only `@afora/core`.
+Only stable (with its client entry), adapters and testing are the contract of [VERSIONING.md](../VERSIONING.md): before 27.0 a break there is marked **Breaking.** in the CHANGELOG with a Migration block (before and after), and from 27.0 on it waits for the next year's major. Experimental exports may change in any release, and internal code is not the API. Application code needs only `@afora/core`.
 
 ## Project
 

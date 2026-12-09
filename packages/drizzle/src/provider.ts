@@ -27,7 +27,8 @@ import {
 } from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
-import { migrateOf } from "./migrate";
+import { driverFailure, shielded } from "./driver-error";
+import { journalOf, migrateOf } from "./migrate";
 
 /** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
 // biome-ignore-start lint/suspicious/noExplicitAny: the generics of Drizzle databases are driver specific
@@ -55,7 +56,9 @@ export interface DrizzleProviderOptions {
 	 * structural changes of an entity: `"apply"` runs the DDL on `db`,
 	 * `{ file }` writes it to a drizzle-kit compatible SQL migration file
 	 * instead. Without it the provider has no `migrate` and never changes the
-	 * schema.
+	 * schema. With `"apply"` the provider also has a `journal` of the plans
+	 * applied, in a table of its own (`afora_migrations`), so `app.migrate`
+	 * applies each plan once.
 	 */
 	readonly migrations?: "apply" | { readonly file: string };
 	/**
@@ -149,7 +152,7 @@ interface Mapping {
  * `entityOf`), which a bundler does not rename; the name of the class on a
  * version of `@afora/core` without it.
  */
-function entityNameOf(entity: object): string {
+export function entityNameOf(entity: object): string {
 	const { recordName, name } = entity as {
 		readonly recordName?: unknown;
 		readonly name: string;
@@ -513,6 +516,17 @@ function providerOver(
 		}
 	};
 
+	/**
+	 * Runs one operation; a driver error leaves it as an `UnexpectedError`
+	 * without the SQL or the bound parameters (see `driverFailure`).
+	 */
+	const guarded = <Result>(
+		context: RepositoryContext,
+		operation: string,
+		work: () => Promise<Result>,
+	): Promise<Result> =>
+		shielded(context.name, operation, () => hooks.guard(work));
+
 	const notFound = (context: RepositoryContext, id: string | number) =>
 		new RepositoryEntityNotFound({ source: context.name, details: { id } });
 
@@ -557,11 +571,15 @@ function providerOver(
 			generatedIds: true,
 		}),
 		findOne: (context, query = {}) =>
-			hooks.guard(async () => (await select(context, query, true))[0]),
+			guarded(
+				context,
+				"findOne",
+				async () => (await select(context, query, true))[0],
+			),
 		findMany: (context, query = {}) =>
-			hooks.guard(() => select(context, query, false)),
+			guarded(context, "findMany", () => select(context, query, false)),
 		count: (context, query = {}) =>
-			hooks.guard(async () => {
+			guarded(context, "count", async () => {
 				const mapping = mappingOf(settings, context);
 				const [found] = await exec
 					.select({ total: sql<number>`count(*)` })
@@ -570,7 +588,7 @@ function providerOver(
 				return Number(found?.total ?? 0);
 			}),
 		insert: (context, data) =>
-			hooks.guard(async () => {
+			guarded(context, "insert", async () => {
 				const mapping = mappingOf(settings, context);
 				const row = dataOf(mapping, data);
 				await assertUnique(context, mapping, data, false);
@@ -592,7 +610,7 @@ function providerOver(
 				return undefined;
 			}),
 		update: (context, data, options = {}) =>
-			hooks.guard(async () => {
+			guarded(context, "update", async () => {
 				const mapping = mappingOf(settings, context);
 				const row = dataOf(mapping, data);
 				// The id never changes, and an identity column refuses to be set.
@@ -615,7 +633,13 @@ function providerOver(
 						.where(
 							and(
 								eq(id, data.id as string),
-								version === undefined ? undefined : eq(version, expected),
+								// A row stored before the entity was versioned has no
+								// version (null): it reads back as version 1.
+								version === undefined
+									? undefined
+									: expected === 1
+										? or(eq(version, 1), isNull(version))
+										: eq(version, expected),
 							),
 						)
 						.returning({ id }),
@@ -640,7 +664,7 @@ function providerOver(
 				});
 			}),
 		increment: (context, id, deltas, options = {}) =>
-			hooks.guard(async () => {
+			guarded(context, "increment", async () => {
 				const mapping = mappingOf(settings, context);
 				const idColumn = columnOf(mapping, "id");
 				const changes = incrementOf(context, mapping, deltas, options.set);
@@ -700,7 +724,7 @@ function providerOver(
 				return dataFromRow(stored);
 			}),
 		remove: (context, id) =>
-			hooks.guard(async () => {
+			guarded(context, "remove", async () => {
 				const mapping = mappingOf(settings, context);
 				const column = columnOf(mapping, "id");
 				const removed = await exec
@@ -750,15 +774,29 @@ function nestedTransactions(
 	settings: Settings,
 	exec: Executor,
 ): IRepositoryProvider["transaction"] {
-	return <Result>(run: (provider: IRepositoryProvider) => Promise<Result>) =>
-		exec.transaction(async (tx: Executor) => {
-			let alive = true;
-			try {
-				return await run(scoped(settings, tx, () => alive));
-			} finally {
-				alive = false;
-			}
-		}) as Promise<Result>;
+	return async <Result>(
+		run: (provider: IRepositoryProvider) => Promise<Result>,
+	) => {
+		// What `run` threw passes as it is; a failure of the driver (to begin,
+		// commit or roll back) leaves without the SQL or its parameters.
+		let failure: { readonly error: unknown } | undefined;
+		try {
+			return (await exec.transaction(async (tx: Executor) => {
+				let alive = true;
+				try {
+					return await run(scoped(settings, tx, () => alive));
+				} catch (error) {
+					failure = { error };
+					throw error;
+				} finally {
+					alive = false;
+				}
+			})) as Result;
+		} catch (error) {
+			if (failure && failure.error === error) throw error;
+			throw driverFailure(error, SOURCE, "transaction");
+		}
+	};
 }
 
 function scoped(
@@ -785,6 +823,9 @@ function manualScope(
 	alive: () => boolean,
 ): IRepositoryProvider {
 	const state = root ?? { held: undefined };
+	/** Runs a statement of the transaction; a driver error leaves without the SQL. */
+	const statement = (query: SQL) =>
+		shielded(SOURCE, "transaction", () => db.run(query));
 	const guard = async <Result>(
 		work: () => Promise<Result>,
 	): Promise<Result> => {
@@ -808,25 +849,34 @@ function manualScope(
 				});
 			}
 			const name = `afora_sp_${++savepoints}`;
-			await db.run(
-				root === undefined ? sql`BEGIN` : sql.raw(`SAVEPOINT ${name}`),
-			);
+			try {
+				await statement(
+					root === undefined ? sql`BEGIN` : sql.raw(`SAVEPOINT ${name}`),
+				);
+			} catch (error) {
+				// Nothing began: the other operations need not wait for it.
+				if (root === undefined) {
+					state.held = undefined;
+					release();
+				}
+				throw error;
+			}
 			let open = true;
 			try {
 				const result = await run(
 					manualScope(settings, db, state, () => open && alive()),
 				);
 				open = false;
-				await db.run(
+				await statement(
 					root === undefined ? sql`COMMIT` : sql.raw(`RELEASE ${name}`),
 				);
 				return result;
 			} catch (error) {
 				open = false;
-				if (root === undefined) await db.run(sql`ROLLBACK`);
+				if (root === undefined) await statement(sql`ROLLBACK`);
 				else {
-					await db.run(sql.raw(`ROLLBACK TO ${name}`));
-					await db.run(sql.raw(`RELEASE ${name}`));
+					await statement(sql.raw(`ROLLBACK TO ${name}`));
+					await statement(sql.raw(`RELEASE ${name}`));
 				}
 				throw error;
 			} finally {
@@ -887,7 +937,9 @@ export function drizzleProvider(
 				transaction: nestedTransactions(settings, db),
 			});
 	if (migrations === undefined) return provider as DrizzleProvider;
+	// A file is applied later by drizzle-kit, which keeps its own history.
 	return Object.assign(provider, {
 		migrate: migrateOf(settings, db, migrations),
+		...(migrations === "apply" ? { journal: journalOf(db) } : {}),
 	}) as DrizzleProvider;
 }

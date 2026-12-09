@@ -1,6 +1,6 @@
 {
 	"name": "@afora/core",
-	"version": "27.0.0-rc.6",
+	"version": "27.1.0-beta.1",
 	"description": "Simple to write, built to hold: domain-first TypeScript backends whose guarantees live in the runtime, for people and AI agents alike.",
 	"keywords": [
 		"domain-driven-design",
@@ -46,6 +46,11 @@
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
+		"./client": {
+			"types": "./dist/client.d.ts",
+			"import": "./dist/client.js",
+			"default": "./dist/client.js"
+		},
 		"./adapters": {
 			"types": "./dist/adapters.d.ts",
 			"import": "./dist/adapters.js",
@@ -64,7 +69,8 @@
 		"./package.json": "./package.json"
 	},
 	"files": [
-		"dist"
+		"dist",
+		"THIRD_PARTY_NOTICES"
 	],
 	"engines": {
 		"bun": ">=1.4.4",
@@ -94,7 +100,7 @@
 		"docs:code": "bun scripts/check-doc-code.ts",
 		"docs:api": "bun scripts/gen-api-reference.ts && bun scripts/gen-exceptions-reference.ts",
 		"docs:api:check": "bun scripts/gen-api-reference.ts --check && bun scripts/gen-exceptions-reference.ts --check",
-		"test:interop": "cd examples/interop && bun install && bun test",
+		"test:interop": "cd examples/interop && bun install && bun test && bun run test:runners",
 		"test:blog": "cd examples/blog && bun install && bun test",
 		"test:agent-built": "cd examples/agent-built && bun install && bun check && bun test",
 		"eval:agent-built": "cd examples/agent-built && bun install && bun run eval:all",
@@ -115,19 +121,17 @@
 		"test:release": "bun test ./scripts/release-channel.test.ts",
 		"release:version": "bun scripts/release-channel.ts version"
 	},
-	"dependencies": {
-		"slugify": "^1.6.9"
-	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.8",
+		"@biomejs/biome": "^2.6.9",
 		"@commitlint/cli": "^21.2.4",
 		"@commitlint/config-conventional": "^21.2.4",
 		"@seriousme/openapi-schema-validator": "2.12.0",
-		"@types/bun": "^1.4.4",
+		"@types/bun": "^1.4.5",
 		"ajv": "^8.20.0",
 		"ajv-formats": "^3.0.1",
 		"husky": "^9.1.7",
-		"knip": "^6.45.1",
+		"knip": "^6.48.0",
+		"slugify": "1.6.9",
 		"typebox": "^1.4.7",
 		"typescript": "^7.0.2",
 		"typescript-language-service": "npm:typescript@5.9.3"

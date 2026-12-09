@@ -34,16 +34,19 @@ import type {
 	SchemaMigrationOptions,
 	SchemaMigrationReport,
 } from "../../repository/types/schema.interface";
+import type { RuntimeServices } from "../../runtime-scope";
 import type { Kind } from "../../symbols/kind";
 import type { ITracer } from "../../tracing/tracing";
-import type { ServiceFactory } from "../../use-case/service";
+import type { ServiceFactories } from "../../use-case/service";
 import type { UseCaseStepDescription } from "../../use-case/steps/types/steps.interface";
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type {
 	AnyExceptionClass,
 	AnyUseCaseClass,
+	ReplacementOf,
 	UseCaseInput,
+	UseCaseReplacements,
 	UseCaseResponse,
 } from "../../use-case/use-case";
 import type { ProviderSlot, ProviderStorage } from "../providers";
@@ -53,32 +56,42 @@ type Named<Value> = Readonly<Record<string, Value>>;
 
 /**
  * The options of `app.run`: the `context` of the use case, required when it
- * declares one, and `dependencies`, what its `execute` takes to replace them.
+ * declares one, `dependencies`, what its `execute` takes to replace them,
+ * and `replace`, declarations replaced in every use case of the call that
+ * declares them (see `UseCaseReplacements`).
  */
-export type ApplicationRunOptions<UseCase extends AnyUseCaseClass> =
-	(UseCase["context"] extends IBlueprint<infer Properties>
-		? { readonly context: BlueprintInput<Properties> }
-		: { readonly context?: undefined }) & {
-		readonly dependencies?: Parameters<InstanceType<UseCase>["execute"]>[0];
-	};
+export type ApplicationRunOptions<
+	UseCase extends AnyUseCaseClass,
+	Declarations extends readonly unknown[] = [],
+> = (UseCase["context"] extends IBlueprint<infer Properties>
+	? { readonly context: BlueprintInput<Properties> }
+	: { readonly context?: undefined }) & {
+	readonly dependencies?: Parameters<InstanceType<UseCase>["execute"]>[0];
+	readonly replace?: UseCaseReplacements<Declarations>;
+};
 
 /**
  * What `app.run` takes after the use case: its input, optional when no key
  * of it is required, and the options, required when it declares a context.
  */
-export type ApplicationRunArgs<UseCase extends AnyUseCaseClass> =
-	UseCase["context"] extends AnyBlueprint
-		? [input: UseCaseInput<UseCase>, options: ApplicationRunOptions<UseCase>]
-		: // biome-ignore lint/complexity/noBannedTypes: whether every key is optional
-			{} extends UseCaseInput<UseCase>
-			? [
-					input?: UseCaseInput<UseCase>,
-					options?: ApplicationRunOptions<UseCase>,
-				]
-			: [
-					input: UseCaseInput<UseCase>,
-					options?: ApplicationRunOptions<UseCase>,
-				];
+export type ApplicationRunArgs<
+	UseCase extends AnyUseCaseClass,
+	Declarations extends readonly unknown[] = [],
+> = UseCase["context"] extends AnyBlueprint
+	? [
+			input: UseCaseInput<UseCase>,
+			options: ApplicationRunOptions<UseCase, Declarations>,
+		]
+	: // biome-ignore lint/complexity/noBannedTypes: whether every key is optional
+		{} extends UseCaseInput<UseCase>
+		? [
+				input?: UseCaseInput<UseCase>,
+				options?: ApplicationRunOptions<UseCase, Declarations>,
+			]
+		: [
+				input: UseCaseInput<UseCase>,
+				options?: ApplicationRunOptions<UseCase, Declarations>,
+			];
 
 /** The declarations of an application, by name, one collection for each kind. */
 export interface ApplicationCollections {
@@ -105,6 +118,7 @@ export interface ApplicationSettings<
 	Name extends string,
 	Extended extends readonly AnyApplication[],
 	Collections extends ApplicationCollections,
+	Services extends ServiceFactories = ServiceFactories,
 > {
 	/** The name of the application; the `from` of each declaration it registers. */
 	readonly name: Name;
@@ -118,7 +132,7 @@ export interface ApplicationSettings<
 	readonly repositories?: Collections["repositories"];
 	/** Use cases, keyed by their `useCaseName`. */
 	readonly useCases?: Collections["useCases"];
-	/** Commands, keyed by their `commandName`; every use case of each must be in `useCases`. */
+	/** Commands, keyed by their `commandName`; the use cases of each are registered with it. */
 	readonly commands?: Collections["commands"];
 	/** Outputs, keyed by their `outputName`; every command of each must be in `commands`. */
 	readonly outputs?: Collections["outputs"];
@@ -156,6 +170,15 @@ export interface ApplicationSettings<
 	 */
 	readonly trace?: ITracer;
 	/**
+	 * The runtime services of everything it runs: its use cases, commands and
+	 * outputs, the entities they build, its repositories. Each service given
+	 * (`clock`, `idGenerator`, `random`, `hasher`) replaces the one of `configure` for
+	 * them; one not given falls back to `configure`, then to the default, and
+	 * `withRuntime` comes before all. An application that extends it inherits
+	 * them, its own winning each service (see `docs/runtime.md`).
+	 */
+	readonly runtime?: RuntimeServices;
+	/**
 	 * Where event policies such as `publishEvents` publish, by key: a
 	 * WebSocket hub, a queue, a broker. Commands of the application find them
 	 * by key, those of the extended applications included; a command whose
@@ -170,9 +193,10 @@ export interface ApplicationSettings<
 	 * cases that declare it execute; `execute` can replace the value. Those of
 	 * the extended applications are inherited, a later one winning a name. A
 	 * use case that depends on a service not here throws
-	 * `UnregisteredUseCaseDependency`.
+	 * `UnregisteredUseCaseDependency`. The application keeps what each makes:
+	 * `ServiceOf<typeof App, "cache">` is the value of `cache`.
 	 */
-	readonly services?: Readonly<Record<string, ServiceFactory>>;
+	readonly services?: Services & ServiceFactories;
 }
 
 /**
@@ -213,12 +237,62 @@ export type MergedCollections<
 		UnionToIntersection<Extended[number][Key]>;
 };
 
+/**
+ * What `app.with` takes: the registrations it replaces, by collection and by
+ * the key they are registered under. A repository gets some of its methods
+ * (the others stay its own), a use case a function of its input that gives
+ * its response, an environment its variables, a service a factory and a
+ * publisher an `IEventPublisher`, as `applicationOf` takes them.
+ */
+export interface ApplicationReplacementSettings<
+	Collections extends ApplicationCollections,
+> {
+	readonly repositories?: {
+		readonly [Key in keyof Collections["repositories"]]?: ReplacementOf<
+			Collections["repositories"][Key]
+		>;
+	};
+	readonly useCases?: {
+		readonly [Key in keyof Collections["useCases"]]?: ReplacementOf<
+			Collections["useCases"][Key]
+		>;
+	};
+	readonly environments?: {
+		readonly [Key in keyof Collections["environments"]]?: ReplacementOf<
+			Collections["environments"][Key]
+		>;
+	};
+	readonly services?: ServiceFactories;
+	readonly publishers?: Readonly<Record<string, IEventPublisher>>;
+}
+
+/**
+ * The options of `app.with`. `complete: true` holds the fake of each
+ * repository it replaces to every action the repository declares, and
+ * `complete: ["Payments"]` only those of the keys named; a fake that lacks
+ * one throws `InvalidApplicationDeclaration`. Without it, an action a fake
+ * leaves out runs on the real repository.
+ */
+export interface ApplicationReplacementOptions<
+	Collections extends ApplicationCollections,
+> {
+	readonly complete?:
+		| boolean
+		| readonly (keyof Collections["repositories"] & string)[];
+}
+
+/** Carries the types of the service factories of an application; never set at run time. */
+declare const ApplicationServiceTypes: unique symbol;
+
 /** A named, immutable manifest of what an application declares. */
 export interface IApplication<
 	Name extends string,
 	Collections extends ApplicationCollections,
+	Services extends ServiceFactories = ServiceFactories,
 > {
 	readonly [Kind]: "application";
+	/** @internal The types of its service factories, inherited ones included. */
+	readonly [ApplicationServiceTypes]?: Services;
 	readonly name: Name;
 	/** The applications it extends directly. */
 	readonly extends: readonly AnyApplication[];
@@ -269,13 +343,18 @@ export interface IApplication<
 	useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase;
 	/**
 	 * Runs a use case registered in the application over its bound
-	 * repositories: `new (app.useCase(UseCase))(input, { context }).execute(dependencies)`.
-	 * It rejects with what the constructor or `execute` throw. The events the
-	 * use case collected are not handled; a command is what dispatches them.
+	 * repositories: `new (app.useCase(UseCase))(input, { context }).execute(dependencies)`,
+	 * with the declarations of `replace` replaced at any depth (see
+	 * `UseCase.run`). It rejects with what the constructor or `execute`
+	 * throw. The events the use case collected are not handled; a command is
+	 * what dispatches them.
 	 */
-	run<UseCase extends AnyUseCaseClass>(
+	run<
+		UseCase extends AnyUseCaseClass,
+		const Declarations extends readonly unknown[] = [],
+	>(
 		useCase: UseCase,
-		...args: ApplicationRunArgs<UseCase>
+		...args: ApplicationRunArgs<UseCase, Declarations>
 	): Promise<UseCaseResponse<UseCase>>;
 	/** The bound version of a command registered in the application. */
 	command<Command extends AnyCommand>(command: Command): Command;
@@ -284,7 +363,28 @@ export interface IApplication<
 	/** A new application with the declarations of `others` too; this one is left as it is. */
 	extend<const Others extends readonly AnyApplication[]>(
 		...others: Others
-	): IApplication<Name, MergedCollections<Collections, Others>>;
+	): IApplication<
+		Name,
+		MergedCollections<Collections, Others>,
+		Services & InheritedServices<Others>
+	>;
+	/**
+	 * A new application that extends this one with the registrations of
+	 * `replacements` replaced, by key, everywhere: in its use cases at any
+	 * depth, its commands and outputs, `repositories`, `context.env` and
+	 * `get`. This one is left as it is; `extend` keeps the replacements.
+	 *
+	 * @throws {@link UnregisteredApplicationReference} when a key is not registered.
+	 * With `options.complete`, the fake of a repository it names must give
+	 * every action the repository declares.
+	 *
+	 * @throws {@link InvalidApplicationDeclaration} when a replacement is of the wrong kind, or lacks an action `complete` asks for.
+	 * @throws {@link InvalidApplicationEnvironment} when the variables of an environment do not satisfy its blueprint.
+	 */
+	with(
+		replacements: ApplicationReplacementSettings<Collections>,
+		options?: ApplicationReplacementOptions<Collections>,
+	): IApplication<Name, Collections, Services>;
 	/** A format-neutral, JSON-serializable graph of its declarations. */
 	describe(): ApplicationDescription;
 	/**
@@ -295,7 +395,7 @@ export interface IApplication<
 	 */
 	start(
 		options?: ApplicationStartOptions,
-	): Promise<IApplication<Name, Collections>>;
+	): Promise<IApplication<Name, Collections, Services>>;
 	/**
 	 * Closes its provider (`close`, if it has one); a provider of
 	 * `providerFrom` is made again by the next `start()`. It stops being the
@@ -310,6 +410,8 @@ export interface IApplication<
 	 * `schemaVersion` or with a `fill` or `renamedFrom` pending, and moves the
 	 * rows stored under `previousNames`. Keys no longer declared, and the
 	 * rows of the previous names, are only removed with `destructive: true`.
+	 * A provider with a `journal` records each plan it applied, and a later
+	 * run finds it there and skips `provider.migrate` for it.
 	 * Idempotent and resumable.
 	 */
 	migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>;
@@ -330,6 +432,53 @@ export interface IApplication<
 	/** Whether `start()` completed and `stop()` was not called since. */
 	readonly started: boolean;
 }
+
+/**
+ * The service factories of `Application` by name, those it inherits through
+ * `extends` included.
+ * @internal
+ */
+export type ApplicationServices<Application extends AnyApplication> =
+	NonNullable<Application[typeof ApplicationServiceTypes]>;
+
+/**
+ * The service factories the applications of `Extended` give, merged; a name
+ * two of them give has the intersection of their types.
+ * @internal
+ */
+export type InheritedServices<Extended extends readonly AnyApplication[]> =
+	UnionToIntersection<ApplicationServices<Extended[number]>>;
+
+/**
+ * `Own` with the services of `Extended` merged in, its own winning a name.
+ * @internal
+ */
+export type MergedServices<
+	Own extends ServiceFactories,
+	Extended extends readonly AnyApplication[],
+> = Own & Omit<InheritedServices<Extended>, keyof Own>;
+
+/**
+ * What the factory of the service `Name` of `Application` makes, awaited:
+ * the value a use case that depends on it reads. A service the application
+ * gets through `extends` is found too; a name it does not have is an error.
+ *
+ * @example
+ * ```ts
+ * import { applicationOf, type ServiceOf, serviceOf } from "@afora/core";
+ *
+ * const App = applicationOf({
+ * 	name: "content",
+ * 	services: { cache: () => new Map<string, string>() },
+ * });
+ * // Map<string, string>
+ * const Cache = serviceOf<ServiceOf<typeof App, "cache">>("cache");
+ * ```
+ */
+export type ServiceOf<
+	Application extends AnyApplication,
+	Name extends keyof ApplicationServices<Application> & string,
+> = Awaited<ReturnType<ApplicationServices<Application>[Name]>>;
 
 /** What `app.start()` takes. */
 export interface ApplicationStartOptions {
@@ -444,13 +593,14 @@ export interface RecordDescription {
 	};
 	readonly plugins: readonly RecordPluginDescriptor[];
 	/**
-	 * The lifecycle events of an entity, by cycle: each event's name and
-	 * whether `eventOf` was given a handler. Present only when it has some.
+	 * The events of an entity: those of each lifecycle cycle and those its
+	 * methods declare with `emits`, each with its name and whether `eventOf`
+	 * was given a handler. Present only when it has some.
 	 */
 	readonly events?: Readonly<
 		Partial<
 			Record<
-				"onCreate" | "onUpdate" | "onDelete",
+				"onCreate" | "onUpdate" | "onDelete" | "emits",
 				readonly { readonly name: string; readonly handler: boolean }[]
 			>
 		>
@@ -478,6 +628,12 @@ export interface RecordDescription {
 	readonly upgrade?: readonly number[];
 	/** The `previousNames` of an entity; present only when it has some. */
 	readonly previousNames?: readonly string[];
+	/**
+	 * `"class"` when the registered class of an entity or a record extends the
+	 * class `entityOf` or `recordOf` made with members of its own (methods,
+	 * getters); absent for that class itself or an empty subclass of it.
+	 */
+	readonly implementation?: "class";
 }
 
 /** What a use case depends on, by the name it has in the application. */
@@ -549,6 +705,8 @@ export interface UseCaseDescription {
 		readonly version: string;
 		readonly repository: string;
 		readonly options: Readonly<Record<string, unknown>>;
+		/** The declared index of the repository that serves what it reads, when it says one does. */
+		readonly index?: string;
 	};
 }
 
@@ -622,10 +780,29 @@ export interface ApplicationDescription {
 	readonly log?: LogDescription | { readonly kind: "opaque" };
 	/** Present, and opaque, only when it has a `trace` (its own or inherited). */
 	readonly trace?: { readonly kind: "opaque" };
+	/** Present only when it has runtime services (its own or inherited): each one given, opaque. */
+	readonly runtime?: {
+		readonly clock?: { readonly kind: "opaque" };
+		readonly idGenerator?: { readonly kind: "opaque" };
+		readonly random?: { readonly kind: "opaque" };
+		readonly hasher?: { readonly kind: "opaque" };
+	};
 	/** Its publishers (inherited ones included), by key, with the application that declared each; present only when it has some. */
 	readonly publishers?: Readonly<Record<string, { readonly from: string }>>;
 	/** Its services (inherited ones included), by name, with the application that declared each; present only when it has some. */
 	readonly services?: Readonly<Record<string, { readonly from: string }>>;
+	/** Present only on an application made by `app.with` (or extending one): what it replaces, by collection and key, each opaque. */
+	readonly replacements?: {
+		readonly repositories?: Readonly<
+			Record<string, { readonly kind: "opaque" }>
+		>;
+		readonly useCases?: Readonly<Record<string, { readonly kind: "opaque" }>>;
+		readonly environments?: Readonly<
+			Record<string, { readonly kind: "opaque" }>
+		>;
+		readonly services?: Readonly<Record<string, { readonly kind: "opaque" }>>;
+		readonly publishers?: Readonly<Record<string, { readonly kind: "opaque" }>>;
+	};
 	readonly properties: Readonly<
 		Record<string, PropertyDescription & { readonly from: string }>
 	>;
@@ -657,6 +834,20 @@ export interface ApplicationDescription {
 				readonly scans: RepositoryScans;
 				/** The names of the repositories of the entities its entity holds. */
 				readonly relations: readonly string[];
+				/**
+				 * Its parents, present only when it declares some: by the key of
+				 * its entity holding the id of the parent, the name of the parent
+				 * repository and what its delete does to the entities.
+				 */
+				readonly parents?: Readonly<
+					Record<
+						string,
+						{
+							readonly repository: string;
+							readonly onDelete: "cascade" | "restrict";
+						}
+					>
+				>;
 				/** The names of its `environmentDependencies`. */
 				readonly environments: readonly string[];
 				/** Its own provider, present only when it declared one; a provider of `providersOf` by its key. */

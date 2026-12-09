@@ -1,5 +1,5 @@
 import { catalog, identityKeysOf, recordPlugin } from "./catalog";
-import { cyclesOf } from "./entity-events";
+import { eventListsOf } from "./entity-events";
 import { canonicalExpires } from "./entity-expires";
 import { canonicalEntitySchema } from "./entity-schema";
 import { flagOf } from "./graph";
@@ -40,9 +40,14 @@ export function canonicalField(field: Field): Json {
 					? { variant: canonicalVariant(field) }
 					: field.kind === "file"
 						? { file: canonicalFile(field) }
-						: { fields: canonicalFields(field.fields) };
+						: field.kind === "money"
+							? { money: canonicalMoney(field) }
+							: { fields: canonicalFields(field.fields) };
 	const evolution =
-		field.kind === "inline" || field.kind === "variant" || field.kind === "file"
+		field.kind === "inline" ||
+		field.kind === "variant" ||
+		field.kind === "file" ||
+		field.kind === "money"
 			? {}
 			: {
 					...(field.fill === undefined ? {} : { fill: field.fill }),
@@ -68,6 +73,30 @@ function canonicalFile(file: {
 		...(file.types === undefined ? {} : { types: [...file.types] }),
 		...(file.maxBytes === undefined ? {} : { maxBytes: file.maxBytes }),
 		...(file.name === undefined ? {} : { name: file.name }),
+	};
+}
+
+/** The options of an amount of money, in their order: only those given. */
+function canonicalMoney(money: {
+	readonly currency?: string | readonly string[];
+	readonly min?: number;
+	readonly max?: number;
+	readonly nonNegative?: boolean;
+	readonly name?: string;
+}): Json {
+	return {
+		...(money.currency === undefined
+			? {}
+			: {
+					currency:
+						typeof money.currency === "string"
+							? money.currency
+							: [...money.currency],
+				}),
+		...(money.min === undefined ? {} : { min: money.min }),
+		...(money.max === undefined ? {} : { max: money.max }),
+		...(money.nonNegative === true ? { nonNegative: true } : {}),
+		...(money.name === undefined ? {} : { name: money.name }),
 	};
 }
 
@@ -130,6 +159,22 @@ function canonicalIndexes(indexes: unknown): { indexes?: unknown } {
 	return entries.length > 0 ? { indexes: Object.fromEntries(entries) } : {};
 }
 
+/** The parents of a repository, by key in order, each with its repository and onDelete; none when empty. */
+function canonicalParents(parents: unknown): { parents?: unknown } {
+	if (typeof parents !== "object" || parents === null || Array.isArray(parents))
+		return {};
+	const entries = Object.entries(parents as Record<string, unknown>)
+		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+		.map(([key, parent]) => {
+			const { repository, onDelete } = (parent ?? {}) as {
+				repository?: unknown;
+				onDelete?: unknown;
+			};
+			return [key, { repository, onDelete }];
+		});
+	return entries.length > 0 ? { parents: Object.fromEntries(entries) } : {};
+}
+
 function canonicalRecord(
 	name: string,
 	value: Json,
@@ -164,9 +209,9 @@ function canonicalRecord(
 	];
 	void name;
 	const expires = entity ? canonicalExpires(value.expires) : undefined;
-	// Events: a list per cycle, each a name or { name, handler }.
+	// Events: a list per cycle and for `emits`, each a name or { name, handler }.
 	const events = Object.fromEntries(
-		Object.entries(entity ? cyclesOf(value.events) : {})
+		Object.entries(entity ? eventListsOf(value.events) : {})
 			.filter(([, list]) => list.length > 0)
 			.map(([cycle, list]) => [
 				cycle,
@@ -191,6 +236,9 @@ function canonicalRecord(
 		...(entity && value.versioned === true ? { versioned: true } : {}),
 		...(expires ? { expires: expires as Json } : {}),
 		...(entity ? canonicalEntitySchema(value) : {}),
+		...(isObject(value.implementation)
+			? { implementation: { ...value.implementation } }
+			: {}),
 	};
 }
 
@@ -205,6 +253,9 @@ function canonicalProperty(name: string, value: Json): Json {
 	}
 	if (isObject(value.file)) {
 		return { file: canonicalFile(value.file), ...optional };
+	}
+	if (isObject(value.money)) {
+		return { money: canonicalMoney(value.money), ...optional };
 	}
 	if (Array.isArray(value.enum)) {
 		return {
@@ -566,6 +617,7 @@ export function normalizeSpec(
 								...(value.scans === "warn" || value.scans === "reject"
 									? { scans: value.scans }
 									: {}),
+								...canonicalParents(value.parents),
 							},
 						];
 					}

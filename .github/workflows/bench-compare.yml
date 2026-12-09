@@ -49,7 +49,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: bench
-      # afora of the base and of this branch, taking turns in one process; fails when blueprint.safeParse is over 1.1x its base (COMPARE_LIMIT in bench/compare.ts)
+      # afora of the base and of this branch, taking turns in one process; fails when blueprint.safeParse or a repository row (bench/repository.ts) is over 1.1x its base (COMPARE_LIMIT in bench/compare.ts)
       - run: bun run.ts --compare ../.base
         working-directory: bench
         env:
@@ -119,7 +119,7 @@ jobs:
       # the benchmark runs on Node, against a build of afora
       - run: bun build ../src/index.ts --outfile .dist/afora.js --target node --format esm --packages external
         working-directory: bench
-      - uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5.6.3
+      - uses: CodSpeedHQ/action@b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c # v5.8.0
         with:
           mode: simulation
           working-directory: bench

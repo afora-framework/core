@@ -12,6 +12,64 @@ import type {
 /** Name given to an error that is not an `Exception` when it gets wrapped. */
 export const UNEXPECTED_ERROR = "UnexpectedError";
 
+/** What stands for the message of an error that holds a query and its parameters. */
+export const QUERY_ERROR_MESSAGE =
+	"A database query failed; its SQL and parameters are not kept.";
+
+/** Whether `error` itself holds a query with its bound parameters. */
+function holdsQuery(error: Error): boolean {
+	const fields = error as Error & { query?: unknown; params?: unknown };
+	return (
+		(typeof fields.query === "string" && Array.isArray(fields.params)) ||
+		error.message.includes("Failed query:")
+	);
+}
+
+/**
+ * Whether `error` or one of its causes (8 at most, each once) holds a query
+ * with its bound parameters.
+ */
+function chainHoldsQuery(error: Error): boolean {
+	const seen = new Set<unknown>();
+	for (
+		let current: unknown = error, depth = 0;
+		current instanceof Error && depth < 8 && !seen.has(current);
+		current = current.cause, depth++
+	) {
+		seen.add(current);
+		if (holdsQuery(current)) return true;
+	}
+	return false;
+}
+
+/**
+ * The message of `error`, unless it or one of its causes holds a query with
+ * its bound parameters (as the `DrizzleQueryError` of drizzle-orm does:
+ * `query`, `params` and a message made of both), which can carry any value
+ * of a row, sensitive ones included: such a message is never copied into an
+ * exception, a log or a problem.
+ */
+export function errorMessageOf(error: unknown): string {
+	if (!(error instanceof Error)) return String(error);
+	return chainHoldsQuery(error) ? QUERY_ERROR_MESSAGE : error.message;
+}
+
+/**
+ * What stands for an error holding a query and its parameters as a cause:
+ * its name and `code`, with `QUERY_ERROR_MESSAGE` and no stack beyond its
+ * first line, so printing the cause (`console.error`, `util.inspect`, a
+ * logger's error serializer) shows neither.
+ */
+function queryErrorCopyOf(error: Error): Error {
+	const copy = new Error(QUERY_ERROR_MESSAGE);
+	copy.name = error.name;
+	const { code } = error as Error & { code?: unknown };
+	if (typeof code === "string" || typeof code === "number")
+		Object.defineProperty(copy, "code", { value: code, enumerable: true });
+	copy.stack = `${copy.name}: ${QUERY_ERROR_MESSAGE}`;
+	return copy;
+}
+
 /**
  * An error that knows the layer it was raised in and who raised it. Passing it
  * to an upper layer (`propagate`, or a new exception with it as `cause`) keeps
@@ -44,11 +102,15 @@ export class Exception<Details = unknown> extends Error {
 	static from(error: unknown, scope: ExceptionScope): Exception {
 		if (error instanceof Exception) return error;
 
+		const message = errorMessageOf(error);
 		return new Exception({
 			...scope,
 			name: UNEXPECTED_ERROR,
-			message: error instanceof Error ? error.message : String(error),
-			cause: error,
+			message,
+			cause:
+				error instanceof Error && chainHoldsQuery(error)
+					? queryErrorCopyOf(error)
+					: error,
 		});
 	}
 

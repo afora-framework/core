@@ -1,4 +1,8 @@
-/** The layer of the application an exception was raised or passed through. */
+/**
+ * The layer of the application an exception was raised or passed through.
+ * The set is closed: only afora's own layers, and a package cannot declare
+ * one of its own.
+ */
 export enum ExceptionLayers {
 	Schema = "schema",
 	Property = "property",
@@ -15,4 +19,8 @@ export enum ExceptionLayers {
 	Application = "application",
 	/** Any way out of the application: HTTP, STDIO, a queue, ... */
 	Output = "output",
+	/** What happens while an interface runs: a page outside its router, a hook outside its provider, an invalid route parameter. */
+	Interface = "interface",
+	/** A service the application calls that is not its own storage: a geocoder, a payment gateway, a mail provider. */
+	Service = "service",
 }

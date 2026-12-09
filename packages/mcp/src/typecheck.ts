@@ -29,8 +29,12 @@ export type TypecheckResult =
  */
 const DIAGNOSTIC = /\((\d+),(\d+)\): error (TS\d+): /;
 
-/** A quoted name tsc prints that is only a name: `'ServiceFactory'`, `'Kind'`. */
-const NAME = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
+/**
+ * A quoted type tsc prints that is only names: `'ServiceFactory'`, `'Kind'`,
+ * or a name given names as type arguments, `'ServiceFactory<unknown>'`.
+ */
+const NAME =
+	/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:<[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:, [A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)*>)?$/;
 
 /**
  * `text` with each string and template literal as `"…"` (`\`…\``), one

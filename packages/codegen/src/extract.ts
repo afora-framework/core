@@ -34,7 +34,10 @@ export interface ExtractOptions {
 	 * hand-written `execute` needs `useCases.<Name>`, a `run` function of a
 	 * steps use case `useCases.<Name>.run.<name>`, the `before` and `after` of
 	 * a standard use case `useCases.<Name>.before` and `.after`, a command with a handler
-	 * `commands.<Name>.events` and `commands.<Name>.onEventError`, the handler of
+	 * `commands.<Name>.events` and `commands.<Name>.onEventError`, an entity
+	 * whose class declares methods of its own `entities.<Name>` (the class that
+	 * extends the generated `<Name>Base`; a record of the kind may have
+	 * `records.<Name>`, and is extracted without its class when it has none), the handler of
 	 * an entity event `entities.<Name>.events.<event>`, a publisher
 	 * `publishers.<key>`, the factory of a service `services.<name>`, a tracer
 	 * `trace`, and a stage
@@ -245,6 +248,29 @@ class Extraction {
 						...(name === undefined ? {} : { name }),
 					};
 				}
+				if (lineage.factory === "moneyOf") {
+					const { currency, min, max, nonNegative, name } = lineage.args as {
+						currency?: string | readonly string[];
+						min?: number;
+						max?: number;
+						nonNegative?: boolean;
+						name?: string;
+					};
+					return {
+						kind: "money",
+						optional: false,
+						...(currency === undefined
+							? {}
+							: {
+									currency:
+										typeof currency === "string" ? currency : [...currency],
+								}),
+						...(min === undefined ? {} : { min }),
+						...(max === undefined ? {} : { max }),
+						...(nonNegative === true ? { nonNegative: true } : {}),
+						...(name === undefined ? {} : { name }),
+					};
+				}
 				if (lineage.factory !== "enumOf") return this.opaqueFor(property);
 				const {
 					values,
@@ -389,6 +415,12 @@ class Extraction {
 				...(field.optional ? { optional: true } : {}),
 			};
 		}
+		if (field.kind === "money") {
+			const { money } = canonicalField({ ...field, optional: false }) as {
+				money: Json;
+			};
+			return { money, ...(field.optional ? { optional: true } : {}) };
+		}
 		return {
 			opaque: true,
 			ref: name,
@@ -489,10 +521,25 @@ export function extractSpec(
 	const blueprints = entries(description.blueprints, (value) => ({
 		fields: extraction.json(value.fields),
 	}));
-	const records = entries(
-		description.records,
-		(value) => record(["", value])[1],
-	);
+	// A record with a class of its own keeps its import only when `imports`
+	// maps it: without one it is extracted as before, without its methods.
+	const records = entries(description.records, (value, name) => {
+		const mapped = options.imports?.[`records.${name}`];
+		return {
+			...(record(["", value])[1] as Record<string, unknown>),
+			...(value.implementation === "class" && mapped !== undefined
+				? {
+						implementation: {
+							import: importFor(
+								options.imports,
+								`records.${name}`,
+								`The record "${name}" has a class with methods of its own, so it`,
+							),
+						},
+					}
+				: {}),
+		};
+	});
 	const entities = entries(description.entities, (value, name) => ({
 		...(record(["", value])[1] as Record<string, unknown>),
 		...idSpecOf(app.entities[name], name),
@@ -522,6 +569,17 @@ export function extractSpec(
 		...(value.previousNames === undefined || value.previousNames.length === 0
 			? {}
 			: { previousNames: [...value.previousNames].sort() }),
+		...(value.implementation === "class"
+			? {
+					implementation: {
+						import: importFor(
+							options.imports,
+							`entities.${name}`,
+							`The entity "${name}" has a class with methods of its own, so it`,
+						),
+					},
+				}
+			: {}),
 		...(value.events === undefined
 			? {}
 			: {
@@ -582,6 +640,18 @@ export function extractSpec(
 		...(value.scans === "warn" || value.scans === "reject"
 			? { scans: value.scans }
 			: {}),
+		...(value.parents === undefined || Object.keys(value.parents).length === 0
+			? {}
+			: {
+					parents: Object.fromEntries(
+						Object.entries(value.parents).map(
+							([key, { repository, onDelete }]) => [
+								key,
+								{ repository, onDelete },
+							],
+						),
+					),
+				}),
 	}));
 
 	const exceptions = entries(description.exceptions, (value, name) => ({

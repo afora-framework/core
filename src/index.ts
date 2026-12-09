@@ -41,15 +41,19 @@ export type {
 	AnyApplication,
 	ApplicationCollections,
 	ApplicationContext,
+	ApplicationReplacementOptions,
+	ApplicationReplacementSettings,
 	ApplicationRunArgs,
 	ApplicationRunOptions,
 	ApplicationSettings,
 	ApplicationStartOptions,
 	IApplication,
+	ServiceOf,
 } from "./core/application/types/application.interface";
 export { blueprintBuilderOf } from "./core/blueprint/blueprint";
 export { blueprintPluginOf } from "./core/blueprint/blueprint-plugin";
 export {
+	InvalidBlueprintValue,
 	InvalidBlueprintVariant,
 	ReservedBlueprintKey,
 	UndeclaredBlueprintProperty,
@@ -61,6 +65,7 @@ export type {
 	AnyBlueprintList,
 	AnyBlueprintVariant,
 	AnyOptionalRecord,
+	AnyParsable,
 	AnyRecordClass,
 	BlueprintBuilder,
 	BlueprintContext,
@@ -91,6 +96,7 @@ export type {
 	IBlueprintPlugin,
 } from "./core/blueprint/types/blueprint-plugin.interface";
 export { variantOf } from "./core/blueprint/variant";
+export type { Clock } from "./core/clock";
 export { commandBuilderOf, isCommand } from "./core/command/command";
 export {
 	CommandEventFailed,
@@ -113,11 +119,24 @@ export type {
 	CommandOf,
 	CommandOperation,
 	CommandOptions,
+	CommandReplaceOption,
 	CommandResponse,
 	CommandSettings,
 	CommandUseCases,
 	CommandUseCasesOption,
 } from "./core/command/types/command.interface";
+export { contractOf, isContract } from "./core/contract/contract";
+export { InvalidContractDeclaration } from "./core/contract/exceptions";
+export type {
+	AnyContract,
+	ContractInput,
+	ContractMethod,
+	ContractPath,
+	ContractResponse,
+	ContractRouteOf,
+	ContractSettings,
+	UseCaseContract,
+} from "./core/contract/types/contract.interface";
 export {
 	EntityIdStrategy,
 	EntitySettings,
@@ -318,6 +337,7 @@ export type {
 export {
 	IncompatibleRecordPlugin,
 	InvalidRecordDeclaration,
+	InvalidRecordJson,
 	InvalidRecordPlugin,
 	InvalidRecordValue,
 	RecordPluginConflict,
@@ -325,12 +345,14 @@ export {
 	UndeclaredRecordProperty,
 	UnknownRecordPlugin,
 } from "./core/record/exceptions";
+export { recordJsonOf } from "./core/record/json-blueprint";
 export { MASK } from "./core/record/mask";
 export { recordNameOf } from "./core/record/name";
 export { hasPlugin, pluginsOf, recordPluginOf } from "./core/record/plugin";
 export { recordPluginCatalogOf } from "./core/record/plugin-catalog";
 export type { RecordBuilder } from "./core/record/record";
 export { recordBuilderOf } from "./core/record/record";
+export type { RecordJsonBlueprint } from "./core/record/types/json-blueprint.interface";
 export type {
 	AnyRecordPlugin,
 	IRecordPlugin,
@@ -367,9 +389,12 @@ export {
 	InvalidRepositoryQuery,
 	InvalidStoredSchemaVersion,
 	RepositoryConcurrencyConflict,
+	RepositoryDeleteRestricted,
 	RepositoryEntityNotFound,
+	RepositoryIsFrozen,
 	RepositoryUniqueViolation,
 	RepositoryUsedOutsideApplication,
+	RepositoryWrittenOutsideApplication,
 	UnstoredEntity,
 	UnsupportedIdentity,
 } from "./core/repository/exceptions";
@@ -378,7 +403,10 @@ export {
 	inMemoryProvider,
 } from "./core/repository/in-memory";
 export { providerOf } from "./core/repository/provider";
-export type { RepositorySettings } from "./core/repository/repository";
+export type {
+	RepositoryInstance,
+	RepositorySettings,
+} from "./core/repository/repository";
 export { RepositoryOf, repositoryOf } from "./core/repository/repository";
 export type {
 	ProviderOption,
@@ -414,6 +442,7 @@ export type {
 	RepositoryFindManyBy,
 	RepositoryIncrementDeltas,
 	RepositoryIncrementOptions,
+	RepositoryParent,
 } from "./core/repository/types/repository.interface";
 export type {
 	EntityMigrationReport,
@@ -428,6 +457,7 @@ export type {
 	ProviderResults,
 } from "./core/repository/types/wrap.interface";
 export { wrapProvider } from "./core/repository/wrap";
+export { withRuntime } from "./core/runtime-scope";
 export type {
 	ISchema,
 	ISchemaType,
@@ -453,6 +483,7 @@ export {
 	ServiceNotBound,
 	ServiceOutsideExecution,
 	UnknownUseCasePlugin,
+	UnusedUseCaseReplacement,
 	UseCaseEntityConflict,
 	UseCaseEntityNotFound,
 	UseCaseInvalidCredentials,
@@ -531,6 +562,7 @@ export type {
 	DependencyFunctions,
 	DependencyOf,
 	DependencyOverrides,
+	ReplacementOf,
 	StepsUseCaseConstructor,
 	UseCaseCollection,
 	UseCaseConstructor,
@@ -538,15 +570,21 @@ export type {
 	UseCaseDeclaration,
 	UseCaseDependencies,
 	UseCaseDependency,
+	UseCaseExecution,
+	UseCaseImplementation,
 	UseCaseInput,
 	UseCaseOptions,
+	UseCaseReplacements,
 	UseCaseResponse,
+	UseCaseRunArgs,
+	UseCaseRunOptions,
 	UseCaseSettings,
 	UseCaseStepsSettings,
 } from "./core/use-case/use-case";
 export {
 	InvalidUseCaseDeclaration,
 	InvalidUseCaseDependencies,
+	implementationOf,
 	isUseCase,
 	isUseCaseClass,
 	UseCaseAlreadyExecuted,
@@ -566,6 +604,8 @@ export {
 	InvalidFileOptions,
 	InvalidJsonData,
 	InvalidJsonSchema,
+	InvalidMoneyAmount,
+	InvalidMoneyOptions,
 	InvalidUrlOptions,
 } from "./std/properties/exceptions";
 export type { FileClass, FileOptions, TFile } from "./std/properties/file";
@@ -589,6 +629,17 @@ export {
 	jsonOf,
 	jsonSchemaIssues,
 } from "./std/properties/json";
+export type {
+	MoneyOptions,
+	MoneyValue,
+	TMoney,
+} from "./std/properties/money";
+export {
+	currencyDecimals,
+	moneyFromDecimal,
+	moneyOf,
+	moneyToDecimal,
+} from "./std/properties/money";
 export { Password, PlainPassword } from "./std/properties/password";
 export {
 	BooleanProperty,
@@ -618,11 +669,13 @@ export { resourceOf } from "./std/resource";
 export type {
 	IdGenerator,
 	PasswordHasher,
+	RandomSource,
 	RuntimeServices,
 } from "./std/runtime";
 export {
 	configure,
 	PasswordHasherRequired,
+	RandomSourceRequired,
 	resetRuntime,
 	SyncVerifyUnsupported,
 } from "./std/runtime";

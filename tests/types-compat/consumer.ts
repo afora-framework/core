@@ -33,6 +33,11 @@ import {
 	wrapProvider,
 } from "@afora/core";
 import type { IRepositoryProvider } from "@afora/core/adapters";
+import {
+	blueprintOf as clientBlueprintOf,
+	listOf as clientListOf,
+	type ParseResult,
+} from "@afora/core/client";
 import { type SliceMask, sliceOf } from "@afora/core/experimental";
 import { type ContractRunner, providerContract } from "@afora/core/testing";
 import { Type } from "typebox";
@@ -148,6 +153,11 @@ const UserNotCreated = exceptionOf({
 export const exception: Exception = new UserNotCreated({
 	source: "CreateUser",
 });
+// A member of ExceptionLayers is a type too, as code written for 27.0 uses it.
+export const serviceLayer: ExceptionLayers.Service = ExceptionLayers.Service;
+export const useCaseLayer: { layer: ExceptionLayers.UseCase } = {
+	layer: ExceptionLayers.UseCase,
+};
 
 const guarded = guard(
 	{ layer: ExceptionLayers.UseCase, source: "CreateUser" },
@@ -435,6 +445,7 @@ import {
 	entityOf as appEntityOf,
 	applicationOf as appOf,
 	repositoryOf as appRepositoryOf,
+	type RepositoryInstance,
 } from "@afora/core";
 
 const AppUser = appEntityOf(appBlueprintOf((ctx) => ({ name: ctx.string })));
@@ -449,6 +460,20 @@ const AuthApp = appOf({
 });
 const ChildApp = appOf({ name: "child", extends: [AuthApp] });
 const sameUsers: typeof AppUsers = ChildApp.repositories.AppUsers;
+const namedUsers: RepositoryInstance<typeof AppUsers> =
+	ChildApp.repositories.AppUsers;
+const namedFrom: Equals<
+	RepositoryInstance<typeof AppUsers>,
+	typeof AppUsers
+> = true;
+async function firstUser(users: RepositoryInstance<typeof AppUsers>) {
+	return users.create({ name: "Ana" });
+}
+void namedUsers;
+void namedFrom;
+void firstUser;
+// @ts-expect-error not a repository
+export type NotARepository = RepositoryInstance<string>;
 const extendedUsers: typeof AppUsers = appOf({ name: "x" }).extend(AuthApp)
 	.repositories.AppUsers;
 void sameUsers;
@@ -778,3 +803,38 @@ export const numberedFind: Equals<
 	Parameters<typeof numberedRepository.findById>[0],
 	number
 > = true;
+
+// The client entry gives the same blueprints: one made there is a field, a
+// list item and a record of the main entry, with the same inferred value.
+const ClientTag = clientBlueprintOf((ctx) => ({ label: ctx.string }));
+class Tagged extends recordOf(
+	blueprintOf(() => ({ tag: ClientTag, tags: clientListOf(ClientTag) })),
+) {}
+export const taggedLabel: string = new Tagged({
+	tag: { label: "a" },
+	tags: [],
+}).tag.label;
+export const clientParse: Equals<
+	ReturnType<typeof ClientTag.safeParse>,
+	ParseResult<{ label: string }>
+> = true;
+
+// #246: a use case dependency is assignable to RepositoryInstance of its declaration.
+class UsesUsers extends useCaseOf({
+	name: "UsesUsers",
+	blueprint: appBlueprintOf((ctx) => ({ name: ctx.string })),
+	response: appBlueprintOf((ctx) => ({ id: ctx.string })),
+	dependencies: { users: AppUsers },
+}) {
+	override async execute({ users = this.dependencies.users } = {}) {
+		const shared: RepositoryInstance<typeof AppUsers> = this.dependencies.users;
+		const created = await firstUser(shared);
+		const same: Equals<
+			typeof users,
+			RepositoryInstance<typeof AppUsers>
+		> = true;
+		void same;
+		return { id: created.id };
+	}
+}
+export const usesUsers = UsesUsers;

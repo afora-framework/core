@@ -229,6 +229,7 @@ describe("catalog", () => {
 	test("lists the layers and the core exceptions", () => {
 		const c = catalog();
 		expect(c.exceptionLayers).toContain("use-case");
+		expect(c.exceptionLayers).toContain("service");
 		expect(c.coreExceptions).toContain("RepositoryUniqueViolation");
 		expect(c.coreExceptions).not.toContain("Exception");
 		expect(c.reservedDeclarationNames).toContain("RepositoryUniqueViolation");
@@ -248,6 +249,14 @@ describe("validation", () => {
 	};
 	const steps = (copy: Draft, name = "Register") =>
 		copy.useCases[name].implementation.steps as Draft[];
+
+	test("an exception may declare the layer service (#187)", () => {
+		const spec = edit((c) => {
+			c.exceptions.InvalidCredentials.layer = "service";
+		});
+		expect(codes(spec)).toEqual([]);
+		expect(Value.Check(specSchema, spec)).toBe(true);
+	});
 
 	const table: [string, (copy: Draft) => void, string][] = [
 		[
@@ -556,6 +565,25 @@ describe("validation", () => {
 		});
 	}
 
+	test("follows the keys of an amount of money that carries its currency", () => {
+		const withMoney = (args: string[]) =>
+			codes(
+				edit((c) => {
+					c.useCases.Register.input.fields.total = { money: {} };
+					c.useCases.Register.input.fields.price = {
+						money: { currency: "BRL" },
+					};
+					steps(c)[0].args = args;
+				}),
+			).filter((code) => code.startsWith("unknown_key"));
+		expect(withMoney(["$input.total.amount"])).toEqual([]);
+		expect(withMoney(["$input.total.currency"])).toEqual([]);
+		expect(withMoney(["$input.price"])).toEqual([]);
+		const at = "unknown_key@useCases.Register.implementation.steps.0.args";
+		expect(withMoney(["$input.total.cents"])).toEqual([at]);
+		expect(withMoney(["$input.price.amount"])).toEqual([at]);
+	});
+
 	test("forEachPage is not a step, with the reason", () => {
 		const issues = validateSpec(
 			edit((c) => (steps(c)[0].find = "users.forEachPage")),
@@ -736,6 +764,21 @@ describe("generation", () => {
 		expect(tsc.output).toBe("");
 		expect(tsc.code).toBe(0);
 	}, 120_000);
+
+	test("an exception of the interface layer validates and generates (#187)", () => {
+		const spec = JSON.parse(JSON.stringify(accounts));
+		spec.exceptions.BadGateway = {
+			layer: "interface",
+			message: "The gateway failed.",
+		};
+		expect(catalog().exceptionLayers).toContain("interface");
+		expect(validateSpec(spec)).toEqual([]);
+		expect(Value.Check(specSchema, spec)).toBe(true);
+		const files = generate(spec);
+		const generated = files.map((f) => f.contents).join("\n");
+		expect(generated).toContain("BadGateway");
+		expect(generated).toContain("ExceptionLayers.Interface");
+	});
 
 	test("an import whose name is taken is aliased", () => {
 		const spec = JSON.parse(JSON.stringify(accounts));

@@ -10,6 +10,7 @@ import {
 	specSchema,
 	writeGenerated,
 } from "@afora/codegen";
+import { dirname } from "node:path/posix";
 import { type TSchema, Type } from "typebox";
 import {
 	applicationOf,
@@ -24,8 +25,11 @@ import {
 } from "./project-view";
 import {
 	codegenOptionsOf,
+	dependentIssues,
 	type Project,
 	readSpec,
+	type SpecFile,
+	targetSpec,
 	validateInProject,
 	writeSpec,
 } from "./spec-file";
@@ -86,9 +90,11 @@ function issuesResult(issues: SpecIssue[]) {
 /** The spec to work on: the file, else the one extracted from the configured application, else an empty one. */
 async function currentSpec(
 	project: Project,
+	file: SpecFile,
 ): Promise<{ spec: Spec; source: "file" | "app" | "new" }> {
-	const spec = await readSpec(project);
+	const spec = await readSpec(project, file);
 	if (spec) return { spec, source: "file" };
+	if (!file.isRoot) throw new ToolError(`${file.path} cannot be read.`);
 	if (project.app) {
 		return {
 			spec: await extractFromApp(project.root, project.app),
@@ -124,8 +130,13 @@ function nameOf(value: unknown): string {
 }
 
 /** Saves `spec` if it validates; otherwise reports why and writes nothing. */
-async function saveIfValid(project: Project, spec: Spec, extra: Json = {}) {
-	const { issues } = await validateInProject(project, spec);
+async function saveIfValid(
+	project: Project,
+	file: SpecFile,
+	spec: Spec,
+	extra: Json = {},
+) {
+	const { issues } = await validateInProject(project, spec, file);
 	if (issues.length > 0) {
 		return {
 			written: false,
@@ -134,15 +145,31 @@ async function saveIfValid(project: Project, spec: Spec, extra: Json = {}) {
 			...extra,
 		};
 	}
-	await writeSpec(project, spec);
-	return { written: true, path: "afora.json", ...issuesResult([]), ...extra };
+	await writeSpec(project, spec, file);
+	// The change is the extended spec's own valid state: it is written, and
+	// what it breaks in the specs that extend it is reported.
+	const broken = await dependentIssues(project, file);
+	return {
+		written: true,
+		path: file.path,
+		...issuesResult(broken),
+		...(broken.length > 0 ? { note: brokenNote(file) } : {}),
+		...extra,
+	};
 }
+
+const brokenNote = (file: SpecFile) =>
+	`${file.path} was written: it is valid on its own. The issues are in the specs that extend it (each names its file in \`spec\`): change them, or ${file.path} again.`;
+
+/** The `spec` argument of the tools that work on one spec file. */
+const SPEC_PATH_DESCRIPTION =
+	"The spec to work on: the path, from the project directory, of afora.json (the default) or of a spec it extends, at any depth (e.g. packages/lib/afora.json). A spec it does not extend is refused.";
 
 export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_catalog",
 		description:
-			"What an afora.json can use, read from @afora/core: the Std properties (type, flags sensitive/unique/optional, and the `with` options each accepts), factories (enum), the Std record plugins (keys they add, unique/sensitive/change keys, methods), reserved record/entity keys, identity keys and the repository action rules. The `providers` list is what `provider.use` may name; `exceptionLayers` and `coreExceptions` are what an exception's `layer` and a use case's `errors` may use; `stages` (select, openapi and the ones given to the server with --stages) are what an output's `pipe` may name with `transform` or `sink`; `policies` (publishEvents and the ones given with --policies) are what a command's `events` may name with `policy`. Call this first; do not guess property names.",
+			"What an afora.json can use, read from @afora/core: the Std properties (type, flags sensitive/unique/optional, and the `with` options each accepts), factories (enum, file, money), the Std record plugins (keys they add, unique/sensitive/change keys, methods), reserved record/entity keys, identity keys and the repository action rules. The `providers` list is what `provider.use` may name; `exceptionLayers` and `coreExceptions` are what an exception's `layer` and a use case's `errors` may use; `stages` (select, openapi and the ones given to the server with --stages) are what an output's `pipe` may name with `transform` or `sink`; `policies` (publishEvents and the ones given with --policies) are what a command's `events` may name with `policy`. Call this first; do not guess property names.",
 		inputSchema: {
 			type: "object",
 			properties: {},
@@ -178,24 +205,28 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_read",
 		description:
-			"Reads the project's afora.json, with its validation issues. If there is none and the server was started with --app, returns the spec extracted from that application's code (not written). Use it before editing.",
+			"Reads the project's afora.json, or with `spec` a spec it extends, with its validation issues. If there is no afora.json and the server was started with --app, returns the spec extracted from that application's code (not written). Use it before editing.",
 		inputSchema: {
 			type: "object",
-			properties: {},
+			properties: {
+				spec: { type: "string", description: SPEC_PATH_DESCRIPTION },
+			},
 			additionalProperties: false,
 		},
 		readOnly: true,
-		async handle(_args, project) {
-			const spec = await readSpec(project);
+		async handle(args, project) {
+			const file = await targetSpec(project, args.spec);
+			const spec = await readSpec(project, file);
 			if (spec) {
-				const { issues } = await validateInProject(project, spec);
+				const { issues } = await validateInProject(project, spec, file);
 				return {
 					source: "file",
-					path: "afora.json",
+					path: file.path,
 					spec,
 					...issuesResult(issues),
 				};
 			}
+			if (!file.isRoot) throw new ToolError(`${file.path} cannot be read.`);
 			if (project.app) {
 				const extracted = await extractFromApp(project.root, project.app);
 				return {
@@ -215,7 +246,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_project",
 		description:
-			"The project as a map, without writing anything: its entities and repositories, every operation (command, use case, how it is implemented: steps, code or a standard use case, its declared route and access), and each output with the route every operation is served at (method, path, status, and whether the sink, the use case or the default decided it) and who may call it (public, open, authenticated, scopes, owner). `notes` point at what deserves a look: operations left open beside protected ones, operations that will answer 401 for lack of an authenticator, commands no output serves. Read from the running application when the server was started with --app or `app` is given (this imports the module in a Bun subprocess, and works on code written by hand, with no afora.json); from afora.json otherwise. `source` chooses: `file` reads afora.json even when there is an application, `app` the application. When the project has both, the result has `drift`: where the application and afora.json say different things (declarations in only one of them, an operation implemented, routed or protected differently, another path in an output), so a spec that fell behind the code, or code that was not regenerated, is seen at once; `compare: false` skips it (and does not import the application when reading the file). Call it before adding a use case or a route, to see what exists and which paths are taken.",
+			"The project as a map, without writing anything: its entities (with `id`: the strategy of their ids and the type on the wire, string or integer) and repositories, every operation (command, use case, how it is implemented: steps, code or a standard use case, its declared route and access, and `ids`: the paths of its input and response that hold an id, such as `id`, `authorId`, `item.id` or `items[].id`, each with its wire type), and each output with the route every operation is served at (method, path, status, and whether the sink, the use case or the default decided it) and who may call it (public, open, authenticated, scopes, owner). `notes` point at what deserves a look: operations left open beside protected ones, operations that will answer 401 for lack of an authenticator, commands no output serves. `advice` lists, as `{ code, path, message }`, what the core has that the project does not use (`scans_allowed`, `update_not_versioned`, `use_case_wraps_client`), never an error. Read from the running application when the server was started with --app or `app` is given (this imports the module in a Bun subprocess, and works on code written by hand, with no afora.json); from afora.json otherwise (a stage that afora.json names by an import is read from the application, when there is one and `compare` is not false, matched by output name and position in the pipe). `source` chooses: `file` reads afora.json even when there is an application, `app` the application. When the project has both, the result has `drift`: where the application and afora.json say different things (declarations in only one of them, an operation implemented, routed or protected differently, another path in an output, an entity whose ids are made another way), so a spec that fell behind the code, or code that was not regenerated, is seen at once; `compare: false` skips it (and does not import the application when reading the file). Call it before adding a use case or a route, to see what exists and which paths are taken.",
 		inputSchema: json(
 			Type.Object(
 				{
@@ -259,8 +290,33 @@ export const tools: readonly ToolDefinition[] = [
 				);
 			}
 			const spec = await readSpec(project);
-			const fromFile = spec ? projectViewOfSpec(spec) : undefined;
 			const inherits = (spec?.extends?.length ?? 0) > 0;
+			/** The description of the application, read once; undefined when it cannot be. */
+			let described: Promise<unknown> | undefined;
+			const describedApp = () => {
+				if (!app) return Promise.resolve(undefined);
+				described ??= describeApp(project.root, app);
+				return described;
+			};
+			/** Stages named by an import are opaque in the file: the application tells which they are. */
+			const hasImportedStage = Object.values(
+				(spec as { outputs?: Record<string, { pipe?: unknown[] }> } | undefined)
+					?.outputs ?? {},
+			).some((output) =>
+				(output?.pipe ?? []).some(
+					(stage) =>
+						typeof stage === "object" &&
+						stage !== null &&
+						typeof (stage as { import?: unknown }).import === "string",
+				),
+			);
+			const knownApplication =
+				spec && app && args.compare !== false && hasImportedStage
+					? await describedApp().catch(() => undefined)
+					: undefined;
+			const fromFile = spec
+				? projectViewOfSpec(spec, knownApplication)
+				: undefined;
 			/** The differences between the two, when the project has both and they can be read. */
 			const driftOf = async (
 				application?: ReturnType<typeof projectViewOfDescription>,
@@ -268,8 +324,7 @@ export const tools: readonly ToolDefinition[] = [
 				if (args.compare === false || !app || !fromFile) return {};
 				try {
 					const fromApp =
-						application ??
-						projectViewOfDescription(await describeApp(project.root, app));
+						application ?? projectViewOfDescription(await describedApp());
 					const differences = projectDifferences(fromApp, fromFile, inherits);
 					return {
 						drift: {
@@ -288,9 +343,7 @@ export const tools: readonly ToolDefinition[] = [
 				}
 			};
 			if (app && source !== "file") {
-				const view = projectViewOfDescription(
-					await describeApp(project.root, app),
-				);
+				const view = projectViewOfDescription(await describedApp());
 				return { source: "app", app, ...view, ...(await driftOf(view)) };
 			}
 			if (!spec) {
@@ -359,13 +412,17 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_validate",
 		description:
-			"Validates a spec without writing anything and returns the issues ({ path, code, message }). Pass `spec` to check a draft, or omit it to check the afora.json on disk. Rules covered (use cases: references, dependency kinds, errors registered or core, every step rule with the codes unknown_step, invalid_reference, unbound_reference, unknown_key, unknown_dependency, unknown_action, write_in_find, undeclared_error, missing_return, misplaced_return, invalid_step_name, invalid_class, invalid_change_key, invalid_value, invalid_import; commands: unknown_use_case, invalid_use_cases, invalid_operation, invalid_events, event_error_requires_after_commit, unknown_event_policy, invalid_event_policy_options, unknown_publisher; publishers: invalid_publishers, invalid_import; services: invalid_services, invalid_name, duplicate_name, invalid_import; outputs: unknown_command, invalid_commands, invalid_pipe, invalid_stage, unknown_stage, stage_kind_mismatch, sink_not_last, invalid_stage_options, invalid_statuses, invalid_status, unknown_exception): unknown references, name collisions, cycles, reserved and identity keys, unique/sensitive/change naming missing keys, repository action rules (findBy only for unique keys, findManyBy only for non-unique; findMany, exists, findPage need no key), providers (unknown_provider, invalid_provider, invalid_import), relations covering the entities held, invalid `with` options.",
+			"Validates a spec without writing anything and returns the issues ({ path, code, message }). Pass `spec` as an object to check a draft, as a string (the path of afora.json or of a spec it extends, at any depth) to check that file on disk, or omit it to check the afora.json on disk. A spec the root extends is checked in its own chain, and so is every spec that extends it: their issues carry `spec`, the file they are in. Rules covered (use cases: references, dependency kinds, errors registered or core, every step rule with the codes unknown_step, invalid_reference, unbound_reference, unknown_key, unknown_dependency, unknown_action, write_in_find, undeclared_error, missing_return, misplaced_return, invalid_step_name, invalid_class, invalid_change_key, invalid_value, invalid_import; commands: unknown_use_case, invalid_use_cases, invalid_operation, invalid_events, event_error_requires_after_commit, unknown_event_policy, invalid_event_policy_options, unknown_publisher; publishers: invalid_publishers, invalid_import; services: invalid_services, invalid_name, duplicate_name, invalid_import; outputs: unknown_command, invalid_commands, invalid_pipe, invalid_stage, unknown_stage, stage_kind_mismatch, sink_not_last, invalid_stage_options, invalid_statuses, invalid_status, unknown_exception): unknown references, name collisions, cycles, reserved and identity keys, unique/sensitive/change naming missing keys, repository action rules (findBy only for unique keys, findManyBy only for non-unique; findMany, exists, findPage need no key), providers (unknown_provider, invalid_provider, invalid_import), relations covering the entities held, invalid `with` options.",
 		inputSchema: {
 			type: "object",
 			properties: {
 				spec: {
-					...specInput(),
-					description: "A draft spec. Omit to validate afora.json on disk.",
+					anyOf: [
+						{ ...specInput(), description: "A draft spec." },
+						{ type: "string", description: SPEC_PATH_DESCRIPTION },
+					],
+					description:
+						"A draft spec (an object), or the path of a spec file of the project (a string). Omit to validate afora.json on disk.",
 				},
 			},
 			additionalProperties: false,
@@ -373,12 +430,22 @@ export const tools: readonly ToolDefinition[] = [
 		},
 		readOnly: true,
 		async handle(args, project) {
-			const spec = args.spec ?? (await readSpec(project));
-			if (spec === undefined) {
-				throw new ToolError("There is no afora.json to validate; pass `spec`.");
+			if (typeof args.spec === "object" && args.spec !== null) {
+				const { issues } = await validateInProject(project, args.spec);
+				return issuesResult(issues);
 			}
-			const { issues } = await validateInProject(project, spec);
-			return issuesResult(issues);
+			const file = await targetSpec(project, args.spec);
+			const spec = await readSpec(project, file);
+			if (spec === undefined) {
+				throw new ToolError(
+					`There is no ${file.path} to validate; pass \`spec\`.`,
+				);
+			}
+			const { issues } = await validateInProject(project, spec, file);
+			return issuesResult([
+				...issues,
+				...(await dependentIssues(project, file)),
+			]);
 		},
 	},
 	{
@@ -400,11 +467,12 @@ export const tools: readonly ToolDefinition[] = [
 				},
 				declaration: {
 					description:
-						'The declaration. property: { base, with? } | { enum } | { opaque, import }. blueprint/environment: { fields }. record/entity: { fields, unique?, sensitive?, change?, plugins? }; an entity also takes events?: { onCreate?, onUpdate?, onDelete? }, each "name" | { name, handler?: { import } } or a list of them. repository: { entity, actions, provider?, deletion?: hard | soft, relations?, environments? }. exception: { layer, message? }. useCase: { description?, tags?, deprecated?, input, response, context?, dependencies?, errors?, implementation: { steps: [...] } | { import: "../handlers/x.ts#Name" } } (see the guide for steps). command: { description?, tags?, context?, useCases: { op: "UseCaseName" }, transaction?, events?: "after-commit" | "manual" | { policy, options? } | { import }, onEventError?: { import } }. output: { commands: [names], statuses?: { ExceptionName: 400-599 }, pipe: [{ transform, options? } | { sink, options? } | { import }] }. provider: "inMemory" | { use, options? } | { import: "./file.ts#name" } | "<key>" of the top-level `providers` (the application provider and the named `providers` are top-level keys of the spec: afora_spec_write). A use case dependency can also be "Logger" or a key of the top-level `services` ({ name: { import } }, the factory of each service, run once per call); the top-level `log` is { level?, providers: ["json" | "console" | { import }] }; the top-level `publishers` is { key: { import } }, where event policies such as publishEvents publish.',
+						'The declaration. property: { base, with? } | { enum } | { file } | { money } | { opaque, import }. blueprint/environment: { fields }. record/entity: { fields, unique?, sensitive?, change?, plugins?, implementation?: { import } }; an entity also takes events?: { onCreate?, onUpdate?, onDelete?, emits? }, each "name" | { name, handler?: { import } } or a list of them. repository: { entity, actions, provider?, deletion?: hard | soft, relations?, environments? }. exception: { layer, message? }. useCase: { description?, tags?, deprecated?, input, response, context?, dependencies?, errors?, implementation: { steps: [...] } | { import: "../handlers/x.ts#Name" } } (see the guide for steps). command: { description?, tags?, context?, useCases: { op: "UseCaseName" }, transaction?, events?: "after-commit" | "manual" | { policy, options? } | { import }, onEventError?: { import } }. output: { commands: [names], statuses?: { ExceptionName: 400-599 }, pipe: [{ transform, options? } | { sink, options? } | { import }] }. provider: "inMemory" | { use, options? } | { import: "./file.ts#name" } | "<key>" of the top-level `providers` (the application provider and the named `providers` are top-level keys of the spec: afora_spec_write). A use case dependency can also be "Logger" or a key of the top-level `services` ({ name: { import } }, the factory of each service, run once per call); the top-level `log` is { level?, providers: ["json" | "console" | { import }] }; the top-level `publishers` is { key: { import } }, where event policies such as publishEvents publish.',
 					anyOf: Object.values(declarationSchemas).map((schema) =>
 						json(schema),
 					),
 				},
+				spec: { type: "string", description: SPEC_PATH_DESCRIPTION },
 			},
 			required: ["kind", "name", "declaration"],
 			additionalProperties: false,
@@ -422,7 +490,8 @@ export const tools: readonly ToolDefinition[] = [
 			) {
 				throw new ToolError("`declaration` must be a JSON object.");
 			}
-			const { spec, source } = await currentSpec(project);
+			const file = await targetSpec(project, args.spec);
+			const { spec, source } = await currentSpec(project, file);
 			const collection = COLLECTION_OF[kind];
 			const existing = (spec as unknown as Json)[collection] as
 				| Json
@@ -431,7 +500,7 @@ export const tools: readonly ToolDefinition[] = [
 				...spec,
 				[collection]: { ...(existing ?? {}), [name]: declaration },
 			} as unknown as Spec;
-			return saveIfValid(project, next, {
+			return saveIfValid(project, file, next, {
 				action: existing && name in existing ? "replaced" : "added",
 				kind,
 				name,
@@ -446,12 +515,15 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_remove",
 		description:
-			"Removes ONE declaration from afora.json, validates the whole spec and writes only if it stays valid (so remove what depends on it first: a repository before its entity, an entity before the blueprint it uses is not needed, but anything referencing it must go or change).",
+			"Removes ONE declaration from afora.json (or, with `spec`, from a spec it extends), validates the whole spec and writes only if it stays valid (so remove what depends on it first: a repository before its entity, an entity before the blueprint it uses is not needed, but anything referencing it must go or change). A spec it extends is written when it stays valid on its own; what the removal breaks in the specs that extend it comes back in `issues`, each with its file in `spec`.",
 		inputSchema: json(
 			Type.Object(
 				{
 					kind: Type.Union(KINDS.map((kind) => Type.Literal(kind))),
 					name: Type.String(),
+					spec: Type.Optional(
+						Type.String({ description: SPEC_PATH_DESCRIPTION }),
+					),
 				},
 				{ additionalProperties: false },
 			),
@@ -460,21 +532,22 @@ export const tools: readonly ToolDefinition[] = [
 		async handle(args, project) {
 			const kind = kindOf(args.kind);
 			const name = nameOf(args.name);
-			const { spec } = await currentSpec(project);
+			const file = await targetSpec(project, args.spec);
+			const { spec } = await currentSpec(project, file);
 			const collection = COLLECTION_OF[kind];
 			const existing = (spec as unknown as Json)[collection] as
 				| Json
 				| undefined;
 			if (!existing || !(name in existing)) {
 				throw new ToolError(
-					`There is no ${kind} named "${name}" in afora.json.`,
+					`There is no ${kind} named "${name}" in ${file.path}.`,
 				);
 			}
 			const { [name]: _removed, ...rest } = existing;
 			const next = { ...spec } as unknown as Json;
 			if (Object.keys(rest).length > 0) next[collection] = rest;
 			else delete next[collection];
-			return saveIfValid(project, next as unknown as Spec, {
+			return saveIfValid(project, file, next as unknown as Spec, {
 				action: "removed",
 				kind,
 				name,
@@ -484,17 +557,23 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_write",
 		description:
-			"Replaces the whole afora.json with `spec` (validated first; invalid specs are not written). Use it to create the spec in one go or to save one from afora_extract.",
+			"Replaces the whole afora.json with `spec` (validated first; invalid specs are not written). Use it to create the spec in one go or to save one from afora_extract. With `path`, replaces that spec the root extends instead; it is written when valid on its own, and what it breaks in the specs that extend it comes back in `issues`, each with its file in `spec`.",
 		inputSchema: {
 			type: "object",
-			properties: { spec: specInput() },
+			properties: {
+				spec: specInput(),
+				path: { type: "string", description: SPEC_PATH_DESCRIPTION },
+			},
 			required: ["spec"],
 			additionalProperties: false,
 			$defs: FIELD_DEFS,
 		},
 		readOnly: false,
 		async handle(args, project) {
-			return saveIfValid(project, asSpec(args.spec), { action: "replaced" });
+			const file = await targetSpec(project, args.path, "path");
+			return saveIfValid(project, file, asSpec(args.spec), {
+				action: "replaced",
+			});
 		},
 	},
 	{
@@ -512,24 +591,37 @@ export const tools: readonly ToolDefinition[] = [
 							description: "Run tsc after writing. Default true.",
 						}),
 					),
+					spec: Type.Optional(
+						Type.String({
+							description: `${SPEC_PATH_DESCRIPTION} Its files go under its output.dir, from its own directory.`,
+						}),
+					),
 				},
 				{ additionalProperties: false },
 			),
 		),
 		readOnly: false,
 		async handle(args, project) {
-			const spec = await readSpec(project);
+			const file = await targetSpec(project, args.spec);
+			const spec = await readSpec(project, file);
 			if (!spec) {
 				throw new ToolError(
-					"There is no afora.json to generate from. Create it with afora_spec_write or afora_spec_upsert.",
+					`There is no ${file.path} to generate from. Create it with afora_spec_write or afora_spec_upsert.`,
 				);
 			}
-			const { extended, issues } = await validateInProject(project, spec);
+			const { extended, issues } = await validateInProject(project, spec, file);
 			if (issues.length > 0)
 				return { generated: false, ...issuesResult(issues) };
+			// The output.dir of a spec is relative to its own directory.
+			const home = dirname(file.path);
 			let files: ReturnType<typeof generate>;
 			try {
-				files = generate(spec, extended, codegenOptionsOf(project));
+				files = generate(spec, extended, codegenOptionsOf(project)).map(
+					(generated) =>
+						home === "."
+							? generated
+							: { ...generated, path: `${home}/${generated.path}` },
+				);
 			} catch (error) {
 				if (error instanceof InvalidSpecError) {
 					return { generated: false, ...issuesResult([...error.issues]) };

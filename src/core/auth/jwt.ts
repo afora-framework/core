@@ -1,3 +1,4 @@
+import { currentTime } from "../clock";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { exceptionOf } from "../exception/exception";
 import type { JsonValue } from "../json";
@@ -19,6 +20,12 @@ const HASHES: Readonly<Record<JwtAlgorithm, string>> = {
 };
 const MIN_SECRET = 32;
 const DEFAULT_EXPIRES_IN = 900;
+/**
+ * The claim of a token that holds the token version of its entity (the
+ * `token.versionFrom` of `login`), which `refresh` and `auth.check` compare
+ * with the one stored.
+ */
+export const VERSION_CLAIM = "ver";
 /** The claims of a token that are not claims of the caller. */
 export const REGISTERED: ReadonlySet<string> = new Set([
 	"sub",
@@ -239,7 +246,7 @@ export function jwtOf(options: JwtOptions): Jwt {
 			for (const [key, value] of Object.entries(subject.claims ?? {})) {
 				if (isClaimName(key)) claims[key] = value;
 			}
-			const now = Math.floor(Date.now() / 1000);
+			const now = Math.floor(currentTime() / 1000);
 			const payload = {
 				...claims,
 				sub: subject.subject,
@@ -276,7 +283,7 @@ export function jwtOf(options: JwtOptions): Jwt {
 			);
 			const payload = valid ? jsonOf(body) : undefined;
 			if (!payload) return refused();
-			const now = Math.floor(Date.now() / 1000);
+			const now = Math.floor(currentTime() / 1000);
 			const { sub, scope, exp, nbf, iss, aud, use } = payload;
 			if (
 				typeof sub !== "string" ||

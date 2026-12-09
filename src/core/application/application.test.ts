@@ -586,3 +586,51 @@ describe("applicationOf", () => {
 		});
 	});
 });
+
+describe("describe() of an entity with a class of its own", () => {
+	const Made = entityOf(
+		blueprintOf((ctx) => ({ status: ctx.string })),
+		{ name: "Booking", change: ["status"] },
+	);
+	const entitiesOf = (Booking: typeof Made) =>
+		describeOf(applicationOf({ name: "booking", entities: { Booking } }))
+			.entities.Booking;
+
+	test("the class entityOf made, or an empty subclass, is generated", () => {
+		class Empty extends Made {}
+		expect(entitiesOf(Made)).not.toHaveProperty("implementation");
+		expect(entitiesOf(Empty)).not.toHaveProperty("implementation");
+	});
+
+	test("a subclass with methods, directly or over an empty base, is a class", () => {
+		class Booking extends Made {
+			confirm() {
+				this.change.status("confirmed");
+			}
+		}
+		class Base extends Made {}
+		class Over extends Base {
+			get label() {
+				return "booking";
+			}
+		}
+		expect(entitiesOf(Booking).implementation).toBe("class");
+		expect(entitiesOf(Over).implementation).toBe("class");
+	});
+
+	test("a record is marked only when its class declares members (#200)", () => {
+		const Made = recordOf(blueprintOf((ctx) => ({ body: ctx.string })));
+		class Plain extends Made {}
+		class Note extends Made {
+			shout() {
+				return "!";
+			}
+		}
+		const recordsOf = (record: typeof Made) =>
+			describeOf(applicationOf({ name: "notes", records: { Note: record } }))
+				.records.Note;
+		expect(recordsOf(Made)).not.toHaveProperty("implementation");
+		expect(recordsOf(Plain)).not.toHaveProperty("implementation");
+		expect(recordsOf(Note).implementation).toBe("class");
+	});
+});

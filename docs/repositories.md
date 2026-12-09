@@ -146,7 +146,7 @@ export async function handler(_event: unknown, context: Context) {
 
 `findPage` reads the items and the total with two provider calls, so they are not an atomic snapshot unless the provider runs them in a transaction. `findBy<Key>`, `findManyBy<Key>` and `count` are queries too. By default reads leave out deleted rows when `deletion` is `"soft"`; with `"hard"` (the default) they see every row that exists, as before. `withDeleted: true` includes soft-deleted rows, and never makes a deleted entity mutable again.
 
-`create` takes an entity or the input that builds one. `delete` takes an entity or an id, calls `destroy()` (so `onDelete` is queued) and gives the entity. Entities read back are rebuilt from their stored value, with their identity, so they do not queue `onCreate` again. `update` and `delete` check that the entity they get is an instance of the repository's entity: `Posts.update(user)` throws `InvalidRepositoryEntity` (Repository layer) before the provider is called.
+`create` takes an entity or the input that builds one. `delete` takes an entity or an id, calls `destroy()` (so `onDelete` is queued) and gives the entity; in an application, it also deletes or is refused by the children of the entity (see [Parents](#parents)). Entities read back are rebuilt from their stored value, with their identity, so they do not queue `onCreate` again. `update` and `delete` check that the entity they get is an instance of the repository's entity: `Posts.update(user)` throws `InvalidRepositoryEntity` (Repository layer) before the provider is called.
 
 `repositoryOf({ entity, actions, deletion: "hard" | "soft" })` defaults to `"hard"`: deletion physically removes the stored row. With `"soft"`, deletion persists `deletedAt` through the provider's `update`. Finds and counts exclude these rows; unique values remain occupied. A relation pointing to a soft-deleted entity still loads it, deleted (`isDeleted` is true and it no longer changes): an order keeps its deleted product. Soft reads send `withDeleted: false` to the provider, and soft `delete` requires `update` instead of `remove`. `app.describe()` includes each repository's resolved `deletion` mode.
 
@@ -207,7 +207,7 @@ await Counters.increment(
 
 Without `create`, an id that holds no entity (or a soft-deleted one) throws `RepositoryEntityNotFound`. With `create`, the missing entity is built through the entity class from `create` and the given id, each delta added to its value (0 when left out), so it is validated, gets its identity (`version: 1`) and queues `onCreate`; the provider inserts it, and a concurrent call that inserted it first still gets its deltas added. A soft-deleted entity keeps its id, so `create` on one throws `RepositoryUniqueViolation`. On an entity that [expires](#records-that-expire), an expired record counts as absent: without `create` it is not found, and with it the record is replaced by a fresh one (new `createdAt` and `expiresAt`, `version: 1`, the deltas applied), which is how a rate-limit window starts again. The sum is validated when the entity is read back, not before it is stored: a property with a maximum is not a limit `increment` enforces. The provider needs `increment`, which `repositoryOf` checks when the action is declared, and advertises it with `capabilities.atomic`.
 
-**Providers.** A repository reads and writes through an `IRepositoryProvider` (v2), on plain unmasked values, each call getting a `context` with the `entity`, the repository `name`, its `unique` keys, `env` and, for an entity that expires, `expiry` (`{ key }`). Writing a provider is adapter work: `IRepositoryProvider`, `RepositoryContext`, `RepositoryData`, `ProviderQuery` and `ProviderCapabilities` are imported from `@afora/core/adapters` (see [API tiers](api-tiers.md)).
+**Providers.** A repository reads and writes through an `IRepositoryProvider` (v2), on plain unmasked values, each call getting a `context` with the `entity`, the repository `name`, its `unique` keys, `env` and, for an entity that expires, `expiry` (`{ key }`). Writing a provider is adapter work: `IRepositoryProvider`, `RepositoryContext`, `RepositoryData`, `ProviderQuery` and `ProviderCapabilities` are imported from `@afora/core/adapters` (see [API tiers](api-tiers.md)). A provider that filters, orders and pages rows itself (a document store) takes the rules of `inMemoryProvider` from the same entry: `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery`. They used to be experimental, and `@afora/core/experimental` re-exports them, deprecated, for one release.
 
 <!-- docs:code context
 /* block */
@@ -219,6 +219,7 @@ const real = (provider: Provider): IRepositoryProvider => provider;
 ```ts
 import type {
 	IRepositoryProvider,
+	MigrationJournal,
 	ProviderCapabilities,
 	ProviderIncrementOptions,
 	ProviderMigrationResult,
@@ -270,6 +271,7 @@ interface Provider<Environment = unknown> {
 		context: RepositoryContext<Environment>,
 		plan: SchemaPlan,
 	): Promise<void | ProviderMigrationResult>; // see Schema evolution
+	readonly journal?: MigrationJournal; // the plans app.migrate applied, see Schema evolution
 }
 ```
 
@@ -286,6 +288,8 @@ A provider that sets `capabilities.expiry` leaves expired rows out of `findOne`,
 The bare `RepositoryQuery` uses string keys and stored values. Equality and `in` are mandatory, and a missing value (`undefined` or `null`) in `where`, also inside `in`, matches no row; a provider excludes rows with `deletedAt !== undefined` unless `withDeleted` is `true`, and, with `capabilities.expiry`, expired rows unless `withExpired` is `true`. A provider enforces `context.unique` (`RepositoryUniqueViolation`) and rejects an unknown id on `update` and `remove` (`RepositoryEntityNotFound`). Relations load with `findMany(context, { where: { id: { in: ids } } })` (the v1 `findIn` and the key/value signatures are gone). By default each repository gets its own `inMemoryProvider()`; repositories given the same provider share the table of their entity, which it keys by the name the entity declares (`name`, or a `static recordName`), as a database names its tables, and by the entity class for an entity without one (two such entities with the same class name keep separate tables). The optional `migrate(context, plan)` applies the structural part of a schema change before `app.migrate` rewrites the rows (see [Schema evolution](schema-evolution.md#providers)). A provider of `providersOf` (`provider: Providers.audit`) is resolved by each application to its own instance (see [Named providers](applications.md#named-providers)). `repositoryOf` checks that the provider has the methods its actions call.
 
 `transaction(run)` is optional: `run` gets a scoped provider whose writes commit when it resolves and roll back when it rejects; the scoped provider must not be used after `run` ends. `inMemoryProvider()` runs transactions on isolated snapshots, one at a time, makes other operations wait for the active one (so a rollback never discards unrelated writes), treats nested transactions through the scoped provider as savepoints, and clones data on write and read.
+
+`clear()` empties an `inMemoryProvider()` once no transaction is running: every table, with the `Serial` sequences starting again at 1. `clear(entity)` empties the table and the sequence of one entity, named as the provider keys it (the name it declares, its class name without one) or by its class. It is for tests that share one provider across a block (`beforeEach(() => provider.clear())`); the provider of a transaction has none, and a provider made by `spyProvider` or `wrapProvider` forwards it. A test of an application gets a new provider per test from `testApplicationOf` instead (see [Testing](testing.md#an-application-and-its-api)).
 
 `providerOf({ name, options = {}, create })` calls `create(options)` once and returns that provider unchanged, keeping an immutable JSON description out of band; `providerDescriptionOf(provider)` (from `@afora/core/experimental`) gives `{ kind: "provider", name, options }`, or `{ kind: "opaque" }` for a provider made without it. Empty names, non-JSON or cyclic options and non-providers throw `InvalidRepositoryDeclaration`. `app.describe()` reports `provider` for an application with an explicit provider and for each repository that declared its own; omitted providers stay omitted.
 
@@ -329,7 +333,7 @@ const Recoveries = repositoryOf({
 await Recoveries.findManyByUser(user); // or findManyByUser(user.id)
 ```
 
-**In applications.** An application with a `provider` (or a provider of `providersOf`) binds each repository it registers: `app.repositories.X`, and the use cases and commands of the application, read and write through it. From then on, the repository declared at module level throws `RepositoryUsedOutsideApplication` (layer `repository`) on every method, instead of reading another store: use `app.repositories.X`, run its use cases with `app.run` (or `app.useCase`), or give the repository of the application to `execute`. What it exposes besides its methods (`entity`, `actions`) still works, and so does a repository that no application with a provider registered, as in tests and scripts.
+**In applications.** An application with a `provider` (or a provider of `providersOf`) binds each repository it registers: `app.repositories.X`, and the use cases and commands of the application, read and write through it. From then on, the repository declared at module level throws `RepositoryUsedOutsideApplication` (layer `repository`) on every method, instead of reading another store: use `app.repositories.X`, run its use cases with `app.run` (or `app.useCase`), or give the repository of the application to `execute`. What it exposes besides its methods (`entity`, `actions`) still works, and so does a repository that no application with a provider registered, as in tests and scripts. While an application of `testApplicationOf(app, { strict: true })` runs, a write through such a repository throws `RepositoryWrittenOutsideApplication` instead (see [Testing](testing.md#an-application-and-its-api)).
 
 <!-- docs:code continue -->
 ```ts
@@ -368,6 +372,30 @@ class UsersRepository extends RepositoryOf(Users) {
 
 As a type, `RepositoryOf<typeof User, ["findById", "create"]>` is the repository with those methods.
 
+To name a repository you already declared, give its declaration to `RepositoryInstance`: `RepositoryInstance<typeof Users>` is the type of `app.repositories.Users` and of a use case dependency, so a helper that takes a repository stays in step with the actions it declares.
+
+<!-- docs:code context
+import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+
+class Setting extends entityOf(
+	blueprintOf((ctx) => ({ key: ctx.slug, value: ctx.text })),
+	{ unique: ["key"] },
+) {}
+const SettingsRepo = repositoryOf({
+	entity: Setting,
+	actions: ["findByKey", "create"],
+});
+-->
+```ts
+import type { RepositoryInstance } from "@afora/core";
+
+async function currentSettings(
+	settings: RepositoryInstance<typeof SettingsRepo>,
+) {
+	return settings.findByKey("platform");
+}
+```
+
 **In use cases.** A repository (or an instance of a class extending one) and an environment are dependencies of a use case, next to other use cases. The use case gets the repository's methods, usable only during execution; the events of the entities they take and give move to the use case. In a class extending a repository, the methods call each other through the use case too (`this.create` inside `revokeAllOf`): their events move to it, and what `execute` replaces is replaced there as well. Only the events of entities of the repository's own class move; the entities it holds (`post.author`) leave theirs to their own repository. Two limits: `#private` members do not work in the methods the use case calls, and an arrow field calling `this.other` does not go through the use case (`super.other` does); a repository used by importing it is not tracked. It gets an environment's variables. `execute` replaces some methods of a repository with an object, and an environment with variables its blueprint accepts.
 
 <!-- docs:code continue -->
@@ -392,6 +420,62 @@ class Register extends useCaseOf({
 	}
 }
 ```
+
+## Parents
+
+A repository can name the parents of its entities: by the key of its entity that holds the id of the parent, the repository of the parent and what a delete of the parent does to them. Once an application registers both, the `delete` of the parent repository walks its children:
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+} from "@afora/core";
+
+class Course extends entityOf(blueprintOf((ctx) => ({ title: ctx.string }))) {}
+class Module extends entityOf(
+	blueprintOf((ctx) => ({ courseId: ctx.string, title: ctx.string })),
+) {}
+class Lesson extends entityOf(
+	blueprintOf((ctx) => ({ moduleId: ctx.string, title: ctx.string })),
+) {}
+
+const Courses = repositoryOf({ entity: Course, actions: ["create", "delete"] });
+const Modules = repositoryOf({
+	entity: Module,
+	actions: ["create", "findMany"],
+	deletion: "soft",
+	parents: { courseId: { repository: Courses, onDelete: "cascade" } },
+});
+const Lessons = repositoryOf({
+	entity: Lesson,
+	actions: ["create", "findMany"],
+	parents: { moduleId: { repository: Modules, onDelete: "cascade" } },
+});
+
+const School = applicationOf({
+	name: "school",
+	provider: inMemoryProvider(),
+	entities: { Course, Module, Lesson },
+	repositories: { Courses, Modules, Lessons },
+});
+
+const course = await School.repositories.Courses.create({ title: "Algebra" });
+await School.repositories.Courses.delete(course); // its modules (soft) and their lessons (hard) go with it
+```
+
+- `onDelete: "cascade"` deletes the children with the parent, and theirs in turn, at any depth. Each child is deleted as its own repository deletes: soft-deleted (`deletedAt` set) when it declares `deletion: "soft"`, removed otherwise, whatever the parent does. A child already soft-deleted is left as it is. A child reached through two parents is deleted once, and an expired one is deleted too.
+- `onDelete: "restrict"` refuses the delete while any child is left: it throws `RepositoryDeleteRestricted` (Repository layer; an output answers it with 409), with `details.child` (the repository holding them), `details.key` and `details.id` (the parent they hold). A soft-deleted or expired child does not hold its parent back. A restriction below a cascade counts too: deleting a course whose modules cascade is refused when a module still has lessons that restrict.
+- The delete reads first and writes after: every child is read, level by level (one `findMany` with `in` for each child repository and level, `findOne` for a restriction), and every restriction checked before anything is written; then the children are deleted, the deepest first, and the parent last. The `onDelete` events of the children are queued on the parent, after its own, so a use case publishes them with it.
+- The key holding the parent is a key of the entity with a single value, the id of the parent (an `Id`, a string, an integer...), not an entity, a record or a list (an entity held as a field is a reference, stored by its id, which a delete does not follow), nor an identity key. It may be optional: an entity without a parent is no one's child.
+- The parents cannot form a cycle: a parent repository whose entity, or the entity of any repository above it, is the entity of the child throws `InvalidRepositoryDeclaration`, as do an unknown key, a key that does not hold a single value, a `repository` not made by `repositoryOf` and an `onDelete` other than `"cascade"` and `"restrict"`. A tree of one entity (a category with a `parentId`) is not covered: delete its branches in a use case written by hand.
+- The children are found through the application: its `delete` knows the registered repositories that declare it their parent, and only those. A registered child whose parent repository is not registered throws `UnregisteredRepositoryDependency`. A declaration called outside an application deletes only its own entity.
+- Within a command with `transaction: true`, the whole delete is one transaction: a failure anywhere rolls back the parent and every child. The children are then reached by the transaction of the command, so they need the provider of the parent; a child on another provider makes the command throw `InvalidCommandDeclaration` (`A transaction needs every repository to share one provider`). Without a transaction the restrictions are still checked before any write, but the writes run one after another, so a failure midway leaves the ones already done.
+- The cascade does not check who owns the children, as a foreign-key cascade does not: every child holding the parent is deleted (or restricts the delete), whoever owns it. An `owner` on the `delete` use case checks the parent only.
+- `restore` brings back only the entity it is given: the children a soft delete reached stay deleted, to be restored one by one (and a child its own repository removed for good is gone).
+- `describe()` gives the parents of each repository that declares some, `parents: { courseId: { repository: "Courses", onDelete: "cascade" } }`, so a child left out of a cascade can be seen; an `afora.json` writes them as `repositories.<Name>.parents` (see [afora.json](afora-json.md#parents)).
 
 ## Indexes
 
@@ -426,9 +510,9 @@ await Entries.findCursor({
 });
 ```
 
-A query uses an index when every `where` key of the index holds a condition by equality (not `in`) and, when the query has an `orderBy`, its first order is the `orderBy` of the index (in either direction). Other conditions are filtered within it. When several match, the one with the most keys wins, the first declared on a tie. A key that is not a key of the entity, a sensitive key, an `orderBy` that is not scalar (a blueprint, a list or a record), a key listed twice and two indexes on the same keys and order throw `InvalidRepositoryDeclaration`.
+A query uses an index when every `where` key of the index holds a condition by equality (not `in`) and, when the query has an `orderBy`, its first order is the `orderBy` of the index (in either direction). Other conditions are filtered within it. When several match, the one with the most keys wins, the first declared on a tie. A sensitive key may be in `where`, so a deterministic hash of a personal identifier can be looked up by equality and still stay out of `toJSON`, logs and responses; it cannot be the `orderBy` of an index, as it cannot order a cursor. The value never leaves the repository: exceptions (`RepositoryUniqueViolation`, `InvalidRepositoryQuery`), `explain`, scan logs and cursors name keys, not values. A key that is not a key of the entity, a sensitive `orderBy`, an `orderBy` that is not scalar (a blueprint, a list or a record), a key listed twice and two indexes on the same keys and order throw `InvalidRepositoryDeclaration`.
 
-The provider gets every index, normalized and frozen, as `context.indexes` (to create a GSI or an SQL index), and the name of the one that serves a query as `query.index` (`ProviderQuery`) on `findOne`, `findMany` and `count`. A provider that serves declared indexes from storage says `capabilities.indexes: true`; one that does not can ignore `query.index`, as the rows must be the same either way. `inMemoryProvider` ignores it, and `@afora/drizzle` leaves it to the SQL indexes of the schema (see its README). `app.describe()` gives `indexes` for each repository.
+The provider gets every index, normalized and frozen, as `context.indexes` (to create a GSI or an SQL index), and the name of the one that serves a query as `query.index` (`ProviderQuery`) on `findOne`, `findMany` and `count`. A provider that serves declared indexes from storage says `capabilities.indexes: true`; one that does not can ignore `query.index`, as the rows must be the same either way. `inMemoryProvider` ignores it, `@afora/drizzle` leaves it to the SQL indexes of the schema, and `@afora/dynamodb` serves each index from a GSI of its table, with a `Query` that pages in DynamoDB (see their READMEs). `app.describe()` gives `indexes` for each repository.
 
 ## Query cost
 
@@ -537,4 +621,4 @@ providerContract({ describe, it, expect }, () => myProvider());
 
 It checks `insert`, `findOne`, `findMany`, `update` (which also clears a value that is left out, as `restore` needs), `remove` and `count`; `RepositoryUniqueViolation` (soft-deleted rows keep their unique values) and `RepositoryEntityNotFound`; `where` equality, `in` and AND, and that a missing value matches no row; `orderBy`, `limit` and `offset`; `withDeleted`; that returned data is a copy; when the provider advertises `capabilities.transactions` (or with `{ transactions: true }`), commit, rollback, scoped-provider lifetime and nested savepoints; when it advertises `capabilities.keyset` (or with `{ keyset: true }`), `after`; when it advertises `capabilities.indexes` (or with `{ indexes: true }`), that a query given `index` (with `context.indexes`) answers what the same query without it does, on `findMany`, `count` and `findOne`; and, with `capabilities.expiry` (or `{ expiry: true }`), that `findOne`, `findMany`, `count` and reads after a position leave out rows whose `expiresAt` is at or before `now` (its table needs an `expiresAt` column), that a row without one never expires, that `withExpired` gives them back and that unique keys still count them. Likewise, `capabilities.versioning` (`{ versioning: true }`) runs the cases of `expectedVersion` (a stale version conflicts, two updates with the same one give exactly one conflict, no `expectedVersion` changes nothing), and `capabilities.atomic` (`{ atomic: true }`) those of `increment` (concurrent increments sum up, a missing id with and without `create`, concurrent creates, soft-deleted rows, and an increment of `version` making an update with the old one conflict). The rows of these cases use the columns `version` and `visits` (numbers). `capabilities.generatedIds` (`{ generatedIds: true }`) runs the cases of assigned ids (an insert without `id` gives a positive integer, increasing, that finds the row; unique keys still hold; integer ids order, and page after a position, as numbers) on an entity named `Serials`, whose table has an integer `id` the database assigns and the columns `email` (unique) and `name`.
 
-The schema evolution cases (on by default; `{ schemaEvolution: false }` skips them) use only the basic methods, through repositories and `app.migrate`: a row of an older shape read back with its `fill` and `renamedFrom` applied, the backfill in `check` (which writes nothing) and in `apply` (idempotent), and the rows of a previous name moved and then removed with `destructive`. Their entity is named `Accounts` (its previous name `One`; the context of a repository is named `<Name>Repository`, so a provider that finds tables by name finds them under either), with the keys `email`, `name`, `age`, `visits`, `n` and `active` (a boolean). The cases that store the schema version key `$v` (an entity with `schemaVersion`) also run unless `{ schemaVersionKey: false }`, for a provider with no column for it.
+The schema evolution cases (on by default; `{ schemaEvolution: false }` skips them) use only the basic methods, through repositories and `app.migrate`: a row of an older shape read back with its `fill` and `renamedFrom` applied, the backfill in `check` (which writes nothing) and in `apply` (idempotent), and the rows of a previous name moved and then removed with `destructive`. Their entity is named `Accounts` (its previous name `One`; the context of a repository is named `<Name>Repository`, so a provider that finds tables by name finds them under either), with the keys `email`, `name`, `age`, `visits`, `n` and `active` (a boolean). The cases that store the schema version key `$v` (an entity with `schemaVersion`) also run unless `{ schemaVersionKey: false }`, for a provider with no column for it. A provider with a `journal` (or with `{ journal: true }`) runs the journal cases: a plan is applied once recorded, by entity and checksum, only the last plan recorded for an entity counts as applied, and `app.migrate` with a `lock` records an applied plan of `Accounts` and skips it on the next run (`alreadyApplied: true`), while the same changes with `destructive` are another plan. Give each case an empty journal, as the factory gives an empty store.

@@ -1,5 +1,40 @@
 # Changelog
 
+## 27.1.0-beta.1 — 2026-12-09
+
+### Added
+
+- `login`, `refresh` and `logout` take `sessions`, the name of a repository whose entity has the plugin `session` and lists `create`, `findById`, `increment` and `delete` (`invalid_generic_option` otherwise); it is generated as a reference to the repository and extracted back by name. A numeric change key of a plugin (the `generation` of `session`) counts for `increment` (#215).
+- `logout` takes `owner` and `token`, and `changePassword` takes `token`; the description of the `token` option covers `versionFrom` (a required, integer, sensitive key in the `change` list) and `rotate` (#193, #215).
+- `register` takes `takesTokenKeys: true`, accepted only with an `access` that asks for `scopes` (#216).
+- A field or a property declaration takes `{ "money": { "currency", "min", "max", "nonNegative", "name" } }`, generated as `ctx.money(...)` (`moneyOf` for a declaration) and extracted back from `describe()`. `validateSpec` checks the options as `moneyOf` does (`invalid_money`): a currency of three upper-case letters or a non-empty list of different ones, bounds that are safe integers, a `min` no greater than `max` (#196).
+- An entity takes `implementation`, a class written by hand (`{ "import": "../handlers/booking#Booking" }`): `generate` writes `export class <Name>Base extends entityOf(...) {}` in `<kebab-name>.entity.ts`, with its events bound to the base, and every generated entity the base needs through its fields gets a file of its own. The class extends the base, and the repositories, fields and variants, `build` steps, `application.ts` and `index.ts` use it. Issues: `invalid_implementation`, `invalid_import`, `name_collision`, `file_collision`, `import_cycle` and `generated_file`. Extraction needs the import key `entities.<Name>` for an entity `describe()` marks `implementation: "class"`. See [Entities with methods](../../docs/afora-json.md#entities-with-methods) (#200).
+- A record takes `implementation` as an entity does: `generate` writes `export class <Name>Base extends recordOf(...) {}` in `<kebab-name>.record.ts`, and every field, list, variant and entity that names the record, `application.ts` and `index.ts` use the imported class. `validateSpec` reports `invalid_implementation`, `invalid_import`, `name_collision`, `file_collision`, `import_cycle` and `generated_file` at `records.<Name>`. `extractSpec` writes the `implementation` only when `imports` maps `records.<Name>`, and extracts an unmapped record as before (#200).
+- The `events` of an entity take `emits`, the events its methods raise, generated as the `emits` option of `entityOf` and extracted back (#201).
+- `useCaseIdsOf(spec, name)` gives the ids on the wire of a use case: each path of its input and response that holds an id (dotted, `[]` for the item of a list), `"string"` or `"integer"` as the strategy of its entity says. An entity is given whole (`item.id`, `item.author.id`), a standard use case takes the entity of a key by its id (`authorId`), and a field of type `id` is a string. `catalog().useCases` gives each standard use case `ids: { input, response }`, the paths of the id of its entity (`get`: `id` and `item.id`; `list`: `items[].id`). Types `UseCaseIds` and `GenericUseCaseInfo` are exported (#189).
+- `idWireTypeOf(entity)` gives the type of an id on the wire, `"string"` for `"uuid7"`, `"uuid"` and `"key"` (and an `id` left out), `"integer"` for `"serial"`, and `catalog().idStrategies` lists each strategy with its `wire` type (types `IdWireType` and `IdStrategyInfo`). See [Ids](../../docs/afora-json.md#ids) (#189).
+- A repository takes `parents`, generated as the `parents` of `repositoryOf` (the parent repository declared first) and extracted back. Issues: `invalid_parents`, `unknown_repository` and `parent_cycle`. See [Parents](../../docs/afora-json.md#parents) (#244).
+- `list` takes `where` (#243), and `create` takes `computed`, written with `before` (#247). See [Standard use cases](../../docs/std-use-cases.md).
+- A provider entry with `tables: { export, module?, dialect }` makes the tables of the provider: one call of `export` per entity stored through it, with the `indexes` of its repositories, in `schema.ts` for one dialect (given to the provider as `tables` when its options have none) or in `schema.<dialect>.ts` for each of several. `drizzleCatalogOf` of `@afora/drizzle` gives such an entry. See [the README](README.md) and [`@afora/drizzle`](../drizzle/README.md#codegen-and-extraction) (#157).
+- `boundaryIssues(spec, root, specDir)` is exported: `projectBoundaryIssues` for a spec whose file is in `specDir`, held to the rules of a spec extended by a path, as `@afora/mcp` checks a spec the root extends (#281).
+
+- A use case that depends on a service of a spec extended as a package, or of a spec it extends in turn, is typed through the application of that spec: `serviceOf<ServiceOf<typeof LibApp, "priceSources">>("priceSources")`, with `import type { App as LibApp } from "@acme/lib"` (the alias of `application.ts`) and `type ServiceOf` from `@afora/core`. Before, its value was `unknown`. A service of the spec itself, or one whose factory is importable from the output, keeps `Awaited<ReturnType<typeof factory>>` (#280). `ServiceOf` and `EventDefinition`, the types of `@afora/core` the generated code imports, are reserved names (`reserved_name`), as its values are.
+
+### Changed
+
+- The description of an exception's `layer` lists `interface` (#187).
+- An index may name a sensitive key among its keys; only a sensitive `orderBy` is `invalid_index` (#195).
+
+### Fixed
+
+- `resolveExtended(spec, file, { root })` reads a package of a workspace: a link in `node_modules` that leads to a directory inside `root` (the member `packages/lib` of a Bun, npm or pnpm workspace). Its spec is read from its real path under the rules of a spec extended by a path: its `extends` resolve from its own directory, and it, its `output.dir` and what it extends must stay inside `root`. A link that leaves `root` is refused as before, without naming a path outside it (#279).
+- `extractSpec` keeps the default of an enum declared inline in a field (#203).
+## 27.0.0 — 2026-12-01
+
+The stable release of 27.0.0-rc.6, with no changes since. See the [root CHANGELOG](../../CHANGELOG.md).
+
+Since 0.0.13, it went through [27.0.0-rc.1](#2700-rc1--2026-11-16), [27.0.0-rc.2](#2700-rc2--2026-11-16), [27.0.0-rc.3](#2700-rc3--2026-11-16), [27.0.0-rc.4](#2700-rc4--2026-11-16), [27.0.0-rc.5](#2700-rc5--2026-11-24) and [27.0.0-rc.6](#2700-rc6--2026-11-24); their sections below list the changes.
+
 ## 27.0.0-rc.6 — 2026-11-24
 
 ### Security

@@ -44,11 +44,36 @@ The constructor validates its arguments and exposes their parsed values as read-
 
 A repository dependency is the repository it was declared with, so `new RegisterUser(input).execute()` on the module-level class reads and writes through that repository's own provider, until an application binds the repository to its provider: from then on it throws `RepositoryUsedOutsideApplication`. Inside an application, run the class the application gives instead: `await app.run(RegisterUser, input)`, or `new app.useCases.RegisterUser(input).execute()` (also `app.useCase(RegisterUser)`, `app.get(RegisterUser)`), which is a subclass whose repositories, and those of its child use cases, are the ones bound to the application's provider. See [Applications](applications.md).
 
-Dependencies default to `{}`. Each dependency function creates a fresh child, resolves its dependencies and returns its validated response. Await all dependency calls before returning. Functions are usable only during execution: one called after `execute` has ended throws `InvalidUseCaseDependencies`, as does an override that names a dependency the use case does not declare or gives the wrong kind of value for one (an environment override its blueprint rejects included). Use the destructured defaults shown above to keep both no-argument calls and partial overrides inferred in TypeScript. `execute(deps = this.dependencies)` also supports no-argument calls, but its inferred override type requires the complete dependency map. During execution, `this.dependencies` exposes the resolved functions, including overrides. Overrides apply only to direct dependencies, and their inputs and responses are validated against the declared child. There is no global container.
+Dependencies default to `{}`. Each dependency function creates a fresh child, resolves its dependencies and returns its validated response. Await all dependency calls before returning. Functions are usable only during execution: one called after `execute` has ended throws `InvalidUseCaseDependencies`, as does an override that names a dependency the use case does not declare or gives the wrong kind of value for one (an environment override its blueprint rejects included). Use the destructured defaults shown above to keep both no-argument calls and partial overrides inferred in TypeScript. `execute(deps = this.dependencies)` also supports no-argument calls, but its inferred override type requires the complete dependency map. During execution, `this.dependencies` exposes the resolved functions, including overrides. Overrides apply only to direct dependencies, and their inputs and responses are validated against the declared child; to replace a declaration further down, use [`replace`](#run-and-replace). There is no global container.
 
 Events from managed children move to the parent when each child finishes, including on failure and when the parent's response omits the child result. Then the validated parent response is traversed through declared records, entities, nested blueprints and lists. Repeated object references are visited once; separately emitted duplicate events are preserved. Child events follow completion order, followed by remaining response events. No handlers run automatically. `pullEvents()` immediately drains the queue, which remains available after failure. Invalid responses are not drained. Overrides contribute events from their returned entities; hidden operations inside an override must expose their events separately.
 
 In an application with a `log`, each execution, each repository call made through it and a failure, once, are logged. A use case that logs itself declares `Logger` as a dependency (`dependencies: { logger: Logger }`) and gets an `ILogger`, which `execute` can replace like any dependency; see [Logging](logging.md). A cache, a storage or a client of another API is a dependency too, a service the application gives per call: see [Services](#services).
+
+## Run and replace
+
+`UseCase.run(input, options?)` builds a new instance and executes it, so a test or a script calls a use case as often as it likes in one expression. It mirrors [`app.run`](applications.md): `options.context` is the context (required when the use case declares one), `options.dependencies` is what `execute` takes, and `options.replace` replaces declarations anywhere in the graph. With `events: true` it gives `{ value, events }` (`UseCaseExecution`): the response and the events the call collected, which no handler has run.
+
+<!-- docs:code continue -->
+```ts
+const first = await RegisterUser.run({ name: "Ana" });
+const { value, events } = await RegisterUser.run(
+	{ name: "Bia" },
+	{ events: true },
+);
+
+// A declaration replaced for every use case of the call that declares it.
+await RegisterUser.run(
+	{ name: "Ana" },
+	{ replace: [[CreateUser, async (input) => ({ user: new User(input) })]] },
+);
+```
+
+`replace` is a list of `[declaration, replacement]` pairs (`UseCaseReplacements`), keyed by the declared object rather than by the name a use case gives it: a use case class, a repository, an environment, `Logger` or a service. Each use case of the call that declares it, at any depth, gets the replacement in its place, typed by `ReplacementOf`: a function for a use case, some of the methods of a repository (the others are the real ones), the variables of an environment, an `ILogger`, the value of a service. A replacement is checked as a direct override is: the wrong kind of value, a declaration that cannot be a dependency, one given twice or a list that is not of pairs rejects with `InvalidUseCaseDependencies` before the use case runs, the variables of an environment are parsed once, and a replaced use case has its input and its response validated against its declaration. A repository is named by its declaration: `app.repositories.Users` and `Users` are the same entry, and a replacement of a use case class also replaces the class an application bound from it.
+
+Every replacement must reach something. A declaration that no use case of the call declares, past those replaced (by `replace` or by a direct override of the use case called), rejects with `UnusedUseCaseReplacement`, whose `details.replacements` names each one, so a renamed or removed dependency is not silently left unreplaced. `replace` adds to the direct overrides of `dependencies`, which win for the use case called.
+
+`app.run(UseCase, input, { replace })`, `command.run(op, input, { replace })` and `command.execute(op, input, { replace })` take the same list (`CommandReplaceOption`). The options of the static `run` are `UseCaseRunOptions`, and its arguments `UseCaseRunArgs`. `run` is called on a concrete class: the abstract class `useCaseOf` gives rejects with `InvalidUseCaseDeclaration`, as `new` would.
 
 ## Context and metadata
 
@@ -240,6 +265,70 @@ const { ok } = await new Health({}).execute();
 
 `@Route(method, path?, options?)` (or `@Route(method, options)`) is a standard class decorator, with no `experimentalDecorators` and no metadata reflection; it also works as a legacy TypeScript decorator. Bun runs it as written. Node has no decorator syntax yet, so there the code goes through a compiler (`tsc` with a `target` of `ES2022` or lower, `tsx`, esbuild), or uses the `route` setting, which needs nothing.
 
+## Contracts
+
+A client that calls a use case needs its route, its input and its response, but not the use case: the class carries its dependencies (repositories, services, other use cases), so importing it into a client bundle brings the code of the server along. `contractOf` declares that public part on its own, and `implementationOf(contract, settings)` implements it on the server:
+
+<!-- docs:code file: todos.contract.ts -->
+```ts
+// todos.contract.ts: imported by the server and by the client
+import { blueprintOf, contractOf, listOf, recordJsonOf } from "@afora/core";
+import { Todo } from "./todo";
+
+const TodoJson = recordJsonOf(Todo);
+
+export const AddTodo = contractOf({
+	name: "AddTodo",
+	route: { method: "post", path: "/todos", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ title: ctx.text })),
+	response: blueprintOf(() => ({ todo: TodoJson })),
+});
+
+export const ListTodos = contractOf({
+	name: "ListTodos",
+	route: { method: "get", path: "/todos" },
+	blueprint: blueprintOf(() => ({})),
+	response: listOf(TodoJson),
+});
+```
+
+<!-- docs:code file: todo.ts -->
+```ts
+// todo.ts: the entity, which holds no repository
+import { blueprintOf, entityOf } from "@afora/core";
+
+export class Todo extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text })),
+) {}
+```
+
+```ts
+// todos.use-cases.ts: the server only
+import { implementationOf, inMemoryProvider, repositoryOf } from "@afora/core";
+import { Todo } from "./todo";
+import { AddTodo as AddTodoContract } from "./todos.contract";
+
+const Todos = repositoryOf({
+	entity: Todo,
+	actions: ["create"],
+	provider: inMemoryProvider(),
+});
+
+export class AddTodo extends implementationOf(AddTodoContract, {
+	dependencies: { Todos },
+}) {
+	override async execute() {
+		const todo = await this.dependencies.Todos.create(new Todo(this.input));
+		return { todo: todo.toJSON() };
+	}
+}
+```
+
+- **What a contract holds.** `contractOf` takes the settings of `useCaseOf` that a caller reads: `name`, `blueprint`, `response`, `route`, `description`, `tags`, `deprecated` and `errors`. It checks them as `useCaseOf` does, throwing `InvalidContractDeclaration` (layer `use-case`) for what `useCaseOf` would refuse, and for a setting it does not take (`dependencies`, `context`, `access` and `steps` belong to the use case). It gives a frozen `UseCaseContract` with those keys, the method of the route in lower case; `isContract` tells one apart.
+- **What implements it.** `implementationOf(contract, settings?)` takes `dependencies`, `context`, `access`, `steps` and `strictSteps`, and gives the class `useCaseOf` gives for the same settings written inline: the same statics (`useCaseName`, `blueprint`, `response`, `route`, ...), so it runs, is registered, served by every sink, documented by `openapi` and read by `@afora/codegen` exactly as one declared inline. Settings that repeat the contract (`name`, `route`...), and a first argument that is not a contract, throw `InvalidUseCaseDeclaration`. It is a function of its own rather than a second form of `useCaseOf`, so that an overload does not make every inline `useCaseOf` cost the editor more. A copy of a contract (`{ ...AddTodo }`) is not a contract: it is the inline settings of `useCaseOf`.
+- **The client.** `contractOf` is also exported by `@afora/core/client`, which reaches none of the code of use cases, repositories, environments or logging (see [API tiers](api-tiers.md)). The types `ContractInput<C>` (what the caller gives), `ContractResponse<C>` (what the use case resolves with), `ContractMethod<C>` (`"post"`) and `ContractPath<C>` (`"/todos/{id}"`) read a contract; `AnyContract` is any of them.
+- **Entities in a response.** A response that holds `Todo` describes an instance, but what is sent is its `toJSON`: `recordJsonOf(Todo)` is the blueprint of that JSON, with no second declaration (see [Records](records.md#the-blueprint-of-tojson)). A contract whose response holds an entity class itself still works on the server, but a client then imports the entity to parse it.
+
 `UseCaseInput`, `UseCaseResponse` and `UseCaseDependencies` extract a declaration's types. `isUseCase` identifies instances; `isUseCaseClass` identifies concrete declarations with a prototype `execute`. UseCases carry their own kind and cannot be used as fields of ordinary data blueprints. Validation errors carry `details.issues`; errors crossing an execution boundary preserve their cause and gain a `UseCase` trace frame using the declared name.
 
 ## Services
@@ -291,7 +380,21 @@ await new GetContent({ key: "home" }).execute({ cache: memoryCache() });
 
 The factory of a service gets a `ServiceScope`: its `name`, the `context` of the call (the command's, else the use case's), the `principal` an output authenticated, the `logger` of the call, `environment(Env)` for the variables of an environment, and `native`, the request of the sink that received the call (with Hono, its context, so `scope.native.executionCtx.waitUntil` on Workers; `undefined` for a call made in process). A factory may be async, so the factories of the services a use case declares run when its `execute` starts, before the implementation: `this.dependencies.cache` is the value itself, read without `await`. Each runs once per call, and the use cases a call runs (a command operation and its child use cases) share its value. A factory that throws fails the call.
 
-`execute({ cache })` replaces the value for that execution with any value other than `undefined`; its child use cases still get the application's. A use case that reads a service no application gives, and that `execute` was not given, throws `ServiceNotBound` (`details.service` names it); one that does not read it runs. A service is made when `execute` starts, so reading it before or after (`new GetContent(input).dependencies.cache`) throws `ServiceOutsideExecution`. An application with a use case that declares a service missing from its `services` (its own, or inherited from the applications it `extends`) throws `UnregisteredUseCaseDependency` at declaration, and `describe()` reports the dependency as `{ kind: "service", ref: "cache" }`. `isService(value)` tells a declaration of `serviceOf` apart. Steps do not read services: a service is for a hand-written `execute`. In afora.json, the top-level `services` names the factory of each (see [afora.json](afora-json.md)).
+An application keeps the type of what each factory makes, those it inherits through `extends` included: `ServiceOf<typeof App, "cache">` is the value of `cache`, awaited when the factory is async, and a name the application does not give is a type error. A use case declared apart from the factories, such as one of an application that extends a package (`import type { App as ContentApp } from "@acme/content"`), types its service from the application that gives it:
+
+<!-- docs:code continue -->
+```ts
+import type { ServiceOf } from "@afora/core";
+
+// CacheClient, what the factory of `cache` makes.
+const SameCache = serviceOf<ServiceOf<typeof App, "cache">>("cache");
+// @ts-expect-error the application has no service named "queue"
+type Missing = ServiceOf<typeof App, "queue">;
+```
+
+The type follows the factory as TypeScript infers it: an inline factory that returns `{ now: () => 42 }` gives `now` the type `() => 42`, so annotate its return type (or declare the factory as a function of its own) when the value should be wider.
+
+`execute({ cache })` replaces the value for that execution with any value other than `undefined`; its child use cases still get the application's, unless the call gives it with `replace: [[Cache, value]]` (see [Run and replace](#run-and-replace)). A use case that reads a service no application gives, and that `execute` was not given, throws `ServiceNotBound` (`details.service` names it); one that does not read it runs. A service is made when `execute` starts, so reading it before or after (`new GetContent(input).dependencies.cache`) throws `ServiceOutsideExecution`. An application with a use case that declares a service missing from its `services` (its own, or inherited from the applications it `extends`) throws `UnregisteredUseCaseDependency` at declaration, and `describe()` reports the dependency as `{ kind: "service", ref: "cache" }`. `isService(value)` tells a declaration of `serviceOf` apart. Steps do not read services: a service is for a hand-written `execute`. In afora.json, the top-level `services` names the factory of each (see [afora.json](afora-json.md)).
 
 ## Steps
 
@@ -361,7 +464,7 @@ class Register extends useCaseOf({
 }) {}
 ```
 
-The steps are the same objects in TypeScript and in JSON, except for the class of `build`, the exception class of `ensure.error` and the function of `run`, which the descriptor names or marks `opaque`. TypeScript checks the dependency and action names (`"users.findByEmail"` only exists if `Users` has that read action); with [`strictSteps: true`](#strict-steps) it also checks the references and values, which are otherwise checked at declaration and at execution by the blueprints. Steps run in order, each awaited, and every repository and use case call goes through the same dependency functions as a hand-written `execute`: execution scope, events, trace frames, `UseCaseAlreadyExecuted` and `execute({ ...overrides })` behave identically.
+The steps are the same objects in TypeScript and in JSON, except for the class of `build`, the exception class of `ensure.error` and the function of `run`, which the descriptor names or marks `opaque`. TypeScript checks the dependency and action names (`"users.findByEmail"` only exists if `Users` has that read action); with [`strictSteps: true`](#strict-steps) it also checks the references and values, which are otherwise checked at declaration and at execution by the blueprints. Steps run in order, each awaited, and every repository and use case call goes through the same dependency functions as a hand-written `execute`: execution scope, events, trace frames, `UseCaseAlreadyExecuted`, `execute({ ...overrides })`, the static `run` and `replace` behave identically.
 
 A _value_ is a reference, a literal or a mapping:
 

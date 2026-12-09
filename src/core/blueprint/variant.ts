@@ -1,8 +1,10 @@
 import { parseField } from "../parse/parse";
+import type { ParseResult } from "../parse/types/parse.interface";
 import { withStandard } from "../standard/standard";
 import { Kind } from "../symbols/kind";
 import { InvalidBlueprintVariant } from "./exceptions";
 import { isBlueprint } from "./is-blueprint";
+import { withParse } from "./parse";
 import { isRecordClass } from "./record-field";
 import type {
 	AnyBlueprint,
@@ -64,15 +66,15 @@ export function variantOf<
 export function standardVariantOf<Variant extends object>(
 	variant: Variant,
 ): Variant {
+	const parse = (value: unknown): ParseResult<unknown> =>
+		parseField(variant as unknown as AnyBlueprintVariant, value, [], "variant");
+	// Not enumerable, so that a copy of `variant` never carries this closure.
+	Object.defineProperty(variant, "safeParse", {
+		value: parse,
+		enumerable: false,
+	});
 	return Object.freeze(
-		withStandard(variant, (value) =>
-			parseField(
-				variant as unknown as AnyBlueprintVariant,
-				value,
-				[],
-				"variant",
-			),
-		),
+		withParse(withStandard(variant, parse), parse, "variant"),
 	);
 }
 

@@ -1,9 +1,12 @@
 import {
 	type IRepositoryProvider,
+	type MigrationJournal,
 	type ProviderQuery,
 	type RepositoryContext,
 	type RepositoryData,
 	SCHEMA_VERSION_KEY,
+	type SchemaLock,
+	schemaLockOf,
 } from "../adapters";
 import {
 	applicationOf,
@@ -84,6 +87,14 @@ export interface ProviderContractOptions {
 	 * @default true
 	 */
 	readonly schemaVersionKey?: boolean;
+	/**
+	 * Run the cases of the migration journal (`provider.journal`): a plan
+	 * is applied once recorded, by entity and checksum, only the last plan
+	 * recorded for an entity counts as applied, and `app.migrate` records an
+	 * applied plan and skips it on the next run. Defaults to
+	 * whether the provider has a `journal`.
+	 */
+	readonly journal?: boolean;
 }
 
 type GatedCapability = "versioning" | "atomic" | "expiry" | "generatedIds";
@@ -865,6 +876,39 @@ export function providerContract(
 					).toBe((await provider.findOne(context, query))?.id);
 				}
 			});
+
+			indexed(
+				"an index on a key whose value must stay private serves its lookup and leaks nothing",
+				async () => {
+					const { provider, context: base } = await fixture();
+					// Stands for a sensitive key: the provider knows only its name.
+					const context: RepositoryContext = {
+						...base,
+						indexes: { byEmail: { where: ["email"] } },
+					};
+					const value = "private-value@example.com";
+					const data = row({ email: value });
+					await provider.insert(context, data);
+					await provider.insert(context, row());
+					const query: ProviderQuery = { where: { email: value } };
+					expect(
+						ids(
+							await provider.findMany(context, { ...query, index: "byEmail" }),
+						),
+					).toEqual([data.id]);
+					const error = await failure(
+						provider.insert(context, row({ email: value })),
+					);
+					expect(error instanceof RepositoryUniqueViolation).toBe(true);
+					const { message, details } = error as {
+						message: string;
+						details: unknown;
+					};
+					expect(
+						JSON.stringify({ message, details, error }).includes(value),
+					).toBe(false);
+				},
+			);
 		});
 
 		const withTransactions = async () => {
@@ -1102,6 +1146,64 @@ export function providerContract(
 					expect(
 						await provider.findOne(context, { where: { id: data.id } }),
 					).toEqual({ ...data, name: "Bia", version: 1 });
+				},
+			);
+
+			versioned(
+				"a row stored without a version counts as version 1, once (#263)",
+				async () => {
+					const { provider, context, seed } = await fixture();
+					const data = row();
+					await seed(data);
+					const wrong = await failure(
+						provider.update(
+							context,
+							{ ...data, name: "Bia", version: 3 },
+							{ expectedVersion: 2 },
+						),
+					);
+					expect(wrong instanceof RepositoryConcurrencyConflict).toBe(true);
+					await provider.update(
+						context,
+						{ ...data, name: "Bia", version: 2 },
+						{ expectedVersion: 1 },
+					);
+					const stale = await failure(
+						provider.update(
+							context,
+							{ ...data, name: "Caio", version: 2 },
+							{ expectedVersion: 1 },
+						),
+					);
+					expect(stale instanceof RepositoryConcurrencyConflict).toBe(true);
+					expect(
+						await provider.findOne(context, { where: { id: data.id } }),
+					).toEqual({ ...data, name: "Bia", version: 2 });
+				},
+			);
+
+			versioned(
+				"two updates of a row stored without a version: exactly one succeeds (#263)",
+				async () => {
+					const { provider, context, seed } = await fixture();
+					const data = row();
+					await seed(data);
+					const results = await Promise.allSettled(
+						["Bia", "Caio"].map((name) =>
+							provider.update(
+								context,
+								{ ...data, name, version: 2 },
+								{ expectedVersion: 1 },
+							),
+						),
+					);
+					const rejected = results.filter(
+						(result) => result.status === "rejected",
+					) as PromiseRejectedResult[];
+					expect(rejected.length).toBe(1);
+					expect(
+						rejected[0]?.reason instanceof RepositoryConcurrencyConflict,
+					).toBe(true);
 				},
 			);
 
@@ -1723,6 +1825,116 @@ export function providerContract(
 				await app.migrate({ mode: "apply", destructive: true, pageSize: 1 });
 				expect(await provider.count(previous)).toBe(0);
 				expect(await provider.count(current)).toBe(2);
+			});
+
+			describe("journal", () => {
+				const journaled = (name: string, body: () => Promise<void>) =>
+					it(name, async () => {
+						const enabled =
+							options.journal ??
+							typeof (await makeProvider()).journal === "object";
+						if (enabled) await body();
+					});
+				const checksum = (digit: string) => digit.repeat(64);
+
+				journaled(
+					"a plan is applied once recorded, by entity and checksum",
+					async () => {
+						const provider = await makeProvider();
+						const journal = provider.journal as MigrationJournal;
+						const plan = {
+							entity: "Accounts",
+							changes: [],
+							destructive: false,
+						};
+						expect(await journal.applied("Accounts", checksum("a"))).toBe(
+							false,
+						);
+						const entry = {
+							entity: "Accounts",
+							plan,
+							checksum: checksum("a"),
+							appliedAt: "2026-01-01T00:00:00.000Z",
+						};
+						await journal.record(entry);
+						// Recording it again changes nothing.
+						await journal.record(entry);
+						expect(await journal.applied("Accounts", checksum("a"))).toBe(true);
+						expect(await journal.applied("Accounts", checksum("b"))).toBe(
+							false,
+						);
+						expect(await journal.applied("One", checksum("a"))).toBe(false);
+					},
+				);
+
+				journaled(
+					"only the last plan recorded for an entity counts as applied",
+					async () => {
+						const provider = await makeProvider();
+						const journal = provider.journal as MigrationJournal;
+						const entry = (digit: string, at: string) => ({
+							entity: "Accounts",
+							plan: { entity: "Accounts", changes: [], destructive: false },
+							checksum: checksum(digit),
+							appliedAt: at,
+						});
+						await journal.record(entry("a", "2026-01-01T00:00:00.000Z"));
+						// Another plan after it: a key dropped after it was added.
+						await journal.record(entry("b", "2026-01-01T00:00:00.000Z"));
+						expect(await journal.applied("Accounts", checksum("b"))).toBe(true);
+						expect(await journal.applied("Accounts", checksum("a"))).toBe(
+							false,
+						);
+						// The first one again, the key added back: the last again.
+						await journal.record(entry("a", "2026-01-02T00:00:00.000Z"));
+						expect(await journal.applied("Accounts", checksum("a"))).toBe(true);
+						expect(await journal.applied("Accounts", checksum("b"))).toBe(
+							false,
+						);
+					},
+				);
+
+				journaled(
+					"app.migrate records an applied plan and skips it on the next run",
+					async () => {
+						const { app } = await setup(accountsOf());
+						const current = schemaLockOf(
+							(app as unknown as { describe(): never }).describe(),
+						);
+						// A lock where a key had a description: a plan of one change
+						// with nothing to apply to the store.
+						const accounts = current.entities
+							.Accounts as SchemaLock["entities"][string];
+						const email = accounts.fields.email as { schema: object };
+						const lock: SchemaLock = {
+							...current,
+							entities: {
+								...current.entities,
+								Accounts: {
+									...accounts,
+									fields: {
+										...accounts.fields,
+										email: {
+											...email,
+											schema: { ...email.schema, description: "old" },
+										} as never,
+									},
+								},
+							},
+						};
+						const first = await app.migrate({ mode: "apply", lock });
+						expect(first.entities.Accounts?.alreadyApplied).toBe(false);
+						const second = await app.migrate({ mode: "apply", lock });
+						expect(second.entities.Accounts?.alreadyApplied).toBe(true);
+						expect(second.entities.Accounts?.upgraded).toBe(0);
+						const destructive = await app.migrate({
+							mode: "apply",
+							lock,
+							destructive: true,
+						});
+						expect(destructive.entities.Accounts?.alreadyApplied).toBe(false);
+					},
+				);
 			});
 		});
 	});

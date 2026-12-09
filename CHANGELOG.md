@@ -1,5 +1,259 @@
 # Changelog
 
+## 27.1.0-beta.1 — 2026-12-09
+
+Testing an application without touching the process: a test application with a store of its own (`testApplicationOf`), registrations replaced across the graph (`app.with`, `replace`), a clock the test moves (`manualClock`) and runtime services per application and per call (`runtime`, `withRuntime`), among them a `random` source for ids where `crypto.getRandomValues` is missing. A command now registers the use cases it holds, and a repository method that a spy tries to assign says what to do instead.
+
+Sessions that can be ended: all at once through a token version, one per device, and a token checked against its entity on each request, the last two experimental.
+
+The same blueprints on the server and in a client: `@afora/core/client`, `safeParse` on lists and variants, and an exception layer for interfaces. Money in Std, and an index that may look up a sensitive key by equality.
+
+An application that `afora.json` describes further: entities with methods and the events they raise, the wire type of an id, and the parents of an entity, which the delete of a parent cascades to or is refused by. A standard `list` filtered by the keys of a parent, a `create` whose `before` computes keys the input does not take, a journal of the migration plans a provider applied, and MCP tools served over HTTP.
+
+Providers that do more: `@afora/dynamodb` serves declared indexes and adopts a table written by hand, and the query helpers of providers are stable. A plain blueprint makes a smaller browser bundle (57.4 kB gzipped, from 60.4 kB), and `@afora/core` depends on nothing but its `typebox` peer.
+
+### Behavior changes
+
+- `extends` of a package of a workspace (a link in `node_modules` to a directory inside the project) works with a project root, and an `extends` that cannot be resolved is one `invalid_extends` issue on its entry in `@afora/mcp` (#278, #279). See the JSON guide, docs/afora-json.md.
+- `invoke` of an output's operation without access rules passes only the context and the caller to its command, as an operation with `access` does (#175). See [Outputs](docs/outputs.md).
+- Assigning a method of a repository (`Users.findMany = ...`) throws `RepositoryIsFrozen` instead of the engine's `TypeError`. The actions of a repository are now accessors on the prototype of its declared class, and they cannot be configured (#177). See [Spying on the database](docs/testing.md#spying-on-the-database).
+
+### A test application (#174)
+
+- `testApplicationOf(app, { provider, runtime, seed, strict })` in `@afora/core/testing` gives an application that extends `app`:
+  - It has a new `inMemoryProvider()` in place of every provider the app declares, or the `provider` you give, such as a `spyProvider`.
+  - It is already started, without becoming the application of the process.
+  - It is stopped by `await using`, also when an assertion throws.
+  - `seed(app)` runs once it has started. When `seed` throws, the application is stopped and `testApplicationOf` rejects with that error.
+
+  Its type is `TestApplication<typeof App>`, and its options are `TestApplicationOptions`. See [An application and its API](docs/testing.md#an-application-and-its-api).
+- `strict: true`: while the application runs, a write (`create`, `update`, `delete`, `restore`, `increment`) through a repository that no application bound throws `RepositoryWrittenOutsideApplication`, naming the application. Reads are left alone. With `AsyncLocalStorage`, the check covers the test that made the application and every use case of that application. Without it, the check applies to the whole process until the application stops.
+- `inMemoryProvider().clear(entity?)` empties one entity (`clear("Note")` or `clear(Note)`), or every entity when given no argument. With no argument it also starts the `Serial` ids again at 1. It waits for a running transaction, and `spyProvider` has it too. See [Repositories](docs/testing.md#repositories).
+
+### Replacing registrations (#176)
+
+- `app.with({ repositories, useCases, environments, services, publishers })` gives an application that extends `app`, with the registrations it names replaced by key everywhere in the graph: every use case at any depth, the commands and outputs, `app.repositories`, `context.env` and `get`. `app` itself is left as it is.
+  - A repository replacement gives only the methods it changes.
+  - A use case is replaced by a function of its input, checked as `execute` is.
+  - An environment is checked by its blueprint when `with` is called.
+  - A key the application does not register throws `UnregisteredApplicationReference`, and a value of the wrong kind throws `InvalidApplicationDeclaration`.
+  - `describe().replacements` gives each one as `{ kind: "opaque" }`.
+  - `app.with(replacements, { complete: true })` holds the fake of each repository it replaces to every action the repository declares, and `{ complete: ["Payments"] }` only the keys named; a fake that lacks one throws `InvalidApplicationDeclaration` naming the repository and each missing action. Without it, a method the fake leaves out runs on the real repository. The options are typed `ApplicationReplacementOptions`.
+  - The derived application shares the providers of `app`, as `extend()` does, so in a test give it to `testApplicationOf` for a store of its own.
+
+  See [Replacing registrations](docs/applications.md#replacing-registrations) and [Testing](docs/testing.md#replacing-registrations).
+
+### Run and replace (#175)
+
+- `UseCase.run(input, { context, dependencies, replace, events })` builds a new instance and executes it. With `events: true` it gives `{ value, events }` (`UseCaseExecution`). See [Run and replace](docs/use-cases.md#run-and-replace).
+- `replace` is a list of `[declaration, replacement]` pairs (`UseCaseReplacements`). A replacement reaches every use case of the call that declares it, at any depth: a use case, a repository (some of its methods), an environment (its variables), `Logger` or a service. Replacements are checked as direct overrides are (`InvalidUseCaseDependencies`), and a replaced use case has its input and response validated. A replacement that no use case of the call declares rejects with `UnusedUseCaseReplacement`, whose `details.replacements` names it, so a renamed dependency cannot leave a test passing against the real one. `app.run`, `command.run` and `command.execute` take the same `replace`. See [the recipe](docs/recipes/override-repository-method.md) and [Troubleshooting](docs/troubleshooting.md#unusedusecasereplacement).
+
+### A clock (#172)
+
+- `configure({ clock })` takes a `Clock`, a function that returns epoch milliseconds. Every read of the current time goes through it: the `createdAt`, `updatedAt` and `deletedAt` stamps, `DateTime.now()`, `publish()` and `archive()`, the millisecond of a default UUID v7, the `iat`, `exp` and `nbf` of a JWT and their checks, the expiry of a query (unless `query.now` is given) and the `until` deadline of a walk. `resetRuntime()` restores the platform clock. The logger's `at` keeps the real time. The ids of the default generator stay in order for the process even when the clock goes back: an id never takes a millisecond earlier than the last one. See [Time](docs/runtime.md#time).
+- `manualClock(start?)` in `@afora/core/testing` gives a `ManualClock` that moves only when told: `now()`, `set(date | ms | iso)` and `advance(ms | ClockSpan)`, where a `ClockSpan` is something like `{ minutes: 16 }`.
+
+### Runtime services per application and per call (#173)
+
+- `applicationOf({ runtime: { clock, idGenerator, hasher } })` gives one application its own services. Its use cases, commands, outputs and repositories use them, as do the entities they build and the passwords they hash. An application that extends it inherits them, its own winning each service, and `extend()` keeps them. A service that is not what `configure` takes throws `InvalidApplicationDeclaration`. `describe().runtime` names each service given as `{ kind: "opaque" }`. See [Runtime services](docs/applications.md#runtime-services).
+- `withRuntime(services, fn)` gives the services to what `fn` runs, sync or async, and returns what `fn` returns. Calls nest. A service comes from, in order: `withRuntime`, then the application's `runtime`, then `configure`, then the default. The services follow `await` through `AsyncLocalStorage` where the runtime has it (Bun, Node, Deno, Workers with `nodejs_compat`). It is looked up the first time a scope is entered, never at import. Where there is none (a browser), the services cover only the synchronous part of `fn`, up to its first `await`. See [Per application and per call](docs/runtime.md#per-application-and-per-call).
+- A sink's authenticator runs before any use case, so a JWT it verifies reads the clock of `withRuntime` around the request, or of `configure`, never the clock of the application's `runtime`.
+
+### A random source for ids, and a named error without crypto (#282)
+
+- Added: `random`, a runtime service, `(bytes: Uint8Array) => void`, that fills the bytes of the default ids. It is given to `configure({ random })`, `withRuntime({ random }, fn)` and the `runtime` of an application (shown by `describe()` as opaque), and resolved as the other services are: scope, application, `configure`, platform. A runtime without `crypto.getRandomValues` can now make ids without touching `globalThis`. `RandomSource` is its type. See [Runtime](docs/runtime.md#the-random-source).
+- Fixed: where `crypto.getRandomValues` is missing (React Native with Hermes), the first id threw an opaque `TypeError`. It throws `RandomSourceRequired` now, whose message names `expo-crypto`, `react-native-get-random-values` and `configure({ random })`.
+
+### A repository says why it cannot be patched (#177)
+
+- `RepositoryIsFrozen` (layer `repository`, `details: { repository, member }`) is thrown when a method of a repository is assigned. Its message names `spyProvider`, the overrides of `execute` and [Spying on the database](docs/testing.md#spying-on-the-database). A spy that redefines the property (`vi.spyOn`, `jest.spyOn`) throws it too: a repository is now a `Proxy` over the frozen object, with `set` and `defineProperty` traps and no `get` or `has` trap, so reads, `in`, `instanceof` and its identity are those of the object. `spyOn` of `bun:test` does not go through a `Proxy` and keeps Bun's own message (`does not support accessor properties yet`); it never replaces the method silently. `delete` of a member changes nothing and does not throw, since vitest and jest restore a failed spy by deleting it. [Troubleshooting](docs/troubleshooting.md#testing) lists the message of each runner, and the answer is the same for all of them: spy on the provider, or replace the method for one call.
+- The bench compares three repository rows with the base on a pull request (`findById`, `update` and a use case's `findById`, awaited, on an in-memory store of 1,000 rows); a row over 1.1x its base fails, as `blueprint.safeParse` does. `examples/interop` runs vitest and jest on a repository (`bun run test:interop`).
+
+### A command registers its use cases (#194)
+
+- Registering a command in `applicationOf({ commands })` also registers the use cases it holds, whether written by hand or made by a use case plugin (`ctx.create(Posts)`), under their `useCaseName`. They go through the checks of any other use case: their dependencies must be registered, and two different use cases with one name throw `ApplicationConflict`. Listing one in `useCases` as well stays valid, and the class is registered once. The type of `app.useCases` does not change: reach such a use case as `app.commands.Blog.useCases.create`. See [Commands](docs/commands.md) and [Applications](docs/applications.md).
+- It registers the exceptions those use cases declare as well (their `errors`, and the `throws` of a standard use case and of its `before` and `after` hooks) under their `name`, so they need no listing in `exceptions`. Listing one there stays valid, and two different exceptions with one name throw `ApplicationConflict`. An exception that no registered command holds still has to be in `exceptions` (`UnregisteredApplicationReference`). See [Commands](docs/commands.md) and [Applications](docs/applications.md).
+
+### Tokens and sessions (#193, #215)
+
+- `token.versionFrom`, a new option of the `token` of `login`, `refresh`, `logout` and `changePassword`, names a required, integer, `sensitive` key in the `change` list of the entity. `login` and `refresh` copy its value into each refresh token, and `refresh` refuses a refresh token whose version is no longer the stored one with `UseCaseInvalidCredentials` (401), the answer to any invalid token. `logout` (with `owner: { key: "id", context }`, so it ends the sessions of the caller) and `changePassword` add 1 to it with `increment`, so every refresh token issued before stops refreshing. Access tokens are not read again: one issued before stays valid until it expires, so keep `expiresIn` short. A key that does not fit, or a repository without `increment`, throws `UseCaseUnavailable` at declaration. Without the option nothing changes; turning it on refuses the refresh tokens issued before it, which carry no version, so their sessions sign in again. See [Tokens and sessions](docs/auth.md#tokens-and-sessions).
+- `token.rotate: true` (needs `versionFrom`) makes `refresh` add 1 too, so a refresh token is used once. The version belongs to the entity, not to a device: a refresh ends the sessions of the other devices. Of two concurrent refreshes of one token, exactly one succeeds.
+- Sessions per device: `login`, `refresh` and `logout` take `sessions`, a repository of an entity with the new `session` record plugin (`subject`, `generation`; `ctx.session`) and the actions `create`, `findById`, `increment` and `delete`. Each login stores a session, and its refresh token carries `sid`, `gen` and `jti`. Experimental. See [Sessions per device](docs/auth.md#sessions-per-device).
+- `refresh` uses a session once: it adds 1 to the generation with `increment` and accepts the token only when the stored value is the one it carries plus 1, so the check holds under concurrency on the in-memory provider, drizzle and DynamoDB. A refresh token used again, two refreshes of one token at once included, deletes the session: every refresh token of it is refused. There is no grace window.
+- `logout` with `sessions` takes `{ refreshToken }` and ends that session only; a token that does not verify changes nothing. Other devices keep their sessions.
+- A `logout` with `sessions` run where no `login` or `refresh` of the same entity and sessions repository is declared throws `UseCaseUnavailable` instead of answering as if it ended the session.
+- A `refresh` declared without `sessions` refuses a refresh token that names a session, so a session's token is used once and not after its logout whatever refresh it reaches.
+- `sessions` composes with `token.versionFrom` (an increment of the version still ends every session). It throws `UseCaseUnavailable` at declaration with `token.rotate`, without `token.refresh`, or for a repository without the plugin or one of the actions. Without `sessions`, tokens and steps do not change.
+- A token checked on each request: the HTTP sinks take `auth.check: { repository, versionFrom }`, JSON beside `auth.jwt`. On each request with a token, the sink reads the entity of the token and answers 401 when it is gone, when its token version is not the one the token carries, or when the read fails, without saying why. A request with no token reads nothing. Experimental. See [Checking the token on each request](docs/auth.md#checking-the-token-on-each-request).
+- The repository is the one the application that serves the output registers under that name, bound to its provider (`StageContext.repositories`); `CompileRoutesSettings.repositories`, and the `repositories` hook of `@afora/hono`, `@afora/express`, `@afora/fastify` and `@afora/elysia`, give it outside an application and come first. A name found nowhere throws `InvalidOutputStage` when the output is built. `mcpTools` refuses the option.
+- With `token.versionFrom`, the access token now carries the version in its `ver` claim too (it was only in the refresh token), and `token.claims` cannot name `ver` then.
+- `afora.json`: `logout` takes `owner` and `token`, and `changePassword` takes `token` (see [Standard use cases](docs/std-use-cases.md#options)). `"sessions": "<Repository>"` names the repository, and an entity takes `"plugins": ["session"]`; `@afora/codegen` validates, generates and extracts it, and counts the numeric change keys of a plugin for `increment`.
+
+### An administrator-only register can take the token keys (#216)
+
+- `register` takes `takesTokenKeys: true`, which lets its input take the keys a token is made from (`token.scopesFrom`, `token.claims`). It is accepted only with an `access` that asks for `scopes`: no `access`, a public one, `authenticated: true` alone or any value other than `true` throws `UseCaseUnavailable` at declaration. A public `register` keeps refusing those keys, and every `register` refuses the key of `token.versionFrom`: a new entity starts at its default version (set it with `values`). `afora.json` takes the option too, checked against the access of the use case. See [Tokens and sessions](docs/auth.md#tokens-and-sessions) and [Standard use cases](docs/std-use-cases.md#options).
+- `takesTokenKeys` is checked per process: the record of the keys a token is made from stays per process, across applications, since two applications can share one database. [docs/auth.md](docs/auth.md) says so and why, and a test pins it.
+
+### `jwtOf` is stable (#186)
+
+- `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject` and `JwtTokenOptions` come from `@afora/core/adapters` and follow the compatibility policy. `@afora/core/experimental` still re-exports the same objects, each marked `@deprecated`: import them from `@afora/core/adapters`. The ready-made sessions (`login`, `refresh`, `logout` with `StdTokenOptions`) stay experimental. See [API tiers](docs/api-tiers.md) and [Tokens and sessions](docs/auth.md#tokens-and-sessions).
+
+### `@afora/core/client` (#185)
+
+- `@afora/core/client` is a stable entry with what a client needs to declare blueprints and parse values: `blueprintOf`, `listOf`, `optionalOf`, `variantOf`, `enumOf`, `propertyOf`, `exceptionOf`, `ExceptionLayers` and the types `StandardSchemaV1`, `Issue`, `IssueCode`, `ParseResult` and `AnyParsable`. They are the objects of `@afora/core`, so a blueprint made from either entry is a field, a list item or a record of the other, and a project declares its blueprints once for the API and the interface. See [In a client](docs/blueprints.md#in-a-client) and [API tiers](docs/api-tiers.md#the-tiers).
+- The entry reaches no module only a server runs (records, entities, repositories, use cases, outputs), and `src/client.test.ts` checks it. That is a guarantee about the module graph, for where nothing tree-shakes, such as an unbundled ESM dev server or a CDN. It does not make a smaller bundle: a bundler that drops unused modules gives the same size from either entry, about 60 kB gzipped, most of it TypeBox. `bun run bench:guard` holds the size of the client entry to a budget in `bench/guard.limits.ts`.
+
+### Contracts of use cases
+
+- `contractOf({ name, blueprint, response, route?, description?, tags?, deprecated?, errors? })` declares the public part of a use case, what a caller needs and nothing it runs with, checked as `useCaseOf` checks it and frozen (the method of the route in lower case). It throws `InvalidContractDeclaration` (layer `use-case`) for what `useCaseOf` refuses and for `dependencies`, `context`, `access` or `steps`. `isContract` tells one apart. See [Contracts](docs/use-cases.md#contracts).
+- `implementationOf(contract, { dependencies?, context?, access?, steps?, strictSteps? }?)` implements a contract: the class `useCaseOf` gives for the same settings written inline, so it runs, is served, documented by `openapi` and extracted by `@afora/codegen` the same way. Settings that repeat the contract, and a first argument that is not a contract, throw `InvalidUseCaseDeclaration`. `useCaseOf` is unchanged.
+- `recordJsonOf(Record)` is the blueprint of what `toJSON` of a record or an entity gives (an entity's identity included), its sensitive keys as their mask and its nested records as their own JSON, typed as `RecordJsonBlueprint`; one class gives one blueprint, and `InvalidRecordJson` (layer `record`) is thrown for what is not a record class. A response that holds it and is given the record itself is still sent masked. See [The blueprint of toJSON](docs/records.md#the-blueprint-of-tojson).
+- `@afora/core/client` exports `contractOf`, `isContract`, `InvalidContractDeclaration`, `recordJsonOf`, `InvalidRecordJson` and the types `UseCaseContract`, `AnyContract`, `ContractSettings`, `ContractInput`, `ContractResponse`, `ContractMethod`, `ContractPath`, `ContractRouteOf`, `RecordJsonBlueprint`, `ResponseOf`, `ResponseValue`, `UseCaseOutput`, `RouteDeclaration`, `RouteMethod` and `RouteSuccessStatus`; `@afora/core` exports the same, `implementationOf` and the type `UseCaseImplementation`. The client entry still reaches no repository, use case execution, environment, logging or output code (`src/client.test.ts` names its new leaves: the check of a route, and `recordJsonOf` with its exception).
+- Whether a key of a route is scalar is now read from the TypeBox schema of its property instead of its OpenAPI schema (the same `type` and `format`), so declaring a route no longer loads the OpenAPI walker.
+
+### `safeParse` and `parse` on lists and variants (#188)
+
+- What `listOf` and `variantOf` return, and their `optionalOf` forms, have `safeParse(value)`. It gives `{ value }` or `{ issues }`, the same result and the same issues as `~standard.validate`; for a list, the path of an issue starts at the index (`[1, "id"]`). See [Blueprints](docs/blueprints.md).
+- Blueprints, lists and variants, and their `optionalOf` forms, have `parse(value)` too: the value `safeParse` gives, or it throws `InvalidBlueprintValue` (layer `blueprint`, exported by `@afora/core` and `@afora/core/client`). Its `details.issues` are the issues of `safeParse` (not enumerable, as in `InvalidRecordValue`), its message comes from the first, and `statusOf` answers 400. `parse` is not an enumerable key, so a spread copy of a list gets its own. Record classes do not get it: their constructor already throws `InvalidRecordValue`.
+- `AnyParsable` is the type of anything that parses: a blueprint, a list, a variant or a record class. It needs only `safeParse` and `~standard`. `AnyBlueprint` does not change.
+
+### Exception layers for interfaces and services (#187)
+
+- `ExceptionLayers.Interface` is the layer of an error of an interface: a page used outside its router, a hook used outside its provider. An exception declares it as any other layer, `exceptionOf({ layer: ExceptionLayers.Interface, ... })`.
+- `ExceptionLayers.Service` (`"service"`) is the layer of an error of a service the application calls that is not its own storage. It passes through use cases as any layer does, `statusOf` gives 500 (or the status in `statuses`, or 422 when declared in `errors`) and `problemOf` carries `layer: "service"`. In `afora.json`, an exception may declare `"layer": "service"`. See [Exceptions](docs/exceptions.md).
+- [VERSIONING.md](VERSIONING.md#additive-changes) says the set of layers is closed: a package cannot declare a layer of its own, and a new layer ships only in a minor and is listed in this CHANGELOG. Code that switches on `layer` should have a fallback for unknown values.
+
+### Money (#196)
+
+- `ctx.money` (`moneyOf`) holds an amount of money as an integer of the minor unit of its currency, so no floating point rounds it: `1999` is R$ 19.99. `ctx.money({ currency: "BRL" })` is an amount in one currency, and its value, on the wire and in a record, is the integer alone. `ctx.money({ currency: ["BRL", "USD"] })` carries one of the currencies listed, and `ctx.money()` any of them: the value is `{ amount, currency }` (`MoneyValue`). A currency is an ISO 4217 code of three upper-case letters.
+- `min` and `max` bound the amount in minor units, and `nonNegative: true` rejects one below zero; an amount is always a safe integer. A value that is not an integer, a currency that is not accepted, or a key missing or extra gives `invalid_value` issues. Options that are not valid (a currency such as `"R$"`, a `min` above `max`) throw `InvalidMoneyOptions` when the property is declared.
+- `currencyDecimals(code)` gives the decimals of a currency in ISO 4217 (`currencyDecimals("JPY")` is 0). The property checks and holds a value: no arithmetic, rounding, formatting or exchange.
+- `moneyFromDecimal(value, currency)` and `moneyToDecimal(amount, currency)` convert between a decimal string of major units (`"12.34"`) and the integer of minor units, by the decimals of the currency, with no rounding. `InvalidMoneyAmount` (layer `property`) is thrown for a string that is not a plain decimal of that currency or an amount that is not a safe integer. The wire of `moneyOf` is unchanged.
+- `afora.json`: a field or a property declaration is `{ "money": { "currency": "BRL" } }`, with `min`, `max`, `nonNegative` and `name`; the validator checks the options as `moneyOf` does (`invalid_money`).
+- New exports of `@afora/core`: `moneyOf`, `currencyDecimals`, `InvalidMoneyOptions` and the types `MoneyOptions`, `MoneyValue` and `TMoney`. See [Money](docs/std-properties.md#money) and [Money in afora.json](docs/afora-json.md#money).
+
+### Entities with methods in afora.json (#200, #201)
+
+- `entityOf(blueprint, { emits })` declares the events the methods of an entity raise: a definition, a list, or a function that gives either, so the definitions may follow the class. Nothing queues them and `emit` still accepts an event that is not listed: `emits` tells `describe()`, the spec and the tools built on it which events the entity can raise. `describe().entities.<Name>.events` lists them under `emits`. See [Entities](docs/entities.md).
+- `describe().entities.<Name>.implementation` is `"class"` when the registered class adds members of its own (methods, getters) to the class `entityOf` made; an empty subclass is described as the class it extends.
+- `afora.json`: an entity names its class written by hand with `implementation` (`{ "import": "../handlers/booking#Booking" }`), and its events take `emits`. `generate` writes `<Name>Base` in `<kebab-name>.entity.ts`, your class extends it, and the repositories, fields, `build` steps and `application.ts` use your class. Extraction gives the same spec back. See [Entities with methods](docs/afora-json.md#entities-with-methods).
+- Records take `implementation` too: `generate` writes `<Name>Base` in `<kebab-name>.record.ts`, and the fields, lists, variants and entities that name the record, and `application.ts`, use your class. `describe().records.<Name>.implementation` is `"class"` when the record class declares members of its own. Extraction writes the `implementation` only when `imports` maps `records.<Name>`; without the mapping a record is extracted as before.
+
+### The wire type of an id (#189)
+
+- In `afora.json`, the `id` of an entity declares its type on the wire: a string for `"uuid7"`, `"uuid"` and `"key"`, an integer for `"serial"`. A client built from the spec types an `id` as `string` or `number`, and need not accept any JSON. `toOpenAPI` and `jsonSchemaOf` give the generated entity the same type, and `@afora/codegen` gives it with `idWireTypeOf(entity)` and `catalog().idStrategies`. See [Ids](docs/afora-json.md#ids).
+- Each use case says where its ids are on the wire: `useCaseIdsOf(spec, name)` of `@afora/codegen` gives the paths of its input and response that hold an id (`id`, `authorId`, `item.id`, `items[].author.id`), each `"string"` or `"integer"`, and `catalog().useCases` lists the paths of the id of each standard use case's entity. `afora_project` of `@afora/mcp` shows `id: { strategy, wire }` on each entity and `ids` on each operation, from the file or the application, and its drift reports an entity whose ids are made another way. The paths are those `toOpenAPI` describes.
+
+### Parents (#244)
+
+- `repositoryOf({ parents: { courseId: { repository: Courses, onDelete } } })` names the parents of its entities, by the key that holds the id of the parent. Once an application registers both repositories, the `delete` of the parent walks its children. `onDelete: "cascade"` deletes them, and theirs in turn, at any depth, each as its own repository deletes (soft-deleted with `deletion: "soft"`, removed otherwise). `onDelete: "restrict"` refuses the delete while a child is left, with `RepositoryDeleteRestricted` (layer `repository`, 409 from an output, `details: { child, key, id }`); a soft-deleted or expired child does not hold its parent back.
+- The delete reads first and writes after: every child is read level by level, and every restriction checked, before anything is written. Then the children are deleted, the deepest first, and the parent last, and their `onDelete` events are queued on the parent. In a command with `transaction: true` the whole delete is one transaction, and a child on another provider makes the command throw `InvalidCommandDeclaration`. Without a transaction, a failure midway leaves the writes already done.
+- It does not cover a tree of one entity (a category with a `parentId`), the owner of the children (an `owner` on `delete` checks the parent only) or `restore`, which brings back only the entity it is given. A cycle, an unknown key, a key that does not hold a single value or an `onDelete` other than `"cascade"` and `"restrict"` throws `InvalidRepositoryDeclaration`, and a registered child whose parent repository is not registered throws `UnregisteredRepositoryDependency`.
+- `describe()` gives the `parents` of each repository that declares some. `afora.json`: a repository takes `parents`, checked as `invalid_parents`, `unknown_repository` and `parent_cycle`.
+- New exports of `@afora/core`: `RepositoryDeleteRestricted` and the type `RepositoryParent`. See [Parents](docs/repositories.md#parents) and [Parents in afora.json](docs/afora-json.md#parents).
+
+### Naming a declared repository (#246)
+
+- `RepositoryInstance<typeof Users>` is the type of a repository `repositoryOf` made, from its declaration: the type of `app.repositories.Users` and of a use case dependency. A helper that takes a repository as a parameter stays in step with the actions it declares, without restating them. See [Repositories](docs/repositories.md).
+
+### A list by a key (#243)
+
+- `ctx.list(Lessons, { where: ["moduleId"] })` lists the children of a parent: each key of `where` is matched by equality, is a required key of the input (a path parameter, for a route) and reaches `findPage` as a `where`. A missing value is invalid input, so `undefined` and `null` never reach the query. It works with `owner`, `orderBy` and `maxLimit`.
+- A key the entity lacks, one named twice, one that is optional or sensitive, one that does not hold a scalar value, and `limit` or `offset` throw `UseCaseUnavailable` at declaration. When a declared index of the repository serves the keys with the first `orderBy` as its order, `describe()` names it as `generic.index`. `afora.json` takes `where` in the options of `list`. See [List by a key](docs/std-use-cases.md#list-by-a-key).
+
+### Computed keys (#247)
+
+- `ctx.create(Lessons, { computed: ["position"], before })` takes keys the caller should not choose but the entity requires: the input does not take them, nor do the OpenAPI document and the MCP input schema show them, and `before` gives them back with the input. The entity validates them as any other key. The type of `before` is the input and the computed keys, and it cannot give nothing back; one that forgets a key is an invalid input that names the key.
+- `computed` without `before`, a key that is unknown, an identity key, the owner key, a key that holds an entity or one also in `omit` or `values` throws `UseCaseUnavailable` at declaration. In `afora.json`, `options.computed` and `options.before` are written together and survive the round trip. See [Computed keys](docs/std-use-cases.md#computed-keys).
+
+### A sensitive key in an index (#195)
+
+- An index may name a sensitive key among its `where` keys, so a deterministic hash of a personal identifier, such as a national id, is looked up by equality and still stays out of `toJSON`, logs and responses. It cannot be the `orderBy` of an index, as it cannot order a cursor: that still throws `InvalidRepositoryDeclaration`. `repositoryOf` and `afora.json` accept it, and in `afora.json` only a sensitive `orderBy` is `invalid_index`.
+- The value never leaves the repository: exceptions (`RepositoryUniqueViolation`, `InvalidRepositoryQuery`), `explain`, scan logs and cursors name keys, not values. Masking does not change. See [Indexes](docs/repositories.md#indexes) and [Indexes and query cost](docs/afora-json.md#indexes-and-query-cost).
+
+### A journal of applied migrations (#157)
+
+- A provider may have a `journal` (`MigrationJournal`): `applied(entity, checksum)` says whether a plan is the last one recorded for the entity, and `record(entry)` records one. `app.migrate({ mode: "apply", lock })` records each plan it applied and did not defer, as `{ entity, plan, checksum, appliedAt }` (`MigrationJournalEntry`), and on a later run does not call `provider.migrate` for a plan that is still the last of its entity: the report says `alreadyApplied: true`, and the rows are walked as before, since the backfill is idempotent.
+- The checksum is the SHA-256 of `{ from, plan }` as canonical JSON, where `from` is the entry of the lock the plan was diffed from, so the same changes from another starting shape are another plan, and the checksum is the same on every run and runtime. Only the last plan recorded counts: a key added, dropped and added back is applied again. `check`, a plan without changes and a deferred plan never touch the journal, and a provider without one gets the plan on every run, as before.
+- `inMemoryProvider` keeps its journal in memory (emptied by `clear()`, and by `clear(entity)` for that entity). `@afora/drizzle` with `migrations: "apply"` keeps it in a table of its own, `afora_migrations`, so a run in another process over the same database skips the plan too. `providerContract` runs journal cases for a provider with a `journal` (or with `{ journal: true }`).
+- New types of `@afora/core/adapters`: `MigrationJournal` and `MigrationJournalEntry`. See [Providers](docs/schema-evolution.md#providers) in Schema evolution and [Storing data](docs/storing-data.md).
+
+### The query helpers of providers are stable (#262)
+
+- `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery`, the rules of `inMemoryProvider` for a provider that filters, orders and pages rows itself, come from `@afora/core/adapters` and follow the compatibility policy. `@afora/core/experimental` still re-exports the same objects, each marked `@deprecated`: import them from `@afora/core/adapters`. See [API tiers](docs/api-tiers.md) and [Repositories](docs/repositories.md).
+
+### `@afora/dynamodb` serves declared indexes (#260)
+
+- `@afora/dynamodb` serves the `indexes` a repository declares from the GSIs of its table and says `capabilities.indexes: true`. The first index of a repository is served by `gsi1` (keys `gsi1pk` and `gsi1sk`), the second by `gsi2`, up to `gsi5`, shared by every repository: a new index needs no change to the table. A read that `explain` plans as `index` is one `Query` on the GSI, and `findCursor` over it pages in DynamoDB (`Limit`, `ExclusiveStartKey`). The option `indexes` names the GSIs (as many names as indexes a repository may declare), or is `false` for a table without them, whose reads query the partition as before. `app.migrate({ mode: "apply" })` writes the keys of the items written before an index was declared. Reads through a GSI are eventually consistent; reads by id and by unique key stay strong. An index with a `sensitive` key in its `where` (#195) keys its GSI partition by the SHA-256 of the values, so the value is in no key attribute. See [the dynamodb README](packages/dynamodb/README.md#indexes).
+
+### `@afora/dynamodb` adopts a table written by hand (#261)
+
+- `dynamoDbProvider({ legacy: { entityPk, markerSk, markerPk? } })` reads a table whose entities and markers a hand-written provider wrote under other keys, as afora-cms did, and moves it while the application runs: reads see both layouts, writes go to the current keys and delete the legacy items in the same transaction, and a unique value stays unique across both layouts during the move, each write checking both markers inside its transaction. `app.migrate({ mode: "apply" })` moves what is left (the provider's `migrate` takes the plan and still writes the GSI keys of #260), and `provider.legacyRemaining(context)` says how many entities are left, which the report of `app.migrate` gives for each entity as `legacyRemaining` (in `check`, what `apply` would move; in `apply`, what is left); once it gives 0, the option is removed. `EntityMigrationReport.legacyRemaining` is present only for a provider with a method `legacyRemaining(context)`. `migrateTable({ client, from, to, contexts, legacy })` copies a table to a new one in the current layout instead, leaving the source as it was. See [the dynamodb README](packages/dynamodb/README.md#adopting-a-table-written-by-hand).
+
+### Advice in `afora_project` (#263)
+
+- `afora_project` of `@afora/mcp` gives `advice`: repositories that list with no declared indexes, `update` on an entity that is not `versioned`, and hand-written use cases that may be a `serviceOf`. Advice, never an error. See [`@afora/mcp`](packages/mcp/README.md#advice).
+
+### MCP tools over HTTP (#245, #217)
+
+- `@afora/mcp`: `fetch(request)`, a new member of what an `mcpTools` output builds, serves its tools over Streamable HTTP, stateless, on web `Request` and `Response`. With an authenticator, a request without a principal is a 401 before the handshake, and `requiredScopes` refuses a principal that lacks a scope with a 403. `@afora/hono`: `mountMcp(app, "/mcp", tools)` mounts it on the app of the `hono` sink. See [Serve over HTTP](packages/mcp/README.md#serve-over-http).
+- `@afora/mcp`: `afora_project` reads a stage that `afora.json` names by an import from the application, so its sink, options and hooks show as for a stage written in JSON.
+
+### Editing the specs a project extends (#281)
+
+- `@afora/mcp`: the tools that read, edit, validate and generate a spec take `spec` (`path` for `afora_spec_write`), the path of a spec that the root `afora.json` extends, at any depth. A spec outside that chain, or a file of it that is not named `afora.json`, is refused. A change to an extended spec is written when it stays valid on its own, and the issues it causes in the root are reported with the file they are in. See [Specs the project extends](packages/mcp/README.md#specs-the-project-extends).
+
+### The services of an extended package are typed (#280)
+
+- `ServiceOf<typeof App, "name">` is what the factory of a service of an application makes, awaited, those it inherits through `extends` included; a name the application does not give is a type error. An application now keeps the types of its service factories (`IApplication` and `ApplicationSettings` take them as a type parameter with a default). See [Services](docs/use-cases.md#services).
+- `@afora/codegen`: a use case that depends on a service of a spec extended as a package is generated with `serviceOf<ServiceOf<typeof LibApp, "name">>("name")` and `import type { App as LibApp }` from the package, instead of an `unknown` value. A service of the spec itself, or one whose factory is importable from the child, keeps the type of its factory. See [afora.json](docs/afora-json.md).
+
+### Performance
+
+- A lighter plain blueprint (#235): a browser bundle of `blueprintOf((ctx) => ({ name: ctx.string }))` and one `safeParse` goes from 210 kB minified and 60.4 kB gzipped to 190 kB and 57.4 kB, and `@afora/core/client` validating one object from 60.0 kB to 57.4 kB gzipped. Every Std member stays in `ctx`, and what each one accepts, gives and reports is the same. `Slug` no longer uses slugify: it makes the same slugs from slugify's character map, reduced to what its strict mode keeps (a test compares the two on every character of the BMP and on random text), so `@afora/core` has no dependency left. `ctx.schema` and `jsonOf` check against the JSON Schema draft 2020-12 meta-schema held by afora, the same object as TypeBox's, instead of TypeBox's `Meta`, which brought five other drafts with it. The rest is mostly TypeBox: any compiled validator takes its format registry, the URI and IDNA formats included. `bun run bench:guard` holds the plain blueprint under 58.5 kB gzipped and the client entry under 59 kB (was 62 kB). See [Performance](docs/performance.md#what-the-numbers-say).
+- A blueprint whose fields cannot take the specialized paths of the parse (a nested blueprint, a list, a record or a variant among them) goes straight to the general path once that is known, and the general path reads each value of the input without a function call. `blueprint.safeParse` of a value nested six levels deep is about 3% faster on Node 22 and Bun, valid or not, which brings the invalid case back within a few percent of 0.0.13 (#169). The parse accepts and rejects the same values with the same issues.
+
+### Security
+
+- `@afora/drizzle`: a query refused by the database for a reason other than a unique key (a `CHECK`, `NOT NULL` or foreign key constraint, a type or length, a closed connection), in a read, a write, a transaction, a migration or the journal, throws an `UnexpectedError` of the repository layer whose message is the database's own, cut before the first value it quotes, and whose `details` are the `operation` and the `code`, `constraint`, `table` and `column` the driver names (a failed migration also names its DDL statement). The SQL, the bound parameters and the Postgres `detail`, which can hold the values of a row, sensitive ones included, are no longer in the error, its cause or the log of the application. Unique violations are still `RepositoryUniqueViolation`. See [the drizzle README](packages/drizzle/README.md#driver-errors). (SEC-57)
+- `Exception.from`, the log of a failure and `problemOf` never copy the message of an error that holds a query with its parameters (a `query` and `params`, as the `DrizzleQueryError` of drizzle-orm, or a message that starts with `Failed query:`): it reads `A database query failed; its SQL and parameters are not kept.`, and the cause `Exception.from` keeps is a copy with that message, the name and the `code` of the error. See [Logging](docs/logging.md). (SEC-57)
+
+### Fixed
+
+- Turning `versioned` on for an entity with stored rows no longer makes every `update` of an old row throw `RepositoryConcurrencyConflict`: a stored row without a `version` matches the expected version 1 (the one an entity read from it has) in `inMemoryProvider`, `@afora/drizzle` (null column) and `@afora/dynamodb` (absent key, in the condition of the write), and two writers of the same old row still conflict. `providerContract` checks it (#263). See [Versioned entities](docs/entities.md#turning-versioned-on-for-stored-rows).
+- `@afora/drizzle`: a transaction of a synchronous SQLite driver (`bun:sqlite`, `better-sqlite3`) that cannot begin no longer holds the operations that come after it.
+
+### Documentation
+
+- [Testing](docs/testing.md) is rewritten around `testApplicationOf`, `app.with`, `spyProvider` and the runtime services, and the tests of the [tutorial](docs/tutorial.md) use `testApplicationOf`.
+- [From a hand-written application to the current core](docs/recipes/from-hand-written.md) covers six features an application may have written by hand before afora had them: what replaces each, how to move without downtime and what to delete. [VERSIONING.md](VERSIONING.md#changelog-template) adds an Adopt section to the changelog template (#263).
+
+### Adopt
+
+Migration says what breaks; Adopt says what your application can now delete. The full list, across releases, is in [From a hand-written application to the current core](docs/recipes/from-hand-written.md), and the advice of `afora_project` points to some candidates.
+
+**A DynamoDB provider of your own.** If you wrote an `IRepositoryProvider` over one table, with your own keys and markers, `@afora/dynamodb` replaces it and can now adopt your table. `dynamoDbProvider({ legacy: { entityPk, markerSk } })` reads your layout beside its own and moves your items while the application runs. `app.migrate({ mode: "apply" })` moves the rest and reports `legacyRemaining`, and `migrateTable` copies to a new table instead. Delete your provider and its tests, then the `legacy` option once `legacyRemaining` is 0. See [Adopting a table written by hand](packages/dynamodb/README.md#adopting-a-table-written-by-hand) in the dynamodb README.
+
+**Listings that query the whole DynamoDB partition.** If you added access patterns of your own beside the repository because every listing read the partition, declare them as `indexes`. `@afora/dynamodb` now serves them from the GSIs of the table, and `app.migrate({ mode: "apply" })` writes the keys of the items stored before. With `scans: "warn"`, then `"reject"`, a listing that no index serves is logged, then refused. Delete the query helpers and the filters in memory. See [Indexes](docs/repositories.md#indexes), [Query cost](docs/repositories.md#query-cost) and [Indexes](packages/dynamodb/README.md#indexes) in the dynamodb README.
+
+**The query rules copied into a provider.** If your provider filters, orders and pages rows itself with its own copy of the rules, or with the experimental helpers, import `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery` from `@afora/core/adapters`. They are stable now, and they apply the rules of `inMemoryProvider`. Delete your copy. See [A custom provider](docs/recipes/custom-provider.md) and [API tiers](docs/api-tiers.md).
+
+**The type of a service of an extended package, written by hand.** If a use case of an application that `extends` a package restated the type of a service the package gives, or read it as `unknown`, use `serviceOf<ServiceOf<typeof App, "name">>("name")`: the type follows the factory. Delete the restated interface. See [Services](docs/use-cases.md#services).
+
+## 27.0.0 — 2026-12-01
+
+The first stable release of afora. Its code is that of 27.0.0-rc.6: only the versions, the changelogs and a FAQ answer change. `@afora/core` and the `@afora/*` packages move from the `rc` dist-tag to `latest`, so `npm install @afora/core` now installs 27.0.0 instead of 0.0.13. The candidate period closed seven days after rc.6, before the two weeks of [Release candidates](VERSIONING.md#release-candidates): the 27.0 milestone had no open issue left.
+
+From here, [VERSIONING.md](VERSIONING.md) holds. Within 27, nothing in the contract breaks: the stable entry, `/adapters` and `/testing`, the Standard Schema behavior and its issue codes, the `afora.json` spec (`version: 1`, which only receives additions) and the reserved keys. A minor adds, a patch fixes, and a breaking change waits for 28.0.0, after it has been deprecated with a `@deprecated` note and a warning. Error messages, `@afora/core/experimental` and performance numbers are not part of the contract.
+
+Coming from 0.0.13, read the candidates below, from 27.0.0-rc.1 up. rc.1, rc.3, rc.5 and rc.6 each break something, on purpose, before the contract froze. Most of those changes come from the security reviews of rc.3, rc.5 and rc.6, each finding with a `SEC-<n>` regression test, and every breaking entry says what to change.
+
+Since 0.0.13, it went through [27.0.0-rc.1](#2700-rc1--2026-11-16), [27.0.0-rc.2](#2700-rc2--2026-11-16), [27.0.0-rc.3](#2700-rc3--2026-11-16), [27.0.0-rc.4](#2700-rc4--2026-11-16), [27.0.0-rc.5](#2700-rc5--2026-11-24) and [27.0.0-rc.6](#2700-rc6--2026-11-24); their sections below list the changes.
+
+### Documentation
+
+- [VERSIONING.md](VERSIONING.md#a-release-candidate-on-its-own-branch) lets a release candidate close on the branch of its line while `dev` moves on: once `release/27.0` exists, it publishes `27.0.0-rc.<n>` to `rc` and `27.0.0` to `latest`, the Next is `27.1.0-alpha.<n>`, and `dev` prepares the betas of `27.1.0` for `main`.
+
 ## 27.0.0-rc.6 — 2026-11-24
 
 The sixth candidate of 27.0.0: security fixes from a hunt of 27.0.0-rc.5. Every finding has a regression test named `SEC-<n>`. Seven are breaking, before the contract freezes, and each of those entries says what to change: a missing value in `where` matches no entity, a refresh token is accepted only by the `refresh` of its entity, a write checks that the entities it references exist, the HTTP sinks read a body only as JSON, a parse collects at most 100 issues, a held JSON Schema must be cheap to check, and `@afora/codegen` reads an `extends` package from the project only. No export is added or removed (see [Release candidates](VERSIONING.md#release-candidates)).

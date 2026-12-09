@@ -1,22 +1,21 @@
+import { currentTime, setClock } from "../core/clock";
 import { ExceptionLayers } from "../core/exception/enums/exception-layers";
 import { exceptionOf } from "../core/exception/exception";
-import { markExported } from "../core/exception/exported";
+import { markExported } from "../core/exception/exported-mark";
+import {
+	activeRuntime,
+	type IdGenerator,
+	type PasswordHasher,
+	type RandomSource,
+	type RuntimeServices,
+} from "../core/runtime-scope";
 
-/** Hashes and checks passwords. `verifySync` is optional. */
-export interface PasswordHasher {
-	hash(plain: string): Promise<string>;
-	verify(plain: string, hash: string): Promise<boolean>;
-	verifySync?(plain: string, hash: string): boolean;
-}
-
-/** Makes a new id, as a UUID v7 string. */
-export type IdGenerator = () => string;
-
-/** The runtime services afora uses; each is replaceable. */
-export interface RuntimeServices {
-	hasher?: PasswordHasher;
-	idGenerator?: IdGenerator;
-}
+export type {
+	IdGenerator,
+	PasswordHasher,
+	RandomSource,
+	RuntimeServices,
+} from "../core/runtime-scope";
 
 /** No password hasher can run here; call `configure({ hasher })`. */
 export const PasswordHasherRequired = exceptionOf({
@@ -24,6 +23,14 @@ export const PasswordHasherRequired = exceptionOf({
 	name: "PasswordHasherRequired",
 	message:
 		"No password hasher is available: this runtime has neither Bun.password nor native argon2 (node:crypto, Node >= 24.7). Call configure({ hasher }) with your own PasswordHasher.",
+});
+
+/** No source of random bytes is available: the runtime has no `crypto.getRandomValues`. */
+export const RandomSourceRequired = exceptionOf({
+	layer: ExceptionLayers.Property,
+	name: "RandomSourceRequired",
+	message:
+		"No source of random bytes is available: this runtime has no crypto.getRandomValues (React Native with Hermes has none). Install expo-crypto or react-native-get-random-values and load it before afora, or call configure({ random }) with a function that fills a Uint8Array with random bytes.",
 });
 
 /** The hasher in use cannot verify without waiting; use `verify` instead. */
@@ -34,8 +41,12 @@ export const SyncVerifyUnsupported = exceptionOf({
 		"The configured password hasher has no verifySync. Use verify, or configure a hasher that provides verifySync.",
 });
 
-// The two the package exports count as core exceptions for `useCaseOf({ errors })`.
-markExported(PasswordHasherRequired, SyncVerifyUnsupported);
+// The three the package exports count as core exceptions for `useCaseOf({ errors })`.
+markExported(
+	PasswordHasherRequired,
+	RandomSourceRequired,
+	SyncVerifyUnsupported,
+);
 
 /** The only argon2 version `node:crypto` derives. */
 const ARGON2_VERSION = 19;
@@ -278,20 +289,46 @@ const RANDOM_PER_ID = 10;
  */
 const randomPool = new Uint8Array(RANDOM_PER_ID * 64);
 let randomAt = randomPool.length;
+/** The ten random bytes of one id made with the random source of a scope or an application. */
+const scopedBytes = new Uint8Array(RANDOM_PER_ID);
+/** The source `configure({ random })` gave; the platform's `crypto.getRandomValues` when none. */
+let configuredRandom: RandomSource | undefined;
+
+/** Fills `bytes` from `source`, or from the platform; throws `RandomSourceRequired` without either. */
+function fillRandom(bytes: Uint8Array, source: RandomSource | undefined): void {
+	if (source) {
+		source(bytes);
+		return;
+	}
+	const crypto = (globalThis as { crypto?: { getRandomValues?: RandomSource } })
+		.crypto;
+	if (typeof crypto?.getRandomValues !== "function") {
+		throw new RandomSourceRequired({ source: "id" });
+	}
+	crypto.getRandomValues(bytes);
+}
 
 /**
  * A UUID v7 (RFC 9562): 48-bit unix milliseconds, version 7, variant 10.
  * Ids made in the same millisecond count up in the 12-bit `rand_a` field,
  * so they sort in creation order.
  */
-export function uuidv7(now: number = Date.now()): string {
-	if (randomAt === randomPool.length) {
-		globalThis.crypto.getRandomValues(randomPool);
-		randomAt = 0;
+export function uuidv7(now: number = currentTime()): string {
+	const scoped = activeRuntime()?.random;
+	let random = randomPool;
+	let at = 0;
+	if (scoped) {
+		// A source of a scope or an application never goes through the shared pool.
+		random = scopedBytes;
+		fillRandom(scopedBytes, scoped);
+	} else {
+		if (randomAt === randomPool.length) {
+			fillRandom(randomPool, configuredRandom);
+			randomAt = 0;
+		}
+		at = randomAt;
+		randomAt += RANDOM_PER_ID;
 	}
-	const at = randomAt;
-	randomAt += RANDOM_PER_ID;
-	const random = randomPool;
 	const start = ((random[at + 8] as number) << 8) | (random[at + 9] as number);
 
 	if (now > lastTimestamp) {
@@ -336,16 +373,27 @@ let hasher: PasswordHasher | undefined;
 const defaultIdGenerator: IdGenerator = () => uuidv7();
 let idGenerator: IdGenerator = defaultIdGenerator;
 
-/** Replaces the password hasher and/or the id generator. */
+/**
+ * Replaces the password hasher, the id generator, the random source and/or
+ * the clock of the process; `withRuntime` and the `runtime` of an application come first.
+ */
 export function configure(services: RuntimeServices): void {
 	if (services.hasher) hasher = services.hasher;
 	if (services.idGenerator) idGenerator = services.idGenerator;
+	if (services.random) {
+		configuredRandom = services.random;
+		randomAt = randomPool.length;
+	}
+	if (services.clock) setClock(services.clock);
 }
 
-/** Puts both services back to their defaults and restarts the id clock. */
+/** Puts the services back to their defaults and restarts the id clock. */
 export function resetRuntime(): void {
 	hasher = undefined;
 	idGenerator = defaultIdGenerator;
+	configuredRandom = undefined;
+	randomAt = randomPool.length;
+	setClock(undefined);
 	lastTimestamp = 0;
 	sequence = 0;
 }
@@ -367,8 +415,14 @@ function nodeCryptoOf(): Partial<Argon2Crypto> | undefined {
 		| undefined;
 }
 
-/** The hasher in use; the default is chosen on first call, not at import. */
+/**
+ * The hasher in use: that of the `withRuntime` or the application running
+ * the call, else the configured one; the default is chosen on first call, not
+ * at import.
+ */
 export function currentHasher(): PasswordHasher {
+	const scoped = activeRuntime()?.hasher;
+	if (scoped !== undefined) return scoped;
 	hasher ??= defaultHasherOf({
 		bun: (globalThis as { Bun?: HasherEnvironment["bun"] }).Bun,
 		crypto: nodeCryptoOf(),
@@ -382,12 +436,15 @@ export function currentHasher(): PasswordHasher {
  * @internal
  */
 export function makesDefaultIds(): boolean {
-	return idGenerator === defaultIdGenerator;
+	return (activeRuntime()?.idGenerator ?? idGenerator) === defaultIdGenerator;
 }
 
-/** Makes an id with the generator in use. */
+/**
+ * Makes an id with the generator in use: that of the `withRuntime` or the
+ * application running the call, else the configured one.
+ */
 export function generateId(): string {
-	return idGenerator();
+	return (activeRuntime()?.idGenerator ?? idGenerator)();
 }
 
 /** `verifySync` of the hasher in use, or throws `SyncVerifyUnsupported`. */

@@ -2,22 +2,52 @@
 	"name": "afora-interop",
 	"private": true,
 	"type": "module",
+	"scripts": {
+		"test:vitest": "vitest run",
+		"test:jest": "node --experimental-vm-modules --no-warnings node_modules/jest/bin/jest.js",
+		"test:runners": "bun run test:vitest && bun run test:jest"
+	},
+	"jest": {
+		"testMatch": [
+			"<rootDir>/*.jest.ts"
+		],
+		"extensionsToTreatAsEsm": [
+			".ts"
+		],
+		"transform": {
+			"^.+\\.ts$": [
+				"@swc/jest",
+				{
+					"jsc": {
+						"target": "es2022"
+					},
+					"module": {
+						"type": "es6"
+					}
+				}
+			]
+		}
+	},
 	"devDependencies": {
 		"@elysiajs/cors": "^1.4.3",
-		"@hono/node-server": "^2.1.8",
+		"@hono/node-server": "^2.1.11",
 		"@hono/standard-validator": "^0.4.1",
 		"@hono/zod-validator": "^0.9.1",
+		"@jest/globals": "^30.5.2",
 		"@standard-schema/utils": "^0.3.0",
-		"@tanstack/form-core": "^1.33.5",
+		"@swc/core": "^1.16.30",
+		"@swc/jest": "^0.2.39",
+		"@tanstack/form-core": "^1.33.6",
 		"@trpc/server": "11",
-		"@types/bun": "^1.4.4",
+		"@types/bun": "^1.4.5",
 		"@types/cors": "^2.8.19",
 		"ajv": "8",
 		"cors": "^2.8.6",
 		"drizzle-orm": "0.45.4",
-		"hono": "^4.13.18",
-		"slugify": "^1.6.9",
+		"hono": "^4.13.23",
+		"jest": "^30.5.2",
 		"typebox": "^1.4.7",
+		"vitest": "^5.1.2",
 		"zod": "^4.6.7"
 	}
 }

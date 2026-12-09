@@ -117,6 +117,95 @@ hover L22:22 services: { cache: (‸scope) => ({ get: async () => null }) },
 diagnostics (0)"
 `;
 
+exports[`source mode experience use case replace 1`] = `
+"hover L30:7 const ‸nested = await Welcome.run(
+  const nested: {
+      text: string;
+  }
+hover L34:7 const ‸replaced = await Welcome.run(
+  const replaced: {
+      text: string;
+  }
+hover L38:7 const ‸withEvents = await Welcome.run({ name: "Ana" }, { events: true });
+  const withEvents: UseCaseExecution<{
+      text: string;
+  }>
+diagnostics (0)"
+`;
+
+exports[`source mode experience application with 1`] = `
+"hover L40:7 const ‸TestBlog = Blog.with({
+  const TestBlog: IApplication<"blog", MergedCollections<{
+      properties: Record<never, never>;
+      blueprints: Record<never, never>;
+      records: Record<never, never>;
+      entities: {
+          readonly Payment: typeof Payment;
+      };
+      environments: {
+          readonly Mail: IEnvironment<StoredFields<{
+              MAIL_TO: CallableProperty<PropertyClass<TString, string>>;
+          }>>;
+      };
+      repositories: {
+          readonly Payments: RepositoryOf<typeof Payment, readonly ["create", "findById"], Readonly<Record<never, never>>>;
+      };
+      useCases: {
+          ...;
+      };
+      commands: Record<...>;
+      outputs: Record<...>;
+      exceptions: Record<...>;
+  }, readonly []>, MergedServices<...>>
+hover L46:7 const ‸Complete = Blog.with(
+  const Complete: IApplication<"blog", MergedCollections<{
+      properties: Record<never, never>;
+      blueprints: Record<never, never>;
+      records: Record<never, never>;
+      entities: {
+          readonly Payment: typeof Payment;
+      };
+      environments: {
+          readonly Mail: IEnvironment<StoredFields<{
+              MAIL_TO: CallableProperty<PropertyClass<TString, string>>;
+          }>>;
+      };
+      repositories: {
+          readonly Payments: RepositoryOf<typeof Payment, readonly ["create", "findById"], Readonly<Record<never, never>>>;
+      };
+      useCases: {
+          ...;
+      };
+      commands: Record<...>;
+      outputs: Record<...>;
+      exceptions: Record<...>;
+  }, readonly []>, MergedServices<...>>
+hover L50:7 const ‸Some = Blog.with({}, { complete: ["Payments"] });
+  const Some: IApplication<"blog", MergedCollections<{
+      properties: Record<never, never>;
+      blueprints: Record<never, never>;
+      records: Record<never, never>;
+      entities: {
+          readonly Payment: typeof Payment;
+      };
+      environments: {
+          readonly Mail: IEnvironment<StoredFields<{
+              MAIL_TO: CallableProperty<PropertyClass<TString, string>>;
+          }>>;
+      };
+      repositories: {
+          readonly Payments: RepositoryOf<typeof Payment, readonly ["create", "findById"], Readonly<Record<never, never>>>;
+      };
+      useCases: {
+          ...;
+      };
+      commands: Record<...>;
+      outputs: Record<...>;
+      exceptions: Record<...>;
+  }, readonly []>, MergedServices<...>>
+diagnostics (0)"
+`;
+
 exports[`source mode experience queries 1`] = `
 "hover L14:7 const ‸adults = await Users.findMany({
   const adults: User[]
@@ -159,7 +248,7 @@ hover L15:15 create: ctx.‸create(Posts, {
 hover L26:9 const { ‸post } = await Blog.run("create", { title: "Hi" });
   const post: Post
 signature L26:43 const { post } = await Blog.run("create", ‸{ title: "Hi" });
-  * run(op: "create", input: { readonly title: string; }): Promise<{ readonly post: Post; }>  [arg 1]
+  * run(op: "create", input: { readonly title: string; }, options?: CommandReplaceOption<[]> | undefined): Promise<{ readonly post: Post; }>  [arg 1]
 hover L27:9 const { ‸items } = await Blog.run("list", {});
   const items: Post[]
 complete L28:41 await Blog.run("update", { id: post.id, ‸ });
@@ -200,6 +289,7 @@ exports[`source mode experience completions: blueprint context 1`] = `
   jsonOf (property)
   list (property)
   listOf (property)
+  money (property)
   number (property)
   optional (property)
   optionalOf (property)
@@ -523,6 +613,95 @@ hover L22:22 services: { cache: (‸scope) => ({ get: async () => null }) },
 diagnostics (0)"
 `;
 
+exports[`package mode experience use case replace 1`] = `
+"hover L30:7 const ‸nested = await Welcome.run(
+  const nested: {
+      text: string;
+  }
+hover L34:7 const ‸replaced = await Welcome.run(
+  const replaced: {
+      text: string;
+  }
+hover L38:7 const ‸withEvents = await Welcome.run({ name: "Ana" }, { events: true });
+  const withEvents: UseCaseExecution<{
+      text: string;
+  }>
+diagnostics (0)"
+`;
+
+exports[`package mode experience application with 1`] = `
+"hover L40:7 const ‸TestBlog = Blog.with({
+  const TestBlog: IApplication<"blog", MergedCollections<{
+      properties: Record<never, never>;
+      blueprints: Record<never, never>;
+      records: Record<never, never>;
+      entities: {
+          readonly Payment: typeof Payment;
+      };
+      environments: {
+          readonly Mail: IEnvironment<StoredFields<{
+              MAIL_TO: CallableProperty<PropertyClass<TString, string>>;
+          }>>;
+      };
+      repositories: {
+          readonly Payments: RepositoryOf<typeof Payment, readonly ["create", "findById"], Readonly<Record<never, never>>>;
+      };
+      useCases: {
+          ...;
+      };
+      commands: Record<...>;
+      outputs: Record<...>;
+      exceptions: Record<...>;
+  }, readonly []>, MergedServices<...>>
+hover L46:7 const ‸Complete = Blog.with(
+  const Complete: IApplication<"blog", MergedCollections<{
+      properties: Record<never, never>;
+      blueprints: Record<never, never>;
+      records: Record<never, never>;
+      entities: {
+          readonly Payment: typeof Payment;
+      };
+      environments: {
+          readonly Mail: IEnvironment<StoredFields<{
+              MAIL_TO: CallableProperty<PropertyClass<TString, string>>;
+          }>>;
+      };
+      repositories: {
+          readonly Payments: RepositoryOf<typeof Payment, readonly ["create", "findById"], Readonly<Record<never, never>>>;
+      };
+      useCases: {
+          ...;
+      };
+      commands: Record<...>;
+      outputs: Record<...>;
+      exceptions: Record<...>;
+  }, readonly []>, MergedServices<...>>
+hover L50:7 const ‸Some = Blog.with({}, { complete: ["Payments"] });
+  const Some: IApplication<"blog", MergedCollections<{
+      properties: Record<never, never>;
+      blueprints: Record<never, never>;
+      records: Record<never, never>;
+      entities: {
+          readonly Payment: typeof Payment;
+      };
+      environments: {
+          readonly Mail: IEnvironment<StoredFields<{
+              MAIL_TO: CallableProperty<PropertyClass<TString, string>>;
+          }>>;
+      };
+      repositories: {
+          readonly Payments: RepositoryOf<typeof Payment, readonly ["create", "findById"], Readonly<Record<never, never>>>;
+      };
+      useCases: {
+          ...;
+      };
+      commands: Record<...>;
+      outputs: Record<...>;
+      exceptions: Record<...>;
+  }, readonly []>, MergedServices<...>>
+diagnostics (0)"
+`;
+
 exports[`package mode experience queries 1`] = `
 "hover L14:7 const ‸adults = await Users.findMany({
   const adults: User[]
@@ -565,7 +744,7 @@ hover L15:15 create: ctx.‸create(Posts, {
 hover L26:9 const { ‸post } = await Blog.run("create", { title: "Hi" });
   const post: Post
 signature L26:43 const { post } = await Blog.run("create", ‸{ title: "Hi" });
-  * run(op: "create", input: { readonly title: string; }): Promise<{ readonly post: Post; }>  [arg 1]
+  * run(op: "create", input: { readonly title: string; }, options?: CommandReplaceOption<[]> | undefined): Promise<{ readonly post: Post; }>  [arg 1]
 hover L27:9 const { ‸items } = await Blog.run("list", {});
   const items: Post[]
 complete L28:41 await Blog.run("update", { id: post.id, ‸ });
@@ -606,6 +785,7 @@ exports[`package mode experience completions: blueprint context 1`] = `
   jsonOf (property)
   list (property)
   listOf (property)
+  money (property)
   number (property)
   optional (property)
   optionalOf (property)

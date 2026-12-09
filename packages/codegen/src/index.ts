@@ -1,8 +1,12 @@
-export { projectBoundaryIssues } from "./boundary";
+export { boundaryIssues, projectBoundaryIssues } from "./boundary";
 export {
 	type Catalog,
 	catalog,
 	type FactoryInfo,
+	type GenericUseCaseInfo,
+	type IdStrategyInfo,
+	type IdWireType,
+	idWireTypeOf,
 	type RecordPluginInfo,
 	type SchemaKind,
 	type StdPropertyInfo,
@@ -24,6 +28,7 @@ export {
 } from "./load";
 export { compactSpec, normalizeSpec } from "./normalize";
 export { declarationSchemas, fieldDefinition, specSchema } from "./spec/schema";
+export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export type {
 	AccessSpec,
 	BlueprintRefSpec,
@@ -51,6 +56,8 @@ export type {
 	ListBounds,
 	LogProviderSpec,
 	LogSpec,
+	MoneyField,
+	MoneyOptionsSpec,
 	OutputSpec,
 	PipeEntrySpec,
 	PropertySpec,
@@ -58,8 +65,10 @@ export type {
 	ProviderKeySpec,
 	ProviderOptionSpec,
 	ProviderSpec,
+	ProviderTablesEntry,
 	RecordSpec,
 	RepositoryIndexSpec,
+	RepositoryParentSpec,
 	RepositorySpec,
 	ResolvedSpec,
 	RouteSpec,

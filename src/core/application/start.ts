@@ -217,8 +217,23 @@ export function deferredProvider(
 		if (!provider) real("migrate");
 		return provider?.migrate?.(...args);
 	};
+	// Optional too, and not a member of IRepositoryProvider: the count a
+	// provider that adopted a table gives app.migrate, `undefined` without it.
+	proxy.legacyRemaining = async (context: unknown) => {
+		const { provider } = state;
+		if (!provider) real("legacyRemaining");
+		const counting = (provider as { readonly legacyRemaining?: unknown })
+			.legacyRemaining;
+		return typeof counting === "function"
+			? counting.call(provider, context)
+			: undefined;
+	};
 	Object.defineProperty(proxy, "capabilities", {
 		get: () => state.provider?.capabilities,
+		enumerable: true,
+	});
+	Object.defineProperty(proxy, "journal", {
+		get: () => state.provider?.journal,
 		enumerable: true,
 	});
 	Object.freeze(proxy);

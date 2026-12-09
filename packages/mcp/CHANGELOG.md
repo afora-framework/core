@@ -1,5 +1,36 @@
 # Changelog
 
+## 27.1.0-beta.1 — 2026-12-09
+
+### Changed
+
+- `mcpTools` refuses `auth.check`, the per-request check of the HTTP sinks, with `InvalidOutputStage`, rather than ignore it (#193).
+
+### Added
+
+- `afora_project` gives `advice`, a list of `{ code, path, message }` (`[]` for a clean project), from the application and from `afora.json`: `scans_allowed`, `update_not_versioned` and `use_case_wraps_client`. It is never an error (#263).
+- `afora_project` gives each entity `id: { strategy, wire }` (`uuid7`, `uuid`, `key` or `serial`; `string` or `integer` on the wire) and each operation `ids: { input, response }`, the paths that hold an id with their wire type (`{}` when there are none), read from `afora.json` or from the application's `describe()`. Its `drift` reports an entity whose id strategy differs between them (#189).
+- `fetch(request)`, a new member of what an `mcpTools` output builds (`const mcp = Tools.build()`), serves the tools over Streamable HTTP, stateless, on web `Request` and `Response` (Bun, Node >= 22, Workers). Only `POST` is accepted (405 with `Allow: POST` otherwise). With an authenticator (the `auth` option or the `authenticator` hook), a request without a principal is a 401 with `WWW-Authenticate` before the handshake, so the whole endpoint is private; only headers reach the authenticator, so a token read from a cookie alone does not apply. Each tool still checks the access its use case declares. See [Serve over HTTP](README.md#serve-over-http) (#245).
+- `requiredScopes`, an option of `mcpTools`: a principal that lacks any of the scopes listed is a 403 with `error="insufficient_scope"`. It needs an authenticator (#245).
+- `afora_spec_read`, `afora_spec_validate`, `afora_spec_upsert`, `afora_spec_remove` and `afora_generate` take `spec`, and `afora_spec_write` takes `path`: the path of a spec in the `extends` chain of the root `afora.json`, at any depth (`packages/lib/afora.json`), compared by its real path inside the project. The root is the default; a spec the root does not extend is refused with an error, and nothing is written. The spec named is checked in its own chain, from its own directory, and `afora_generate` writes it under its own `output.dir`. A change that leaves it valid is written, and what it breaks in the specs that extend it comes back in `issues`, each with its file in `spec`. See [Specs the project extends](README.md#specs-the-project-extends) (#281).
+- `afora_project` reads a stage that `afora.json` names by an import (`{ "import": "./stages.ts#api" }`) from the application when it is known, so its sink, options and hooks show as for a stage written in JSON. With `compare: false` the application is not imported and the stage stays opaque (#217).
+
+### Changed
+
+- The guide and the description of `afora_spec_write` say that a record takes `implementation`, a class written by hand, as an entity does (#200).
+- An `extends` entry that cannot be resolved (a package that is not installed, a file that is not there, a cycle, a spec that leaves the project through a link or by a package path) is one issue, `invalid_extends`, at `["extends", <index>]` with the reason, in place of `unresolved_extends` on `extends` and an `unknown_type` for each use of what it would have declared. An entry that leaves the project as spelled stays `outside_project`, with no `unknown_type` either. `afora_spec_write` writes nothing. A package that is a workspace member linked inside the project is extended (#278, #279).
+- The diagnostics of `afora_generate` keep a quoted type whose type arguments are plain names (`'ServiceFactory<unknown>'`, as tsc now prints the factory a service must be); any other quoted type is still redacted.
+- The guide of the server says that registering a command in an application registers the use cases it holds, so an agent no longer lists them in `useCases` as well (#194).
+- The `mcpTools` sink imports `jwtOf` from `@afora/core/adapters`, where it is now stable, and [the README](README.md#expose-an-output-as-mcp-tools) no longer calls the `auth` option experimental (#186).
+- Gets the options of `@afora/codegen` for ending sessions (`token.versionFrom`, `token.rotate`, `owner` and `token` of `logout`, `token` of `changePassword`) and `takesTokenKeys` of `register` (#193, #215, #216).
+- The guide and the descriptions of `afora_catalog` and `afora_spec_upsert` list the money form, `{ "money": { "currency": "BRL" } }`, an integer of minor units, and get the checks of `@afora/codegen` (`invalid_money`) (#196).
+- Gets the forms of `@afora/codegen` for entities with a class written by hand and the events they raise (`implementation`, `events.emits`), the wire type of an id, the `parents` of a repository, `where` of `list`, `computed` of `create` and the tables a provider entry makes, and the fix of extraction for the default of an inline enum (#157, #189, #200, #201, #203, #243, #244, #247).
+## 27.0.0 — 2026-12-01
+
+The stable release of 27.0.0-rc.6, with no changes since. See the [root CHANGELOG](../../CHANGELOG.md).
+
+Since 0.0.13, it went through [27.0.0-rc.1](#2700-rc1--2026-11-16), [27.0.0-rc.2](#2700-rc2--2026-11-16), [27.0.0-rc.3](#2700-rc3--2026-11-16), [27.0.0-rc.4](#2700-rc4--2026-11-16), [27.0.0-rc.5](#2700-rc5--2026-11-24) and [27.0.0-rc.6](#2700-rc6--2026-11-24); their sections below list the changes.
+
 ## 27.0.0-rc.6 — 2026-11-24
 
 ### Security

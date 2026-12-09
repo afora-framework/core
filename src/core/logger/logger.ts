@@ -1,5 +1,9 @@
 import { startedApplication } from "../application/registry";
-import { Exception, UNEXPECTED_ERROR } from "../exception/exception";
+import {
+	Exception,
+	errorMessageOf,
+	UNEXPECTED_ERROR,
+} from "../exception/exception";
 import { Kind } from "../symbols/kind";
 import { InvalidLogDeclaration } from "./exceptions";
 
@@ -346,7 +350,7 @@ export function logFailure(
 			...fields,
 			exception: exception
 				? exception.toJSON()
-				: { message: error instanceof Error ? error.message : String(error) },
+				: { message: errorMessageOf(error) },
 		});
 	} catch {
 		// Logging is bookkeeping.

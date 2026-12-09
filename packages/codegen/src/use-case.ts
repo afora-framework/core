@@ -524,6 +524,59 @@ function checkGenericUseCase(
 		if (key === "as" && !(typeof value === "string" && isIdentifier(value))) {
 			invalid(key, '"as" must be an identifier: the key of the response.');
 		}
+		if (key === "sessions") {
+			const named =
+				typeof value === "string" ? scope.decls.get(value) : undefined;
+			const sessionEntity =
+				named?.kind === "repository" && typeof named.spec.entity === "string"
+					? scope.decls.get(named.spec.entity)
+					: undefined;
+			const declared = Array.isArray(named?.spec.actions)
+				? (named?.spec.actions as unknown[])
+				: [];
+			if (named?.kind !== "repository") {
+				invalid(
+					key,
+					'"sessions" must name a declared repository of an entity with the plugin "session".',
+				);
+			} else if (
+				sessionEntity?.kind === "entity" &&
+				!(
+					Array.isArray(sessionEntity.spec.plugins) &&
+					sessionEntity.spec.plugins.includes("session")
+				)
+			) {
+				invalid(
+					key,
+					`"sessions" names "${named.name}", whose entity "${sessionEntity.name}" lacks the plugin "session".`,
+				);
+			} else {
+				const missing = ["create", "findById", "increment", "delete"].filter(
+					(action) => !declared.includes(action),
+				);
+				if (missing.length > 0) {
+					invalid(
+						key,
+						`"sessions" names "${named.name}", which lacks the action ${missing.map((action) => `"${action}"`).join(", ")}.`,
+					);
+				}
+			}
+		}
+		if (key === "takesTokenKeys") {
+			const scopes = isObject(spec.access) ? spec.access.scopes : undefined;
+			if (value !== true) invalid(key, '"takesTokenKeys" must be true.');
+			else if (
+				info?.name !== "register" ||
+				!Array.isArray(scopes) ||
+				scopes.length === 0
+			) {
+				invalid(
+					key,
+					'"takesTokenKeys" is for "register" and needs an "access" with "scopes": only a caller with a scope may choose the keys a token is made from.',
+				);
+			}
+			continue;
+		}
 		if (key === "owner") {
 			if (
 				!isObject(value) ||
@@ -604,9 +657,93 @@ function checkGenericUseCase(
 				invalid(key, '"omit" must be a list of keys of the entity.');
 			}
 		}
+		if (key === "computed") {
+			const fields =
+				entity?.kind === "entity" ? fieldsOfDecl(entity) : undefined;
+			if (!Array.isArray(value) || !value.every(isKey)) {
+				invalid(
+					key,
+					'"computed" must be a list of keys of the entity, which the input does not take and "before" gives back.',
+				);
+			} else if (new Set(value).size !== value.length) {
+				invalid(key, '"computed" names a key twice.');
+			} else if (options.before === undefined) {
+				invalid(
+					key,
+					'"computed" needs a "before": the function that gives the keys back.',
+				);
+			} else {
+				for (const name of value as string[]) {
+					if (
+						options.omit !== undefined &&
+						Array.isArray(options.omit) &&
+						options.omit.includes(name)
+					) {
+						invalid(
+							key,
+							`"${name}" is also in "omit", which says where it comes from.`,
+						);
+					} else if (
+						isObject(options.values) &&
+						Object.hasOwn(options.values, name)
+					) {
+						invalid(
+							key,
+							`"${name}" is also in "values", which says where it comes from.`,
+						);
+					}
+					const field = fields?.[name];
+					if (
+						field !== undefined &&
+						(field.list !== undefined ||
+							(field.kind === "type" &&
+								scope.decls.get(field.type)?.kind === "entity"))
+					) {
+						invalid(
+							key,
+							`"${name}" holds a list or an entity, which "before" cannot give back for the entity to validate; give it in "values" or load it from an id of the input.`,
+						);
+					}
+				}
+			}
+		}
 		if (key === "values" || key === "set") {
 			if (!isObject(value) || !Object.keys(value).every(isKey)) {
 				invalid(key, `"${key}" must be an object by key of the entity.`);
+			}
+		}
+		if (key === "where") {
+			const fields =
+				entity?.kind === "entity" ? fieldsOfDecl(entity) : undefined;
+			if (!Array.isArray(value) || !value.every(isKey)) {
+				invalid(
+					key,
+					'"where" must be a list of keys of the entity, each matched by equality with a required key of the input.',
+				);
+			} else if (new Set(value).size !== value.length) {
+				invalid(key, '"where" names a key twice.');
+			} else {
+				for (const name of value as string[]) {
+					const field = fields?.[name];
+					if (
+						field !== undefined &&
+						(field.list !== undefined ||
+							!(
+								field.kind === "enum" ||
+								(field.kind === "type" && stdProperty(field.type) !== undefined)
+							))
+					) {
+						invalid(
+							key,
+							`"${name}" does not hold a scalar value, which the input can match by equality.`,
+						);
+					} else if (field?.optional === true) {
+						invalid(
+							key,
+							`"${name}" is optional, and the input requires each key of "where".`,
+						);
+					}
+				}
 			}
 		}
 		if (key === "orderBy") {
@@ -1063,6 +1200,13 @@ function missingInField(
 		return segment;
 	}
 	if (field.kind === "enum" || field.kind === "file") return segment;
+	if (field.kind === "money") {
+		// An amount in one currency is an integer; any other is { amount, currency }.
+		return typeof field.currency !== "string" &&
+			(segment === "amount" || segment === "currency")
+			? rest[0]
+			: segment;
+	}
 	const decl = scope.decls.get(field.type);
 	if (decl) {
 		const fields = fieldsOfDecl(decl);

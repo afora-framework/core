@@ -245,6 +245,104 @@ await new GetContent({ key: "home" }).execute({ cache: { get: async () => "cache
 `,
 	},
 	{
+		name: "use case replace",
+		perf: true,
+		code: `import { blueprintOf, environmentOf, useCaseOf } from "@afora/core";
+
+const Settings = environmentOf(
+	blueprintOf((ctx) => ({ GREETING: ctx.string })),
+	{ source: () => ({ GREETING: "Hello" }) },
+);
+
+class Greet extends useCaseOf({
+	name: "Greet",
+	blueprint: blueprintOf((ctx) => ({ name: ctx.text })),
+	response: blueprintOf((ctx) => ({ text: ctx.string })),
+	dependencies: { settings: Settings },
+}) {
+	override async execute({ settings = this.dependencies.settings } = {}) {
+		return { text: \`\${settings.GREETING}, \${this.input.name}\` };
+	}
+}
+
+class Welcome extends useCaseOf({
+	name: "Welcome",
+	blueprint: blueprintOf((ctx) => ({ name: ctx.text })),
+	response: blueprintOf((ctx) => ({ text: ctx.string })),
+	dependencies: { greet: Greet },
+}) {
+	override async execute({ greet = this.dependencies.greet } = {}) {
+		return { text: \`\${(await greet(this.input)).text}!\` };
+	}
+}
+
+const /*@hover*/nested = await Welcome.run(
+	{ name: "Ana" },
+	{ replace: [[Settings, { GREETING: "Oi" }]] },
+);
+const /*@hover*/replaced = await Welcome.run(
+	{ name: "Ana" },
+	{ replace: [[Greet, async (input) => ({ text: input.name })]] },
+);
+const /*@hover*/withEvents = await Welcome.run({ name: "Ana" }, { events: true });
+`,
+	},
+	{
+		name: "application with",
+		perf: true,
+		code: `import {
+	applicationOf,
+	blueprintOf,
+	entityOf,
+	environmentOf,
+	repositoryOf,
+	serviceOf,
+	useCaseOf,
+} from "@afora/core";
+
+const Amount = blueprintOf((ctx) => ({ amount: ctx.number }));
+class Payment extends entityOf(Amount) {}
+const Payments = repositoryOf({ entity: Payment, actions: ["create", "findById"] });
+const Mail = environmentOf(
+	blueprintOf((ctx) => ({ MAIL_TO: ctx.email })),
+	{ source: () => ({ MAIL_TO: "team@example.com" }) },
+);
+const Mailer = serviceOf<{ send(to: string): void }>("mailer");
+
+class Quote extends useCaseOf({
+	name: "Quote",
+	blueprint: Amount,
+	response: blueprintOf((ctx) => ({ total: ctx.number })),
+	dependencies: { mailer: Mailer },
+}) {
+	override async execute() {
+		return { total: this.input.amount };
+	}
+}
+
+const Blog = applicationOf({
+	name: "blog",
+	entities: { Payment },
+	environments: { Mail },
+	repositories: { Payments },
+	useCases: { Quote },
+	services: { mailer: () => ({ send: () => {} }) },
+});
+
+const /*@hover*/TestBlog = Blog.with({
+	services: { mailer: () => ({ send: (_to: string) => {} }) },
+	environments: { Mail: { MAIL_TO: "editors@example.com" } },
+	repositories: { Payments: { create: async () => { throw new Error("down"); } } },
+	useCases: { Quote: async ({ amount }) => ({ total: amount }) },
+});
+const /*@hover*/Complete = Blog.with(
+	{ repositories: { Payments: { create: async () => { throw new Error("down"); } } } },
+	{ complete: true },
+);
+const /*@hover*/Some = Blog.with({}, { complete: ["Payments"] });
+`,
+	},
+	{
 		name: "queries",
 		perf: true,
 		code: `import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
