@@ -17,6 +17,7 @@ import {
 	writeGenerated,
 } from "@afora/codegen";
 import { type TSchema, Type } from "typebox";
+import { type DocPage, docsLibrary } from "./docs";
 import {
 	applicationOf,
 	describeApp,
@@ -165,6 +166,15 @@ async function saveIfValid(
 
 const brokenNote = (file: SpecFile) =>
 	`${file.path} was written: it is valid on its own. The issues are in the specs that extend it (each names its file in \`spec\`): change them, or ${file.path} again.`;
+
+/** At most 240 characters of `line` around the first `term` in it. */
+function around(line: string, term: string): string {
+	const text = line.trim();
+	if (text.length <= 240) return text;
+	const start = Math.max(0, text.toLowerCase().indexOf(term) - 100);
+	const end = Math.min(text.length, start + 240);
+	return `${start > 0 ? "..." : ""}${text.slice(start, end)}${end < text.length ? "..." : ""}`;
+}
 
 /** The `spec` argument of the tools that work on one spec file. */
 const SPEC_PATH_DESCRIPTION =
@@ -755,6 +765,101 @@ export const tools: readonly ToolDefinition[] = [
 				view,
 				format,
 				diagram: diagramOf(extracted, { view, format }),
+			};
+		},
+	},
+	{
+		name: "afora_docs",
+		description:
+			'The documentation of the afora version this server runs, packaged with it: read it before answering how something works (access, routes, events, providers...) instead of from memory, which may be of another version. With no arguments, lists the pages (name, title, section, type). With `name` (from that list, e.g. "auth", "afora-json", "recipes/soft-delete", "packages/hono"), returns the page as Markdown. With `search`, returns the pages that contain the term, each with the lines that match. Only the packaged pages can be read.',
+		inputSchema: json(
+			Type.Object(
+				{
+					name: Type.Optional(
+						Type.String({
+							description:
+								"The name of a page, as the list gives it (afora_docs with no arguments).",
+						}),
+					),
+					search: Type.Optional(
+						Type.String({
+							minLength: 2,
+							maxLength: 200,
+							description:
+								"A term to look for, case-insensitive: the pages that contain it, best first, with the matching lines.",
+						}),
+					),
+				},
+				{ additionalProperties: false },
+			),
+		),
+		readOnly: true,
+		async handle(args) {
+			const library = docsLibrary();
+			const listed = (page: DocPage) => ({
+				name: page.name,
+				title: page.title,
+				section: page.section,
+				type: page.type,
+			});
+			if (args.name !== undefined && args.search !== undefined) {
+				throw new ToolError("Give `name` or `search`, not both.");
+			}
+			if (args.name !== undefined) {
+				// Looked up in the closed list: a name is never a path.
+				const page =
+					typeof args.name === "string"
+						? library.pages.find((candidate) => candidate.name === args.name)
+						: undefined;
+				if (!page) {
+					throw new ToolError(
+						`${JSON.stringify(args.name)} is not a page of the documentation. Call afora_docs with no arguments for the list of pages.`,
+					);
+				}
+				return { ...listed(page), text: library.read(page) };
+			}
+			if (args.search !== undefined) {
+				if (
+					typeof args.search !== "string" ||
+					args.search.trim().length < 2 ||
+					args.search.length > 200
+				) {
+					throw new ToolError(
+						"`search` must be a term of 2 to 200 characters.",
+					);
+				}
+				const term = args.search.trim().toLowerCase();
+				const found = library.pages
+					.map((page) => {
+						const lines = library
+							.read(page)
+							.split("\n")
+							.filter((line) => line.toLowerCase().includes(term));
+						const inTitle =
+							page.title.toLowerCase().includes(term) ||
+							page.name.includes(term);
+						return { page, lines, score: lines.length + (inTitle ? 100 : 0) };
+					})
+					.filter((entry) => entry.score > 0)
+					.sort((a, b) => b.score - a.score)
+					.slice(0, 10);
+				return {
+					search: args.search,
+					pages: found.map(({ page, lines }) => ({
+						...listed(page),
+						matches: lines.length,
+						lines: lines.slice(0, 5).map((line) => around(line, term)),
+					})),
+					...(found.length === 0
+						? {
+								note: "No page contains the term. Call afora_docs with no arguments for the list.",
+							}
+						: {}),
+				};
+			}
+			return {
+				pages: library.pages.map(listed),
+				note: 'Read one with afora_docs({ name }). "afora-json" is the format of afora.json; "building-with-an-agent" the workflow.',
 			};
 		},
 	},

@@ -86,6 +86,7 @@ describe("the server", () => {
 		expect(tools.map((tool) => tool.name).sort()).toEqual([
 			"afora_catalog",
 			"afora_diagram",
+			"afora_docs",
 			"afora_extract",
 			"afora_generate",
 			"afora_project",
