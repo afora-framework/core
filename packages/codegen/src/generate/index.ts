@@ -997,6 +997,10 @@ function genericUseCaseDoc(
 			props.push([key, listDoc((value as unknown[]).map(exception))]);
 			continue;
 		}
+		if (key === "sessions") {
+			props.push([key, e.ref(value as string)]);
+			continue;
+		}
 		if (key === "dependencies") {
 			props.push([
 				key,

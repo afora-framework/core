@@ -13,6 +13,14 @@ An application that `afora.json` describes further: entities with methods and th
 - `invoke` of an output's operation without access rules passes only the context and the caller to its command, as an operation with `access` does (#175). See [Outputs](docs/outputs.md).
 - Assigning a method of a repository (`Users.findMany = ...`) throws `RepositoryIsFrozen` instead of the engine's `TypeError`. The actions of a repository are now accessors on the prototype of its declared class, and they cannot be configured (#177). See [Spying on the database](docs/testing.md#spying-on-the-database).
 
+### Sessions per device (#215)
+
+- `login`, `refresh` and `logout` take `sessions`, a repository of an entity with the new `session` record plugin (`subject`, `generation`; `ctx.session`) and the actions `create`, `findById`, `increment` and `delete`. Each login stores a session, and its refresh token carries `sid`, `gen` and `jti`. Experimental. See [Sessions per device](docs/auth.md#sessions-per-device).
+- `refresh` uses a session once: it adds 1 to the generation with `increment` and accepts the token only when the stored value is the one it carries plus 1, so the check holds under concurrency on the in-memory provider, drizzle and DynamoDB. A refresh token used again, two refreshes of one token at once included, deletes the session: every refresh token of it is refused. There is no grace window.
+- `logout` with `sessions` takes `{ refreshToken }` and ends that session only; a token that does not verify changes nothing. Other devices keep their sessions.
+- `sessions` composes with `token.versionFrom` (an increment of the version still ends every session). It throws `UseCaseUnavailable` at declaration with `token.rotate`, without `token.refresh`, or for a repository without the plugin or one of the actions. Without `sessions`, tokens and steps do not change.
+- In `afora.json`, `"sessions": "<Repository>"` names the repository, and an entity takes `"plugins": ["session"]`; `@afora/codegen` validates, generates and extracts it, and counts the numeric change keys of a plugin for `increment`.
+
 ### `takesTokenKeys` is checked per process (#216)
 
 - The record of the keys a token is made from stays per process, across applications, since two applications can share one database: [docs/auth.md](docs/auth.md) says so and why, and a test pins it.

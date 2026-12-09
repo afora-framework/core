@@ -411,3 +411,44 @@ describe("sessions: without the option", () => {
 		).toEqual({ token: "", refreshToken: "" });
 	});
 });
+
+describe("sessions: what logout and the declaration refuse", () => {
+	test("logout does not end a session for a token signed with another secret (#215)", async () => {
+		const { Auth } = build();
+		const device = await (await signIn(Auth))();
+		const claims = payloadOf(device.refreshToken);
+		const forged = await jwtOf({
+			secret: "another-secret-of-at-least-thirty-two-chars",
+			issuer: "blog",
+		}).sign(
+			{
+				subject: String(claims.sub),
+				claims: { sid: claims.sid as string, gen: claims.gen as number },
+			},
+			{ expiresIn: 3600, use: "refresh:Member" },
+		);
+		expect(await run(Auth, "logout", { refreshToken: forged })).toEqual({
+			token: "",
+			refreshToken: "",
+		});
+		await run(Auth, "refresh", { refreshToken: device.refreshToken });
+	});
+
+	test("sessions needs token.refresh, and a repository of an entity with the session plugin (#215)", () => {
+		const { Sessions, Members } = build();
+		const context = StdUseCases.context as unknown as Record<
+			string,
+			(repository: unknown, options?: unknown) => unknown
+		>;
+		const { refresh: _, ...noRefresh } = base;
+		expect(() =>
+			context.login?.(Members, { token: noRefresh, sessions: Sessions }),
+		).toThrow(UseCaseUnavailable);
+		expect(() =>
+			context.login?.(Members, { token: base, sessions: Members }),
+		).toThrow(UseCaseUnavailable);
+		expect(() => context.logout?.(Members, { sessions: {} })).toThrow(
+			UseCaseUnavailable,
+		);
+	});
+});

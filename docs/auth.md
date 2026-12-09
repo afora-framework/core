@@ -318,3 +318,83 @@ const jwt = jwtOf({ secret, issuer: "blog" });
 const token = await jwt.sign({ subject: user.id, scopes: ["posts:write"] });
 hono({}, { authenticator: jwt.authenticator() });
 ```
+
+### Sessions per device
+
+**Experimental.** `token.versionFrom` ends every session of an entity at once. To end one device and not the others, and to use each refresh token once without logging the other devices out, give `login`, `refresh` and `logout` a sessions repository: `sessions`, a repository of an entity with the `session` record plugin (`subject`, the id of who logged in, and `generation`), with the actions `create`, `findById`, `increment` and `delete`.
+
+```ts
+import { blueprintOf, commandOf, entityOf, repositoryOf } from "@afora/core";
+
+class Member extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text })),
+	{ plugins: (ctx) => [ctx.authenticatable] },
+) {}
+const Members = repositoryOf({
+	entity: Member,
+	actions: ["findById", "findByEmail", "create"],
+});
+
+class Device extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "Device",
+		plugins: (ctx) => [ctx.session],
+		expires: { after: { days: 30 } }, // the longest a session lives, refreshes included
+	},
+) {}
+const Devices = repositoryOf({
+	entity: Device,
+	actions: ["create", "findById", "increment", "delete"],
+});
+
+const token = {
+	secret: { env: "JWT_SECRET" },
+	issuer: "blog",
+	refresh: { expiresIn: 60 * 60 * 24 * 30 },
+} as const;
+const rid = { name: "rid", path: "/auth", maxAge: 60 * 60 * 24 * 30 };
+
+const Auth = commandOf({
+	name: "Auth",
+	useCases: (ctx) => ({
+		login: ctx.login(Members, {
+			token,
+			sessions: Devices,
+			route: {
+				method: "post",
+				path: "/auth/login",
+				setCookie: { refreshToken: rid },
+			},
+		}),
+		refresh: ctx.refresh(Members, {
+			token,
+			sessions: Devices,
+			route: {
+				method: "post",
+				path: "/auth/refresh",
+				cookie: { refreshToken: "rid" },
+				setCookie: { refreshToken: rid },
+			},
+		}),
+		logout: ctx.logout(Members, {
+			sessions: Devices,
+			route: {
+				method: "post",
+				path: "/auth/logout",
+				cookie: { refreshToken: "rid" },
+				setCookie: { refreshToken: rid },
+			},
+		}),
+	}),
+});
+```
+
+- **One session per login.** Each `login` stores a session for the entity, at generation 0, and its refresh token carries the session (`sid`), the generation (`gen`) and an id of its own (`jti`). Nothing else of the session or the entity goes into the token.
+- **Each refresh token is used once.** `refresh` reads the session the token names, and accepts the token only when the session belongs to its subject and is at the generation the token carries. It then adds 1 to the generation with `increment` and issues the new refresh token with the new value. A refresh on one device leaves the sessions of the other devices as they were.
+- **A reuse ends the session.** A refresh token of an older generation is one that was already used: a copy of it was stolen, or replayed. `refresh` then deletes the session, so every refresh token of it, the newest one included, is refused with `UseCaseInvalidCredentials` (401). Two refreshes of the same token at the same moment count as a reuse too: the generation is compared after the increment, and only the refresh that took it from the generation the token carries to the next is accepted; the other finds a generation it did not expect and deletes the session, so the winner's new token is refused as well. There is no grace window: two tabs that refresh at once log that device out (as the OAuth 2.0 security best current practice advises for refresh token rotation).
+- **The one use holds on every provider.** It rests on `increment`, which each provider does in one atomic write and which gives back the value it stored: the in-memory provider runs writes one at a time, drizzle runs one `UPDATE ... SET generation = generation + 1 ... RETURNING`, and DynamoDB one `UpdateItem` with `ReturnValues: ALL_NEW`. Of any number of concurrent refreshes of one token, at most one gets the generation that is accepted.
+- **`logout` ends its session only.** With `sessions` its input is `{ refreshToken }` (from the body, or from a cookie with `route.cookie`), and it needs no caller, so it works after the access token expired. It verifies the token as the `login` and `refresh` of the same sessions repository sign them, and deletes the session it names. A token that does not verify, or names no session of its subject, changes nothing and still gets the empty tokens. Give the refresh cookie a `path` that covers both `refresh` and `logout` (`/auth` above).
+- **With `token.versionFrom` as well**, `refresh` checks both: the version against the entity and the generation against the session. The version stays the way to end every session at once (`changePassword`, a log out everywhere, a role taken away). `token.rotate` cannot go with `sessions`: rotating the version would end the sessions of the other devices again.
+
+`sessions` without `token.refresh`, with `token.rotate`, or naming a repository without the `session` plugin or one of the four actions throws `UseCaseUnavailable` when the use case is declared. A session that is never refreshed lives until `expires`; expired rows stay in the database until you delete them. Each refresh costs one read and one atomic write on the sessions repository. Without `sessions` nothing changes: the same claims, the same steps, and `logout` takes no input.

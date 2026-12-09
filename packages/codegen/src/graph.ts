@@ -63,8 +63,14 @@ function useCaseNamesOf(decl: Decl): string[] {
 	// A standard use case: its repository and the errors of its options.
 	if (typeof spec.repository === "string") names.push(spec.repository);
 	const options = spec.options as
-		| { errors?: unknown; dependencies?: unknown; throws?: unknown }
+		| {
+				errors?: unknown;
+				dependencies?: unknown;
+				throws?: unknown;
+				sessions?: unknown;
+		  }
 		| undefined;
+	if (typeof options?.sessions === "string") names.push(options.sessions);
 	for (const named of [options?.errors, options?.dependencies]) {
 		if (named && typeof named === "object") {
 			names.push(

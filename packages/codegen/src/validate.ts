@@ -1,4 +1,9 @@
-import { catalog, identityKeysOf, recordPlugin } from "./catalog";
+import {
+	catalog,
+	identityKeysOf,
+	numericPluginChangeKeys,
+	recordPlugin,
+} from "./catalog";
 import { checkCommand } from "./command";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
@@ -507,7 +512,7 @@ function keysOf(decl: Decl): string[] {
 function numericChangeKeysOf(decl: Decl, scope: Scope): string[] {
 	const fields = fieldsOfDecl(decl) ?? {};
 	const change = Array.isArray(decl.spec.change) ? decl.spec.change : [];
-	return change.filter((key): key is string => {
+	const own = change.filter((key): key is string => {
 		if (typeof key !== "string") return false;
 		const field = fields[key];
 		if (field?.kind !== "type" || field.list) return false;
@@ -517,6 +522,14 @@ function numericChangeKeysOf(decl: Decl, scope: Scope): string[] {
 			(root.info.schemaType === "number" || root.info.schemaType === "integer")
 		);
 	});
+	// A plugin's numeric change keys count too (the `generation` of `session`).
+	const plugins = Array.isArray(decl.spec.plugins) ? decl.spec.plugins : [];
+	return [
+		...own,
+		...plugins.flatMap((name) =>
+			typeof name === "string" ? numericPluginChangeKeys(name) : [],
+		),
+	];
 }
 
 function uniqueKeysOf(decl: Decl, scope: Scope): Set<string> {

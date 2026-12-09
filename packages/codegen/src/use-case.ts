@@ -524,6 +524,44 @@ function checkGenericUseCase(
 		if (key === "as" && !(typeof value === "string" && isIdentifier(value))) {
 			invalid(key, '"as" must be an identifier: the key of the response.');
 		}
+		if (key === "sessions") {
+			const named =
+				typeof value === "string" ? scope.decls.get(value) : undefined;
+			const sessionEntity =
+				named?.kind === "repository" && typeof named.spec.entity === "string"
+					? scope.decls.get(named.spec.entity)
+					: undefined;
+			const declared = Array.isArray(named?.spec.actions)
+				? (named?.spec.actions as unknown[])
+				: [];
+			if (named?.kind !== "repository") {
+				invalid(
+					key,
+					'"sessions" must name a declared repository of an entity with the plugin "session".',
+				);
+			} else if (
+				sessionEntity?.kind === "entity" &&
+				!(
+					Array.isArray(sessionEntity.spec.plugins) &&
+					sessionEntity.spec.plugins.includes("session")
+				)
+			) {
+				invalid(
+					key,
+					`"sessions" names "${named.name}", whose entity "${sessionEntity.name}" lacks the plugin "session".`,
+				);
+			} else {
+				const missing = ["create", "findById", "increment", "delete"].filter(
+					(action) => !declared.includes(action),
+				);
+				if (missing.length > 0) {
+					invalid(
+						key,
+						`"sessions" names "${named.name}", which lacks the action ${missing.map((action) => `"${action}"`).join(", ")}.`,
+					);
+				}
+			}
+		}
 		if (key === "takesTokenKeys") {
 			const scopes = isObject(spec.access) ? spec.access.scopes : undefined;
 			if (value !== true) invalid(key, '"takesTokenKeys" must be true.');
