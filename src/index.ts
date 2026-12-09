@@ -47,6 +47,7 @@ export type {
 	ApplicationSettings,
 	ApplicationStartOptions,
 	IApplication,
+	ServiceOf,
 } from "./core/application/types/application.interface";
 export { blueprintBuilderOf } from "./core/blueprint/blueprint";
 export { blueprintPluginOf } from "./core/blueprint/blueprint-plugin";

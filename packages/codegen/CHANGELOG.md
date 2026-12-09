@@ -14,6 +14,8 @@
 - `list` takes `where` (#243), and `create` takes `computed`, written with `before` (#247). See [Standard use cases](../../docs/std-use-cases.md).
 - A provider entry with `tables: { export, module?, dialect }` makes the tables of the provider: one call of `export` per entity stored through it, with the `indexes` of its repositories, in `schema.ts` for one dialect (given to the provider as `tables` when its options have none) or in `schema.<dialect>.ts` for each of several. `drizzleCatalogOf` of `@afora/drizzle` gives such an entry. See [the README](README.md) and [`@afora/drizzle`](../drizzle/README.md#codegen-and-extraction) (#157).
 
+- A use case that depends on a service of a spec extended as a package, or of a spec it extends in turn, is typed through the application of that spec: `serviceOf<ServiceOf<typeof LibApp, "priceSources">>("priceSources")`, with `import type { App as LibApp } from "@acme/lib"` (the alias of `application.ts`) and `type ServiceOf` from `@afora/core`. Before, its value was `unknown`. A service of the spec itself, or one whose factory is importable from the output, keeps `Awaited<ReturnType<typeof factory>>` (#280).
+
 ### Changed
 
 - The description of an exception's `layer` lists `interface` (#187).

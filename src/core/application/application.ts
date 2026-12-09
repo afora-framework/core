@@ -167,6 +167,7 @@ import type {
 	FieldsDescription,
 	IApplication,
 	MergedCollections,
+	MergedServices,
 	PropertyDescription,
 	PropertyLineageDescription,
 	PropertyReference,
@@ -1700,6 +1701,7 @@ export function applicationOf<
 		never,
 		never
 	>,
+	Services extends ServiceFactories = Record<never, never>,
 >(
 	settings: ApplicationSettings<
 		Name,
@@ -1715,7 +1717,8 @@ export function applicationOf<
 			commands: Commands;
 			outputs: Outputs;
 			exceptions: Exceptions;
-		}
+		},
+		Services
 	>,
 ): IApplication<
 	Name,
@@ -1733,7 +1736,8 @@ export function applicationOf<
 			exceptions: Exceptions;
 		},
 		Extended
-	>
+	>,
+	MergedServices<Services, Extended>
 > {
 	const { name } = settings ?? {};
 	if (typeof name !== "string" || name === "") {
