@@ -23,6 +23,7 @@ export type {
 	PropertyReference,
 	ProviderReference,
 	RecordDescription,
+	ServiceDescription,
 	UseCaseDependencyDescription,
 	UseCaseDescription,
 } from "./core/application/types/application.interface";
@@ -130,4 +131,9 @@ export type {
 } from "./core/repository/types/schema.interface";
 export { Demo } from "./core/symbols/demo";
 export { Kind } from "./core/symbols/kind";
+export {
+	type ServiceFactorySettings,
+	type ServiceOptions,
+	serviceFactoryOf,
+} from "./core/use-case/service";
 export { chosenStatusOf } from "./core/use-case/status";

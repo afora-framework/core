@@ -369,12 +369,28 @@ const Publishers = Type.Record(
 	},
 );
 
+const ServiceUse = Type.Object(
+	{
+		use: Type.String({
+			description:
+				"The name of a service builder of the catalog given to codegen (--services).",
+		}),
+		options: Type.Optional(
+			Type.Record(Type.String(), Type.Unknown(), {
+				description:
+					"JSON options of the builder, checked against the schema its catalog entry declares.",
+			}),
+		),
+	},
+	{ additionalProperties: false },
+);
+
 const Services = Type.Record(
 	Type.String({ pattern: PUBLISHER_KEY }),
-	ImportRef,
+	Type.Union([ImportRef, ServiceUse]),
 	{
 		description:
-			'The services of the use cases, by name (applicationOf({ services })): the factory written by hand that makes the value of each per call, { "import": "./services.ts#cache" }. A use case names one in its dependencies.',
+			'The services of the use cases, by name (applicationOf({ services })): the factory written by hand that makes the value of each per call, { "import": "./services.ts#cache" }, or a builder of the service catalog given to codegen, { "use": "smtpMail", "options": { ... } }. A use case names one in its dependencies.',
 	},
 );
 

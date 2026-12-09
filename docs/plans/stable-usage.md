@@ -157,13 +157,13 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `EventPolicyFactory` | type | - | - | - | - | eventPolicyOf, publishEvents |
 | `EventPolicyOptions` | type | - | codegen 1 | - | - | eventPolicyOf |
 | `EventPolicySettings` | interface | - | - | - | - | eventPolicyOf |
-| `Exception` | class | - | codegen 2, drizzle 4, +2 | 5 | 2 | Issue, guard |
+| `Exception` | class | - | codegen 2, drizzle 4, +2 | 6 | 2 | Issue, guard |
 | `ExceptionArgs` | type | - | - | - | - | (transitive) |
 | `ExceptionClass` | type | - | - | - | - | Exception |
 | `ExceptionDeclaration` | interface | - | - | - | - | exceptionOf |
 | `ExceptionFrame` | interface | - | - | - | - | Exception |
 | `ExceptionInit` | interface | - | - | - | - | Exception |
-| `ExceptionLayers` | enum | agent-built 1, blog 1, +1 | codegen 3, drizzle 2, +4 | 8 | 11 | Exception |
+| `ExceptionLayers` | enum | agent-built 1, blog 1, +1 | codegen 3, drizzle 2, +4 | 8 | 12 | Exception |
 | `ExceptionMessage` | type | - | - | - | - | (transitive) |
 | `ExceptionPropagation` | interface | - | - | - | - | Exception |
 | `ExceptionScope` | interface | - | - | - | - | Exception, guard |
@@ -259,7 +259,7 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `InvalidUseCasePlugin` | const | - | - | 1 | - | - |
 | `InvalidUseCaseStep` | const | - | mcp 1 | 5 | - | - |
 | `Ip` | const | - | - | 2 | - | - |
-| `Issue` | interface | interop 1 | - | 4 | - | InvalidBlueprintValue, InvalidCommandContext, InvalidCommandEnvironment, +8 |
+| `Issue` | interface | interop 1 | - | 5 | - | InvalidBlueprintValue, InvalidCommandContext, InvalidCommandEnvironment, +8 |
 | `IssueCode` | type | - | - | - | - | Issue |
 | `JSONSchema` | interface | - | - | 1 | - | jsonSchemaOf |
 | `JsonClass` | type | - | - | - | - | jsonOf |
@@ -558,10 +558,10 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `environmentOf` | function | blog 1 | codegen 1 | 11 | 5 | - |
 | `eventOf` | function | interop 1 | codegen 2 | 6 | 5 | - |
 | `eventPolicyOf` | function | - | codegen 2 | 3 | 1 | - |
-| `exceptionOf` | function | agent-built 1, blog 1, +1 | codegen 3, drizzle 1, +4 | 11 | 11 | - |
+| `exceptionOf` | function | agent-built 1, blog 1, +1 | codegen 3, drizzle 1, +4 | 11 | 12 | - |
 | `fetchTransport` | function | - | - | 1 | 2 | - |
 | `fileOf` | function | interop 2 | codegen 6 | 8 | 4 | Std, blueprintOf |
-| `guard` | function | - | drizzle 2 | 7 | 3 | - |
+| `guard` | function | - | drizzle 2 | 8 | 3 | - |
 | `handlerTransport` | function | - | - | 1 | 2 | - |
 | `hasPlugin` | function | - | - | 1 | 1 | - |
 | `idOf` | function | - | codegen 1, dynamodb 1 | 5 | 2 | - |
@@ -581,8 +581,8 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `isUseCaseClass` | function | - | - | 1 | - | - |
 | `isUseCasePlugin` | function | - | - | 1 | - | - |
 | `jsonLogProvider` | function | - | codegen 1 | 2 | 1 | - |
-| `jsonOf` | function | - | codegen 1 | 5 | 1 | Std, blueprintOf |
-| `jsonSchemaIssues` | function | - | - | 3 | - | - |
+| `jsonOf` | function | - | codegen 2 | 5 | 1 | Std, blueprintOf |
+| `jsonSchemaIssues` | function | - | codegen 1 | 3 | - | - |
 | `jsonSchemaOf` | function | interop 1 | codegen 2, drizzle 1 | 4 | 1 | - |
 | `listOf` | function | interop 2 | codegen 2, drizzle 3, +1 | 14 | 15 | (transitive) |
 | `logFrom` | function | - | codegen 3 | 5 | 1 | - |
@@ -614,7 +614,7 @@ Cells show file counts (examples and packages by example or package name). **Ref
 | `resetRuntime` | function | - | - | 3 | - | - |
 | `resourceOf` | function | interop 4 | - | 10 | - | - |
 | `select` | const | - | codegen 3, drizzle 2, +1 | 6 | 5 | - |
-| `serviceOf` | function | interop 2 | codegen 1, mcp 1 | 6 | 5 | - |
+| `serviceOf` | function | interop 2 | codegen 1, mcp 1 | 6 | 6 | - |
 | `stripUndeclared` | function | - | hono 2 | 2 | - | - |
 | `toOpenAPI` | function | - | codegen 2, mcp 1, +1 | 5 | 5 | - |
 | `transformOf` | function | interop 1 | - | 1 | 4 | - |

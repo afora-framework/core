@@ -2,6 +2,7 @@ import type {
 	AnyEnvironment,
 	EnvironmentValue,
 } from "../environment/environment";
+import { frozenJson, type JsonValue } from "../json";
 import type { ILogger } from "../logger/logger";
 import { Kind } from "../symbols/kind";
 import type { Principal } from "./types/access.interface";
@@ -119,4 +120,136 @@ export function isService(value: unknown): value is AnyService {
 		(value as { [Kind]?: unknown })[Kind] === "service" &&
 		typeof (value as { name?: unknown }).name === "string"
 	);
+}
+
+/** The JSON options a service of a catalog was made with, as `describe()` keeps them. */
+export type ServiceOptions = { readonly [key: string]: JsonValue };
+
+/** What {@link serviceFactoryOf} takes. */
+export interface ServiceFactorySettings<
+	Value,
+	Options extends object = ServiceOptions,
+> {
+	/**
+	 * The name of the service in a catalog: what `"use"` names in an
+	 * `afora.json` and what `describe()` reports as `use`. An identifier, the
+	 * same as the `name` of its catalog entry.
+	 */
+	readonly name: string;
+	/**
+	 * The JSON options it was made with (an object), exactly as the spec
+	 * gives them: `describe()` reports them and extraction writes them back,
+	 * so defaults are applied inside `create`, never merged in here. Keys
+	 * whose value is `undefined` are dropped. They are public: a secret goes
+	 * through `scope.environment(...)`. `{}` by default.
+	 */
+	readonly options?: Options;
+	/**
+	 * Makes the value of the service for a call, from the scope and a frozen
+	 * copy of `options`; may be async.
+	 */
+	create(
+		scope: ServiceScope,
+		options: Readonly<Options>,
+	): Value | Promise<Value>;
+}
+
+/** What `describe()` keeps of a factory made by {@link serviceFactoryOf}. */
+const catalogServices = new WeakMap<
+	object,
+	{ readonly use: string; readonly options: ServiceOptions }
+>();
+
+/** `value` without the object keys whose value is `undefined`, at any depth. */
+function withoutUndefined(value: unknown, seen = new Set<object>()): unknown {
+	if (typeof value !== "object" || value === null || seen.has(value)) {
+		return value;
+	}
+	if (Array.isArray(value)) {
+		seen.add(value);
+		const result = value.map((item) => withoutUndefined(item, seen));
+		seen.delete(value);
+		return result;
+	}
+	const proto = Object.getPrototypeOf(value);
+	if (proto !== Object.prototype && proto !== null) return value;
+	seen.add(value);
+	const result: Record<string, unknown> = {};
+	for (const [key, item] of Object.entries(value)) {
+		if (item !== undefined) result[key] = withoutUndefined(item, seen);
+	}
+	seen.delete(value);
+	return result;
+}
+
+/**
+ * A service factory that says where it comes from: the name of its builder
+ * in a catalog and the JSON options it was made with. An application that
+ * binds it describes the service as `{ kind: "catalog", use, options }`
+ * instead of an opaque factory, so it can be written in an `afora.json`
+ * (`{ "use": name, "options": {...} }`) and extracted back. A package that
+ * offers a service exports a builder that calls it, and applies its
+ * defaults inside `create`:
+ *
+ * ```ts
+ * export const smtpMail = (options: { host: string; port?: number }) =>
+ * 	serviceFactoryOf({
+ * 		name: "smtpMail",
+ * 		options,
+ * 		create: (scope, { host, port = 587 }) => connect(host, port),
+ * 	});
+ * ```
+ *
+ * @throws {@link InvalidUseCaseDeclaration} when `name` is not an identifier,
+ * `options` is not a JSON object or `create` is not a function.
+ */
+export function serviceFactoryOf<
+	Value,
+	Options extends object = ServiceOptions,
+>(settings: ServiceFactorySettings<Value, Options>): ServiceFactory<Value> {
+	const fail = (reason: string): never => {
+		throw new InvalidUseCaseDeclaration({
+			source: "serviceFactoryOf",
+			details: { reason },
+		});
+	};
+	const name = settings?.name;
+	if (typeof name !== "string" || !SERVICE_NAME.test(name)) {
+		fail("Expected the name of the service to be an identifier.");
+	}
+	if (typeof settings.create !== "function") {
+		fail("Expected create to be a function that makes the value.");
+	}
+	const options = frozenJson(
+		withoutUndefined(settings.options ?? {}),
+		"Service options",
+		fail,
+	);
+	if (
+		options === null ||
+		typeof options !== "object" ||
+		Array.isArray(options)
+	) {
+		fail("Service options must be an object.");
+	}
+	const { create } = settings;
+	const factory: ServiceFactory<Value> = (scope) =>
+		create(scope, options as unknown as Readonly<Options>);
+	catalogServices.set(factory, {
+		use: name,
+		options: options as ServiceOptions,
+	});
+	return factory;
+}
+
+/**
+ * The name and options of a factory made by {@link serviceFactoryOf};
+ * `undefined` for a factory written by hand. @internal
+ */
+export function catalogServiceOf(
+	factory: unknown,
+): { readonly use: string; readonly options: ServiceOptions } | undefined {
+	return typeof factory === "function"
+		? catalogServices.get(factory)
+		: undefined;
 }

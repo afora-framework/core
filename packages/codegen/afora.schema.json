@@ -305,19 +305,41 @@
 			"type": "object",
 			"patternProperties": {
 				"^[A-Za-z_$][A-Za-z0-9_$]*$": {
-					"type": "object",
-					"required": ["import"],
-					"properties": {
-						"import": {
-							"type": "string",
-							"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-							"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
+					"anyOf": [
+						{
+							"type": "object",
+							"required": ["import"],
+							"properties": {
+								"import": {
+									"type": "string",
+									"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+									"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
+								}
+							},
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"required": ["use"],
+							"properties": {
+								"use": {
+									"type": "string",
+									"description": "The name of a service builder of the catalog given to codegen (--services)."
+								},
+								"options": {
+									"type": "object",
+									"patternProperties": {
+										"^.*$": {}
+									},
+									"description": "JSON options of the builder, checked against the schema its catalog entry declares."
+								}
+							},
+							"additionalProperties": false
 						}
-					},
-					"additionalProperties": false
+					]
 				}
 			},
-			"description": "The services of the use cases, by name (applicationOf({ services })): the factory written by hand that makes the value of each per call, { \"import\": \"./services.ts#cache\" }. A use case names one in its dependencies."
+			"description": "The services of the use cases, by name (applicationOf({ services })): the factory written by hand that makes the value of each per call, { \"import\": \"./services.ts#cache\" }, or a builder of the service catalog given to codegen, { \"use\": \"smtpMail\", \"options\": { ... } }. A use case names one in its dependencies."
 		},
 		"properties": {
 			"type": "object",

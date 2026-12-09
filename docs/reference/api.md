@@ -5515,7 +5515,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 95 exports.
+Tier: adapters. 99 exports.
 
 ### ApplicationDescription
 
@@ -5938,6 +5938,27 @@ A key of an entity in the lock.
 
 What `IRepositoryProvider.migrate` gets: the changes of one entity.
 
+### ServiceDescription
+
+*type* · tier: adapters · `import type { ServiceDescription } from "@afora/core/adapters"`
+
+How `describe` gives a service: the application that declared it and,
+for a factory made by `serviceFactoryOf`, `kind: "catalog"` with the name
+a catalog knows it by (`use`) and its JSON options. A factory written by
+hand has no `kind`.
+
+### ServiceFactorySettings
+
+*interface* · tier: adapters · `import type { ServiceFactorySettings } from "@afora/core/adapters"`
+
+What {@link serviceFactoryOf} takes.
+
+### ServiceOptions
+
+*type* · tier: adapters · `import type { ServiceOptions } from "@afora/core/adapters"`
+
+The JSON options a service of a catalog was made with, as `describe()` keeps them.
+
 ### SinkFactory
 
 *type* · tier: adapters · `import type { SinkFactory } from "@afora/core/adapters"`
@@ -6211,6 +6232,29 @@ entity whose `schemaVersion` is lower than the lock's. Empty when it can.
 
 The rows of `query` after ordering, `after`, offset and limit.
 
+### serviceFactoryOf
+
+*function* · tier: adapters · `import { serviceFactoryOf } from "@afora/core/adapters"`
+
+A service factory that says where it comes from: the name of its builder
+in a catalog and the JSON options it was made with. An application that
+binds it describes the service as `{ kind: "catalog", use, options }`
+instead of an opaque factory, so it can be written in an `afora.json`
+(`{ "use": name, "options": {...} }`) and extracted back. A package that
+offers a service exports a builder that calls it, and applies its
+defaults inside `create`:
+
+```ts
+export const smtpMail = (options: { host: string; port?: number }) =>
+	serviceFactoryOf({
+		name: "smtpMail",
+		options,
+		create: (scope, { host, port = 587 }) => connect(host, port),
+	});
+```
+
+**Throws** {
+
 ### sinkOf
 
 *function* · tier: adapters · `import { sinkOf } from "@afora/core/adapters"`
@@ -6439,7 +6483,7 @@ who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 
 ## @afora/core/testing
 
-Tier: testing. 30 exports.
+Tier: testing. 33 exports.
 
 ### ClockSpan
 
@@ -6531,6 +6575,20 @@ published to (only for a publisher), and the entity it carries as its
 *interface* · tier: testing · `import type { Sequence } from "@afora/core/testing"`
 
 A value that differs on each build of a factory, made by {@link sequence}.
+
+### ServiceContractCase
+
+*interface* · tier: testing · `import type { ServiceContractCase } from "@afora/core/testing"`
+
+One case of a kind of service: what every implementation of the kind
+must do (a mailer sends, a geocoder finds), run against a fresh value.
+`expect` is the one of the runner given to {@link serviceContract}.
+
+### ServiceContractSettings
+
+*interface* · tier: testing · `import type { ServiceContractSettings } from "@afora/core/testing"`
+
+What {@link serviceContract} takes.
 
 ### SpiedCall
 
@@ -6747,6 +6805,55 @@ import { sequentialIds } from "@afora/core/testing";
 const next = sequentialIds();
 next(); // "00000000-0000-7000-8000-000000000001"
 next(); // "00000000-0000-7000-8000-000000000002"
+```
+
+### serviceContract
+
+*function* · tier: testing · `import { serviceContract } from "@afora/core/testing"`
+
+A contract test kit for services: runs the `cases` a kind of service
+declares (each `{ name, run(service, expect) }`) against an
+implementation, with the checks every service shares:
+
+- `create` may be sync or async, and gives a value;
+- each call to `create` gives an independent value;
+- nothing leaks between two values: every case passes again on a second one;
+- an error it throws, from `create` or from the value, is an `Exception` of
+  the layer `service` (or wrapped into one), so `statusOf` and the problem
+  carry `layer: "service"`.
+
+A failure names its case and says what to change. Works with any runner
+of the shape of `bun:test`, vitest or jest.
+
+**Example**
+
+```ts
+import { describe, expect, it } from "bun:test";
+import { serviceContract } from "@afora/core/testing";
+
+interface Mailer {
+	send(to: string): Promise<void>;
+	outbox(): readonly string[];
+}
+
+const memoryMail = (): Mailer => {
+	const sent: string[] = [];
+	return { send: async (to) => void sent.push(to), outbox: () => [...sent] };
+};
+
+serviceContract({ describe, it, expect }, {
+	name: "memoryMail",
+	create: memoryMail,
+	cases: [
+		{
+			name: "sends a mail to the outbox",
+			async run(mailer, expect) {
+				await mailer.send("ada@example.com");
+				expect(mailer.outbox()).toEqual(["ada@example.com"]);
+			},
+		},
+	],
+});
 ```
 
 ### spyProvider

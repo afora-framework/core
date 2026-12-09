@@ -2,6 +2,7 @@ import {
 	catalog,
 	type EventPolicyCatalogEntry,
 	type ProviderCatalogEntry,
+	type ServiceCatalogEntry,
 	type StageCatalogEntry,
 	specSchema,
 } from "@afora/codegen";
@@ -28,6 +29,8 @@ export interface ServerOptions {
 	readonly stages?: readonly StageCatalogEntry[];
 	/** External event policies a command's `events` may name; `publishEvents` is built in. */
 	readonly policies?: readonly EventPolicyCatalogEntry[];
+	/** The service builders a spec's `services.<name>.use` may name; none is built in. */
+	readonly services?: readonly ServiceCatalogEntry[];
 }
 
 const RESOURCES = [
@@ -70,6 +73,7 @@ export async function createServer(
 		options.providers,
 		options.stages,
 		options.policies,
+		options.services,
 	);
 	const server = new Server(
 		{ name: "afora", version: "0.0.1" },

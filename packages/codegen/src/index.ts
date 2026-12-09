@@ -11,6 +11,8 @@ export {
 	type SchemaKind,
 	type StdPropertyInfo,
 } from "./catalog";
+export { loadCatalog } from "./catalog-module";
+
 export {
 	DIAGRAM_FORMATS,
 	DIAGRAM_VIEWS,
@@ -79,6 +81,9 @@ export type {
 	RepositorySpec,
 	ResolvedSpec,
 	RouteSpec,
+	ServiceCatalogEntry,
+	ServiceSpec,
+	ServiceUseSpec,
 	Spec,
 	SpecIssue,
 	StageCatalogEntry,

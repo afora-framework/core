@@ -20,6 +20,7 @@ import {
 	type ResolvedSpec,
 	referenceToPath,
 	resolveExtended,
+	type ServiceCatalogEntry,
 	type Spec,
 	type SpecIssue,
 	SpecLoadError,
@@ -41,6 +42,8 @@ export interface Project {
 	readonly stages?: readonly StageCatalogEntry[];
 	/** External event policies a command may name (`publishEvents` is built in). */
 	readonly policies?: readonly EventPolicyCatalogEntry[];
+	/** Service builders `services.<name>.use` may name (none is built in). */
+	readonly services?: readonly ServiceCatalogEntry[];
 }
 
 /** What codegen needs from the project besides the spec. */
@@ -49,6 +52,7 @@ export function codegenOptionsOf(project: Project): CodegenOptions {
 		...(project.providers ? { providers: project.providers } : {}),
 		...(project.stages ? { stages: project.stages } : {}),
 		...(project.policies ? { policies: project.policies } : {}),
+		...(project.services ? { services: project.services } : {}),
 	};
 }
 
@@ -59,6 +63,7 @@ export async function openProject(
 	providers?: readonly ProviderCatalogEntry[],
 	stages?: readonly StageCatalogEntry[],
 	policies?: readonly EventPolicyCatalogEntry[],
+	services?: readonly ServiceCatalogEntry[],
 ): Promise<Project> {
 	let root: string;
 	try {
@@ -72,6 +77,7 @@ export async function openProject(
 		...(providers ? { providers } : {}),
 		...(stages ? { stages } : {}),
 		...(policies ? { policies } : {}),
+		...(services ? { services } : {}),
 	};
 }
 
