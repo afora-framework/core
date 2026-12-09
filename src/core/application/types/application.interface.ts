@@ -37,7 +37,7 @@ import type {
 import type { RuntimeServices } from "../../runtime-scope";
 import type { Kind } from "../../symbols/kind";
 import type { ITracer } from "../../tracing/tracing";
-import type { ServiceFactories } from "../../use-case/service";
+import type { ServiceFactories, ServiceOptions } from "../../use-case/service";
 import type { UseCaseStepDescription } from "../../use-case/steps/types/steps.interface";
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
@@ -759,6 +759,21 @@ export interface LogDescription {
 	)[];
 }
 
+/**
+ * How `describe` gives a service: the application that declared it and,
+ * for a factory made by `serviceFactoryOf`, `kind: "catalog"` with the name
+ * a catalog knows it by (`use`) and its JSON options. A factory written by
+ * hand has no `kind`.
+ */
+export type ServiceDescription =
+	| { readonly from: string; readonly kind?: undefined }
+	| {
+			readonly from: string;
+			readonly kind: "catalog";
+			readonly use: string;
+			readonly options: ServiceOptions;
+	  };
+
 /** How `describe` names a provider of `providersOf`: by its key. */
 export interface ProviderReference {
 	readonly kind: "ref";
@@ -789,8 +804,12 @@ export interface ApplicationDescription {
 	};
 	/** Its publishers (inherited ones included), by key, with the application that declared each; present only when it has some. */
 	readonly publishers?: Readonly<Record<string, { readonly from: string }>>;
-	/** Its services (inherited ones included), by name, with the application that declared each; present only when it has some. */
-	readonly services?: Readonly<Record<string, { readonly from: string }>>;
+	/**
+	 * Its services (inherited ones included), by name, with the application
+	 * that declared each; present only when it has some. One made by
+	 * `serviceFactoryOf` also gives its catalog name and options.
+	 */
+	readonly services?: Readonly<Record<string, ServiceDescription>>;
 	/** Present only on an application made by `app.with` (or extending one): what it replaces, by collection and key, each opaque. */
 	readonly replacements?: {
 		readonly repositories?: Readonly<

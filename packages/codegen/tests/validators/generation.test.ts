@@ -469,3 +469,33 @@ export const App = applicationOf({ name: "notes", records: { Email } });
 		expect(result.code).toBe(1);
 	});
 });
+
+test("afora-codegen validators takes --services, as check does (#301)", async () => {
+	const dir = await temp();
+	const services = [
+		{ name: "memoryMail", module: "../support/mail", export: "memoryMail" },
+	];
+	const spec = {
+		version: 1,
+		services: { mail: { use: "memoryMail" } },
+		blueprints: { Letter: { fields: { to: "email" } } },
+	};
+	await writeFile(join(dir, "afora.json"), json(spec));
+	await writeFile(
+		join(dir, "services.mjs"),
+		`export const services = ${JSON.stringify(services)};`,
+	);
+	const without = await run(dir, "bun", CLI, "validators");
+	expect(without.output).toContain("services.mail.use: [unknown_service]");
+	expect(without.code).toBe(1);
+	const ok = await run(
+		dir,
+		"bun",
+		CLI,
+		"validators",
+		"--services",
+		"services.mjs",
+	);
+	expect(ok.output).toContain("wrote src/domain/validators/letter.ts");
+	expect(ok.code).toBe(0);
+});
