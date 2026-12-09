@@ -169,6 +169,7 @@ An application that `afora.json` describes further: entities with methods and th
 
 ### Fixed
 
+- Turning `versioned` on for an entity with stored rows no longer makes every `update` of an old row throw `RepositoryConcurrencyConflict`: a stored row without a `version` matches the expected version 1 (the one an entity read from it has) in `inMemoryProvider`, `@afora/drizzle` (null column) and `@afora/dynamodb` (absent key, in the condition of the write), and two writers of the same old row still conflict. `providerContract` checks it (#263). See [Versioned entities](docs/entities.md#turning-versioned-on-for-stored-rows).
 - `@afora/drizzle`: a transaction of a synchronous SQLite driver (`bun:sqlite`, `better-sqlite3`) that cannot begin no longer holds the operations that come after it.
 
 ### Documentation

@@ -215,6 +215,10 @@ new Doc({ title: "Draft" }).version; // 1
 
 The repository uses it for optimistic concurrency: `update` (and a soft `delete`, `restore` and `increment`) writes only when the stored version is the one the entity was read with, and bumps it; otherwise it throws `RepositoryConcurrencyConflict` (409). See [Repositories](repositories.md) (Concurrency). The standard use cases leave `version` out of their inputs, as any identity key, and `app.describe()` marks the entity `versioned: true`.
 
+### Turning versioned on for stored rows
+
+Rows stored before the entity was `versioned` hold no `version` (a null column in SQL, no key in DynamoDB). An entity built from one has version 1, and the providers (`inMemoryProvider`, `@afora/drizzle`, `@afora/dynamodb`) treat the stored absence as 1 for the expected version of a write: the first `update` of an old row writes version 2, and a second writer that read the same old row gets `RepositoryConcurrencyConflict`, as with any other version. The match is for an expected version of 1 only, so a row that reads as 1 cannot be taken for 5. Nothing has to be migrated or backfilled; with SQL, add the `version` column as nullable (or with default 1) before the first write. A provider of your own must do the same to pass `providerContract`.
+
 ## Schema evolution
 
 Three options describe how the stored shape of an entity changed, so that a repository still reads the rows written before. They are not record options: the entity keeps them, with `versioned` and `expires`, under the `EntitySettings` symbol.

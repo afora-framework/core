@@ -2,14 +2,14 @@
 
 Your application upgraded through every release of afora, and it still carries code it wrote before afora had the feature. An upgrade says what breaks (the Migration section of the [changelog](../../CHANGELOG.md)), not what you can now delete. This page covers six things an application often wrote by hand: what you probably wrote, what replaces it, the smallest example, how to move without downtime, and what to delete afterwards.
 
-| You probably wrote                                                 | What replaces it                                                       |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| [A DynamoDB provider](#a-dynamodb-provider)                        | `@afora/dynamodb`, with `legacy` or `migrateTable` to adopt your table |
-| [An `update` that overwrites](#an-update-that-overwrites)          | `versioned: true` and `RepositoryConcurrencyConflict`                  |
-| [Listings that read everything](#listings-that-read-everything)    | `indexes`, `explain` and `scans: "warn" \| "reject"`                   |
-| [Clients passed beside the application](#clients-beside-the-application) | `serviceOf`, `services` and `ServiceOf<typeof App, "name">`     |
-| [Renames applied on read](#renames-applied-on-read)                | `renamedFrom`, `fill`, `schemaVersion`, `upgrade` and `app.migrate`    |
-| [An OpenAPI document and MCP tools](#an-openapi-document-and-mcp-tools) | a `route` on each use case, `@afora/hono` and `@afora/mcp`        |
+| You probably wrote                                                       | What replaces it                                                       |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| [A DynamoDB provider](#a-dynamodb-provider)                              | `@afora/dynamodb`, with `legacy` or `migrateTable` to adopt your table |
+| [An `update` that overwrites](#an-update-that-overwrites)                | `versioned: true` and `RepositoryConcurrencyConflict`                  |
+| [Listings that read everything](#listings-that-read-everything)          | `indexes`, `explain` and `scans: "warn" \| "reject"`                   |
+| [Clients passed beside the application](#clients-beside-the-application) | `serviceOf`, `services` and `ServiceOf<typeof App, "name">`            |
+| [Renames applied on read](#renames-applied-on-read)                      | `renamedFrom`, `fill`, `schemaVersion`, `upgrade` and `app.migrate`    |
+| [An OpenAPI document and MCP tools](#an-openapi-document-and-mcp-tools)  | a `route` on each use case, `@afora/hono` and `@afora/mcp`             |
 
 **Finding candidates.** `afora_project` of `@afora/mcp` reads your application, or its `afora.json`, and gives [advice](../../packages/mcp/README.md#advice) for three of these rows. The advice is never an error:
 
@@ -85,11 +85,14 @@ import {
 	repositoryOf,
 } from "@afora/core";
 
-class Doc extends entityOf(blueprintOf((ctx) => ({ title: ctx.string })), {
-	name: "Doc",
-	change: ["title"],
-	versioned: true,
-}) {}
+class Doc extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.string })),
+	{
+		name: "Doc",
+		change: ["title"],
+		versioned: true,
+	},
+) {}
 
 const Docs = repositoryOf({
 	entity: Doc,
@@ -115,7 +118,7 @@ export async function retitle(
 }
 ```
 
-**Moving without downtime.** The provider must check versions (`capabilities.versioning`): `inMemoryProvider`, `@afora/drizzle` and `@afora/dynamodb` do. A provider that does not makes the first write throw `InvalidRepositoryDeclaration`, so you see it in your first test, not in production. Rows stored before the flag hold no `version`, and the docs describe the version from creation on. Before you turn it on for an entity with stored rows, update one old row against a copy of the store and check the result.
+**Moving without downtime.** The provider must check versions (`capabilities.versioning`): `inMemoryProvider`, `@afora/drizzle` and `@afora/dynamodb` do. A provider that does not makes the first write throw `InvalidRepositoryDeclaration`, so you see it in your first test, not in production. Rows stored before the flag hold no `version`: an entity read from one has version 1, and the providers match a stored row without a version to that 1 on its first write (only to 1, and only while no other write came first), so nothing needs a migration and two writers of the same old row still conflict. The first `update` stores version 2. See [Turning it on for stored rows](../entities.md#turning-versioned-on-for-stored-rows).
 
 **What to delete after.** Comparisons of `updatedAt` written by hand, and locks taken around a read and a write.
 
@@ -333,7 +336,10 @@ export const Api = outputOf({
 	commands: [Posts],
 	pipe: [
 		hono({
-			docs: { path: "/openapi.json", info: { title: "Blog", version: "1.0.0" } },
+			docs: {
+				path: "/openapi.json",
+				info: { title: "Blog", version: "1.0.0" },
+			},
 		}),
 	],
 });

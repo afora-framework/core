@@ -156,7 +156,7 @@ const NEW_ITEM: Condition = { ConditionExpression: "attribute_not_exists(pk)" };
  */
 function unchanged(
 	m: string | undefined,
-	equal: readonly (readonly [string, unknown])[] = [],
+	equal: readonly (readonly [string, unknown, boolean?])[] = [],
 ): Condition {
 	const names: Record<string, string> = { "#m": "m" };
 	const values: Record<string, unknown> = {};
@@ -165,11 +165,16 @@ function unchanged(
 		m === undefined ? "attribute_not_exists(#m)" : "#m = :m",
 	];
 	if (m !== undefined) values[":m"] = m;
-	equal.forEach(([key, value], index) => {
+	equal.forEach(([key, value, orAbsent], index) => {
 		names["#data"] = "data";
 		names[`#e${index}`] = key;
 		values[`:e${index}`] = value;
-		parts.push(`#data.#e${index} = :e${index}`);
+		// `orAbsent`: a key the item never stored counts as the value.
+		parts.push(
+			orAbsent === true
+				? `(#data.#e${index} = :e${index} OR attribute_not_exists(#data.#e${index}))`
+				: `#data.#e${index} = :e${index}`,
+		);
 	});
 	return {
 		ConditionExpression: parts.join(" AND "),
@@ -572,7 +577,7 @@ export function dynamoDbProvider(
 		context: RepositoryContext,
 		previous: EntityItem,
 		data: Record<string, unknown>,
-		equal?: readonly (readonly [string, unknown])[],
+		equal?: readonly (readonly [string, unknown, boolean?])[],
 	): Promise<boolean> {
 		const id = idOf(context, data);
 		const before = previous.data;
@@ -688,7 +693,13 @@ export function dynamoDbProvider(
 					const previous = await getItem(context, id);
 					if (!previous) throw notFound(context, id);
 					const actual = previous.data.version;
-					if (expected !== undefined && actual !== expected) {
+					// An item stored before the entity was versioned holds no
+					// version: it reads back as version 1, so 1 matches it.
+					if (
+						expected !== undefined &&
+						actual !== expected &&
+						!(actual === undefined && expected === 1)
+					) {
 						throw new RepositoryConcurrencyConflict({
 							source: context.name,
 							details: {
@@ -701,7 +712,7 @@ export function dynamoDbProvider(
 					const equal =
 						expected === undefined
 							? undefined
-							: ([["version", expected]] as const);
+							: ([["version", expected, expected === 1]] as const);
 					if (await replace(context, previous, value, equal)) return;
 				}
 				exhausted(context, "update");
