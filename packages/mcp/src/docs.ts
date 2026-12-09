@@ -75,7 +75,7 @@ export function llmsTxtOf(pages: readonly DocPage[], version: string): string {
 	const lines = [
 		"# afora",
 		"",
-		`> Domain modeling on TypeBox: properties, blueprints, records, entities, repositories, use cases and outputs, with Standard Schema on every field. The documentation of @afora/mcp ${version}, one page per line; the agent reads a page with the afora_docs tool of the afora MCP server, by name.`,
+		`> afora is domain modeling on TypeBox: properties, blueprints, records, entities, repositories, use cases and outputs, with Standard Schema on every field. These are the pages of its documentation for version ${version}, as @afora/mcp ships them; an agent reads one with the afora_docs tool of the afora MCP server, by the name given on its line.`,
 	];
 	let section: string | undefined;
 	for (const page of pages) {
@@ -84,7 +84,7 @@ export function llmsTxtOf(pages: readonly DocPage[], version: string): string {
 			lines.push("", `## ${section}`, "");
 		}
 		lines.push(
-			`- [${page.title}](docs/${page.name}.md): ${page.type}, \`${page.name}\``,
+			`- [${page.title}](docs/${page.name}.md): ${page.type}, name \`${page.name}\``,
 		);
 	}
 	return `${lines.join("\n")}\n`;
