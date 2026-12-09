@@ -115,6 +115,8 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 - [Uploading a file to a storage](recipes/file-upload.md)
 - [Overriding a repository method in a test](recipes/override-repository-method.md)
 
+[From a hand-written application to the current core](recipes/from-hand-written.md) is a longer page, for an application that wrote some features by hand before afora had them: a DynamoDB provider, updates that overwrite, listings that read everything, clients passed beside the application, renames applied on read, an OpenAPI document and MCP tools. For each one, it gives what replaces it, how to move without downtime and what to delete. Its code is type-checked by `bun run docs:code`, not run.
+
 ## Packages
 
 Each package has its own README: [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md) (with the [command line](cli.md) reference of both), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, and the storage providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
