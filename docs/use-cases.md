@@ -394,7 +394,32 @@ type Missing = ServiceOf<typeof App, "queue">;
 
 The type follows the factory as TypeScript infers it: an inline factory that returns `{ now: () => 42 }` gives `now` the type `() => 42`, so annotate its return type (or declare the factory as a function of its own) when the value should be wider.
 
-`execute({ cache })` replaces the value for that execution with any value other than `undefined`; its child use cases still get the application's, unless the call gives it with `replace: [[Cache, value]]` (see [Run and replace](#run-and-replace)). A use case that reads a service no application gives, and that `execute` was not given, throws `ServiceNotBound` (`details.service` names it); one that does not read it runs. A service is made when `execute` starts, so reading it before or after (`new GetContent(input).dependencies.cache`) throws `ServiceOutsideExecution`. An application with a use case that declares a service missing from its `services` (its own, or inherited from the applications it `extends`) throws `UnregisteredUseCaseDependency` at declaration, and `describe()` reports the dependency as `{ kind: "service", ref: "cache" }`. `isService(value)` tells a declaration of `serviceOf` apart. Steps do not read services: a service is for a hand-written `execute`. In afora.json, the top-level `services` names the factory of each (see [afora.json](afora-json.md)).
+`execute({ cache })` replaces the value for that execution with any value other than `undefined`; its child use cases still get the application's, unless the call gives it with `replace: [[Cache, value]]` (see [Run and replace](#run-and-replace)). A use case that reads a service no application gives, and that `execute` was not given, throws `ServiceNotBound` (`details.service` names it); one that does not read it runs. A service is made when `execute` starts, so reading it before or after (`new GetContent(input).dependencies.cache`) throws `ServiceOutsideExecution`. An application with a use case that declares a service missing from its `services` (its own, or inherited from the applications it `extends`) throws `UnregisteredUseCaseDependency` at declaration, and `describe()` reports the dependency as `{ kind: "service", ref: "cache" }`. `isService(value)` tells a declaration of `serviceOf` apart. Steps do not read services: a service is for a hand-written `execute`. In afora.json, the top-level `services` names the factory of each (see [afora.json](afora-json.md#services)).
+
+A package that offers a service (a mail sender, a geocoder) gives a builder that makes the factory with `serviceFactoryOf` of `@afora/core/adapters`: a `name` for the catalog, the JSON `options` it was made with, and `create`, the factory itself. The value and the call are the same as for a factory written by hand; what changes is the description. `describe()` reports such a service as `{ from, kind: "catalog", use, options }`, where a factory written by hand is `{ from }` alone, so an `afora.json` can name it as `{ "use": "smtpMail", "options": {...} }` and extraction gives that back (see [Services from a catalog](afora-json.md#services-from-a-catalog)):
+
+<!-- docs:code continue -->
+```ts
+import { serviceFactoryOf } from "@afora/core/adapters";
+
+/** A builder of the catalog: `{ "use": "memoryCache", "options": { "prefix": "..." } }`. */
+const memoryCacheOf = (options: { prefix?: string } = {}) =>
+	serviceFactoryOf({
+		name: "memoryCache",
+		options,
+		create: (): CacheClient => ({ get: async () => null }),
+	});
+
+const Cached = applicationOf({
+	name: "cached",
+	useCases: { GetContent },
+	services: { cache: memoryCacheOf({ prefix: "home:" }) },
+});
+Cached.describe().services;
+// { cache: { from: "cached", kind: "catalog", use: "memoryCache", options: { prefix: "home:" } } }
+```
+
+`serviceFactoryOf` throws `InvalidUseCaseDeclaration` when `name` is not an identifier, `options` is not a JSON object or `create` is not a function. To check an implementation against what its kind of service must do, run `serviceContract` of `@afora/core/testing` (see [Testing](testing.md#services)).
 
 ## Steps
 

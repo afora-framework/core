@@ -298,6 +298,10 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `problemOf`                        | value | adapters     | `@afora/core/adapters`     | Sinks turn an error into an RFC 9457 problem.                                                                          |
 | `SelectOptions`                    | type  | stable       | `@afora/core`              | Type on the reader path: [Outputs](outputs.md).                                                                        |
 | `select`                           | value | stable       | `@afora/core`              | Reader path: [Outputs](outputs.md).                                                                                    |
+| `serviceFactoryOf`                 | value | adapters     | `@afora/core/adapters`     | A package offers a service that codegen can name by `use` and extraction can give back (#313).                         |
+| `ServiceFactorySettings`           | type  | adapters     | `@afora/core/adapters`     | The settings of `serviceFactoryOf`.                                                                                    |
+| `ServiceOptions`                   | type  | adapters     | `@afora/core/adapters`     | The JSON options a service of a catalog keeps.                                                                         |
+| `ServiceDescription`               | type  | adapters     | `@afora/core/adapters`     | How `app.describe()` gives a service: `{ from }`, or `{ from, kind: "catalog", use, options }`.                        |
 | `sinkOf`                           | value | adapters     | `@afora/core/adapters`     | Writing a sink (hono, mcp, ws).                                                                                        |
 | `stageCatalogOf`                   | value | adapters     | `@afora/core/adapters`     | A package publishes its stages for codegen (`HonoStages`, `WsStages`).                                                 |
 | `stageDescriptionOf`               | value | experimental | `@afora/core/experimental` | Description helper; `app.describe()` gives the same data.                                                              |
@@ -686,3 +690,6 @@ Exports that are new since the audit, with their tier:
 | `ContractRunner`          | type  | testing | The contract test kit that provider packages run against.                  |
 | `ProviderContractOptions` | type  | testing | The contract test kit that provider packages run against.                  |
 | `providerContract`        | value | testing | The contract test kit that provider packages run against.                  |
+| `serviceContract`         | value | testing | The contract test kit that service implementations run against (#313).     |
+| `ServiceContractCase`     | type  | testing | A case of a kind of service, for `serviceContract`.                        |
+| `ServiceContractSettings` | type  | testing | The settings of `serviceContract`.                                         |

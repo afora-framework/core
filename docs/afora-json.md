@@ -203,25 +203,25 @@ The `response` of a use case written in the spec is a blueprint (its name, or `{
 
 Some things are code, not data: a provider made by hand, a `run` function, the `before` and `after` of a standard use case, an `execute`, the methods of an entity, a command's event handler, a stage. Extraction needs to know where each one is exported from. In the CLI it is `--import key=./file.ts#name`, in code `extractSpec(app, { imports: { key: "./file.ts#name" } })`.
 
-| Key                                | Maps                                                                          |
-| ---------------------------------- | ----------------------------------------------------------------------------- |
-| `provider`                         | the provider of the application, when created without `providerOf`            |
-| `log`                              | the `log` of the application, when made by `logFrom`                          |
-| `log.providers.<index>`            | a log provider other than `"console"` or `"json"`, by its position            |
-| `trace`                            | the tracer of the application (`trace`), always written by hand               |
-| `repositories.<Name>.provider`     | the own provider of a repository, when created without `providerOf`           |
-| `providers.<key>`                  | a provider of the top-level `providers`, when created without `providerOf`    |
-| `useCases.<Name>`                  | a use case with a hand-written `execute`                                      |
-| `useCases.<Name>.run.<name>`       | the `fn` of a `run` step of a steps use case                                  |
-| `useCases.<Name>.before`, `.after` | the `before` and `after` of a standard use case                               |
-| `commands.<Name>.events`           | the event handler of a command, when it is not a policy                       |
-| `commands.<Name>.onEventError`     | the `onEventError` handler of a command                                       |
-| `publishers.<key>`                 | a publisher of the top-level `publishers`                                     |
-| `services.<name>`                  | the factory of a service of the top-level `services`                          |
-| `entities.<Name>`                  | an entity whose class declares methods of its own                             |
-| `entities.<Name>.events.<event>`   | the handler of an event of an entity (a cycle or `emits`)                     |
-| `outputs.<Name>.pipe.<index>`      | a stage written by hand, or a sink given hooks, by its position in the `pipe` |
-| `<property name>`                  | the module of a property that cannot be recreated (see the limitations)       |
+| Key                                | Maps                                                                                |
+| ---------------------------------- | ----------------------------------------------------------------------------------- |
+| `provider`                         | the provider of the application, when created without `providerOf`                  |
+| `log`                              | the `log` of the application, when made by `logFrom`                                |
+| `log.providers.<index>`            | a log provider other than `"console"` or `"json"`, by its position                  |
+| `trace`                            | the tracer of the application (`trace`), always written by hand                     |
+| `repositories.<Name>.provider`     | the own provider of a repository, when created without `providerOf`                 |
+| `providers.<key>`                  | a provider of the top-level `providers`, when created without `providerOf`          |
+| `useCases.<Name>`                  | a use case with a hand-written `execute`                                            |
+| `useCases.<Name>.run.<name>`       | the `fn` of a `run` step of a steps use case                                        |
+| `useCases.<Name>.before`, `.after` | the `before` and `after` of a standard use case                                     |
+| `commands.<Name>.events`           | the event handler of a command, when it is not a policy                             |
+| `commands.<Name>.onEventError`     | the `onEventError` handler of a command                                             |
+| `publishers.<key>`                 | a publisher of the top-level `publishers`                                           |
+| `services.<name>`                  | a service factory of the top-level `services`, when made without `serviceFactoryOf` |
+| `entities.<Name>`                  | an entity whose class declares methods of its own                                   |
+| `entities.<Name>.events.<event>`   | the handler of an event of an entity (a cycle or `emits`)                           |
+| `outputs.<Name>.pipe.<index>`      | a stage written by hand, or a sink given hooks, by its position in the `pipe`       |
+| `<property name>`                  | the module of a property that cannot be recreated (see the limitations)             |
 
 The value is always `"./file.ts#export"`.
 
@@ -264,7 +264,35 @@ A use case that needs what is not a repository (a cache, a storage, a client of 
 }
 ```
 
-`services.ts` exports the factory, `(scope: ServiceScope) => value`, maybe async. The use case is generated with `cache: serviceOf<Awaited<ReturnType<typeof cache>>>("cache")`, so its hand-written `execute` reads `this.dependencies.cache` typed by what the factory returns (imported with `import type`, so loading the use case never loads `services.ts`), and the application with `services: { cache }`. A spec that extends this one can name `cache` too, typed the same when this spec is extended by a relative path or the factory is imported from a package. A factory relative to a spec reached as a package, or one of a spec that an extended spec extends in turn, is not importable from the child, so the service is typed through the application of the extended spec that gives it: `serviceOf<ServiceOf<typeof LibApp, "cache">>("cache")`, with `import type { App as LibApp } from "@acme/lib"` (the alias `application.ts` gives that application) and `ServiceOf` from `@afora/core` (see [Services](use-cases.md#services)). Either way, `this.dependencies.cache` is what the factory makes. Steps do not read a service. A name of `services` must be an identifier other than `Logger` (`invalid_name`) and cannot be the name of a declaration (`duplicate_name`); a dependency that names neither a declaration nor a service is `unknown_dependency`. Extraction needs `services.<name>` in `imports`.
+`services.ts` exports the factory, `(scope: ServiceScope) => value`, maybe async. The use case is generated with `cache: serviceOf<Awaited<ReturnType<typeof cache>>>("cache")`, so its hand-written `execute` reads `this.dependencies.cache` typed by what the factory returns (imported with `import type`, so loading the use case never loads `services.ts`), and the application with `services: { cache }`. A spec that extends this one can name `cache` too, typed the same when this spec is extended by a relative path or the factory is imported from a package. A factory relative to a spec reached as a package, or one of a spec that an extended spec extends in turn, is not importable from the child, so the service is typed through the application of the extended spec that gives it: `serviceOf<ServiceOf<typeof LibApp, "cache">>("cache")`, with `import type { App as LibApp } from "@acme/lib"` (the alias `application.ts` gives that application) and `ServiceOf` from `@afora/core` (see [Services](use-cases.md#services)). Either way, `this.dependencies.cache` is what the factory makes. Steps do not read a service. A name of `services` must be an identifier other than `Logger` (`invalid_name`) and cannot be the name of a declaration (`duplicate_name`); a dependency that names neither a declaration nor a service is `unknown_dependency`. Extraction needs `services.<name>` in `imports` for a factory written by hand.
+
+### Services from a catalog
+
+A service that a package offers (a mail sender, a geocoder, a payment gateway) is named by its builder instead of imported, the way `provider.use` names a provider:
+
+```json
+{
+	"services": {
+		"mail": {
+			"use": "smtpMail",
+			"options": { "host": "smtp.example.com", "port": 587 }
+		},
+		"cache": { "import": "../services.ts#cache" }
+	}
+}
+```
+
+`use` is the `name` of an entry of the service catalog given to codegen (`--services`, see [Catalogs](#catalogs-providers-stages-event-policies-and-services)), and `options` is a JSON object. The entry can declare the JSON Schema of the options, and the validator checks them against it. The generated application calls the builder with the options, `services: { mail: smtpMail({ host: "smtp.example.com", port: 587 }), cache }`, and the use case types the service by what the factory the builder gives makes: `serviceOf<Awaited<ReturnType<ReturnType<typeof smtpMail>>>>("mail")`.
+
+The builder makes its factory with `serviceFactoryOf({ name, options, create })` of `@afora/core/adapters`, under the same `name` as its catalog entry. The application then describes the service as `{ kind: "catalog", use: "smtpMail", options: {...} }` instead of a factory written by hand, so extraction writes `{ "use": "smtpMail", "options": {...} }` back with no `imports` entry. A builder that does not use `serviceFactoryOf` still generates and runs; its service is extracted only through `imports`, like a factory written by hand.
+
+| Issue                     | When                                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------ |
+| `unknown_service`         | `use` is not the name of an entry of the catalog (at `services.<name>.use`).                     |
+| `invalid_service_options` | `options` is not a JSON object, or does not fit the schema of the entry (at the key that fails). |
+| `invalid_service`         | The service has both `use` and `import`.                                                         |
+| `unknown_key`             | A key other than `use` and `options`.                                                            |
+| `duplicate_name`          | The name of the service is also the name of a declaration.                                       |
 
 The events come from the lifecycle of the entities and from their methods. An entity (not a record) declares those of each cycle by `onCreate`, `onUpdate` and `onDelete`, and those its methods raise with `this.emit` in `emits`, each one event or a list:
 
@@ -618,9 +646,9 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
 - **Tokens.** `login` and `refresh` take `"token": { "secret": { "env": "JWT_SECRET" }, ... }` in `options`, and a sink `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" } } }`; the secret is always the name of an environment variable (see [Tokens and sessions](auth.md#tokens-and-sessions)). `"versionFrom"` and `"rotate"` in `token` end sessions: `logout` (with `"owner": { "key": "id", "context": "userId" }`) and `changePassword` take `"token": { "versionFrom": "sessionVersion" }` to add 1 to that version (a required integer of the entity, in its `change` and `sensitive`), and the repository lists `increment`. The sink option `"check": { "repository": "Members", "versionFrom": "sessionVersion" }` beside `"jwt"` checks the access token against that version on each request; the repository is the one the application registers under that name (see [Checking the token on each request](auth.md#checking-the-token-on-each-request)). `login`, `refresh` and `logout` take `"sessions": "Devices"`, the name of a repository whose entity has the plugin `"session"` and lists `create`, `findById`, `increment` and `delete` ([Sessions per device](auth.md#sessions-per-device)); the validator refuses another (`invalid_generic_option`), and `extractSpec` writes the name back.
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.
 
-## Catalogs: providers, stages and event policies
+## Catalogs: providers, stages, event policies and services
 
-A provider, a stage or an event policy that is not built in is not part of the spec. The spec names it (`"provider": { "use": "drizzle", "options": {...} }`, `{ "sink": "hono" }`, `"events": { "policy": "audit" }`) and a catalog, a codegen option, says which module and export make it.
+A provider, a stage, an event policy or a service that is not built in is not part of the spec. The spec names it (`"provider": { "use": "drizzle", "options": {...} }`, `{ "sink": "hono" }`, `"events": { "policy": "audit" }`, `"services": { "mail": { "use": "smtpMail" } }`) and a catalog, a codegen option, says which module and export make it.
 
 ```ts
 export const providers = [
@@ -632,14 +660,29 @@ export const stages = [
 export const policies = [
 	{ name: "audit", module: "../policies.ts", export: "audit" }, // made by eventPolicyOf
 ];
+export const services = [
+	{
+		name: "smtpMail", // the name given to serviceFactoryOf
+		module: "@acme/mail",
+		export: "smtpMail",
+		description: "Sends mail through an SMTP server.",
+		options: {
+			type: "object",
+			properties: { host: { type: "string" }, port: { type: "integer" } },
+			required: ["host"],
+			additionalProperties: false,
+		},
+	},
+];
 ```
 
-- In the CLI, `--providers <module>`, `--stages <module>` and `--policies <module>` take a module that exports `providers` or `stages` (or has it as the default export), an array of those entries. The flags resolve the module as a file, not a package: `@afora/drizzle` and `@afora/hono` export their own entries, so a local module that re-exports them (`export { providers } from "@afora/drizzle";`, `export { stages } from "@afora/hono";`) passed as `--providers ./providers.ts --stages ./stages.ts` is enough.
-- In code, they are the `providers`, `stages` and `policies` options of `validateSpec(spec, extended, options)` and `generate(spec, extended, options)`.
-- `inMemory` is the only built-in provider, `select` and `openapi` the built-in stages (`StdStages` of `@afora/core`) and `publishEvents` the built-in event policy (`StdEventPolicies`); `catalog()` lists them.
+- In the CLI, `--providers <module>`, `--stages <module>`, `--policies <module>` and `--services <module>` take a module that exports `providers`, `stages`, `policies` or `services` (or has it as the default export), an array of those entries. `loadCatalog(path, key)` of `@afora/codegen` reads one the same way. The flags resolve the module as a file, not a package: `@afora/drizzle` and `@afora/hono` export their own entries, so a local module that re-exports them (`export { providers } from "@afora/drizzle";`, `export { stages } from "@afora/hono";`) passed as `--providers ./providers.ts --stages ./stages.ts` is enough.
+- In code, they are the `providers`, `stages`, `policies` and `services` options of `validateSpec(spec, extended, options)` and `generate(spec, extended, options)`.
+- `inMemory` is the only built-in provider, `select` and `openapi` the built-in stages (`StdStages` of `@afora/core`) and `publishEvents` the built-in event policy (`StdEventPolicies`); `catalog()` lists them. No service is built in.
 - `module` is a package or a path relative to the output directory, and `export` is the factory, called with the options object (omitted when there are none). `kind` on a stage entry is optional and checks `transform` or `sink`.
 - Provider options recurse over JSON values and `{ "import": "./x.ts#y" }` references, which become named imports. The validator never evaluates them.
-- A bad entry is an `invalid_provider_catalog`, `invalid_stage_catalog` or `invalid_policy_catalog` issue; a name outside the catalog is `unknown_provider`, `unknown_stage` or `unknown_event_policy`. The options of an external policy are only checked to be JSON.
+- A service entry also takes `description`, what the service does, and `options`, the JSON Schema of its options; the validator checks the options of a spec against it, and takes any JSON object without it.
+- A bad entry is an `invalid_provider_catalog`, `invalid_stage_catalog`, `invalid_policy_catalog` or `invalid_service_catalog` issue; a name outside the catalog is `unknown_provider`, `unknown_stage`, `unknown_event_policy` or `unknown_service`. The options of an external policy are only checked to be JSON.
 
 ## Limitations
 

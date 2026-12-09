@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Services by catalog, and a contract for services (#313)
+
+- `services.<name>` in `afora.json` also takes `{ "use": "<name>", "options": { ... } }`, a builder of the service catalog, the way `provider.use` names a provider. The `import` form keeps working. See [Services from a catalog](docs/afora-json.md#services-from-a-catalog).
+  - The catalog is a module given with `--services` to `afora-codegen` and `afora-mcp`, exporting `services` (or a default export): entries `{ name, module, export, description?, options? }`, where `options` is the JSON Schema of the builder's options.
+  - The validator checks the options against that schema. An unknown `use` is `unknown_service`, options that do not fit are `invalid_service_options` at the key that fails, a service with both `use` and `import` is `invalid_service`, and a bad entry is `invalid_service_catalog`.
+  - The generated application calls the builder with the options (`services: { mail: smtpMail({ ... }) }`), and the use case types the service by what the factory it gives makes.
+  - `afora_catalog` of `@afora/mcp` lists the services of `--services`, each with its description and the schema of its options.
+  - `loadCatalog(path, key)` of `@afora/codegen` reads a catalog module, as the four flags of both CLIs now do.
+- `serviceFactoryOf({ name, options, create })` in `@afora/core/adapters` makes a service factory that says where it comes from. `describe()` reports a service made with it as `{ from, kind: "catalog", use, options }` (a factory written by hand stays `{ from }`), so `extractSpec` gives `{ "use": ..., "options": ... }` back without an `imports` entry. The type is `ServiceDescription`. See [Services](docs/use-cases.md#services).
+- `serviceContract({ describe, it, expect }, { create, cases, failure?, scope? })` in `@afora/core/testing` runs the cases a kind of service declares (each `{ name, run(service, expect) }`) against an implementation, with the checks every service shares: `create` may be sync or async, each call gives an independent value, nothing leaks between two values, and what the service throws is an `Exception` of the layer `service` (or wrapped into one with `guard`), so `statusOf` and the problem carry `layer: "service"`. A failure names its case. See [Services](docs/testing.md#services).
+- Generated code breaks a service dependency after its key when the line is too long, as Biome formats it.
+
 ## 27.1.0-beta.1 — 2026-12-09
 
 Testing an application without touching the process: a test application with a store of its own (`testApplicationOf`), registrations replaced across the graph (`app.with`, `replace`), a clock the test moves (`manualClock`) and runtime services per application and per call (`runtime`, `withRuntime`), among them a `random` source for ids where `crypto.getRandomValues` is missing. A command now registers the use cases it holds, and a repository method that a spy tries to assign says what to do instead.
