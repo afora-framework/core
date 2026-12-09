@@ -144,6 +144,10 @@ DynamoDB has no schema to change, so `migrate` only writes the keys of declared 
 
 An application that wrote its own DynamoDB provider before this package may hold its entities and markers under other keys. afora-cms is one: its entities are at `E#<record name>` (`E#Entry`), its markers at `U#<record name>#<key>` with the value as `String(value)`, and its entity items have `data` without `m`. The option `legacy` (type `DynamoDbLegacyLayout`) describes that layout, and the provider reads it and moves it while the application runs:
 
+<!-- docs:code context
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+declare const client: DynamoDBClient;
+-->
 ```ts
 import { recordNameOf } from "@afora/core";
 import { dynamoDbProvider } from "@afora/dynamodb";
@@ -168,14 +172,24 @@ const provider = dynamoDbProvider({
 
 To copy instead of moving in place, for an application that can stop writes or switch to a new table, `migrateTable` copies the entities of the given repositories from one table to another in the current layout, with their markers and GSI keys, and leaves the source as it was:
 
+<!-- docs:code context
+import { blueprintOf, entityOf } from "@afora/core";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+declare const client: DynamoDBClient;
+class Entry extends entityOf(
+	blueprintOf((ctx) => ({ slug: ctx.string })),
+	{ name: "Entry", unique: ["slug"] },
+) {}
+-->
 ```ts
+import { recordNameOf } from "@afora/core";
 import { migrateTable } from "@afora/dynamodb";
 
 const report = await migrateTable({
 	client,
 	from: "cms",
 	to: "cms-v2",
-	contexts: [{ entity: Entry, name: "EntryRepository", unique: ["id", "slug"] }],
+	contexts: [{ entity: Entry, name: "EntryRepository", unique: ["id", "slug"], env: {} }],
 	legacy: { entityPk: (context) => `E#${recordNameOf(context.entity)}`, markerSk: String },
 });
 // report.repositories.EntryRepository: { copied: 2, existing: 0 } (MigrateTableReport)
