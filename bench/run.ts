@@ -84,7 +84,7 @@ async function writeGenerated(report: Report) {
 	console.log(`Wrote ${Object.values(generated).join(", ")}`);
 }
 
-/** afora's source imports `typebox` and `slugify` from the root install. */
+/** afora's source imports `typebox` from the root install. */
 async function installRoot() {
 	const root = `${here}..`;
 	if (!(await Bun.file(`${root}/node_modules/typebox/package.json`).exists())) {

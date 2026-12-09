@@ -12,6 +12,7 @@ import {
 	outputOf,
 	ServiceNotBound,
 	ServiceOutsideExecution,
+	type ServiceOf,
 	type ServiceScope,
 	serviceOf,
 	UnregisteredUseCaseDependency,
@@ -323,5 +324,79 @@ describe("services as dependencies", () => {
 		expect(seen).toEqual([
 			{ principal: { subject: "ana", scopes: [] }, native: { at: 7 } },
 		]);
+	});
+});
+
+describe("ServiceOf", () => {
+	const Lib = applicationOf({
+		name: "lib",
+		services: {
+			cache: () => memoryCache(),
+			clock: async (): Promise<{ now(): number }> => ({ now: () => 42 }),
+		},
+	});
+
+	test("is what the factory of a service of the application makes, awaited", () => {
+		expectTypeOf<ServiceOf<typeof Lib, "cache">>().toEqualTypeOf<CacheClient>();
+		expectTypeOf<ServiceOf<typeof Lib, "clock">>().toEqualTypeOf<{
+			now(): number;
+		}>();
+		const cache: ServiceOf<typeof Lib, "cache"> = memoryCache();
+		// @ts-expect-error not what the factory of cache makes
+		const wrong: ServiceOf<typeof Lib, "cache"> = { get: () => 1 };
+		expect([cache, wrong]).toHaveLength(2);
+	});
+
+	test("a name the application does not have is an error", () => {
+		// @ts-expect-error the application has no service named nope
+		expectTypeOf<ServiceOf<typeof Lib, "nope">>();
+		const Bare = applicationOf({ name: "bare" });
+		// @ts-expect-error an application without services has none
+		expectTypeOf<ServiceOf<typeof Bare, "cache">>();
+	});
+
+	test("finds the services the application gets through extends, at any depth, its own winning a name", () => {
+		const Middle = applicationOf({
+			name: "middle",
+			extends: [Lib],
+			services: { clock: (): { now(): string } => ({ now: () => "noon" }) },
+		});
+		const Top = applicationOf({ name: "top", extends: [Middle] });
+		expectTypeOf<ServiceOf<typeof Top, "cache">>().toEqualTypeOf<CacheClient>();
+		expectTypeOf<ServiceOf<typeof Top, "clock">>().toEqualTypeOf<{
+			now(): string;
+		}>();
+		const Both = Lib.extend(
+			applicationOf({ name: "other", services: { id: () => 1 } }),
+		);
+		expectTypeOf<ServiceOf<typeof Both, "id">>().toEqualTypeOf<number>();
+		expectTypeOf<
+			ServiceOf<typeof Both, "cache">
+		>().toEqualTypeOf<CacheClient>();
+		const Replaced = Lib.with({ services: { cache: () => memoryCache() } });
+		expectTypeOf<
+			ServiceOf<typeof Replaced, "cache">
+		>().toEqualTypeOf<CacheClient>();
+	});
+
+	test("types a declaration a use case depends on", async () => {
+		const Remote = serviceOf<ServiceOf<typeof Lib, "cache">>("cache");
+		class Remember extends useCaseOf({
+			name: "Remember",
+			blueprint: Key,
+			response: Found,
+			dependencies: { cache: Remote },
+		}) {
+			override async execute() {
+				this.dependencies.cache.set(this.input.key, "seen");
+				return { value: this.dependencies.cache.get(this.input.key) ?? "" };
+			}
+		}
+		const App = applicationOf({
+			name: "remembers",
+			extends: [Lib],
+			useCases: { Remember },
+		});
+		expect(await App.run(Remember, { key: "a" })).toEqual({ value: "seen" });
 	});
 });

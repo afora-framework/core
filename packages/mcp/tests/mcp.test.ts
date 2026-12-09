@@ -664,7 +664,7 @@ describe("extends", () => {
 		const missing = await client.call("afora_spec_validate", {
 			spec: { version: 1, extends: ["./nope/afora.json"] },
 		});
-		expect(missing.data.issues[0].code).toBe("unresolved_extends");
+		expect(missing.data.issues[0].code).toBe("invalid_extends");
 		const generated = await client.call("afora_generate", { typecheck: false });
 		expect(generated.data.generated).toBe(true);
 		expect(

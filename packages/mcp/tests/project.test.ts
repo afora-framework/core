@@ -257,7 +257,7 @@ export const App`,
 		]);
 	});
 
-	test("reads a stage named by an import from the application", async () => {
+	test("reads a stage named by an import from the application, with its base path on the routes (#217)", async () => {
 		const hono = JSON.stringify(
 			resolve(import.meta.dir, "../../hono/src/index.ts"),
 		);
@@ -281,7 +281,16 @@ export const App`,
 			JSON.stringify({
 				version: 1,
 				name: "blog",
-				commands: { Blog: { useCases: {} } },
+				entities: { Item: { fields: { name: "text" } } },
+				repositories: { Items: { entity: "Item", actions: ["create"] } },
+				useCases: {
+					AddItem: {
+						generic: "create",
+						repository: "Items",
+						route: { method: "post", path: "/items", status: 201 },
+					},
+				},
+				commands: { Blog: { useCases: { addItem: "AddItem" } } },
 				outputs: {
 					Api: { commands: ["Blog"], pipe: [{ import: "../stages#api" }] },
 				},
@@ -293,8 +302,17 @@ export const App`,
 			(output: Record<string, unknown>) => output.name === "Api",
 		);
 		expect(api.sink).toBe("hono");
+		expect(api.basePath).toBe("/v1");
 		expect(api.hooks).toBe(true);
 		expect(api.authentication).toContain("hooks in code");
+		// The routes shown are the ones of the stage, under its base path.
+		expect(
+			api.routes.map((route: Record<string, unknown>) => [
+				route.operation,
+				route.method,
+				route.path,
+			]),
+		).toEqual([["Blog.addItem", "post", "/v1/items"]]);
 		// Without the application there is nothing to read the stage from.
 		const skipped = await client.call("afora_project", {
 			source: "file",
@@ -731,10 +749,11 @@ describe("the project boundary", () => {
 				code: "outside_project",
 				path: ["extends", 0],
 			});
-			// "Secret" was not read from outside.
+			// "Secret" was not read from outside, and the reason is told once,
+			// on the entry: no unknown_type for what it would declare (#278).
 			expect(
 				result.data.issues.map((issue: { code: string }) => issue.code),
-			).toContain("unknown_type");
+			).not.toContain("unknown_type");
 		}
 	});
 
@@ -765,8 +784,9 @@ describe("the project boundary", () => {
 		const codes = result.data.issues.map(
 			(issue: { code: string }) => issue.code,
 		);
-		expect(codes).toContain("unresolved_extends");
-		expect(codes).toContain("unknown_type");
+		expect(codes).toContain("invalid_extends");
+		// The reason is told once: not as a missing declaration for each use (#278).
+		expect(codes).not.toContain("unknown_type");
 	});
 
 	test("output.dir cannot be node_modules or .git", async () => {

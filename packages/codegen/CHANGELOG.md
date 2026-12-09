@@ -13,6 +13,9 @@
 - A repository takes `parents`, generated as the `parents` of `repositoryOf` (the parent repository declared first) and extracted back. Issues: `invalid_parents`, `unknown_repository` and `parent_cycle`. See [Parents](../../docs/afora-json.md#parents) (#244).
 - `list` takes `where` (#243), and `create` takes `computed`, written with `before` (#247). See [Standard use cases](../../docs/std-use-cases.md).
 - A provider entry with `tables: { export, module?, dialect }` makes the tables of the provider: one call of `export` per entity stored through it, with the `indexes` of its repositories, in `schema.ts` for one dialect (given to the provider as `tables` when its options have none) or in `schema.<dialect>.ts` for each of several. `drizzleCatalogOf` of `@afora/drizzle` gives such an entry. See [the README](README.md) and [`@afora/drizzle`](../drizzle/README.md#codegen-and-extraction) (#157).
+- `boundaryIssues(spec, root, specDir)` is exported: `projectBoundaryIssues` for a spec whose file is in `specDir`, held to the rules of a spec extended by a path, as `@afora/mcp` checks a spec the root extends (#281).
+
+- A use case that depends on a service of a spec extended as a package, or of a spec it extends in turn, is typed through the application of that spec: `serviceOf<ServiceOf<typeof LibApp, "priceSources">>("priceSources")`, with `import type { App as LibApp } from "@acme/lib"` (the alias of `application.ts`) and `type ServiceOf` from `@afora/core`. Before, its value was `unknown`. A service of the spec itself, or one whose factory is importable from the output, keeps `Awaited<ReturnType<typeof factory>>` (#280). `ServiceOf` and `EventDefinition`, the types of `@afora/core` the generated code imports, are reserved names (`reserved_name`), as its values are.
 
 ### Changed
 
@@ -21,6 +24,7 @@
 
 ### Fixed
 
+- `resolveExtended(spec, file, { root })` reads a package of a workspace: a link in `node_modules` that leads to a directory inside `root` (the member `packages/lib` of a Bun, npm or pnpm workspace). Its spec is read from its real path under the rules of a spec extended by a path: its `extends` resolve from its own directory, and it, its `output.dir` and what it extends must stay inside `root`. A link that leaves `root` is refused as before, without naming a path outside it (#279).
 - `extractSpec` keeps the default of an enum declared inline in a field (#203).
 ## 27.0.0 — 2026-12-01
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### A random source for ids, and a named error without crypto (#282)
+
+- Added: `random`, a runtime service, `(bytes: Uint8Array) => void`, that fills the bytes of the default ids. It is given to `configure({ random })`, `withRuntime({ random }, fn)` and the `runtime` of an application (shown by `describe()` as opaque), and resolved as the other services are: scope, application, `configure`, platform. A runtime without `crypto.getRandomValues` can now make ids without touching `globalThis`. `RandomSource` is its type. See [Runtime](docs/runtime.md#the-random-source).
+- Fixed: where `crypto.getRandomValues` is missing (React Native with Hermes), the first id threw an opaque `TypeError`. It throws `RandomSourceRequired` now, whose message names `expo-crypto`, `react-native-get-random-values` and `configure({ random })`.
+
 Testing an application without touching the process: a test application with a store of its own (`testApplicationOf`), registrations replaced across the graph (`app.with`, `replace`), a clock the test moves (`manualClock`) and runtime services per application and per call (`runtime`, `withRuntime`). A command now registers the use cases it holds, and a repository method that a spy tries to assign says what to do instead.
 
 The same blueprints on the server and in a client: `@afora/core/client`, `safeParse` on lists and variants, and an exception layer for interfaces. Money in Std, and an index that may look up a sensitive key by equality.
@@ -10,6 +15,7 @@ An application that `afora.json` describes further: entities with methods and th
 
 ### Behavior changes
 
+- `extends` of a package of a workspace (a link in `node_modules` to a directory inside the project) works with a project root, and an `extends` that cannot be resolved is one `invalid_extends` issue on its entry in `@afora/mcp` (#278, #279). See the JSON guide, docs/afora-json.md.
 - `invoke` of an output's operation without access rules passes only the context and the caller to its command, as an operation with `access` does (#175). See [Outputs](docs/outputs.md).
 - Assigning a method of a repository (`Users.findMany = ...`) throws `RepositoryIsFrozen` instead of the engine's `TypeError`. The actions of a repository are now accessors on the prototype of its declared class, and they cannot be configured (#177). See [Spying on the database](docs/testing.md#spying-on-the-database).
 
@@ -75,6 +81,18 @@ An application that `afora.json` describes further: entities with methods and th
 ### `jwtOf` is stable (#186)
 
 - `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject` and `JwtTokenOptions` come from `@afora/core/adapters` and follow the compatibility policy. `@afora/core/experimental` still re-exports the same objects, each marked `@deprecated`: import them from `@afora/core/adapters`. The ready-made sessions (`login`, `refresh`, `logout` with `StdTokenOptions`) stay experimental. See [API tiers](docs/api-tiers.md) and [Tokens and sessions](docs/auth.md#tokens-and-sessions).
+
+### The query helpers of providers are stable (#262)
+
+- `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery`, the rules of `inMemoryProvider` for a provider that filters, orders and pages rows itself, come from `@afora/core/adapters` and follow the compatibility policy. `@afora/core/experimental` still re-exports the same objects, each marked `@deprecated`: import them from `@afora/core/adapters`. See [API tiers](docs/api-tiers.md) and [Repositories](docs/repositories.md).
+
+### `@afora/dynamodb` serves declared indexes (#260)
+
+- `@afora/dynamodb` serves the `indexes` a repository declares from the GSIs of its table and says `capabilities.indexes: true`. The first index of a repository is served by `gsi1` (keys `gsi1pk` and `gsi1sk`), the second by `gsi2`, up to `gsi5`, shared by every repository: a new index needs no change to the table. A read that `explain` plans as `index` is one `Query` on the GSI, and `findCursor` over it pages in DynamoDB (`Limit`, `ExclusiveStartKey`). The option `indexes` names the GSIs (as many names as indexes a repository may declare), or is `false` for a table without them, whose reads query the partition as before. `app.migrate({ mode: "apply" })` writes the keys of the items written before an index was declared. Reads through a GSI are eventually consistent; reads by id and by unique key stay strong. An index with a `sensitive` key in its `where` (#195) keys its GSI partition by the SHA-256 of the values, so the value is in no key attribute. See [the dynamodb README](packages/dynamodb/README.md#indexes).
+
+### `@afora/dynamodb` adopts a table written by hand (#261)
+
+- `dynamoDbProvider({ legacy: { entityPk, markerSk, markerPk? } })` reads a table whose entities and markers a hand-written provider wrote under other keys, as afora-cms did, and moves it while the application runs: reads see both layouts, writes go to the current keys and delete the legacy items in the same transaction, and a unique value stays unique across both layouts during the move, each write checking both markers inside its transaction. `app.migrate({ mode: "apply" })` moves what is left (the provider's `migrate` takes the plan and still writes the GSI keys of #260), and `provider.legacyRemaining(context)` says how many entities are left, which the report of `app.migrate` gives for each entity as `legacyRemaining` (in `check`, what `apply` would move; in `apply`, what is left); once it gives 0, the option is removed. `EntityMigrationReport.legacyRemaining` is present only for a provider with a method `legacyRemaining(context)`. `migrateTable({ client, from, to, contexts, legacy })` copies a table to a new one in the current layout instead, leaving the source as it was. See [the dynamodb README](packages/dynamodb/README.md#adopting-a-table-written-by-hand).
 
 ### `safeParse` on lists and variants (#188)
 
@@ -155,6 +173,19 @@ An application that `afora.json` describes further: entities with methods and th
 
 - `@afora/mcp`: `fetch(request)`, a new member of what an `mcpTools` output builds, serves its tools over Streamable HTTP, stateless, on web `Request` and `Response`. With an authenticator, a request without a principal is a 401 before the handshake, and `requiredScopes` refuses a principal that lacks a scope with a 403. `@afora/hono`: `mountMcp(app, "/mcp", tools)` mounts it on the app of the `hono` sink. See [Serve over HTTP](packages/mcp/README.md#serve-over-http).
 - `@afora/mcp`: `afora_project` reads a stage that `afora.json` names by an import from the application, so its sink, options and hooks show as for a stage written in JSON.
+
+### Editing the specs a project extends (#281)
+
+- `@afora/mcp`: the tools that read, edit, validate and generate a spec take `spec` (`path` for `afora_spec_write`), the path of a spec that the root `afora.json` extends, at any depth. A spec outside that chain, or a file of it that is not named `afora.json`, is refused. A change to an extended spec is written when it stays valid on its own, and the issues it causes in the root are reported with the file they are in. See [Specs the project extends](packages/mcp/README.md#specs-the-project-extends).
+
+### The services of an extended package are typed (#280)
+
+- `ServiceOf<typeof App, "name">` is what the factory of a service of an application makes, awaited, those it inherits through `extends` included; a name the application does not give is a type error. An application now keeps the types of its service factories (`IApplication` and `ApplicationSettings` take them as a type parameter with a default). See [Services](docs/use-cases.md#services).
+- `@afora/codegen`: a use case that depends on a service of a spec extended as a package is generated with `serviceOf<ServiceOf<typeof LibApp, "name">>("name")` and `import type { App as LibApp }` from the package, instead of an `unknown` value. A service of the spec itself, or one whose factory is importable from the child, keeps the type of its factory. See [afora.json](docs/afora-json.md).
+
+### A lighter plain blueprint (#235)
+
+- **Performance.** A browser bundle of `blueprintOf((ctx) => ({ name: ctx.string }))` and one `safeParse` goes from 210 kB minified and 60.4 kB gzipped to 190 kB and 57.4 kB, and `@afora/core/client` validating one object from 60.0 kB to 57.4 kB gzipped. Every Std member stays in `ctx`, and what each one accepts, gives and reports is the same. `Slug` no longer uses slugify: it makes the same slugs from slugify's character map, reduced to what its strict mode keeps (a test compares the two on every character of the BMP and on random text), so `@afora/core` has no dependency left. `ctx.schema` and `jsonOf` check against the JSON Schema draft 2020-12 meta-schema held by afora, the same object as TypeBox's, instead of TypeBox's `Meta`, which brought five other drafts with it. The rest is mostly TypeBox: any compiled validator takes its format registry, the URI and IDNA formats included. `bun run bench:guard` holds the plain blueprint under 58.5 kB gzipped and the client entry under 59 kB (was 62 kB). See [Performance](docs/performance.md#what-the-numbers-say).
 
 ### Performance
 

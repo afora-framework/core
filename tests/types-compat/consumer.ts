@@ -813,3 +813,23 @@ export const clientParse: Equals<
 	ReturnType<typeof ClientTag.safeParse>,
 	ParseResult<{ label: string }>
 > = true;
+
+// #246: a use case dependency is assignable to RepositoryInstance of its declaration.
+class UsesUsers extends useCaseOf({
+	name: "UsesUsers",
+	blueprint: appBlueprintOf((ctx) => ({ name: ctx.string })),
+	response: appBlueprintOf((ctx) => ({ id: ctx.string })),
+	dependencies: { users: AppUsers },
+}) {
+	override async execute({ users = this.dependencies.users } = {}) {
+		const shared: RepositoryInstance<typeof AppUsers> = this.dependencies.users;
+		const created = await firstUser(shared);
+		const same: Equals<
+			typeof users,
+			RepositoryInstance<typeof AppUsers>
+		> = true;
+		void same;
+		return { id: created.id };
+	}
+}
+export const usesUsers = UsesUsers;

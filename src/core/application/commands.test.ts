@@ -137,6 +137,55 @@ describe("registration", () => {
 		).toThrow(UnregisteredApplicationReference);
 	});
 
+	test("a command made of plugin and hand-written use cases starts without useCases or exceptions (#194)", async () => {
+		const Other = exceptionOf({
+			layer: ExceptionLayers.UseCase,
+			name: "Other",
+			message: "other",
+		});
+		class Checked extends useCaseOf({
+			name: "Checked",
+			blueprint: Empty,
+			response: Empty,
+			errors: [Other],
+		}) {
+			override async execute() {
+				return {};
+			}
+		}
+		const Mixed = commandOf({
+			name: "Mixed",
+			useCases: (ctx) => ({
+				add: ctx.create(Accounts, {
+					throws: [Boom],
+					before: ({ input }) => {
+						if (input.name === "boom") throw new Boom({ source: "before" });
+						return input;
+					},
+				}),
+				checked: Checked,
+			}),
+		});
+		const app = applicationOf({
+			name: "a",
+			entities: { Account },
+			repositories: { Accounts },
+			commands: { Mixed },
+			provider: inMemoryProvider(),
+		});
+		const { item } = await app.commands.Mixed.run("add", { name: "ok" });
+		expect(item.name).toBe("ok");
+		await expect(
+			app.commands.Mixed.run("add", { name: "boom" }),
+		).rejects.toBeInstanceOf(Boom);
+		expect(await app.repositories.Accounts.count()).toBe(1);
+		expect(Object.keys(app.describe().exceptions).sort()).toEqual([
+			"Boom",
+			"Other",
+		]);
+		expect(Object.keys(app.useCases)).toContain("Checked");
+	});
+
 	test("two different exceptions with one name conflict", () => {
 		const Other = exceptionOf({
 			layer: ExceptionLayers.UseCase,
