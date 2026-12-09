@@ -1,0 +1,221 @@
+{
+	"version": 1,
+	"name": "realistic",
+	"properties": {
+		"Age": {
+			"base": "integer",
+			"with": {
+				"min": 0,
+				"max": 150
+			}
+		},
+		"Adult": {
+			"base": "Age",
+			"with": {
+				"min": 18
+			}
+		},
+		"Nick": {
+			"base": "text",
+			"with": {
+				"min": 2,
+				"max": 12
+			}
+		},
+		"Code": {
+			"base": "string",
+			"with": {
+				"pattern": "^[A-Z]{3}$"
+			}
+		},
+		"Tag": {
+			"base": "slug",
+			"with": {
+				"max": 20,
+				"pattern": "^[a-z]"
+			}
+		},
+		"Ratio": {
+			"base": "number",
+			"with": {
+				"exclusiveMin": 0,
+				"exclusiveMax": 1,
+				"multipleOf": 0.05
+			}
+		},
+		"Secure": {
+			"base": "url",
+			"with": {
+				"max": 100,
+				"pattern": "^https:"
+			}
+		},
+		"MaybeEmail": {
+			"base": "email",
+			"optional": true
+		},
+		"Mood": {
+			"enum": [
+				"happy",
+				"sad"
+			],
+			"default": "sad"
+		},
+		"Level": {
+			"enum": [
+				1,
+				2,
+				3
+			],
+			"name": "level"
+		},
+		"Avatar": {
+			"file": {
+				"types": [
+					"image/*",
+					"application/pdf"
+				],
+				"maxBytes": 1000
+			}
+		},
+		"Price": {
+			"money": {
+				"currency": "BRL",
+				"nonNegative": true
+			}
+		},
+		"Cash": {
+			"money": {
+				"currency": [
+					"BRL",
+					"USD"
+				],
+				"min": -1000,
+				"max": 1000
+			}
+		},
+		"AnyMoney": {
+			"money": {}
+		}
+	},
+	"blueprints": {
+		"Contact": {
+			"fields": {
+				"name": "text",
+				"email": "email",
+				"phone": "phone?"
+			}
+		},
+		"Click": {
+			"fields": {
+				"target": "string",
+				"at": "dateTime?"
+			}
+		},
+		"Everything": {
+			"fields": {
+				"id": "id",
+				"createdAt": "createdAt",
+				"updatedAt": "updatedAt?",
+				"deletedAt": "deletedAt?",
+				"slug": "slug",
+				"email": "email",
+				"phone": "phone",
+				"url": "url",
+				"ip": "ip",
+				"password": "password",
+				"string": "string",
+				"text": "text",
+				"number": "number",
+				"integer": "integer",
+				"boolean": "boolean",
+				"date": "date",
+				"dateTime": "dateTime",
+				"json": "json",
+				"file": "file?",
+				"age": "Age",
+				"adult": "Adult?",
+				"nick": "Nick",
+				"code": "Code?",
+				"tag": "Tag",
+				"ratio": "Ratio?",
+				"secure": "Secure?",
+				"maybe": "MaybeEmail",
+				"mood": "Mood",
+				"level": "Level?",
+				"avatar": "Avatar?",
+				"price": "Price",
+				"cash": "Cash?",
+				"money": "AnyMoney?",
+				"bounded": {
+					"type": "text",
+					"with": {
+						"max": 5
+					}
+				},
+				"enumField": {
+					"enum": [
+						"a",
+						"b",
+						3
+					]
+				},
+				"emails": {
+					"type": "email",
+					"list": {
+						"minItems": 1,
+						"maxItems": 3
+					}
+				},
+				"ages": "Age[]?",
+				"contact": "Contact",
+				"contacts": {
+					"type": "Contact",
+					"list": {
+						"maxItems": 2
+					},
+					"optional": true
+				},
+				"nested": {
+					"fields": {
+						"deep": {
+							"fields": {
+								"x": "integer",
+								"y": "string[]"
+							}
+						},
+						"note": "text?"
+					},
+					"optional": true
+				},
+				"event": {
+					"variant": {
+						"key": "type",
+						"of": {
+							"click": "Click",
+							"signup": {
+								"fields": {
+									"email": "email",
+									"plan": "string?"
+								}
+							}
+						}
+					}
+				},
+				"history": {
+					"variant": {
+						"key": "kind",
+						"of": {
+							"click": "Click",
+							"contact": "Contact"
+						}
+					},
+					"list": {
+						"maxItems": 4
+					},
+					"optional": true
+				}
+			}
+		}
+	}
+}

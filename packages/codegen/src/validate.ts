@@ -443,6 +443,13 @@ function checkVariant(
 	}
 }
 
+/** Keys that would reach the prototype of an object (`ReservedBlueprintKey` of @afora/core). */
+const PROTOTYPE_KEYS: readonly string[] = [
+	"__proto__",
+	"constructor",
+	"prototype",
+];
+
 function checkKeys(
 	fields: Readonly<Record<string, unknown>>,
 	path: Path,
@@ -469,6 +476,16 @@ function checkKeys(
 					here,
 					"identity_key",
 					`"${key}" is part of every entity's identity (${identity.join(", ")}) and is added by entityOf; remove it from the fields.`,
+				),
+			);
+			continue;
+		}
+		if (PROTOTYPE_KEYS.includes(key)) {
+			issues.push(
+				issue(
+					here,
+					"reserved_key",
+					`"${key}" is a key of the prototype of every object, which @afora/core refuses as a key of a blueprint; rename the field.`,
 				),
 			);
 			continue;

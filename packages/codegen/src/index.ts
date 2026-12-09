@@ -100,6 +100,12 @@ export { COLLECTIONS as COLLECTION_KEYS } from "./spec/types";
 export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export { validateSpec } from "./validate";
 export {
+	generateValidators,
+	type ValidatorsOptions,
+	type ValidatorsResult,
+} from "./validators";
+export { generateApplicationValidators } from "./validators/application";
+export {
 	confinePath,
 	isGenerated,
 	type RefusedFile,

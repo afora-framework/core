@@ -23,6 +23,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Validators for a client",
+					"path": "docs/client-validators.md",
+					"type": "guide"
+				},
+				{
 					"title": "Building with an agent",
 					"path": "docs/building-with-an-agent.md",
 					"type": "guide"
