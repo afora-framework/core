@@ -5197,7 +5197,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 89 exports.
+Tier: adapters. 90 exports.
 
 ### ApplicationDescription
 
@@ -5812,6 +5812,16 @@ unless `debug` is set.
 
 The header that carries the request id with these options (`"x-request-id"`
 for `requestId: true`), or `undefined` without `requestId`.
+
+### responseSchemaOf
+
+*function* · tier: adapters · `import { responseSchemaOf } from "@afora/core/adapters"`
+
+The JSON Schema of a use case response as a sink sends it: `toOpenAPI`
+of it, with every key a record declares `sensitive` marked `writeOnly`
+also where the blueprint of the record (or one derived from it, by
+`join`, `sliceOf` or `optionalOf`) is used outside the record, since
+`outputValueOf` masks those values there too. Every record inline.
 
 ### routeOptionsIssue
 

@@ -8,6 +8,7 @@ import {
 	type OperationDescriptor,
 	outputValueOf,
 	problemOf,
+	responseSchemaOf,
 	sinkOf,
 	stageCatalogOf,
 	statusOf,
@@ -72,12 +73,12 @@ export interface McpToolDefinition {
 		readonly [key: string]: unknown;
 	};
 	/**
-	 * JSON Schema of the result (`structuredContent`): `toOpenAPI(operation.response)`,
-	 * inline. A response made by `listOf` is wrapped as `{ items: [...] }`, as
+	 * JSON Schema of the result (`structuredContent`): the response as sent
+	 * (`responseSchemaOf(operation.response)`), inline. A response made by `listOf` is wrapped as `{ items: [...] }`, as
 	 * MCP asks for an object, and a sensitive key is described as sent: masked
 	 * (`"********"`).
 	 */
-	readonly outputSchema: {
+	readonly outputSchema?: {
 		readonly type: "object";
 		readonly [key: string]: unknown;
 	};
@@ -330,7 +331,7 @@ function sentSchemaOf(schema: unknown): unknown {
 function outputSchemaOf(
 	operation: OperationDescriptor,
 ): McpToolDefinition["outputSchema"] {
-	const schema = sentSchemaOf(toOpenAPI(operation.response)) as Obj;
+	const schema = sentSchemaOf(responseSchemaOf(operation.response)) as Obj;
 	if (schema.type === "array") {
 		return {
 			type: "object",

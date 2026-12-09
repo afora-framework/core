@@ -12,6 +12,7 @@ import {
 	toOpenAPI,
 	useCaseOf,
 } from "@afora/core";
+import { sliceOf } from "@afora/core/experimental";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
@@ -310,5 +311,72 @@ export { titles, status, name };
 		expect(text).toContain("export declare function _class(");
 		// A tool without an outputSchema resolves to unknown.
 		expect(text).toMatch(/_class\(input: \{[^}]*\}\): Promise<unknown>;/);
+	});
+});
+
+describe("masked keys of a blueprint outside its record (#307)", () => {
+	const B = blueprintOf((ctx) => ({ label: ctx.text, pin: ctx.integer }));
+	class Pinned extends entityOf(B, { sensitive: ["pin"] }) {}
+	void Pinned;
+	class Whole extends useCaseOf({
+		name: "Whole",
+		blueprint: blueprintOf(() => ({})),
+		response: B,
+	}) {
+		override async execute() {
+			return { label: "x", pin: 1234 };
+		}
+	}
+	class Sliced extends useCaseOf({
+		name: "Sliced",
+		blueprint: blueprintOf(() => ({})),
+		response: sliceOf(B, { pin: true }),
+	}) {
+		override async execute() {
+			return { pin: 1234 };
+		}
+	}
+	const Pins = commandOf({
+		name: "Pins",
+		useCases: { whole: Whole, sliced: Sliced },
+	});
+
+	test("a response that is a record's blueprint, or a slice of it, validates through client.callTool (#307)", async () => {
+		const mcp = outputOf({
+			name: "Pins",
+			commands: [Pins],
+			pipe: [mcpTools({ name: "pins", version: "1.0.0" })],
+		}).build() as McpTools;
+		const client = await connected(mcp);
+		await client.listTools();
+		for (const name of ["pins_whole", "pins_sliced"]) {
+			const result = await client.callTool({ name });
+			expect(result.isError).toBeFalsy();
+			expect((result.structuredContent as { pin: unknown }).pin).toBe(
+				"********",
+			);
+		}
+	});
+});
+
+describe("toTypeScript over MCP (#307)", () => {
+	test("the tools read with tools/list give the text of the server (#307)", async () => {
+		const mcp = build();
+		const { tools } = await (await connected(mcp)).listTools();
+		expect(toTypeScript(tools)).toBe(toTypeScript(mcp.tools));
+	});
+
+	test("an empty closed object is Record<string, never> (#307)", () => {
+		const text = toTypeScript([
+			{
+				name: "ping",
+				inputSchema: {
+					type: "object",
+					properties: {},
+					additionalProperties: false,
+				},
+			},
+		]);
+		expect(text).toContain("ping(input: Record<string, never>)");
 	});
 });

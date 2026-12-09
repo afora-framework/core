@@ -161,7 +161,8 @@ function objectOf(schema: Obj, indent: string): string {
 	} else if (extra === undefined && lines.length === 0) {
 		lines.push(`${inner}[key: string]: unknown;`);
 	}
-	if (lines.length === 0) return "{}";
+	// No key at all, and no other: `{}` would take any object.
+	if (lines.length === 0) return "Record<string, never>";
 	return `{\n${lines.join("\n")}\n${indent}}`;
 }
 
