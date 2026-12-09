@@ -39,6 +39,7 @@ export {
 	ENTITY_IDENTITY_KEYS,
 	RESERVED_ENTITY_KEYS,
 } from "./core/entity/abstract-entity";
+export { eventPolicyCatalogOf } from "./core/event-policy/event-policy";
 export type { EventPolicyDescription } from "./core/event-policy/types/event-policy.interface";
 export { coerceTextValues } from "./core/output/coerce";
 export {
@@ -58,7 +59,12 @@ export {
 	PROBLEM_MEDIA_TYPE,
 	problemOf,
 } from "./core/output/problem";
-export { sinkOf, stageCatalogOf, stageKindOf } from "./core/output/stage";
+export {
+	sinkOf,
+	stageCatalogOf,
+	stageDescriptionOf,
+	stageKindOf,
+} from "./core/output/stage";
 export { statusOf } from "./core/output/status";
 export type {
 	Authenticator,
@@ -80,7 +86,12 @@ export type {
 	SinkStage,
 	StageDescription,
 } from "./core/output/types/output.interface";
+export {
+	type PropertyLineage,
+	propertyLineageOf,
+} from "./core/property/lineage";
 export { RESERVED_RECORD_KEYS } from "./core/record/abstract-record";
+export { providerDescriptionOf } from "./core/repository/provider";
 // For providers that filter, order and page rows themselves (document stores):
 // the same rules as `inMemoryProvider`.
 export {

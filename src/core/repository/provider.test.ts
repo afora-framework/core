@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { providerDescriptionOf } from "../../experimental";
+import { providerDescriptionOf } from "../../adapters";
 import {
 	InvalidRepositoryDeclaration,
 	inMemoryProvider,

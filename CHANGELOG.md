@@ -17,6 +17,33 @@
 - `sequentialIds()` gives ids that count from `00000000-0000-7000-8000-000000000001`. `testApplicationOf(app, { ids })` sets it as the id generator of that application only.
 - `eventsOf(source)` takes the events of an entity, a use case or a `memoryPublisher()` as `{ name, topic?, payload }`. `expectEvents(source, names)` asserts their names in order and empties the queue; when they differ, `UnexpectedEvents` lists what was raised.
 
+### `@afora/core/experimental` settled (#305)
+
+The experimental entry now says, for each export, what would promote it. It is outside the compatibility policy, so these changes are not breaking, but code that imports the names below needs the change in Migration.
+
+- `stageDescriptionOf`, `providerDescriptionOf`, `eventPolicyCatalogOf`, `propertyLineageOf` and the type `PropertyLineage` move to `@afora/core/adapters`, stable. Their signatures do not change.
+- The deprecated re-exports are removed from `@afora/core/experimental`: `jwtOf`, `InvalidJwtOptions` and the types `Jwt`, `JwtOptions`, `DescribedJwtOptions`, `JwtAlgorithm`, `JwtSubject`, `JwtTokenOptions` (stable in `/adapters` since #186), and `selectRows`, `matchesQuery`, `sameValue`, `prepareQuery` (stable in `/adapters` since #262).
+- The types `AbstractPropertyConstructor` and `IPropertyCollection` are removed. Nothing named them.
+- Each export left in `src/experimental.ts` has a `// promote when:` comment right above it, and a new one comes with that comment: `src/experimental.test.ts` fails without it. [API tiers](docs/api-tiers.md#aforacoreexperimental) lists every export with its condition.
+
+#### Migration
+
+**The promoted helpers.** Before:
+
+```ts
+import { propertyLineageOf, stageDescriptionOf } from "@afora/core/experimental";
+```
+
+After:
+
+```ts
+import { propertyLineageOf, stageDescriptionOf } from "@afora/core/adapters";
+```
+
+The same goes for `providerDescriptionOf`, `eventPolicyCatalogOf`, `PropertyLineage`, and the JWT and query helpers that `/experimental` still re-exported. `eventPolicyDescriptionOf` stays in `@afora/core/experimental`.
+
+**The two removed types.** `IPropertyCollection` was `Record<string, AnyPropertyConstructor>`: write that instead. `AbstractPropertyConstructor` has no replacement; name a property class with `PropertyClass` or `AnyPropertyConstructor`.
+
 ## 27.1.0-beta.1 — 2026-12-09
 
 Testing an application without touching the process: a test application with a store of its own (`testApplicationOf`), registrations replaced across the graph (`app.with`, `replace`), a clock the test moves (`manualClock`) and runtime services per application and per call (`runtime`, `withRuntime`), among them a `random` source for ids where `crypto.getRandomValues` is missing. A command now registers the use cases it holds, and a repository method that a spy tries to assign says what to do instead.

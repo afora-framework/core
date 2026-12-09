@@ -7,9 +7,9 @@ import {
 	problemOf,
 	sinkOf,
 	stageCatalogOf,
+	stageDescriptionOf,
 	statusOf,
 } from "../../adapters";
-import { stageDescriptionOf } from "../../experimental";
 import {
 	blueprintOf,
 	commandOf,

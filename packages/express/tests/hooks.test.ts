@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { blueprintOf, commandOf, outputOf, useCaseOf } from "@afora/core";
-import { stageDescriptionOf } from "@afora/core/experimental";
+import { stageDescriptionOf } from "@afora/core/adapters";
 import createExpress, { type Express } from "express";
 import { type ExpressHooks, type ExpressOptions, express } from "../src/index";
 

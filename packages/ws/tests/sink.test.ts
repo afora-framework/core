@@ -8,7 +8,7 @@ import {
 	useCaseOf,
 	withStatus,
 } from "@afora/core";
-import { stageDescriptionOf } from "@afora/core/experimental";
+import { stageDescriptionOf } from "@afora/core/adapters";
 import { stages, type WsReply, WsStages, websocket, wsHub } from "../src/index";
 import { fakeSocket, realtime, Upstream } from "./fixture";
 

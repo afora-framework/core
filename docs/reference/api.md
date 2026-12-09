@@ -5571,7 +5571,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 89 exports.
+Tier: adapters. 94 exports.
 
 ### ApplicationDescription
 
@@ -5814,6 +5814,12 @@ A property: its `name` (that of `propertyOf`, which identifies a root
 property), its flags and JSON Schema, and `lineage` when it was refined,
 made optional or made by a factory. A root property that is not in the
 standard catalog can only be referenced, never recreated.
+
+### PropertyLineage
+
+*type* · tier: adapters · `import type { PropertyLineage } from "@afora/core/adapters"`
+
+How a property class came from another one, or from a factory.
 
 ### PropertyLineageDescription
 
@@ -6100,6 +6106,15 @@ what deletes stored data once applied: a removed key, the rows of a
 previous name, a removed entity. Nested blueprints and records are
 compared key by key. Ordered by entity name, then key.
 
+### eventPolicyCatalogOf
+
+*function* · tier: adapters · `import { eventPolicyCatalogOf } from "@afora/core/adapters"`
+
+A catalog of event policy factories, by name: what resolves
+`{ "policy": name, "options": {...} }` back to a policy. Throws
+`InvalidEventPolicy` for a function that is not a factory made by
+`eventPolicyOf` or for two with the same name.
+
 ### httpOptionsIssue
 
 *function* · tier: adapters · `import { httpOptionsIssue } from "@afora/core/adapters"`
@@ -6180,6 +6195,21 @@ An internal exception (`InvalidUseCaseResponse`, `InvalidUseCaseStep`, ...)
 is masked and has no `issues` at any status, even one `statuses` chose,
 unless `debug` is set.
 
+### propertyLineageOf
+
+*function* · tier: adapters · `import { propertyLineageOf } from "@afora/core/adapters"`
+
+How `Property` was made: `Base.with(options)`, `optionalOf(Base)` or a
+factory (`enumOf`, which registers itself with `recordPropertyLineage`);
+`undefined` for a root property, declared with `propertyOf`, which its
+`type.name` identifies (`"email"` for `Email`).
+
+### providerDescriptionOf
+
+*function* · tier: adapters · `import { providerDescriptionOf } from "@afora/core/adapters"`
+
+Describes a named provider; an anonymous one needs an explicit import on extraction.
+
 ### requestIdHeaderOf
 
 *function* · tier: adapters · `import { requestIdHeaderOf } from "@afora/core/adapters"`
@@ -6245,6 +6275,14 @@ A catalog of stage `factories`, by name: what resolves the name and
 options of a JSON pipe back to a stage. Throws `InvalidOutputStage` for a
 function that is not a factory or for two with the same name.
 
+### stageDescriptionOf
+
+*function* · tier: adapters · `import { stageDescriptionOf } from "@afora/core/adapters"`
+
+What a stage is: its kind, name and JSON options when it came from a
+factory, `{ kind: "opaque" }` otherwise (a hand-written stage needs an
+import mapping to be extracted).
+
 ### stageKindOf
 
 *function* · tier: adapters · `import { stageKindOf } from "@afora/core/adapters"`
@@ -6269,74 +6307,13 @@ or by class for `operation.errors`.
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 43 exports.
-
-### AbstractPropertyConstructor
-
-*type* · tier: experimental · `import type { AbstractPropertyConstructor } from "@afora/core/experimental"`
-
-A property class; `Value` is the value of its schema, as in `ISchema`.
-
-### DescribedJwtOptions
-
-*interface* · tier: experimental · `import type { DescribedJwtOptions } from "@afora/core/experimental"`
-
-The options of `jwtOf` where they are described (`describe()`,
-`afora.json`): the secret is named by its environment variable.
+Tier: experimental (may change in any release). 24 exports.
 
 ### EntityStorageSettings
 
 *interface* · tier: experimental · `import type { EntityStorageSettings } from "@afora/core/experimental"`
 
 What `entityOf` stores under `EntitySettings`.
-
-### IPropertyCollection
-
-*type* · tier: experimental · `import type { IPropertyCollection } from "@afora/core/experimental"`
-
-Property declarations by key, e.g. `{ name: Name, email: Email }`.
-
-### InvalidJwtOptions
-
-*const* · tier: experimental · `import { InvalidJwtOptions } from "@afora/core/experimental"`
-
-`jwtOf` got options it cannot use, its secret is missing, or `sign` got a scope that is not a scope token; `details.reason` says what.
-
-### Jwt
-
-*interface* · tier: experimental · `import type { Jwt } from "@afora/core/experimental"`
-
-Signs and verifies the tokens of one secret (see `jwtOf`).
-
-### JwtAlgorithm
-
-*type* · tier: experimental · `import type { JwtAlgorithm } from "@afora/core/experimental"`
-
-The algorithms `jwtOf` signs and verifies with: HMAC with a shared secret.
-
-### JwtOptions
-
-*interface* · tier: experimental · `import type { JwtOptions } from "@afora/core/experimental"`
-
-The options of `jwtOf`. JSON, so they can live in the options of a sink.
-
-### JwtSubject
-
-*interface* · tier: experimental · `import type { JwtSubject } from "@afora/core/experimental"`
-
-What a token is signed for.
-
-### JwtTokenOptions
-
-*interface* · tier: experimental · `import type { JwtTokenOptions } from "@afora/core/experimental"`
-
-What changes for one token.
-
-### PropertyLineage
-
-*type* · tier: experimental · `import type { PropertyLineage } from "@afora/core/experimental"`
-
-How a property class came from another one, or from a factory.
 
 ### RepositoryCount
 
@@ -6461,85 +6438,12 @@ Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives i
 
 A mask for values, which have no blueprint to check its keys against.
 
-### eventPolicyCatalogOf
-
-*function* · tier: experimental · `import { eventPolicyCatalogOf } from "@afora/core/experimental"`
-
-A catalog of event policy factories, by name: what resolves
-`{ "policy": name, "options": {...} }` back to a policy. Throws
-`InvalidEventPolicy` for a function that is not a factory made by
-`eventPolicyOf` or for two with the same name.
-
 ### eventPolicyDescriptionOf
 
 *function* · tier: experimental · `import { eventPolicyDescriptionOf } from "@afora/core/experimental"`
 
 The name and options of a policy made by `eventPolicyOf`; `undefined` for
 any other value, such as a handler written by hand.
-
-### jwtOf
-
-*function* · tier: experimental · `import { jwtOf } from "@afora/core/experimental"`
-
-Signs and verifies JSON Web Tokens with a shared secret (HMAC), on Web
-Crypto, so it runs on Bun, Node and Workers alike:
-
-```ts
-const jwt = jwtOf({ secret: { env: "JWT_SECRET" }, issuer: "blog" });
-const token = await jwt.sign({ subject: user.id, scopes: ["posts:write"] });
-const principal = await jwt.verify(token); // { subject, scopes, claims? }
-hono(options, { authenticator: jwt.authenticator() });
-```
-
-A token is refused (`Unauthenticated`) when it is malformed, signed with
-another algorithm or secret, expired, not yet valid, of another issuer,
-audience or use, or has no subject. `sign` leaves out a claim with a
-registered name and rejects a scope that is not a scope token (not empty,
-no space or control character). Throws `InvalidJwtOptions` for options
-it cannot use, and when the secret of `{ env }` is missing or shorter than
-32 characters, on the first token.
-
-### matchesQuery
-
-*function* · tier: experimental · `import { matchesQuery } from "@afora/core/experimental"`
-
-Whether `data` is a row of `query`: alive unless `withDeleted`, not expired
-by `expiry` (the key of `context.expiry`) unless `withExpired`, and matching
-`where`, where a missing value (`undefined` or `null`), also inside `in`,
-matches no row.
-
-### prepareQuery
-
-*function* · tier: experimental · `import { prepareQuery } from "@afora/core/experimental"`
-
-Validates query structure and optionally normalizes domain values for storage.
-
-### propertyLineageOf
-
-*function* · tier: experimental · `import { propertyLineageOf } from "@afora/core/experimental"`
-
-How `Property` was made: `Base.with(options)`, `optionalOf(Base)` or a
-factory (`enumOf`, which registers itself with `recordPropertyLineage`);
-`undefined` for a root property, declared with `propertyOf`, which its
-`type.name` identifies (`"email"` for `Email`).
-
-### providerDescriptionOf
-
-*function* · tier: experimental · `import { providerDescriptionOf } from "@afora/core/experimental"`
-
-Describes a named provider; an anonymous one needs an explicit import on extraction.
-
-### sameValue
-
-*function* · tier: experimental · `import { sameValue } from "@afora/core/experimental"`
-
-Structural JSON/data equality without depending on object key insertion order.
-
-### selectRows
-
-*function* · tier: experimental · `import { selectRows } from "@afora/core/experimental"`
-
-The rows of `query` after ordering, `after`, offset and limit.
 
 ### sliceOf
 
@@ -6561,14 +6465,6 @@ lists, without validating it. A record instance is read by its `toJSON`, so
 what is sensitive stays masked; a plain object is copied as it is. A key
 missing from `value` is left out. `selector` is a mask or a blueprint or
 record class, as for `sliceOf`.
-
-### stageDescriptionOf
-
-*function* · tier: experimental · `import { stageDescriptionOf } from "@afora/core/experimental"`
-
-What a stage is: its kind, name and JSON options when it came from a
-factory, `{ kind: "opaque" }` otherwise (a hand-written stage needs an
-import mapping to be extracted).
 
 ### useCaseOriginOf
 

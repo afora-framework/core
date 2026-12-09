@@ -939,21 +939,11 @@ Moving these out of stable would break code that names a type in the signature o
 
 Every name exported by `src/experimental.ts` (issue #305), looked up in the same files. **Named by stable** lists the used stable exports whose declaration names it, which a promotion would let code name from a stable entry; `(transitive)` means it is reached only through a chain of declarations from a used stable export. A name marked `(also stable)` is the same object as a stable export of `@afora/core`; a name of `@afora/core/adapters` is not looked up, so a deprecated re-export of one shows only its usage.
 
-**Summary**: 43 experimental exports.
+**Summary**: 24 experimental exports.
 
 | Export | Kind | Examples | Packages | Docs | Tests | Named by stable |
 | --- | --- | --- | --- | --- | --- | --- |
-| `AbstractPropertyConstructor` | type | - | - | - | - | - |
-| `DescribedJwtOptions` | interface | - | - | - | - | (transitive) |
 | `EntityStorageSettings` | interface | - | - | - | - | - |
-| `IPropertyCollection` | type | - | - | - | - | - |
-| `InvalidJwtOptions` | const | - | - | 1 | - | - |
-| `Jwt` | interface | - | - | - | - | - |
-| `JwtAlgorithm` | type | - | - | - | - | (transitive) |
-| `JwtOptions` | interface | - | - | - | - | (transitive) |
-| `JwtSubject` | interface | - | - | - | - | - |
-| `JwtTokenOptions` | interface | - | - | - | - | - |
-| `PropertyLineage` | type | - | - | - | - | - |
 | `RepositoryCount` | interface | - | - | - | - | - |
 | `RepositoryCreate` | interface | - | - | - | - | - |
 | `RepositoryDelete` | interface | - | - | - | - | - |
@@ -972,17 +962,8 @@ Every name exported by `src/experimental.ts` (issue #305), looked up in the same
 | `StdTokenOptions` | interface | - | - | 1 | - | (transitive) |
 | `UseCaseOriginInfo` | interface | - | - | - | - | - |
 | `ValueMask` | interface | - | - | 1 | - | - |
-| `eventPolicyCatalogOf` | function | - | - | 1 | - | - |
 | `eventPolicyDescriptionOf` | function | - | - | 1 | - | - |
-| `jwtOf` | function | - | mcp 1 | 1 | mcp tests 2 | - |
-| `matchesQuery` | function | - | dynamodb 1 | 1 | dynamodb tests 1 | - |
-| `prepareQuery` | function | - | - | 1 | dynamodb tests 1 | - |
-| `propertyLineageOf` | function | - | - | 1 | - | - |
-| `providerDescriptionOf` | function | - | - | 1 | - | - |
-| `sameValue` | function | - | dynamodb 1 | 1 | dynamodb tests 1 | - |
-| `selectRows` | function | - | dynamodb 2 | 1 | dynamodb tests 2 | - |
 | `sliceOf` | const | - | - | 3 | types-compat 1 | - |
 | `sliceValue` | const | - | - | 1 | - | - |
-| `stageDescriptionOf` | function | - | - | 2 | elysia tests 1, express tests 1, fastify tests 1, +3 | - |
 | `useCaseOriginOf` | function | - | - | 1 | - | - |
 | `useCaseTargetOf` | function | - | - | 2 | - | - |

@@ -17,6 +17,3 @@ export type AnyPropertyConstructor = {
 	// biome-ignore lint/suspicious/noExplicitAny: see above
 	readonly "~standard": StandardSchemaV1.Props<any, any>;
 };
-
-/** Property declarations by key, e.g. `{ name: Name, email: Email }`. */
-export type IPropertyCollection = Record<string, AnyPropertyConstructor>;

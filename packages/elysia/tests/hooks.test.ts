@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { blueprintOf, commandOf, outputOf, useCaseOf } from "@afora/core";
-import { stageDescriptionOf } from "@afora/core/experimental";
+import { stageDescriptionOf } from "@afora/core/adapters";
 import { Elysia } from "elysia";
 import { type ElysiaHooks, type ElysiaOptions, elysia } from "../src/index";
 

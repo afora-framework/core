@@ -7,7 +7,7 @@ import {
 	Route,
 	useCaseOf,
 } from "@afora/core";
-import { stageDescriptionOf } from "@afora/core/experimental";
+import { stageDescriptionOf } from "@afora/core/adapters";
 import { Hono } from "hono";
 import { type HonoHooks, hono } from "../src/index";
 
