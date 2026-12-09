@@ -2,6 +2,7 @@ import { expect, expectTypeOf, test } from "bun:test";
 import { blueprintOf } from "../../std/blueprint";
 import { Std } from "../../std/blueprint-plugin";
 import type { ParseResult } from "../parse/types/parse.interface";
+import { recordOf } from "../record/record";
 import { blueprintPluginOf } from "./blueprint-plugin";
 import { UndeclaredBlueprintProperty } from "./exceptions";
 import { isBlueprint } from "./is-blueprint";
@@ -242,4 +243,18 @@ test("a list, a variant and a blueprint are all AnyParsable", () => {
 		variantOf("kind", { a: Item }),
 	];
 	expect(all).toHaveLength(4);
+});
+
+test("an AnyParsable holds a record class too, and parses through it (#188)", () => {
+	class Point extends recordOf(
+		blueprintOf((ctx) => ({ x: ctx.integer, y: ctx.integer })),
+	) {}
+	const all: AnyParsable[] = [Item, listOf(Item), Point];
+	expect(all).toHaveLength(3);
+	const parsable: AnyParsable = Point;
+	const valid = parsable.safeParse({ x: 1, y: 2 });
+	expect("issues" in valid).toBe(false);
+	expect("value" in valid && valid.value).toBeInstanceOf(Point);
+	const invalid = parsable.safeParse({ x: 1, y: "b" });
+	expect("issues" in invalid && invalid.issues?.[0]?.path).toEqual(["y"]);
 });
