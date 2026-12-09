@@ -274,6 +274,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `OpenAPIComponents`                | type  | stable       | `@afora/core`              | Type on the reader path: [OpenAPI](openapi.md).                                                                        |
 | `OpenAPIOptions`                   | type  | stable       | `@afora/core`              | Type on the reader path: [OpenAPI](openapi.md).                                                                        |
 | `OpenAPISchema`                    | type  | stable       | `@afora/core`              | Type on the reader path: [OpenAPI](openapi.md).                                                                        |
+| `responseSchemaOf`                 | value | adapters     | `@afora/core/adapters`     | Sinks describe a response as they send it, sensitive keys masked (mcp `outputSchema`).                                 |
 | `coerceTextValues`                 | value | adapters     | `@afora/core/adapters`     | Sinks coerce query, path and text input (hono, mcp, ws).                                                               |
 | `DuplicateOperation`               | value | stable       | `@afora/core`              | Exception users catch ([Outputs](outputs.md)).                                                                         |
 | `InvalidOutputStage`               | value | stable       | `@afora/core`              | Exception users catch ([Outputs](outputs.md)).                                                                         |

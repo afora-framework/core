@@ -40,6 +40,9 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 *.sandbox.ts
 # test scratch projects of the workspace packages
 packages/*/tests/.tmp
+# the pages @afora/mcp ships, copied from docs/ at build
+packages/mcp/docs
+packages/mcp/llms.txt
 
 # planning notes (kept local), except the usage report of the stable exports
 docs/plans/*

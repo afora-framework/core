@@ -57,7 +57,7 @@ export function parentRepositoriesOf(parents: unknown): string[] {
 }
 
 /** Everything a use case declaration refers to by name: blueprints, types of inline fields, dependencies, errors and the classes of its steps. */
-function useCaseNamesOf(decl: Decl): string[] {
+export function useCaseNamesOf(decl: Decl): string[] {
 	const { spec } = decl;
 	const names: string[] = [];
 	// A standard use case: its repository and the errors of its options.
