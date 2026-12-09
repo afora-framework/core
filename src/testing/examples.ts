@@ -213,6 +213,9 @@ function numbered(
 	return candidates.find((candidate) => !property.safeParse(candidate).issues);
 }
 
+/** How many inputs the factories of each class have made, which numbers its unique keys. */
+const uniqueCounts = new WeakMap<object, number>();
+
 /**
  * A factory of instances of `Class` (a record or an entity class) for
  * tests: `build(overrides?)` gives a new instance, `input(overrides?)` the
@@ -221,7 +224,9 @@ function numbered(
  * by `sequence(fn)` gives `fn(n)` on build `n`, from 1. The identity keys of
  * an entity are left out, so the entity makes them, and each unique key the
  * class declares gets a numbered sample on each build (`demo1@example.com`,
- * `demo-slug-2`), so that two builds do not collide.
+ * `demo-slug-2`), so that two builds do not collide. That number counts the
+ * builds of every factory of the class, so two factories of it do not collide
+ * either; a sequence counts the builds of its own factory.
  *
  * @throws {@link MissingSample} when a key has no sample, or a unique key has no valid numbered one: give it in `defaults`.
  * @throws {@link InvalidBlueprintValue} when a default or an override is not valid.
@@ -262,6 +267,9 @@ export function factoryOf<Class extends AnyRecordClass>(
 	const input = (overrides: object = {}): FactoryInput<Class> => {
 		builds += 1;
 		const n = builds;
+		// Unique keys are numbered per class, so two factories of it do not collide.
+		const u = (uniqueCounts.get(Class) ?? 0) + 1;
+		uniqueCounts.set(Class, u);
 		const given: Record<string, unknown> = {};
 		for (const [key, value] of Object.entries(defaults)) {
 			given[key] = isSequence(value) ? value[SequenceBrand](n) : value;
@@ -275,7 +283,7 @@ export function factoryOf<Class extends AnyRecordClass>(
 				readonly type: { readonly [Demo]: unknown };
 				safeParse(value: unknown): { readonly issues?: unknown };
 			};
-			const varied = numbered(property, property.type[Demo], n);
+			const varied = numbered(property, property.type[Demo], u);
 			if (varied === undefined) {
 				missing(
 					[key],

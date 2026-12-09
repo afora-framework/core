@@ -198,6 +198,26 @@ describe("factoryOf", () => {
 		expect(await Users.count()).toBe(2);
 	});
 
+	test("two factories of the same class do not repeat a unique key, while sequences stay per factory (#310)", async () => {
+		const Users = repositoryOf({
+			entity: User,
+			actions: ["create", "count"],
+			provider: inMemoryProvider(),
+		});
+		const admins = factoryOf(User, { name: sequence((n) => `Admin ${n}`) });
+		const members = factoryOf(User, { name: sequence((n) => `Member ${n}`) });
+		const a = admins.build();
+		const b = members.build();
+
+		expect(a.email).not.toBe(b.email);
+		expect(a.nickname).not.toBe(b.nickname);
+		expect(a.name).toBe("Admin 1");
+		expect(b.name).toBe("Member 1");
+		await Users.create(a);
+		await Users.create(b);
+		expect(await Users.count()).toBe(2);
+	});
+
 	test("input gives the plain input, without the identity keys of an entity (#310)", () => {
 		const users = factoryOf(User, { name: "Ana" });
 		const input = users.input({ bio: "Hi" });
