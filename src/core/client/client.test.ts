@@ -422,6 +422,21 @@ describe("transports", () => {
 		expect(seen[0]?.init.body).toBe(JSON.stringify({ title: "a" }));
 	});
 
+	test("fetchTransport trims any number of trailing slashes of the base URL in linear time (#306)", async () => {
+		const seen: string[] = [];
+		const transport = fetchTransport({
+			baseUrl: `https://api.example.com/v1${"/".repeat(100_000)}`,
+			fetch: async (url) => {
+				seen.push(url);
+				return json({ todo }, 201);
+			},
+		});
+		const started = performance.now();
+		await clientOf({ AddTodo }, { transport }).AddTodo({ title: "a" });
+		expect(performance.now() - started).toBeLessThan(1_000);
+		expect(seen).toEqual(["https://api.example.com/v1/todos"]);
+	});
+
 	test("handlerTransport calls fetch of the handler with a Request (#306)", async () => {
 		const seen: Request[] = [];
 		const transport = handlerTransport(
