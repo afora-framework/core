@@ -65,7 +65,11 @@ export interface FetchTransportOptions {
 	readonly baseUrl: string;
 	/** The `fetch` to call; the global `fetch` at the time of each request by default. */
 	readonly fetch?: (input: string, init: RequestInit) => Promise<Response>;
-	/** Sent with every request, an object or a function called for each one; a header of the route with the same name wins. */
+	/**
+	 * Sent with every request, an object or a function called for each one.
+	 * Names are compared in lower case: a header of the route with the same
+	 * name wins, except `cookie`, whose values are joined.
+	 */
 	readonly headers?:
 		| Readonly<Record<string, string>>
 		| (() =>
@@ -81,7 +85,11 @@ export interface HandlerTransportOptions {
 	 * @default "http://localhost"
 	 */
 	readonly baseUrl?: string;
-	/** Sent with every request, an object or a function called for each one; a header of the route with the same name wins. */
+	/**
+	 * Sent with every request, an object or a function called for each one.
+	 * Names are compared in lower case: a header of the route with the same
+	 * name wins, except `cookie`, whose values are joined.
+	 */
 	readonly headers?:
 		| Readonly<Record<string, string>>
 		| (() =>

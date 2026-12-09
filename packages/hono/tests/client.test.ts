@@ -58,7 +58,41 @@ const Fail = contractOf({
 	blueprint: blueprintOf(() => ({})),
 	response: blueprintOf(() => ({})),
 });
-const contracts = { AddTodo, GetTodo, ListTodos, Fail };
+const ReadNote = contractOf({
+	name: "ReadNote",
+	route: {
+		method: "get",
+		path: "/notes/{slug}",
+		query: ["page", "draft"],
+		headers: { locale: "X-Locale" },
+		cookie: { session: "sid" },
+	},
+	blueprint: blueprintOf((ctx) => ({
+		slug: ctx.string,
+		page: ctx.integer,
+		draft: ctx.boolean,
+		locale: ctx.string,
+		session: ctx.string,
+	})),
+	response: blueprintOf((ctx) => ({
+		slug: ctx.string,
+		page: ctx.integer,
+		draft: ctx.boolean,
+		locale: ctx.string,
+		session: ctx.string,
+	})),
+});
+const SignIn = contractOf({
+	name: "SignIn",
+	route: {
+		method: "post",
+		path: "/sign-in",
+		setCookie: { token: { name: "sid", httpOnly: true } },
+	},
+	blueprint: blueprintOf((ctx) => ({ user: ctx.string })),
+	response: blueprintOf((ctx) => ({ user: ctx.string, token: ctx.string })),
+});
+const contracts = { AddTodo, GetTodo, ListTodos, Fail, ReadNote, SignIn };
 
 /** The server: the contracts implemented and served by the hono sink. */
 function server() {
@@ -92,6 +126,16 @@ function server() {
 				return [...todos.values()].filter(
 					(todo) => title === undefined || todo.title === title,
 				) as never;
+			}
+		},
+		read: class extends implementationOf(ReadNote) {
+			override async execute() {
+				return { ...this.input } as never;
+			}
+		},
+		signIn: class extends implementationOf(SignIn) {
+			override async execute() {
+				return { user: this.input.user, token: "t-1" } as never;
 			}
 		},
 		fail: class extends implementationOf(Fail) {
@@ -130,6 +174,28 @@ async function roundTrip(transport: Transport) {
 		.catch((error: unknown) => error);
 	expect(missing).toBeInstanceOf(TodoNotFound);
 	expect((missing as Error).message).toBe("There is no todo nope.");
+
+	// The path, the query, a header and a cookie, coerced by the server.
+	for (const slug of ["a/b", "with space", "100%", "x?y#z"]) {
+		const note = await api.ReadNote({
+			slug,
+			page: 2,
+			draft: false,
+			locale: "pt-BR",
+			session: "s 1",
+		});
+		expect(note).toEqual({
+			slug,
+			page: 2,
+			draft: false,
+			locale: "pt-BR",
+			session: "s 1",
+		});
+	}
+
+	// A key the route sends as a cookie leaves the body, and the result.
+	const signedIn = await api.SignIn({ user: "ana" });
+	expect(signedIn).toEqual({ user: "ana" });
 
 	const failed = await api.Fail().catch((error: unknown) => error);
 	expect(failed).toBeInstanceOf(ContractCallFailed);

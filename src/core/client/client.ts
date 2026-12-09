@@ -200,6 +200,11 @@ function callOf(
 		try {
 			signal?.throwIfAborted();
 			response = await transport.send(request);
+			if (!(response instanceof Response)) {
+				throw new TypeError(
+					"The transport answered with something other than a Response.",
+				);
+			}
 		} catch (cause) {
 			throw new ContractCallFailed({
 				source: contract.name,

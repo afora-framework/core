@@ -669,3 +669,57 @@ describe("clientOf: the frozen surface", () => {
 		}
 	});
 });
+
+describe("transports: headers and answers", () => {
+	test("joins the cookie of the transport with the route's, and lets a route header win whatever its case (#306)", async () => {
+		const inits: RequestInit[] = [];
+		const seen: Request[] = [];
+		const headers = {
+			Cookie: "theme=dark",
+			"Accept-Language": "pt",
+			Authorization: "Bearer t",
+		};
+		const transports = [
+			fetchTransport({
+				baseUrl: "http://api.local",
+				headers,
+				fetch: async (_url, init) => {
+					inits.push(init);
+					return json({ todo });
+				},
+			}),
+			handlerTransport(
+				{
+					fetch: async (request) => {
+						seen.push(request);
+						return json({ todo });
+					},
+				},
+				{ headers: () => headers },
+			),
+		];
+		for (const transport of transports) {
+			await clientOf({ RenameTodo }, { transport }).RenameTodo({
+				id: "t1",
+				title: "a",
+				locale: "en",
+				session: "s1",
+			});
+		}
+		for (const sent of [new Headers(inits[0]?.headers), seen[0]?.headers]) {
+			expect(sent?.get("cookie")).toBe("theme=dark; sid=s1");
+			expect(sent?.get("accept-language")).toBe("en");
+			expect(sent?.get("authorization")).toBe("Bearer t");
+		}
+	});
+
+	test("raises an answer of a transport that is not a Response as ContractCallFailed (#306)", async () => {
+		const transport = {
+			send: async () => ({ status: 200 }) as unknown as Response,
+		};
+		const error = await clientOf({ ListTodos }, { transport })
+			.ListTodos()
+			.catch((caught: unknown) => caught);
+		expect(error).toBeInstanceOf(ContractCallFailed);
+	});
+});

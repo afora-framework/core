@@ -14,13 +14,27 @@ const invalid = (source: string, reason: string): never => {
 /** `base` without its trailing slashes, so that a path joins it with one. */
 const trimmed = (base: string): string => base.replace(/\/+$/, "");
 
-/** The headers of `request` over those of the transport. */
+/**
+ * The headers of `request` over those of the transport, by name in lower
+ * case; the `cookie` of both is joined, the transport's first.
+ */
 async function headersOf(
 	headers: TransportHeaders | undefined,
 	request: TransportRequest,
 ): Promise<Record<string, string>> {
 	const given = typeof headers === "function" ? await headers() : headers;
-	return { ...given, ...request.headers };
+	const merged: Record<string, string> = Object.create(null);
+	for (const [name, value] of Object.entries(given ?? {})) {
+		merged[name.toLowerCase()] = value;
+	}
+	for (const [name, value] of Object.entries(request.headers)) {
+		const key = name.toLowerCase();
+		merged[key] =
+			key === "cookie" && merged.cookie !== undefined
+				? `${merged.cookie}; ${value}`
+				: value;
+	}
+	return merged;
 }
 
 function checkHeaders(source: string, headers: unknown): void {
