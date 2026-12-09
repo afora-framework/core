@@ -44,8 +44,7 @@ Usage:
   afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
                                                     fail when the lock is stale or a change
                                                     is not declared
-  afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events]
-                [--format mermaid|plantuml] [--out file] [--providers, --stages, --policies, --import]
+  afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--import key=./file.ts#name]...
                                                     print a diagram of the application
   afora-codegen init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
                                                     set up an agent for the project: its MCP

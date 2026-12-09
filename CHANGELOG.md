@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Typed MCP results (#307)
+
+- Each tool of `mcpTools` has an `outputSchema`, the JSON Schema of the operation response (`toOpenAPI(operation.response)`), inline like `inputSchema`. A response made by `listOf` is described as `{ items: [...] }`, since MCP asks for an object, and a sensitive key as it is sent, the string `"********"`.
+- A call answers `structuredContent` with the response, valid against the `outputSchema`, beside the text content, which stays as it was (an array for a list). Sensitive values are masked in both, and an error result has none. This replaces the old note that results had no `structuredContent`. See [Expose an output as MCP tools](packages/mcp/README.md#expose-an-output-as-mcp-tools).
+- `toTypeScript(tools)` in `@afora/mcp` gives the text of a `.d.ts` for a tool list, one function per tool typed from its schemas with its description as a doc comment, for `mcp.tools` or the tools a client read with `tools/list`. Its grammar is small (objects, arrays, unions, string, number, boolean, null), and a schema outside it is `unknown` with a comment saying why. See [Typed results and declarations](packages/mcp/README.md#typed-results-and-declarations).
+
+### Diagrams of a spec (#308)
+
+- `diagramOf(spec, { format, view })` in `@afora/codegen` draws an application as Mermaid or PlantUML text. `entities` gives the entities and records, their keys (unique ones marked, sensitive ones named and marked, never with a value or an example) and their relations; `operations` gives the outputs, commands and use cases with their declared route and access, and what each use case uses and throws; `events` gives the entity events, the commands that run them and the publishers they reach. The output is sorted and has no dates, and a spec and the application generated from it draw the same. The node names are not part of the contract.
+- `afora-codegen diagram [afora.json | <file.ts>#App] --view --format [--out]` prints it, with exit `2` for an unknown view or format and `1` for an invalid spec. See [the command line](docs/cli.md#afora-codegen-diagram).
+- `afora_diagram`, a read-only tool of `@afora/mcp`, gives it to an agent, from `afora.json` or the application.
+
+### Setting up an agent (#309)
+
+- `afora-codegen init --agent claude|agents|cursor [--app] [--dry-run] [--force]` writes, inside the project, the MCP entry of the client, a block of instructions between markers and a `check` script. It merges into the files that are there, a second run changes nothing, and what someone changed by hand is replaced only with `--force`. A path that resolves outside the project is refused, and then nothing is written. See [the command line](docs/cli.md#afora-codegen-init) and [Building with an agent](docs/building-with-an-agent.md).
+- `afora_docs`, a read-only tool of `@afora/mcp`, serves the documentation packaged with the installed version: the list of pages, a page by name from that list, or the pages that contain a term. A name is never read as a path.
+- `@afora/mcp` ships the pages of `docs/nav.json` under `docs/`, and `llms.txt` at its root, an index of them with one line each.
+- No afora package declares an install script (`preinstall`, `install` or `postinstall`), and a test keeps it so: installing writes nothing into a project and runs nothing.
+
 ## 27.1.0-beta.1 — 2026-12-09
 
 Testing an application without touching the process: a test application with a store of its own (`testApplicationOf`), registrations replaced across the graph (`app.with`, `replace`), a clock the test moves (`manualClock`) and runtime services per application and per call (`runtime`, `withRuntime`), among them a `random` source for ids where `crypto.getRandomValues` is missing. A command now registers the use cases it holds, and a repository method that a spy tries to assign says what to do instead.
