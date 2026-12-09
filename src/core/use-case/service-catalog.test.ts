@@ -122,4 +122,66 @@ describe("serviceFactoryOf (#313)", () => {
 			);
 		}
 	});
+
+	test("create gets the frozen copy of the options, so defaults merged inside it never reach describe() (#313)", async () => {
+		interface SmtpOptions {
+			host: string;
+			port?: number;
+		}
+		const seen: Readonly<SmtpOptions>[] = [];
+		const smtpMail = (options: SmtpOptions) =>
+			serviceFactoryOf({
+				name: "smtpMail",
+				options,
+				create: (_scope, given) => {
+					expectTypeOf(given).toEqualTypeOf<Readonly<SmtpOptions>>();
+					seen.push(given);
+					// A default applied inside create, not merged into the options.
+					return { host: given.host, port: given.port ?? 587 };
+				},
+			});
+		const given = { host: "smtp.example.com" };
+		const App = applicationOf({
+			name: "smtp",
+			services: { mail: smtpMail(given) },
+		});
+		given.host = "changed.example.com";
+		const made = await smtpMail({ host: "smtp.example.com" })(scope);
+		expect(made).toEqual({ host: "smtp.example.com", port: 587 });
+		expect(App.describe().services?.mail).toEqual({
+			from: "smtp",
+			kind: "catalog",
+			use: "smtpMail",
+			options: { host: "smtp.example.com" },
+		});
+		const factory = App.describe().services?.mail;
+		const bound = smtpMail(given);
+		await bound(scope);
+		const last = seen.at(-1) as Readonly<SmtpOptions>;
+		expect(Object.isFrozen(last)).toBe(true);
+		expect(last).toEqual({ host: "changed.example.com" });
+		expect(factory).toMatchObject({ options: { host: "smtp.example.com" } });
+	});
+
+	test("drops option keys whose value is undefined, as JSON.stringify does (#313)", () => {
+		const App = applicationOf({
+			name: "loose",
+			services: {
+				mail: serviceFactoryOf({
+					name: "memoryMail",
+					options: { from: undefined, nested: { a: 1, b: undefined } },
+					create: () => ({}),
+				}),
+			},
+		});
+		expect(App.describe().services?.mail).toMatchObject({
+			options: { nested: { a: 1 } },
+		});
+		expect(
+			Object.keys(
+				(App.describe().services?.mail as { options: object } | undefined)
+					?.options ?? {},
+			),
+		).toEqual(["nested"]);
+	});
 });
