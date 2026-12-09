@@ -24,3 +24,4 @@ export {
 	parseDiagnostics,
 	type TypecheckResult,
 } from "./typecheck";
+export { type TypeScriptToolInput, toTypeScript } from "./typescript";

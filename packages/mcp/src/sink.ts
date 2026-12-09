@@ -71,6 +71,16 @@ export interface McpToolDefinition {
 		readonly type: "object";
 		readonly [key: string]: unknown;
 	};
+	/**
+	 * JSON Schema of the result (`structuredContent`): `toOpenAPI(operation.response)`,
+	 * inline. A response made by `listOf` is wrapped as `{ items: [...] }`, as
+	 * MCP asks for an object, and a sensitive key is described as sent: masked
+	 * (`"********"`).
+	 */
+	readonly outputSchema: {
+		readonly type: "object";
+		readonly [key: string]: unknown;
+	};
 	/** The operation id the tool runs (`"Users.register"`). */
 	readonly operation: string;
 	/**
@@ -100,7 +110,14 @@ export interface McpCallExtra {
 /** The result of a tool call, as MCP expects it. */
 export interface McpToolResult {
 	readonly isError?: true;
+	/** The response as JSON text, for clients that do not read `structuredContent`. */
 	readonly content: readonly { readonly type: "text"; readonly text: string }[];
+	/**
+	 * The response as a value, valid against the tool `outputSchema`: the
+	 * same masked value as the text, a list wrapped as `{ items }`. Absent
+	 * on an error.
+	 */
+	readonly structuredContent?: { readonly [key: string]: unknown };
 }
 
 /** What the `mcpTools` sink builds. */
@@ -231,6 +248,106 @@ const text = (value: unknown, isError?: true): McpToolResult => ({
 	content: [{ type: "text", text: JSON.stringify(value) }],
 });
 
+/** What a masked value is, whatever it was (`MASK` of `@afora/core`). */
+const MASK = "********";
+
+/** Annotations kept on a schema whose value is sent masked. */
+const ANNOTATIONS = ["title", "description", "readOnly", "writeOnly"];
+
+/**
+ * The schema of a value sent masked: every leaf the string `"********"`,
+ * objects, lists and `null` kept, as `maskAll` of the core masks a value.
+ */
+function maskedSchemaOf(schema: unknown): Obj {
+	if (!isObject(schema)) return {};
+	const kept: Obj = {};
+	for (const key of ANNOTATIONS) {
+		if (schema[key] !== undefined) kept[key] = schema[key];
+	}
+	const branches = schema.anyOf ?? schema.oneOf;
+	if (Array.isArray(branches)) {
+		// Masked tags no longer tell the branches apart: any of them, not one.
+		return { ...kept, anyOf: branches.map(maskedSchemaOf) };
+	}
+	const type = schema.type;
+	if (Array.isArray(type)) {
+		return {
+			...kept,
+			anyOf: type.map((one) => maskedSchemaOf({ ...schema, type: one })),
+		};
+	}
+	if (type === "null") return { ...kept, type: "null" };
+	if (type === "object" || isObject(schema.properties)) {
+		const properties: Obj = {};
+		for (const [key, value] of Object.entries(
+			(schema.properties as Obj | undefined) ?? {},
+		)) {
+			properties[key] = maskedSchemaOf(value);
+		}
+		return {
+			...kept,
+			type: "object",
+			properties,
+			...(Array.isArray(schema.required) ? { required: schema.required } : {}),
+			...(schema.additionalProperties === false
+				? { additionalProperties: false }
+				: {}),
+		};
+	}
+	if (type === "array") {
+		return {
+			...kept,
+			type: "array",
+			...(schema.items === undefined
+				? {}
+				: { items: maskedSchemaOf(schema.items) }),
+		};
+	}
+	if (
+		type === undefined &&
+		schema.const === undefined &&
+		schema.enum === undefined
+	) {
+		// No type to tell: the value is any, and stays any once masked.
+		return kept;
+	}
+	return { ...kept, type: "string", const: MASK };
+}
+
+/** `schema` with each write-only (sensitive) part described as sent: masked. */
+function sentSchemaOf(schema: unknown): unknown {
+	if (Array.isArray(schema)) return schema.map(sentSchemaOf);
+	if (!isObject(schema)) return schema;
+	if (schema.writeOnly === true) return maskedSchemaOf(schema);
+	const copy: Obj = {};
+	for (const [key, value] of Object.entries(schema)) {
+		copy[key] = sentSchemaOf(value);
+	}
+	return copy;
+}
+
+/** The `outputSchema` of an operation: its response, a list wrapped as `{ items }`. */
+function outputSchemaOf(
+	operation: OperationDescriptor,
+): McpToolDefinition["outputSchema"] {
+	const schema = sentSchemaOf(toOpenAPI(operation.response)) as Obj;
+	if (schema.type === "array") {
+		return {
+			type: "object",
+			properties: { items: schema },
+			required: ["items"],
+			additionalProperties: false,
+		};
+	}
+	return { ...schema, type: "object" } as McpToolDefinition["outputSchema"];
+}
+
+/** The `structuredContent` of a response value: an object, a list wrapped as `{ items }`. */
+function structuredOf(value: unknown): McpToolResult["structuredContent"] {
+	if (Array.isArray(value)) return { items: value };
+	return isObject(value) ? value : undefined;
+}
+
 /**
  * MCP tools for the operations, one per operation, named
  * `{prefix}{command}_{operation}` in snake case (`users_register`).
@@ -243,7 +360,8 @@ const text = (value: unknown, isError?: true): McpToolResult => ({
  *   before the tool runs (a 401 or 403 problem), and with neither such a tool
  *   always answers 401. Its description says what it requires.
  * - Success is one text content with the response as JSON (`outputValueOf`:
- *   sensitive values masked). An error is `isError: true` with the
+ *   sensitive values masked), and the same value as `structuredContent`,
+ *   valid against the tool `outputSchema` (a list as `{ items }`). An error is `isError: true` with the
  *   `problemOf` JSON as text, whose `status` is the one of `statusOf`
  *   (the output `statuses` first); invalid input is a 400 with `issues`.
  * - The result has `tools`, `call(name, args, extra)`, `register(server)`
@@ -319,6 +437,7 @@ export const mcpTools = sinkOf<McpTools, McpToolsOptions, McpToolsHooks>({
 						...schema,
 						type: "object",
 					} as McpToolDefinition["inputSchema"],
+					outputSchema: outputSchemaOf(operation),
 					operation: operation.id,
 					...(operation.route
 						? {
@@ -372,7 +491,11 @@ export const mcpTools = sinkOf<McpTools, McpToolsOptions, McpToolsHooks>({
 								: null;
 				}
 				const response = await operation.invoke(args ?? {}, options_);
-				return text(outputValueOf(response) ?? null);
+				const value = outputValueOf(response) ?? null;
+				const structuredContent = structuredOf(value);
+				return structuredContent === undefined
+					? text(value)
+					: { ...text(value), structuredContent };
 			} catch (error) {
 				const status = statusOf(error, operation, output.statuses);
 				return text(
@@ -384,12 +507,15 @@ export const mcpTools = sinkOf<McpTools, McpToolsOptions, McpToolsHooks>({
 
 		const register = (server: Server) => {
 			server.setRequestHandler(ListToolsRequestSchema, async () => ({
-				tools: tools.map(({ name, description, inputSchema, annotations }) => ({
-					name,
-					description,
-					inputSchema,
-					...(annotations ? { annotations } : {}),
-				})),
+				tools: tools.map(
+					({ name, description, inputSchema, outputSchema, annotations }) => ({
+						name,
+						description,
+						inputSchema,
+						outputSchema,
+						...(annotations ? { annotations } : {}),
+					}),
+				),
 			}));
 			server.setRequestHandler(
 				CallToolRequestSchema,
