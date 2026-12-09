@@ -217,7 +217,7 @@ describe("SEC-32: the diagnostics afora_generate returns", () => {
 			expect(diagnostic.code).toMatch(/^TS\d+$/);
 		}
 		// What the agent can act on stays: the type that was expected.
-		expect(JSON.stringify(typecheck)).toContain("'ServiceFactory'");
+		expect(JSON.stringify(typecheck)).toContain("'ServiceFactory<unknown>'");
 		const text = JSON.stringify(result.data);
 		for (const secret of ["hunter2", "sk_live", "98765", "t_x", "postgres"]) {
 			expect(text).not.toContain(secret);
@@ -230,10 +230,10 @@ describe("SEC-32: redacting a tsc message", () => {
 		expect(
 			redactMessage(
 				// biome-ignore lint/suspicious/noTemplateCurlyInString: a template literal type as tsc prints it
-				"Type '{ readonly a: \"it's \\\" x\"; b: 5; c: `x${string}` }' is not assignable to type 'ServiceFactory'. Property 'x.y' is missing; '123'",
+				"Type '{ readonly a: \"it's \\\" x\"; b: 5; c: `x${string}` }' is not assignable to type 'ServiceFactory'. Property 'x.y' is missing; '123'; 'Map<string, Kind>'; 'Box<\"x\">'; 'Box<5>'",
 			),
 		).toBe(
-			"Type '…' is not assignable to type 'ServiceFactory'. Property 'x.y' is missing; '…'",
+			"Type '…' is not assignable to type 'ServiceFactory'. Property 'x.y' is missing; '…'; 'Map<string, Kind>'; '…'; '…'",
 		);
 	});
 
