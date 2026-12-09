@@ -2,15 +2,16 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
 	applicationOf,
 	blueprintOf,
-	InvalidRepositoryDeclaration,
 	entityOf,
+	InvalidRepositoryDeclaration,
 	repositoryOf,
 } from "@afora/core";
 import type { RepositoryContext } from "@afora/core/adapters";
+import { selectRows } from "@afora/core/adapters";
 import { providerContract } from "@afora/core/testing";
 import { DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
-import { dynamoDbProvider } from "../src/index";
 import * as encoding from "../src/encoding";
+import { dynamoDbProvider } from "../src/index";
 import {
 	dropTables,
 	endpoint,
@@ -68,6 +69,55 @@ describe("the order-preserving encoding of the sort key of a GSI", () => {
 		const strings = ["", "A", "Z", "a", "ab", "b", "é"];
 		expect(ascending(strings)).toEqual(strings.map((s) => sortValueOf(s)));
 		expect(sortValueOf(false) < sortValueOf(true)).toBe(true);
+	});
+
+	test("the encoding orders as selectRows does, compared byte by byte in UTF-8 as DynamoDB compares keys (#260)", () => {
+		const values = [
+			null,
+			-Infinity,
+			-1e300,
+			-1,
+			-Number.MIN_VALUE,
+			0,
+			Number.MIN_VALUE,
+			1,
+			Number.MAX_SAFE_INTEGER,
+			Infinity,
+			"",
+			"\u0000",
+			"\u0001",
+			"\u0002",
+			"\u0003",
+			"a",
+			"a\u0000",
+			"a\u0001b",
+			"a\u0002",
+			"ab",
+			"é",
+			"\uffff",
+			"😀",
+			false,
+			true,
+		];
+		const rows = values.map((v, n) => ({ id: String(n).padStart(2, "0"), v }));
+		const expected = selectRows(rows, { orderBy: [{ key: "v" }] }).map(
+			(row) => row.id,
+		);
+		const bytes = (text: string) => new TextEncoder().encode(text);
+		const byBytes = (a: string, b: string) => {
+			const [x, y] = [bytes(a), bytes(b)];
+			for (let i = 0; i < Math.min(x.length, y.length); i++)
+				if (x[i] !== y[i]) return (x[i] as number) - (y[i] as number);
+			return x.length - y.length;
+		};
+		const encoded = [...rows]
+			.sort((a, b) =>
+				byBytes(indexSortKeyOf(a.v, a.id), indexSortKeyOf(b.v, b.id)),
+			)
+			.map((row) => row.id);
+		expect(encoded).toEqual(expected);
+		// -0 is 0, as selectRows compares them.
+		expect(sortValueOf(-0)).toBe(sortValueOf(0));
 	});
 
 	test("the sort key is the order value, then the id: ties break by id, never across values (#260)", () => {
