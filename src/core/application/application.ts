@@ -64,7 +64,12 @@ import {
 	silentLogger,
 } from "../logger/logger";
 import { plainOf } from "../openapi/walker";
-import { isOutput, outputOf } from "../output/output";
+import {
+	isOutput,
+	outputOf,
+	readsRepositories,
+	servedOutputOf,
+} from "../output/output";
 import { stageDescriptionOf } from "../output/stage";
 import type { AnyOutput } from "../output/types/output.interface";
 import { isProperty } from "../property/is-property";
@@ -2233,8 +2238,13 @@ export function applicationOf<
 					statuses: declared.statuses,
 					pipe: declared.stages,
 				});
-		boundOutputOf.set(entry.value, rebuilt);
-		outputs[entry.name] = rebuilt;
+		// A sink that names a repository (auth.check) reads the one this
+		// application registers under that name, bound as its use cases are.
+		const served = readsRepositories(declared)
+			? servedOutputOf(rebuilt as AnyOutput, shownRepositories)
+			: rebuilt;
+		boundOutputOf.set(entry.value, served);
+		outputs[entry.name] = served;
 	}
 
 	const environmentEntries = [...registry.environments.values()];

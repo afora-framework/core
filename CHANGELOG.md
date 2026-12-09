@@ -21,6 +21,12 @@ An application that `afora.json` describes further: entities with methods and th
 - `sessions` composes with `token.versionFrom` (an increment of the version still ends every session). It throws `UseCaseUnavailable` at declaration with `token.rotate`, without `token.refresh`, or for a repository without the plugin or one of the actions. Without `sessions`, tokens and steps do not change.
 - In `afora.json`, `"sessions": "<Repository>"` names the repository, and an entity takes `"plugins": ["session"]`; `@afora/codegen` validates, generates and extracts it, and counts the numeric change keys of a plugin for `increment`.
 
+### A token checked on each request (#193)
+
+- The HTTP sinks take `auth.check: { repository, versionFrom }`, JSON beside `auth.jwt`: on each request with a token, the sink reads the entity of the token and answers 401 when it is gone, when its token version is not the one the token carries, or when the read fails, without saying why. A request with no token reads nothing. Experimental. See [Checking the token on each request](docs/auth.md#checking-the-token-on-each-request).
+- The repository is the one the application that serves the output registers under that name, bound to its provider (`StageContext.repositories`); `CompileRoutesSettings.repositories`, and the `repositories` hook of `@afora/hono`, `@afora/express`, `@afora/fastify` and `@afora/elysia`, give it outside an application and come first. A name found nowhere throws `InvalidOutputStage` when the output is built. `mcpTools` refuses the option.
+- With `token.versionFrom`, the access token now carries the version in its `ver` claim too (it was only in the refresh token), and `token.claims` cannot name `ver` then.
+
 ### `takesTokenKeys` is checked per process (#216)
 
 - The record of the keys a token is made from stays per process, across applications, since two applications can share one database: [docs/auth.md](docs/auth.md) says so and why, and a test pins it.

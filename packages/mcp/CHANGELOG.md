@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- `mcpTools` refuses `auth.check`, the per-request check of the HTTP sinks, with `InvalidOutputStage`, rather than ignore it (#193).
+
 ### Added
 
 - `fetch(request)`, a new member of what an `mcpTools` output builds (`const mcp = Tools.build()`), serves the tools over Streamable HTTP, stateless, on web `Request` and `Response` (Bun, Node >= 22, Workers). Only `POST` is accepted (405 with `Allow: POST` otherwise). With an authenticator (the `auth` option or the `authenticator` hook), a request without a principal is a 401 with `WWW-Authenticate` before the handshake, so the whole endpoint is private; only headers reach the authenticator, so a token read from a cookie alone does not apply. Each tool still checks the access its use case declares. See [Serve over HTTP](README.md#serve-over-http) (#245).

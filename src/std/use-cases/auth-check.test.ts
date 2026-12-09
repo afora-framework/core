@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { compileRoutes, type HttpRequest } from "../../adapters";
 import {
+	compileRoutes,
+	type HttpRequest,
+	httpOptionsIssue,
+	type RouteTable,
+	sinkOf,
+} from "../../adapters";
+import {
+	applicationOf,
 	blueprintOf,
 	commandOf,
 	entityOf,
@@ -203,5 +210,135 @@ describe("auth.check: the access token against the entity, on each request", () 
 		reads = 0;
 		expect((await call("/me")).status).toBe(401);
 		expect(reads).toBe(0);
+	});
+});
+
+// A sink that only compiles the routes, as the HTTP sinks do, with no hooks:
+// `auth.check` then reads the repository the application registers.
+const routesSink = sinkOf<RouteTable, Record<string, unknown>>({
+	name: "routes",
+	build: (operations, options, context) =>
+		compileRoutes(operations, options as never, context, { source: "routes" }),
+});
+
+const requestOf = (
+	given: { body?: unknown; headers?: Record<string, string> } = {},
+): HttpRequest => ({
+	param: () => undefined,
+	query: () => ({}),
+	header: (name) =>
+		given.headers?.[name] ??
+		(name === "content-type" ? "application/json" : undefined),
+	text: () => JSON.stringify(given.body ?? {}),
+});
+
+describe("auth.check: the repository the application registers", () => {
+	function served() {
+		const Members = repositoryOf({
+			entity: Member,
+			provider: inMemoryProvider(),
+			actions: ["findById", "findByEmail", "create", "increment"],
+		});
+		class Me extends useCaseOf({
+			name: "Me",
+			blueprint: blueprintOf(() => ({})),
+			response: blueprintOf((ctx) => ({ id: ctx.string })),
+			context: blueprintOf((ctx) => ({ id: ctx.string })),
+			route: { method: "get", path: "/me" },
+			access: { scopes: ["self"], context: { id: "subject" } },
+		}) {
+			override async execute() {
+				return { ...this.context };
+			}
+		}
+		const Auth = commandOf({
+			name: "Auth",
+			useCases: (ctx) => ({
+				register: ctx.register(Members, {
+					as: "member",
+					values: { sessionVersion: 0 },
+					route: { method: "post", path: "/users", status: 201 },
+				}),
+				login: ctx.login(Members, {
+					as: "member",
+					token,
+					route: { method: "post", path: "/login" },
+				}),
+				me: Me,
+			}),
+		});
+		const Api = outputOf({
+			name: "Api",
+			commands: [Auth],
+			pipe: [
+				routesSink({
+					auth: {
+						jwt: { secret: named, issuer: "blog" },
+						check: { repository: "Members", versionFrom: "sessionVersion" },
+					},
+				}),
+			],
+		});
+		return { Members, Auth, Api };
+	}
+
+	test("an output served by an application reads the repository registered under the name (#193)", async () => {
+		const { Members, Auth, Api } = served();
+		const app = applicationOf({
+			name: "blog",
+			entities: { Member },
+			repositories: { Members },
+			commands: { Auth },
+			outputs: { Api },
+		});
+		const table = app.outputs.Api.build() as RouteTable;
+		const call = async (
+			path: string,
+			given: { body?: unknown; headers?: Record<string, string> } = {},
+		) => {
+			const route = table.routes.find((entry) => entry.path === path);
+			if (!route) throw new Error(path);
+			const result = await route.handle(requestOf(given));
+			return {
+				status: result.status,
+				json: result.body ? JSON.parse(result.body) : undefined,
+			};
+		};
+		await call("/users", { body: ana });
+		const login = await call("/login", {
+			body: { email: ana.email, password: ana.password },
+		});
+		const headers = { authorization: `Bearer ${login.json.token}` };
+		expect((await call("/me", { headers })).status).toBe(200);
+		await Members.increment(login.json.member.id, { sessionVersion: 1 });
+		expect((await call("/me", { headers })).status).toBe(401);
+	});
+
+	test("an output built outside an application, with no repositories given, is refused when built (#193)", () => {
+		const { Api } = served();
+		expect(() => Api.build()).toThrow(/auth\.check\.repository "Members"/);
+	});
+
+	test("auth.check takes only a repository and a versionFrom, both names (#193)", () => {
+		const jwt = { secret: named };
+		for (const check of [
+			{},
+			{ repository: "Members" },
+			{ repository: "", versionFrom: "v" },
+			{ repository: "Members", versionFrom: "v", cache: true },
+			"Members",
+		]) {
+			expect(
+				httpOptionsIssue({ auth: { jwt, check } } as never, "http"),
+			).toContain("http.auth.check");
+		}
+		expect(
+			httpOptionsIssue(
+				{
+					auth: { jwt, check: { repository: "Members", versionFrom: "v" } },
+				} as never,
+				"http",
+			),
+		).toBeUndefined();
 	});
 });

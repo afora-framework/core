@@ -109,12 +109,12 @@ const json = (body: unknown) => ({
 async function signedIn(check: boolean, repository?: unknown) {
 	const { app, Members } = build(check, repository);
 	await app.request("/users", json(ana));
-	const login = await (
+	const login = (await (
 		await app.request(
 			"/login",
 			json({ email: ana.email, password: ana.password }),
 		)
-	).json();
+	).json()) as { member: { id: string }; token: string };
 	return {
 		app,
 		Members,

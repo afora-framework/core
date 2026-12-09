@@ -4,6 +4,7 @@
 
 ### Added
 
+- The `auth.check` option of the core (`{ repository, versionFrom }`) and the `repositories` hook: on each request with a token, the sink reads the entity of the token and answers 401 once its token version changed or it is gone. Inside an application, the repository it names is the application's (#193). See [Checking the token on each request](../../docs/auth.md#checking-the-token-on-each-request).
 - `mountMcp(app, path, tools)` mounts the tools of an `@afora/mcp` output, over Streamable HTTP and stateless, at a path of the Hono app of the `hono` sink, beside its routes. The tools answer 401, 403 and 405 themselves. See [Serve MCP tools on the same app](README.md#serve-mcp-tools-on-the-same-app) (#245).
 ## 27.0.0 — 2026-12-01
 

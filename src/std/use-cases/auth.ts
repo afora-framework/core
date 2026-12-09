@@ -3,6 +3,7 @@ import {
 	jwtOf,
 	jwtOptionsIssue,
 	REGISTERED,
+	VERSION_CLAIM,
 } from "../../core/auth/jwt";
 import { fieldOf } from "../../core/blueprint/callable";
 import { Exception } from "../../core/exception/exception";
@@ -66,8 +67,6 @@ const TOKEN_KEYS = [
 	"versionFrom",
 	"rotate",
 ];
-/** The claim of a refresh token that holds the token version it was issued with. */
-const VERSION_CLAIM = "ver";
 const isTexts = (value: unknown): value is string[] =>
 	Array.isArray(value) && value.every((item) => typeof item === "string");
 
@@ -575,6 +574,11 @@ function tokensOf(
 		);
 	}
 	const claimKeys = Object.entries(claims ?? {});
+	if (version && claimKeys.some(([claim]) => claim === VERSION_CLAIM)) {
+		return target.unavailable(
+			`the option token.claims cannot name the claim "${VERSION_CLAIM}" with token.versionFrom: the tokens carry the token version in it`,
+		);
+	}
 	const registered = claimKeys.find(([claim]) => REGISTERED.has(claim));
 	if (registered) {
 		return target.unavailable(
@@ -606,14 +610,19 @@ function tokensOf(
 		const subject = {
 			subject: String(entity.id),
 			scopes: [...new Set([...(scopes ?? []), ...(isTexts(held) ? held : [])])],
-			...(claimKeys.length > 0
+			// The access token carries the token version too, for the
+			// auth.check of a sink to compare with the stored one.
+			...(claimKeys.length > 0 || version
 				? {
-						claims: Object.fromEntries(
-							claimKeys.map(([claim, key]) => [
+						claims: Object.fromEntries([
+							...claimKeys.map(([claim, key]) => [
 								claim,
 								outputValueOf(entity[key]) as JsonValue,
 							]),
-						),
+							...(version
+								? [[VERSION_CLAIM, entity[version.key] as number]]
+								: []),
+						]),
 					}
 				: {}),
 		};
