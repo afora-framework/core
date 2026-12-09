@@ -12,6 +12,7 @@ import {
 } from "./diagram";
 import { extractSpec } from "./extract";
 import { generate, InvalidSpecError } from "./generate";
+import { AGENTS, type Agent, applyPlan, initPlan } from "./init";
 import { loadSpec, SpecLoadError } from "./load";
 import {
 	changeLine,
@@ -46,6 +47,9 @@ Usage:
   afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events]
                 [--format mermaid|plantuml] [--out file] [--providers, --stages, --policies, --import]
                                                     print a diagram of the application
+  afora-codegen init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
+                                                    set up an agent for the project: its MCP
+                                                    entry, its instructions and a check script
 
 --providers is a module exporting \`providers\` (or a default export): an array of
 { name, module, export } entries for the providers "use" may name (inMemory is built in).
@@ -282,6 +286,53 @@ async function diagram(args: string[]): Promise<number> {
 	return 0;
 }
 
+/** `init --agent`: writes the files that set up an agent, inside the current directory; gives the exit code. */
+async function init(args: string[]): Promise<number> {
+	const agent = flag(args, "--agent") as Agent | undefined;
+	const app = flag(args, "--app");
+	const dryRun = args.includes("--dry-run");
+	const force = args.includes("--force");
+	const rest = args.filter((arg) => arg !== "--dry-run" && arg !== "--force");
+	if (!agent || !AGENTS.includes(agent) || rest.length > 0) {
+		console.error(
+			`init needs --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}.\n\n${USAGE}`,
+		);
+		return 2;
+	}
+	if (app !== undefined && !app.includes("#")) {
+		console.error(`--app needs <file.ts>#ExportName.\n\n${USAGE}`);
+		return 2;
+	}
+	const root = process.cwd();
+	const plan = await initPlan(root, {
+		agent,
+		force,
+		...(app ? { app } : {}),
+	});
+	if (plan.refused.length > 0) {
+		for (const item of plan.refused) {
+			console.error(`refused ${item.path}: ${item.reason}`);
+		}
+		console.error("Nothing was written.");
+		return 1;
+	}
+	for (const change of plan.changes) {
+		if (dryRun) {
+			console.log(
+				change.action === "unchanged"
+					? `unchanged ${change.path}`
+					: `would ${change.action} ${change.path}:\n${change.contents}`,
+			);
+		} else {
+			console.log(
+				`${change.action === "unchanged" ? "unchanged" : change.action === "create" ? "created" : "updated"} ${change.path}`,
+			);
+		}
+	}
+	if (!dryRun) await applyPlan(root, plan);
+	return 0;
+}
+
 /** Runs the CLI; returns the exit code. */
 export async function main(argv: string[]): Promise<number> {
 	const args = [...argv];
@@ -338,6 +389,7 @@ export async function main(argv: string[]): Promise<number> {
 		}
 		if (command === "schema") return await schema(args);
 		if (command === "diagram") return await diagram(args);
+		if (command === "init") return await init(args);
 		if (command === "extract") {
 			const outputDir = flag(args, "--output-dir");
 			const imports = importFlags(args);
