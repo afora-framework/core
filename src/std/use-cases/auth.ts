@@ -32,7 +32,7 @@ import type {
 import type { AnyExceptionClass } from "../../core/use-case/use-case";
 import { idKeyOf } from "../properties/identity";
 import { StringProperty } from "../properties/primitives";
-import { currentHasher, type PasswordHasher } from "../runtime";
+import { currentHasher, type PasswordHasher, uuidv7 } from "../runtime";
 import { createCompilation } from "./crud";
 import {
 	asOf,
@@ -652,7 +652,7 @@ function tokensOf(
 													? {
 															[SESSION_CLAIM]: session.id as JsonValue,
 															[GENERATION_CLAIM]: session.generation as number,
-															[TOKEN_ID_CLAIM]: crypto.randomUUID(),
+															[TOKEN_ID_CLAIM]: uuidv7(),
 														}
 													: {}),
 											},
