@@ -6,12 +6,14 @@ import {
 	activeRuntime,
 	type IdGenerator,
 	type PasswordHasher,
+	type RandomSource,
 	type RuntimeServices,
 } from "../core/runtime-scope";
 
 export type {
 	IdGenerator,
 	PasswordHasher,
+	RandomSource,
 	RuntimeServices,
 } from "../core/runtime-scope";
 
@@ -23,6 +25,14 @@ export const PasswordHasherRequired = exceptionOf({
 		"No password hasher is available: this runtime has neither Bun.password nor native argon2 (node:crypto, Node >= 24.7). Call configure({ hasher }) with your own PasswordHasher.",
 });
 
+/** No source of random bytes is available: the runtime has no `crypto.getRandomValues`. */
+export const RandomSourceRequired = exceptionOf({
+	layer: ExceptionLayers.Property,
+	name: "RandomSourceRequired",
+	message:
+		"No source of random bytes is available: this runtime has no crypto.getRandomValues (React Native with Hermes has none). Install expo-crypto or react-native-get-random-values and load it before afora, or call configure({ random }) with a function that fills a Uint8Array with random bytes.",
+});
+
 /** The hasher in use cannot verify without waiting; use `verify` instead. */
 export const SyncVerifyUnsupported = exceptionOf({
 	layer: ExceptionLayers.Property,
@@ -32,7 +42,11 @@ export const SyncVerifyUnsupported = exceptionOf({
 });
 
 // The two the package exports count as core exceptions for `useCaseOf({ errors })`.
-markExported(PasswordHasherRequired, SyncVerifyUnsupported);
+markExported(
+	PasswordHasherRequired,
+	RandomSourceRequired,
+	SyncVerifyUnsupported,
+);
 
 /** The only argon2 version `node:crypto` derives. */
 const ARGON2_VERSION = 19;
@@ -275,6 +289,24 @@ const RANDOM_PER_ID = 10;
  */
 const randomPool = new Uint8Array(RANDOM_PER_ID * 64);
 let randomAt = randomPool.length;
+/** The ten random bytes of one id made with the random source of a scope or an application. */
+const scopedBytes = new Uint8Array(RANDOM_PER_ID);
+/** The source `configure({ random })` gave; the platform's `crypto.getRandomValues` when none. */
+let configuredRandom: RandomSource | undefined;
+
+/** Fills `bytes` from `source`, or from the platform; throws `RandomSourceRequired` without either. */
+function fillRandom(bytes: Uint8Array, source: RandomSource | undefined): void {
+	if (source) {
+		source(bytes);
+		return;
+	}
+	const crypto = (globalThis as { crypto?: { getRandomValues?: RandomSource } })
+		.crypto;
+	if (typeof crypto?.getRandomValues !== "function") {
+		throw new RandomSourceRequired({ source: "id" });
+	}
+	crypto.getRandomValues(bytes);
+}
 
 /**
  * A UUID v7 (RFC 9562): 48-bit unix milliseconds, version 7, variant 10.
@@ -282,13 +314,21 @@ let randomAt = randomPool.length;
  * so they sort in creation order.
  */
 export function uuidv7(now: number = currentTime()): string {
-	if (randomAt === randomPool.length) {
-		globalThis.crypto.getRandomValues(randomPool);
-		randomAt = 0;
+	const scoped = activeRuntime()?.random;
+	let random = randomPool;
+	let at = 0;
+	if (scoped) {
+		// A source of a scope or an application never goes through the shared pool.
+		random = scopedBytes;
+		fillRandom(scopedBytes, scoped);
+	} else {
+		if (randomAt === randomPool.length) {
+			fillRandom(randomPool, configuredRandom);
+			randomAt = 0;
+		}
+		at = randomAt;
+		randomAt += RANDOM_PER_ID;
 	}
-	const at = randomAt;
-	randomAt += RANDOM_PER_ID;
-	const random = randomPool;
 	const start = ((random[at + 8] as number) << 8) | (random[at + 9] as number);
 
 	if (now > lastTimestamp) {
@@ -334,12 +374,16 @@ const defaultIdGenerator: IdGenerator = () => uuidv7();
 let idGenerator: IdGenerator = defaultIdGenerator;
 
 /**
- * Replaces the password hasher, the id generator and/or the clock of the
- * process; `withRuntime` and the `runtime` of an application come first.
+ * Replaces the password hasher, the id generator, the random source and/or
+ * the clock of the process; `withRuntime` and the `runtime` of an application come first.
  */
 export function configure(services: RuntimeServices): void {
 	if (services.hasher) hasher = services.hasher;
 	if (services.idGenerator) idGenerator = services.idGenerator;
+	if (services.random) {
+		configuredRandom = services.random;
+		randomAt = randomPool.length;
+	}
 	if (services.clock) setClock(services.clock);
 }
 
@@ -347,6 +391,8 @@ export function configure(services: RuntimeServices): void {
 export function resetRuntime(): void {
 	hasher = undefined;
 	idGenerator = defaultIdGenerator;
+	configuredRandom = undefined;
+	randomAt = randomPool.length;
 	setClock(undefined);
 	lastTimestamp = 0;
 	sequence = 0;

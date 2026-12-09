@@ -53,7 +53,7 @@ const constant = (byte: number) => (bytes: Uint8Array) => {
 /** The variant byte keeps its two high bits as `10`: 0xab & 0x3f | 0x80. */
 const tailOf = (id: string) => id.slice(19);
 const TAIL_AB = "abab-abababababab";
-const TAIL_CD = "8d8d-8d8d8d8d8d8d";
+const TAIL_CD = "8dcd-cdcdcdcdcdcd";
 
 describe("a random source for ids", () => {
 	test("uuidv7 without crypto and without a source throws a named afora exception (#282)", () => {

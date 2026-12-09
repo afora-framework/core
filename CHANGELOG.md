@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### A random source for ids, and a named error without crypto (#282)
+
+- Added: `random`, a runtime service, `(bytes: Uint8Array) => void`, that fills the bytes of the default ids. It is given to `configure({ random })`, `withRuntime({ random }, fn)` and the `runtime` of an application (shown by `describe()` as opaque), and resolved as the other services are: scope, application, `configure`, platform. A runtime without `crypto.getRandomValues` can now make ids without touching `globalThis`. `RandomSource` is its type. See [Runtime](docs/runtime.md#the-random-source).
+- Fixed: where `crypto.getRandomValues` is missing (React Native with Hermes), the first id threw an opaque `TypeError`. It throws `RandomSourceRequired` now, whose message names `expo-crypto`, `react-native-get-random-values` and `configure({ random })`.
+
 Testing an application without touching the process: a test application with a store of its own (`testApplicationOf`), registrations replaced across the graph (`app.with`, `replace`), a clock the test moves (`manualClock`) and runtime services per application and per call (`runtime`, `withRuntime`). A command now registers the use cases it holds, and a repository method that a spy tries to assign says what to do instead.
 
 The same blueprints on the server and in a client: `@afora/core/client`, `safeParse` on lists and variants, and an exception layer for interfaces. Money in Std, and an index that may look up a sensitive key by equality.
