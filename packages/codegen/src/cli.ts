@@ -12,7 +12,7 @@ import {
 } from "./diagram";
 import { extractSpec } from "./extract";
 import { generate, InvalidSpecError } from "./generate";
-import { AGENTS, type Agent, applyPlan, initPlan } from "./init";
+import { AGENTS, type Agent, APP_REFERENCE, applyPlan, initPlan } from "./init";
 import { loadSpec, SpecLoadError } from "./load";
 import {
 	changeLine,
@@ -35,8 +35,9 @@ const USAGE = `afora-codegen: generate @afora/core code from an afora.json
 Usage:
   afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module]
                                                     validate the spec
-  afora-codegen generate [afora.json] [--out dir] [--providers module] [--stages module] [--policies module]
-                                                    write the code (to output.dir, or --out)
+  afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module]
+                                                    write the code (to output.dir, or --out); with
+                                                    --check, write nothing and fail when it would
   afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
                                                     print the afora.json of an application
   afora-codegen schema lock <file.ts>#App [--out afora.lock.json] [--force]
@@ -298,8 +299,10 @@ async function init(args: string[]): Promise<number> {
 		);
 		return 2;
 	}
-	if (app !== undefined && !app.includes("#")) {
-		console.error(`--app needs <file.ts>#ExportName.\n\n${USAGE}`);
+	if (app !== undefined && !APP_REFERENCE.test(app)) {
+		console.error(
+			`--app needs <file.ts>#ExportName, with letters, digits and _ . / @ - in the path.\n\n${USAGE}`,
+		);
 		return 2;
 	}
 	const root = process.cwd();
@@ -339,6 +342,8 @@ export async function main(argv: string[]): Promise<number> {
 	try {
 		if (command === "check" || command === "generate") {
 			const out = flag(args, "--out");
+			const checkOnly = command === "generate" && args.includes("--check");
+			if (checkOnly) args.splice(args.indexOf("--check"), 1);
 			const providers = await loadCatalog<ProviderCatalogEntry>(
 				flag(args, "--providers"),
 				"providers",
@@ -372,12 +377,26 @@ export async function main(argv: string[]): Promise<number> {
 				extended,
 				options,
 			);
-			const result = await writeGenerated(dirname(file), files);
+			const result = await writeGenerated(dirname(file), files, {
+				dryRun: checkOnly,
+			});
 			if (result.refused.length > 0) {
 				for (const item of result.refused) {
 					console.error(`refused ${item.path}: ${item.reason}`);
 				}
 				return 1;
+			}
+			if (checkOnly) {
+				const stale = [...result.written, ...result.removed];
+				for (const path of stale) console.error(`stale ${path}`);
+				if (stale.length > 0) {
+					console.error(
+						`${stale.length} generated file${stale.length === 1 ? " differs" : "s differ"} from what the spec gives; run afora-codegen generate.`,
+					);
+					return 1;
+				}
+				console.log("The generated files are up to date.");
+				return 0;
 			}
 			for (const path of result.written) console.log(`wrote ${path}`);
 			for (const path of result.removed) console.log(`removed ${path}`);

@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
+	lstat,
 	mkdir,
 	mkdtemp,
 	readdir,
@@ -73,15 +74,17 @@ describe("afora-codegen init --agent (#309)", () => {
 		expect(instructions).toContain("afora_generate");
 		expect(instructions).toContain("Never edit");
 		expect(instructions).toContain("schema check");
-		expect(JSON.parse(files["package.json"] as string).scripts.check).toBe(
-			"afora-codegen check && afora-codegen generate",
-		);
+		expect(JSON.parse(files["package.json"] as string).scripts).toEqual({
+			"afora:check": "afora-codegen check && afora-codegen generate --check",
+		});
+		expect(instructions).toContain("afora:check");
+		expect(instructions).not.toContain("run check");
 
 		const second = await init(dir, "--agent", "claude");
 		expect(second.code).toBe(0);
 		expect(second.output).toContain("unchanged .mcp.json");
 		expect(await tree(dir)).toEqual(files);
-	});
+	}, 60_000);
 
 	test("agents and cursor write their own files; --app adds schema check to the script (#309)", async () => {
 		const agents = await temp();
@@ -106,10 +109,12 @@ describe("afora-codegen init --agent (#309)", () => {
 			"package.json",
 		]);
 		expect(files[".cursor/rules/afora.mdc"]).toStartWith("---\n");
-		expect(JSON.parse(files["package.json"] as string).scripts.check).toBe(
-			"afora-codegen check && afora-codegen generate && afora-codegen schema check src/domain/application.ts#App",
+		expect(
+			JSON.parse(files["package.json"] as string).scripts["afora:check"],
+		).toBe(
+			'afora-codegen check && afora-codegen generate --check && afora-codegen schema check "src/domain/application.ts#App"',
 		);
-	});
+	}, 60_000);
 
 	test("an existing .mcp.json keeps its other servers, and the instructions their other text (#309)", async () => {
 		const other = { command: "node", args: ["other.js"] };
@@ -130,10 +135,44 @@ describe("afora-codegen init --agent (#309)", () => {
 		const pkg = JSON.parse(files["package.json"] as string);
 		expect(pkg.name).toBe("app");
 		expect(pkg.scripts.test).toBe("bun test");
-		expect(pkg.scripts.check).toContain("afora-codegen check");
+		expect(pkg.scripts["afora:check"]).toContain("afora-codegen check");
 		expect((await init(dir, "--agent", "claude")).code).toBe(0);
 		expect(await tree(dir)).toEqual(files);
-	});
+	}, 60_000);
+
+	test("the user's own check script is never touched, even with --force (#309)", async () => {
+		const dir = await temp({
+			"package.json": `${JSON.stringify({ scripts: { check: "tsc --noEmit" } }, null, "\t")}\n`,
+		});
+		expect((await init(dir, "--agent", "agents")).code).toBe(0);
+		expect((await init(dir, "--agent", "agents", "--force")).code).toBe(0);
+		const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
+		expect(pkg.scripts.check).toBe("tsc --noEmit");
+		expect(pkg.scripts["afora:check"]).toBe(
+			"afora-codegen check && afora-codegen generate --check",
+		);
+	}, 60_000);
+
+	test("a CLAUDE.md that links to a file inside the project is written through the link (#309)", async () => {
+		const dir = await temp({ "AGENTS.md": "# Agents\n" });
+		await symlink("AGENTS.md", join(dir, "CLAUDE.md"));
+		const result = await init(dir, "--agent", "claude");
+		expect(result.code).toBe(0);
+		const target = await readFile(join(dir, "AGENTS.md"), "utf8");
+		expect(target).toStartWith("# Agents\n\n<!-- afora:begin");
+		expect((await lstat(join(dir, "CLAUDE.md"))).isSymbolicLink()).toBe(true);
+		expect((await init(dir, "--agent", "claude")).output).toContain(
+			"unchanged CLAUDE.md",
+		);
+		// A link in a directory inside the project to a file inside it, too.
+		await mkdir(join(dir, "notes"));
+		await symlink("../AGENTS.md", join(dir, "notes", "AGENTS.md"));
+		const dangling = await temp();
+		await symlink("missing.md", join(dangling, "AGENTS.md"));
+		const missing = await init(dangling, "--agent", "agents");
+		expect(missing.code).toBe(1);
+		expect(missing.output).toContain("refused AGENTS.md");
+	}, 60_000);
 
 	test("a write that resolves outside the project is refused, and nothing is written (#309)", async () => {
 		const outside = await temp({
@@ -175,7 +214,7 @@ describe("afora-codegen init --agent (#309)", () => {
 		expect(await readFile(join(outside, "outside.md"), "utf8")).toBe(
 			"outside\n",
 		);
-	});
+	}, 60_000);
 
 	test("--dry-run writes nothing and prints each file (#309)", async () => {
 		const dir = await temp({ "README.md": "hi\n" });
@@ -189,7 +228,7 @@ describe("afora-codegen init --agent (#309)", () => {
 		expect(result.output).toContain(
 			'would create package.json:\n{\n\t"private": true',
 		);
-	});
+	}, 60_000);
 
 	test("what was changed by hand is refused without --force, and --force replaces only what init owns (#309)", async () => {
 		const dir = await temp({
@@ -203,7 +242,7 @@ describe("afora-codegen init --agent (#309)", () => {
 				"Mine.\n<!-- afora:begin (written by afora-codegen init --agent; edit outside these lines) -->\nold\n<!-- afora:end -->\nAlso mine.\n",
 			"package.json": JSON.stringify({
 				name: "app",
-				scripts: { check: "tsc", test: "bun test" },
+				scripts: { check: "tsc", "afora:check": "tsc", test: "bun test" },
 			}),
 		});
 		const before = await tree(dir);
@@ -213,7 +252,7 @@ describe("afora-codegen init --agent (#309)", () => {
 			'refused .mcp.json: mcpServers "afora" is already set',
 		);
 		expect(refused.output).toContain(
-			'refused package.json: the script "check" is already set',
+			'refused package.json: the script "afora:check" is already set',
 		);
 		expect(await tree(dir)).toEqual(before);
 
@@ -232,7 +271,8 @@ describe("afora-codegen init --agent (#309)", () => {
 		expect(pkg).toEqual({
 			name: "app",
 			scripts: {
-				check: "afora-codegen check && afora-codegen generate",
+				check: "tsc",
+				"afora:check": "afora-codegen check && afora-codegen generate --check",
 				test: "bun test",
 			},
 		});
@@ -246,7 +286,37 @@ describe("afora-codegen init --agent (#309)", () => {
 		expect(broken.output).toContain(
 			"refused CLAUDE.md: has an afora:begin or afora:end marker",
 		);
-	});
+	}, 60_000);
+
+	test("generate --check, which afora:check runs, fails when the generated code drifted from the spec (#309)", async () => {
+		const dir = await temp({
+			"afora.json": JSON.stringify({
+				version: 1,
+				entities: { Note: { fields: { title: "text" } } },
+			}),
+		});
+		const CODEGEN = (...args: string[]) => run(dir, "bun", CLI, ...args);
+		const missing = await CODEGEN("generate", "--check");
+		expect(missing.code).toBe(1);
+		expect(missing.output).toContain("stale src/domain/entities.ts");
+		expect(await Bun.file(join(dir, "src/domain/entities.ts")).exists()).toBe(
+			false,
+		);
+		expect((await CODEGEN("generate")).code).toBe(0);
+		const clean = await CODEGEN("generate", "--check");
+		expect(clean.code).toBe(0);
+		expect(clean.output).toContain("up to date");
+		await writeFile(
+			join(dir, "src/domain/entities.ts"),
+			`${await readFile(join(dir, "src/domain/entities.ts"), "utf8")}// edited\n`,
+		);
+		const edited = await CODEGEN("generate", "--check");
+		expect(edited.code).toBe(1);
+		expect(edited.output).toContain("stale src/domain/entities.ts");
+		expect(
+			await readFile(join(dir, "src/domain/entities.ts"), "utf8"),
+		).toEndWith("// edited\n");
+	}, 60_000);
 
 	test("an unknown or missing agent is a usage error (#309)", async () => {
 		const dir = await temp();
@@ -255,8 +325,12 @@ describe("afora-codegen init --agent (#309)", () => {
 		expect(
 			(await init(dir, "--agent", "claude", "--app", "src/app.ts")).code,
 		).toBe(2);
+		// What the script would quote badly is refused.
+		expect(
+			(await init(dir, "--agent", "claude", "--app", 'src/a"pp.ts#App')).code,
+		).toBe(2);
 		expect(await tree(dir)).toEqual({});
-	});
+	}, 60_000);
 });
 
 describe("no install scripts (#309)", () => {

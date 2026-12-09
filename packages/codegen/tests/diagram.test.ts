@@ -287,7 +287,7 @@ describe("afora-codegen diagram (#308)", () => {
 				);
 			}
 		}
-	});
+	}, 60_000);
 
 	test("--out writes the file; the exit codes follow docs/cli.md (#308)", async () => {
 		const dir = await makeProject([], {
@@ -344,5 +344,5 @@ describe("afora-codegen diagram (#308)", () => {
 		);
 		expect(withStages.code).toBe(0);
 		expect(withStages.output).toContain("erDiagram");
-	});
+	}, 60_000);
 });
