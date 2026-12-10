@@ -4,6 +4,7 @@
 	"description": "A repository provider for @afora/core on one DynamoDB table.",
 	"keywords": [
 		"afora",
+		"afora-provider",
 		"dynamodb",
 		"aws",
 		"repository",

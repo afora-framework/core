@@ -4,6 +4,7 @@
 	"description": "A repository provider for @afora/core on Drizzle ORM (SQLite and Postgres).",
 	"keywords": [
 		"afora",
+		"afora-provider",
 		"drizzle",
 		"drizzle-orm",
 		"repository",

@@ -4,6 +4,7 @@
 	"description": "The afora command line: check, generate, extract, schema, validators, diagram, client, init and mcp, in one binary.",
 	"keywords": [
 		"afora",
+		"afora-tool",
 		"cli",
 		"codegen",
 		"mcp",
