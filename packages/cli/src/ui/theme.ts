@@ -200,6 +200,25 @@ const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 /** The text without its colors and cursor moves. */
 export const strip = (text: string): string => text.replace(ANSI, "");
 
+/**
+ * `text` safe to print in a terminal: every control character (C0, DEL,
+ * C1, so ESC and the CSI and OSC introducers) shown as a visible `\xNN`,
+ * so a name from a spec cannot move the cursor, retitle the window or
+ * write a link. `keep` lists the ones left as they are (a newline, a tab).
+ */
+export function safeText(text: string, keep = ""): string {
+	let out = "";
+	for (const char of text) {
+		const code = char.codePointAt(0) ?? 0;
+		const control = code < 0x20 || (code >= 0x7f && code <= 0x9f);
+		out +=
+			control && !keep.includes(char)
+				? `\\x${code.toString(16).padStart(2, "0")}`
+				: char;
+	}
+	return out;
+}
+
 /** Code points that take no column: combining marks, joiners, variation selectors. */
 const ZERO: readonly (readonly [number, number])[] = [
 	[0x0300, 0x036f],
@@ -361,7 +380,7 @@ export function box(
 	const edge = (text: string) => paint.role("faint", text);
 	const room = Math.max(10, (options.columns ?? 100) - 6);
 	const body = lines.flatMap((line) => fit(line, room));
-	const title = options.title ?? "";
+	const title = safeText(options.title ?? "");
 	const inner =
 		Math.max(0, ...body.map(width), title ? width(title) + 2 : 0) + 4;
 	const head = title ? ` ${paint.bold(paint.role("ink", title))} ` : "";

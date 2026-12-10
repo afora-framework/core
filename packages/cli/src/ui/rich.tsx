@@ -12,7 +12,7 @@ import type { Io } from "../io";
 import { pointer, symbols, TICK_MS } from "./screens";
 import type { Choice, Frame } from "./session";
 import type { Paint } from "./theme";
-import { pad, width } from "./theme";
+import { pad, safeText, width } from "./theme";
 
 /** Mounts a screen on the streams of `io`, waits until it exits, and gives what it answered. */
 async function mount<T>(
@@ -114,7 +114,20 @@ const WINDOW = 10;
  * A select: ↑ and ↓ move, typing filters, enter chooses, esc (or ctrl-c)
  * cancels. Once answered it leaves one line: the question and the answer.
  */
-export function Select({ paint, m, title, choices, onDone }: SelectProps) {
+export function Select({
+	paint,
+	m,
+	title: rawTitle,
+	choices: rawChoices,
+	onDone,
+}: SelectProps) {
+	// Labels, hints and the title may come from outside: control characters escaped.
+	const title = safeText(rawTitle);
+	const choices = rawChoices.map((choice) => ({
+		...choice,
+		label: safeText(choice.label),
+		...(choice.hint === undefined ? {} : { hint: safeText(choice.hint) }),
+	}));
 	const { exit } = useApp();
 	const { tick } = useClock(TICK_MS);
 	const [filter, setFilter] = useState("");
@@ -178,7 +191,7 @@ export function Select({ paint, m, title, choices, onDone }: SelectProps) {
 	return (
 		<Box flexDirection="column" paddingLeft={2}>
 			<Text>
-				{`${s.ask} ${paint.bold(paint.role("ink", title))} ${filter ? paint.role("amber", filter) : paint.role("faint", m.filter)}`}
+				{`${s.ask} ${paint.bold(paint.role("ink", title))} ${filter ? paint.role("amber", safeText(filter)) : paint.role("faint", m.filter)}`}
 			</Text>
 			{visible.map((choice, i) => {
 				const active = first + i === at;

@@ -26,6 +26,7 @@ import {
 	treeOf,
 } from "./ui/screens";
 import { animate, loadRich, print, type Session } from "./ui/session";
+import { safeText } from "./ui/theme";
 
 /** The banner, moving when the session moves, then the two-column help. */
 export async function showHelp(
@@ -61,7 +62,9 @@ export function showVersion(
 	if (report.warning) {
 		print(
 			s,
-			[`${symbols(s.paint).bad} ${s.paint.role("orange", report.warning)}`],
+			[
+				`${symbols(s.errPaint).bad} ${s.errPaint.role("orange", report.warning)}`,
+			],
 			"err",
 		);
 	}
@@ -69,7 +72,7 @@ export function showVersion(
 
 /** A misuse, on standard error. */
 export function showMisuse(s: Session, misuse: MisuseView): void {
-	print(s, misuseLines(s.paint, s.m, misuse), "err");
+	print(s, misuseLines(s.errPaint, s.m, misuse), "err");
 }
 
 /** The status words a command of `@afora/codegen` starts a line with, and how each is marked. */
@@ -87,20 +90,22 @@ const STATUS: readonly (readonly [string, "ok" | "same" | "bad"])[] = [
 /** A printed line, with a mark and a color when it starts with a status word. */
 function statusLine(s: Session, line: PrintedLine): string {
 	if (line.raw) return line.text;
-	const marks = symbols(s.paint);
+	// Standard error is painted only when it is a terminal.
+	const paint = line.stream === "err" ? s.errPaint : s.paint;
+	const marks = symbols(paint);
 	for (const [word, kind] of STATUS) {
 		if (!line.text.startsWith(word)) continue;
-		const rest = line.text.slice(word.length);
+		const rest = safeText(line.text.slice(word.length));
 		const head = word.trimEnd();
 		if (kind === "ok") {
-			return `  ${marks.ok} ${s.paint.role("ink", head)} ${s.paint.role("ink", rest)}`;
+			return `  ${marks.ok} ${paint.role("ink", head)} ${paint.role("ink", rest)}`;
 		}
 		if (kind === "same") {
-			return `  ${marks.same} ${s.paint.role("muted", head)} ${s.paint.role("muted", rest)}`;
+			return `  ${marks.same} ${paint.role("muted", head)} ${paint.role("muted", rest)}`;
 		}
-		return `  ${marks.bad} ${s.paint.role("orange", head)} ${s.paint.role("ink", rest)}`;
+		return `  ${marks.bad} ${paint.role("orange", head)} ${paint.role("ink", rest)}`;
 	}
-	return line.text;
+	return safeText(line.text);
 }
 
 /** How a package names the lines of an event: `linesOf` of `@afora/codegen/cli`. */
@@ -178,8 +183,8 @@ function otherLines(
 				.split("\n")
 				.map((text) =>
 					line.stream === "err"
-						? `${bad} ${s.paint.role("ink", text)}`
-						: s.paint.role("ink", text),
+						? `${bad} ${s.paint.role("ink", safeText(text))}`
+						: s.paint.role("ink", safeText(text)),
 				),
 		);
 }

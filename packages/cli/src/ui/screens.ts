@@ -5,7 +5,7 @@
  */
 import type { Messages } from "../i18n";
 import { closest } from "../suggest";
-import { box, mix, type Paint, pad, width } from "./theme";
+import { box, mix, type Paint, pad, safeText, width } from "./theme";
 
 /** The frames of the spinner. */
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -165,17 +165,17 @@ export function misuseLines(
 	const s = symbols(paint);
 	const what =
 		misuse.unknown === undefined
-			? misuse.message
+			? safeText(misuse.message)
 			: misuse.unknown.kind === "command"
-				? m.unknownCommand(misuse.unknown.name)
-				: m.unknownFlag(misuse.unknown.name);
+				? m.unknownCommand(safeText(misuse.unknown.name))
+				: m.unknownFlag(safeText(misuse.unknown.name));
 	const head = misuse.command ? `afora ${misuse.command}:` : "afora:";
 	return [
 		"",
 		`  ${s.bad} ${paint.bold(paint.role("ink", head))} ${paint.role("ink", what)}`,
 		...(misuse.suggestion
 			? [
-					`    ${s.hint} ${paint.role("muted", `${m.didYouMean} `)}${paint.bold(paint.role("amber", `"${misuse.suggestion}"`))}`,
+					`    ${s.hint} ${paint.role("muted", `${m.didYouMean} `)}${paint.bold(paint.role("amber", `"${safeText(misuse.suggestion)}"`))}`,
 				]
 			: []),
 		"",
@@ -282,7 +282,8 @@ export function treeOf(
 			const fails = issues.some(
 				(issue) => issue.path[0] === group && issue.path[1] === name,
 			);
-			return { group, name, detail, fails };
+			// Names and values come from the spec: their control characters are escaped.
+			return { group, name: safeText(name), detail: safeText(detail), fails };
 		});
 		if (nodes.length > 0) out.push([group, nodes]);
 	}
@@ -305,7 +306,7 @@ export function treeLines(
 	const s = symbols(paint);
 	const all = tree.flatMap(([, nodes]) => nodes);
 	const label = Math.max(0, ...all.map((node) => width(node.name))) + 2;
-	const lines = [paint.bold(paint.role("ink", file))];
+	const lines = [paint.bold(paint.role("ink", safeText(file)))];
 	let index = 0;
 	tree.forEach(([group, nodes], g) => {
 		const lastGroup = g === tree.length - 1;
@@ -348,10 +349,10 @@ export function issueLines(
 	return issues.flatMap((issue) => {
 		const guess = didYouMean(issue, spec);
 		return [
-			`${s.bad} ${paint.bold(paint.role("ink", issue.path.join(".") || "(root)"))}${paint.role("faint", ":")} ${paint.role("coral", `[${issue.code}]`)} ${paint.role("ink", issue.message)}`,
+			`${s.bad} ${paint.bold(paint.role("ink", safeText(issue.path.join(".") || "(root)")))}${paint.role("faint", ":")} ${paint.role("coral", `[${safeText(issue.code)}]`)} ${paint.role("ink", safeText(issue.message))}`,
 			...(guess
 				? [
-						`  ${s.hint} ${paint.role("muted", `${m.didYouMean} `)}${paint.bold(paint.role("amber", `"${guess}"`))}`,
+						`  ${s.hint} ${paint.role("muted", `${m.didYouMean} `)}${paint.bold(paint.role("amber", `"${safeText(guess)}"`))}`,
 					]
 				: []),
 		];
@@ -403,7 +404,7 @@ export function fileLines(
 			role: "ink" | "muted" | "orange",
 			path: "ink" | "muted",
 		) =>
-			`${mark} ${pad(paint.role(role, word), status)}${paint.role(path, file.path)}`;
+			`${mark} ${pad(paint.role(role, word), status)}${paint.role(path, safeText(file.path))}`;
 		switch (file.status) {
 			case "wrote":
 				return [line(s.ok, "ink", "ink")];
@@ -417,7 +418,9 @@ export function fileLines(
 				return [
 					line(s.bad, "orange", "ink"),
 					...(file.reason
-						? [`${" ".repeat(status + 2)}${paint.role("muted", file.reason)}`]
+						? [
+								`${" ".repeat(status + 2)}${paint.role("muted", safeText(file.reason))}`,
+							]
 						: []),
 				];
 		}
@@ -478,13 +481,15 @@ export function stepsLines(
 	tick = 0,
 ): string[] {
 	const s = symbols(paint);
-	return steps.map((step, i) =>
-		i < done
-			? `${s.ok} ${paint.role("ink", step)}`
-			: i === done
-				? `${spinner(paint, tick)} ${paint.role("ink", step)}`
-				: `${s.wait} ${paint.role("muted", step)}`,
-	);
+	return steps
+		.map((step) => safeText(step))
+		.map((step, i) =>
+			i < done
+				? `${s.ok} ${paint.role("ink", step)}`
+				: i === done
+					? `${spinner(paint, tick)} ${paint.role("ink", step)}`
+					: `${s.wait} ${paint.role("muted", step)}`,
+		);
 }
 
 /** The box of next steps: numbered commands in amber, under a title. */
@@ -498,7 +503,7 @@ export function nextStepsBox(
 		paint,
 		commands.map(
 			(command, i) =>
-				`${paint.role("muted", String(i + 1))}  ${paint.role("amber", command)}`,
+				`${paint.role("muted", String(i + 1))}  ${paint.role("amber", safeText(command))}`,
 		),
 		{ title: m.nextSteps, ...(columns ? { columns } : {}) },
 	);

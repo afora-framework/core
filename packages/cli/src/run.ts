@@ -1,3 +1,4 @@
+import { format } from "node:util";
 import type { CodegenEvent, Reporter } from "@afora/codegen/cli";
 import type { Owner } from "./commands";
 import {
@@ -265,6 +266,40 @@ export async function run(
 	return runCodegen(s, parsed.command.name, [...parsed.forward], cli);
 }
 
+/** The console methods that print to standard output. */
+const CONSOLE_OUT = ["log", "info", "debug", "dir", "table"] as const;
+
+/**
+ * Runs `work` with what it writes to standard output (`process.stdout` and
+ * the console) sent to standard error of `s`, and puts both back after.
+ */
+async function toStderr<T>(s: Session, work: () => Promise<T>): Promise<T> {
+	const stdout = process.stdout;
+	const write = stdout.write;
+	const saved = CONSOLE_OUT.map((name) => [name, console[name]] as const);
+	const toErr = (chunk: unknown) =>
+		s.io.err(
+			typeof chunk === "string"
+				? chunk
+				: new TextDecoder().decode(chunk as Uint8Array),
+		);
+	stdout.write = ((chunk: unknown, ...rest: unknown[]) => {
+		toErr(chunk);
+		const done = rest.find((arg) => typeof arg === "function");
+		if (typeof done === "function") done();
+		return true;
+	}) as typeof stdout.write;
+	for (const name of CONSOLE_OUT) {
+		console[name] = (...args: unknown[]) => toErr(`${format(...args)}\n`);
+	}
+	try {
+		return await work();
+	} finally {
+		stdout.write = write;
+		for (const [name, method] of saved) console[name] = method;
+	}
+}
+
 /**
  * Runs a command of `@afora/codegen` in the mode of the session: plain
  * leaves the printing to the package, as `afora-codegen` does; json
@@ -283,7 +318,12 @@ async function runCodegen(
 	const events: CodegenEvent[] = [];
 	const collect: Reporter = (event) => void events.push(event);
 	if (mode === "json") {
-		const code = await cli.main(forward, { bin: "afora", reporter: collect });
+		// The project code a command imports may print: what it writes to
+		// standard output goes to standard error, so standard output holds the
+		// one document.
+		const code = await toStderr(s, () =>
+			cli.main(forward, { bin: "afora", reporter: collect }),
+		);
 		s.io.out(
 			`${JSON.stringify(jsonOf(command, code, events, cli.linesOf), null, 2)}\n`,
 		);
@@ -305,7 +345,7 @@ async function runCodegen(
 	) {
 		const agent = await chooseAgent(s, cli.AGENTS);
 		if (agent === undefined) {
-			print(s, [`  ${s.paint.role("muted", s.m.cancelled)}`, ""], "err");
+			print(s, [`  ${s.errPaint.role("muted", s.m.cancelled)}`, ""], "err");
 			return 2;
 		}
 		forward.push("--agent", agent);

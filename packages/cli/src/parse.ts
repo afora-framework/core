@@ -60,7 +60,7 @@ export function takeGlobals(
 	argv: readonly string[],
 ):
 	| { readonly globals: Globals; readonly rest: string[] }
-	| { readonly misuse: string } {
+	| { readonly misuse: string; readonly globals: Globals } {
 	let plain = false;
 	let json = false;
 	let motion = true;
@@ -85,8 +85,10 @@ export function takeGlobals(
 		} else rest.push(arg);
 	}
 	if (given && !LANGUAGES.includes(lang as Language)) {
+		// The other flags still count, so the misuse is told in the mode asked for.
 		return {
 			misuse: `--lang takes ${LANGUAGES.join(" or ")}${lang === undefined ? "" : `, not "${lang}"`}.`,
+			globals: { plain, json, motion },
 		};
 	}
 	return {
@@ -125,7 +127,7 @@ export function parse(argv: readonly string[]): Parsed {
 		return {
 			kind: "misuse",
 			message: taken.misuse,
-			globals: { plain: false, json: false, motion: true },
+			globals: taken.globals,
 		};
 	}
 	return { ...parseCommand(taken.rest), globals: taken.globals };

@@ -88,6 +88,7 @@ export {
 	painter,
 	type Rgb,
 	type Role,
+	safeText,
 	strip,
 	type Theme,
 	themeOf,
@@ -144,6 +145,12 @@ export async function steps(s: Session, list: readonly Step[]): Promise<void> {
 			done++;
 		}
 	})();
+	// Handled at once: a step that fails before the screen is up must reach
+	// the caller through `await work`, not as an unhandled rejection.
+	const settled = work.then(
+		() => {},
+		() => {},
+	);
 	if (s.display.mode === "plain" || s.display.mode === "json") {
 		await work;
 		return;
@@ -151,7 +158,7 @@ export async function steps(s: Session, list: readonly Step[]): Promise<void> {
 	await animate(
 		s,
 		(tick) => indent(stepsLines(s.paint, labels, done, tick)),
-		work,
+		settled,
 	);
 	await work;
 }

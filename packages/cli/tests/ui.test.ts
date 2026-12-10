@@ -17,6 +17,7 @@ import { en, languageOf, pt } from "../src/i18n";
 import { AGENT_HINTS, statusReporter } from "../src/interface";
 import { closest, distance } from "../src/suggest";
 import {
+	animate,
 	BANNER_MS,
 	bannerLines,
 	box,
@@ -27,6 +28,7 @@ import {
 	nextSteps,
 	painter,
 	SUNRISE,
+	safeText,
 	select,
 	sessionOf,
 	steps,
@@ -632,5 +634,193 @@ console.log(JSON.stringify({ loaded, ms }));
 		expect(await proc.exited).toBe(0);
 		expect(out).toBe(`${USAGE}\n`);
 		expect(performance.now() - started).toBeLessThan(3000);
+	});
+});
+
+describe("what the review of the interface found (#319)", () => {
+	/** A rich terminal on in-memory streams Ink can draw on. */
+	function richIo(
+		options: { rows?: number; columns?: number; isErrTTY?: boolean } = {},
+	) {
+		const { EventEmitter } =
+			require("node:events") as typeof import("node:events");
+		const drawn: string[] = [];
+		const stdout = Object.assign(new EventEmitter(), {
+			isTTY: true,
+			columns: options.columns ?? 100,
+			rows: options.rows ?? 40,
+			write: (chunk: string, ...rest: unknown[]) => {
+				drawn.push(chunk);
+				// Ink waits for the write to be done before it exits.
+				const done = rest.find((arg) => typeof arg === "function");
+				if (typeof done === "function") done();
+				return true;
+			},
+		});
+		const stdin = Object.assign(new EventEmitter(), {
+			isTTY: true,
+			setRawMode: () => {},
+			setEncoding: () => {},
+			ref: () => {},
+			unref: () => {},
+			resume: () => {},
+			pause: () => {},
+			read: () => null,
+		});
+		const written = { out: "", err: "" };
+		const io: Io = {
+			out: (text) => {
+				written.out += text;
+			},
+			err: (text) => {
+				written.err += text;
+			},
+			env: { TERM: "xterm-256color", LANG: "en_US.UTF-8" },
+			isTTY: true,
+			...(options.isErrTTY === undefined ? {} : { isErrTTY: options.isErrTTY }),
+			cwd: process.cwd(),
+			columns: options.columns ?? 100,
+			rows: options.rows ?? 40,
+			terminal: {
+				stdin: stdin as unknown as NonNullable<Io["terminal"]>["stdin"],
+				stdout: stdout as unknown as NonNullable<Io["terminal"]>["stdout"],
+			},
+		};
+		return { io, written, drawn };
+	}
+
+	test("a step that fails at once reaches the caller, with no unhandled rejection (#319)", async () => {
+		const { io } = richIo();
+		const s = sessionOf(io);
+		expect(s.display).toMatchObject({ mode: "rich", motion: true });
+		const unhandled: unknown[] = [];
+		const listen = (reason: unknown) => void unhandled.push(reason);
+		process.on("unhandledRejection", listen);
+		try {
+			let caught: unknown;
+			try {
+				await steps(s, [
+					{
+						label: "fails",
+						run: () => Promise.reject(new Error("no template")),
+					},
+					{ label: "never", run: () => {} },
+				]);
+			} catch (error) {
+				caught = error;
+			}
+			await new Promise((done) => setTimeout(done, 20));
+			expect((caught as Error).message).toBe("no template");
+			expect(unhandled).toEqual([]);
+		} finally {
+			process.off("unhandledRejection", listen);
+		}
+	});
+
+	test("standard error is painted only when it is a terminal (#319)", async () => {
+		const redirected = colorIo();
+		expect(await run(["frobnicate"], redirected.io)).toBe(2);
+		expect(redirected.written.err).toContain("✗ afora: unknown command");
+		expect(redirected.written.err).not.toContain(ESC);
+		const terminal = fakeIo({
+			env: { TERM: "xterm-256color", LANG: "en_US.UTF-8" },
+			tty: true,
+		});
+		const both: Io = { ...terminal.io, isErrTTY: true };
+		expect(await run(["frobnicate"], both)).toBe(2);
+		expect(terminal.written.err).toContain(ESC);
+	});
+
+	test("a wrong --lang keeps --json and --plain: the misuse is told in the mode asked for (#319)", async () => {
+		expect(parse(["--json", "--lang"])).toMatchObject({
+			kind: "misuse",
+			globals: { json: true },
+		});
+		expect(
+			parse(["--plain", "--no-motion", "--lang=fr"]).globals,
+		).toMatchObject({ plain: true, motion: false });
+		const { io, written } = colorIo();
+		expect(await run(["check", "--json", "--lang", "fr"], io)).toBe(2);
+		expect(JSON.parse(written.out)).toMatchObject({ ok: false, exitCode: 2 });
+		const plain = colorIo();
+		expect(await run(["--plain", "--lang=fr"], plain.io)).toBe(2);
+		expect(plain.written.err).not.toContain(ESC);
+	});
+
+	test("with --json, what the project code prints goes to standard error and standard output is one document (#319)", async () => {
+		const { io, written } = fakeIo({ env: {} });
+		const noisy = async () => ({
+			main: async () => {
+				console.log("loaded the app");
+				process.stdout.write("raw write\n");
+				return 0;
+			},
+		});
+		expect(await run(["check", "--json"], io, noisy)).toBe(0);
+		expect(JSON.parse(written.out)).toMatchObject({
+			command: "check",
+			exitCode: 0,
+		});
+		expect(written.err).toContain("loaded the app\n");
+		expect(written.err).toContain("raw write\n");
+		expect(console.log).not.toBeUndefined();
+	});
+
+	test("a terminal of 0 columns falls back to COLUMNS, then 80, and never under 20 (#319)", () => {
+		const base = fakeIo({ env: {} }).io;
+		expect(sessionOf({ ...base, columns: 0 }).columns).toBe(80);
+		expect(
+			sessionOf({ ...base, columns: 0, env: { COLUMNS: "132" } }).columns,
+		).toBe(132);
+		expect(
+			sessionOf({ ...base, columns: undefined, env: { COLUMNS: "0" } }).columns,
+		).toBe(80);
+		expect(sessionOf({ ...base, columns: 5 }).columns).toBe(20);
+		expect(sessionOf({ ...base, columns: 0, rows: 0 }).rows).toBeUndefined();
+	});
+
+	test("control characters of a spec are shown escaped, never sent to the terminal (#319)", async () => {
+		const dir = await temp();
+		const evil = `User${ESC}]0;owned${String.fromCharCode(7)}${ESC}[2J`;
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				entities: {
+					[evil]: { fields: { a: "text" } },
+					Post: { fields: { b: `Usr${ESC}[31m` } },
+				},
+			}),
+		);
+		const { io, written } = colorIo({}, dir);
+		await inDir(dir, () => run(["check"], io));
+		const text = strip(written.out + written.err);
+		expect(text).not.toContain(ESC);
+		expect(text).not.toContain(String.fromCharCode(7));
+		expect(text).toContain("User\\x1b]0;owned\\x07\\x1b[2J");
+		expect(safeText("a\u009bb\tc\nd", "\n")).toBe("a\\x9bb\\x09c\nd");
+		const s = sessionOf(colorIo().io);
+		const out = colorIo();
+		nextSteps({ ...s, io: out.io }, [`cd x${ESC}[2J`]);
+		expect(strip(out.written.out)).toContain("cd x\\x1b[2J");
+	});
+
+	test("a moving screen taller than the terminal is drawn once, not redrawn (#319)", async () => {
+		const { io, written, drawn } = richIo({ rows: 6 });
+		const s = sessionOf(io);
+		expect(s.display.motion).toBe(true);
+		const lines = Array.from({ length: 10 }, (_, i) => `line ${i}`);
+		let calls = 0;
+		await animate(
+			s,
+			() => {
+				calls++;
+				return lines;
+			},
+			30,
+		);
+		expect(drawn).toEqual([]);
+		expect(written.out).toBe(`${lines.join("\n")}\n`);
+		expect(calls).toBe(2);
 	});
 });

@@ -39,6 +39,12 @@ export interface Io {
 	readonly env?: Readonly<Record<string, string | undefined>>;
 	/** Whether standard output is a terminal. */
 	readonly isTTY: boolean;
+	/**
+	 * Whether standard error is a terminal: what `afora` writes there is
+	 * painted only then, so `2> file` gets no escape codes. Not a terminal
+	 * when left out.
+	 */
+	readonly isErrTTY?: boolean;
 	/** The directory of the project: the current directory. */
 	readonly cwd: string;
 	/**
@@ -46,8 +52,10 @@ export interface Io {
 	 * mode needs them, with `stdin.isTTY`. Without them a run is never rich.
 	 */
 	readonly terminal?: Terminal;
-	/** The width of the terminal, in columns. */
+	/** The width of the terminal, in columns (0 or missing: unknown, `COLUMNS` then 80). */
 	readonly columns?: number;
+	/** The height of the terminal, in rows (0 or missing: unknown). A moving screen taller than it is drawn once. */
+	readonly rows?: number;
 	/** The language of the machine, asked only when the flags and the environment do not say one. */
 	readonly locale?: () => string | undefined;
 }
@@ -81,6 +89,7 @@ export function processIo(): Io {
 		err: (text) => void process.stderr.write(text),
 		env: process.env,
 		isTTY: process.stdout.isTTY === true,
+		isErrTTY: process.stderr.isTTY === true,
 		cwd: process.cwd(),
 		terminal: {
 			get stdin() {
@@ -90,6 +99,7 @@ export function processIo(): Io {
 			stderr: process.stderr,
 		},
 		columns: process.stdout.columns,
+		rows: process.stdout.rows,
 		locale: machineLocale,
 	};
 }

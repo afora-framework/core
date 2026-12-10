@@ -80,10 +80,10 @@ const plural = (n: number, one: string, many: string) =>
 
 export const en: Messages = {
 	usage: "Usage",
-	usageArgs: "<command> [options]",
+	usageArgs: "<command> [flags]",
 	commands: "Commands",
 	globalFlags: "Global flags",
-	helpFoot: "afora <command> --help for the options of one command",
+	helpFoot: "afora <command> --help for the flags of one command",
 	command: {
 		check: "validate the spec",
 		generate: "write the code (to output.dir, or --out)",
@@ -138,10 +138,10 @@ export const en: Messages = {
 
 export const pt: Messages = {
 	usage: "Uso",
-	usageArgs: "<comando> [opções]",
+	usageArgs: "<comando> [flags]",
 	commands: "Comandos",
 	globalFlags: "Opções globais",
-	helpFoot: "afora <comando> --help mostra as opções de um comando",
+	helpFoot: "afora <comando> --help mostra as flags de um comando",
 	command: {
 		check: "valida a especificação",
 		generate: "escreve o código (em output.dir, ou --out)",
@@ -191,7 +191,7 @@ export const pt: Messages = {
 	unknownFlag: (name) => `opção desconhecida "${name}"`,
 	seeHelp: "afora --help lista os comandos",
 	nextSteps: "Próximos passos",
-	ready: (name) => `${name} está pronto`,
+	ready: (name) => `${name}: tudo pronto`,
 };
 
 /** The words of a language. */

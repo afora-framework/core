@@ -13,15 +13,28 @@ import type { Io } from "../io";
 import { type Display, displayOf, type ModeFlags } from "../mode";
 import { type Paint, painter } from "./theme";
 
+/** The narrowest width a screen is laid out for. */
+const MIN_COLUMNS = 20;
+
+/** The rows assumed when the terminal does not say. */
+const DEFAULT_ROWS = 24;
+
+const noop = () => {};
+
 /** A run of the interface. */
 export interface Session {
 	readonly io: Io;
 	readonly display: Display;
+	/** The painter of standard output. */
 	readonly paint: Paint;
+	/** The painter of standard error: no color when it is not a terminal (`2> file`). */
+	readonly errPaint: Paint;
 	readonly language: Language;
 	readonly m: Messages;
-	/** The width of the terminal, in columns. */
+	/** The width of the terminal, in columns: at least 20. */
 	readonly columns: number;
+	/** The height of the terminal, in rows; `undefined` when unknown. */
+	readonly rows: number | undefined;
 }
 
 /** How a session is opened. */
@@ -43,14 +56,23 @@ export function sessionOf(io: Io, options: SessionOptions = {}): Session {
 	const language = quiet
 		? "en"
 		: detectLanguage(options.lang, io.env, io.locale);
-	const columns = io.columns ?? (Number(io.env?.COLUMNS) || 80);
+	const known = (value: number | undefined) =>
+		value !== undefined && Number.isFinite(value) && value > 0
+			? Math.floor(value)
+			: undefined;
+	const columns = Math.max(
+		MIN_COLUMNS,
+		known(io.columns) ?? known(Number(io.env?.COLUMNS)) ?? 80,
+	);
 	return {
 		io,
 		display,
 		paint: painter(display.level, display.theme),
+		errPaint: painter(io.isErrTTY ? display.level : 0, display.theme),
 		language,
 		m: messagesOf(language),
 		columns,
+		rows: known(io.rows) ?? known(Number(io.env?.LINES)),
 	};
 }
 
@@ -104,11 +126,15 @@ export async function animate(
 	frame: Frame,
 	until: number | Promise<unknown>,
 ): Promise<void> {
-	if (s.display.motion) {
+	// A frame taller than the terminal cannot be redrawn in place: it would
+	// leave partial copies in the scrollback, so it is drawn once.
+	const fits =
+		frame(0, Number.POSITIVE_INFINITY).length + 2 < (s.rows ?? DEFAULT_ROWS);
+	if (s.display.motion && fits) {
 		const rich = await loadRich();
 		await rich.live(s.io, frame, until);
 		return;
 	}
-	if (typeof until !== "number") await until.catch(() => {});
+	if (typeof until !== "number") await until.then(noop, noop);
 	print(s, frame(0, Number.POSITIVE_INFINITY));
 }
