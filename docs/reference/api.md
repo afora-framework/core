@@ -5628,7 +5628,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 107 exports.
+Tier: adapters. 108 exports.
 
 ### ApplicationDescription
 
@@ -6517,6 +6517,25 @@ or by class for `operation.errors`.
 Whether `request` is signed by one of `secrets` under `options.scheme`:
 `undefined` when it is, else why not. Uses Web Crypto only, so it runs on
 Bun, Node and Workers; signatures are compared by `crypto.subtle.verify`.
+
+### webhookOptionsIssue
+
+*function* · tier: adapters · `import { webhookOptionsIssue } from "@afora/core/adapters"`
+
+Why the options of one webhook are not valid, naming them `where`;
+`undefined` when they are. The check `http({ webhooks })` makes of each
+entry, for an adapter that takes webhook options of its own: an unknown
+scheme, a `tolerance` that is not a whole number of seconds, 0 or more,
+or a `header` missing for `"hmac-sha256"`.
+
+**Example**
+
+```ts
+import { webhookOptionsIssue } from "@afora/core/adapters";
+
+webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 }, "webhook");
+// "Expected webhook.tolerance to be a whole number of seconds, 0 or more."
+```
 
 ## @afora/core/experimental
 
