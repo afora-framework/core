@@ -25,8 +25,22 @@ import createExpress, {
  * `contracts`, `debug`, `maxParts`, `context`, `auth`, `webhooks`). JSON, so
  * the stage can live in an `afora.json`. The `variables` of `context` are
  * what a middleware set in `res.locals`, else on the request (`req.user`).
+ * `bodyLimit` is the express sink's own.
  */
-export type ExpressOptions = HttpOptions;
+export interface ExpressOptions extends HttpOptions {
+	/**
+	 * The most bytes the body of a route of `webhooks` may have, read with
+	 * `express.raw()`; a larger one is a 413 `RequestBodyTooLarge` problem
+	 * and the operation does not run. 1 MiB by default, as Fastify's
+	 * `bodyLimit`.
+	 *
+	 * @default 1048576
+	 */
+	readonly bodyLimit?: number;
+}
+
+/** The default of `bodyLimit`: 1 MiB, as Fastify's. */
+const DEFAULT_BODY_LIMIT = 1024 * 1024;
 
 /**
  * What the `express` sink takes that JSON cannot hold, as the second
@@ -58,9 +72,21 @@ export interface ExpressHooks {
 
 function validate(options: ExpressOptions): string | undefined {
 	for (const key of Object.keys(options)) {
-		if (!(HTTP_OPTION_KEYS as readonly string[]).includes(key)) {
+		if (
+			key !== "bodyLimit" &&
+			!(HTTP_OPTION_KEYS as readonly string[]).includes(key)
+		) {
 			return `express has no option "${key}".`;
 		}
+	}
+	const { bodyLimit } = options;
+	if (
+		bodyLimit !== undefined &&
+		(typeof bodyLimit !== "number" ||
+			!Number.isInteger(bodyLimit) ||
+			bodyLimit < 1)
+	) {
+		return "Expected express.bodyLimit to be a whole number of bytes, 1 or more.";
 	}
 	return httpOptionsIssue(options, "express");
 }
@@ -146,6 +172,17 @@ export const RawBodyAlreadyRead = exceptionOf({
 	name: "RawBodyAlreadyRead",
 	message:
 		"A parser of the app read the body of a webhook route before the afora route: mount the afora routes before it (express.json(), express.text()...).",
+});
+
+/**
+ * The body of a route of `webhooks` is larger than the `bodyLimit` of the
+ * sink (1 MiB by default): a 413, and the operation does not run.
+ */
+export const RequestBodyTooLarge = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "RequestBodyTooLarge",
+	message: ({ limit }: { readonly limit: number }) =>
+		`The request body is larger than ${limit} bytes.`,
 });
 
 /**
@@ -241,7 +278,8 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 	name: "express",
 	validate,
 	build: (operations, options, context, hooks) => {
-		const table = compileRoutes(operations, options, context, {
+		const { bodyLimit = DEFAULT_BODY_LIMIT, ...shared } = options;
+		const table = compileRoutes(operations, shared, context, {
 			source: "express",
 			bytes: true,
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
@@ -252,7 +290,29 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 		const middlewares = hooks?.middlewares ?? [];
 		const webhooks = options.webhooks ?? {};
 		// The routes of `webhooks` verify the bytes as sent, whatever the type.
-		const raw = createExpress.raw({ type: () => true });
+		// A body over the limit is the table's 413 problem, with or without
+		// an app of the user, never the error page of Express.
+		const parse = createExpress.raw({ type: () => true, limit: bodyLimit });
+		const raw: RequestHandler = (request, response, next) => {
+			parse(request, response, (error?: unknown) => {
+				if (
+					(error as { type?: unknown } | undefined)?.type !== "entity.too.large"
+				) {
+					next(error);
+					return;
+				}
+				send(
+					response,
+					table.failure(
+						new RequestBodyTooLarge({
+							source: "express",
+							details: { limit: bodyLimit },
+						}),
+						{ status: 413, request: requestOf(request, response) },
+					),
+				);
+			});
+		};
 		for (const route of table.routes) {
 			app[route.method](
 				expressPath(route.path),
