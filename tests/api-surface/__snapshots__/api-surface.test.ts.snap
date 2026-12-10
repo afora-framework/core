@@ -2127,7 +2127,7 @@ exports[`exports of the package and their declarations 1`] = `
     "ServiceOutsideExecution: import("../../index.js").DeclaredExceptionClass<{ readonly service: string; }>",
   ],
   "ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
   ],
   "ServiceValueOf": [
     "export type ServiceValueOf<Service> = Service extends ServiceDeclaration<infer Value> ? Value : never;",
@@ -3908,7 +3908,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type ServiceFactory<Value = unknown> = (scope: ServiceScope) => Value | Promise<Value>;",
   ],
   "(internal) ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
   ],
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
@@ -5809,7 +5809,7 @@ exports[`testing entry (contract) 1`] = `
     "export type ServiceOptions = { readonly [key: string]: JsonValue; };",
   ],
   "(internal) ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
   ],
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
@@ -5956,7 +5956,7 @@ exports[`testing entry (contract) 1`] = `
     "MissingSample: import("../index.js").DeclaredExceptionClass<{ readonly key: string; readonly reason: string; }>",
   ],
   "PropertyContractOptions": [
-    "export interface PropertyContractOptions { readonly valid: readonly unknown[]; readonly invalid: readonly unknown[]; readonly stored?: readonly (readonly [ input: unknown, stored: unknown ])[]; }",
+    "export interface PropertyContractOptions { readonly valid: readonly unknown[]; readonly invalid: readonly unknown[]; readonly stored?: readonly (readonly [ input: unknown, stored: unknown ])[]; readonly converts?: readonly unknown[]; }",
   ],
   "ProviderContractOptions": [
     "export interface ProviderContractOptions { readonly transactions?: boolean; readonly keyset?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly expiry?: boolean; readonly generatedIds?: boolean; readonly schemaEvolution?: boolean; readonly schemaVersionKey?: boolean; readonly journal?: boolean; }",

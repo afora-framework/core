@@ -613,7 +613,7 @@ A failure names its case and says what to change.
 
 A package that ships a property (made with `propertyOf`, see the [custom property recipe](recipes/custom-property.md)) or a use case plugin (made with `useCasePluginOf`, see [Plugins](use-cases.md#plugins)) checks it against what records, stores and applications rely on. Both kits take the functions of your test runner first, as `providerContract` does, then what is under test, then options.
 
-`propertyContract(runner, Property, { valid, invalid, stored? })` takes inputs the property must accept, inputs it must reject, and optional pairs of an input and the value it must store:
+`propertyContract(runner, Property, { valid, invalid, stored?, converts? })` takes inputs the property must accept, inputs it must reject, optional pairs of an input and the value it must store, and, for a property with a `PropertyInput`, optional inputs of its `accepts` to give `convert`:
 
 ```ts
 import { describe, expect, it } from "bun:test";
@@ -638,12 +638,12 @@ propertyContract({ describe, it, expect }, Sku, {
 Its cases, each under its own name:
 
 - **`each valid input constructs, and safeParse and ~standard.validate give the same value`**, with no issue.
-- **`the stored value is accepted again and stays equal`.** `new P(new P(x).value).value` equals `new P(x).value`, which is what reading a row back into a record does: a `preHandle` that hashes or prefixes again fails here, with a message that names the property and both values. The pairs of `stored` are checked here too, and for a property with a `PropertyInput` (as `Password`), what `convert` gives for the demo value of `accepts` must be accepted by the property.
+- **`the stored value is accepted again and stays equal`.** `new P(new P(x).value).value` equals `new P(x).value`, which is what reading a row back into a record does: a `preHandle` that hashes or prefixes again fails here, with a message that names the property and both values. The pairs of `stored` are checked here too, and for a property with a `PropertyInput` (as `Password`), what `convert` gives must be accepted by the property, for each of `converts`, each `valid` input that `accepts` takes, and the demo value of `accepts` when it has a `default` or `examples`. With none of them, the case fails and asks for `converts`.
 - **`each invalid input is rejected, and safeParse and ~standard.validate give issues without throwing`.** The constructor throws `InvalidPropertyValue`, or another exception of layer `property` of its own (as `InvalidFile`), and `PropertyRequired` for `undefined` on a required property.
 - **`demo() and new P(Demo) give an accepted value`**, for a property with a `default` or `examples`.
 - **`with(options) keeps its flags and its static members`.** `P.with({ description: "x" })` keeps `optional`, `sensitive`, `unique`, its name, the static members of `P` (as `Password.hash`) and what it stores for each valid input.
-- **`a sensitive property is masked by toJSON() of a record that holds it`**, for a sensitive property.
-- **`the JSON Schema of a blueprint with it accepts every value it stores`.** `jsonSchemaOf` of a blueprint that holds it accepts the JSON of each stored value, so the schema written to OpenAPI and `afora.json` tools does not refuse what the property keeps. A file has no JSON and is skipped, and a reference to a schema outside the document (the meta-schema a `SchemaProperty` points to) is read as any value, so the check needs no network.
+- **`a sensitive property is masked by toJSON() of a record that holds it`**, for a sensitive property. An input stored as `undefined` (an optional property left out) has nothing to mask and is skipped.
+- **`the JSON Schema of a blueprint with it accepts every value it stores`.** `jsonSchemaOf` of a blueprint that holds it accepts the JSON of each stored value, so the schema written to OpenAPI and `afora.json` tools does not refuse what the property keeps. A value with no JSON (a file, a bigint, a symbol, a function) is skipped, and a reference to a schema outside the document (the meta-schema a `SchemaProperty` points to) is read as any value, so the check needs no network.
 
 `useCasePluginContract(runner, plugin, { target, options?, missing? })` takes a factory of a fresh repository the plugin can serve, the option objects to make use cases with (`[{}]` by default), and a factory of a repository that lacks what `requires` names. Without `missing`, it makes one from the entity of `target` without the actions `requires` names, when it names any:
 

@@ -27,6 +27,14 @@ export interface PropertyContractOptions {
 	 * `preHandle` and `afterHandle`: `[" mug-0001 ", "MUG-0001"]`.
 	 */
 	readonly stored?: readonly (readonly [input: unknown, stored: unknown])[];
+	/**
+	 * For a property with a `PropertyInput`: inputs its `accepts` takes,
+	 * given to `convert` (a plain password, say). The kit also gives it the
+	 * `valid` inputs that `accepts` takes and the demo value of `accepts`,
+	 * when it has a `default` or `examples`; it fails when none of these is
+	 * there to check.
+	 */
+	readonly converts?: readonly unknown[];
 }
 
 /** What `safeParse` and `~standard.validate` give, as the kit reads it. */
@@ -129,8 +137,9 @@ function withoutRemoteRefs(schema: unknown): unknown {
  *   give the same value, with no issue;
  * - the value it stores is accepted again and stays equal
  *   (`new P(new P(x).value).value`), as reading a row back does; for a
- *   property with a `PropertyInput`, what `convert` gives for the demo value
- *   of `accepts` is accepted by the property;
+ *   property with a `PropertyInput`, what `convert` gives is accepted by the
+ *   property, for each of `converts`, the `valid` inputs its `accepts` takes
+ *   and the demo value of `accepts` (at least one of them);
  * - each `invalid` input makes the constructor throw `InvalidPropertyValue`
  *   (`PropertyRequired` for `undefined` on a required property), and
  *   `safeParse` and `~standard.validate` give issues without throwing;
@@ -138,9 +147,11 @@ function withoutRemoteRefs(schema: unknown): unknown {
  *   a `default` or `examples`;
  * - `P.with({ description })` keeps `optional`, `sensitive`, `unique` and
  *   the static members of `P`;
- * - a sensitive property is masked by `toJSON()` of a record that holds it;
+ * - a sensitive property is masked by `toJSON()` of a record that holds it
+ *   (an input it stores as `undefined` is left out);
  * - the JSON Schema of a blueprint with the property (`jsonSchemaOf`)
- *   accepts the JSON of every value it stores.
+ *   accepts the JSON of every value it stores; a value with no JSON (a
+ *   `Blob`, a bigint, a symbol, a function) is skipped.
  *
  * `stored` adds pairs of an input and the value it must be stored as. A
  * failure names the property and says what to change. It imports nothing
@@ -178,7 +189,12 @@ export function propertyContract(
 			"propertyContract: expected a property class, made by propertyOf.",
 		);
 	}
-	const { valid, invalid, stored = [] } = options ?? ({} as never);
+	const {
+		valid,
+		invalid,
+		stored = [],
+		converts = [],
+	} = options ?? ({} as never);
 	if (!Array.isArray(valid) || valid.length === 0) {
 		throw new TypeError(
 			"propertyContract: expected options.valid to list at least one input the property accepts.",
@@ -276,22 +292,44 @@ export function propertyContract(
 				}
 			}
 			const given = propertyInputOf(P);
-			if (given !== undefined && given.accepts.type[Demo] !== undefined) {
-				const plain = (
-					given.accepts as unknown as { demo(): { readonly value: unknown } }
-				).demo().value;
-				let converted: unknown;
-				try {
-					converted = await given.convert(plain);
-				} catch (error) {
+			if (given !== undefined) {
+				const Accepts = given.accepts as unknown as {
+					new (value: unknown): unknown;
+					demo(): { readonly value: unknown };
+					readonly type: { readonly name: string; readonly [Demo]?: unknown };
+				};
+				const takes = (input: unknown): boolean => {
+					try {
+						new Accepts(input);
+						return true;
+					} catch {
+						return false;
+					}
+				};
+				const plains = [
+					...converts,
+					...valid.filter(takes),
+					...(Accepts.type[Demo] !== undefined ? [Accepts.demo().value] : []),
+				];
+				if (plains.length === 0) {
 					fail(
-						`the convert of its PropertyInput fails for the demo value of ${given.accepts.type.name}: ${describeError(error)}.`,
+						`it has a PropertyInput whose accepts (${Accepts.type.name}) takes none of the valid inputs and has no default or examples: list inputs of ${Accepts.type.name} in converts, so the kit can check what convert gives.`,
 					);
 				}
-				storedOf(
-					converted,
-					`what the convert of its PropertyInput gives for ${show(plain)},`,
-				);
+				for (const plain of plains) {
+					let converted: unknown;
+					try {
+						converted = await given.convert(plain);
+					} catch (error) {
+						fail(
+							`the convert of its PropertyInput fails for ${show(plain)}: ${describeError(error)}.`,
+						);
+					}
+					storedOf(
+						converted,
+						`what the convert of its PropertyInput gives for ${show(plain)},`,
+					);
+				}
 			}
 		});
 
@@ -425,6 +463,12 @@ export function propertyContract(
 				value: object,
 			) => { toJSON(): { readonly secret?: unknown } };
 			for (const input of valid) {
+				// An optional property left out has nothing to mask.
+				if (
+					input === undefined ||
+					storedOf(input, "the valid input") === undefined
+				)
+					continue;
 				const json = new Holder({ secret: input }).toJSON();
 				const masked = (value: unknown): boolean =>
 					value === MASK ||
@@ -454,7 +498,16 @@ export function propertyContract(
 				const value = storedOf(input, "the valid input");
 				// A file has no JSON: it travels as a part of a multipart body.
 				if (value instanceof Blob) continue;
-				const json = JSON.parse(JSON.stringify({ value }) ?? "{}") as object;
+				// Nor has a bigint, a symbol or a function: no schema describes it.
+				let text: string;
+				try {
+					text = JSON.stringify({ value });
+				} catch {
+					continue;
+				}
+				// JSON leaves out a symbol or a function: `{}`.
+				if (value !== undefined && text === "{}") continue;
+				const json = JSON.parse(text) as object;
 				if (!Value.Check(checked as never, json)) {
 					fail(
 						`its JSON Schema refuses ${show(json)}, the JSON of what it stores for ${show(input)}: OpenAPI and afora.json tools would reject a value it keeps. Schema: ${show(schema)}.`,

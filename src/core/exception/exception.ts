@@ -71,6 +71,26 @@ function queryErrorCopyOf(error: Error): Error {
 }
 
 /**
+ * The frames another process sent with an error, as the `cause` of the
+ * exception that raised it here: the trace text of a debug problem
+ * (`Exception.toString()`) read back by `remoteServiceOf`. It is not an
+ * exception, so the chain of the exception (its `origin`, `find`, `is`,
+ * `passedThrough`, and what sinks read for the status) ends where it was
+ * raised here; `trace` and `toString()` show its frames before it, in order.
+ * @internal
+ */
+export class RemoteTrace extends Error {
+	override readonly name = "RemoteTrace";
+	/** The frames, the first the outermost one, as `toString()` lists them. */
+	readonly frames: readonly ExceptionFrame[];
+
+	constructor(text: string, frames: readonly ExceptionFrame[]) {
+		super(text);
+		this.frames = Object.freeze([...frames]);
+	}
+}
+
+/**
  * An error that knows the layer it was raised in and who raised it. Passing it
  * to an upper layer (`propagate`, or a new exception with it as `cause`) keeps
  * every step in `trace`.
@@ -120,11 +140,14 @@ export class Exception<Details = unknown> extends Error {
 		return { layer, name, source, message, details };
 	}
 
-	/** Every step, from where it was first raised to this one. */
+	/**
+	 * Every step, from where it was first raised to this one; the frames
+	 * another process sent with it (see `remoteServiceOf`) come first.
+	 */
 	get trace(): readonly ExceptionFrame[] {
-		return this.chain()
-			.map((exception) => exception.frame)
-			.reverse();
+		const chain = this.chain();
+		const frames = chain.map((exception) => exception.frame);
+		return [...frames, ...remoteFramesOf(chain)].reverse();
 	}
 
 	/** The exception that was first raised. */
@@ -200,10 +223,11 @@ export class Exception<Details = unknown> extends Error {
 	}
 
 	override toString(): string {
-		return this.chain()
+		const chain = this.chain();
+		return [...chain, ...remoteFramesOf(chain)]
 			.map(
-				(exception, index) =>
-					`${index === 0 ? "" : "  <- "}${exception.name} [${exception.layer} @ ${exception.source}]: ${exception.message}`,
+				(frame, index) =>
+					`${index === 0 ? "" : "  <- "}${frame.name} [${frame.layer} @ ${frame.source}]: ${frame.message}`,
 			)
 			.join("\n");
 	}
@@ -220,6 +244,14 @@ export class Exception<Details = unknown> extends Error {
 		}
 		return chain;
 	}
+}
+
+/** The frames of the `RemoteTrace` that `chain` ends on, the outermost first. */
+function remoteFramesOf(
+	chain: readonly Exception[],
+): readonly ExceptionFrame[] {
+	const last = chain.at(-1)?.cause;
+	return last instanceof RemoteTrace ? last.frames : [];
 }
 
 /** A class declared with `exceptionOf`. */

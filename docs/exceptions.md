@@ -34,7 +34,7 @@ guard(
 );
 ```
 
-`exception.trace` lists each step from the origin, `exception.origin` is the first one raised, and `toJSON()`/`toString()` print all of it.
+`exception.trace` lists each step from the origin, `exception.origin` is the first one raised, and `toJSON()`/`toString()` print all of it. An exception raised by a call of another afora application (see [Another application as a service](use-cases.md#another-application-as-a-service)) may also carry the frames the callee sent: they come first in `trace` and last in `toString()`, but they are not exceptions, so `origin`, `is` and `find` stop at the frame of the remote call.
 
 An exception of a declared class keeps its class and its `details` as it goes up, so both checks work on what a repository, a use case or a command rejects with:
 

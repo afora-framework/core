@@ -4707,20 +4707,27 @@ service.
 
 - Each call sends the request id of the use case call in a header
   (`x-request-id` unless `requestId` says otherwise): the `requestId` of
-  its context when it has one, else one made for the call and shared by
-  its remote calls. The logger of the call writes a `remote-service` line
-  (debug) with the service, the call, the request id, the outcome and the
-  time.
+  the scope (`ServiceScope.requestId`: that of the context of the call
+  when it has one, else one made for the call), so every remote call of
+  one use case call, through any remote service and its child use cases,
+  sends the same one. The logger of the call writes a `remote-service`
+  line (debug) with the service, the call, the request id, the outcome and
+  the time.
 - A problem whose `type` names an error the contract declares is raised
   as that class (`instanceof` holds) in layer `Service`, its source the
-  remote call (`payments.Charge`). Any other failure, a transport that
-  fails included, is a `ContractCallFailed` of layer `Service` with the
-  `status` and the `problem`, its cause the error of the transport; an
-  input or a response the contract refuses is its `InvalidBlueprintValue`,
-  passed through layer `Service`.
+  remote call (`payments.Charge`), with the message and the `issues` of
+  the problem. Any other failure, a transport that fails included, is a
+  `ContractCallFailed` of layer `Service` with the `status` and the
+  `problem`, its cause the error of the transport. An input or a response
+  the contract refuses is a `ContractCallFailed` too (its cause the
+  `InvalidBlueprintValue`): a fault between two servers, a 500 whose
+  detail a sink masks, never the issues of the caller's own caller.
 - When the callee answers with the `trace` of a debug output, its frames
-  follow the frame of the remote call in the trace of the exception, so
-  it does not end at the HTTP edge.
+  follow the frame of the remote call in `trace` and `toString()`, so the
+  trace does not end at the HTTP edge. They are kept as a `RemoteTrace`
+  cause, not as exceptions: the `origin` of the exception, and the status
+  and the problem a sink gives for it, are the same with or without
+  `debug` on the callee.
 
 **Throws** {
 
@@ -6995,8 +7002,9 @@ rely on, each as a case of `runner`.
   give the same value, with no issue;
 - the value it stores is accepted again and stays equal
   (`new P(new P(x).value).value`), as reading a row back does; for a
-  property with a `PropertyInput`, what `convert` gives for the demo value
-  of `accepts` is accepted by the property;
+  property with a `PropertyInput`, what `convert` gives is accepted by the
+  property, for each of `converts`, the `valid` inputs its `accepts` takes
+  and the demo value of `accepts` (at least one of them);
 - each `invalid` input makes the constructor throw `InvalidPropertyValue`
   (`PropertyRequired` for `undefined` on a required property), and
   `safeParse` and `~standard.validate` give issues without throwing;
@@ -7004,9 +7012,11 @@ rely on, each as a case of `runner`.
   a `default` or `examples`;
 - `P.with({ description })` keeps `optional`, `sensitive`, `unique` and
   the static members of `P`;
-- a sensitive property is masked by `toJSON()` of a record that holds it;
+- a sensitive property is masked by `toJSON()` of a record that holds it
+  (an input it stores as `undefined` is left out);
 - the JSON Schema of a blueprint with the property (`jsonSchemaOf`)
-  accepts the JSON of every value it stores.
+  accepts the JSON of every value it stores; a value with no JSON (a
+  `Blob`, a bigint, a symbol, a function) is skipped.
 
 `stored` adds pairs of an input and the value it must be stored as. A
 failure names the property and says what to change. It imports nothing

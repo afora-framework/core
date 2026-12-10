@@ -1,5 +1,10 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import { compileRoutes, type HttpOptions } from "../../adapters";
+import {
+	compileRoutes,
+	type HttpOptions,
+	problemOf,
+	statusOf,
+} from "../../adapters";
 import {
 	applicationOf,
 	blueprintOf,
@@ -523,7 +528,7 @@ describe("remoteServiceOf", () => {
 		expect(error.source).toBe("Fails");
 	});
 
-	test("an input the contract refuses fails before any request, through layer Service (#314)", async () => {
+	test("an input the contract refuses fails before any request, as a ContractCallFailed of layer Service (#314)", async () => {
 		const server = paymentsServer();
 		const { Remote } = shopOf(handlerTransport(server.handler));
 		const client = await Remote.factory({
@@ -541,10 +546,192 @@ describe("remoteServiceOf", () => {
 			.Charge({ amount: "many" as never, card: "a" })
 			.catch((caught: unknown) => caught)) as Exception;
 
-		expect(error.name).toBe("InvalidBlueprintValue");
-		expect(error.passedThrough(ExceptionLayers.Service)).toBe(true);
+		expect(error).toBeInstanceOf(ContractCallFailed);
+		expect(error.layer).toBe(ExceptionLayers.Service);
 		expect(error.source).toBe("payments.Charge");
+		expect((error.cause as Exception).name).toBe("InvalidBlueprintValue");
 		expect(server.requests).toHaveLength(0);
+	});
+
+	test("the callee in debug changes neither the status, the problem nor the origin of the caller's error (#314)", async () => {
+		const issues = [
+			{ path: ["card"], code: "declined", message: "Declined by the bank." },
+		];
+		/** A callee answering Charge with a declared 400 that has issues. */
+		const callee = (debug: boolean): Transport => ({
+			send: async () =>
+				new Response(
+					JSON.stringify({
+						type: "urn:afora:exception:PaymentDeclined",
+						title: "PaymentDeclined",
+						status: 400,
+						detail: "The card was declined.",
+						layer: "use-case",
+						issues,
+						...(debug
+							? {
+									trace:
+										"PaymentDeclined [command @ Payments.charge]: The card was declined.\n  <- PaymentDeclined [use-case @ Charge]: The card was declined.",
+								}
+							: {}),
+					}),
+					{
+						status: 400,
+						headers: { "content-type": "application/problem+json" },
+					},
+				),
+		});
+		const operation = { errors: [PaymentDeclined] };
+		const seen = await Promise.all(
+			[false, true].map(async (debug) => {
+				const { Shop } = shopOf(callee(debug));
+				const error = (await new Shop.useCases.Checkout(
+					{ amount: 5, card: "declined" },
+					{ context: {} },
+				)
+					.execute()
+					.catch((caught: unknown) => caught)) as Exception;
+				const status = statusOf(error, operation);
+				return {
+					error,
+					status,
+					problem: problemOf(error, { status, operation }),
+				};
+			}),
+		);
+		const [plain, debugged] = seen as [
+			(typeof seen)[number],
+			(typeof seen)[number],
+		];
+
+		expect(plain.status).toBe(400);
+		expect(debugged.status).toBe(400);
+		expect(debugged.problem).toEqual(plain.problem);
+		expect(plain.problem).toMatchObject({ layer: "service", issues });
+		for (const { error } of seen) {
+			expect(error.origin).toBeInstanceOf(PaymentDeclined);
+			expect(error.origin.source).toBe("payments.Charge");
+			expect(error.origin.layer).toBe(ExceptionLayers.Service);
+		}
+		// The callee's frames still follow the remote frame, in order.
+		expect(
+			[...debugged.error.trace].reverse().map(({ source }) => source),
+		).toEqual(["Checkout", "payments.Charge", "Payments.charge", "Charge"]);
+		expect(debugged.error.toString().split("\n")).toHaveLength(4);
+		expect(
+			[...plain.error.trace].reverse().map(({ source }) => source),
+		).toEqual(["Checkout", "payments.Charge"]);
+	});
+
+	test("a response the contract refuses is a masked ContractCallFailed of layer Service, its cause the InvalidBlueprintValue (#314)", async () => {
+		const { Shop } = shopOf({
+			send: async () =>
+				new Response(JSON.stringify({ id: 5, amount: "many" }), {
+					status: 201,
+					headers: { "content-type": "application/json" },
+				}),
+		});
+
+		const error = (await new Shop.useCases.Checkout(
+			{ amount: 5, card: "4242" },
+			{ context: {} },
+		)
+			.execute()
+			.catch((caught: unknown) => caught)) as Exception<{ status?: number }>;
+
+		expect(error).toBeInstanceOf(ContractCallFailed);
+		// Below the frame of Checkout, the frame of the remote call.
+		const remote = error.cause as Exception<{ status?: number }>;
+		expect(remote).toBeInstanceOf(ContractCallFailed);
+		expect(remote.layer).toBe(ExceptionLayers.Service);
+		expect(remote.details.status).toBe(201);
+		expect((remote.cause as Exception).name).toBe("InvalidBlueprintValue");
+		const status = statusOf(error, { errors: [] });
+		expect(status).toBe(500);
+		const problem = problemOf(error, { status, operation: { errors: [] } });
+		expect(problem).toMatchObject({
+			title: "ContractCallFailed",
+			status: 500,
+			detail: "Internal error.",
+			layer: "service",
+		});
+		expect(problem).not.toHaveProperty("issues");
+		expect(JSON.stringify(problem)).not.toContain("amount");
+	});
+
+	test("every remote call of one use case call shares one request id, across services (#314)", async () => {
+		const server = paymentsServer();
+		const transport = handlerTransport(server.handler);
+		const Charges = remoteServiceOf("charges", { Charge }, { transport });
+		const Refunds = remoteServiceOf("refunds", { Refund }, { transport });
+		class Both extends useCaseOf({
+			name: "Both",
+			blueprint: blueprintOf(() => ({})),
+			response: blueprintOf(() => ({})),
+			dependencies: { charges: Charges, refunds: Refunds },
+		}) {
+			override async execute() {
+				await this.dependencies.charges.Charge({ amount: 1, card: "a" });
+				await this.dependencies.refunds.Refund({ charge: "ch_1" });
+				return {};
+			}
+		}
+		const App = applicationOf({
+			name: "both",
+			useCases: { Both },
+			services: { charges: Charges.factory, refunds: Refunds.factory },
+		});
+		await new App.useCases.Both({}).execute();
+		await new App.useCases.Both({}).execute();
+
+		const ids = server.requests.map((request) =>
+			request.headers.get("x-request-id"),
+		);
+		expect(ids).toHaveLength(4);
+		expect(ids[1]).toBe(ids[0] as string);
+		expect(ids[3]).toBe(ids[2] as string);
+		expect(ids[2]).not.toBe(ids[0] as string);
+
+		// A scope given by hand: its requestId is the one sent.
+		const client = await Charges.factory({
+			name: "charges",
+			context: undefined,
+			principal: undefined,
+			native: undefined,
+			requestId: "given-1",
+			logger: silent,
+			environment: () => {
+				throw new Error("no environment");
+			},
+		});
+		await client.Charge({ amount: 1, card: "a" });
+		expect(server.requests[4]?.headers.get("x-request-id")).toBe("given-1");
+	});
+
+	test("a transport function that gives something other than a transport fails the call with InvalidClientDeclaration (#314)", async () => {
+		const Odd = remoteServiceOf(
+			"payments",
+			{ Charge },
+			{ transport: () => ({}) as never },
+		);
+		const error = (await Promise.resolve()
+			.then(() =>
+				Odd.factory({
+					name: "payments",
+					context: undefined,
+					principal: undefined,
+					native: undefined,
+					logger: silent,
+					environment: () => {
+						throw new Error("no environment");
+					},
+				}),
+			)
+			.catch((caught: unknown) => caught)) as Exception<{ reason: string }>;
+
+		expect(error).toBeInstanceOf(InvalidClientDeclaration);
+		expect(error.details.reason).toContain('remoteServiceOf("payments")');
+		expect(error.details.reason).toContain("it gave object");
 	});
 
 	test("refuses what it cannot call (#314)", () => {

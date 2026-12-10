@@ -10,10 +10,11 @@ import type {
 } from "../client/types/client.interface";
 import type { AnyContract } from "../contract/types/contract.interface";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
-import { Exception } from "../exception/exception";
+import { Exception, RemoteTrace } from "../exception/exception";
 import { clock, elapsed, writeLog } from "../logger/logger";
 import { HEADER_NAME } from "./route";
 import {
+	requestIdOf,
 	type ServiceDeclaration,
 	type ServiceFactory,
 	type ServiceScope,
@@ -63,8 +64,6 @@ export interface RemoteService<
 
 /** The header `requestId: true` sends. */
 const REQUEST_ID_HEADER = "x-request-id";
-/** A request id worth sending: visible ASCII, at most 200 characters (as the HTTP sinks read it). */
-const REQUEST_ID = /^[\x21-\x7e]{1,200}$/;
 /** One frame of `Exception.toString()`: `Name [layer @ source]: message`. */
 const FRAME = /^(\S+) \[([a-z-]+) @ ([\s\S]*?)\]: ([\s\S]*)$/;
 /** What starts each frame of `Exception.toString()` after the first. */
@@ -82,23 +81,30 @@ const LAYERS: ReadonlySet<string> = new Set(Object.values(ExceptionLayers));
  *
  * - Each call sends the request id of the use case call in a header
  *   (`x-request-id` unless `requestId` says otherwise): the `requestId` of
- *   its context when it has one, else one made for the call and shared by
- *   its remote calls. The logger of the call writes a `remote-service` line
- *   (debug) with the service, the call, the request id, the outcome and the
- *   time.
+ *   the scope (`ServiceScope.requestId`: that of the context of the call
+ *   when it has one, else one made for the call), so every remote call of
+ *   one use case call, through any remote service and its child use cases,
+ *   sends the same one. The logger of the call writes a `remote-service`
+ *   line (debug) with the service, the call, the request id, the outcome and
+ *   the time.
  * - A problem whose `type` names an error the contract declares is raised
  *   as that class (`instanceof` holds) in layer `Service`, its source the
- *   remote call (`payments.Charge`). Any other failure, a transport that
- *   fails included, is a `ContractCallFailed` of layer `Service` with the
- *   `status` and the `problem`, its cause the error of the transport; an
- *   input or a response the contract refuses is its `InvalidBlueprintValue`,
- *   passed through layer `Service`.
+ *   remote call (`payments.Charge`), with the message and the `issues` of
+ *   the problem. Any other failure, a transport that fails included, is a
+ *   `ContractCallFailed` of layer `Service` with the `status` and the
+ *   `problem`, its cause the error of the transport. An input or a response
+ *   the contract refuses is a `ContractCallFailed` too (its cause the
+ *   `InvalidBlueprintValue`): a fault between two servers, a 500 whose
+ *   detail a sink masks, never the issues of the caller's own caller.
  * - When the callee answers with the `trace` of a debug output, its frames
- *   follow the frame of the remote call in the trace of the exception, so
- *   it does not end at the HTTP edge.
+ *   follow the frame of the remote call in `trace` and `toString()`, so the
+ *   trace does not end at the HTTP edge. They are kept as a `RemoteTrace`
+ *   cause, not as exceptions: the `origin` of the exception, and the status
+ *   and the problem a sink gives for it, are the same with or without
+ *   `debug` on the callee.
  *
  * @throws {@link InvalidUseCaseDeclaration} when `name` is not an identifier.
- * @throws {@link InvalidClientDeclaration} as `clientOf` does for `contracts`, and when `transport` is neither a transport nor a function or `requestId` is not a boolean or a header name.
+ * @throws {@link InvalidClientDeclaration} as `clientOf` does for `contracts`, and when `transport` is neither a transport nor a function or `requestId` is not a boolean or a header name; a `transport` function that gives something other than a transport fails the call with it.
  *
  * @example
  * ```ts
@@ -189,7 +195,20 @@ export function remoteServiceOf<
 	const factory: ServiceFactory<ClientOf<Contracts>> = async (scope) => {
 		const given =
 			typeof transport === "function" ? await transport(scope) : transport;
-		const id = requestIdOf(scope.context);
+		if (
+			typeof given !== "object" ||
+			given === null ||
+			typeof (given as Partial<Transport>).send !== "function"
+		) {
+			throw new InvalidClientDeclaration({
+				source: `${name}.transport`,
+				details: {
+					reason: `Expected the transport function of remoteServiceOf("${name}") to give a transport, such as fetchTransport({ baseUrl }); it gave ${given === null ? "null" : typeof given}.`,
+				},
+			});
+		}
+		// One request id for every remote call of the use case call.
+		const id = scope.requestId ?? requestIdOf(scope.context);
 		const client: Record<
 			string,
 			(input?: unknown, options?: object) => Promise<unknown>
@@ -198,11 +217,10 @@ export function remoteServiceOf<
 			const contract = contracts[key] as Contracts[string];
 			const source = `${name}.${key}`;
 			client[key] = async (input, callOptions) => {
-				// Whether the callee answered with a problem, and its trace.
-				let problem: { readonly trace?: string } | undefined;
+				const answer: Answer = {};
 				const sent: Transport = {
 					async send(request: TransportRequest) {
-						const response = await (given as Transport).send(
+						const response = await given.send(
 							header === undefined
 								? request
 								: {
@@ -210,13 +228,18 @@ export function remoteServiceOf<
 										headers: { ...request.headers, [header]: id },
 									},
 						);
-						if (
-							response instanceof Response &&
-							(response.headers.get("content-type") ?? "").includes(
-								"application/problem+json",
-							)
-						) {
-							problem = await problemTraceOf(response.clone() as Response);
+						if (response instanceof Response) {
+							answer.status = response.status;
+							if (
+								(response.headers.get("content-type") ?? "").includes(
+									"application/problem+json",
+								)
+							) {
+								answer.problem = true;
+								answer.trace = await problemTraceOf(
+									response.clone() as Response,
+								);
+							}
 						}
 						return response;
 					},
@@ -236,7 +259,7 @@ export function remoteServiceOf<
 					});
 					return value;
 				} catch (error) {
-					const raised = remoteErrorOf(error, contract, source, problem);
+					const raised = remoteErrorOf(error, contract, source, answer);
 					writeLog(scope.logger, "debug", "remote-service", {
 						service: name,
 						call: key,
@@ -258,100 +281,127 @@ export function remoteServiceOf<
 	}) as RemoteService<Contracts>;
 }
 
-/** The `requestId` of the context of the call when it is one worth sending, else a new one. */
-function requestIdOf(context: unknown): string {
-	const given =
-		typeof context === "object" && context !== null
-			? (context as { readonly requestId?: unknown }).requestId
-			: undefined;
-	return typeof given === "string" && REQUEST_ID.test(given)
-		? given
-		: crypto.randomUUID();
-}
-
 /** The `trace` text of a problem response, when it has one. */
-async function problemTraceOf(
-	response: Response,
-): Promise<{ readonly trace?: string }> {
+async function problemTraceOf(response: Response): Promise<string | undefined> {
 	try {
 		const body = (await response.json()) as Record<string, unknown> | null;
-		return typeof body?.trace === "string" ? { trace: body.trace } : {};
+		return typeof body?.trace === "string" ? body.trace : undefined;
 	} catch {
-		return {};
+		return undefined;
 	}
 }
 
 /**
- * The exceptions of the `trace` text of a debug problem
- * (`Exception.toString()`, one frame per line), the first the outermost; a
- * text that is not made of such frames is one frame of layer `Service`.
+ * The frames of the `trace` text of a debug problem
+ * (`Exception.toString()`, one frame per line), the first the outermost, as
+ * a `RemoteTrace`; a text that is not made of such frames is one frame of
+ * layer `Service`.
  */
-function traceChainOf(text: string, source: string): Exception {
+function remoteTraceOf(text: string, source: string): RemoteTrace {
 	const frames = text.split(FRAME_SEPARATOR).map((part) => FRAME.exec(part));
 	if (frames.some((frame) => frame === null || !LAYERS.has(frame[2] ?? ""))) {
-		return new Exception({
-			layer: ExceptionLayers.Service,
-			name: "RemoteTrace",
-			source,
-			message: text,
-			details: {},
-		});
+		return new RemoteTrace(text, [
+			{
+				layer: ExceptionLayers.Service,
+				name: "RemoteTrace",
+				source,
+				message: text,
+				details: undefined,
+			},
+		]);
 	}
-	let cause: Exception | undefined;
-	for (const frame of (frames as RegExpExecArray[]).reverse()) {
-		const [, name, layer, at, message] = frame;
-		cause = new Exception({
+	return new RemoteTrace(
+		text,
+		(frames as RegExpExecArray[]).map(([, name, layer, at, message]) => ({
 			layer: layer as ExceptionLayers,
 			name: name as string,
 			source: at as string,
 			message: message as string,
-			details: {},
-			cause,
-		});
-	}
-	return cause as Exception;
+			details: undefined,
+		})),
+	);
+}
+
+/** What the callee answered a call with, as the wrapper of its transport saw it. */
+interface Answer {
+	/** The status, once the transport gave a response. */
+	status?: number;
+	/** The `trace` of the problem the callee answered with, if any. */
+	trace?: string;
+	/** Whether the response was a problem. */
+	problem?: boolean;
 }
 
 /**
- * What a call of `source` raises for `error`: a declared error of
- * `contract` or a `ContractCallFailed` as one frame of layer `Service`
- * (of the same class), followed by the trace the callee sent, if any;
- * anything else passed through layer `Service`.
+ * What a call of `source` raises for `error`, as one frame of layer
+ * `Service` named after the remote call:
+ *
+ * - a declared error of `contract` (from a problem of the callee) is that
+ *   class, with its message and details;
+ * - a `ContractCallFailed` stays one, its cause the error of the transport;
+ * - an input or a response the contract refuses (`InvalidBlueprintValue`)
+ *   is a `ContractCallFailed` with it as its cause: the caller sent or got
+ *   what the contract does not allow, a fault between two servers, never
+ *   the issues of its own caller;
+ * - anything else that is not an exception is wrapped in layer `Service`.
+ *
+ * The trace text of a debug callee becomes a `RemoteTrace` cause of the
+ * frame, so `trace` and `toString()` show it while the chain, and the
+ * status a sink gives, stay as without it.
  */
 function remoteErrorOf(
 	error: unknown,
 	contract: AnyContract,
 	source: string,
-	problem: { readonly trace?: string } | undefined,
+	answer: Answer,
 ): Exception {
 	if (!(error instanceof Exception)) {
 		return Exception.from(error, { layer: ExceptionLayers.Service, source });
 	}
 	const exception: Exception = error;
 	const failed: boolean = (exception as unknown) instanceof ContractCallFailed;
+	const remote =
+		answer.trace === undefined
+			? undefined
+			: remoteTraceOf(answer.trace, source);
 	// A declared error comes from a problem the callee answered with; an
 	// input or a response the contract refuses never does.
 	const declared =
 		!failed &&
-		problem !== undefined &&
+		answer.problem === true &&
 		contract.errors.some((Declared) => exception instanceof Declared);
-	if (!failed && !declared) {
-		return exception.propagate({ layer: ExceptionLayers.Service, source });
+	if (failed || declared) {
+		return Reflect.construct(
+			Exception,
+			[
+				{
+					layer: ExceptionLayers.Service,
+					name: exception.name,
+					source,
+					message: exception.message,
+					details: exception.details,
+					cause: remote ?? exception.cause,
+				},
+			],
+			exception.constructor,
+		);
 	}
-	const trace = problem?.trace;
+	const answered = answer.status;
 	return Reflect.construct(
 		Exception,
 		[
 			{
 				layer: ExceptionLayers.Service,
-				name: exception.name,
+				name: ContractCallFailed.name,
 				source,
-				message: exception.message,
-				details: exception.details,
-				cause:
-					trace === undefined ? exception.cause : traceChainOf(trace, source),
+				message:
+					answered === undefined
+						? `The input of ${source} does not fit its contract.`
+						: `The response of ${source} does not fit its contract.`,
+				details: answered === undefined ? {} : { status: answered },
+				cause: exception,
 			},
 		],
-		exception.constructor,
+		ContractCallFailed,
 	);
 }

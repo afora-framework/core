@@ -22,6 +22,7 @@ import {
 	Password,
 	Phone,
 	PlainPassword,
+	PropertyInput,
 	propertyOf,
 	SchemaProperty,
 	SerialKey,
@@ -316,6 +317,94 @@ describe("propertyContract: a property with a defect fails its case (#323)", () 
 				"a sensitive property is masked by toJSON() of a record that holds it",
 			),
 		).toBeUndefined();
+	});
+
+	test("an optional sensitive property passes the mask case with undefined among its valid inputs (#323)", async () => {
+		const Hint = propertyOf({
+			name: "hint",
+			schema: Type.String(),
+			sensitive: true,
+			optional: true,
+		});
+		const results = await casesOf((given) =>
+			propertyContract(given, Hint, { valid: [undefined, "s"], invalid: [1] }),
+		);
+
+		expect(
+			[...results]
+				.filter(([, failed]) => failed !== undefined)
+				.map(([name, failed]) => `${name}: ${(failed as Error).message}`),
+		).toEqual([]);
+	});
+
+	test("the convert of a PropertyInput is checked on the valid inputs its accepts takes, and on converts, even without a demo (#323)", async () => {
+		// The plain form, with no default and no examples: no demo to convert.
+		const Plain = propertyOf({
+			name: "plain",
+			schema: Type.String({ pattern: "^[a-z]+$" }),
+		});
+		const keyOf = (convert: (plain: string) => string) =>
+			class extends propertyOf({
+				name: "key",
+				schema: Type.String({ pattern: "^k:[a-z]+$" }),
+			}) {
+				static readonly [PropertyInput] = {
+					accepts: Plain,
+					convert: async (plain: unknown) => convert(plain as string),
+				};
+			};
+		const Good = keyOf((plain) => `k:${plain}`);
+		const Broken = keyOf((plain) => plain.toUpperCase());
+		const failuresOf = async (
+			Property: ReturnType<typeof keyOf>,
+			options: Parameters<typeof propertyContract>[2],
+		) =>
+			[
+				...(await casesOf((given) =>
+					propertyContract(given, Property, options),
+				)),
+			]
+				.filter(([, failed]) => failed !== undefined)
+				.map(([name, failed]) => [name, (failed as Error).message]);
+
+		expect(
+			await failuresOf(Good, {
+				valid: ["k:abc"],
+				invalid: ["abc"],
+				converts: ["abc"],
+			}),
+		).toEqual([]);
+		expect(
+			await failuresOf(Broken, {
+				valid: ["k:abc"],
+				invalid: ["abc"],
+				converts: ["abc"],
+			}),
+		).toEqual([
+			[
+				ROUND_TRIP,
+				expect.stringContaining(
+					'Property "key": what the convert of its PropertyInput gives for "abc", "ABC" is refused',
+				),
+			],
+		]);
+		// Nothing to give convert: the case says what to list.
+		expect(
+			await failuresOf(Good, { valid: ["k:abc"], invalid: ["abc"] }),
+		).toEqual([
+			[ROUND_TRIP, expect.stringContaining("list inputs of plain in converts")],
+		]);
+	});
+
+	test("a value with no JSON form is skipped by the JSON Schema case, never a raw error (#323)", async () => {
+		const Big = propertyOf({ name: "big", schema: Type.BigInt() });
+		const results = await casesOf((given) =>
+			propertyContract(given, Big, { valid: [1n, 2n], invalid: ["1"] }),
+		);
+		const failed = results.get(
+			"the JSON Schema of a blueprint with it accepts every value it stores",
+		);
+		expect(failed).toBeUndefined();
 	});
 
 	test("refuses what it cannot run (#323)", () => {
