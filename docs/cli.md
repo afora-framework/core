@@ -343,6 +343,51 @@ Prints the versions of `@afora/cli`, `@afora/codegen` and `@afora/mcp` (`not ins
 bunx afora --version
 ```
 
+## Start a project: create-afora
+
+`create-afora` makes a new project from a template: `bun create afora` and `npm create afora` run it. It is a package of its own, not a command of `afora`: it is run once, before a project has any dependency. It uses the interface of `afora` (`@afora/cli/ui`), so in a terminal it shows the banner, a select of the templates with the arrows, the copy as a step and a box of next steps; outside one it prints plain text.
+
+```bash
+bun create afora my-app
+bun create afora my-app --template drizzle --install
+npm create afora@latest my-app -- --template dynamodb   # npm passes flags after --
+```
+
+With `bun create`, give the long flags (`--template`, `--yes`, `--version`): bun does not pass `-t`, `-y` and `-v` on to `create-afora`.
+
+```text
+create-afora <name> [--template memory|drizzle|dynamodb] [--yes] [--install] [--plain] [--lang en|pt] [--no-motion]
+```
+
+| Flag                               | What it does                                                                                         |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `<name>`                           | the directory made in the current one, and the `name` of its `package.json`                          |
+| `-t`, `--template`                 | `memory`, `drizzle` or `dynamodb`; without it, a terminal asks with a select                         |
+| `-y`, `--yes`                      | `memory` when `--template` is not given, without asking: for scripts and agents                      |
+| `--install`                        | runs `install` of the package manager that ran `create-afora` in the new directory, and nothing else |
+| `--plain`, `--lang`, `--no-motion` | as for `afora` ([In a terminal](#in-a-terminal)); plain output is English                            |
+| `-h`, `--help`, `-v`, `--version`  | the usage, or the version of `create-afora`                                                          |
+
+**Exit codes.** `0` when the project is written. `1` when it is refused or fails: then nothing is written, unless the install failed after the copy (the project stays, and the output of the install is printed). `2` for a command used wrongly, with the usage on standard error: no name or two names, an unknown flag or template (with the template it likely meant), a `--lang` that is not `en` or `pt`, and no `--template` nor `--yes` when there is no terminal to ask in (standard input or output is not one, or `CI`, `NO_COLOR`, `TERM=dumb`, `--plain`), so a script never waits for an answer.
+
+**What it refuses**, with exit `1` and no file written:
+
+- a name that is not what npm takes for a new unscoped package (1 to 214 characters, lowercase letters, digits, `-`, `.` and `_`, starting with a letter or a digit, not a module built into Node such as `http`; the same list on Bun and Node, so `ws` or `bun` are taken), so one with a path separator, a scope, `.` or `..` is refused too;
+- a target that is not empty (the message lists what is there, the first ten names), a file at the target, and a symbolic link at the target, to a directory or to nothing;
+- `--install` when `npm_config_user_agent` names none of `bun`, `npm`, `pnpm` and `yarn`: it runs only the package manager that ran it, read from the first word of that variable, and never one it guesses.
+
+It never writes into the target and never follows a symbolic link: it copies the template into a new directory beside the target (`mkdtemp`, `.<name>-create-afora-XXXXXX`), each directory made without `recursive` and each file written with the `wx` flag, then renames that directory to the target. A rename replaces only an empty directory and does not follow a link, so a target that became a link, a file or a directory with something in it after the check gets nothing, and the command exits `1`. A copy that fails partway removes its directory: nothing is left behind. It makes no network call and runs no script of the template; `--install` is the one command it runs, without a shell (except on Windows, where `npm` is `npm.cmd`), with the arguments `install`.
+
+**The templates.** Each is a small, complete project with the domain of the [quick start](../README.md#quick-start), a `User` and a `Register` use case served on Hono, so the three can be compared. Each has an `afora.json` whose `$schema` is `./node_modules/@afora/codegen/afora.schema.json`, the code `afora generate` gives for it (committed, under `src/domain/`), a `package.json` (with `@afora/cli` and `@afora/codegen`, which holds the `$schema` and must be a direct dependency for pnpm to put it in `node_modules`) with the scripts `check` (`afora check && afora generate --check`), `generate` (`afora generate`), `typecheck`, `test` and `start`, a `tsconfig.json`, one test, a short README and a `.gitignore`. The scripts pass no catalog flag: the catalogs come from the `"afora"` fields of the packages ([Catalogs](#catalogs)). The `@afora/*` versions are those of the release that published `create-afora` (the exact version for a prerelease), never `latest` resolved when it runs. The projects run on Bun (`bun test`, `Bun.serve`, `bun:sqlite`); the code of `memory` and `dynamodb` also builds for Node.
+
+| Template   | Stores in                                                                                                                                                                           | Files besides the common ones                                                                                                                                                                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memory`   | memory (`inMemory`)                                                                                                                                                                 | None                                                                                                                                                                                                                                                           |
+| `drizzle`  | SQLite through `@afora/drizzle`, as the provider `sqlite` of the project's own `"afora"` field (`drizzleTableOf`, `dialect: "sqlite"`), so `generate` writes `src/domain/schema.ts` | `src/db.ts` (`bun:sqlite`, applies the migrations), `drizzle.config.ts`, `drizzle/` (the migration of drizzle-kit, committed), `pnpm-workspace.yaml` (lets pnpm 10 and 11 run the install script of esbuild, which drizzle-kit uses), the script `db:generate` |
+| `dynamodb` | one table through `@afora/dynamodb`, DynamoDB Local in development; its command has no transaction, which DynamoDB cannot run                                                       | `src/dynamodb.ts` (the table and the client), `scripts/create-table.ts` (the table and its five GSIs), the script `db:create`                                                                                                                                  |
+
+The common files: `.gitignore`, `.yarnrc.yml` (`nodeLinker: node-modules`, so Yarn 2 and later make the `node_modules` that `afora` and Bun read), `README.md`, `afora.json`, `package.json`, `tsconfig.json`, `src/hash-password.ts`, `src/server.ts`, `src/domain/*.ts` (`application`, `commands`, `entities`, `exceptions`, `index`, `outputs`, `repositories`, `use-cases`) and `tests/accounts.test.ts`. The flags, the exit codes and these file lists are the contract of `create-afora`; the text it prints is not. Its test makes each template in a temporary directory from the packages of the repository, runs `check` and `generate` (the generated files must equal the committed ones), the type check and the tests of the template, and runs the application of `memory` and `dynamodb` built for Node 22.
+
 ## Aliases: afora-codegen and afora-mcp
 
 `@afora/codegen` keeps its `afora-codegen` binary and `@afora/mcp` its `afora-mcp`, with the same arguments, the same output and the same exit codes: `afora-codegen <command>` is `afora <command>` for every command but `mcp`, and `afora-mcp` is `afora mcp`. Their usage names the `afora` equivalent, and the hints of a command (`run afora generate`, `write it with afora schema lock`) name the command that was typed. Nothing is deprecated.
