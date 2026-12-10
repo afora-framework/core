@@ -1,4 +1,10 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadCatalog } from "./catalog-module";
@@ -15,6 +21,23 @@ import { extractSpec } from "./extract";
 import { generate, InvalidSpecError } from "./generate";
 import { AGENTS, type Agent, APP_REFERENCE, applyPlan, initPlan } from "./init";
 import { loadSpec, SpecLoadError } from "./load";
+import {
+	DEFAULT_MAX_BYTES,
+	DEFAULT_TIMEOUT,
+	fetchDocument,
+	isUrlReference,
+	urlProblem,
+} from "./remote-fetch";
+import {
+	lineDiff,
+	remoteDocumentIssues,
+	remoteDocumentsOfPin,
+	remoteFiles,
+	remotePinOf,
+	remotePinPath,
+	remotePinText,
+	remotesOf,
+} from "./remotes";
 import {
 	changeLine,
 	lockOfApplication,
@@ -37,7 +60,7 @@ import {
 	type ValidatorsResult,
 } from "./validators";
 import { generateApplicationValidators } from "./validators/application";
-import { writeGenerated } from "./write";
+import { confinePath, writeGenerated } from "./write";
 
 /** The usage of `afora-codegen`; `afora` of `@afora/cli` runs the same commands. */
 export const USAGE = `afora-codegen: generate @afora/core code from an afora.json
@@ -307,73 +330,6 @@ async function validators(args: string[]): Promise<number> {
 	return 0;
 }
 
-/** The most bytes `client --from <url>` reads, unless `--max-bytes` says otherwise. */
-const DEFAULT_MAX_BYTES = 1_000_000;
-/** The most milliseconds `client --from <url>` waits for the whole answer, unless `--timeout` says otherwise. */
-const DEFAULT_TIMEOUT = 30_000;
-
-/** The text of the answer of `url`, at most `limit` bytes; why not, as `reason`. */
-async function fetchText(
-	url: string,
-	limit: number,
-	timeout: number,
-): Promise<{ readonly text: string } | { readonly reason: string }> {
-	// One deadline for the answer and its body; a redirect is followed only to http(s), as fetch does.
-	const signal = AbortSignal.timeout(timeout);
-	const failed = (error: unknown) => ({
-		reason: signal.aborted
-			? `${url} did not answer in ${timeout} ms (--timeout).`
-			: `${url} could not be fetched: ${error instanceof Error ? error.message : String(error)}`,
-	});
-	let response: Response;
-	try {
-		response = await fetch(url, {
-			headers: { accept: "application/json" },
-			signal,
-		});
-	} catch (error) {
-		return failed(error);
-	}
-	if (!response.ok) {
-		await response.body?.cancel().catch(() => {});
-		return { reason: `${url} answered ${response.status}.` };
-	}
-	const tooLarge = {
-		reason: `${url} answered more than ${limit} bytes (--max-bytes).`,
-	};
-	const declared = Number(response.headers.get("content-length"));
-	if (Number.isFinite(declared) && declared > limit) {
-		await response.body?.cancel().catch(() => {});
-		return tooLarge;
-	}
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	if (response.body) {
-		const reader = response.body.getReader();
-		try {
-			for (;;) {
-				const { done, value } = await reader.read();
-				if (done) break;
-				size += value.byteLength;
-				if (size > limit) {
-					await reader.cancel().catch(() => {});
-					return tooLarge;
-				}
-				chunks.push(value);
-			}
-		} catch (error) {
-			return failed(error);
-		}
-	}
-	const bytes = new Uint8Array(size);
-	let at = 0;
-	for (const chunk of chunks) {
-		bytes.set(chunk, at);
-		at += chunk.byteLength;
-	}
-	return { text: new TextDecoder().decode(bytes) };
-}
-
 /**
  * `client --from`: writes the client of a spec file, or of the contracts a
  * server serves at a URL, which is only ever read as JSON; gives the exit code.
@@ -403,17 +359,23 @@ async function client(args: string[]): Promise<number> {
 		);
 		return 2;
 	}
-	const remote = /^https?:\/\//i.test(from);
-	if (!remote && /^[a-z][a-z0-9+.-]*:\/\//i.test(from)) {
+	const remote = isUrlReference(from);
+	if (remote && !/^https?:/i.test(from)) {
 		console.error(
 			`client --from reads an http(s) URL or a file, not ${from}.\n\n${usage()}`,
 		);
 		return 2;
 	}
+	// The rules of every read of the network: https, or http to the machine itself.
+	const refused = remote ? urlProblem(from) : undefined;
+	if (refused !== undefined) {
+		console.error(`${refused} Nothing was written.`);
+		return 1;
+	}
 	let spec: unknown;
 	let extended: Awaited<ReturnType<typeof loadSpec>>["extended"] = {};
 	if (remote) {
-		const answer = await fetchText(from, limit, timeout);
+		const answer = await fetchDocument(from, { maxBytes: limit, timeout });
 		if ("reason" in answer) {
 			console.error(`${answer.reason} Nothing was written.`);
 			return 1;
@@ -623,6 +585,160 @@ async function init(args: string[]): Promise<number> {
 	return 0;
 }
 
+/** Whether `file` is a pin of remotes that `generate` wrote. */
+function isRemotePin(file: string): boolean {
+	if (!existsSync(file)) return false;
+	try {
+		const pin = JSON.parse(readFileSync(file, "utf8"));
+		return (
+			typeof pin === "object" &&
+			pin !== null &&
+			pin.lockVersion === 1 &&
+			typeof pin.remotes === "object"
+		);
+	} catch {
+		return false;
+	}
+}
+
+/** The limits of a read of the network, from `--max-bytes` and `--timeout`; `undefined` when one is not a whole number above 0. */
+function limitsOf(
+	maxBytes: string | undefined,
+	timeout: string | undefined,
+): { readonly maxBytes: number; readonly timeout: number } | undefined {
+	const limit = maxBytes === undefined ? DEFAULT_MAX_BYTES : Number(maxBytes);
+	const wait = timeout === undefined ? DEFAULT_TIMEOUT : Number(timeout);
+	if (!Number.isInteger(limit) || limit < 1) return undefined;
+	if (!Number.isInteger(wait) || wait < 1) return undefined;
+	return { maxBytes: limit, timeout: wait };
+}
+
+/** The documents the pin of the spec at `file` holds for its remotes; prints why not and gives `undefined`. Reads no network. */
+function pinnedDocuments(
+	file: string,
+	spec: Spec,
+): Record<string, Record<string, unknown>> | undefined {
+	const pinFile = remotePinPath(file);
+	const { documents, issues } = remoteDocumentsOfPin(
+		remotesOf(spec),
+		existsSync(pinFile) ? readFileSync(pinFile, "utf8") : undefined,
+		pinFile,
+		bin,
+	);
+	if (issues.length > 0) {
+		report(issues);
+		return undefined;
+	}
+	return documents;
+}
+
+/**
+ * `check` for the remotes of a spec, without the network: the pin holds a
+ * document for each, of the same reference and unchanged (its hash), and
+ * the files generated from it are those on disk; prints a diff for each
+ * that differs.
+ */
+async function remotesMatchPin(file: string, spec: Spec): Promise<boolean> {
+	const documents = pinnedDocuments(file, spec);
+	if (documents === undefined) return false;
+	let dir = (spec.output?.dir ?? "src/domain").replace(/^\.\//, "");
+	while (dir.endsWith("/")) dir = dir.slice(0, -1);
+	const root = dirname(file);
+	let differ = 0;
+	for (const [name, remote] of Object.entries(remotesOf(spec))) {
+		const { files } = remoteFiles(
+			name,
+			remote,
+			documents[name] as Record<string, unknown>,
+			dir,
+		);
+		for (const generated of files) {
+			const confined = await confinePath(root, generated.path);
+			const absolute = confined.ok ? confined.absolute : undefined;
+			const current =
+				absolute !== undefined && existsSync(absolute)
+					? readFileSync(absolute, "utf8")
+					: undefined;
+			if (current === generated.contents) continue;
+			differ++;
+			console.error(lineDiff(generated.path, current, generated.contents));
+		}
+	}
+	if (differ > 0) {
+		console.error(
+			`${differ} file${differ === 1 ? "" : "s"} of the remotes differ${differ === 1 ? "s" : ""} from the pin ${remotePinPath(file)}: run ${bin} generate, and review the diff.`,
+		);
+		return false;
+	}
+	return true;
+}
+
+/**
+ * Reads the contracts document of each remote of the spec at `file`: from
+ * its URL (through \`fetchDocument\`: https only, a size limit, a timeout,
+ * no redirect to another origin) or from a JSON file inside the project,
+ * then checks it as data (\`remoteDocumentIssues\`). Prints why one cannot
+ * be used and gives \`undefined\`: then nothing is written.
+ */
+async function readRemotes(
+	file: string,
+	spec: Spec,
+	limits: { readonly maxBytes: number; readonly timeout: number },
+): Promise<Record<string, Record<string, unknown>> | undefined> {
+	const documents: Record<string, Record<string, unknown>> = {};
+	const root = dirname(file);
+	let failed = false;
+	for (const [name, remote] of Object.entries(remotesOf(spec))) {
+		let text: string;
+		if (isUrlReference(remote.spec)) {
+			const answer = await fetchDocument(remote.spec, limits);
+			if ("reason" in answer) {
+				console.error(`remotes.${name}: ${answer.reason}`);
+				failed = true;
+				continue;
+			}
+			text = answer.text;
+		} else {
+			const confined = await confinePath(root, remote.spec);
+			if (!confined.ok) {
+				console.error(`remotes.${name}: ${remote.spec} is ${confined.reason}.`);
+				failed = true;
+				continue;
+			}
+			if (!existsSync(confined.absolute)) {
+				console.error(`remotes.${name}: ${remote.spec} does not exist.`);
+				failed = true;
+				continue;
+			}
+			const stats = statSync(confined.absolute);
+			if (!stats.isFile() || stats.size > limits.maxBytes) {
+				console.error(
+					`remotes.${name}: ${remote.spec} is ${stats.isFile() ? `more than ${limits.maxBytes} bytes (--max-bytes)` : "not a file"}.`,
+				);
+				failed = true;
+				continue;
+			}
+			text = readFileSync(confined.absolute, "utf8");
+		}
+		let document: unknown;
+		try {
+			document = JSON.parse(text);
+		} catch {
+			console.error(`remotes.${name}: ${remote.spec} is not JSON.`);
+			failed = true;
+			continue;
+		}
+		const issues = remoteDocumentIssues(document, name);
+		if (issues.length > 0) {
+			report(issues);
+			failed = true;
+			continue;
+		}
+		documents[name] = document as Record<string, unknown>;
+	}
+	return failed ? undefined : documents;
+}
+
 /** How `main` is run. */
 export interface MainOptions {
 	/**
@@ -644,8 +760,17 @@ export async function main(
 	try {
 		if (command === "check" || command === "generate") {
 			const out = flag(args, "--out");
+			const maxBytes = flag(args, "--max-bytes");
+			const timeoutFlag = flag(args, "--timeout");
 			const checkOnly = command === "generate" && args.includes("--check");
 			if (checkOnly) args.splice(args.indexOf("--check"), 1);
+			const limits = limitsOf(maxBytes, timeoutFlag);
+			if (limits === undefined) {
+				console.error(
+					`--max-bytes and --timeout are whole numbers (bytes and milliseconds), 1 or more.\n\n${usage()}`,
+				);
+				return 2;
+			}
 			const catalogs = await catalogOptions(args);
 			const options = catalogs.options;
 			const file = resolve(args[0] ?? "afora.json");
@@ -658,14 +783,30 @@ export async function main(
 				report(issues);
 				return 1;
 			}
+			const remotes = remotesOf(spec);
+			const hasRemotes = Object.keys(remotes).length > 0;
+			const pinFile = remotePinPath(file);
 			if (command === "check") {
+				if (hasRemotes && !(await remotesMatchPin(file, spec))) return 1;
 				console.log(`${file} is valid.`);
 				return 0;
+			}
+			// Only generate reads the network, and only for the remotes; --check reads the pin.
+			let documents: Record<string, Record<string, unknown>> = {};
+			if (hasRemotes) {
+				const read = checkOnly
+					? pinnedDocuments(file, spec)
+					: await readRemotes(file, spec, limits);
+				if (read === undefined) {
+					console.error("Nothing was written.");
+					return 1;
+				}
+				documents = read;
 			}
 			const files = generate(
 				out ? { ...spec, output: { dir: out } } : spec,
 				extended,
-				options,
+				hasRemotes ? { ...options, remotes: documents } : options,
 			);
 			const result = await writeGenerated(dirname(file), files, {
 				dryRun: checkOnly,
@@ -690,7 +831,29 @@ export async function main(
 			}
 			for (const path of result.written) console.log(`wrote ${path}`);
 			for (const path of result.removed) console.log(`removed ${path}`);
-			if (result.written.length === 0 && result.removed.length === 0) {
+			let pinWritten = false;
+			if (!hasRemotes && isRemotePin(pinFile)) {
+				// The spec names no remote any more: its pin goes with its services.
+				rmSync(pinFile);
+				console.log(`removed ${pinFile}`);
+				pinWritten = true;
+			}
+			if (hasRemotes) {
+				const text = remotePinText(remotePinOf(remotes, documents));
+				const current = existsSync(pinFile)
+					? readFileSync(pinFile, "utf8")
+					: undefined;
+				if (current !== text) {
+					writeFileSync(pinFile, text);
+					console.log(`wrote ${pinFile}`);
+					pinWritten = true;
+				}
+			}
+			if (
+				result.written.length === 0 &&
+				result.removed.length === 0 &&
+				!pinWritten
+			) {
 				console.log("Everything is up to date.");
 			}
 			return 0;

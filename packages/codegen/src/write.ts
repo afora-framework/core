@@ -145,6 +145,30 @@ export async function writeGenerated(
 	const orphans: { path: string; absolute: string }[] = [];
 	const dirs = new Set(files.map((file) => dirname(file.path)));
 	const kept = new Set(files.map((file) => file.path));
+	// The services of the remotes live in `remotes/` beside the application.
+	const remoteDirs = new Set<string>();
+	for (const dir of dirs) {
+		const app = dir === "." ? "application.ts" : `${dir}/application.ts`;
+		if (kept.has(app))
+			remoteDirs.add(dir === "." ? "remotes" : `${dir}/remotes`);
+	}
+	for (const dir of remoteDirs) {
+		const dirAbsolute = await check(dir, false);
+		const listed = dirAbsolute
+			? await readdir(dirAbsolute).catch(() => [] as string[])
+			: [];
+		for (const name of listed.filter((name) => name.endsWith(".ts")).sort()) {
+			const path = `${dir}/${name}`;
+			if (kept.has(path)) continue;
+			const absolute = await check(path, false);
+			if (!absolute) continue;
+			const stats = await exists(absolute);
+			if (!stats?.isFile()) continue;
+			if (isGenerated(await readFile(absolute, "utf8"))) {
+				orphans.push({ path, absolute });
+			}
+		}
+	}
 	for (const dir of dirs) {
 		// The fixed files, and the file of each use case a hand-written class needs.
 		const dirAbsolute = await check(dir, false);
