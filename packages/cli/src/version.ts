@@ -84,17 +84,21 @@ export function satisfies(version: string, range: string): boolean | undefined {
 	if (!target) return undefined;
 	const text = range.trim();
 	if (text === "*" || text === "") return target.pre.length === 0;
-	const match = /^(>=|\^)?\s*(.+)$/.exec(text);
-	const bound = match ? parseVersion(match[2] as string) : undefined;
-	if (!match || !bound) return undefined;
+	const operator = text.startsWith(">=")
+		? ">="
+		: text.startsWith("^")
+			? "^"
+			: "";
+	const bound = parseVersion(text.slice(operator.length).trim());
+	if (!bound) return undefined;
 	if (
 		target.pre.length > 0 &&
 		!(bound.pre.length > 0 && sameCore(target, bound))
 	)
 		return false;
 	const above = compare(target, bound) >= 0;
-	if (match[1] === ">=") return above;
-	if (match[1] === "^") {
+	if (operator === ">=") return above;
+	if (operator === "^") {
 		const [major, minor] = bound.core;
 		if (major !== 0) return above && target.core[0] === major;
 		if (minor !== 0)

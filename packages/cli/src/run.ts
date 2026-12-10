@@ -40,6 +40,33 @@ const packageOf = (specifier: string): string =>
 		.slice(0, specifier.startsWith("@") ? 2 : 1)
 		.join("/");
 
+/**
+ * The package whose manifest `message` names after ` in `
+ * (`... in <p>/node_modules/@afora/core/package.json imported from ...`):
+ * the segments after the last `node_modules` of that path, one or two for a
+ * scoped name. Plain string work, so a long message costs one pass.
+ */
+function manifestPackageOf(message: string): string | undefined {
+	const start = message.indexOf(" in ");
+	if (start === -1) return undefined;
+	const end = message.indexOf("package.json", start);
+	if (end === -1) return undefined;
+	const parts = message
+		.slice(start + 4, end)
+		.split(/[\\/]/)
+		.filter((part) => part !== "");
+	const at = parts.lastIndexOf("node_modules");
+	if (at === -1) return undefined;
+	const first = parts[at + 1];
+	if (first === undefined) return undefined;
+	if (!first.startsWith("@"))
+		return parts.length === at + 2 ? first : undefined;
+	const second = parts[at + 2];
+	return second !== undefined && parts.length === at + 3
+		? `${first}/${second}`
+		: undefined;
+}
+
 /** Why a package could not be loaded, as `missingPackageOf` tells it. */
 type MissingReason =
 	/** Not installed. */
@@ -67,11 +94,7 @@ export function missingPackageOf(
 	const code = (error as { code?: unknown } | null)?.code;
 	const message = error instanceof Error ? error.message : String(error);
 	if (code === "ERR_PACKAGE_PATH_NOT_EXPORTED") {
-		const manifest =
-			/ in (?:.*[\\/])?node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)[\\/]package\.json/.exec(
-				message,
-			);
-		const name = manifest?.[1]?.replace("\\", "/");
+		const name = manifestPackageOf(message);
 		return name === undefined ? undefined : { name, reason: "old" };
 	}
 	const named = /cannot find (?:package|module) ['"]([^'"]+)['"]/i.exec(
