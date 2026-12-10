@@ -1,0 +1,6 @@
+# esbuild, which drizzle-kit uses, runs its install script: pnpm 11 reads
+# allowBuilds, pnpm 10 onlyBuiltDependencies. Other package managers ignore this file.
+allowBuilds:
+  esbuild: true
+onlyBuiltDependencies:
+  - esbuild

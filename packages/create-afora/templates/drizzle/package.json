@@ -21,6 +21,7 @@
 	},
 	"devDependencies": {
 		"@afora/cli": "27.1.0-beta.2",
+		"@afora/codegen": "27.1.0-beta.2",
 		"@types/bun": "^1.4.5",
 		"drizzle-kit": "^0.31.11"
 	},

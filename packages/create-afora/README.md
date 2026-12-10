@@ -7,6 +7,8 @@ bun create afora my-app
 npm create afora@latest my-app   # npm passes flags after --: npm create afora@latest my-app -- --template drizzle
 ```
 
+With `bun create`, give the long flags (`--template`, `--yes`, `--version`): bun does not pass `-t`, `-y` and `-v` on.
+
 In a terminal it asks for the template with a select; `--template` chooses it and `--yes` takes `memory`, without asking. Without a terminal (a script, CI, an agent) one of the two is required: it exits `2` instead of waiting.
 
 ## The templates
@@ -17,7 +19,7 @@ In a terminal it asks for the template with a select; `--template` chooses it an
 | `drizzle`  | SQLite through [`@afora/drizzle`](../drizzle/README.md), with the migrations of drizzle-kit |
 | `dynamodb` | one table through [`@afora/dynamodb`](../dynamodb/README.md), DynamoDB Local in development |
 
-Each holds an `afora.json` (with its `$schema`, for an editor), the code `afora generate` gives for it under `src/domain/`, a server, one test, a `tsconfig.json`, a short README and a `.gitignore`, and a `package.json` whose scripts are `check` (`afora check && afora generate --check`), `generate`, `typecheck`, `test` and `start`. The `@afora/*` versions are those of the release of this package. The projects run on Bun.
+Each holds an `afora.json` (with its `$schema`, for an editor), the code `afora generate` gives for it under `src/domain/`, a server, one test, a `tsconfig.json`, a short README, a `.gitignore` and a `.yarnrc.yml` (Yarn 2 and later with a `node_modules`), and a `package.json` whose scripts are `check` (`afora check && afora generate --check`), `generate`, `typecheck`, `test` and `start`. The `@afora/*` versions are those of the release of this package. The projects run on Bun.
 
 ## Flags
 

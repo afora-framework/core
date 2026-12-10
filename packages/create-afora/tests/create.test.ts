@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	chmodSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	rmdirSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -142,32 +144,85 @@ describe("refusals", () => {
 		expect(listing(join(cwd, "app"))).toEqual(["src"]);
 	});
 
-	test("a symbolic link that appears inside the target during the copy is not followed: the copy stops and nothing is written through it (#320)", async () => {
+	test("a target changed into a symbolic link after the check gets nothing, and nothing is written through the link (#320)", async () => {
 		const cwd = await temp();
 		const elsewhere = await temp();
 		const target = join(cwd, "app");
 		mkdirSync(target);
-		symlinkSync(elsewhere, join(target, "src"));
+		const exists = await checkTarget(target);
+		// The empty target is swapped for a link between the check and the copy.
+		rmdirSync(target);
+		symlinkSync(elsewhere, target);
+
 		await expect(
 			copyTemplate(join(TEMPLATES_DIR, "memory"), target, {
 				name: "app",
-				exists: true,
+				exists,
 			}),
-		).rejects.toMatchObject({ code: "EEXIST" });
+		).rejects.toThrow();
 		expect(readdirSync(elsewhere)).toEqual([]);
+		expect(lstatSync(target).isSymbolicLink()).toBe(true);
+		// The copy made beside the target is removed.
+		expect(readdirSync(cwd)).toEqual(["app"]);
+	});
 
-		// A link at the path of a file is not written through either.
-		const other = join(cwd, "other");
-		mkdirSync(other);
-		const outside = join(elsewhere, "afora.json");
-		symlinkSync(outside, join(other, "afora.json"));
+	test("a target that gets files or a link inside it after the check is left as it is, and run exits 1 (#320)", async () => {
+		const cwd = await temp();
+		const elsewhere = await temp();
+		const target = join(cwd, "app");
+		mkdirSync(target);
+		const exists = await checkTarget(target);
+		symlinkSync(elsewhere, join(target, "src"));
+
 		await expect(
-			copyTemplate(join(TEMPLATES_DIR, "memory"), other, {
-				name: "other",
-				exists: true,
+			copyTemplate(join(TEMPLATES_DIR, "memory"), target, {
+				name: "app",
+				exists,
 			}),
-		).rejects.toMatchObject({ code: "EEXIST" });
-		expect(existsSync(outside)).toBe(false);
+		).rejects.toThrow();
+		expect(readdirSync(elsewhere)).toEqual([]);
+		expect(readdirSync(target)).toEqual(["src"]);
+		expect(readdirSync(cwd)).toEqual(["app"]);
+	});
+
+	test("a copy that fails partway leaves nothing behind: no target, no partial files (#320)", async () => {
+		const cwd = await temp();
+		const templates = await temp();
+		const template = join(templates, "memory");
+		mkdirSync(join(template, "src"), { recursive: true });
+		writeFileSync(join(template, "a.txt"), "first");
+		writeFileSync(join(template, "src", "b.txt"), "second");
+		writeFileSync(join(template, "z.txt"), "unreadable");
+		chmodSync(join(template, "z.txt"), 0o000);
+		try {
+			const { io, written } = ioOf(cwd);
+			expect(
+				await run(["app", "--template", "memory"], io, {
+					templatesDir: templates,
+				}),
+			).toBe(1);
+			expect(written.err).toContain("create-afora:");
+			expect(readdirSync(cwd)).toEqual([]);
+
+			// With an empty target that exists: it stays empty.
+			mkdirSync(join(cwd, "app"));
+			expect(
+				await run(["app", "--template", "memory"], ioOf(cwd).io, {
+					templatesDir: templates,
+				}),
+			).toBe(1);
+			expect(readdirSync(cwd)).toEqual(["app"]);
+			expect(readdirSync(join(cwd, "app"))).toEqual([]);
+		} finally {
+			chmodSync(join(template, "z.txt"), 0o644);
+		}
+	});
+
+	test("a project made into an existing empty directory or a new one has the usual mode, not that of mkdtemp", async () => {
+		const cwd = await temp();
+		expect(await run(["app", "--yes"], ioOf(cwd).io)).toBe(0);
+		const mode = lstatSync(join(cwd, "app")).mode & 0o777;
+		expect(mode).toBe(0o777 & ~process.umask());
 	});
 
 	test.each([
@@ -182,6 +237,8 @@ describe("refusals", () => {
 		["café", "may hold only"],
 		["app\u001b[2J", "may hold only"],
 		["http", "built into Node"],
+		["child_process", "built into Node"],
+		["a~b", "may hold only"],
 		["node_modules", "reserves"],
 		[".", "start with"],
 		["..", "start with"],
@@ -203,12 +260,16 @@ describe("refusals", () => {
 		},
 	);
 
-	test("valid names are taken (#320)", () => {
+	test("valid names are taken, the same on Bun and Node (#320)", () => {
 		for (const name of [
 			"app",
 			"my-app",
 			"app.v2",
-			"a_b~c",
+			"a_b.c",
+			// Built into Bun, not into Node: the answer is the same on both.
+			"bun",
+			"ws",
+			"undici",
 			"2026-app",
 			"a".repeat(214),
 		])
@@ -407,9 +468,8 @@ describe("the templates", () => {
 				0,
 			);
 			const dir = join(cwd, "my-app");
-			const expected = (await templateFiles(join(TEMPLATES_DIR, template)))
-				.map((file) => file.to)
-				.sort();
+			const mapped = await templateFiles(join(TEMPLATES_DIR, template));
+			const expected = mapped.map((file) => file.to).sort();
 
 			expect(await filesUnder(dir)).toEqual(expected);
 			expect(expected).toContain(".gitignore");
@@ -418,11 +478,41 @@ describe("the templates", () => {
 				readFileSync(join(dir, "package.json"), "utf8"),
 			);
 			expect(manifest.name).toBe("my-app");
-			for (const file of expected) {
-				if (file === "package.json" || file === ".gitignore") continue;
-				expect(readFileSync(join(dir, file)), file).toEqual(
-					readFileSync(join(TEMPLATES_DIR, template, file)),
+			expect(expected).toContain(".yarnrc.yml");
+			for (const file of mapped) {
+				if (file.to === "package.json") continue;
+				expect(readFileSync(join(dir, file.to)), file.to).toEqual(
+					readFileSync(join(TEMPLATES_DIR, template, file.from)),
 				);
+			}
+		},
+	);
+
+	test.each(TEMPLATE_NAMES)(
+		"%s works with yarn 2+, pnpm and its $schema: .yarnrc.yml with node-modules, @afora/codegen listed (#320)",
+		async (template) => {
+			const cwd = await temp();
+			expect(await run(["app", "--template", template], ioOf(cwd).io)).toBe(0);
+			const dir = join(cwd, "app");
+			expect(readFileSync(join(dir, ".yarnrc.yml"), "utf8")).toMatch(
+				/^nodeLinker: node-modules$/m,
+			);
+			expect(existsSync(join(dir, "_yarnrc.yml"))).toBe(false);
+			// The $schema of afora.json is in @afora/codegen: with an isolated linker
+			// (pnpm) it is in node_modules only as a direct dependency.
+			const manifest = JSON.parse(
+				readFileSync(join(dir, "package.json"), "utf8"),
+			);
+			expect(manifest.devDependencies["@afora/codegen"]).toBe(
+				manifest.devDependencies["@afora/cli"],
+			);
+			if (template === "drizzle") {
+				const workspace = readFileSync(
+					join(dir, "pnpm-workspace.yaml"),
+					"utf8",
+				);
+				expect(workspace).toMatch(/^allowBuilds:\n {2}esbuild: true$/m);
+				expect(workspace).toMatch(/^onlyBuiltDependencies:\n {2}- esbuild$/m);
 			}
 		},
 	);

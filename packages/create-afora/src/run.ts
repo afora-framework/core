@@ -34,10 +34,12 @@ import {
 /** The usage, printed by `--help` and after a misuse. */
 export const USAGE = `Usage: create-afora <name> [--template ${TEMPLATE_NAMES.join("|")}] [--yes] [--install]
 
-  bun create afora my-app
+  bun create afora my-app --template drizzle
   npm create afora@latest my-app -- --template drizzle
 
-Makes the directory <name> in the current one, from a template.
+Makes the directory <name> in the current one, from a template. With bun
+create, give the long flags (--template, --yes, --version): bun does not pass
+-t, -y and -v on.
 
 Options:
   -t, --template <name>  ${TEMPLATE_NAMES.join(", ")}
@@ -236,7 +238,7 @@ export async function run(
 				: []),
 		]);
 	} catch (error) {
-		return refusal(s, error);
+		return refusal(s, error, target);
 	}
 
 	const pm = invoker ?? "bun";
@@ -305,13 +307,19 @@ function fail(s: Session, message: string): number {
 	return 1;
 }
 
-function refusal(s: Session, error: unknown): number {
+function refusal(s: Session, error: unknown, target?: string): number {
 	if (error instanceof Refusal) return fail(s, error.message);
 	const code = (error as NodeJS.ErrnoException).code;
-	if (code === "EEXIST")
+	if (
+		target !== undefined &&
+		(code === "EEXIST" ||
+			code === "ENOTEMPTY" ||
+			code === "ENOTDIR" ||
+			code === "EISDIR")
+	)
 		return fail(
 			s,
-			`${(error as NodeJS.ErrnoException).path ?? "a path"} appeared while the template was copied: create-afora stopped and overwrote nothing.`,
+			`${target} changed while the template was copied (it is no longer a new or empty directory): create-afora wrote nothing there and removed its copy.`,
 		);
 	return fail(s, (error as Error).message);
 }

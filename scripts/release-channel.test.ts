@@ -551,6 +551,8 @@ describe("setVersion", () => {
 			},
 			devDependencies: {
 				"@afora/cli": "27.0.0-rc.1",
+				// The $schema of afora.json resolves through it under pnpm.
+				"@afora/codegen": "27.0.0-rc.1",
 				"drizzle-kit": "^0.31.11",
 			},
 			afora: {
@@ -576,7 +578,11 @@ describe("setVersion", () => {
 		expect(JSON.parse(after)).toMatchObject({
 			version: "0.1.0",
 			dependencies: { "drizzle-orm": "^0.45.4" },
-			devDependencies: { "@afora/cli": "27.1.0-beta.3" },
+			devDependencies: {
+				"@afora/cli": "27.1.0-beta.3",
+				"@afora/codegen": "27.1.0-beta.3",
+				"drizzle-kit": "^0.31.11",
+			},
 			afora: manifest.afora,
 		});
 		expect(read(root, "packages/create-afora").version).toBe("27.1.0-beta.3");

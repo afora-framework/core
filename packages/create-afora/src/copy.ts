@@ -1,12 +1,16 @@
 import {
+	chmod,
 	lstat,
 	mkdir,
+	mkdtemp,
 	readdir,
 	readFile,
+	rename,
+	rm,
 	rmdir,
 	writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { RENAMED } from "./templates";
 
 /** A file of a template: its path in the template and in the project, with `/`. */
@@ -87,14 +91,17 @@ export async function templateFiles(dir: string): Promise<TemplateFile[]> {
 }
 
 /**
- * Copies the template in `from` into `target`, which `checkTarget` allowed:
- * the directory is made when it does not exist, each directory of the
- * template is made with `mkdir` (never `recursive`, so one that appeared in
- * the meantime, a symbolic link included, fails) and each file is written
- * with the `wx` flag, which never overwrites and never follows a link at
- * its path. `name` replaces the `name` of package.json. A failure removes
- * the directory create-afora made, when it is still empty, and is thrown.
- * Gives the paths written, relative to `target`.
+ * Copies the template in `from` to `target`, which `checkTarget` allowed,
+ * without writing into `target` itself: the files go to a new directory
+ * beside it (`mkdtemp`, `.<name>-create-afora-XXXXXX`), each directory made
+ * without `recursive` and each file written with the `wx` flag, which never
+ * overwrites and never follows a link. The finished directory is then
+ * renamed to `target`. A rename replaces only an empty directory and never
+ * follows a symbolic link at `target` (it fails on a link, a file or a
+ * directory that is not empty), so a target that changed after the check
+ * gets nothing. A failure removes the new directory and everything in it,
+ * and is thrown; `target` is left as it was. `name` replaces the `name` of
+ * package.json. Gives the paths written, relative to `target`.
  */
 export async function copyTemplate(
 	from: string,
@@ -102,16 +109,20 @@ export async function copyTemplate(
 	options: { readonly name: string; readonly exists: boolean },
 ): Promise<string[]> {
 	const files = await templateFiles(from);
-	if (!options.exists) await mkdir(target);
-	const made = new Set<string>();
+	const staging = await mkdtemp(
+		join(dirname(target), `.${basename(target)}-create-afora-`),
+	);
 	const written: string[] = [];
 	try {
+		// mkdtemp makes it 0700; a project directory gets the usual mode.
+		await chmod(staging, 0o777 & ~process.umask());
+		const made = new Set<string>();
 		for (const file of files) {
 			const parts = file.to.split("/");
 			for (let i = 1; i < parts.length; i++) {
 				const dir = parts.slice(0, i).join("/");
 				if (made.has(dir)) continue;
-				await mkdir(join(target, dir));
+				await mkdir(join(staging, dir));
 				made.add(dir);
 			}
 			let content: string | Buffer = await readFile(join(from, file.from));
@@ -120,13 +131,39 @@ export async function copyTemplate(
 				manifest.name = options.name;
 				content = `${JSON.stringify(manifest, null, "\t")}\n`;
 			}
-			await writeFile(join(target, file.to), content, { flag: "wx" });
+			await writeFile(join(staging, file.to), content, { flag: "wx" });
 			written.push(file.to);
 		}
+		await moveInto(staging, target, options.exists);
 	} catch (error) {
-		if (written.length === 0 && made.size === 0 && !options.exists)
-			await rmdir(target).catch(() => {});
+		await rm(staging, { recursive: true, force: true }).catch(() => {});
 		throw error;
 	}
 	return written;
+}
+
+/**
+ * Renames `staging` to `target`. On POSIX a rename replaces an empty
+ * directory; Windows refuses one that exists, so there the empty directory
+ * `checkTarget` allowed is removed first (`rmdir` removes only an empty
+ * directory, or a link itself, never what a link points to).
+ */
+async function moveInto(
+	staging: string,
+	target: string,
+	exists: boolean,
+): Promise<void> {
+	try {
+		await rename(staging, target);
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (
+			process.platform !== "win32" ||
+			!exists ||
+			(code !== "EPERM" && code !== "EEXIST")
+		)
+			throw error;
+		await rmdir(target);
+		await rename(staging, target);
+	}
 }

@@ -50,7 +50,8 @@ export const TEMPLATES_DIR = fileURLToPath(
 	new URL("../templates/", import.meta.url),
 );
 
-/** Files stored under another name, since npm leaves a .gitignore out of a package. */
+/** Files stored under another name, since npm leaves a .gitignore out of a package (and a dotfile is easy to drop). */
 export const RENAMED: Readonly<Record<string, string>> = {
 	_gitignore: ".gitignore",
+	"_yarnrc.yml": ".yarnrc.yml",
 };
