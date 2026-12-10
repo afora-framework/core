@@ -200,6 +200,18 @@
         "@opentelemetry/api": "^1.9.0",
       },
     },
+    "packages/payments": {
+      "name": "@afora/payments",
+      "version": "27.1.0-beta.2",
+      "devDependencies": {
+        "@types/bun": "^1.4.4",
+        "typebox": "^1.4.3",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.1.0-beta.2",
+        "typebox": "^1",
+      },
+    },
     "packages/ws": {
       "name": "@afora/ws",
       "version": "27.1.0-beta.2",
@@ -240,6 +252,8 @@
     "@afora/mvc": ["@afora/mvc@workspace:packages/mvc"],
 
     "@afora/otel": ["@afora/otel@workspace:packages/otel"],
+
+    "@afora/payments": ["@afora/payments@workspace:packages/payments"],
 
     "@afora/ws": ["@afora/ws@workspace:packages/ws"],
 

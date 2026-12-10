@@ -20,6 +20,7 @@ export const CATALOG_PACKAGES: Readonly<Record<string, string>> = {
 	elysia: "src/index.ts",
 	ws: "src/index.ts",
 	mcp: "src/index.ts",
+	payments: "src/std.ts",
 };
 
 const KEYS = ["providers", "stages", "policies", "services"] as const;

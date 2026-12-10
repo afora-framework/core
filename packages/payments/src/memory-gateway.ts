@@ -1,0 +1,315 @@
+import type { MoneyValue } from "@afora/core";
+import { PaymentDeclined, PaymentNotFound } from "./exceptions";
+import { paymentGatewayOf } from "./gateway";
+import { card, pix } from "./methods";
+import { brCodeOf, randomAlphanumeric, txidOf } from "./pix";
+import type {
+	Payment,
+	PaymentCapabilities,
+	PaymentCapability,
+	PaymentEvent,
+	PaymentGateway,
+	PaymentIntent,
+	PaymentWebhookRequest,
+	Refund,
+	Subscription,
+} from "./types";
+import {
+	base64Of,
+	hmacSha256,
+	jsonBodyOf,
+	requestOf,
+	verifiedOrThrow,
+} from "./webhook";
+
+/** What {@link memoryGateway} takes. */
+export interface MemoryGatewayOptions {
+	/** The methods it takes; `card` and `pix` by default. */
+	readonly methods?: readonly ("card" | "pix")[];
+	/** The capabilities it declares; all by default. */
+	readonly capabilities?: readonly PaymentCapability[];
+	/** The secret of its webhooks (`whsec_` and base64), signed as Standard Webhooks. */
+	readonly webhookSecret?: string;
+	/** Whether a charge is declined; none is by default. */
+	decline?(intent: PaymentIntent): boolean;
+}
+
+/** What {@link MemoryGateway.webhookOf} takes besides the events. */
+export interface MemoryWebhookOptions {
+	/** Seconds since the epoch; now by default. */
+	readonly timestamp?: number;
+	/** The secret to sign with; the gateway's by default. */
+	readonly secret?: string;
+}
+
+/** The in-memory gateway, with what a test uses to move a payment along. */
+export interface MemoryGateway
+	extends PaymentGateway<typeof card | typeof pix> {
+	/** The payer pays: `paid`, or `authorized` for a card charged with `capture: "manual"`. */
+	pay(paymentId: string): Payment;
+	/** The payment fails. */
+	fail(paymentId: string): Payment;
+	/** The calls that reached its own code, after the checks of `paymentGatewayOf`. */
+	calls(): readonly string[];
+	/** A webhook request carrying `events`, signed as this gateway signs. */
+	webhookOf(
+		events: readonly PaymentEvent[],
+		options?: MemoryWebhookOptions,
+	): Promise<PaymentWebhookRequest>;
+}
+
+const DEFAULT_SECRET = `whsec_${btoa("afora-memory-gateway-webhook-key")}`;
+
+interface Stored {
+	payment: Payment;
+	readonly manual: boolean;
+}
+
+const zero = (amount: MoneyValue): MoneyValue => ({
+	amount: 0,
+	currency: amount.currency,
+});
+
+/**
+ * A payment gateway in memory, for `card` and `pix`, with every capability
+ * and no network: what a test gives a use case as
+ * `execute({ payments: memoryGateway() })`. `pay(id)` and `fail(id)` move a
+ * payment as a payer would, and `webhookOf(events)` signs a webhook its
+ * `verifyWebhook` trusts. Each call gives a new, empty gateway.
+ */
+export function memoryGateway(
+	options: MemoryGatewayOptions = {},
+): MemoryGateway {
+	const payments = new Map<string, Stored>();
+	const subscriptions = new Map<string, Subscription>();
+	const calls: string[] = [];
+	const secret = options.webhookSecret ?? DEFAULT_SECRET;
+	const declared = new Set(
+		options.capabilities ?? [
+			"capture",
+			"refund",
+			"subscribe",
+			"cancel",
+			"verifyWebhook",
+		],
+	);
+	const methodNames = options.methods ?? ["card", "pix"];
+	const methods = [card, pix].filter((method) =>
+		methodNames.includes(method.name),
+	);
+	let sequence = 0;
+
+	const stored = (id: string): Stored => {
+		const found = payments.get(id);
+		if (found === undefined) {
+			throw new PaymentNotFound({
+				source: "memory",
+				details: { gateway: "memory", id },
+			});
+		}
+		return found;
+	};
+	const update = (id: string, change: Partial<Payment>): Payment => {
+		const entry = stored(id);
+		entry.payment = { ...entry.payment, ...change };
+		return entry.payment;
+	};
+
+	const all: PaymentCapabilities = {
+		async capture(payment, amount) {
+			calls.push("capture");
+			stored(payment.id);
+			return update(payment.id, { status: "paid", captured: amount });
+		},
+		async refund(payment, { amount, id }) {
+			calls.push("refund");
+			const current = stored(payment.id).payment;
+			const refunded = current.refunded.amount + amount.amount;
+			update(payment.id, {
+				refunded: { amount: refunded, currency: amount.currency },
+				status:
+					refunded >= current.captured.amount ? "refunded" : current.status,
+			});
+			const refund: Refund = {
+				id,
+				paymentId: payment.id,
+				method: payment.method,
+				amount,
+				status: "succeeded",
+			};
+			return refund;
+		},
+		async subscribe(plan, customer) {
+			calls.push("subscribe");
+			sequence += 1;
+			const subscription: Subscription = {
+				id: `sub_memory_${sequence}`,
+				plan,
+				customer,
+				status: "active",
+			};
+			subscriptions.set(subscription.id, subscription);
+			return subscription;
+		},
+		async cancel(subscriptionId) {
+			calls.push("cancel");
+			const found = subscriptions.get(subscriptionId);
+			if (found === undefined) {
+				throw new PaymentNotFound({
+					source: "memory",
+					details: { gateway: "memory", id: subscriptionId },
+				});
+			}
+			const cancelled: Subscription = { ...found, status: "cancelled" };
+			subscriptions.set(subscriptionId, cancelled);
+			return cancelled;
+		},
+		async verifyWebhook(request) {
+			calls.push("verifyWebhook");
+			await verifiedOrThrow(
+				"memory",
+				{ scheme: "standard-webhooks" },
+				[secret],
+				request,
+			);
+			const body = jsonBodyOf("memory", request) as { events?: unknown };
+			return Array.isArray(body.events) ? (body.events as PaymentEvent[]) : [];
+		},
+	};
+	const capabilities: PaymentCapabilities = {};
+	for (const name of declared) {
+		Object.assign(capabilities, { [name]: all[name as PaymentCapability] });
+	}
+
+	const gateway = paymentGatewayOf({
+		name: "memory",
+		methods,
+		capabilities,
+		async charge(intent) {
+			calls.push("charge");
+			if (options.decline?.(intent)) {
+				throw new PaymentDeclined({
+					source: "memory",
+					details: { gateway: "memory", reason: "declined by the test" },
+				});
+			}
+			sequence += 1;
+			const amount = intent.amount;
+			if (intent.method === "pix") {
+				const input = intent.input as {
+					txid?: string;
+					expiresIn?: number;
+					dueDate?: string;
+				};
+				const txid = input.txid ?? txidOf();
+				if (payments.has(txid)) {
+					throw new PaymentDeclined({
+						source: "memory",
+						details: { gateway: "memory", reason: "the txid is taken" },
+					});
+				}
+				payments.set(txid, {
+					manual: false,
+					payment: {
+						id: txid,
+						method: "pix",
+						status: "pending",
+						amount,
+						captured: zero(amount),
+						refunded: zero(amount),
+						...(intent.reference === undefined
+							? {}
+							: { reference: intent.reference }),
+					},
+				});
+				const expiresAt =
+					input.dueDate !== undefined
+						? `${input.dueDate}T23:59:59.000Z`
+						: new Date(
+								Date.now() + (input.expiresIn ?? 3600) * 1000,
+							).toISOString();
+				return {
+					id: txid,
+					status: "pending",
+					instructions: {
+						txid,
+						brCode: brCodeOf({
+							url: `pix.memory.example/qr/v2/${txid}`,
+							amount,
+							merchantName: "AFORA MEMORY",
+							merchantCity: "SAO PAULO",
+						}),
+						expiresAt,
+					},
+				};
+			}
+			const id = `pay_memory_${sequence}`;
+			const manual =
+				(intent.input as { capture?: string }).capture === "manual";
+			payments.set(id, {
+				manual,
+				payment: {
+					id,
+					method: "card",
+					status: "pending",
+					amount,
+					captured: zero(amount),
+					refunded: zero(amount),
+					...(intent.reference === undefined
+						? {}
+						: { reference: intent.reference }),
+				},
+			});
+			return {
+				id,
+				status: "pending",
+				instructions: {
+					redirectUrl: `https://pay.memory.example/checkout/${id}`,
+				},
+			};
+		},
+		async find(id) {
+			calls.push("find");
+			return stored(id).payment;
+		},
+	});
+
+	const memory: MemoryGateway = {
+		...gateway,
+		pay(paymentId) {
+			const entry = stored(paymentId);
+			const { payment } = entry;
+			if (payment.method === "pix") {
+				const stamp = new Date().toISOString().replace(/\D/g, "").slice(0, 12);
+				return update(paymentId, {
+					status: "paid",
+					captured: payment.amount,
+					endToEndId: `E00000000${stamp}${randomAlphanumeric(11)}`,
+				});
+			}
+			return entry.manual
+				? update(paymentId, { status: "authorized" })
+				: update(paymentId, { status: "paid", captured: payment.amount });
+		},
+		fail: (paymentId) => update(paymentId, { status: "failed" }),
+		calls: () => [...calls],
+		async webhookOf(events, webhook = {}) {
+			const body = JSON.stringify({ events });
+			const id = `msg_${randomAlphanumeric(16)}`;
+			const timestamp = String(
+				webhook.timestamp ?? Math.floor(Date.now() / 1000),
+			);
+			const key = (webhook.secret ?? secret).replace(/^whsec_/, "");
+			const signature = await hmacSha256(
+				Uint8Array.from(atob(key), (char) => char.charCodeAt(0)),
+				`${id}.${timestamp}.${body}`,
+			);
+			return requestOf(body, {
+				"webhook-id": id,
+				"webhook-timestamp": timestamp,
+				"webhook-signature": `v1,${base64Of(signature)}`,
+			});
+		},
+	};
+	return Object.freeze(memory);
+}
