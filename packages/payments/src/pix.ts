@@ -145,6 +145,7 @@ export function readBrCode(text: string): BrCode {
 	}
 	const fields = fieldsOf(text.slice(0, crcAt), "The BR Code");
 	const byId = uniqueOf(fields, "the BR Code");
+	if (byId.has("63")) fail("field 63 (CRC) comes only as the last field.");
 	if (fields[0]?.id !== "00" || fields[0].value !== "01") {
 		fail("field 00 (payload format) must come first, valued 01.");
 	}
@@ -163,6 +164,12 @@ export function readBrCode(text: string): BrCode {
 	const url = inner.get("25");
 	if (key === undefined && url === undefined) {
 		fail("field 26 has neither a key (01) nor a location (25).");
+	}
+	if (key !== undefined && url !== undefined) {
+		fail("field 26 has both a key (01) and a location (25).");
+	}
+	if (url !== undefined && initiation !== "12") {
+		fail("a location (26/25) makes the BR Code dynamic: field 01 must be 12.");
 	}
 	if (byId.get("52") === undefined) fail("field 52 (category) is missing.");
 	if (byId.get("53") !== "986") fail("field 53 (currency) must be 986, BRL.");

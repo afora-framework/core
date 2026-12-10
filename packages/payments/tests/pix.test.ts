@@ -154,4 +154,53 @@ describe("Pix by the specification", () => {
 			expect(() => readBrCode(code)).toThrow(InvalidBrCode);
 		}
 	});
+
+	test("field 63 comes only last, and a location needs a dynamic BR Code (#316)", () => {
+		const field = (id: string, value: string) =>
+			`${id}${String(value.length).padStart(2, "0")}${value}`;
+		const signed = (payload: string) =>
+			`${payload}6304${crc16(`${payload}6304`)}`;
+		const gui = field("00", "br.gov.bcb.pix");
+		const tail =
+			field("52", "0000") +
+			field("53", "986") +
+			field("58", "BR") +
+			field("59", "LOJA") +
+			field("60", "SAO PAULO");
+		const location = field("26", gui + field("25", "pix.example/qr/1"));
+		// A dynamic BR Code: 01 is 12.
+		expect(
+			readBrCode(
+				signed(field("00", "01") + field("01", "12") + location + tail),
+			).initiation,
+		).toBe("dynamic");
+		// A location with 01 absent or 11 is refused.
+		for (const initiation of ["", field("01", "11")]) {
+			expect(() =>
+				readBrCode(signed(field("00", "01") + initiation + location + tail)),
+			).toThrow(InvalidBrCode);
+		}
+		// A key and a location together are refused.
+		expect(() =>
+			readBrCode(
+				signed(
+					field("00", "01") +
+						field("01", "12") +
+						field("26", gui + field("01", "k") + field("25", "pix.example/q")) +
+						tail,
+				),
+			),
+		).toThrow(InvalidBrCode);
+		// Field 63 inside the body is refused, even with a good final CRC.
+		expect(() =>
+			readBrCode(
+				signed(
+					field("00", "01") +
+						field("26", gui + field("01", "key-a")) +
+						field("63", "ABCD") +
+						tail,
+				),
+			),
+		).toThrow(InvalidBrCode);
+	});
 });

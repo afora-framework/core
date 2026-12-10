@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
+	card,
 	InvalidPaymentDeclaration,
 	InvalidPaymentRequest,
 	InvalidPaymentResponse,
+	type Payment,
+	paymentGatewayOf,
+	paymentRouterOf,
 } from "@afora/payments";
 import { apiPix, stripe } from "@afora/payments/std";
 import { memoryGateway } from "@afora/payments/testing";
@@ -72,13 +76,13 @@ describe("the limits rest on the payment the gateway holds", () => {
 		]);
 	});
 
-	test("two refunds at once of the whole amount: the memory gateway's own cap refuses the second (#316)", async () => {
+	test("two refunds at once of the whole amount run one after the other: the second is refused (#316)", async () => {
 		const memory = memoryGateway();
 		const charge = await memory.charge(cardIntent);
 		memory.pay(charge.id);
 		const paid = await memory.find(charge.id);
-		// Both read the payment before either is made: the checks of
-		// paymentGatewayOf pass for both, and the gateway's own code refuses one.
+		// Capture and refund of one payment run one at a time in the process:
+		// the second reads the payment after the first refund and is refused.
 		const results = await Promise.allSettled([
 			memory.refund(paid, { amount: BRL(1000) }),
 			memory.refund(paid, { amount: BRL(1000) }),
@@ -93,7 +97,6 @@ describe("the limits rest on the payment the gateway holds", () => {
 				InvalidPaymentRequest,
 		).toBe(true);
 		expect(memory.calls().filter((call) => call === "refund")).toEqual([
-			"refund",
 			"refund",
 		]);
 		expect((await memory.find(charge.id)).refunded).toEqual(BRL(1000));
@@ -242,13 +245,30 @@ describe("Stripe refund events by status", () => {
 		}
 	});
 
-	test("a succeeded refund, created or updated, is a refunded event (#316)", async () => {
-		for (const type of ["refund.created", "refund.updated"]) {
-			const events = await gateway.verifyWebhook(
-				stripeWebhookOf(eventOf(type, "succeeded"), { timestamp: now() }),
-			);
-			expect(events.map((each) => each.type)).toEqual(["refunded"]);
-		}
+	test("one refund gives one refunded event: created succeeded, or updated from another status to succeeded (#316)", async () => {
+		const typesOf = async (body: string) =>
+			(
+				await gateway.verifyWebhook(stripeWebhookOf(body, { timestamp: now() }))
+			).map((each) => each.type);
+		const updated = (previous: unknown) =>
+			JSON.stringify({
+				...refundCreated,
+				id: "evt_refund_updated",
+				type: "refund.updated",
+				data: {
+					object: { ...refundCreated.data.object, status: "succeeded" },
+					...(previous === undefined ? {} : { previous_attributes: previous }),
+				},
+			});
+		expect(await typesOf(eventOf("refund.created", "succeeded"))).toEqual([
+			"refunded",
+		]);
+		// Created succeeded, then updated for another field: no second event.
+		expect(await typesOf(updated({ metadata: {} }))).toEqual([]);
+		expect(await typesOf(updated(undefined))).toEqual([]);
+		expect(await typesOf(updated({ status: "succeeded" }))).toEqual([]);
+		// Created pending, then succeeded: the update is the event.
+		expect(await typesOf(updated({ status: "pending" }))).toEqual(["refunded"]);
 	});
 });
 
@@ -308,5 +328,129 @@ describe("webhook options are checked when the adapter is made", () => {
 				secrets: [API_PIX_WEBHOOK_SECRET],
 			})(),
 		).toBeDefined();
+	});
+});
+
+describe("concurrency and what find gives", () => {
+	/** A third-party gateway with no cap of its own and a slow provider. */
+	function naive() {
+		const store = new Map<string, Payment>();
+		let sequence = 0;
+		return {
+			store,
+			gateway: paymentGatewayOf({
+				name: "naive",
+				methods: [card],
+				async charge(intent) {
+					const id = `p${++sequence}`;
+					store.set(id, {
+						id,
+						method: "card",
+						status: "paid",
+						amount: intent.amount,
+						captured: intent.amount,
+						refunded: { amount: 0, currency: intent.amount.currency },
+					});
+					return {
+						id,
+						status: "paid",
+						instructions: { redirectUrl: "https://x.example/" },
+					};
+				},
+				async find(id) {
+					return structuredClone(store.get(id) as Payment);
+				},
+				capabilities: {
+					async refund(payment, { amount, id }) {
+						await new Promise((resolve) => setTimeout(resolve, 10));
+						const held = store.get(payment.id) as Payment;
+						store.set(payment.id, {
+							...held,
+							refunded: {
+								amount: held.refunded.amount + amount.amount,
+								currency: amount.currency,
+							},
+						});
+						return {
+							id,
+							paymentId: payment.id,
+							method: "card",
+							amount,
+							status: "succeeded",
+						};
+					},
+				},
+			}),
+		};
+	}
+
+	test("three whole refunds at once on a gateway with no cap of its own refund the captured amount once (#316)", async () => {
+		const { store, gateway } = naive();
+		const charge = await gateway.charge(cardIntent);
+		const paid = await gateway.find(charge.id);
+		const results = await Promise.allSettled([
+			gateway.refund(paid),
+			gateway.refund(paid),
+			gateway.refund(paid),
+		]);
+		expect(results.filter((each) => each.status === "fulfilled").length).toBe(
+			1,
+		);
+		expect(store.get(charge.id)?.refunded).toEqual(BRL(1000));
+	});
+
+	test("find giving nothing, a malformed payment or another id is InvalidPaymentResponse (#316)", async () => {
+		const given: Payment = {
+			id: "p1",
+			method: "card",
+			status: "paid",
+			amount: BRL(1000),
+			captured: BRL(1000),
+			refunded: BRL(0),
+		};
+		for (const answer of [
+			null,
+			{ ...given, captured: undefined },
+			{ ...given, id: "p2" },
+		]) {
+			const gateway = paymentGatewayOf({
+				name: "liar",
+				methods: [card],
+				charge: async () => ({
+					id: "p1",
+					status: "paid",
+					instructions: { redirectUrl: "https://x.example/" },
+				}),
+				find: async () => answer as unknown as Payment,
+				capabilities: {
+					async refund(payment, { amount, id }) {
+						return {
+							id,
+							paymentId: payment.id,
+							method: "card",
+							amount,
+							status: "succeeded",
+						};
+					},
+				},
+			});
+			await expect(gateway.refund(given)).rejects.toBeInstanceOf(
+				InvalidPaymentResponse,
+			);
+			await expect(gateway.find("p1")).rejects.toBeInstanceOf(
+				InvalidPaymentResponse,
+			);
+		}
+	});
+
+	test("has(capture, method) follows the method: no capture for Pix, on a gateway and a router (#316)", () => {
+		const memory = memoryGateway();
+		expect(memory.has("capture")).toBe(true);
+		expect(memory.has("capture", "card")).toBe(true);
+		expect(memory.has("capture", "pix")).toBe(false);
+		expect(memory.has("refund", "pix")).toBe(true);
+		const router = paymentRouterOf({ card: memory, pix: memory });
+		expect(router.has("capture", "pix")).toBe(false);
+		expect(router.has("capture", "card")).toBe(true);
 	});
 });

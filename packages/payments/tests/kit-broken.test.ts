@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { ContractRunner } from "@afora/core/testing";
+import { blueprintOf } from "@afora/core";
 import {
 	card,
+	type Payment,
 	type PaymentCapabilities,
 	type PaymentGateway,
+	PaymentNotFound,
 	paymentGatewayOf,
+	paymentMethodOf,
 } from "@afora/payments";
 import {
 	type MemoryGateway,
@@ -62,7 +66,11 @@ type Fault =
 	| "refund refunds another amount"
 	| "a whole refund leaves the payment paid"
 	| "subscribe gives another plan"
-	| "cancel does not cancel";
+	| "cancel does not cancel"
+	| "capture keeps the status authorized"
+	| "a partial capture captures all"
+	| "find gives the last payment charged"
+	| "find keeps the first settled read";
 
 const backends: MemoryGateway[] = [];
 
@@ -70,16 +78,25 @@ const backends: MemoryGateway[] = [];
 function brokenOf(fault: Fault): PaymentGateway<typeof card> {
 	const memory = memoryGateway({ methods: ["card"] });
 	backends.push(memory);
+	let last: string | undefined;
+	const cache = new Map<string, Payment>();
 	const capabilities: PaymentCapabilities = {
 		capture: async (payment, amount) =>
-			fault === "capture keeps nothing"
-				? { ...payment, status: "paid", captured: amount }
-				: memory.capture(payment, {
-						amount:
-							fault === "capture takes less"
-								? { ...amount, amount: amount.amount - 1 }
-								: amount,
-					}),
+			fault === "capture keeps the status authorized"
+				? {
+						...(await memory.capture(payment, { amount })),
+						status: "authorized",
+					}
+				: fault === "a partial capture captures all"
+					? memory.capture(payment)
+					: fault === "capture keeps nothing"
+						? { ...payment, status: "paid", captured: amount }
+						: memory.capture(payment, {
+								amount:
+									fault === "capture takes less"
+										? { ...amount, amount: amount.amount - 1 }
+										: amount,
+							}),
 		refund: async (payment, { amount, id }) => {
 			if (fault === "refund keeps nothing") {
 				return {
@@ -115,9 +132,20 @@ function brokenOf(fault: Fault): PaymentGateway<typeof card> {
 	return paymentGatewayOf({
 		name: "broken",
 		methods: [card],
-		charge: (intent) => memory.charge(intent as never),
-		async find(id) {
+		async charge(intent) {
+			const charged = await memory.charge(intent as never);
+			last = charged.id;
+			return charged;
+		},
+		async find(asked) {
+			const id =
+				fault === "find gives the last payment charged" && last ? last : asked;
 			const payment = await memory.find(id);
+			if (fault === "find keeps the first settled read") {
+				const kept = cache.get(id);
+				if (kept !== undefined) return kept;
+				if (payment.status !== "pending") cache.set(id, payment);
+			}
 			return fault === "a whole refund leaves the payment paid" &&
 				payment.status === "refunded"
 				? { ...payment, status: "paid" }
@@ -160,6 +188,10 @@ describe("the kit exercises each declared capability", () => {
 		"a whole refund leaves the payment paid",
 		"subscribe gives another plan",
 		"cancel does not cancel",
+		"capture keeps the status authorized",
+		"a partial capture captures all",
+		"find gives the last payment charged",
+		"find keeps the first settled read",
 	] as const) {
 		test(`a gateway whose ${fault} fails it (#316)`, async () => {
 			expect((await failuresOf(fault)).length).toBeGreaterThan(0);
@@ -180,5 +212,90 @@ describe("the kit exercises each declared capability", () => {
 				unexercised: ["refund"],
 			}),
 		).not.toThrow();
+	});
+});
+
+describe("the kit exercises capture for any method that has it", () => {
+	const hold = paymentMethodOf({
+		name: "hold",
+		input: blueprintOf((ctx) => ({ note: ctx.optional.string })),
+		instructions: blueprintOf((ctx) => ({ redirectUrl: ctx.url })),
+		capture: true,
+	});
+	/** A gateway of a third-party method with a capture step; `broken`: capture does nothing. */
+	function holdGateway(broken: boolean) {
+		const store = new Map<string, Payment>();
+		let sequence = 0;
+		const gateway = paymentGatewayOf({
+			name: "holdGateway",
+			methods: [hold],
+			async charge(intent) {
+				const id = `h${++sequence}`;
+				const zero = { amount: 0, currency: intent.amount.currency };
+				store.set(id, {
+					id,
+					method: "hold",
+					status: "pending",
+					amount: intent.amount,
+					captured: zero,
+					refunded: zero,
+				});
+				return {
+					id,
+					status: "pending",
+					instructions: { redirectUrl: "https://x.example/" },
+				};
+			},
+			async find(id) {
+				const payment = store.get(id);
+				if (!payment) {
+					throw new PaymentNotFound({
+						source: "holdGateway",
+						details: { gateway: "holdGateway", id },
+					});
+				}
+				return { ...payment };
+			},
+			capabilities: {
+				async capture(payment, amount) {
+					if (broken) return payment;
+					const captured = {
+						...payment,
+						status: "paid" as const,
+						captured: amount,
+					};
+					store.set(payment.id, captured);
+					return captured;
+				},
+			},
+		});
+		return { gateway, store };
+	}
+	const failuresOfHold = async (broken: boolean) => {
+		const { runner, failed } = collecting();
+		const stores: Map<string, Payment>[] = [];
+		paymentGatewayContract(runner, {
+			name: "hold",
+			create: () => {
+				const made = holdGateway(broken);
+				stores.push(made.store);
+				return made.gateway;
+			},
+			settle: (_gateway, payment) => {
+				for (const store of stores) {
+					const held = store.get(payment.id);
+					if (held) store.set(payment.id, { ...held, status: "authorized" });
+				}
+			},
+			intents: {
+				hold: { method: "hold", amount: { amount: 1000, currency: "BRL" } },
+			},
+		});
+		return failed();
+	};
+
+	test("a third-party method with capture passes when capture works, and fails when it does nothing (#316)", async () => {
+		expect(await failuresOfHold(false)).toEqual([]);
+		expect((await failuresOfHold(true)).length).toBeGreaterThan(0);
 	});
 });

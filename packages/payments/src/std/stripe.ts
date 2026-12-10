@@ -469,8 +469,16 @@ function eventsOf(body: unknown): readonly PaymentEvent[] {
 		case "refund.created":
 		case "refund.updated": {
 			// Only a refund that went through is "refunded": a pending one may
-			// still fail, and a failed or canceled one gave nothing back.
+			// still fail, and a failed or canceled one gave nothing back. One
+			// refund gives one event: `refund.created` when it is created
+			// succeeded, `refund.updated` only when its status turns succeeded.
 			if (object.status !== "succeeded") return [];
+			if (event.type === "refund.updated") {
+				const previous = objectOf(objectOf(event.data).previous_attributes);
+				if (previous.status === undefined || previous.status === "succeeded") {
+					return [];
+				}
+			}
 			const metadata = objectOf(object.metadata);
 			return [
 				{

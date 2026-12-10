@@ -176,12 +176,59 @@ export function paymentGatewayOf<
 		return { amount: left, currency: payment.captured.currency };
 	};
 	/**
+	 * What the gateway's own `find` gave, checked: a payment of the id asked
+	 * for, with its amounts; anything else is an answer the gateway should
+	 * not give.
+	 */
+	const foundOf = (payment: unknown, id: string): Payment => {
+		const found = payment as Payment;
+		const reason =
+			typeof payment !== "object" || payment === null
+				? `find gave no payment for "${id}".`
+				: found.id !== id
+					? `find of "${id}" gave the payment "${String(found.id)}".`
+					: typeof found.method !== "string" ||
+							typeof found.status !== "string" ||
+							!isMoney(found.amount) ||
+							!isMoney(found.captured) ||
+							!isMoney(found.refunded)
+						? `find of "${id}" gave a payment without its method, status or amounts.`
+						: undefined;
+		if (reason !== undefined) {
+			throw new InvalidPaymentResponse({
+				source: name,
+				details: { gateway: name, reason },
+			});
+		}
+		return found;
+	};
+	/**
+	 * Capture and refund of one payment run one after the other in this
+	 * process, so two calls at once cannot both pass the checks against the
+	 * same stored payment. The guarantee is per process: across processes,
+	 * the provider must keep its own cap.
+	 */
+	const running = new Map<string, Promise<unknown>>();
+	const oneAtATime = <T>(id: string, run: () => Promise<T>): Promise<T> => {
+		const before = running.get(id) ?? Promise.resolve();
+		const next = before.then(run, run);
+		const settled = next.then(
+			() => undefined,
+			() => undefined,
+		);
+		running.set(id, settled);
+		void settled.then(() => {
+			if (running.get(id) === settled) running.delete(id);
+		});
+		return next;
+	};
+	/**
 	 * The payment as the gateway holds it, read again by id; refused when the
 	 * object given disagrees with it (an older copy, or one edited), so the
 	 * limits never rest on what the caller passes.
 	 */
 	const heldAs = async (given: Payment, what: string): Promise<Payment> => {
-		const stored = await settings.find(given.id);
+		const stored = foundOf(await settings.find(given.id), given.id);
 		const same = (a: MoneyValue, b: MoneyValue) =>
 			a.amount === b.amount && a.currency === b.currency;
 		if (
@@ -208,9 +255,12 @@ export function paymentGatewayOf<
 		]) as readonly Methods[number]["name"][],
 		capabilities,
 		supports: (method) => methods.has(method),
+		// With a method, the method's own rules count too: a Pix payment has no capture.
 		has: (capability, method) =>
 			capabilities.includes(capability) &&
-			(method === undefined || methods.has(method)),
+			(method === undefined ||
+				(methods.has(method) &&
+					(capability !== "capture" || methods.get(method)?.capture === true))),
 		methodOf: (method) => methods.get(method),
 
 		async charge(intent) {
@@ -293,7 +343,7 @@ export function paymentGatewayOf<
 			if (typeof id !== "string" || id.length === 0) {
 				refuse(name, "find takes the id of a payment.");
 			}
-			return settings.find(id);
+			return foundOf(await settings.find(id), id);
 		},
 
 		async capture(payment, request: CaptureRequest = {}) {
@@ -310,16 +360,18 @@ export function paymentGatewayOf<
 			}
 			checkedAmount(name, "capture", request.amount, given.amount);
 			// Then against the payment the gateway holds: the object is the caller's.
-			const stored = await heldAs(given, "capture");
-			const amount = checkedAmount(
-				name,
-				"capture",
-				request.amount,
-				stored.amount,
-			);
-			return (
-				implemented.capture as NonNullable<PaymentCapabilities["capture"]>
-			)(stored, amount);
+			return oneAtATime(given.id, async () => {
+				const stored = await heldAs(given, "capture");
+				const amount = checkedAmount(
+					name,
+					"capture",
+					request.amount,
+					stored.amount,
+				);
+				return (
+					implemented.capture as NonNullable<PaymentCapabilities["capture"]>
+				)(stored, amount);
+			});
 		},
 
 		async refund(payment, request: RefundRequest = {}) {
@@ -334,18 +386,19 @@ export function paymentGatewayOf<
 			checkedAmount(name, "refund", request.amount, leftOf(given));
 			method.check?.refund?.(given, { amount: request.amount, id });
 			// Then against the payment the gateway holds: the object is the caller's.
-			const stored = await heldAs(given, "refund");
-			const amount = checkedAmount(
-				name,
-				"refund",
-				request.amount,
-				leftOf(stored),
-			);
-			method.check?.refund?.(stored, { amount, id });
-			return (implemented.refund as NonNullable<PaymentCapabilities["refund"]>)(
-				stored,
-				{ amount, id },
-			);
+			return oneAtATime(given.id, async () => {
+				const stored = await heldAs(given, "refund");
+				const amount = checkedAmount(
+					name,
+					"refund",
+					request.amount,
+					leftOf(stored),
+				);
+				method.check?.refund?.(stored, { amount, id });
+				return (
+					implemented.refund as NonNullable<PaymentCapabilities["refund"]>
+				)(stored, { amount, id });
+			});
 		},
 
 		async subscribe(plan, customer) {

@@ -58,6 +58,12 @@ export interface PaymentGatewayContractSettings<
 	/** The intent of each method that is not built in (the kit knows `card` and `pix`). */
 	readonly intents?: Readonly<Record<string, PaymentIntent>>;
 	/**
+	 * For a method with a capture step that is not built in: the intent
+	 * whose payment `settle` makes `authorized` (the kit knows `card`, with
+	 * `capture: "manual"`). The intent of `intents` by default.
+	 */
+	readonly authorize?: Readonly<Record<string, PaymentIntent>>;
+	/**
 	 * The plan and customer of the subscription cases (ids at the gateway).
 	 * Without them, `subscribe` and `cancel` are not exercised.
 	 */
@@ -223,7 +229,6 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 		};
 
 		for (const method of gateway.methods) {
-			const declared = gateway.methodOf(method);
 			cases.push({
 				name: `charge (${method}) gives the payment and the instructions of ${method} (#316)`,
 				async run(service, expect) {
@@ -256,6 +261,19 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 					expect(found.method).toBe(method);
 					expect(found.amount).toEqual(intent.amount);
 					expect(found.status).toBe(charge.status);
+				},
+			});
+			cases.push({
+				name: `find (${method}) gives the payment of the id asked for, not another (#316)`,
+				async run(service, expect) {
+					const intent = intentOf("find by id", method);
+					const first = await service.charge(intent as never);
+					const second = await service.charge(intent as never);
+					if (first.id === second.id) {
+						fail("find by id", "two charges gave the same id.");
+					}
+					expect((await service.find(first.id)).id).toBe(first.id);
+					expect((await service.find(second.id)).id).toBe(second.id);
 				},
 			});
 
@@ -338,6 +356,28 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 					},
 				});
 				cases.push({
+					name: `two whole refunds at once refund the captured amount once (${method}) (#316)`,
+					async run(service, expect) {
+						const where = `two refunds at once (${method})`;
+						const paid = await settled(
+							service,
+							where,
+							intentOf(where, method),
+							"paid",
+						);
+						const results = await Promise.allSettled([
+							service.refund(paid),
+							service.refund(paid),
+						]);
+						const done = results.filter((each) => each.status === "fulfilled");
+						if (done.length !== 1) {
+							fail(where, `${done.length} of the two refunds were made.`);
+						}
+						const after = await service.find(paid.id);
+						expect(after.refunded).toEqual(paid.captured);
+					},
+				});
+				cases.push({
 					name: `a whole refund makes the payment refunded, and a stale copy refunds nothing more (${method}) (#316)`,
 					async run(service, expect) {
 						const where = `a whole refund (${method})`;
@@ -364,8 +404,8 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 				});
 			}
 
-			// capture, per method: only for a method that has a capture step.
-			if (declared?.capture !== true || !gateway.has("capture", method)) {
+			// capture, per method: `has` follows the method's own rules (Pix has no capture).
+			if (!gateway.has("capture", method)) {
 				cases.push({
 					name: `capture (${method}) throws PaymentCapabilityMissing (#316)`,
 					async run(service) {
@@ -379,21 +419,45 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 						);
 					},
 				});
-			} else if (method === "card" && exercised("capture", method)) {
+			} else if (exercised("capture", method)) {
+				/** A payment of `method` settled as authorized, not captured yet. */
+				const authorizedOf = (service: Gateway, where: string) => {
+					const base = settings.authorize?.[method] ?? intentOf(where, method);
+					return settled(
+						service,
+						where,
+						method === "card" && settings.authorize?.[method] === undefined
+							? {
+									...base,
+									input: { ...(base.input as object), capture: "manual" },
+								}
+							: base,
+						"authorized",
+					);
+				};
+				cases.push({
+					name: `part of an authorized payment is captured (${method}) (#316)`,
+					async run(service, expect) {
+						const where = `a partial capture (${method})`;
+						const authorized = await authorizedOf(service, where);
+						const part = {
+							...authorized.amount,
+							amount: Math.max(1, Math.floor(authorized.amount.amount / 2)),
+						};
+						const captured = await service.capture(authorized, {
+							amount: part,
+						});
+						expect(captured.captured).toEqual(part);
+						const after = await service.find(authorized.id);
+						expect(after.status).toBe("paid");
+						expect(after.captured).toEqual(part);
+					},
+				});
 				cases.push({
 					name: `an authorized payment is captured once, and not above what was authorized (${method}) (#316)`,
 					async run(service, expect) {
 						const where = `capture (${method})`;
-						const base = intentOf(where, method);
-						const authorized = await settled(
-							service,
-							where,
-							{
-								...base,
-								input: { ...(base.input as object), capture: "manual" },
-							},
-							"authorized",
-						);
+						const authorized = await authorizedOf(service, where);
 						await throwsOf(
 							"a capture above what was authorized",
 							InvalidPaymentRequest,
