@@ -4,6 +4,7 @@
 	"description": "Payments for afora over any gateway: payment methods as plugins (card and Pix built in), declared capabilities, a router, a contract test kit, and experimental Stripe and API Pix adapters.",
 	"keywords": [
 		"afora",
+		"afora-service",
 		"payments",
 		"gateway",
 		"pix",

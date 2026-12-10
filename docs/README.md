@@ -71,6 +71,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [afora.json](afora-json.md)                         | Writing the application as data, by hand or with an agent.                       |
 | [Building with an agent](building-with-an-agent.md) | An agent that writes the application through `@afora/mcp`, and what you review.  |
 | [Storing data](storing-data.md)                     | Moving from memory to SQL with Drizzle, or to DynamoDB, and what each can do.    |
+| [Writing a package](writing-a-package.md)           | A provider, sink, stage, plugin or service as a package: kinds, kits, naming.    |
 | [Real time](real-time.md)                           | Serving operations and pushing domain events over a WebSocket.                   |
 | [Views over contracts](views.md)                    | Showing each call of a use-case contract in a view, with `@afora/mvc`.           |
 | [Payments](payments.md)                             | Taking payments over any gateway, card and Pix, with `@afora/payments`.          |

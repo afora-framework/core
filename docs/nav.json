@@ -56,6 +56,11 @@
 					"title": "Testing an application",
 					"path": "docs/testing.md",
 					"type": "guide"
+				},
+				{
+					"title": "Writing a package",
+					"path": "docs/writing-a-package.md",
+					"type": "guide"
 				}
 			]
 		},

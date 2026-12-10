@@ -18,6 +18,11 @@
 - `webhookOptionsIssue(options, where)` in `@afora/core/adapters`: the check `http({ webhooks })` makes of one webhook entry, for an adapter with webhook options of its own. Additive.
 - `@afora/payments` is built, tested and published with the other packages; `bash scripts/release-setup.sh` has to be run once by hand for it before its first publish.
 
+### Packages built on afora (#321, #322)
+
+- **Docs.** [Packages built on afora](VERSIONING.md#packages-built-on-afora) in `VERSIONING.md` says what a package that is not ours may import, why `@afora/core` and `typebox` are peers and which range, what the core promises within a major, what a package must not do, how it checks itself with the contract kits, and that the `"afora"` field of `package.json` is part of the contract of `@afora/codegen`; "What is the contract" now lists every export of `@afora/core/testing`. [Writing a package](docs/writing-a-package.md) has the kinds of package with their builder, entry, kit and catalog key, a worked repository provider (`examples/interop/writing-a-package/`, which passes `providerContract` in `bun run test:interop`), naming and the keywords `afora-provider`, `afora-sink`, `afora-stage`, `afora-plugin` and `afora-service`.
+- Each package under `packages/` carries the keyword `afora` and its kind (`afora-provider`, `afora-sink` or `afora-tool`); `bun run test:packages` checks it for every package, and that the builders and kits of the guide are exported from the entries it names.
+
 ### Deployed afora applications as services, by URL, as data (#315)
 
 - `afora.json` takes `remotes`, additive for `version: 1`: `{ "payments": { "spec": "https://payments.example.com/.afora/contracts", "baseUrl": "https://payments.example.com", "headers"?: { "authorization": { "env": "PAYMENTS_TOKEN", "prefix": "Bearer " } } } }`. A remote is a service of the application: a use case lists it in `dependencies` and calls it typed by its contracts, and `describe()` lists it. `afora.schema.json` gains the key; `validateSpec` checks it without reading anything (`invalid_remote_url`, `remote_credential`, `invalid_remote`, `duplicate_name`). Credentials are named as environment variables of the caller, never written in the spec or the document. See [Deployed applications as services](docs/afora-json.md#deployed-applications-as-services).

@@ -75,6 +75,7 @@ jobs:
       - run: bun test
       # the channels of release.yml (scripts/release-channel.ts)
       - run: bun run test:release
+      - run: bun run test:packages
       # test:interop also runs vitest and jest (examples/interop/*.vitest.ts, *.jest.ts) on Node
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
