@@ -1,0 +1,357 @@
+import { readFile, realpath } from "node:fs/promises";
+import { join, posix } from "node:path";
+import { isInside } from "./boundary";
+import type { CatalogKey } from "./catalog-module";
+import { packageParts } from "./load";
+import { issue } from "./scope";
+import type {
+	CodegenOptions,
+	EventPolicyCatalogEntry,
+	ProviderCatalogEntry,
+	ServiceCatalogEntry,
+	SpecIssue,
+	StageCatalogEntry,
+} from "./spec/types";
+
+/** Where a catalog entry found by `discoverCatalog` comes from: the name of the package whose `"afora"` field gives it. */
+export interface DiscoveredEntry {
+	readonly package: string;
+}
+
+/**
+ * The catalogs `discoverCatalog` gathers from the `"afora"` fields of the
+ * packages a project depends on, each entry with its `package`, and the
+ * problems found on the way (a field that is not an object, an entry that
+ * is not one, a `module` that leaves its package, a name two packages give).
+ * It is a `CodegenOptions`: pass it to `validateSpec` and `generate`.
+ */
+export interface DiscoveredCatalog extends CodegenOptions {
+	readonly providers: readonly (ProviderCatalogEntry & DiscoveredEntry)[];
+	readonly stages: readonly (StageCatalogEntry & DiscoveredEntry)[];
+	readonly policies: readonly (EventPolicyCatalogEntry & DiscoveredEntry)[];
+	readonly services: readonly (ServiceCatalogEntry & DiscoveredEntry)[];
+	readonly issues: readonly SpecIssue[];
+}
+
+/** The kinds of entry an `"afora"` field holds, in the order they are read. */
+const CATALOG_KEYS: readonly CatalogKey[] = [
+	"providers",
+	"stages",
+	"policies",
+	"services",
+];
+
+/** The issue code of a problem of each catalog, as `validateSpec` gives it for a flag. */
+const CODES: Readonly<Record<CatalogKey, string>> = {
+	providers: "invalid_provider_catalog",
+	stages: "invalid_stage_catalog",
+	policies: "invalid_policy_catalog",
+	services: "invalid_service_catalog",
+};
+
+/** The flag that gives each catalog by hand. */
+const CATALOG_FLAGS: Readonly<Record<CatalogKey, string>> = {
+	providers: "--providers",
+	stages: "--stages",
+	policies: "--policies",
+	services: "--services",
+};
+
+type Json = Record<string, unknown>;
+
+const isRecord = (value: unknown): value is Json =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Reads `file` as JSON; `undefined` when it is not there. */
+async function readJson(
+	file: string,
+): Promise<
+	{ readonly value: unknown } | { readonly invalid: true } | undefined
+> {
+	let text: string;
+	try {
+		text = await readFile(file, "utf8");
+	} catch {
+		return undefined;
+	}
+	try {
+		return { value: JSON.parse(text) };
+	} catch {
+		return { invalid: true };
+	}
+}
+
+/** The names of the packages `manifest` lists in `dependencies` and `devDependencies`, sorted. */
+function directDependencies(manifest: Json): string[] {
+	const names = new Set<string>();
+	for (const key of ["dependencies", "devDependencies"]) {
+		const deps = manifest[key];
+		if (!isRecord(deps)) continue;
+		for (const name of Object.keys(deps)) {
+			const parts = packageParts(name);
+			// A name with a subpath is not a package name.
+			if (parts !== undefined && parts.subpath === "") names.add(name);
+		}
+	}
+	return [...names].sort();
+}
+
+/**
+ * The `module` of an entry of the package `pkg`: the package itself when
+ * left out, a relative path as a subpath of the package (`./x.js` is
+ * `pkg/x.js`), and another package as it is. A path that leaves the
+ * package, or an absolute one, gives `undefined`.
+ */
+function moduleOf(pkg: string, module: unknown): string | undefined | false {
+	if (module === undefined) return pkg;
+	if (typeof module !== "string" || module === "") return false;
+	if (
+		module.includes("\\") ||
+		module.startsWith("/") ||
+		/^[a-z]:/i.test(module)
+	)
+		return undefined;
+	if (!module.startsWith(".")) return module;
+	const normal = posix.normalize(module);
+	if (normal === "." || normal === "./") return pkg;
+	if (normal === ".." || normal.startsWith("../")) return undefined;
+	const parts = normal.split("/");
+	if (parts.some((part) => part.toLowerCase() === "node_modules"))
+		return undefined;
+	return `${pkg}/${normal.replace(/^\.\//, "")}`;
+}
+
+/** What one package (or the project) gives, by kind. */
+interface Found {
+	readonly package: string;
+	readonly entries: Record<CatalogKey, Json[]>;
+}
+
+/**
+ * Reads the `"afora"` field of one manifest. `own` is the project's own
+ * package.json, whose relative modules are kept as written (relative to the
+ * output directory, as in a module given by flag).
+ */
+function fieldOf(
+	pkg: string,
+	field: unknown,
+	own: boolean,
+	issues: SpecIssue[],
+): Found | undefined {
+	if (field === undefined) return undefined;
+	if (!isRecord(field)) {
+		issues.push(
+			issue(
+				[],
+				"invalid_afora_field",
+				`${pkg}: the "afora" field of its package.json must be an object: { "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...] }.`,
+			),
+		);
+		return undefined;
+	}
+	const found: Found = {
+		package: pkg,
+		entries: { providers: [], stages: [], policies: [], services: [] },
+	};
+	for (const key of CATALOG_KEYS) {
+		const list = field[key];
+		if (list === undefined) continue;
+		const bad = (message: string) =>
+			issues.push(issue([], CODES[key], `${pkg}: ${message}`));
+		if (!Array.isArray(list)) {
+			bad(`"afora.${key}" must be an array of { name, module?, export }.`);
+			continue;
+		}
+		for (const [index, entry] of list.entries()) {
+			if (!isRecord(entry)) {
+				bad(`${key}[${index}]: an entry is { name, module?, export }.`);
+				continue;
+			}
+			if (typeof entry.name !== "string" || entry.name === "") {
+				bad(`${key}[${index}]: "name" must be a non-empty string.`);
+				continue;
+			}
+			const module = own
+				? entry.module === undefined
+					? pkg
+					: typeof entry.module === "string" && entry.module !== ""
+						? entry.module
+						: false
+				: moduleOf(pkg, entry.module);
+			if (module === false) {
+				bad(
+					`${key}[${index}]: "module" must be a package or a path inside the package.`,
+				);
+				continue;
+			}
+			if (module === undefined) {
+				bad(
+					`${key}[${index}]: "module" ${JSON.stringify(entry.module)} leaves the package; it must be a path inside it, or another package.`,
+				);
+				continue;
+			}
+			let tables = entry.tables;
+			if (!own && key === "providers" && isRecord(tables)) {
+				if (tables.module !== undefined) {
+					const tablesModule = moduleOf(pkg, tables.module);
+					if (tablesModule === undefined || tablesModule === false) {
+						bad(
+							`${key}[${index}]: "tables.module" ${JSON.stringify(tables.module)} leaves the package; it must be a path inside it, or another package.`,
+						);
+						continue;
+					}
+					tables = { ...tables, module: tablesModule };
+				}
+			}
+			found.entries[key].push({
+				...entry,
+				module,
+				...(tables === undefined ? {} : { tables }),
+				package: pkg,
+			});
+		}
+	}
+	return found;
+}
+
+/**
+ * The catalogs the packages of a project declare, by convention: the
+ * `"afora"` field of the `package.json` of each package the project lists
+ * in `dependencies` or `devDependencies` (never a dependency of a
+ * dependency), found only in `<root>/node_modules` and only when it really
+ * is inside `root` (a package linked from outside it is not read), and the
+ * field of the project's own `package.json`. Nothing is imported: the field
+ * is read as JSON. An entry's `module` defaults to its package; a relative
+ * one is a path inside the package (`./x.js` gives `<package>/x.js`), and
+ * one that leaves it is refused. Two packages giving one name for one kind
+ * is an issue naming both, and neither is kept. Problems are `issues`, never
+ * thrown; a project without a `package.json` gives empty catalogs.
+ */
+export async function discoverCatalog(
+	root: string,
+): Promise<DiscoveredCatalog> {
+	const issues: SpecIssue[] = [];
+	const empty = (): DiscoveredCatalog => ({
+		providers: [],
+		stages: [],
+		policies: [],
+		services: [],
+		issues,
+	});
+	const realRoot = await realpath(root).catch(() => undefined);
+	if (realRoot === undefined) return empty();
+	const read = await readJson(join(realRoot, "package.json"));
+	if (read === undefined) return empty();
+	if ("invalid" in read || !isRecord(read.value)) {
+		issues.push(
+			issue(
+				[],
+				"invalid_afora_field",
+				"The package.json of the project is not a JSON object: no catalog was read from it.",
+			),
+		);
+		return empty();
+	}
+	const manifest = read.value;
+	const found: Found[] = [];
+	const own = fieldOf(
+		typeof manifest.name === "string" && manifest.name !== ""
+			? manifest.name
+			: "package.json",
+		manifest.afora,
+		true,
+		issues,
+	);
+	if (own) found.push(own);
+	for (const name of directDependencies(manifest)) {
+		const file = join(realRoot, "node_modules", name, "package.json");
+		const real = await realpath(file).catch(() => undefined);
+		// Not installed, or linked from outside the project: not read.
+		if (real === undefined || !isInside(realRoot, real)) continue;
+		const pkg = await readJson(real);
+		if (pkg === undefined || "invalid" in pkg || !isRecord(pkg.value)) continue;
+		const field = fieldOf(name, pkg.value.afora, false, issues);
+		if (field) found.push(field);
+	}
+	const result = {
+		providers: [] as Json[],
+		stages: [] as Json[],
+		policies: [] as Json[],
+		services: [] as Json[],
+	};
+	for (const key of CATALOG_KEYS) {
+		const byName = new Map<string, Set<string>>();
+		for (const item of found) {
+			for (const entry of item.entries[key]) {
+				const name = entry.name as string;
+				const packages = byName.get(name) ?? new Set<string>();
+				packages.add(item.package);
+				byName.set(name, packages);
+			}
+		}
+		for (const [name, packages] of byName) {
+			if (packages.size < 2) continue;
+			const list = [...packages];
+			issues.push(
+				issue(
+					[],
+					CODES[key],
+					`${key}: "${name}" is declared by ${list.slice(0, -1).join(", ")} and ${list.at(-1)}; give the one to use with ${CATALOG_FLAGS[key]}.`,
+				),
+			);
+		}
+		for (const item of found) {
+			for (const entry of item.entries[key]) {
+				if ((byName.get(entry.name as string)?.size ?? 0) < 2)
+					result[key].push(entry);
+			}
+		}
+	}
+	return { ...(result as unknown as DiscoveredCatalog), issues };
+}
+
+/** A discovered entry that an entry given by flag replaced. */
+export interface ReplacedEntry {
+	readonly kind: CatalogKey;
+	readonly name: string;
+	readonly package: string;
+}
+
+/**
+ * The catalogs of `given` (the flags) added to those `discovered`: an entry
+ * given by flag wins over a discovered one of the same name, which is listed
+ * in `replaced` so the command can say so.
+ */
+export function mergeCatalogs(
+	discovered: CodegenOptions | undefined,
+	given: CodegenOptions,
+): { readonly options: CodegenOptions; readonly replaced: ReplacedEntry[] } {
+	const replaced: ReplacedEntry[] = [];
+	const options: Record<string, readonly unknown[]> = {};
+	for (const key of CATALOG_KEYS) {
+		const flagged = (given[key] ?? []) as unknown as readonly Json[];
+		const names = new Set(
+			flagged
+				.map((entry) => (isRecord(entry) ? entry.name : undefined))
+				.filter((name): name is string => typeof name === "string"),
+		);
+		const kept: Json[] = [];
+		for (const entry of (discovered?.[key] ??
+			[]) as unknown as readonly Json[]) {
+			if (names.has(entry.name as string)) {
+				replaced.push({
+					kind: key,
+					name: entry.name as string,
+					package: String(entry.package),
+				});
+			} else kept.push(entry);
+		}
+		const all = [...kept, ...flagged];
+		if (all.length > 0 || given[key] !== undefined) options[key] = all;
+	}
+	return { options: options as CodegenOptions, replaced };
+}
+
+/** The line a command prints for an entry a flag replaced. */
+export const replacedLine = (entry: ReplacedEntry): string =>
+	`${CATALOG_FLAGS[entry.kind]}: "${entry.name}" replaces the one of ${entry.package}.`;

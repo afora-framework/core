@@ -27,6 +27,11 @@
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
+		"./cli": {
+			"types": "./dist/cli.d.ts",
+			"import": "./dist/cli.js",
+			"default": "./dist/cli.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -42,13 +47,23 @@
 		"bun": ">=1.4.4",
 		"node": ">=22"
 	},
+	"afora": {
+		"stages": [
+			{
+				"name": "mcpTools",
+				"module": "@afora/mcp",
+				"export": "mcpTools",
+				"kind": "sink"
+			}
+		]
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun scripts/docs.ts && bun build ./src/index.ts ./src/bin.ts ./src/extract-child.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun scripts/docs.ts && bun build ./src/index.ts ./src/cli.ts ./src/bin.ts ./src/extract-child.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test"
 	},
 	"dependencies": {

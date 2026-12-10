@@ -38,6 +38,15 @@
 		"bun": ">=1.4.4",
 		"node": ">=22"
 	},
+	"afora": {
+		"providers": [
+			{
+				"name": "dynamodb",
+				"module": "@afora/dynamodb",
+				"export": "dynamoDbProvider"
+			}
+		]
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true

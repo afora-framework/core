@@ -38,6 +38,16 @@
 		"bun": ">=1.4.4",
 		"node": ">=22"
 	},
+	"afora": {
+		"stages": [
+			{
+				"name": "express",
+				"module": "@afora/express",
+				"export": "express",
+				"kind": "sink"
+			}
+		]
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true
