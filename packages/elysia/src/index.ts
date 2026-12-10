@@ -14,10 +14,10 @@ import { type AnyElysia, Elysia, NotFound } from "elysia";
 /**
  * The options of the `elysia` sink: those of every sink that serves HTTP
  * (`basePath`, `route`, `responses`, `requestId`, `security`, `docs`,
- * `contracts`, `debug`, `context`, `auth`). JSON, so the stage can live in an
- * `afora.json`. The `variables` of `context` are what a plugin put in the
- * context of the request (`derive`, `resolve`, `decorate`), else in the
- * `store`.
+ * `contracts`, `debug`, `maxParts`, `context`, `auth`, `webhooks`). JSON, so
+ * the stage can live in an `afora.json`. The `variables` of `context` are
+ * what a plugin put in the context of the request (`derive`, `resolve`,
+ * `decorate`), else in the `store`.
  */
 export type ElysiaOptions = HttpOptions;
 
@@ -86,6 +86,12 @@ const TEXT_BODY = {
 	],
 } as const;
 
+/** What the body of a route of `webhooks` is, left unread: `bytes` reads it as sent. */
+const UNREAD = Object.freeze({ unread: true });
+
+/** The body of a route of `webhooks` is never parsed: its signature covers the bytes. */
+const RAW_BODY = { parse: [() => UNREAD] } as const;
+
 /** The part of an Elysia app the sink uses, with routes that come from data. */
 interface Routable {
 	onError(
@@ -95,7 +101,7 @@ interface Routable {
 	route(
 		method: string,
 		path: string,
-		hook: typeof TEXT_BODY,
+		hook: typeof TEXT_BODY | typeof RAW_BODY,
 		handler: (call: Call) => Response | Promise<Response>,
 	): Routable;
 }
@@ -122,9 +128,12 @@ class ElysiaHttpRequest implements HttpRequest {
 	header(name: string) {
 		return this.native.request.headers.get(name) ?? undefined;
 	}
+	async bytes() {
+		return new Uint8Array(await this.native.request.arrayBuffer());
+	}
 	text() {
 		const { body, request } = this.native;
-		if (body === MULTIPART) return request.text();
+		if (body === MULTIPART || body === UNREAD) return request.text();
 		return typeof body === "string" ? body : "";
 	}
 	form() {
@@ -185,6 +194,7 @@ export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({
 	build: (operations, options, context, hooks) => {
 		const table = compileRoutes(operations, options, context, {
 			source: "elysia",
+			bytes: true,
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
 			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
 		});
@@ -202,11 +212,12 @@ export const elysia = sinkOf<AnyElysia, ElysiaOptions, ElysiaHooks>({
 		for (const middleware of hooks?.middlewares ?? []) {
 			app = app.use(middleware);
 		}
+		const webhooks = options.webhooks ?? {};
 		for (const route of table.routes) {
 			app = app.route(
 				route.method.toUpperCase(),
 				elysiaPath(route.path),
-				TEXT_BODY,
+				Object.hasOwn(webhooks, route.operation.id) ? RAW_BODY : TEXT_BODY,
 				(call) => route.handle(requestOf(call)).then(send),
 			);
 		}

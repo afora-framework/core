@@ -22,9 +22,9 @@ import createExpress, {
 /**
  * The options of the `express` sink: those of every sink that serves HTTP
  * (`basePath`, `route`, `responses`, `requestId`, `security`, `docs`,
- * `contracts`, `debug`, `context`, `auth`). JSON, so the stage can live in an
- * `afora.json`. The `variables` of `context` are what a middleware set in
- * `res.locals`, else on the request (`req.user`).
+ * `contracts`, `debug`, `maxParts`, `context`, `auth`, `webhooks`). JSON, so
+ * the stage can live in an `afora.json`. The `variables` of `context` are
+ * what a middleware set in `res.locals`, else on the request (`req.user`).
  */
 export type ExpressOptions = HttpOptions;
 
@@ -135,6 +135,37 @@ async function formOf(request: Request): Promise<FormParts> {
 	}).formData();
 }
 
+/**
+ * The body of a route of `webhooks` that a parser of the app (such as
+ * `express.json()`) read before the route: the bytes that were signed are
+ * gone, so the server is misconfigured (a 500). Mount the afora routes
+ * before that parser.
+ */
+export const RawBodyAlreadyRead = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "RawBodyAlreadyRead",
+	message:
+		"A parser of the app read the body of a webhook route before the afora route: mount the afora routes before it (express.json(), express.text()...).",
+});
+
+/**
+ * The body of a route of `webhooks`, as sent: the bytes `express.raw()` kept,
+ * else the stream. A body another parser already turned into a value cannot
+ * be verified: `RawBodyAlreadyRead`.
+ */
+function rawBytesOf(request: Request): Uint8Array | Promise<Uint8Array> {
+	const parsed: unknown = request.body;
+	if (parsed instanceof Uint8Array) return parsed;
+	if (parsed !== undefined && parsed !== null) {
+		// `express.raw()` leaves `{}` when there is no body to read.
+		const empty =
+			typeof parsed === "object" && Object.keys(parsed).length === 0;
+		if (!empty) throw new RawBodyAlreadyRead({ source: "express" });
+	}
+	if (request.readableEnded) return new Uint8Array();
+	return bytesOf(request);
+}
+
 /** An Express request, as the route table reads it: one object per request, no closures. */
 class ExpressHttpRequest implements HttpRequest {
 	constructor(
@@ -156,6 +187,9 @@ class ExpressHttpRequest implements HttpRequest {
 	}
 	text() {
 		return textOf(this.native);
+	}
+	bytes() {
+		return rawBytesOf(this.native);
 	}
 	form() {
 		return formOf(this.native);
@@ -209,16 +243,21 @@ export const express = sinkOf<Express, ExpressOptions, ExpressHooks>({
 	build: (operations, options, context, hooks) => {
 		const table = compileRoutes(operations, options, context, {
 			source: "express",
+			bytes: true,
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
 			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
 		});
 		const app = hooks?.app ?? createExpress();
 		if (!hooks?.app) app.disable("x-powered-by");
 		const middlewares = hooks?.middlewares ?? [];
+		const webhooks = options.webhooks ?? {};
+		// The routes of `webhooks` verify the bytes as sent, whatever the type.
+		const raw = createExpress.raw({ type: () => true });
 		for (const route of table.routes) {
 			app[route.method](
 				expressPath(route.path),
 				...middlewares,
+				...(Object.hasOwn(webhooks, route.operation.id) ? [raw] : []),
 				async (request: Request, response: Response) => {
 					send(response, await route.handle(requestOf(request, response)));
 				},
