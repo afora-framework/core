@@ -64,7 +64,7 @@ const V1 = `blueprintOf((ctx) => ({ title: ctx.text })), { name: "Entry" }`;
 const V2 = `blueprintOf((ctx) => ({ title: ctx.text, note: ctx.optionalOf(ctx.text) })), { name: "Entry" }`;
 
 describe("afora runs the commands of afora-codegen (#319)", () => {
-	test("check, generate, extract and schema give the same stdout, stderr and exit code as afora-codegen (#319)", async () => {
+	test("check, generate, extract and schema give the same stdout, stderr and exit code as afora-codegen, naming afora (#319)", async () => {
 		// Two copies of one project: afora runs in one, afora-codegen in the other.
 		const base = await temp();
 		await writeFile(join(base, "afora.json"), json(blogSpec));
@@ -122,8 +122,9 @@ describe("afora runs the commands of afora-codegen (#319)", () => {
 			}).toEqual({
 				label,
 				...codegen,
-				stdout: normal(codegen.stdout, b),
-				stderr: normal(codegen.stderr, b),
+				// The hints name the command typed: afora, or afora-codegen.
+				stdout: normal(codegen.stdout, b).split("afora-codegen").join("afora"),
+				stderr: normal(codegen.stderr, b).split("afora-codegen").join("afora"),
 			});
 		}
 	}, 60_000);
@@ -201,6 +202,126 @@ describe("afora runs the commands of afora-codegen (#319)", () => {
 		expect(io.stderr).toContain("afora mcp needs @afora/mcp");
 		expect(io.stderr).toMatch(/bun add -d @afora\/mcp@\S+/);
 		expect(io.stdout).toBe("");
+	});
+
+	test("the hints of a command name afora, not afora-codegen, which an isolated install lacks (#319)", async () => {
+		const dir = await temp();
+		await writeFile(join(dir, "afora.json"), json(blogSpec));
+		await writeFile(join(dir, "app.ts"), APP(V1));
+		const stale = await exec(dir, "bun", AFORA, "generate", "--check");
+		expect(stale.code).toBe(1);
+		expect(stale.stderr).toContain("; run afora generate.");
+		expect(stale.stderr).not.toContain("afora-codegen");
+		const noLock = await exec(
+			dir,
+			"bun",
+			AFORA,
+			"schema",
+			"check",
+			"app.ts#App",
+		);
+		expect(noLock.stderr).toContain("write it with afora schema lock.");
+		const misuse = await exec(dir, "bun", AFORA, "extract", "app.ts");
+		expect(misuse.code).toBe(2);
+		expect(misuse.stderr).toContain("afora extract <file.ts>#App");
+		expect(misuse.stderr).not.toContain("afora-codegen");
+	});
+
+	test("afora init writes an afora:check script and instructions that run afora (#319)", async () => {
+		const listed = await temp();
+		await writeFile(
+			join(listed, "package.json"),
+			json({ name: "app", devDependencies: { "@afora/cli": "*" } }),
+		);
+		// A script an earlier init wrote with afora-codegen is rewritten without --force.
+		const old = JSON.parse(await Bun.file(join(listed, "package.json")).text());
+		old.scripts = {
+			"afora:check": "afora-codegen check && afora-codegen generate --check",
+		};
+		await writeFile(join(listed, "package.json"), json(old));
+		for (const bin of [AFORA, CODEGEN]) {
+			const result = await exec(
+				listed,
+				"bun",
+				bin,
+				"init",
+				"--agent",
+				"claude",
+			);
+			expect(result.code).toBe(0);
+			const pkg = JSON.parse(
+				await Bun.file(join(listed, "package.json")).text(),
+			);
+			// The project lists @afora/cli: afora, whichever binary ran init.
+			expect(pkg.scripts["afora:check"]).toBe(
+				"afora check && afora generate --check",
+			);
+			const claude = await Bun.file(join(listed, "CLAUDE.md")).text();
+			expect(claude).toContain("`afora check`");
+			expect(claude).not.toContain("afora-codegen check");
+		}
+
+		const bare = await temp();
+		await exec(bare, "bun", CODEGEN, "init", "--agent", "agents");
+		expect(
+			JSON.parse(await Bun.file(join(bare, "package.json")).text()).scripts[
+				"afora:check"
+			],
+		).toBe("afora-codegen check && afora-codegen generate --check");
+		const viaAfora = await temp();
+		await exec(
+			viaAfora,
+			"bun",
+			AFORA,
+			"init",
+			"--agent",
+			"agents",
+			"--app",
+			"src/app.ts#App",
+		);
+		expect(
+			JSON.parse(await Bun.file(join(viaAfora, "package.json")).text()).scripts[
+				"afora:check"
+			],
+		).toBe(
+			'afora check && afora generate --check && afora schema check "src/app.ts#App"',
+		);
+	});
+
+	test("a missing peer of @afora/codegen is named, not taken for @afora/codegen (#319)", async () => {
+		for (const [specifier, name, install] of [
+			["typebox", "typebox", "bun add typebox"],
+			["@afora/core/adapters", "@afora/core", "bun add @afora/core@"],
+		] as const) {
+			const io = memoryIo();
+			const code = await run(["check"], io, async () => {
+				throw Object.assign(
+					new Error(
+						`Cannot find package '${specifier}' imported from /p/node_modules/@afora/codegen/dist/main.js`,
+					),
+					{ code: "ERR_MODULE_NOT_FOUND" },
+				);
+			});
+			expect(code).toBe(1);
+			expect(io.stderr).toContain(
+				`afora check needs ${name}, which @afora/codegen imports and is not installed`,
+			);
+			expect(io.stderr).toContain(install);
+			expect(io.stderr).not.toContain("-d @afora/codegen");
+		}
+		const old = memoryIo();
+		await run(["check"], old, async () => {
+			throw Object.assign(
+				new Error(
+					"Package subpath './cli' is not defined by \"exports\" in /p/node_modules/@afora/codegen/package.json",
+				),
+				{ code: "ERR_PACKAGE_PATH_NOT_EXPORTED" },
+			);
+		});
+		expect(old.stderr).toContain(
+			"needs @afora/codegen with its ./cli entry (an older version is installed)",
+		);
+		expect(old.stderr).toMatch(/bun add -d @afora\/codegen@\S+/);
 	});
 
 	test("another error of a package is not taken for a missing one (#319)", async () => {

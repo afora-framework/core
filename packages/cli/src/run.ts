@@ -7,7 +7,7 @@ import { ownManifest, versionReport } from "./version";
 
 /** The `main(argv)` a package exports from its `./cli` entry. */
 export interface PackageCli {
-	main(argv: string[]): Promise<number>;
+	main(argv: string[], options?: { readonly bin?: string }): Promise<number>;
 }
 
 /** How `afora` loads the package that runs a command; a test replaces it. */
@@ -24,17 +24,47 @@ export const loadCli: LoadCli = (owner) =>
 		? import("@afora/codegen/cli")
 		: (import("@afora/mcp/cli") as Promise<PackageCli>);
 
-/** Whether `error` says that `pkg` (or its `./cli` entry) cannot be found. */
-function isMissing(error: unknown, pkg: string): boolean {
+/** The package name of a module specifier: `@scope/name` or `name`. */
+const packageOf = (specifier: string): string =>
+	specifier
+		.split("/")
+		.slice(0, specifier.startsWith("@") ? 2 : 1)
+		.join("/");
+
+/**
+ * The package that could not be loaded, when `error` says that one is not
+ * installed (or does not export what is imported, an older version):
+ * `@afora/codegen` itself, or a package it imports, such as its peers
+ * `@afora/core` and `typebox`. `undefined` for any other error.
+ */
+export function missingPackageOf(
+	error: unknown,
+	owner: string,
+): { readonly name: string; readonly entry: boolean } | undefined {
 	const code = (error as { code?: unknown } | null)?.code;
 	const message = error instanceof Error ? error.message : String(error);
-	return (
-		(code === "ERR_MODULE_NOT_FOUND" ||
-			code === "ERR_PACKAGE_PATH_NOT_EXPORTED" ||
-			code === "MODULE_NOT_FOUND" ||
-			/cannot find (package|module)/i.test(message)) &&
-		message.includes(pkg)
+	if (code === "ERR_PACKAGE_PATH_NOT_EXPORTED") {
+		return message.includes(owner) ? { name: owner, entry: true } : undefined;
+	}
+	const named = /cannot find (?:package|module) ['"]([^'"]+)['"]/i.exec(
+		message,
 	);
+	if (
+		!named &&
+		code !== "ERR_MODULE_NOT_FOUND" &&
+		code !== "MODULE_NOT_FOUND"
+	) {
+		return undefined;
+	}
+	const specifier = named?.[1];
+	if (
+		specifier === undefined ||
+		specifier.startsWith(".") ||
+		specifier.startsWith("/")
+	) {
+		return undefined;
+	}
+	return { name: packageOf(specifier), entry: false };
 }
 
 /**
@@ -74,13 +104,24 @@ export async function run(
 	try {
 		cli = await load(parsed.command.owner);
 	} catch (error) {
-		if (!isMissing(error, pkg)) throw error;
+		const missing = missingPackageOf(error, pkg);
+		if (missing === undefined) throw error;
 		const version = ownManifest().version;
-		const spec = version ? `${pkg}@${version}` : pkg;
+		const afora = missing.name.startsWith("@afora/");
+		const spec = afora && version ? `${missing.name}@${version}` : missing.name;
+		// The peers of the afora packages are dependencies of the project.
+		const dev = missing.name === pkg || missing.name === "@afora/mcp";
+		const what =
+			missing.name === pkg
+				? `${pkg}${missing.entry ? " with its ./cli entry (an older version is installed)" : ""}, which is not installed`
+				: `${missing.name}, which ${pkg} imports and is not installed`;
 		io.err(
-			`afora ${parsed.command.name} needs ${pkg}${parsed.command.owner === "codegen" ? " with its ./cli entry" : ""}, which is not installed. Install it in the project:\n  bun add -d ${spec}\n  (or: npm install -D ${spec})\n`,
+			`afora ${parsed.command.name} needs ${what}. Install it in the project:\n  bun add${dev ? " -d" : ""} ${spec}\n  (or: npm install${dev ? " -D" : ""} ${spec})\n`,
 		);
 		return 1;
+	}
+	if (parsed.command.owner === "codegen") {
+		return cli.main([...parsed.forward], { bin: "afora" });
 	}
 	return cli.main([...parsed.forward]);
 }

@@ -103,6 +103,20 @@ schema lock refuses to replace a lock when a change needs a declaration the code
 an upgrade stub for each missing step.
 extract imports the file: use Bun, or Node >= 22.18 for TypeScript files.`;
 
+/** The binary of `afora-codegen`, which `main` names by default. */
+const DEFAULT_BIN = "afora-codegen";
+
+/**
+ * The command the user typed, which the usage and the hints name: `afora`
+ * when `@afora/cli` runs `main`, `afora-codegen` otherwise. Set by `main`
+ * for the length of one call.
+ */
+let bin = DEFAULT_BIN;
+
+/** The usage, naming the command the user typed. */
+const usage = () =>
+	bin === DEFAULT_BIN ? USAGE : USAGE.split("afora-codegen").join(bin);
+
 /** Takes every `--import key=value` out of `args`. */
 function importFlags(args: string[]): Record<string, string> {
 	const imports: Record<string, string> = {};
@@ -142,7 +156,7 @@ async function loadApplication(
 ): Promise<Parameters<typeof extractSpec>[0] | undefined> {
 	if (!target?.includes("#")) {
 		console.error(`${command} needs <file.ts>#ExportName.\n`);
-		console.error(USAGE);
+		console.error(usage());
 		return undefined;
 	}
 	const [path, name] = target.split("#") as [string, string];
@@ -166,7 +180,7 @@ async function loadApplication(
 async function schema(args: string[]): Promise<number> {
 	const sub = args.shift();
 	if (sub !== "lock" && sub !== "check") {
-		console.error(USAGE);
+		console.error(usage());
 		return 2;
 	}
 	const file = resolve(
@@ -181,9 +195,7 @@ async function schema(args: string[]): Promise<number> {
 	const current = lockOfApplication(app);
 	const exists = existsSync(file);
 	if (!exists && sub === "check") {
-		console.error(
-			`${file} does not exist: write it with afora-codegen schema lock.`,
-		);
+		console.error(`${file} does not exist: write it with ${bin} schema lock.`);
 		return 1;
 	}
 	const check = exists
@@ -235,7 +247,7 @@ async function schema(args: string[]): Promise<number> {
 	explain();
 	if (changes.length > 0) {
 		console.error(
-			`${file} is stale: ${changes.length} change${changes.length === 1 ? "" : "s"}; update it with afora-codegen schema lock.`,
+			`${file} is stale: ${changes.length} change${changes.length === 1 ? "" : "s"}; update it with ${bin} schema lock.`,
 		);
 	}
 	return 1;
@@ -387,14 +399,14 @@ async function client(args: string[]): Promise<number> {
 		timeout < 1
 	) {
 		console.error(
-			`client needs --from <url | afora.json>${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}, and --max-bytes and --timeout whole numbers (bytes and milliseconds), 1 or more.\n\n${USAGE}`,
+			`client needs --from <url | afora.json>${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}, and --max-bytes and --timeout whole numbers (bytes and milliseconds), 1 or more.\n\n${usage()}`,
 		);
 		return 2;
 	}
 	const remote = /^https?:\/\//i.test(from);
 	if (!remote && /^[a-z][a-z0-9+.-]*:\/\//i.test(from)) {
 		console.error(
-			`client --from reads an http(s) URL or a file, not ${from}.\n\n${USAGE}`,
+			`client --from reads an http(s) URL or a file, not ${from}.\n\n${usage()}`,
 		);
 		return 2;
 	}
@@ -518,13 +530,13 @@ async function diagram(args: string[]): Promise<number> {
 	const format = (flag(args, "--format") ?? "mermaid") as DiagramFormat;
 	if (!DIAGRAM_VIEWS.includes(view)) {
 		console.error(
-			`Unknown view "${view}": use ${DIAGRAM_VIEWS.join(", ")}.\n\n${USAGE}`,
+			`Unknown view "${view}": use ${DIAGRAM_VIEWS.join(", ")}.\n\n${usage()}`,
 		);
 		return 2;
 	}
 	if (!DIAGRAM_FORMATS.includes(format)) {
 		console.error(
-			`Unknown format "${format}": use ${DIAGRAM_FORMATS.join(" or ")}.\n\n${USAGE}`,
+			`Unknown format "${format}": use ${DIAGRAM_FORMATS.join(" or ")}.\n\n${usage()}`,
 		);
 		return 2;
 	}
@@ -570,13 +582,13 @@ async function init(args: string[]): Promise<number> {
 	const rest = args.filter((arg) => arg !== "--dry-run" && arg !== "--force");
 	if (!agent || !AGENTS.includes(agent) || rest.length > 0) {
 		console.error(
-			`init needs --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}.\n\n${USAGE}`,
+			`init needs --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}.\n\n${usage()}`,
 		);
 		return 2;
 	}
 	if (app !== undefined && !APP_REFERENCE.test(app)) {
 		console.error(
-			`--app needs <file.ts>#ExportName, with letters, digits and _ . / @ - in the path.\n\n${USAGE}`,
+			`--app needs <file.ts>#ExportName, with letters, digits and _ . / @ - in the path.\n\n${usage()}`,
 		);
 		return 2;
 	}
@@ -584,6 +596,7 @@ async function init(args: string[]): Promise<number> {
 	const plan = await initPlan(root, {
 		agent,
 		force,
+		command: bin,
 		...(app ? { app } : {}),
 	});
 	if (plan.refused.length > 0) {
@@ -610,8 +623,22 @@ async function init(args: string[]): Promise<number> {
 	return 0;
 }
 
+/** How `main` is run. */
+export interface MainOptions {
+	/**
+	 * The command the user typed (`afora` for `@afora/cli`), named by the
+	 * usage, the hints and the `afora:check` script of `init`;
+	 * `afora-codegen` by default.
+	 */
+	readonly bin?: string;
+}
+
 /** Runs the CLI; returns the exit code. */
-export async function main(argv: string[]): Promise<number> {
+export async function main(
+	argv: string[],
+	options: MainOptions = {},
+): Promise<number> {
+	bin = options.bin ?? DEFAULT_BIN;
 	const args = [...argv];
 	const command = args.shift();
 	try {
@@ -654,7 +681,7 @@ export async function main(argv: string[]): Promise<number> {
 				for (const path of stale) console.error(`stale ${path}`);
 				if (stale.length > 0) {
 					console.error(
-						`${stale.length} generated file${stale.length === 1 ? " differs" : "s differ"} from what the spec gives; run afora-codegen generate.`,
+						`${stale.length} generated file${stale.length === 1 ? " differs" : "s differ"} from what the spec gives; run ${bin} generate.`,
 					);
 					return 1;
 				}
@@ -679,7 +706,7 @@ export async function main(argv: string[]): Promise<number> {
 			const target = args[0];
 			if (!target?.includes("#")) {
 				console.error("extract needs <file.ts>#ExportName.\n");
-				console.error(USAGE);
+				console.error(usage());
 				return 2;
 			}
 			const [path, name] = target.split("#") as [string, string];
@@ -702,7 +729,7 @@ export async function main(argv: string[]): Promise<number> {
 			console.log(JSON.stringify(spec, null, "\t"));
 			return 0;
 		}
-		console.error(USAGE);
+		console.error(usage());
 		return command === undefined || command === "--help" || command === "-h"
 			? 0
 			: 2;
