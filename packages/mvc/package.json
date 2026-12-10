@@ -4,6 +4,7 @@
 	"description": "Bind afora use-case contracts to views: a controller holds the typed state of each binding (idle, pending, success, failure) and a view host shows it; no view library is bundled.",
 	"keywords": [
 		"afora",
+		"afora-tool",
 		"mvc",
 		"controller",
 		"view",
