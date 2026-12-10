@@ -2,7 +2,7 @@
 export const USAGE = `afora: the afora command line
 
 Usage:
-  afora check [afora.json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
                                                     validate the spec, and the pin of its remotes
                                                     against their files (no network)
   afora generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]

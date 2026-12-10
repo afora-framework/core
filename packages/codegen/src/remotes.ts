@@ -30,6 +30,17 @@ const RESERVED_REMOTE_NAMES = new Set([
 	"fetchTransport",
 	"remoteServiceOf",
 ]);
+/**
+ * The reserved words of JavaScript and TypeScript, in any mode, and the
+ * globals a module must not shadow: a remote is a \`const\` of its name.
+ */
+const RESERVED_WORDS = new Set(
+	(
+		"break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with " +
+		"yield let static implements interface package private protected public await async of " +
+		"arguments eval undefined globalThis"
+	).split(" "),
+);
 /** A header name: a token, in lower case. */
 const HEADER_NAME = /^[a-z0-9!#$%&'*+.^_`|~-]+$/;
 /** An environment variable name. */
@@ -56,6 +67,57 @@ const CODE_KEYS = new Set([
 	"steps",
 	"implementation",
 	"extends",
+]);
+
+/**
+ * The keys of the spec whose value is a map of names the author chose (a
+ * declaration, a field, the tag of a variant, a dependency, an exception
+ * of `statuses`, a version of `upgrade`...): its keys are names, never keys
+ * of the spec, so a variant tagged `run` is data.
+ */
+const NAME_MAPS = new Set([
+	"properties",
+	"blueprints",
+	"records",
+	"entities",
+	"environments",
+	"repositories",
+	"exceptions",
+	"useCases",
+	"commands",
+	"outputs",
+	"services",
+	"providers",
+	"publishers",
+	"remotes",
+	"fields",
+	"of",
+	"dependencies",
+	"statuses",
+	"indexes",
+	"upgrade",
+	"headers",
+	"setCookie",
+]);
+
+/**
+ * The keys of the spec whose value is data at every depth (a default, an
+ * example, the options of a property or of a builder, a route, an access
+ * rule): nothing under them is a key of the spec. A builder itself is
+ * named by `use`, which is refused where it stands.
+ */
+const DATA_KEYS = new Set([
+	"default",
+	"examples",
+	"example",
+	"options",
+	"with",
+	"description",
+	"route",
+	"access",
+	"enum",
+	"list",
+	"tags",
 ]);
 
 /** The keys of a remote entry. */
@@ -236,13 +298,26 @@ export function remoteDocumentIssues(
 			),
 		];
 	}
-	const issues: SpecIssue[] = [];
-	codeKeys(document, base, false, issues, 0);
+	const issues = remoteCodeIssues(document, base);
 	if (issues.length > 0) return issues;
 	return validateSpec(document).map((found) => ({
 		...found,
 		path: [...base, ...found.path],
 	}));
+}
+
+/**
+ * `remote_code` for each key of `document` (at `base`) that holds or names
+ * code where the spec gives it that meaning: what `remoteDocumentIssues`
+ * checks before validation, and `client --from <url>` before anything.
+ */
+export function remoteCodeIssues(
+	document: unknown,
+	base: readonly (string | number)[] = [],
+): SpecIssue[] {
+	const issues: SpecIssue[] = [];
+	codeKeys(document, base, false, issues, 0);
+	return issues;
 }
 
 /** The most nesting a document is walked to; deeper is refused. */
@@ -274,8 +349,15 @@ function codeKeys(
 	}
 	if (!isObject(value)) return;
 	for (const [key, child] of Object.entries(value)) {
-		// The keys of `fields` are names of fields, not keys of the spec.
-		if (!names && CODE_KEYS.has(key)) {
+		// The keys of a map of names (`fields`, `of`...) are names, not keys of
+		// the spec: only the values under them are constructs again.
+		if (names) {
+			codeKeys(child, [...path, key], false, issues, depth + 1);
+			continue;
+		}
+		// Data at every depth: an option, a default, a route.
+		if (DATA_KEYS.has(key)) continue;
+		if (CODE_KEYS.has(key)) {
 			issues.push(
 				issue(
 					[...path, key],
@@ -285,13 +367,7 @@ function codeKeys(
 			);
 			continue;
 		}
-		codeKeys(
-			child,
-			[...path, key],
-			!names && key === "fields",
-			issues,
-			depth + 1,
-		);
+		codeKeys(child, [...path, key], NAME_MAPS.has(key), issues, depth + 1);
 	}
 }
 
@@ -373,6 +449,14 @@ export function checkRemotes(
 					path,
 					"invalid_name",
 					`"${name}" is not a valid remote name: use lower camel case (payments).`,
+				),
+			);
+		} else if (RESERVED_WORDS.has(name)) {
+			issues.push(
+				issue(
+					path,
+					"invalid_name",
+					`"${name}" is a reserved word of JavaScript: a remote is a constant of its name, so give it another one.`,
 				),
 			);
 		} else if (RESERVED_REMOTE_NAMES.has(name)) {
@@ -534,6 +618,23 @@ export const remotesOf = (
 
 /** The module of a remote, from the output directory: `./remotes/payments`. */
 export const remoteModule = (name: string): string => `./remotes/${name}`;
+
+/**
+ * The use cases of the remotes that their services leave out, by document:
+ * a standard use case, one without a route, a list response of values that
+ * are not objects (as \`afora client\` reports them).
+ */
+export function remoteSkippedIssues(
+	remotes: Readonly<Record<string, RemoteSpec>>,
+	documents: Readonly<Record<string, Json>>,
+): SpecIssue[] {
+	return Object.entries(remotes).flatMap(([name, remote]) => {
+		const document = documents[name];
+		return document === undefined
+			? []
+			: [...remoteFiles(name, remote, document, "").issues];
+	});
+}
 
 /** A string as a TypeScript literal. */
 const lit = (text: string): string => JSON.stringify(text);

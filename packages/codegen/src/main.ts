@@ -5,7 +5,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadCatalog } from "./catalog-module";
 import { DEFAULT_CLIENT_DIR, generateClient } from "./client";
@@ -30,12 +30,14 @@ import {
 } from "./remote-fetch";
 import {
 	lineDiff,
+	remoteCodeIssues,
 	remoteDocumentIssues,
 	remoteDocumentsOfPin,
 	remoteFiles,
 	remotePinOf,
 	remotePinPath,
 	remotePinText,
+	remoteSkippedIssues,
 	remotesOf,
 } from "./remotes";
 import {
@@ -67,7 +69,7 @@ export const USAGE = `afora-codegen: generate @afora/core code from an afora.jso
 (the same commands are \`afora <command>\` with @afora/cli: afora check, afora generate...)
 
 Usage:
-  afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora-codegen check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
                                                     validate the spec, and the pin of its remotes
                                                     against their files (no network)
   afora-codegen generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
@@ -393,6 +395,15 @@ async function client(args: string[]): Promise<number> {
 			console.error(`${from} did not answer JSON. Nothing was written.`);
 			return 1;
 		}
+		// The contracts are data: a key that holds or names code is refused, as for a remote.
+		const code = remoteCodeIssues(spec).filter(
+			(found) => found.path.join(".") !== "extends",
+		);
+		if (code.length > 0) {
+			report(code);
+			console.error("Nothing was written.");
+			return 1;
+		}
 		// The contracts are data: a spec they extend would be read from elsewhere.
 		if (
 			typeof spec === "object" &&
@@ -592,11 +603,11 @@ async function init(args: string[]): Promise<number> {
 	return 0;
 }
 
-/** Whether `file` is a pin of remotes that `generate` wrote. */
-function isRemotePin(file: string): boolean {
-	if (!existsSync(file)) return false;
+/** Whether `text` is a pin of remotes that `generate` wrote. */
+function isRemotePinText(text: string | undefined): boolean {
+	if (text === undefined) return false;
 	try {
-		const pin = JSON.parse(readFileSync(file, "utf8"));
+		const pin = JSON.parse(text);
 		return (
 			typeof pin === "object" &&
 			pin !== null &&
@@ -606,6 +617,37 @@ function isRemotePin(file: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * Where the pin of the spec at `file` is, held to the rules of every
+ * generated file (\`confinePath\`): inside the directory of the spec, not a
+ * symbolic link, not through one that leaves it. Its text when it exists.
+ */
+async function pinOf(file: string): Promise<
+	| {
+			readonly ok: true;
+			readonly absolute: string;
+			readonly text: string | undefined;
+	  }
+	| { readonly ok: false; readonly reason: string }
+> {
+	const confined = await confinePath(
+		dirname(file),
+		basename(remotePinPath(file)),
+	);
+	if (!confined.ok) return confined;
+	if (!existsSync(confined.absolute)) {
+		return { ok: true, absolute: confined.absolute, text: undefined };
+	}
+	if (!statSync(confined.absolute).isFile()) {
+		return { ok: false, reason: "is not a regular file" };
+	}
+	return {
+		ok: true,
+		absolute: confined.absolute,
+		text: readFileSync(confined.absolute, "utf8"),
+	};
 }
 
 /** The limits of a read of the network, from `--max-bytes` and `--timeout`; `undefined` when one is not a whole number above 0. */
@@ -621,14 +663,19 @@ function limitsOf(
 }
 
 /** The documents the pin of the spec at `file` holds for its remotes; prints why not and gives `undefined`. Reads no network. */
-function pinnedDocuments(
+async function pinnedDocuments(
 	file: string,
 	spec: Spec,
-): Record<string, Record<string, unknown>> | undefined {
+): Promise<Record<string, Record<string, unknown>> | undefined> {
 	const pinFile = remotePinPath(file);
+	const pin = await pinOf(file);
+	if (!pin.ok) {
+		console.error(`refused ${pinFile}: ${pin.reason}`);
+		return undefined;
+	}
 	const { documents, issues } = remoteDocumentsOfPin(
 		remotesOf(spec),
-		existsSync(pinFile) ? readFileSync(pinFile, "utf8") : undefined,
+		pin.text,
 		pinFile,
 		bin,
 	);
@@ -639,16 +686,40 @@ function pinnedDocuments(
 	return documents;
 }
 
+/** Prints the use cases of the remotes their services leave out: a warning, as `client` reports them. */
+function reportSkipped(
+	spec: Spec,
+	documents: Record<string, Record<string, unknown>>,
+): void {
+	const skipped = remoteSkippedIssues(remotesOf(spec), documents);
+	for (const item of skipped) {
+		console.error(
+			`skipped ${item.path.join(".")}: [${item.code}] ${item.message}`,
+		);
+	}
+	if (skipped.length > 0) {
+		console.error(
+			`${skipped.length} use case${skipped.length === 1 ? " of the remotes is" : "s of the remotes are"} not in their services: a client cannot call ${skipped.length === 1 ? "it" : "them"}.`,
+		);
+	}
+}
+
 /**
  * `check` for the remotes of a spec, without the network: the pin holds a
  * document for each, of the same reference and unchanged (its hash), and
  * the files generated from it are those on disk; prints a diff for each
  * that differs.
  */
-async function remotesMatchPin(file: string, spec: Spec): Promise<boolean> {
-	const documents = pinnedDocuments(file, spec);
+async function remotesMatchPin(
+	file: string,
+	spec: Spec,
+	out: string | undefined,
+): Promise<boolean> {
+	const documents = await pinnedDocuments(file, spec);
 	if (documents === undefined) return false;
-	let dir = (spec.output?.dir ?? "src/domain").replace(/^\.\//, "");
+	reportSkipped(spec, documents);
+	// Where generate wrote them: --out when given, as for generate.
+	let dir = (out ?? spec.output?.dir ?? "src/domain").replace(/^\.\//, "");
 	while (dir.endsWith("/")) dir = dir.slice(0, -1);
 	const root = dirname(file);
 	let differ = 0;
@@ -794,21 +865,34 @@ export async function main(
 			const hasRemotes = Object.keys(remotes).length > 0;
 			const pinFile = remotePinPath(file);
 			if (command === "check") {
-				if (hasRemotes && !(await remotesMatchPin(file, spec))) return 1;
+				if (hasRemotes && !(await remotesMatchPin(file, spec, out))) {
+					return 1;
+				}
 				console.log(`${file} is valid.`);
 				return 0;
 			}
+			// The pin is held to the rules of every generated file, before anything is read.
+			const pin = await pinOf(file);
+			if (!pin.ok) {
+				if (hasRemotes || existsSync(pinFile)) {
+					console.error(`refused ${pinFile}: ${pin.reason}`);
+					console.error("Nothing was written.");
+					return 1;
+				}
+			}
+			const stalePin = !hasRemotes && pin.ok && isRemotePinText(pin.text);
 			// Only generate reads the network, and only for the remotes; --check reads the pin.
 			let documents: Record<string, Record<string, unknown>> = {};
 			if (hasRemotes) {
 				const read = checkOnly
-					? pinnedDocuments(file, spec)
+					? await pinnedDocuments(file, spec)
 					: await readRemotes(file, spec, limits);
 				if (read === undefined) {
 					console.error("Nothing was written.");
 					return 1;
 				}
 				documents = read;
+				reportSkipped(spec, documents);
 			}
 			const files = generate(
 				out ? { ...spec, output: { dir: out } } : spec,
@@ -824,8 +908,13 @@ export async function main(
 				}
 				return 1;
 			}
+			const pinText = hasRemotes
+				? remotePinText(remotePinOf(remotes, documents))
+				: undefined;
 			if (checkOnly) {
 				const stale = [...result.written, ...result.removed];
+				// A pin the spec no longer needs is a file generate would remove.
+				if (stalePin) stale.push(pinFile);
 				for (const path of stale) console.error(`stale ${path}`);
 				if (stale.length > 0) {
 					console.error(
@@ -839,22 +928,16 @@ export async function main(
 			for (const path of result.written) console.log(`wrote ${path}`);
 			for (const path of result.removed) console.log(`removed ${path}`);
 			let pinWritten = false;
-			if (!hasRemotes && isRemotePin(pinFile)) {
+			if (stalePin && pin.ok) {
 				// The spec names no remote any more: its pin goes with its services.
-				rmSync(pinFile);
+				rmSync(pin.absolute);
 				console.log(`removed ${pinFile}`);
 				pinWritten = true;
 			}
-			if (hasRemotes) {
-				const text = remotePinText(remotePinOf(remotes, documents));
-				const current = existsSync(pinFile)
-					? readFileSync(pinFile, "utf8")
-					: undefined;
-				if (current !== text) {
-					writeFileSync(pinFile, text);
-					console.log(`wrote ${pinFile}`);
-					pinWritten = true;
-				}
+			if (pinText !== undefined && pin.ok && pin.text !== pinText) {
+				writeFileSync(pin.absolute, pinText);
+				console.log(`wrote ${pinFile}`);
+				pinWritten = true;
 			}
 			if (
 				result.written.length === 0 &&

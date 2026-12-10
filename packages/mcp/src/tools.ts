@@ -11,6 +11,7 @@ import {
 	fieldDefinition,
 	generate,
 	InvalidSpecError,
+	remoteSkippedIssues,
 	replacedLine,
 	type Spec,
 	type SpecIssue,
@@ -650,6 +651,11 @@ export const tools: readonly ToolDefinition[] = [
 					hint: "The remotes are read and pinned by `afora generate` in a terminal (the only command that reads the network); this tool generates from the pin.",
 				};
 			}
+			// What a client cannot call is left out of the services: said, as afora client says it.
+			const skipped = remoteSkippedIssues(
+				(spec as { remotes?: NonNullable<Spec["remotes"]> }).remotes ?? {},
+				pinned.documents,
+			);
 			let files: ReturnType<typeof generate>;
 			try {
 				files = generate(spec, extended, {
@@ -676,6 +682,7 @@ export const tools: readonly ToolDefinition[] = [
 					files,
 					wouldRemove: preview.removed,
 					refused: preview.refused,
+					...(skipped.length > 0 ? { skipped } : {}),
 				};
 			}
 			const result = await writeGenerated(project.root, files);
@@ -699,6 +706,7 @@ export const tools: readonly ToolDefinition[] = [
 				unchanged: result.unchanged,
 				removed: result.removed,
 				typecheck: check,
+				...(skipped.length > 0 ? { skipped } : {}),
 			};
 		},
 	},

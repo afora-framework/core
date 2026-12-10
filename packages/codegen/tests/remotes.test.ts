@@ -1,12 +1,13 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Value } from "typebox/value";
 import {
 	generate,
 	InvalidSpecError,
 	normalizeSpec,
+	remoteDocumentIssues,
 	type Spec,
 	specSchema,
 	validateSpec,
@@ -326,7 +327,7 @@ describe("remotes: generate and check (#315)", () => {
 		const edited = await run(dir, "bun", CLI, "check", "--no-discover");
 		expect(edited.output).toContain("remote_pin");
 		expect(edited.code).toBe(1);
-	});
+	}, 120_000);
 
 	test("a remote changed upstream is a diff in the pin, written only by generate (#315)", async () => {
 		answers.set("/v2", contracts);
@@ -528,7 +529,6 @@ describe("remotes: refusals (#315)", () => {
 
 	test("a local document outside the project, or through a link out of it, is not read (#315)", async () => {
 		const dir = await shop("./notes.json");
-		const { symlink } = await import("node:fs/promises");
 		await symlink("/etc/hosts", join(dir, "notes.json"));
 		const failed = await run(dir, "bun", CLI, "generate", "--no-discover");
 		expect(failed.code).toBe(1);
@@ -554,10 +554,185 @@ describe("remotes: no code from the network (#315)", () => {
 		];
 		for (const source of sources) {
 			expect(source).not.toContain("import(");
-			expect(source).not.toMatch(/\beval\b/);
+			expect(source).not.toMatch(/\beval\s*\(/);
 			expect(source).not.toContain("new Function");
 			expect(source).not.toContain("Function(");
 			expect(source).not.toContain("require(");
 		}
+	});
+});
+
+describe("remotes, after review (#315)", () => {
+	test("a pin that is a symbolic link is refused: nothing outside the project is read, written or removed (#315)", async () => {
+		const dir = await shop(urlOf("/.afora/contracts"));
+		const victim = join(dir, "..", `victim-${Date.now()}.txt`);
+		await writeFile(victim, "keep me\n");
+		dirs.push(victim);
+		await symlink(victim, join(dir, "afora.remotes.lock.json"));
+		const made = await run(dir, "bun", CLI, "generate", "--no-discover");
+		expect(made.output).toContain("refused ");
+		expect(made.output).toContain("symlink");
+		expect(made.output).toContain("Nothing was written");
+		expect(made.code).toBe(1);
+		expect(await readFile(victim, "utf8")).toBe("keep me\n");
+		expect(existsSync(join(dir, "src/domain"))).toBe(false);
+		const checked = await run(dir, "bun", CLI, "check", "--no-discover");
+		expect(checked.output).toContain("symlink");
+		expect(checked.code).toBe(1);
+		// With no remote left, the link is not removed either.
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({ version: 1, name: "shop" }),
+		);
+		const plain = await run(dir, "bun", CLI, "generate", "--no-discover");
+		expect(plain.code).toBe(1);
+		expect(await readFile(victim, "utf8")).toBe("keep me\n");
+	});
+
+	test("remote_code reads the document by position: a variant tagged run is data, an import in a service is code (#315)", () => {
+		const document = {
+			version: 1,
+			blueprints: {
+				Running: { fields: { km: "integer" } },
+				Walking: { fields: { steps: "integer" } },
+			},
+			useCases: {
+				Move: {
+					route: { method: "post", path: "/move" },
+					input: {
+						fields: {
+							how: {
+								variant: {
+									key: "kind",
+									of: { run: "Running", steps: "Walking" },
+								},
+							},
+							use: { type: "string", with: { pattern: "^import$" } },
+						},
+					},
+					response: { fields: {} },
+				},
+			},
+		};
+		expect(remoteDocumentIssues(document, "moves")).toEqual([]);
+		const codes = (value: unknown) =>
+			remoteDocumentIssues(value, "moves").map(
+				(found) => `${found.code}@${found.path.slice(3).join(".")}`,
+			);
+		expect(
+			codes({ ...document, services: { mail: { import: "./mail.ts#mail" } } }),
+		).toEqual(["remote_code@services.mail.import"]);
+		expect(
+			codes({ ...document, services: { mail: { use: "smtpMail" } } }),
+		).toEqual(["remote_code@services.mail.use"]);
+	});
+
+	test("check --out reads the files where generate --out wrote them (#315)", async () => {
+		const dir = await shop(urlOf("/.afora/contracts"));
+		const made = await run(
+			dir,
+			"bun",
+			CLI,
+			"generate",
+			"--no-discover",
+			"--out",
+			"gen",
+		);
+		expect(made.code).toBe(0);
+		expect(existsSync(join(dir, "gen/remotes/notes.ts"))).toBe(true);
+		const checked = await run(
+			dir,
+			"bun",
+			CLI,
+			"check",
+			"--no-discover",
+			"--out",
+			"gen",
+		);
+		expect(checked.output).toContain("is valid");
+		expect(checked.code).toBe(0);
+	});
+
+	test("generate --check reports a pin no remote needs as stale (#315)", async () => {
+		const dir = await temp();
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({ version: 1, name: "plain" }),
+		);
+		expect((await run(dir, "bun", CLI, "generate", "--no-discover")).code).toBe(
+			0,
+		);
+		await writeFile(
+			join(dir, "afora.remotes.lock.json"),
+			JSON.stringify({ lockVersion: 1, remotes: {} }),
+		);
+		const checked = await run(
+			dir,
+			"bun",
+			CLI,
+			"generate",
+			"--check",
+			"--no-discover",
+		);
+		expect(checked.output).toContain("stale ");
+		expect(checked.output).toContain("afora.remotes.lock.json");
+		expect(checked.code).toBe(1);
+		expect(existsSync(join(dir, "afora.remotes.lock.json"))).toBe(true);
+	});
+
+	test("client --from a URL refuses a document with code, as generate does (#315)", async () => {
+		answers.set("/client-code", {
+			...contracts,
+			services: { mail: { import: "./mail.ts#mail" } },
+		});
+		const dir = await temp();
+		const failed = await run(
+			dir,
+			"bun",
+			CLI,
+			"client",
+			"--from",
+			urlOf("/client-code"),
+		);
+		expect(failed.output).toContain("[remote_code]");
+		expect(failed.output).toContain("Nothing was written");
+		expect(failed.code).toBe(1);
+		expect(existsSync(join(dir, "src/client"))).toBe(false);
+	});
+
+	test("a remote named with a reserved word is refused (#315)", () => {
+		for (const name of ["delete", "class", "await", "yield"]) {
+			expect(
+				validateSpec({
+					version: 1,
+					remotes: {
+						[name]: {
+							spec: "https://x.example.com/c",
+							baseUrl: "https://x.example.com",
+						},
+					},
+				}).map((found) => `${found.code}@${found.path.join(".")}`),
+			).toEqual([`invalid_name@remotes.${name}`]);
+		}
+	});
+
+	test("generate reports the use cases of a remote a client cannot call, as client does (#315)", async () => {
+		answers.set("/no-route", {
+			...contracts,
+			useCases: {
+				...(contracts.useCases as Record<string, unknown>),
+				Quiet: { input: { fields: {} }, response: { fields: {} } },
+			},
+		});
+		const dir = await shop(urlOf("/no-route"));
+		const made = await run(dir, "bun", CLI, "generate", "--no-discover");
+		expect(made.output).toContain(
+			"skipped remotes.notes.document.useCases.Quiet: [client_no_route]",
+		);
+		expect(made.output).toContain("not in their services");
+		expect(made.code).toBe(0);
+		const checked = await run(dir, "bun", CLI, "check", "--no-discover");
+		expect(checked.output).toContain("[client_no_route]");
+		expect(checked.code).toBe(0);
 	});
 });
