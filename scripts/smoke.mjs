@@ -290,6 +290,43 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 	console.log("afora: --help, check, --json and the ui entry ran on node");
 }
 
+// the create-afora binary (built by `bun run smoke`), on this Node: it makes a
+// project from a template, and refuses a name and a target that is not empty
+{
+	const { spawnSync } = await import("node:child_process");
+	const { existsSync, mkdtempSync, readFileSync, rmSync } = await import(
+		"node:fs"
+	);
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { fileURLToPath } = await import("node:url");
+	const bin = fileURLToPath(
+		new URL("../packages/create-afora/dist/bin.js", import.meta.url),
+	);
+	const cwd = mkdtempSync(join(tmpdir(), "create-afora-smoke-"));
+	const create = (...args) =>
+		spawnSync(process.execPath, [bin, ...args], { cwd, encoding: "utf8" });
+	try {
+		const made = create("my-app", "--template", "drizzle");
+		assert.equal(made.status, 0, made.stderr);
+		assert.match(made.stdout, /^Created my-app from the template drizzle: /);
+		const manifest = JSON.parse(
+			readFileSync(join(cwd, "my-app", "package.json"), "utf8"),
+		);
+		assert.equal(manifest.name, "my-app");
+		assert.ok(existsSync(join(cwd, "my-app", ".gitignore")));
+		assert.ok(existsSync(join(cwd, "my-app", "src", "domain", "schema.ts")));
+		assert.equal(create("my-app", "--yes").status, 1);
+		assert.equal(create("My App", "--yes").status, 1);
+		assert.equal(create("other").status, 2);
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+	console.log(
+		"create-afora: a template, a refused target, name and prompt ran on node",
+	);
+}
+
 // Webhooks: a Stripe-style signature, verified with the Web Crypto of Node
 // (no node:crypto, no Buffer), on its own and through a compiled route.
 const webhookSecret = "whsec_smoke_secret";

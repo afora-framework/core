@@ -24,6 +24,7 @@ import {
 	pinWorkspaceRanges,
 	preparedVersion,
 	setVersion,
+	templateManifestsOf,
 	touchesNext,
 } from "./release-channel.ts";
 
@@ -380,9 +381,13 @@ describe("nextVersion", () => {
 	});
 });
 
-test("touchesNext: src, packages/*/src and package.json only", () => {
+test("touchesNext: src, packages/*/src, packages/*/templates and package.json only", () => {
 	expect(touchesNext(["src/index.ts"])).toBe(true);
 	expect(touchesNext(["packages/hono/src/index.ts"])).toBe(true);
+	// The templates of create-afora are published files too (#320).
+	expect(
+		touchesNext(["packages/create-afora/templates/memory/afora.json"]),
+	).toBe(true);
 	expect(touchesNext(["package.json"])).toBe(true);
 	expect(touchesNext(["docs/runtime.md", "README.md", "CHANGELOG.md"])).toBe(
 		false,
@@ -524,6 +529,90 @@ describe("setVersion", () => {
 
 	test("a version outside the scheme is refused", () => {
 		expect(() => setVersion("1.2.3", fixture())).toThrow("not in the scheme");
+	});
+
+	test("the @afora/* versions of the templates of create-afora follow the release (#320)", () => {
+		const root = fixture();
+		const dir = join(root, "packages/create-afora");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(
+			join(dir, "package.json"),
+			`${JSON.stringify({ name: "create-afora", version: "27.0.0-rc.1" }, null, "\t")}\n`,
+		);
+		const template = join(dir, "templates/drizzle");
+		mkdirSync(template, { recursive: true });
+		const manifest = {
+			name: "afora-app",
+			version: "0.1.0",
+			dependencies: {
+				"@afora/core": "27.0.0-rc.1",
+				"@afora/drizzle": "27.0.0-rc.1",
+				"drizzle-orm": "^0.45.4",
+			},
+			devDependencies: {
+				"@afora/cli": "27.0.0-rc.1",
+				"drizzle-kit": "^0.31.11",
+			},
+			afora: {
+				providers: [
+					{
+						name: "sqlite",
+						module: "@afora/drizzle",
+						export: "drizzleProvider",
+					},
+				],
+			},
+		};
+		const before = `${JSON.stringify(manifest, null, "\t")}\n`;
+		writeFileSync(join(template, "package.json"), before);
+		// A directory of templates without a package.json is left alone.
+		mkdirSync(join(dir, "templates/empty"));
+
+		const written = setVersion("27.1.0-beta.3", root);
+		expect(written).toContain(join(template, "package.json"));
+		const after = readFileSync(join(template, "package.json"), "utf8");
+		expect(after).toBe(before.replaceAll('"27.0.0-rc.1"', '"27.1.0-beta.3"'));
+		// The template keeps its own version, its other dependencies and its "afora" field.
+		expect(JSON.parse(after)).toMatchObject({
+			version: "0.1.0",
+			dependencies: { "drizzle-orm": "^0.45.4" },
+			devDependencies: { "@afora/cli": "27.1.0-beta.3" },
+			afora: manifest.afora,
+		});
+		expect(read(root, "packages/create-afora").version).toBe("27.1.0-beta.3");
+
+		// A stable release gives ^<version>, as pinWorkspaceRanges does.
+		setVersion("27.1.0", root);
+		expect(
+			JSON.parse(readFileSync(join(template, "package.json"), "utf8"))
+				.dependencies,
+		).toEqual({
+			"@afora/core": "^27.1.0",
+			"@afora/drizzle": "^27.1.0",
+			"drizzle-orm": "^0.45.4",
+		});
+		// Nothing to change: the file is not written again.
+		expect(setVersion("27.1.0", root)).not.toContain(
+			join(template, "package.json"),
+		);
+	});
+
+	test("the templates of this repository name the version of package.json (#320)", () => {
+		const version = JSON.parse(
+			readFileSync(join(import.meta.dir, "../package.json"), "utf8"),
+		).version;
+		const paths = templateManifestsOf(join(import.meta.dir, ".."));
+		expect(paths.length).toBeGreaterThanOrEqual(3);
+		for (const path of paths) {
+			const manifest = JSON.parse(readFileSync(path, "utf8"));
+			const ranges = Object.entries({
+				...manifest.dependencies,
+				...manifest.devDependencies,
+			}).filter(([name]) => name.startsWith("@afora/"));
+			expect(ranges.length, path).toBeGreaterThan(0);
+			for (const [name, range] of ranges)
+				expect(range, `${path}: ${name}`).toBe(pinOf(version));
+		}
 	});
 });
 

@@ -347,7 +347,7 @@ export function touchesNext(files: readonly string[]): boolean {
 		(file) =>
 			file === "package.json" ||
 			file.startsWith("src/") ||
-			/^packages\/[^/]+\/src\//.test(file),
+			/^packages\/[^/]+\/(src|templates)\//.test(file),
 	);
 }
 
@@ -411,8 +411,10 @@ export function packageIssues(
 
 /**
  * Writes `version` in package.json and in every packages/* /package.json, and
- * the peer range on `@afora/core` that `peerRangeOf` gives. The rest of each
- * file is left as it is.
+ * the peer range on `@afora/core` that `peerRangeOf` gives; in the
+ * package.json of each template of a package (create-afora's), the range of
+ * each `@afora/*` dependency, `pinOf(version)`. The rest of each file is left
+ * as it is.
  */
 /**
  * The peer range on `@afora/core` of the packages of `version`: `^<version>`
@@ -442,7 +444,39 @@ export function setVersion(version: string, root = process.cwd()): string[] {
 		writeFileSync(path, text);
 		written.push(path);
 	}
+	// The templates of create-afora name the @afora/* packages of the release
+	// that publishes them (pinOf: the exact version of a prerelease).
+	const pin = pinOf(version);
+	for (const path of templateManifestsOf(root)) {
+		const text = readFileSync(path, "utf8");
+		const next = text.replace(
+			/("@afora\/[a-z0-9-]+":\s*")[^"]*(")/g,
+			`$1${pin}$2`,
+		);
+		if (next === text) continue;
+		writeFileSync(path, next);
+		written.push(path);
+	}
 	return written;
+}
+
+/**
+ * The package.json of each template a package ships, as files to copy
+ * (packages/<dir>/templates/<name>/package.json, create-afora's), sorted.
+ */
+export function templateManifestsOf(root: string): string[] {
+	const packages = join(root, "packages");
+	if (!existsSync(packages)) return [];
+	const paths: string[] = [];
+	for (const pkg of readdirSync(packages, { withFileTypes: true })) {
+		const templates = join(packages, pkg.name, "templates");
+		if (!pkg.isDirectory() || !existsSync(templates)) continue;
+		for (const template of readdirSync(templates, { withFileTypes: true })) {
+			const path = join(templates, template.name, "package.json");
+			if (template.isDirectory() && existsSync(path)) paths.push(path);
+		}
+	}
+	return paths.sort();
 }
 
 /**
@@ -945,7 +979,7 @@ async function detect(): Promise<Record<string, string>> {
 			return {
 				publish: "false",
 				reason:
-					"the push changed nothing under src/, packages/*/src/ or package.json",
+					"the push changed nothing under src/, packages/*/src/, packages/*/templates/ or package.json",
 			};
 		}
 		const version = nextVersion({
