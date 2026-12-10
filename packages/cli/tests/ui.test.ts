@@ -14,7 +14,7 @@ import {
 	USAGE,
 } from "../src";
 import { en, languageOf, pt } from "../src/i18n";
-import { AGENT_HINTS, statusReporter } from "../src/interface";
+import { AGENT_HINTS, showVersion, statusReporter } from "../src/interface";
 import { closest, distance } from "../src/suggest";
 import {
 	animate,
@@ -822,5 +822,94 @@ describe("what the review of the interface found (#319)", () => {
 		expect(drawn).toEqual([]);
 		expect(written.out).toBe(`${lines.join("\n")}\n`);
 		expect(calls).toBe(2);
+	});
+
+	test("a line of several lines keeps its newlines and tabs in color, raw lines too, escaped all the same (#319)", () => {
+		const { io, written } = colorIo();
+		const report = statusReporter(sessionOf(io));
+		report({ kind: "line", stream: "out", text: '{\n\t"a": 1\n}' });
+		report({
+			kind: "line",
+			stream: "out",
+			raw: true,
+			text: `flowchart\n\tA["/x${ESC}]0;t${String.fromCharCode(7)}"]\n`,
+		});
+		const text = strip(written.out);
+		expect(text).toBe('{\n\t"a": 1\n}\nflowchart\n\tA["/x\\x1b]0;t\\x07"]\n');
+		expect(written.out).not.toContain(`${ESC}]`);
+		expect(text).not.toContain("\\x0a");
+	});
+
+	test("the versions found in the project are printed escaped (#319)", () => {
+		const { io, written } = colorIo();
+		showVersion(sessionOf(io), {
+			lines: [`@afora/core 27.1.0${ESC}]0;t${String.fromCharCode(7)}`],
+			warning: `outside the range${ESC}[2J`,
+		});
+		expect(strip(written.out)).toContain("@afora/core 27.1.0\\x1b]0;t\\x07");
+		expect(written.err).toContain("\\x1b[2J");
+		expect(written.out + written.err).not.toContain(`${ESC}]`);
+	});
+
+	test("the height of a screen counts the rows its long lines wrap to (#319)", async () => {
+		const { io, written, drawn } = richIo({ rows: 8, columns: 100 });
+		const s = sessionOf(io);
+		const lines = ["a".repeat(300), "b".repeat(300), "c"];
+		await animate(s, () => lines, 20);
+		expect(drawn).toEqual([]);
+		expect(written.out).toBe(`${lines.join("\n")}\n`);
+	});
+
+	test("--lang followed by a flag has no value and keeps the flag; the misuse names the command (#319)", async () => {
+		expect(parse(["--lang", "--json"])).toMatchObject({
+			kind: "misuse",
+			message: "--lang takes en or pt.",
+			globals: { json: true },
+		});
+		expect(parse(["check", "--lang", "fr", "--json"])).toMatchObject({
+			kind: "misuse",
+			command: "check",
+		});
+		const { io, written } = colorIo();
+		expect(await run(["check", "--lang", "--json"], io)).toBe(2);
+		expect(JSON.parse(written.out)).toMatchObject({
+			command: "check",
+			ok: false,
+			exitCode: 2,
+		});
+	});
+
+	test("with --json, what the project prints after the command is done goes to standard error too (#319)", async () => {
+		const dir = await temp();
+		const script = join(dir, "late.ts");
+		const src = resolve(import.meta.dir, "../src/run.ts");
+		await writeFile(
+			script,
+			`import { run } from ${JSON.stringify(src)};
+const late = async () => ({
+	main: async () => {
+		setTimeout(() => {
+			console.log("late log");
+			process.stdout.write("late write\\n");
+		}, 20);
+		return 0;
+	},
+});
+process.exitCode = await run(["check", "--json"], undefined, late);
+`,
+		);
+		const child = Bun.spawn(["bun", script], {
+			stdout: "pipe",
+			stderr: "pipe",
+			env: { ...process.env, NO_COLOR: "1" },
+		});
+		const [out, err] = await Promise.all([
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+		]);
+		expect(await child.exited).toBe(0);
+		expect(JSON.parse(out)).toMatchObject({ command: "check", exitCode: 0 });
+		expect(err).toContain("late log\n");
+		expect(err).toContain("late write\n");
 	});
 });

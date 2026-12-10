@@ -56,11 +56,13 @@ export const GLOBAL_FLAGS = [
  * `--plain`, `--json`, `--no-motion` and `--lang en|pt` (or `--lang=pt`).
  * A `--lang` without a known language is a misuse.
  */
-export function takeGlobals(
-	argv: readonly string[],
-):
+export function takeGlobals(argv: readonly string[]):
 	| { readonly globals: Globals; readonly rest: string[] }
-	| { readonly misuse: string; readonly globals: Globals } {
+	| {
+			readonly misuse: string;
+			readonly globals: Globals;
+			readonly rest: string[];
+	  } {
 	let plain = false;
 	let json = false;
 	let motion = true;
@@ -78,7 +80,9 @@ export function takeGlobals(
 		else if (arg === "--no-motion") motion = false;
 		else if (arg === "--lang") {
 			given = true;
-			lang = argv[++i];
+			// A flag after --lang is not its value: the value is missing.
+			const next = argv[i + 1];
+			if (next !== undefined && !next.startsWith("-")) lang = argv[++i];
 		} else if (arg.startsWith("--lang=")) {
 			given = true;
 			lang = arg.slice("--lang=".length);
@@ -89,6 +93,7 @@ export function takeGlobals(
 		return {
 			misuse: `--lang takes ${LANGUAGES.join(" or ")}${lang === undefined ? "" : `, not "${lang}"`}.`,
 			globals: { plain, json, motion },
+			rest,
 		};
 	}
 	return {
@@ -124,9 +129,11 @@ const VERSION = new Set(["--version", "-v"]);
 export function parse(argv: readonly string[]): Parsed {
 	const taken = takeGlobals(argv);
 	if ("misuse" in taken) {
+		const command = commandOf(taken.rest[0] ?? "");
 		return {
 			kind: "misuse",
 			message: taken.misuse,
+			...(command ? { command: command.name } : {}),
 			globals: taken.globals,
 		};
 	}

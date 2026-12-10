@@ -55,15 +55,16 @@ export function showVersion(
 	print(
 		s,
 		report.lines.map((line) => {
-			const space = line.indexOf(" ");
-			return `${s.paint.role("amber", line.slice(0, space))}${s.paint.role("ink", line.slice(space))}`;
+			const safe = safeText(line);
+			const space = safe.indexOf(" ");
+			return `${s.paint.role("amber", safe.slice(0, space))}${s.paint.role("ink", safe.slice(space))}`;
 		}),
 	);
 	if (report.warning) {
 		print(
 			s,
 			[
-				`${symbols(s.errPaint).bad} ${s.errPaint.role("orange", report.warning)}`,
+				`${symbols(s.errPaint).bad} ${s.errPaint.role("orange", safeText(report.warning))}`,
 			],
 			"err",
 		);
@@ -89,13 +90,14 @@ const STATUS: readonly (readonly [string, "ok" | "same" | "bad"])[] = [
 
 /** A printed line, with a mark and a color when it starts with a status word. */
 function statusLine(s: Session, line: PrintedLine): string {
-	if (line.raw) return line.text;
+	// Newlines and tabs are kept: a line may be a whole document or a usage.
+	if (line.raw) return safeText(line.text, KEEP);
 	// Standard error is painted only when it is a terminal.
 	const paint = line.stream === "err" ? s.errPaint : s.paint;
 	const marks = symbols(paint);
 	for (const [word, kind] of STATUS) {
 		if (!line.text.startsWith(word)) continue;
-		const rest = safeText(line.text.slice(word.length));
+		const rest = safeText(line.text.slice(word.length), KEEP);
 		const head = word.trimEnd();
 		if (kind === "ok") {
 			return `  ${marks.ok} ${paint.role("ink", head)} ${paint.role("ink", rest)}`;
@@ -105,8 +107,11 @@ function statusLine(s: Session, line: PrintedLine): string {
 		}
 		return `  ${marks.bad} ${paint.role("orange", head)} ${paint.role("ink", rest)}`;
 	}
-	return safeText(line.text);
+	return safeText(line.text, KEEP);
 }
+
+/** The control characters a printed line keeps. */
+const KEEP = "\n\t";
 
 /** How a package names the lines of an event: `linesOf` of `@afora/codegen/cli`. */
 export type LinesOf = (event: CodegenEvent) => readonly PrintedLine[];

@@ -270,10 +270,14 @@ export async function run(
 const CONSOLE_OUT = ["log", "info", "debug", "dir", "table"] as const;
 
 /**
- * Runs `work` with what it writes to standard output (`process.stdout` and
- * the console) sent to standard error of `s`, and puts both back after.
+ * Sends what is written to standard output (`process.stdout` and the
+ * console) to standard error of `s`. `write` prints to the real standard
+ * output; `restore` puts both back.
  */
-async function toStderr<T>(s: Session, work: () => Promise<T>): Promise<T> {
+function redirectStdout(s: Session): {
+	readonly write: (text: string) => void;
+	readonly restore: () => void;
+} {
 	const stdout = process.stdout;
 	const write = stdout.write;
 	const saved = CONSOLE_OUT.map((name) => [name, console[name]] as const);
@@ -292,12 +296,13 @@ async function toStderr<T>(s: Session, work: () => Promise<T>): Promise<T> {
 	for (const name of CONSOLE_OUT) {
 		console[name] = (...args: unknown[]) => toErr(`${format(...args)}\n`);
 	}
-	try {
-		return await work();
-	} finally {
-		stdout.write = write;
-		for (const [name, method] of saved) console[name] = method;
-	}
+	return {
+		write: (text) => void write.call(stdout, text),
+		restore: () => {
+			stdout.write = write;
+			for (const [name, method] of saved) console[name] = method;
+		},
+	};
 }
 
 /**
@@ -318,15 +323,25 @@ async function runCodegen(
 	const events: CodegenEvent[] = [];
 	const collect: Reporter = (event) => void events.push(event);
 	if (mode === "json") {
-		// The project code a command imports may print: what it writes to
-		// standard output goes to standard error, so standard output holds the
-		// one document.
-		const code = await toStderr(s, () =>
-			cli.main(forward, { bin: "afora", reporter: collect }),
-		);
-		s.io.out(
-			`${JSON.stringify(jsonOf(command, code, events, cli.linesOf), null, 2)}\n`,
-		);
+		// The project code a command imports may print, even after the
+		// command is done (a timer): what it writes to standard output goes to
+		// standard error for as long as the process runs, so standard output
+		// holds the one document. An Io of its own (a test) gets it back.
+		const redirect = redirectStdout(s);
+		const own = s.io.terminal?.stdout === process.stdout;
+		let code: number;
+		try {
+			code = await cli.main(forward, { bin: "afora", reporter: collect });
+		} catch (error) {
+			redirect.restore();
+			throw error;
+		}
+		const document = `${JSON.stringify(jsonOf(command, code, events, cli.linesOf), null, 2)}\n`;
+		if (own) redirect.write(document);
+		else {
+			redirect.restore();
+			s.io.out(document);
+		}
 		return code;
 	}
 	if (command === "check" || command === "generate") {

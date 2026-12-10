@@ -63,11 +63,11 @@ The colors follow the terminal: true color with `COLORTERM=truecolor` or `24bit`
 | `COLUMNS`         | the width, when the terminal does not say it (the banner puts the word under the symbol below 60) |
 | `LINES`           | the height, when the terminal does not say it: a moving screen taller than it is drawn once       |
 
-**What reaches the terminal.** Standard error is colored only when it is a terminal itself, so `afora check 2> err.log` writes no escape codes to the file. Names and values read from a spec or a catalog are printed with their control characters escaped (`\x1b`), so a spec cannot move the cursor or write to the title of the window. A screen that would be taller than the terminal is drawn once, at the end, instead of moving.
+**What reaches the terminal.** Standard error is colored only when it is a terminal itself, so `afora check 2> err.log` writes no colors to the file; after a moving screen the one code that shows the cursor again (`\x1b[?25h`) may still end it, since the library that draws the screens restores the cursor on standard error when the process exits. Names and values read from a spec, a catalog or the project (a route of `diagram`, a version) are printed with their control characters escaped (`\x1b`), so a spec cannot move the cursor or write to the title of the window. A screen that would be taller than the terminal is drawn once, at the end, instead of moving.
 
 **Language.** The interface speaks English or Portuguese: `--lang`, then `AFORA_LANG`, then `LC_ALL` and `LC_MESSAGES`, then the language of the system (on macOS the first of its languages, which the `LANG` of a terminal often does not follow), then `LANG`; English otherwise. Only the words of the interface change: the problems of a spec and the messages of the commands stay as `@afora/codegen` writes them, plain and json are always English, and the line, "Simple to write. Built to hold.", stays in English.
 
-**`--json`.** One document on standard output, whatever the command, and the exit code of the command. What the code of the project prints while a command imports it (`extract`, `diagram` of an application) goes to standard error, and a wrong `--lang` is told as a document too:
+**`--json`.** One document on standard output, whatever the command, and the exit code of the command. What the code of the project prints once a command imports it (`extract`, `diagram` of an application), even after the command is done, goes to standard error, and a wrong `--lang` is told as a document too:
 
 ```json
 {

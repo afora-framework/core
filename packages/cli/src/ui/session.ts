@@ -11,7 +11,7 @@ import {
 } from "../i18n";
 import type { Io } from "../io";
 import { type Display, displayOf, type ModeFlags } from "../mode";
-import { type Paint, painter } from "./theme";
+import { type Paint, painter, width } from "./theme";
 
 /** The narrowest width a screen is laid out for. */
 const MIN_COLUMNS = 20;
@@ -128,8 +128,12 @@ export async function animate(
 ): Promise<void> {
 	// A frame taller than the terminal cannot be redrawn in place: it would
 	// leave partial copies in the scrollback, so it is drawn once.
-	const fits =
-		frame(0, Number.POSITIVE_INFINITY).length + 2 < (s.rows ?? DEFAULT_ROWS);
+	// Rows as the terminal wraps them, not lines.
+	const rows = frame(0, Number.POSITIVE_INFINITY).reduce(
+		(sum, line) => sum + Math.max(1, Math.ceil(width(line) / s.columns)),
+		0,
+	);
+	const fits = rows + 2 < (s.rows ?? DEFAULT_ROWS);
 	if (s.display.motion && fits) {
 		const rich = await loadRich();
 		await rich.live(s.io, frame, until);
