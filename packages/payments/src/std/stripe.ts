@@ -16,7 +16,14 @@ import type {
 	Subscription,
 } from "../types";
 import { jsonBodyOf, verifiedOrThrow } from "../webhook";
-import { call, type Fetch, failed, formOf, objectOf } from "./http";
+import {
+	call,
+	type Fetch,
+	failed,
+	formOf,
+	objectOf,
+	withoutTrailingSlashes,
+} from "./http";
 
 /** What {@link stripe} takes. */
 export interface StripeOptions {
@@ -67,9 +74,8 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 			},
 		});
 	}
-	const base = (options.apiBase ?? "https://api.stripe.com").replace(
-		/\/+$/,
-		"",
+	const base = withoutTrailingSlashes(
+		options.apiBase ?? "https://api.stripe.com",
 	);
 	const fetcher: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
 	const secrets = [options.webhookSecrets ?? []].flat();

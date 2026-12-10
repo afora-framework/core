@@ -42,3 +42,27 @@ paymentGatewayContract(
 		},
 	},
 );
+
+describe("the base URL", () => {
+	it("is used without its trailing slashes, in linear time (#316)", async () => {
+		const server = apiPixServer();
+		const gateway = apiPix({
+			baseUrl: `${API_PIX_BASE}///`,
+			oauth: API_PIX_CLIENT,
+			key: API_PIX_KEY,
+			fetch: server.fetch,
+		});
+		const charge = await gateway.charge({
+			method: "pix",
+			amount: { amount: 100, currency: "BRL" },
+		});
+		expect(server.requests.at(-1)?.path).toBe(`/cob/${charge.id}`);
+		const started = performance.now();
+		apiPix({
+			baseUrl: `https://x${"/".repeat(100_000)}a`,
+			oauth: API_PIX_CLIENT,
+			key: API_PIX_KEY,
+		});
+		expect(performance.now() - started).toBeLessThan(1000);
+	});
+});

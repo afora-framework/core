@@ -17,7 +17,14 @@ import type {
 	Refund,
 } from "../types";
 import { base64Of, jsonBodyOf, verifiedOrThrow } from "../webhook";
-import { call, type Fetch, failed, formOf, objectOf } from "./http";
+import {
+	call,
+	type Fetch,
+	failed,
+	formOf,
+	objectOf,
+	withoutTrailingSlashes,
+} from "./http";
 
 /** The OAuth2 client credentials of a Pix API. */
 export interface ApiPixOAuth {
@@ -94,7 +101,7 @@ export function apiPix(options: ApiPixOptions): PaymentGateway<typeof pix> {
 	if (typeof options.key !== "string" || options.key.length === 0) {
 		fail("apiPix needs the Pix key the charges are paid to.");
 	}
-	const base = options.baseUrl.replace(/\/+$/, "");
+	const base = withoutTrailingSlashes(options.baseUrl);
 	const fetcher: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
 	const tokenUrl = options.oauth.tokenUrl ?? `${base}/oauth/token`;
 	let token: { readonly value: string; readonly until: number } | undefined;

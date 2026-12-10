@@ -114,42 +114,56 @@ function walk(entry: string): { names: Set<string>; literals: Set<string> } {
 
 describe("the contract names no provider", () => {
 	const { names, literals } = walk(join(SRC, "index.ts"));
+	// A program of TypeScript is built per walk: slower than a unit test.
+	const slow = { timeout: 60_000 };
 
-	test("the walk reaches the contract: its exports, members and literals (#316)", () => {
-		for (const name of [
-			"PaymentGateway",
-			"charge",
-			"verifyWebhook",
-			"endToEndId",
-			"paymentRouterOf",
-		]) {
-			expect(names.has(name)).toBe(true);
-		}
-		for (const literal of [
-			"card",
-			"pix",
-			"paid",
-			"subscription.cancelled",
-			"verifyWebhook",
-		]) {
-			expect(literals.has(literal)).toBe(true);
-		}
-	});
+	test(
+		"the walk reaches the contract: its exports, members and literals (#316)",
+		() => {
+			for (const name of [
+				"PaymentGateway",
+				"charge",
+				"verifyWebhook",
+				"endToEndId",
+				"paymentRouterOf",
+			]) {
+				expect(names.has(name)).toBe(true);
+			}
+			for (const literal of [
+				"card",
+				"pix",
+				"paid",
+				"subscription.cancelled",
+				"verifyWebhook",
+			]) {
+				expect(literals.has(literal)).toBe(true);
+			}
+		},
+		slow,
+	);
 
-	test("no name or string literal of the contract contains stripe, bacen or a provider name (#316)", () => {
-		const offenders = [...names, ...literals].filter((text) =>
-			FORBIDDEN.some((word) => text.toLowerCase().includes(word)),
-		);
-		expect(offenders).toEqual([]);
-	});
+	test(
+		"no name or string literal of the contract contains stripe, bacen or a provider name (#316)",
+		() => {
+			const offenders = [...names, ...literals].filter((text) =>
+				FORBIDDEN.some((word) => text.toLowerCase().includes(word)),
+			);
+			expect(offenders).toEqual([]);
+		},
+		slow,
+	);
 
-	test("the walk would find a provider name if one leaked (#316)", () => {
-		const { names: stdNames, literals: stdLiterals } = walk(
-			join(SRC, "std.ts"),
-		);
-		const found = [...stdNames, ...stdLiterals].filter((text) =>
-			FORBIDDEN.some((word) => text.toLowerCase().includes(word)),
-		);
-		expect(found.length).toBeGreaterThan(0);
-	});
+	test(
+		"the walk would find a provider name if one leaked (#316)",
+		() => {
+			const { names: stdNames, literals: stdLiterals } = walk(
+				join(SRC, "std.ts"),
+			);
+			const found = [...stdNames, ...stdLiterals].filter((text) =>
+				FORBIDDEN.some((word) => text.toLowerCase().includes(word)),
+			);
+			expect(found.length).toBeGreaterThan(0);
+		},
+		slow,
+	);
 });
