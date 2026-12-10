@@ -48,10 +48,37 @@ export interface ServiceScope {
 	readonly logger: ILogger;
 	/** The native request of the sink that received the call (e.g. the Hono context), if any. */
 	readonly native: unknown;
+	/**
+	 * The request id of the call, the same for every service it makes: the
+	 * `requestId` of its context when it is a string of visible ASCII of at
+	 * most 200 characters, else one made for the call. An application always
+	 * gives it; a scope made by hand may leave it out.
+	 */
+	readonly requestId?: string;
 	/** The variables of `environment` for this call. */
 	environment<Environment extends AnyEnvironment>(
 		environment: Environment,
 	): EnvironmentValue<Environment>;
+}
+
+/**
+ * A request id worth sending: visible ASCII, at most 200 characters (as the HTTP sinks read it).
+ * @internal
+ */
+export const REQUEST_ID = /^[\x21-\x7e]{1,200}$/;
+
+/**
+ * The `requestId` of `context` when it is one worth sending, else a new one.
+ * @internal
+ */
+export function requestIdOf(context: unknown): string {
+	const given =
+		typeof context === "object" && context !== null
+			? (context as { readonly requestId?: unknown }).requestId
+			: undefined;
+	return typeof given === "string" && REQUEST_ID.test(given)
+		? given
+		: crypto.randomUUID();
 }
 
 /** Makes the value of a service for a call; may be async. */

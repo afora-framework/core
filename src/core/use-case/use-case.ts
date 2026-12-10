@@ -91,6 +91,7 @@ import {
 import {
 	type AnyService,
 	isService,
+	requestIdOf,
 	type ServiceDeclaration,
 	type ServiceScope,
 	serviceFactoriesOf,
@@ -829,6 +830,9 @@ function unboundService(service: AnyService, source: string): () => never {
 	};
 }
 
+/** The request id of each call, by the services it makes (shared by its use cases). */
+const requestIds = new WeakMap<object, string>();
+
 /**
  * The value of `service` for the call of `state`: made by the factory its
  * application binds, once per call (the scope keeps it for the use cases the
@@ -844,9 +848,16 @@ function serviceOfCall(
 	let value = made.get(service.name);
 	if (value === undefined) {
 		const scope = state.scope as ExecutionScope;
+		const context = scope.context ?? state.context;
+		let requestId = requestIds.get(made);
+		if (requestId === undefined) {
+			requestId = requestIdOf(context);
+			requestIds.set(made, requestId);
+		}
 		const serviceScope: ServiceScope = {
 			name: service.name,
-			context: scope.context ?? state.context,
+			context,
+			requestId,
 			principal: scope.origin?.principal,
 			native: scope.origin?.native,
 			logger: loggerOfCall(state) ?? silentLogger,

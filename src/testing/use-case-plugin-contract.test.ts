@@ -1,0 +1,290 @@
+import { describe, expect, it, test } from "bun:test";
+import {
+	type AnyRepository,
+	type AnyUseCasePlugin,
+	blueprintBuilderOf,
+	blueprintOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+	StdUseCases,
+	UseCaseEntityNotFound,
+	useCasePluginOf,
+} from "../index";
+import type { ContractRunner } from "./provider-contract";
+import { useCasePluginContract } from "./use-case-plugin-contract";
+
+const runner = { describe, it, expect };
+
+const named = { env: "AFORA_PLUGIN_CONTRACT_SECRET" } as const;
+process.env[named.env] = "a-secret-of-at-least-thirty-two-characters";
+const token = {
+	secret: named,
+	issuer: "contract",
+	expiresIn: 60,
+	refresh: { expiresIn: 3600 },
+} as const;
+
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text })),
+	{
+		change: ["title"],
+		plugins: (ctx) => [ctx.publishable, ctx.archivable, ctx.taggable],
+	},
+) {}
+class Member extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.string })),
+	{
+		plugins: (ctx) => [ctx.authenticatable],
+	},
+) {}
+class Session extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		plugins: (ctx) => [ctx.session],
+	},
+) {}
+
+const ALL = [
+	"create",
+	"findById",
+	"findPage",
+	"update",
+	"delete",
+	"restore",
+] as const;
+const posts = () =>
+	repositoryOf({
+		entity: Post,
+		actions: [...ALL],
+		deletion: "soft",
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
+const members = () =>
+	repositoryOf({
+		entity: Member,
+		actions: ["findById", "findByEmail", "create", "update"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
+const Sessions = repositoryOf({
+	entity: Session,
+	actions: ["create", "findById", "increment", "delete"],
+	provider: inMemoryProvider(),
+});
+/** A repository of an entity without the record plugins the lifecycle plugins need. */
+class Plain extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+const plains = () =>
+	repositoryOf({
+		entity: Plain,
+		actions: [...ALL],
+		deletion: "soft",
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
+
+/** What each plugin of `StdUseCases` is run on. */
+const settings: Record<
+	string,
+	{
+		readonly target: () => AnyRepository;
+		readonly options?: readonly object[];
+		readonly missing?: () => AnyRepository;
+	}
+> = {
+	create: { target: posts, options: [{}, { name: "AddPost" }] },
+	get: { target: posts, options: [{}, { name: "ReadPost" }] },
+	list: { target: posts },
+	update: { target: posts },
+	delete: { target: posts },
+	restore: { target: posts },
+	publish: { target: posts, missing: plains },
+	unpublish: { target: posts, missing: plains },
+	archive: { target: posts, missing: plains },
+	unarchive: { target: posts, missing: plains },
+	tag: { target: posts, missing: plains },
+	untag: { target: posts, missing: plains },
+	register: {
+		target: members,
+		options: [{ as: "member" }, { as: "admin" }],
+		missing: plains,
+	},
+	login: {
+		target: members,
+		options: [{ as: "member", token }],
+		missing: plains,
+	},
+	changePassword: { target: members, missing: plains },
+	refresh: { target: members, options: [{ token }] },
+	logout: { target: members, options: [{ sessions: Sessions }] },
+};
+
+describe("useCasePluginContract: every plugin of StdUseCases passes (#323)", () => {
+	test("each plugin of the catalog has its settings here (#323)", () => {
+		expect(Object.keys(settings).sort()).toEqual(
+			Object.keys(StdUseCases.plugins).sort(),
+		);
+	});
+	for (const plugin of StdUseCases.list) {
+		const given = settings[plugin.name];
+		if (given) useCasePluginContract(runner, plugin, given);
+	}
+});
+
+describe("useCasePluginContract: the plugin of docs/use-cases.md#plugins passes (#323)", () => {
+	const fields = blueprintBuilderOf();
+	class Note extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+	const get = useCasePluginOf("get", {
+		description: "Finds an entity by id.",
+		requires: { actions: ["findById"] },
+		compile: (target, options) => ({
+			name: (options.name as string | undefined) ?? `Get${target.entityName}`,
+			blueprint: fields(() => ({ id: target.field("id").field })),
+			response: fields(() => ({ item: target.entity })),
+			dependencies: { repository: target.repository },
+			errors: [UseCaseEntityNotFound],
+			steps: [
+				{ find: "repository.findById", args: ["$input.id"], as: "found" },
+				{ ensure: "exists", value: "$found", error: UseCaseEntityNotFound },
+				{ return: { item: "$found" } },
+			],
+		}),
+	});
+	// Without `missing`: a repository of Note with no action of requires is made.
+	useCasePluginContract(runner, get, {
+		target: () => repositoryOf({ entity: Note, actions: ["findById"] }),
+		options: [{}, { name: "ReadNote" }],
+	});
+});
+
+/** Runs the cases of `contract` with a runner of its own, and gives the error of each case by name. */
+async function casesOf(
+	contract: (runner: ContractRunner) => void,
+): Promise<Map<string, unknown>> {
+	const bodies: [string, () => unknown][] = [];
+	contract({
+		describe: (_name, body) => body(),
+		it: (name, body) => {
+			bodies.push([name, body]);
+		},
+		expect: (value) => ({
+			toBe: (expected) => expect(value).toBe(expected),
+			toEqual: (expected) => expect(value).toEqual(expected),
+		}),
+	});
+	const results = new Map<string, unknown>();
+	for (const [name, body] of bodies) {
+		try {
+			await body();
+			results.set(name, undefined);
+		} catch (error) {
+			results.set(name, error);
+		}
+	}
+	return results;
+}
+
+const failing = (results: Map<string, unknown>) =>
+	[...results].filter(([, error]) => error !== undefined).map(([name]) => name);
+
+const SAME_CLASS =
+	"make gives one class per repository and equal options, and useCaseOriginOf gives where it comes from";
+const REQUIRES =
+	"make throws UseCaseUnavailable for a repository that lacks what requires names";
+
+describe("useCasePluginContract: a plugin with a defect fails its case (#323)", () => {
+	const get = StdUseCases.plugins.get as unknown as AnyUseCasePlugin;
+
+	test("a make that builds a new class each call fails the case of one class per options (#323)", async () => {
+		const fresh: AnyUseCasePlugin = {
+			...get,
+			make: ((repository: unknown, options?: object) => {
+				const Made = (
+					get.make as (
+						repository: unknown,
+						options?: object,
+					) => new () => object
+				)(repository, options);
+				return class extends Made {};
+			}) as never,
+		};
+		const results = await casesOf((given) =>
+			useCasePluginContract(given, fresh, { target: posts }),
+		);
+
+		expect(failing(results)).toEqual([SAME_CLASS]);
+		expect((results.get(SAME_CLASS) as Error).message).toBe(
+			'Use case plugin "get": make gives another class for the same repository and equal options {}: a command, an application and a test that make it must name the same use case.',
+		);
+	});
+
+	test("a requires it does not check fails the case of a repository that lacks it (#323)", async () => {
+		// It declares findById, but its make never looks.
+		const careless = useCasePluginOf("careless", {
+			compile: (target) => ({
+				name: `Careless${target.entityName}`,
+				blueprint: blueprintOf(() => ({})),
+				response: blueprintOf(() => ({})),
+				steps: [{ return: {} }],
+			}),
+		});
+		const declared: AnyUseCasePlugin = {
+			...careless,
+			requires: Object.freeze({ actions: ["findById"], plugins: [] }),
+			toJSON: () => ({
+				...careless.toJSON(),
+				requires: { actions: ["findById"], plugins: [] },
+			}),
+		};
+		const results = await casesOf((given) =>
+			useCasePluginContract(given, declared, { target: posts }),
+		);
+
+		// A copy of a plugin is not the plugin useCaseOriginOf names, either.
+		expect(failing(results)).toEqual([SAME_CLASS, REQUIRES]);
+		expect((results.get(REQUIRES) as Error).message).toBe(
+			'Use case plugin "careless": make accepts a repository that lacks {"actions":["findById"],"plugins":[]}: it must check requires and throw UseCaseUnavailable.',
+		);
+	});
+
+	test("a toJSON off its shape, and options it takes as they come, fail their cases (#323)", async () => {
+		const loose: AnyUseCasePlugin = {
+			...get,
+			toJSON: () => ({ ...get.toJSON(), kind: "plugin", extra: 1 }) as never,
+			make: ((repository: unknown, options?: unknown) =>
+				(get.make as (repository: unknown, options?: unknown) => unknown)(
+					repository,
+					typeof options === "object" ? {} : options,
+				)) as never,
+		};
+		const results = await casesOf((given) =>
+			useCasePluginContract(given, loose, { target: posts }),
+		);
+
+		expect(
+			(results.get("toJSON() has its documented shape") as Error).message,
+		).toBe(
+			'Use case plugin "get": toJSON() has keys it does not document: extra.',
+		);
+		expect(
+			(
+				results.get(
+					"make throws InvalidUseCasePlugin for what is not a repository and for options that are not a plain object",
+				) as Error
+			).message,
+		).toBe(
+			'Use case plugin "get": make with a list as options does not throw, where InvalidUseCasePlugin is expected.',
+		);
+	});
+
+	test("refuses what it cannot run (#323)", () => {
+		expect(() =>
+			useCasePluginContract(runner, {} as never, { target: posts }),
+		).toThrow(TypeError);
+		expect(() =>
+			useCasePluginContract(
+				runner,
+				StdUseCases.plugins.get as unknown as AnyUseCasePlugin,
+				{} as never,
+			),
+		).toThrow(TypeError);
+	});
+});

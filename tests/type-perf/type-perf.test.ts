@@ -66,6 +66,8 @@ const CEILING: Record<string, number> = {
 	"application with": 60_100,
 	// `clientOf` (#306), measured on 2026-12-09, plus 1%.
 	"client of contracts": 47_400,
+	// `remoteServiceOf` (#314), measured on 2026-12-10, plus 1%.
+	"remote service": 48_800,
 };
 
 /** About 100 ms per edit: what IntelliSense should cost. */

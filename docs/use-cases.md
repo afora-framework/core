@@ -407,7 +407,7 @@ await new App.useCases.GetContent({ key: "home" }).execute();
 await new GetContent({ key: "home" }).execute({ cache: memoryCache() });
 ```
 
-The factory of a service gets a `ServiceScope`: its `name`, the `context` of the call (the command's, else the use case's), the `principal` an output authenticated, the `logger` of the call, `environment(Env)` for the variables of an environment, and `native`, the request of the sink that received the call (with Hono, its context, so `scope.native.executionCtx.waitUntil` on Workers; `undefined` for a call made in process). A factory may be async, so the factories of the services a use case declares run when its `execute` starts, before the implementation: `this.dependencies.cache` is the value itself, read without `await`. Each runs once per call, and the use cases a call runs (a command operation and its child use cases) share its value. A factory that throws fails the call.
+The factory of a service gets a `ServiceScope`: its `name`, the `context` of the call (the command's, else the use case's), its `requestId` (the `requestId` of that context when it is one, else one made for the call, the same for every service of the call), the `principal` an output authenticated, the `logger` of the call, `environment(Env)` for the variables of an environment, and `native`, the request of the sink that received the call (with Hono, its context, so `scope.native.executionCtx.waitUntil` on Workers; `undefined` for a call made in process). A factory may be async, so the factories of the services a use case declares run when its `execute` starts, before the implementation: `this.dependencies.cache` is the value itself, read without `await`. Each runs once per call, and the use cases a call runs (a command operation and its child use cases) share its value. A factory that throws fails the call.
 
 An application keeps the type of what each factory makes, those it inherits through `extends` included: `ServiceOf<typeof App, "cache">` is the value of `cache`, awaited when the factory is async, and a name the application does not give is a type error. A use case declared apart from the factories, such as one of an application that extends a package (`import type { App as ContentApp } from "@acme/content"`), types its service from the application that gives it:
 
@@ -455,6 +455,77 @@ Cached.describe().services;
 The options are what the spec gives, exactly: `describe()` reports them and extraction writes them back, so a builder applies its defaults inside `create` and passes `options` as it got them (a key whose value is `undefined` is dropped, as `JSON.stringify` drops it). They are also public, readable in `describe()` and in the extracted `afora.json`: a password, a token or an API key does not go in them, but in an environment that `create` reads with `scope.environment(Env)`.
 
 `serviceFactoryOf` throws `InvalidUseCaseDeclaration` when `name` is not an identifier, `options` is not a JSON object or `create` is not a function. To check an implementation against what its kind of service must do, run `serviceContract` of `@afora/core/testing` (see [Testing](testing.md#services)).
+
+### Another application as a service
+
+When the service is another afora application (a payments app, a catalog app), its [contracts](#contracts) already say how to call it. `remoteServiceOf(name, contracts, { transport })` makes the service from them: its value is the client `clientOf` gives for those contracts, typed by `ContractInput` and `ContractResponse`, and its `factory` is what the application binds:
+
+<!-- docs:code continue -->
+```ts
+import {
+	contractOf,
+	ExceptionLayers,
+	exceptionOf,
+	fetchTransport,
+	remoteServiceOf,
+} from "@afora/core";
+
+// payments.contract.ts: shared by the payments application and its callers
+const PaymentDeclined = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "PaymentDeclined",
+	message: "The card was declined.",
+});
+const Charge = contractOf({
+	name: "Charge",
+	route: { method: "post", path: "/charges", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer, card: ctx.string })),
+	response: blueprintOf((ctx) => ({ id: ctx.string })),
+	errors: [PaymentDeclined],
+});
+
+const PaymentsEnv = environmentOf(
+	blueprintOf((ctx) => ({ PAYMENTS_URL: ctx.url })),
+);
+const Payments = remoteServiceOf(
+	"payments",
+	{ Charge },
+	// A transport, or a function of the scope of the call that makes one.
+	{
+		transport: (scope) =>
+			fetchTransport({ baseUrl: scope.environment(PaymentsEnv).PAYMENTS_URL }),
+	},
+);
+
+class Checkout extends useCaseOf({
+	name: "Checkout",
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer, card: ctx.string })),
+	response: blueprintOf((ctx) => ({ charge: ctx.string })),
+	context: blueprintOf((ctx) => ({ requestId: ctx.optional.string })),
+	dependencies: { payments: Payments },
+}) {
+	override async execute({ payments = this.dependencies.payments } = {}) {
+		const { id } = await payments.Charge(this.input);
+		return { charge: id };
+	}
+}
+
+const Shop = applicationOf({
+	name: "shop",
+	environments: { PaymentsEnv },
+	useCases: { Checkout },
+	services: { payments: Payments.factory },
+});
+```
+
+It is a service like any other: `describe()` reports the dependency as `{ kind: "service", ref: "payments" }`, an application whose `services` lack it throws `UnregisteredUseCaseDependency`, `execute({ payments: fake })` replaces it, and a factory that fails (a `transport` function that throws, say) fails the call. In a test, `handlerTransport` wires the caller to the callee in the same process, with no network.
+
+- **Errors.** A problem whose `type` names a class of the contract `errors` is raised as that class (`instanceof` holds), of layer `Service`, its `source` the remote call (`payments.Charge`). In the trace it comes after the frames of the caller, and `exception.passedThrough(ExceptionLayers.Service)` is true. Its message and `issues` are those of the problem, so a sink of the caller answers with the same status the callee did (a 400 keeps its `issues`) when its output declares the class. Any other answer, and a transport that fails, is one `ContractCallFailed` of layer `Service`, with the `status` and the `problem` in its `details` and the error of the transport as its cause. An input the caller sends or a response it gets that the contract refuses is a `ContractCallFailed` too, its cause the `InvalidBlueprintValue` (`details.status` is the status of a refused response): the two servers disagree on the contract, which is not the fault of whoever called the caller, so a sink answers 500 with a masked detail and no `issues`, and the paths of the callee's response never reach that caller. The input of the caller's own use case is checked by its blueprint before; what the use case builds from it for the callee is its own doing.
+- **The trace of the callee.** A callee that runs with `debug` sends its trace in the problem, as text (see [Outputs](outputs.md)). Its frames are then kept on the exception after the frame of the remote call, in order, so the trace no longer ends at the HTTP edge: `exception.trace` and `exception.toString()` read the use case of the caller, then `payments.Charge`, then the frames of the callee down to where it was raised. They are text the callee sent, not exceptions of the caller, and read as such: each is marked `remote: true` in `trace` and `toJSON()` and `(remote)` in `toString()`, line breaks and control characters in it become spaces (so it never prints a line of its own), and at most 32 frames, 1,000 characters per message and 16 KB in all are kept, a last frame saying what was cut. `exception.origin` stays the frame of the remote call, and the status and the problem the caller's sink gives are the same with or without `debug` on the callee. Without `debug`, the remote call is the last frame.
+- **The request id.** Each call sends the request id of the use case call in the `x-request-id` header: the `requestId` of the context of the call (the use case's own, or the command's) when it has one, else one made for the call. Every remote call of one use case call sends the same id, through any remote service and from its child use cases; the factory of any service reads it as `scope.requestId`. A `requestId` that is not visible ASCII of at most 200 characters, in the context or in a scope made by hand, is replaced by a fresh one. `requestId: "x-trace"` names another header and `requestId: false` sends none. The callee reads it with `context: { headers: { requestId: "x-request-id" } }` of its HTTP sink, so both logs can carry it. The logger of the caller writes a `remote-service` line (level `debug`) per call, with the `service`, the `call`, the `requestId`, the `outcome` (`ok`, or the name of the exception) and `ms`.
+- **What it refuses.** A `name` that is not an identifier throws `InvalidUseCaseDeclaration`, as `serviceOf` does. Contracts `clientOf` would refuse, a `transport` that is neither a transport nor a function, and a `requestId` that is not a boolean or a header name throw `InvalidClientDeclaration`. A `transport` function that gives something other than a transport fails the call with `InvalidClientDeclaration`, naming the service.
+
+The types are `RemoteService<Contracts>` (the declaration, its `contracts` and its `factory`) and `RemoteServiceOptions`. Events published by another application are a different concept, outside services.
 
 ## Steps
 
@@ -709,5 +780,18 @@ The `input` of a plan is what an input blueprint takes for the key: the key and 
 The second type argument is the call signature of `make`. TypeScript cannot derive it from `compile`, which returns data, so a plugin that wants typed inputs and responses states it; without it any repository is accepted and the class is `AnyUseCaseClass`. `UseCaseTarget<Repository, Actions, Members, Plugin>` is the precondition, written as an intersection with the repository argument: it is nothing when the repository declares every action and its entities have the members of the record plugin, and otherwise a type that names what is missing, so the error reads `MissingRepositoryAction<"update">` or `MissingRecordPlugin<"publishable">`. The plugin check is structural (the entity has the members), so an entity that declares the same members by hand passes the type and fails at declaration.
 
 `useCaseCatalogOf(...plugins)` groups plugins by name (`InvalidUseCasePlugin` for two with one name): `catalog.plugins`, `catalog.list`, `catalog.context` (the `make` of each, by name) and `catalog.resolve("get")` or `("get@1.0.0")`, which throws `UnknownUseCasePlugin` or `IncompatibleUseCasePlugin` (same major version, not older; same minor below 1.0.0). `isUseCasePlugin` and `isUseCaseCatalog` identify them, and `plugin.toJSON()` gives `{ kind: "use-case-plugin", name, version, description?, requires }`.
+
+A plugin checks what every plugin promises with `useCasePluginContract` of `@afora/core/testing`: the shape of `toJSON()`, one class per repository and equal options and its `useCaseOriginOf`, a class that registers in an application, `UseCaseUnavailable` with `details.missing` for a repository that lacks what `requires` names, `InvalidUseCasePlugin` for options that are not a plain object, and `resolve` of a catalog. It takes the functions of the test runner, the plugin and a factory of fresh repositories it can serve (see [Testing](testing.md#properties-and-use-case-plugins)):
+
+<!-- docs:code continue -->
+```ts
+import { describe, expect, it } from "bun:test";
+import { useCasePluginContract } from "@afora/core/testing";
+
+useCasePluginContract({ describe, it, expect }, get, {
+	target: () => repositoryOf({ entity: Post, actions: ["findById"] }),
+	options: [{}, { name: "ReadPost" }],
+});
+```
 
 `UseCaseEntityNotFound`, `UseCaseEntityConflict` and `UseCaseInvalidCredentials` are exceptions for plugins to throw by default; `statusOf` gives them 404, 409 and 401. Being exported by the package, they need no registration in an application.

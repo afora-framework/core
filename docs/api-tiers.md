@@ -639,6 +639,9 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 
 ## Added after 0.0.9
 
+- **`@afora/core/testing`** (#323): `propertyContract` and `useCasePluginContract`, with the types `PropertyContractOptions` and `UseCasePluginContractOptions`, the contract tests of a property and of a use case plugin, with the calling convention of `providerContract`. Testing tier: a case added later is a minor change, listed in the CHANGELOG. See [Properties and use case plugins](testing.md#properties-and-use-case-plugins).
+- **`@afora/core`** (#314): `remoteServiceOf` and the types `RemoteService` and `RemoteServiceOptions`, a service made from the contracts of another afora application; stable, shown in [Another application as a service](use-cases.md#another-application-as-a-service). It is a thin layer over `clientOf` and `serviceOf`, which are stable, and adds no layer: what fails goes through `ExceptionLayers.Service`.
+
 - **`@afora/core`** (#329): the exceptions `InvalidWebhookSignature` and `WebhookSecretMissing`, moved from `@afora/hono` (which re-exports them), stable so that the `statuses` of any output can name them. **`@afora/core/adapters`** (#329): `verifyWebhook`, `signatureHeadersOf`, `WEBHOOK_SCHEMES` and the types `WebhookOptions`, `WebhookRequest`, `WebhookFailure` and `WebhookScheme`, moved from `@afora/hono`; `HttpOptions` gains `webhooks`, `HttpRequest` the optional `bytes()` and `CompileRoutesSettings` `bytes` and `bindings`. Additive. See [Webhooks](outputs.md#webhooks).
 - **`@afora/core/adapters`** (#311): `contractsDocumentOf`, the contracts of an output as an `afora.json` document, which the HTTP sinks serve with the new `contracts` option of `HttpOptions` and `afora-codegen client` reads; `RouteTable` gains the matching optional `contracts` route. Adapters tier, additive. See [Outputs](outputs.md#serving-the-contracts).
 - **`@afora/core/adapters`** (#305): `stageDescriptionOf`, `providerDescriptionOf`, `eventPolicyCatalogOf`, `propertyLineageOf` and the type `PropertyLineage`, promoted from `@afora/core/experimental`. The description helpers sit next to `stageKindOf` and `stageCatalogOf`, and they give the stable `StageDescription`, `ProviderDescription`, `IEventPolicyCatalog` and, in its JSON form, `PropertyLineageDescription`.
@@ -734,6 +737,10 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `ProviderContractOptions`      | type  | testing | The contract test kit that provider packages run against.                                       |
 | `providerContract`             | value | testing | The contract test kit that provider packages run against.                                       |
 | `serviceContract`              | value | testing | The contract test kit that service implementations run against (#313).                          |
+| `propertyContract`             | value | testing | The contract test kit that property packages run against (#323).                                |
+| `PropertyContractOptions`      | type  | testing | The options of `propertyContract`.                                                              |
+| `useCasePluginContract`        | value | testing | The contract test kit that use case plugin packages run against (#323).                         |
+| `UseCasePluginContractOptions` | type  | testing | The options of `useCasePluginContract`.                                                         |
 | `ServiceContractCase`          | type  | testing | A case of a kind of service, for `serviceContract`.                                             |
 | `ServiceContractSettings`      | type  | testing | The settings of `serviceContract`.                                                              |
 | `httpProviderContract`         | value | testing | The cases an HTTP sink for a server runs against, as `@afora/hono` does.                        |

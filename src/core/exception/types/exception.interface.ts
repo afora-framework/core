@@ -12,6 +12,11 @@ export interface ExceptionFrame<Details = unknown> extends ExceptionScope {
 	readonly name: string;
 	readonly message: string;
 	readonly details: Details;
+	/**
+	 * `true` for a frame another process sent (the trace of a callee read
+	 * back by `remoteServiceOf`); absent for the frames raised here.
+	 */
+	readonly remote?: true;
 }
 
 /**

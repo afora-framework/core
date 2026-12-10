@@ -1306,7 +1306,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ExceptionDeclaration<Details> { readonly layer: ExceptionLayers; readonly name: string; readonly message: ExceptionMessage<Details>; }",
   ],
   "ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -1923,6 +1923,12 @@ exports[`exports of the package and their declarations 1`] = `
   "RegisteredApplication": [
     "export type RegisteredApplication = Register extends { readonly application: infer Application extends AnyApplication; } ? Application : AnyApplication;",
   ],
+  "RemoteService": [
+    "export interface RemoteService<Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>> extends ServiceDeclaration<ClientOf<Contracts>> { readonly contracts: Contracts; readonly factory: ServiceFactory<ClientOf<Contracts>>; }",
+  ],
+  "RemoteServiceOptions": [
+    "export interface RemoteServiceOptions { readonly transport: Transport | ((scope: ServiceScope) => Transport | Promise<Transport>); readonly requestId?: boolean | string; }",
+  ],
   "ReplacementOf": [
     "export type ReplacementOf<Declaration> = Declaration extends AnyRepository ? Partial<Declaration> : DependencyOf<Declaration>;",
   ],
@@ -2121,7 +2127,7 @@ exports[`exports of the package and their declarations 1`] = `
     "ServiceOutsideExecution: import("../../index.js").DeclaredExceptionClass<{ readonly service: string; }>",
   ],
   "ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
   ],
   "ServiceValueOf": [
     "export type ServiceValueOf<Service> = Service extends ServiceDeclaration<infer Value> ? Value : never;",
@@ -2669,6 +2675,9 @@ exports[`exports of the package and their declarations 1`] = `
   "recordPluginOf": [
     "export declare function recordPluginOf<Record extends AnyRecordClass, const Name extends string>(name: Name, Record: Record, { version, description }?: RecordPluginOptions): IRecordPlugin<Record, Name>;",
   ],
+  "remoteServiceOf": [
+    "export declare function remoteServiceOf<const Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>>(name: string, contracts: Contracts, options: RemoteServiceOptions): RemoteService<Contracts>;",
+  ],
   "repositoryOf": [
     "export declare function repositoryOf<Entity extends AnyRepositoryEntity, const Actions extends readonly RepositoryAction<Entity>[], const Environment extends EnvironmentDependencies | undefined = undefined, const Capabilities extends ProviderCapabilities = { readonly keyset: true; }>(settings: RepositorySettings<Entity, Actions, Environment, Capabilities>): RepositoryOfProvider<Entity, Actions, MergedEnvironment<Environment>, ProviderKeyset<{ readonly capabilities: Capabilities; }>>;",
   ],
@@ -2886,7 +2895,7 @@ exports[`client entry (contract) 1`] = `
     "export interface ExceptionDeclaration<Details> { readonly layer: ExceptionLayers; readonly name: string; readonly message: ExceptionMessage<Details>; }",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -3567,7 +3576,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type ExceptionClass<Instance = any> = abstract new (...args: never[]) => Instance;",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -3899,7 +3908,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type ServiceFactory<Value = unknown> = (scope: ServiceScope) => Value | Promise<Value>;",
   ],
   "(internal) ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
   ],
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
@@ -4510,7 +4519,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type ExceptionClass<Instance = any> = abstract new (...args: never[]) => Instance;",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -5113,6 +5122,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) AnyUseCaseClass": [
     "export interface AnyUseCaseClass { readonly [Kind]: "use-case"; readonly useCaseName: string; readonly blueprint: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly dependencies: UseCaseCollection; readonly context: AnyBlueprint | undefined; readonly description: string | undefined; readonly tags: readonly string[]; readonly deprecated: boolean; readonly errors: readonly AnyExceptionClass[]; readonly route: RouteDeclaration | undefined; readonly access: AccessDeclaration | undefined; new (input: any, ...options: any[]): { execute(): Promise<unknown>; pullEvents(): EntityEvent[]; }; }",
   ],
+  "(internal) AnyUseCasePlugin": [
+    "export type AnyUseCasePlugin = IUseCasePlugin<string, any>;",
+  ],
   "(internal) AnyUseCaseResponse": [
     "export type AnyUseCaseResponse = AnyBlueprint | AnyBlueprintList;",
   ],
@@ -5315,7 +5327,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ExceptionDescription { readonly from: string; readonly layer: ExceptionLayers; readonly message?: string; }",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -5397,6 +5409,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) ISchemaType": [
     "export type ISchemaType<SchemaType extends TSchema, Value = Static<SchemaType>> = Validator<Record<string, TSchema>, SchemaType, Value, Value>;",
+  ],
+  "(internal) IUseCasePlugin": [
+    "export interface IUseCasePlugin<Name extends string = string, Make extends UseCaseMaker = UseCaseMaker> { readonly [Kind]: "use-case-plugin"; readonly name: Name; readonly version: string; readonly description?: string; readonly requires: Required<UseCasePluginRequirements>; readonly make: Make; toJSON(): UseCasePluginDescriptor; }",
   ],
   "(internal) IdGenerator": [
     "export type IdGenerator = () => string;",
@@ -5794,7 +5809,7 @@ exports[`testing entry (contract) 1`] = `
     "export type ServiceOptions = { readonly [key: string]: JsonValue; };",
   ],
   "(internal) ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
   ],
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
@@ -5868,8 +5883,17 @@ exports[`testing entry (contract) 1`] = `
   "(internal) UseCaseInput": [
     "export type UseCaseInput<Class extends Declaration> = BlueprintInput<Class["blueprint"]["properties"]>;",
   ],
+  "(internal) UseCaseMaker": [
+    "export type UseCaseMaker = (repository: any, options?: any) => AnyUseCaseClass;",
+  ],
   "(internal) UseCaseOptions": [
     "export type UseCaseOptions<Context extends IBlueprintCollection | undefined = undefined> = Context extends IBlueprintCollection ? { readonly context: BlueprintInput<Context>; } : { readonly context?: undefined; };",
+  ],
+  "(internal) UseCasePluginDescriptor": [
+    "export interface UseCasePluginDescriptor { readonly kind: "use-case-plugin"; readonly name: string; readonly version: string; readonly description?: string; readonly requires: Required<UseCasePluginRequirements>; }",
+  ],
+  "(internal) UseCasePluginRequirements": [
+    "export interface UseCasePluginRequirements { readonly actions?: readonly string[]; readonly plugins?: readonly string[]; }",
   ],
   "(internal) UseCaseReplacements": [
     "export type UseCaseReplacements<Declarations extends readonly unknown[]> = { readonly [Index in keyof Declarations]: readonly [ declaration: ReplacedDeclaration<Declarations[Index]>, replacement: ReplacementOf<NoInfer<Declarations[Index]>> ]; };",
@@ -5931,6 +5955,9 @@ exports[`testing entry (contract) 1`] = `
   "MissingSample": [
     "MissingSample: import("../index.js").DeclaredExceptionClass<{ readonly key: string; readonly reason: string; }>",
   ],
+  "PropertyContractOptions": [
+    "export interface PropertyContractOptions { readonly valid: readonly unknown[]; readonly invalid: readonly unknown[]; readonly stored?: readonly (readonly [ input: unknown, stored: unknown ])[]; readonly converts?: readonly unknown[]; }",
+  ],
   "ProviderContractOptions": [
     "export interface ProviderContractOptions { readonly transactions?: boolean; readonly keyset?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly expiry?: boolean; readonly generatedIds?: boolean; readonly schemaEvolution?: boolean; readonly schemaVersionKey?: boolean; readonly journal?: boolean; }",
   ],
@@ -5961,6 +5988,9 @@ exports[`testing entry (contract) 1`] = `
   "UnexpectedEvents": [
     "UnexpectedEvents: import("../index.js").DeclaredExceptionClass<{ readonly expected: readonly string[]; readonly raised: readonly string[]; }>",
   ],
+  "UseCasePluginContractOptions": [
+    "export interface UseCasePluginContractOptions { readonly target: () => AnyRepository; readonly options?: readonly object[]; readonly missing?: () => AnyRepository; }",
+  ],
   "eventsOf": [
     "export declare function eventsOf(source: EventSource): RaisedEvent[];",
   ],
@@ -5982,6 +6012,9 @@ exports[`testing entry (contract) 1`] = `
   "memoryPublisher": [
     "export declare function memoryPublisher(): MemoryPublisher;",
   ],
+  "propertyContract": [
+    "export declare function propertyContract(runner: ContractRunner, Property: AnyPropertyConstructor, options: PropertyContractOptions): void;",
+  ],
   "providerContract": [
     "export declare function providerContract(runner: ContractRunner, makeProvider: () => IRepositoryProvider | Promise<IRepositoryProvider>, options?: ProviderContractOptions): void;",
   ],
@@ -5999,6 +6032,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "testApplicationOf": [
     "export declare function testApplicationOf<App extends AnyApplication, Provider extends IRepositoryProvider = InMemoryProvider>(app: App, options?: TestApplicationOptions<App, Provider>): Promise<TestApplication<App, Provider>>;",
+  ],
+  "useCasePluginContract": [
+    "export declare function useCasePluginContract(runner: ContractRunner, plugin: AnyUseCasePlugin, options: UseCasePluginContractOptions): void;",
   ],
 }
 `;
