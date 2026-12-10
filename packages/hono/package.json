@@ -1,9 +1,10 @@
 {
 	"name": "@afora/hono",
-	"version": "27.1.0-beta.2",
+	"version": "27.1.0-beta.3",
 	"description": "A Hono sink for afora outputs: one route per operation, problem+json errors, sensitive data masked and an optional OpenAPI document.",
 	"keywords": [
 		"afora",
+		"afora-sink",
 		"hono",
 		"openapi",
 		"problem-json",
@@ -38,6 +39,16 @@
 		"bun": ">=1.4.4",
 		"node": ">=22"
 	},
+	"afora": {
+		"stages": [
+			{
+				"name": "hono",
+				"module": "@afora/hono",
+				"export": "hono",
+				"kind": "sink"
+			}
+		]
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true
@@ -54,7 +65,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-beta.2",
+		"@afora/core": ">=27.1.0-beta.3",
 		"hono": "^4.13.14",
 		"typebox": "^1"
 	}

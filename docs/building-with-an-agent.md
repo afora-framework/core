@@ -22,7 +22,7 @@ It writes these, and prints each:
 - a short block of instructions (`CLAUDE.md`, `AGENTS.md` or a Cursor rule): change `afora.json` through the server, never edit a generated file, read the documentation with `afora_docs`, and run the checks before finishing;
 - an `afora:check` script in `package.json` that runs `afora-codegen check` and `afora-codegen generate --check`, which writes nothing and fails when a generated file differs from what the spec gives; add `--app src/domain/application.ts#App` to include `schema check`. A `check` script of your own is never touched.
 
-Run it with `--dry-run` first to read what it would write. A file that exists is merged, not replaced: the other servers of `.mcp.json` stay, and the instructions live between two markers, so a second run changes only that block, and changes nothing when it is up to date. Keep your own text outside the markers, as the block is rewritten on each run. An `afora` entry or an `afora:check` script you changed by hand is refused, and nothing is written, unless you pass `--force`. No afora package has an install script, so installing them runs no script of afora, and this command is the step to audit. See [`afora-codegen init`](cli.md#afora-codegen-init).
+Run it with `--dry-run` first to read what it would write. A file that exists is merged, not replaced: the other servers of `.mcp.json` stay, and the instructions live between two markers, so a second run changes only that block, and changes nothing when it is up to date. Keep your own text outside the markers, as the block is rewritten on each run. An `afora` entry or an `afora:check` script you changed by hand is refused, and nothing is written, unless you pass `--force`. No afora package has an install script, so installing them runs no script of afora, and this command is the step to audit. See [`afora-codegen init`](cli.md#afora-init).
 
 By hand, with Claude Code:
 
@@ -107,6 +107,8 @@ Without an `afora.json`, start the server with `--app src/app.ts#App`. `afora_pr
 ## 7. What the server will not do
 
 The input of the server comes from an agent and is treated as untrusted. Every write stays inside `--project`; an `import` or `extends` that leaves the project, or names a module built into the runtime, is refused with `outside_project`, and a package named by `extends` is read only from the project's own `node_modules`; nothing an agent sends is executed, it can only name files of the project to import. The full trust model is in the [package README](../packages/mcp/README.md#safety).
+
+No tool reads the network. An agent may write a [remote](afora-json.md#deployed-applications-as-services), a deployed afora application referenced by the URL of its contracts, but only `afora generate` (or `afora client --from <url>` for a client), run by a person in a terminal, fetches that document; `afora_spec_validate` checks the reference without reading it, and `afora_generate` writes the service from the pin `afora generate` left beside the spec (`remote_unpinned` without one). What a remote gives is contracts, never code: a document with an `import`, a `run` or a step is refused with `remote_code`, nothing is written, and nothing of it is passed to `import()`, `eval` or `new Function`. Credentials are named in the spec as environment variables (`{ "env": "PAYMENTS_TOKEN" }`) and stay in the environment of the caller.
 
 ## The other direction
 

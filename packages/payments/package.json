@@ -1,0 +1,131 @@
+{
+	"name": "@afora/payments",
+	"version": "27.1.0-beta.3",
+	"description": "Payments for afora over any gateway: payment methods as plugins (card and Pix built in), declared capabilities, a router, a contract test kit, and experimental Stripe and API Pix adapters.",
+	"keywords": [
+		"afora",
+		"afora-service",
+		"payments",
+		"gateway",
+		"pix",
+		"br-code",
+		"stripe",
+		"webhooks"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/payments#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/payments"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js",
+			"default": "./dist/testing.js"
+		},
+		"./std": {
+			"types": "./dist/std.d.ts",
+			"import": "./dist/std.js",
+			"default": "./dist/std.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"afora": {
+		"services": [
+			{
+				"name": "stripe",
+				"module": "@afora/payments/std",
+				"export": "stripePayments",
+				"description": "A payment gateway for the card method over the Stripe HTTP API (experimental). The secret key and the webhook secrets are read from the process variables the options name.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"secretKey"
+					],
+					"properties": {
+						"secretKey": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"env"
+							],
+							"properties": {
+								"env": {
+									"type": "string"
+								}
+							}
+						},
+						"webhookSecret": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"env"
+							],
+							"properties": {
+								"env": {
+									"anyOf": [
+										{
+											"type": "string"
+										},
+										{
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										}
+									]
+								}
+							}
+						},
+						"tolerance": {
+							"type": "integer",
+							"minimum": 0
+						},
+						"apiBase": {
+							"type": "string"
+						}
+					}
+				}
+			}
+		]
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/std.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.4",
+		"typebox": "^1.4.3"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.1.0-beta.3",
+		"typebox": "^1"
+	}
+}

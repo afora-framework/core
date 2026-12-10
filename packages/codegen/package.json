@@ -1,9 +1,10 @@
 {
 	"name": "@afora/codegen",
-	"version": "27.1.0-beta.2",
+	"version": "27.1.0-beta.3",
 	"description": "Generates idiomatic @afora/core TypeScript from an afora.json spec, and extracts the spec back from an application.",
 	"keywords": [
 		"afora",
+		"afora-tool",
 		"codegen",
 		"domain-modeling",
 		"typebox",
@@ -26,6 +27,11 @@
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
+		},
+		"./cli": {
+			"types": "./dist/main.d.ts",
+			"import": "./dist/main.js",
+			"default": "./dist/main.js"
 		},
 		"./afora.schema.json": "./afora.schema.json",
 		"./package.json": "./package.json"
@@ -50,7 +56,7 @@
 		"typecheck": "bun check",
 		"schema": "bun scripts/schema.ts",
 		"runtime-source": "bun scripts/runtime-source.ts",
-		"build": "rm -rf dist && bun scripts/schema.ts && bun scripts/runtime-source.ts && bun build ./src/index.ts ./src/cli.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun scripts/schema.ts && bun scripts/runtime-source.ts && bun build ./src/index.ts ./src/main.ts ./src/cli.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test --path-ignore-patterns \"tests/roundtrip/**\"",
 		"test:roundtrip": "bun test tests/roundtrip"
 	},
@@ -61,7 +67,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-beta.2",
+		"@afora/core": ">=27.1.0-beta.3",
 		"typebox": "^1"
 	}
 }

@@ -20,8 +20,9 @@ cd "$(dirname "$0")/.."
 REPO=afora-framework/core
 WORKFLOW=release.yml
 ENVIRONMENT=npm
-# core first, then the packages that depend on it (mcp depends on codegen)
-DIRS=(. packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel packages/mvc)
+# core first, then the packages that depend on it (mcp and cli depend on codegen,
+# create-afora on cli)
+DIRS=(. packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel packages/mvc packages/cli packages/payments packages/create-afora)
 
 # npm trust needs npm >= 11.10; the npm of the local Node may be older. An exact
 # version, not a range: this npm logs in and publishes, so a new release of it
@@ -73,12 +74,14 @@ if ((${#missing[@]})); then
 	bun install --frozen-lockfile
 	bun run build:packages
 
-	# npm does not rewrite the workspace: protocol, so pin the real version and
-	# put the manifest back afterwards
-	mcp_backup="$(mktemp)"
-	cp packages/mcp/package.json "$mcp_backup"
-	trap 'cp "$mcp_backup" packages/mcp/package.json; rm -f "$mcp_backup"' EXIT
-	(cd packages/mcp && npm_ pkg set "dependencies.@afora/codegen=^$VERSION")
+	# npm does not rewrite the workspace: protocol, so pin the real version in
+	# every package, as release.yml does, and put the manifests back afterwards
+	backup="$(mktemp -d)"
+	for dir in packages/*/; do
+		mkdir -p "$backup/$dir" && cp "$dir/package.json" "$backup/$dir/package.json"
+	done
+	trap 'for dir in packages/*/; do cp "$backup/$dir/package.json" "$dir/package.json"; done; rm -rf "$backup"' EXIT
+	bun scripts/release-channel.ts pin-workspace "$VERSION"
 
 	for dir in "${missing[@]}"; do
 		echo "publishing $(name_of "$dir")@$VERSION"

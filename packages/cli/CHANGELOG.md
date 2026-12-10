@@ -1,0 +1,9 @@
+# Changelog
+
+## 27.1.0-beta.3 — 2026-12-10
+
+### Added
+
+- First release (#319): `afora`, one command line for afora. `afora check`, `generate [--check]`, `extract`, `schema lock|check`, `validators`, `diagram`, `client` and `init` run `main(argv)` of `@afora/codegen/cli`, and `afora mcp` runs `main(argv)` of `@afora/mcp/cli`, with the same output and exit codes as `afora-codegen` and `afora-mcp`. The arguments are parsed once with `parseArgs` of `node:util`: an unknown command or flag exits `2` with the usage on standard error, `--help` exits `0`. `@afora/codegen` is a dependency at the same version and `@afora/mcp` an optional peer: without it, `afora mcp` exits `1` with the command that installs it. `afora --version` prints the versions of the three packages and of the `@afora/core` the project resolves, and warns when it is outside the peer range. See the [root CHANGELOG](../../CHANGELOG.md).
+- An interface in a terminal (#319): the symbol of afora in braille rising from the horizon beside the word, the line and the version on `afora` and `--help`, with the commands in two columns; a live tree of the spec on `check` with "did you mean" for an unknown name; the files of `generate` under a layer-block progress bar with a summary box; an arrow-key select for the agent of `init`; `✗` and `➜ did you mean` for a command used wrongly. Modes `plain`, `color`, `rich` and `json`, chosen from the terminal, `CI`, `NO_COLOR`, `FORCE_COLOR=0`, `TERM=dumb`, `--plain` and `--json`; plain is the output of `afora-codegen`, byte for byte. Global flags `--plain`, `--json`, `--lang en|pt` and `--no-motion`; `AFORA_LANG`, `AFORA_NO_MOTION`, `AFORA_THEME`. English and Portuguese. Ink and React are dependencies, loaded only in rich mode. `@afora/cli/ui` exports the interface for `create-afora`.
+- `afora generate` takes `--max-bytes` and `--timeout` for the documents of `remotes` (#315), and `afora check` reads their pin, never the network.

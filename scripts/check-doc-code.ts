@@ -16,9 +16,10 @@
  * - `bash` / `sh`: not run. Every `bun run <script>` / `npm run <script>` names
  *   a script of the root package.json (or of the package, for its README),
  *   every `@afora/<name>` installed is a package of this repository, and every
- *   `afora-codegen` / `afora-mcp` command and flag is one of the usage text of
- *   packages/codegen/src/cli.ts / packages/mcp/src/bin.ts. `text` blocks are
- *   output, not code; their `afora-codegen` / `afora-mcp` lines are checked too.
+ *   `afora` / `afora-codegen` / `afora-mcp` command and flag is one of the usage
+ *   text of packages/cli/src/usage.ts / packages/codegen/src/main.ts /
+ *   packages/mcp/src/cli.ts. `text` blocks are output, not code; their
+ *   `afora` / `afora-codegen` / `afora-mcp` lines are checked too.
  * - `yaml`: parsed.
  *
  * Resolution of ts imports:
@@ -237,16 +238,30 @@ const cliOf = (path: string, bin: string): Cli => {
 	return { commands };
 };
 const clis: Record<string, Cli> = {
-	"afora-codegen": cliOf("packages/codegen/src/cli.ts", "afora-codegen"),
-	"afora-mcp": cliOf("packages/mcp/src/bin.ts", "afora-mcp"),
+	afora: cliOf("packages/cli/src/usage.ts", "afora"),
+	"afora-codegen": cliOf("packages/codegen/src/main.ts", "afora-codegen"),
+	"afora-mcp": cliOf("packages/mcp/src/cli.ts", "afora-mcp"),
+};
+const RUNNERS = ["bunx", "npx", "x", "exec"];
+const PACKAGE_BINS: Record<string, string> = {
+	"@afora/cli": "afora",
+	"@afora/codegen": "afora-codegen",
+	"@afora/mcp": "afora-mcp",
 };
 const binOf = (token: string, previous: string | undefined) => {
 	if (token === "afora-codegen" || token === "afora-mcp") return token;
+	// `afora` is a common word: a command only when it starts one, or after a runner.
 	if (
-		(token === "@afora/codegen" || token === "@afora/mcp") &&
-		(previous === "bunx" || previous === "npx" || previous === "x")
+		token === "afora" &&
+		(previous === undefined || RUNNERS.includes(previous))
 	)
-		return token === "@afora/codegen" ? "afora-codegen" : "afora-mcp";
+		return token;
+	if (
+		PACKAGE_BINS[token] &&
+		previous !== undefined &&
+		RUNNERS.includes(previous)
+	)
+		return PACKAGE_BINS[token];
 	return undefined;
 };
 

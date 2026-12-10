@@ -68,7 +68,7 @@ export function referenceToPath(ref: string, from: string): string {
 }
 
 /** The name of a package specifier (`pkg`, `@scope/pkg`) and the rest of it. */
-function packageParts(
+export function packageParts(
 	ref: string,
 ): { name: string; subpath: string } | undefined {
 	const parts = ref.split("/");

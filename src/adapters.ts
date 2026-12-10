@@ -90,6 +90,16 @@ export type {
 	StageDescription,
 } from "./core/output/types/output.interface";
 export {
+	signatureHeadersOf,
+	verifyWebhook,
+	WEBHOOK_SCHEMES,
+	type WebhookFailure,
+	webhookOptionsIssue,
+	type WebhookOptions,
+	type WebhookRequest,
+	type WebhookScheme,
+} from "./core/output/webhook";
+export {
 	type PropertyLineage,
 	propertyLineageOf,
 } from "./core/property/lineage";

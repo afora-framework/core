@@ -609,6 +609,79 @@ Besides the cases, it checks what every service shares, each under its own name:
 
 A failure names its case and says what to change.
 
+## Properties and use case plugins
+
+A package that ships a property (made with `propertyOf`, see the [custom property recipe](recipes/custom-property.md)) or a use case plugin (made with `useCasePluginOf`, see [Plugins](use-cases.md#plugins)) checks it against what records, stores and applications rely on. Both kits take the functions of your test runner first, as `providerContract` does, then what is under test, then options.
+
+`propertyContract(runner, Property, { valid, invalid, stored?, converts? })` takes inputs the property must accept, inputs it must reject, optional pairs of an input and the value it must store, and, for a property with a `PropertyInput`, optional inputs of its `accepts` to give `convert`:
+
+```ts
+import { describe, expect, it } from "bun:test";
+import { propertyOf } from "@afora/core";
+import { propertyContract } from "@afora/core/testing";
+import { Type } from "typebox";
+
+const Sku = propertyOf({
+	name: "sku",
+	schema: Type.String({ pattern: "^[A-Z]{3}-[0-9]{4}$" }),
+	preHandle: (value) => value.trim().toUpperCase(),
+	default: "MUG-0001",
+});
+
+propertyContract({ describe, it, expect }, Sku, {
+	valid: ["MUG-0001", " cup-1234 "],
+	invalid: [undefined, "MUG-1", 42],
+	stored: [[" cup-1234 ", "CUP-1234"]],
+});
+```
+
+Its cases, each under its own name:
+
+- **`each valid input constructs, and safeParse and ~standard.validate give the same value`**, with no issue.
+- **`the stored value is accepted again and stays equal`.** `new P(new P(x).value).value` equals `new P(x).value`, which is what reading a row back into a record does: a `preHandle` that hashes or prefixes again fails here, with a message that names the property and both values. The pairs of `stored` are checked here too, and for a property with a `PropertyInput` (as `Password`), what `convert` gives must be accepted by the property, for each of `converts`, each `valid` input that `accepts` takes, and the demo value of `accepts` when it has a `default` or `examples`. With none of them, the case fails and asks for `converts`; an input of `converts` that `accepts` refuses fails it too, and a `converts` that is not a list throws `TypeError`.
+- **`each invalid input is rejected, and safeParse and ~standard.validate give issues without throwing`.** The constructor throws `InvalidPropertyValue`, or another exception of layer `property` of its own (as `InvalidFile`), and `PropertyRequired` for `undefined` on a required property.
+- **`demo() and new P(Demo) give an accepted value`**, for a property with a `default` or `examples`.
+- **`with(options) keeps its flags and its static members`.** `P.with({ description: "x" })` keeps `optional`, `sensitive`, `unique`, its name, the static members of `P` (as `Password.hash`) and what it stores for each valid input.
+- **`a sensitive property is masked by toJSON() of a record that holds it`**, for a sensitive property. An input stored as `undefined` (an optional property left out) has nothing to mask and is skipped, but at least one valid input must be stored as a value.
+- **`the JSON Schema of a blueprint with it accepts every value it stores`.** `jsonSchemaOf` of a blueprint that holds it accepts the JSON of each stored value, so the schema written to OpenAPI and `afora.json` tools does not refuse what the property keeps. A file, or a stored value that is itself a bigint, a symbol or a function, has no JSON and is skipped; a value whose JSON throws (a nested bigint, a `toJSON` that throws) fails the case, and so do valid inputs none of which has JSON (files aside), and a reference to a schema outside the document (the meta-schema a `SchemaProperty` points to) is read as any value, so the check needs no network.
+
+`useCasePluginContract(runner, plugin, { target, options?, missing? })` takes a factory of a fresh repository the plugin can serve, the option objects to make use cases with (`[{}]` by default), and a factory of a repository that lacks what `requires` names. Without `missing`, it makes one from the entity of `target` without the actions `requires` names, when it names any:
+
+<!-- docs:code continue -->
+```ts
+import {
+	blueprintOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+	StdUseCases,
+} from "@afora/core";
+import { useCasePluginContract } from "@afora/core/testing";
+
+class Note extends entityOf(blueprintOf((ctx) => ({ text: ctx.text }))) {}
+
+useCasePluginContract({ describe, it, expect }, StdUseCases.plugins.get, {
+	target: () =>
+		repositoryOf({
+			entity: Note,
+			actions: ["findById"],
+			provider: inMemoryProvider(),
+		}),
+	options: [{}, { name: "ReadNote" }],
+});
+```
+
+Its cases check what every plugin shares, not what one does: running the use case it makes on real input stays your own tests.
+
+- **`toJSON() has its documented shape`.** `{ kind: "use-case-plugin", name, version, description?, requires }` and nothing else, the name an identifier, the version semantic, `requires` two lists of names.
+- **`make gives one class per repository and equal options, and useCaseOriginOf gives where it comes from`.** The same repository and equal options give the same class, another repository (or the first two `options`) another one, and `useCaseOriginOf` of the class gives the plugin, the repository and the options.
+- **`the class it makes registers in an application, which describes it`.** With what it depends on (repositories and their entities, environments, other use cases), and `app.describe()` lists it.
+- **`make throws UseCaseUnavailable for a repository that lacks what requires names`**, with `details.missing` naming what lacks.
+- **`make throws InvalidUseCasePlugin for what is not a repository and for options that are not a plain object`.**
+- **`useCaseCatalogOf(plugin).resolve gives the plugin by name and by name@version`.**
+
+Neither kit imports the Std catalog, and both use only Web APIs, so they run on the Node and Workers test runners too. A new case added later is a minor change, listed in the CHANGELOG, since it can fail a package that passed before.
+
 ## What `@afora/core/testing` has
 
 | Export                             | For                                                                                                                                                          |
@@ -625,5 +698,7 @@ A failure names its case and says what to change.
 | `providerContract`                 | Writing a repository provider: the cases every `IRepositoryProvider` must pass.                                                                              |
 | `httpProviderContract`             | Writing an HTTP sink for a server (as `@afora/hono` and `@afora/fastify` are): its cases.                                                                    |
 | `serviceContract`                  | Writing a service: the cases of its kind and the checks every service shares (see [Services](#services)).                                                    |
+| `propertyContract`                 | Writing a property: what records, stores and schema tools rely on (see [Properties and use case plugins](#properties-and-use-case-plugins)).                  |
+| `useCasePluginContract`            | Writing a use case plugin: what every plugin promises (see [Properties and use case plugins](#properties-and-use-case-plugins)).                             |
 
-The last three are tools for authors of packages. `providerContract({ describe, it, expect }, () => myProvider())` takes the functions of your test runner and a factory of fresh providers, and checks inserts, queries, unique keys, soft deletion, transactions, cursors and more; the [custom provider recipe](recipes/custom-provider.md) runs it. An application does not need them.
+The last five are tools for authors of packages. `providerContract({ describe, it, expect }, () => myProvider())` takes the functions of your test runner and a factory of fresh providers, and checks inserts, queries, unique keys, soft deletion, transactions, cursors and more; the [custom provider recipe](recipes/custom-provider.md) runs it. An application does not need them.

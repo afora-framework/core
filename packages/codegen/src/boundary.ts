@@ -188,7 +188,7 @@ function urlTarget(from: string, module: string): string | undefined {
  * and `%2e%2e` is `..`, so `./a\\..\\..\\x` leaves the directory whatever
  * `resolve` says on POSIX; control characters have no place in a module.
  */
-function specifierProblem(module: string): string | undefined {
+export function specifierProblem(module: string): string | undefined {
 	if (module.includes("\\")) return "has a backslash";
 	if (module.includes("%")) return "has a percent-encoded character";
 	if (/[?#]/.test(module))
@@ -204,7 +204,7 @@ function specifierProblem(module: string): string | undefined {
  * empty segment, or a module built into the runtime (`fs`, `child_process`,
  * `bun`), which is not a package of the project.
  */
-function packageProblem(module: string): string | undefined {
+export function packageProblem(module: string): string | undefined {
 	if (
 		module
 			.split("/")

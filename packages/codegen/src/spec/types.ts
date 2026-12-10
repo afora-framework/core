@@ -348,6 +348,12 @@ export interface CodegenOptions {
 	readonly policies?: readonly EventPolicyCatalogEntry[];
 	/** The service builders `services.<name>.use` may name; none is built in. */
 	readonly services?: readonly ServiceCatalogEntry[];
+	/**
+	 * The contracts documents of the `remotes` of the spec, by remote name,
+	 * as the pin holds them (`afora.remotes.lock.json`): `generate` writes
+	 * the service of each from them. Never fetched by `generate` itself.
+	 */
+	readonly remotes?: Readonly<Record<string, unknown>>;
 }
 
 export interface RepositorySpec {
@@ -616,6 +622,30 @@ export interface ServiceUseSpec {
 /** A service: its factory written by hand, or a builder of the catalog. */
 export type ServiceSpec = ImportRef | ServiceUseSpec;
 
+/** An environment variable the generated code reads at each call: credentials never sit in a spec. */
+export interface EnvRef {
+	readonly env: string;
+}
+
+/** A header sent with each call of a remote: the value of an environment variable, after `prefix`. */
+export interface RemoteHeaderSpec extends EnvRef {
+	/** Written before the value: `"Bearer "`. */
+	readonly prefix?: string;
+}
+
+/**
+ * A deployed afora application, as a service (`remoteServiceOf`): where its
+ * contracts document is read (an `https:` URL, or a JSON file of the
+ * project), where it is called, and the headers its calls send, each read
+ * from the environment of the caller.
+ */
+export interface RemoteSpec {
+	readonly spec: string;
+	readonly baseUrl: string | EnvRef;
+	readonly headers?: Readonly<Record<string, RemoteHeaderSpec>>;
+	readonly description?: string;
+}
+
 /** The afora.json document. */
 export interface Spec {
 	readonly $schema?: string;
@@ -642,6 +672,12 @@ export interface Spec {
 	 * in its `dependencies`.
 	 */
 	readonly services?: Readonly<Record<string, ServiceSpec>>;
+	/**
+	 * Deployed afora applications the use cases call, by name, each a service
+	 * of the application made from its contracts (read as data, pinned, never
+	 * loaded as code).
+	 */
+	readonly remotes?: Readonly<Record<string, RemoteSpec>>;
 	readonly properties?: Readonly<Record<string, PropertySpec>>;
 	readonly blueprints?: Readonly<Record<string, BlueprintSpec>>;
 	readonly records?: Readonly<Record<string, RecordSpec>>;

@@ -14,7 +14,8 @@ name: Release
 # - dev also reads the release branches: a line that has one is skipped by the
 #   version of the Next.
 # - dev: the Next, <base>-alpha.<run number>, to the next dist-tag, on every push
-#   that changes src/, packages/*/src/ or package.json. The version is written
+#   that changes src/, packages/*/src/, packages/*/templates/ or package.json.
+#   The version is written
 #   before the build and never committed; no git tag and no GitHub release.
 #
 # Every publish runs from this file and the environment npm: they are what npm
@@ -23,13 +24,14 @@ on:
   push:
     branches: [main, "release/**", dev]
     # One list for every branch: on dev, the detect job also checks that the push
-    # changed src/, packages/*/src/ or package.json, so a dependency bump of a
-    # package alone publishes no Next.
+    # changed src/, packages/*/src/, packages/*/templates/ or package.json, so a
+    # dependency bump of a package alone publishes no Next.
     paths:
       - package.json
       - packages/*/package.json
       - src/**
       - packages/*/src/**
+      - packages/*/templates/**
   # re-runs a release that failed halfway, or shows the decision with dry-run
   workflow_dispatch:
     inputs:
@@ -132,18 +134,13 @@ jobs:
         run: |
           # npm does not rewrite the workspace: protocol, so pin the real version:
           # a range for a stable version, the exact one for a prerelease, which
-          # may break from one to the next.
-          if [ "$PRERELEASE" = "true" ]; then
-            pin="$VERSION"
-          else
-            pin="^$VERSION"
-          fi
-          (cd packages/mcp && npm pkg set "dependencies.@afora/codegen=$pin")
+          # may break from one to the next (pinOf of scripts/release-channel.ts).
+          bun scripts/release-channel.ts pin-workspace "$VERSION"
 
           out="$RUNNER_TEMP/packages"
           mkdir -p "$out"
           : > "$out/packages.txt"
-          for dir in . packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel packages/mvc; do
+          for dir in . packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel packages/mvc packages/cli packages/payments packages/create-afora; do
             name="$(node -p "require('./$dir/package.json').name")"
             file="$(cd "$dir" && npm pack --ignore-scripts --pack-destination "$out" | tail -n 1)"
             echo "$name $file" >> "$out/packages.txt"

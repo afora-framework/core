@@ -1,4 +1,3 @@
-import { InvalidOutputStage, stripUndeclared } from "@afora/core";
 import {
 	type Authenticator,
 	compileRoutes,
@@ -7,22 +6,11 @@ import {
 	type HttpRequest,
 	type HttpResult,
 	httpOptionsIssue,
-	type OperationRoute,
-	operationRoutes,
-	PROBLEM_MEDIA_TYPE,
 	requestIdHeaderOf,
 	sinkOf,
 	stageCatalogOf,
 } from "@afora/core/adapters";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
-import { InvalidWebhookSignature, WebhookSecretMissing } from "./exceptions";
-import {
-	signatureHeadersOf,
-	TIMESTAMPED_SCHEMES,
-	verifyWebhook,
-	WEBHOOK_SCHEMES,
-	type WebhookOptions,
-} from "./webhook";
 
 /** What `mountMcp` needs of the tools of `@afora/mcp`: its `fetch`. */
 export interface McpFetch {
@@ -45,7 +33,9 @@ export function mountMcp<App extends { all: Hono["all"] }>(
 
 export { InvalidWebhookSignature, WebhookSecretMissing } from "./exceptions";
 export {
+	signatureHeadersOf,
 	verifyWebhook,
+	WEBHOOK_SCHEMES,
 	type WebhookFailure,
 	type WebhookOptions,
 	type WebhookRequest,
@@ -53,22 +43,14 @@ export {
 } from "./webhook";
 
 /**
- * The options of the `hono` sink. JSON, so the stage can live in an
- * `afora.json`: the options of every sink that serves HTTP (`basePath`,
- * `route`, `responses`, `requestId`, `security`, `docs`, `contracts`,
- * `debug`, `context`; the `variables` of `context` are what a Hono middleware set
- * with `c.set`), plus `webhooks`.
+ * The options of the `hono` sink: those of every sink that serves HTTP
+ * (`basePath`, `route`, `responses`, `requestId`, `security`, `docs`,
+ * `contracts`, `debug`, `maxParts`, `context`, `auth`, `webhooks`). JSON, so
+ * the stage can live in an `afora.json`. The `variables` of `context` are
+ * what a Hono middleware set with `c.set`; the secrets of `webhooks` are
+ * read from the bindings of the request (`c.env`) first.
  */
-export interface HonoOptions extends HttpOptions {
-	/**
-	 * Operations that receive webhooks, by operation id: the signature of each
-	 * request is verified over the raw body before it is parsed (a 401 problem
-	 * otherwise). Every input key comes from the signed body: a webhook route
-	 * that reads one from the path, the query, a header or a cookie throws
-	 * `InvalidOutputStage` at build. See {@link WebhookOptions}.
-	 */
-	readonly webhooks?: { readonly [operationId: string]: WebhookOptions };
-}
+export type HonoOptions = HttpOptions;
 
 /**
  * What the `hono` sink takes that JSON cannot hold, as the second argument
@@ -96,170 +78,13 @@ export interface HonoHooks {
 	readonly app?: Hono;
 }
 
-type Obj = Record<string, unknown>;
-
-function isObject(value: unknown): value is Obj {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function onlyKeys(value: Obj, allowed: readonly string[], where: string) {
-	for (const key of Object.keys(value)) {
-		if (!allowed.includes(key)) return `${where} has no option "${key}".`;
-	}
-	return undefined;
-}
-
 function validate(options: HonoOptions): string | undefined {
-	const given = options as unknown as Obj;
-	const bad = onlyKeys(given, [...HTTP_OPTION_KEYS, "webhooks"], "hono");
-	if (bad) return bad;
-	const shared = httpOptionsIssue(options, "hono");
-	if (shared) return shared;
-	const { webhooks } = given;
-	if (webhooks !== undefined) {
-		if (!isObject(webhooks)) return "Expected hono.webhooks to be an object.";
-		for (const [id, entry] of Object.entries(webhooks)) {
-			const bad = webhookIssue(entry, `hono.webhooks["${id}"]`);
-			if (bad) return bad;
+	for (const key of Object.keys(options)) {
+		if (!(HTTP_OPTION_KEYS as readonly string[]).includes(key)) {
+			return `hono has no option "${key}".`;
 		}
 	}
-	return undefined;
-}
-
-const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
-
-function webhookIssue(entry: unknown, where: string): string | undefined {
-	if (!isObject(entry)) return `Expected ${where} to be an object.`;
-	const bad = onlyKeys(
-		entry,
-		[
-			"scheme",
-			"secret",
-			"header",
-			"encoding",
-			"prefix",
-			"tolerance",
-			"unknownKeys",
-		],
-		where,
-	);
-	if (bad) return bad;
-	const { scheme, secret, header, encoding, prefix, tolerance, unknownKeys } =
-		entry;
-	if (!(WEBHOOK_SCHEMES as readonly unknown[]).includes(scheme)) {
-		return `Expected ${where}.scheme to be one of ${WEBHOOK_SCHEMES.map((name) => `"${name}"`).join(", ")}.`;
-	}
-	const names = isObject(secret) ? [secret.env].flat() : [];
-	if (
-		!isObject(secret) ||
-		onlyKeys(secret, ["env"], `${where}.secret`) ||
-		names.length === 0 ||
-		names.some((name) => typeof name !== "string" || name === "")
-	) {
-		return `Expected ${where}.secret to be { "env": "NAME" } or { "env": ["NAME", ...] }.`;
-	}
-	const generic = scheme === "hmac-sha256";
-	for (const [key, value] of [
-		["header", header],
-		["encoding", encoding],
-		["prefix", prefix],
-	] as const) {
-		if (value !== undefined && !generic) {
-			return `${where}.${key} is only for the "hmac-sha256" scheme.`;
-		}
-	}
-	if (generic && (typeof header !== "string" || !HEADER_NAME.test(header))) {
-		return `Expected ${where}.header to be a header name.`;
-	}
-	if (encoding !== undefined && encoding !== "hex" && encoding !== "base64") {
-		return `Expected ${where}.encoding to be "hex" or "base64".`;
-	}
-	if (prefix !== undefined && typeof prefix !== "string") {
-		return `Expected ${where}.prefix to be a string.`;
-	}
-	if (tolerance !== undefined) {
-		if (!(TIMESTAMPED_SCHEMES as readonly unknown[]).includes(scheme)) {
-			return `${where}.tolerance is only for the "stripe" and "standard-webhooks" schemes.`;
-		}
-		if (!Number.isInteger(tolerance) || (tolerance as number) < 0) {
-			return `Expected ${where}.tolerance to be a whole number of seconds, 0 or more.`;
-		}
-	}
-	if (
-		unknownKeys !== undefined &&
-		unknownKeys !== "reject" &&
-		unknownKeys !== "strip"
-	) {
-		return `Expected ${where}.unknownKeys to be "reject" or "strip".`;
-	}
-	return undefined;
-}
-
-/**
- * The secrets of a webhook that are set: a binding of the request (Workers,
- * or the third argument of `app.request`), else a process variable.
- */
-function secretsOf(c: Context, webhook: WebhookOptions): string[] {
-	const bindings = (c.env ?? {}) as Record<string, unknown>;
-	const variables = (
-		globalThis as { process?: { env?: Record<string, string | undefined> } }
-	).process?.env;
-	const secrets: string[] = [];
-	for (const name of [webhook.secret.env].flat()) {
-		const value = Object.hasOwn(bindings, name)
-			? bindings[name]
-			: variables?.[name];
-		if (typeof value === "string" && value !== "") secrets.push(value);
-	}
-	return secrets;
-}
-
-/** The OpenAPI document with the signature headers and the 401 of each webhook route. */
-function withWebhooks(
-	document: unknown,
-	webhooks: Readonly<Record<string, WebhookOptions>>,
-	routes: ReadonlyMap<string, OperationRoute>,
-): unknown {
-	const copy = structuredClone(document) as {
-		paths: Record<string, Record<string, Record<string, unknown>>>;
-	};
-	for (const [id, webhook] of Object.entries(webhooks)) {
-		const { method, path } = routes.get(id) as OperationRoute;
-		const operation = copy.paths[path]?.[method];
-		if (!operation) continue;
-		operation.parameters = [
-			...((operation.parameters as unknown[] | undefined) ?? []),
-			...signatureHeadersOf(webhook).map((name) => ({
-				name,
-				in: "header",
-				required: true,
-				schema: { type: "string" },
-			})),
-		];
-		const responses = operation.responses as Record<
-			string,
-			{ headers?: unknown } | undefined
-		>;
-		// A problem like the others: the same headers (the request id) as the 400.
-		const headers = responses["400"]?.headers;
-		const merged: Record<string, unknown> = {
-			...responses,
-			"401": {
-				description: "Missing, invalid or expired webhook signature.",
-				...(headers ? { headers } : {}),
-				content: {
-					[PROBLEM_MEDIA_TYPE]: {
-						schema: { $ref: "#/components/schemas/Problem" },
-					},
-				},
-			},
-		};
-		operation.responses = Object.fromEntries(
-			Object.entries(merged).sort(([a], [b]) => Number(a) - Number(b)),
-		);
-		operation["x-afora-webhook"] = { scheme: webhook.scheme };
-	}
-	return copy;
+	return httpOptionsIssue(options, "hono");
 }
 
 /** The response of a result of the route table, as is. */
@@ -275,15 +100,9 @@ function send(result: HttpResult): Response {
 	return new Response(result.body, { status: result.status, headers });
 }
 
-/**
- * A Hono request, as the route table reads it; `body` replaces the body,
- * once read. A class, so a request costs one object and no closures.
- */
+/** A Hono request, as the route table reads it. A class, so a request costs one object and no closures. */
 class HonoRequest implements HttpRequest {
-	constructor(
-		readonly native: Context,
-		private readonly body?: string,
-	) {}
+	constructor(readonly native: Context) {}
 	param(name: string) {
 		return this.native.req.param(name);
 	}
@@ -294,7 +113,10 @@ class HonoRequest implements HttpRequest {
 		return this.native.req.header(name);
 	}
 	text() {
-		return this.body === undefined ? this.native.req.text() : this.body;
+		return this.native.req.text();
+	}
+	async bytes() {
+		return new Uint8Array(await this.native.req.arrayBuffer());
 	}
 	form() {
 		return this.native.req.formData();
@@ -304,8 +126,13 @@ class HonoRequest implements HttpRequest {
 	}
 }
 
-const requestOf = (c: Context, body?: string): HttpRequest =>
-	new HonoRequest(c, body);
+const requestOf = (c: Context): HttpRequest => new HonoRequest(c);
+
+/** The bindings of a request (Workers, or the third argument of `app.request`). */
+const bindingsOf = (request: HttpRequest) =>
+	(request.native as Context).env as
+		| Readonly<Record<string, unknown>>
+		| undefined;
 
 /** A request id worth propagating: visible ASCII, at most 200 characters. */
 const REQUEST_ID = /^[\x21-\x7e]{1,200}$/;
@@ -354,42 +181,12 @@ export const hono = sinkOf<Hono, HonoOptions, HonoHooks>({
 	name: "hono",
 	validate,
 	build: (operations, options, context, hooks) => {
-		const webhooks = options.webhooks ?? {};
-		const routes = operationRoutes(operations, options, "hono");
-		for (const id of Object.keys(webhooks)) {
-			const route = routes.get(id);
-			// The signature covers only the body: an input key the route places
-			// from the path, the query, a header or a cookie would be unsigned.
-			const placed = route
-				? [
-						...route.parameters,
-						...route.query,
-						...Object.keys(route.requestHeaders),
-						...Object.keys(route.cookies),
-					]
-				: [];
-			const reason = !route
-				? `hono.webhooks["${id}"] names no operation of the output.`
-				: !route.body
-					? `hono.webhooks["${id}"] is routed with "${route.method}", which has no body to sign; route it with "post" (or a "delete" with body: true).`
-					: placed.length > 0
-						? `hono.webhooks["${id}"] reads the input keys ${placed.map((key) => `"${key}"`).join(", ")} from the path, the query, headers or cookies, which the signature does not cover; a webhook takes its whole input from the signed body.`
-						: undefined;
-			if (reason) {
-				throw new InvalidOutputStage({ source: "hono", details: { reason } });
-			}
-		}
-		const { webhooks: _, ...shared } = options;
-		const table = compileRoutes(operations, shared, context, {
+		const table = compileRoutes(operations, options, context, {
 			source: "hono",
+			bytes: true,
+			bindings: bindingsOf,
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
 			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
-			...(Object.keys(webhooks).length > 0
-				? {
-						document: (document: unknown) =>
-							withWebhooks(document, webhooks, routes),
-					}
-				: {}),
 		});
 
 		const app = hooks?.app ?? new Hono();
@@ -418,60 +215,9 @@ export const hono = sinkOf<Hono, HonoOptions, HonoHooks>({
 		for (const middleware of hooks?.middlewares ?? []) app.use(middleware);
 
 		for (const route of table.routes) {
-			const { operation } = route;
-			const webhook = Object.hasOwn(webhooks, operation.id)
-				? webhooks[operation.id]
-				: undefined;
-			const path = honoPath(route.path);
-			if (!webhook) {
-				app.on(route.method.toUpperCase(), path, (c) =>
-					route.handle(new HonoRequest(c)).then(send),
-				);
-				continue;
-			}
-			app.on(route.method.toUpperCase(), path, async (c) => {
-				// The signature covers the bytes as sent: read them before any decoding.
-				const body = new Uint8Array(await c.req.arrayBuffer());
-				const secrets = secretsOf(c, webhook);
-				if (secrets.length === 0) {
-					return send(
-						table.failure(
-							new WebhookSecretMissing({
-								source: "hono",
-								details: { variables: [webhook.secret.env].flat() },
-							}),
-							{ request: requestOf(c) },
-						),
-					);
-				}
-				const failure = await verifyWebhook(webhook, secrets, {
-					header: (name) => c.req.header(name) ?? undefined,
-					body,
-				});
-				if (failure) {
-					// A 401, unless the output `statuses` say otherwise.
-					return send(
-						table.failure(
-							new InvalidWebhookSignature({
-								source: "hono",
-								details: { scheme: webhook.scheme, reason: failure },
-							}),
-							{ status: 401, request: requestOf(c) },
-						),
-					);
-				}
-				let text = new TextDecoder().decode(body);
-				if (webhook.unknownKeys === "strip" && text.trim() !== "") {
-					try {
-						text = JSON.stringify(
-							stripUndeclared(operation.input, JSON.parse(text)),
-						);
-					} catch {
-						// Not JSON: the route answers the 400 of an invalid body.
-					}
-				}
-				return send(await route.handle(requestOf(c, text)));
-			});
+			app.on(route.method.toUpperCase(), honoPath(route.path), (c) =>
+				route.handle(new HonoRequest(c)).then(send),
+			);
 		}
 
 		// The OpenAPI document and the contracts, when the options serve them.

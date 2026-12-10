@@ -16,7 +16,7 @@ bunx afora-codegen validators afora.json --out web/src/validators
 bunx afora-codegen validators src/app.ts#App --out web/src/validators
 ```
 
-The same is exported as functions: `generateValidators(spec, extended?, { dir? })` for a spec, and `generateApplicationValidators(app, { dir? })` for an application written in TypeScript (its spec is read with `extractSpec`). Each gives `{ files, validators, issues }` and writes nothing; the command writes the files with the same rules as `generate` (only files that start with the generated banner are replaced). See [Command line](cli.md#afora-codegen-validators).
+The same is exported as functions: `generateValidators(spec, extended?, { dir? })` for a spec, and `generateApplicationValidators(app, { dir? })` for an application written in TypeScript (its spec is read with `extractSpec`). Each gives `{ files, validators, issues }` and writes nothing; the command writes the files with the same rules as `generate` (only files that start with the generated banner are replaced). See [Command line](cli.md#afora-validators).
 
 The folder holds:
 

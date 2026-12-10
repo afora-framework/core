@@ -16,6 +16,7 @@
  *
  *   bun scripts/release-channel.ts version <v>   # bun run release:version <v>: setVersion, then bun install
  *   bun scripts/release-channel.ts set-version <v>   # setVersion alone (the publish of the Next)
+ *   bun scripts/release-channel.ts pin-workspace <v> # pinWorkspaceRanges, before npm pack or publish
  *   bun scripts/release-channel.ts detect        # the job detect of release.yml
  *   bun scripts/release-channel.ts prepare --channel rc [--version <v>] [--date YYYY-MM-DD]
  *       # prepare-release.yml: preparedVersion, datedChangelog, setVersion, bun install
@@ -346,7 +347,7 @@ export function touchesNext(files: readonly string[]): boolean {
 		(file) =>
 			file === "package.json" ||
 			file.startsWith("src/") ||
-			/^packages\/[^/]+\/src\//.test(file),
+			/^packages\/[^/]+\/(src|templates)\//.test(file),
 	);
 }
 
@@ -410,8 +411,10 @@ export function packageIssues(
 
 /**
  * Writes `version` in package.json and in every packages/* /package.json, and
- * the peer range on `@afora/core` that `peerRangeOf` gives. The rest of each
- * file is left as it is.
+ * the peer range on `@afora/core` that `peerRangeOf` gives; in the
+ * package.json of each template of a package (create-afora's), the range of
+ * each `@afora/*` dependency, `pinOf(version)`. The rest of each file is left
+ * as it is.
  */
 /**
  * The peer range on `@afora/core` of the packages of `version`: `^<version>`
@@ -439,6 +442,95 @@ export function setVersion(version: string, root = process.cwd()): string[] {
 			);
 		}
 		writeFileSync(path, text);
+		written.push(path);
+	}
+	// The templates of create-afora name the @afora/* packages of the release
+	// that publishes them (pinOf: the exact version of a prerelease).
+	const pin = pinOf(version);
+	for (const path of templateManifestsOf(root)) {
+		const text = readFileSync(path, "utf8");
+		const next = text.replace(
+			/("@afora\/[a-z0-9-]+":\s*")[^"]*(")/g,
+			`$1${pin}$2`,
+		);
+		if (next === text) continue;
+		writeFileSync(path, next);
+		written.push(path);
+	}
+	return written;
+}
+
+/**
+ * The package.json of each template a package ships, as files to copy
+ * (packages/<dir>/templates/<name>/package.json, create-afora's), sorted.
+ */
+export function templateManifestsOf(root: string): string[] {
+	const packages = join(root, "packages");
+	if (!existsSync(packages)) return [];
+	const paths: string[] = [];
+	for (const pkg of readdirSync(packages, { withFileTypes: true })) {
+		const templates = join(packages, pkg.name, "templates");
+		if (!pkg.isDirectory() || !existsSync(templates)) continue;
+		for (const template of readdirSync(templates, { withFileTypes: true })) {
+			const path = join(templates, template.name, "package.json");
+			if (template.isDirectory() && existsSync(path)) paths.push(path);
+		}
+	}
+	return paths.sort();
+}
+
+/**
+ * The range a package of this repository names another one with when it is
+ * published: the exact version for a prerelease (which may break from one to
+ * the next), `^<version>` for a stable one.
+ */
+export function pinOf(version: string): string {
+	return parseOrThrow(version).kind === "stable" ? `^${version}` : version;
+}
+
+/** The fields of a manifest that name other packages. */
+const DEPENDENCY_FIELDS = [
+	"dependencies",
+	"devDependencies",
+	"optionalDependencies",
+	"peerDependencies",
+] as const;
+
+/**
+ * Pins, in every packages/* /package.json, what npm would publish as it is
+ * and no one could install: each `workspace:` range, and each peer range on
+ * another `@afora/*` package than the core (whose range `setVersion` writes),
+ * set to `pinOf(version)`. npm does not rewrite the `workspace:` protocol, so
+ * every pack and publish (release.yml, release-setup.sh) runs this first on a
+ * copy it throws away. Gives the files it changed.
+ */
+export function pinWorkspaceRanges(
+	version: string,
+	root = process.cwd(),
+): string[] {
+	const pin = pinOf(version);
+	const written: string[] = [];
+	for (const { path } of manifestsOf(root)) {
+		const manifest = JSON.parse(readFileSync(path, "utf8"));
+		let changed = false;
+		for (const field of DEPENDENCY_FIELDS) {
+			const deps = manifest[field];
+			if (typeof deps !== "object" || deps === null) continue;
+			for (const [name, range] of Object.entries(deps)) {
+				const workspace =
+					typeof range === "string" && range.startsWith("workspace:");
+				const siblingPeer =
+					field === "peerDependencies" &&
+					name.startsWith("@afora/") &&
+					name !== "@afora/core";
+				if ((workspace || siblingPeer) && range !== pin) {
+					deps[name] = pin;
+					changed = true;
+				}
+			}
+		}
+		if (!changed) continue;
+		writeFileSync(path, `${JSON.stringify(manifest, null, "\t")}\n`);
 		written.push(path);
 	}
 	return written;
@@ -887,7 +979,7 @@ async function detect(): Promise<Record<string, string>> {
 			return {
 				publish: "false",
 				reason:
-					"the push changed nothing under src/, packages/*/src/ or package.json",
+					"the push changed nothing under src/, packages/*/src/, packages/*/templates/ or package.json",
 			};
 		}
 		const version = nextVersion({
@@ -1084,6 +1176,7 @@ async function prepare(
 const USAGE = `usage: bun scripts/release-channel.ts
   version <v> [--no-install]   setVersion, then bun install (bun run release:version)
   set-version <v>              setVersion alone (the publish of the Next)
+  pin-workspace <v>            pinWorkspaceRanges: no workspace: range left to pack
   detect                       the job detect of release.yml
   prepare --channel <rc|beta|stable|patch> [--version <v>] [--date YYYY-MM-DD] [--branch <b>] [--no-install]
   section <v> [--link-base <url>]   the section of <v> in CHANGELOG.md`;
@@ -1095,6 +1188,11 @@ async function main(args: string[]) {
 		if (command === "version" && !flags.includes("--no-install")) {
 			await Bun.$`bun install`;
 		}
+		return;
+	}
+	if (command === "pin-workspace" && version) {
+		for (const path of pinWorkspaceRanges(version))
+			console.log(`pinned ${path}`);
 		return;
 	}
 	if (command === "detect") return emit(await detect());

@@ -1,0 +1,15 @@
+{
+	"id": "evt_sub_deleted_fixture",
+	"object": "event",
+	"api_version": "2025-03-31.basil",
+	"created": 1796860940,
+	"type": "customer.subscription.deleted",
+	"livemode": false,
+	"data": {
+		"object": {
+			"id": "sub_1Fixture",
+			"object": "subscription",
+			"status": "canceled"
+		}
+	}
+}

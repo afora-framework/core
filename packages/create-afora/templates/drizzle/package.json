@@ -1,0 +1,41 @@
+{
+	"name": "afora-app",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"start": "bun src/server.ts",
+		"check": "afora check && afora generate --check",
+		"generate": "afora generate",
+		"typecheck": "bun --check",
+		"test": "bun test",
+		"db:generate": "drizzle-kit generate"
+	},
+	"dependencies": {
+		"@afora/core": "27.1.0-beta.3",
+		"@afora/drizzle": "27.1.0-beta.3",
+		"@afora/hono": "27.1.0-beta.3",
+		"drizzle-orm": "^0.45.4",
+		"hono": "^4.13.23",
+		"typebox": "^1.4.7"
+	},
+	"devDependencies": {
+		"@afora/cli": "27.1.0-beta.3",
+		"@afora/codegen": "27.1.0-beta.3",
+		"@types/bun": "^1.4.5",
+		"drizzle-kit": "^0.31.11"
+	},
+	"afora": {
+		"providers": [
+			{
+				"name": "sqlite",
+				"module": "@afora/drizzle",
+				"export": "drizzleProvider",
+				"tables": {
+					"export": "drizzleTableOf",
+					"dialect": "sqlite"
+				}
+			}
+		]
+	}
+}

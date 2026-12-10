@@ -78,17 +78,19 @@ GET /openapi.json             -> the OpenAPI 3.1 document of the same routes
 
 All options are JSON, so the stage can live in an `afora.json` (`{ "sink": "express", "options": { ... } }`). They are the options of every afora sink that serves HTTP, so moving an output from one server to another changes one import.
 
-| Option      | Meaning                                                                                                                                                                                                              |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `basePath`  | Prefix of every route, e.g. `"/api"`.                                                                                                                                                                                |
-| `route`     | `{ [operationId]: { method?, path?, status? } }`: overrides the route a use case declares, or the default `POST /{command}/{operation}`.                                                                             |
-| `responses` | `{ [operationId]: { headers: { name: value } } }`: static headers of the success responses, such as `cache-control`.                                                                                                 |
-| `requestId` | `true` (`x-request-id`) or a header name: every response of the sink carries the request's id, or a new one.                                                                                                         |
-| `security`  | `{ schemes, operations?, default? }`: the security schemes of the OpenAPI document.                                                                                                                                  |
-| `docs`      | `{ path, info: { title, version, description? }, servers? }`: serves the OpenAPI document of the same operations at `path` (not under `basePath`).                                                                   |
-| `debug`     | `true` adds the `trace` to problems and the real `detail` to 5xx ones. Off by default.                                                                                                                               |
-| `context`   | `{ headers?: { [contextKey]: headerName }, variables?: { [contextKey]: name } }`: the context of an operation from request headers and from what a middleware set in `res.locals`, else on the request (`req.user`). |
-| `auth`      | `{ jwt: { secret: { env }, issuer?, audience?, algorithm?, header?, cookie? } }`: authenticates callers from a JSON Web Token. Experimental: see [Tokens and sessions](../../docs/auth.md#tokens-and-sessions).      |
+| Option      | Meaning                                                                                                                                                                                                                                                                                                                                                                |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `basePath`  | Prefix of every route, e.g. `"/api"`.                                                                                                                                                                                                                                                                                                                                  |
+| `route`     | `{ [operationId]: { method?, path?, status? } }`: overrides the route a use case declares, or the default `POST /{command}/{operation}`.                                                                                                                                                                                                                               |
+| `responses` | `{ [operationId]: { headers: { name: value } } }`: static headers of the success responses, such as `cache-control`.                                                                                                                                                                                                                                                   |
+| `requestId` | `true` (`x-request-id`) or a header name: every response of the sink carries the request's id, or a new one.                                                                                                                                                                                                                                                           |
+| `security`  | `{ schemes, operations?, default? }`: the security schemes of the OpenAPI document.                                                                                                                                                                                                                                                                                    |
+| `docs`      | `{ path, info: { title, version, description? }, servers? }`: serves the OpenAPI document of the same operations at `path` (not under `basePath`).                                                                                                                                                                                                                     |
+| `debug`     | `true` adds the `trace` to problems and the real `detail` to 5xx ones. Off by default.                                                                                                                                                                                                                                                                                 |
+| `context`   | `{ headers?: { [contextKey]: headerName }, variables?: { [contextKey]: name } }`: the context of an operation from request headers and from what a middleware set in `res.locals`, else on the request (`req.user`).                                                                                                                                                   |
+| `auth`      | `{ jwt: { secret: { env }, issuer?, audience?, algorithm?, header?, cookie? } }`: authenticates callers from a JSON Web Token. Experimental: see [Tokens and sessions](../../docs/auth.md#tokens-and-sessions).                                                                                                                                                        |
+| `webhooks`  | `{ [operationId]: { scheme, secret, ... } }`: verifies the signature of each request to these operations over the raw body before parsing it. On Express, those routes read the body with `express.raw()`, up to `bodyLimit`; a parser of the app that read it first (`express.json()`) is a 500 `RawBodyAlreadyRead`. See [Webhooks](../../docs/outputs.md#webhooks). |
+| `bodyLimit` | Express only: the most bytes the body of a `webhooks` route may have, a whole number, 1 or more. 1 MiB (`1048576`) by default, as Fastify's `bodyLimit`; a larger body is a 413 `RequestBodyTooLarge` problem, with or without the `app` hook.                                                                                                                         |
 
 What JSON cannot hold goes in a second argument, the hooks: `express(options, { authenticator, middlewares, app })`. The type `ExpressHooks` is exported.
 
@@ -141,7 +143,7 @@ A value a middleware sets reaches the use case through `context.variables`, for 
 
 ## Catalog
 
-`ExpressStages` is `stageCatalogOf(express)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "express" }` in an `afora.json`:
+`ExpressStages` is `stageCatalogOf(express)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "express" }` in an `afora.json`. Its package.json declares them in an `"afora"` field, which `afora check` and `afora generate` (and the MCP server) read in the packages the project depends on, so a project that lists `@afora/express` in its dependencies needs no flag ([Catalogs](../../docs/cli.md#catalogs)). With `--no-discover`, or to replace an entry, a module of the project re-exports them and `--stages` names it:
 
 ```ts
 // stages.ts
@@ -149,7 +151,7 @@ export { stages } from "@afora/express";
 ```
 
 ```bash
-bunx afora-codegen generate --stages ./stages.ts  # npx on Node
+bunx afora generate --stages ./stages.ts  # npx on Node
 ```
 
 ## Testing a sink

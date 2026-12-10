@@ -128,7 +128,7 @@ DELETE /entries/hello         -> 204, no body
 
 ## Webhooks
 
-`webhooks` names the operations that receive webhooks from another service. The sink checks the signature of each request over the raw body, byte for byte as it was sent, before it parses anything. A request that fails is a `401` problem `InvalidWebhookSignature`. Its `detail` never says what was wrong; the `trace` of a `debug` problem does. Change the status with the output `statuses` (`{ InvalidWebhookSignature: 403 }`).
+`webhooks` verifies the signature of incoming webhooks (Stripe, GitHub, Standard Webhooks, plain HMAC-SHA256) over the raw body before the operation runs. It is an option of every HTTP sink, documented once in [Webhooks](../../docs/outputs.md#webhooks): the schemes, the fields, the order of the checks, why every input key of a webhook comes from the signed body, and idempotency.
 
 ```ts
 import { hono } from "@afora/hono";
@@ -140,43 +140,11 @@ hono({
 			secret: { env: "STRIPE_WEBHOOK_SECRET" },
 			unknownKeys: "strip",
 		},
-		"Repos.pushed": {
-			scheme: "github",
-			secret: { env: "GITHUB_WEBHOOK_SECRET" },
-		},
-		"Mail.delivered": {
-			scheme: "standard-webhooks",
-			secret: { env: ["MAIL_SECRET", "MAIL_SECRET_OLD"] },
-		},
-		"Partner.notified": {
-			scheme: "hmac-sha256",
-			secret: { env: "PARTNER_SECRET" },
-			header: "x-partner-signature",
-			prefix: "sha256=",
-		},
 	},
 });
 ```
 
-| Field         | Meaning                                                                                                                                                                                                                     |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scheme`      | `"stripe"` (`Stripe-Signature`), `"github"` (`X-Hub-Signature-256`), `"standard-webhooks"` (`webhook-id`, `webhook-timestamp`, `webhook-signature`; used by Svix, Resend, Clerk...) or `"hmac-sha256"` (a header you name). |
-| `secret`      | `{ env: "NAME" }`: the variable holding the secret. A list allows rotation: a request passes when any secret that is set verifies it.                                                                                       |
-| `header`      | `"hmac-sha256"` only, and required there: the header with the signature.                                                                                                                                                    |
-| `encoding`    | `"hmac-sha256"` only: `"hex"` (default) or `"base64"`.                                                                                                                                                                      |
-| `prefix`      | `"hmac-sha256"` only: text before the signature, such as `"sha256="`.                                                                                                                                                       |
-| `tolerance`   | `"stripe"` and `"standard-webhooks"` only: how many seconds the signed timestamp may be away from now, against replays. `300` by default; `0` turns the check off.                                                          |
-| `unknownKeys` | `"reject"` (default): a key the input does not declare is a 400, as on any route. `"strip"`: those keys are dropped first, with `stripUndeclared` from `@afora/core`, so the input declares only what the operation reads.  |
-
-- **Secrets.** The variable is read on each request: first from the bindings of the request (`c.env`: Cloudflare Workers, or the third argument of `app.request` in tests), then from `process.env` (Bun, Node). A webhook with none of its variables set is a `500` problem `WebhookSecretMissing`, whose detail is masked. Secrets and variable names never reach the OpenAPI document.
-- **Signatures** are HMAC-SHA256 checked with Web Crypto (`crypto.subtle.verify`, which compares in constant time), so it runs on Bun, Node and Workers. Stripe's and standard-webhooks' headers may carry several signatures; any one that matches passes.
-- **Order.** Signature, then JSON (invalid JSON is the usual 400 `InvalidRequestBody`), then `unknownKeys`, then the context from headers, then the operation. Other routes are not affected.
-- **Inputs come only from the signed body.** The signature covers the body and nothing else, so every input key of a webhook is read from it: a webhook operation whose route reads an input key from the path (`{name}`), the query, a header or a cookie throws `InvalidOutputStage` when the app is built. The context is not signed either: a header mapped with `context.headers` is only as trusted as the scheme makes it, and the only one a scheme signs is `webhook-id` with `"standard-webhooks"`.
-- **Idempotency.** Verification keeps no state, so a request sent twice (a retry) runs twice. Dedupe on a signed value only: the event id in the body (Stripe's `id`), or with `"standard-webhooks"` the `webhook-id` header mapped into the context (`context: { headers: { delivery: "webhook-id" } }`), and let the operation ignore one it has already handled. GitHub's `X-GitHub-Delivery` header is not signed, and `"github"` and `"hmac-sha256"` sign no timestamp, so with those schemes dedupe on what the body holds.
-- **Routes.** A webhook operation needs a body: one routed with `get`, or with `delete` without `body: true`, or an id that is not an operation of the output, throws `InvalidOutputStage` when the app is built.
-- **OpenAPI.** The document at `docs.path` lists the signature headers of each webhook route as required parameters, adds its `401` response and marks it with `x-afora-webhook: { scheme }`.
-
-`verifyWebhook(options, secrets, { header, body, now? })` is the check on its own, for a route you write by hand: it resolves to `undefined` when the request is signed, or to why not (`"missing_signature"`, `"malformed_signature"`, `"expired"`, `"mismatch"`).
+On Hono, the secret is read first from the bindings of the request (`c.env`: Cloudflare Workers, or the third argument of `app.request` in tests), then from `process.env`. `verifyWebhook`, `signatureHeadersOf`, `WEBHOOK_SCHEMES`, `InvalidWebhookSignature`, `WebhookSecretMissing` and the types `WebhookOptions`, `WebhookRequest`, `WebhookFailure` and `WebhookScheme` are exported here as before; they come from `@afora/core` and `@afora/core/adapters`.
 
 ## Authentication
 
@@ -292,7 +260,7 @@ mountMcp(app, "/mcp", Tools.build()); // the `mcpTools` output
 
 ## Catalog
 
-`HonoStages` is `stageCatalogOf(hono)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "hono" }` in an `afora.json`:
+`HonoStages` is `stageCatalogOf(hono)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "hono" }` in an `afora.json`. The package.json of `@afora/hono` declares the same entries in its `"afora"` field, which `afora check`, `afora generate` and the MCP server read in the packages a project depends on, so a project that lists `@afora/hono` needs no `--stages` ([Catalogs](../../docs/cli.md#catalogs)):
 
 ```ts
 import { stages } from "@afora/hono";

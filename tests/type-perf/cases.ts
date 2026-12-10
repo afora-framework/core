@@ -624,6 +624,35 @@ await api./*@complete*/ListTodos({ done: true });
 `,
 	},
 	{
+		name: "remote service",
+		perf: true,
+		code: `import { applicationOf, blueprintOf, contractOf, fetchTransport, remoteServiceOf, useCaseOf } from "@afora/core";
+
+const Charge = contractOf({
+	name: "Charge",
+	route: { method: "post", path: "/charges", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer, card: ctx.string })),
+	response: blueprintOf((ctx) => ({ id: ctx.string, amount: ctx.integer })),
+});
+const /*@hover*/Payments = remoteServiceOf("payments", { Charge }, { transport: fetchTransport({ baseUrl: "/payments" }) });
+
+class Checkout extends useCaseOf({
+	name: "Checkout",
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer, card: ctx.string })),
+	response: blueprintOf((ctx) => ({ charge: ctx.string })),
+	dependencies: { payments: Payments },
+}) {
+	override async execute({ payments = this.dependencies.payments } = {}) {
+		const /*@hover*/charge = await payments./*@complete*/Charge(/*@signature*/this.input);
+		return { charge: charge.id };
+	}
+}
+
+const Shop = applicationOf({ name: "shop", useCases: { Checkout }, services: { payments: Payments.factory } });
+await new Shop.useCases.Checkout({ amount: 1, card: "x" }).execute();
+`,
+	},
+	{
 		name: "errors",
 		perf: false,
 		code: `import { blueprintOf, entityOf, recordOf, repositoryOf } from "@afora/core";

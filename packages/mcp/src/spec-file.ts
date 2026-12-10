@@ -14,11 +14,16 @@ import {
 	COLLECTION_KEYS,
 	type CodegenOptions,
 	confinePath,
+	discoverCatalog,
 	type EventPolicyCatalogEntry,
+	mergeCatalogs,
 	type ProviderCatalogEntry,
 	projectBoundaryIssues,
+	type ReplacedEntry,
 	type ResolvedSpec,
 	referenceToPath,
+	remoteDocumentsOfPin,
+	remotePinPath,
 	resolveExtended,
 	type ServiceCatalogEntry,
 	type Spec,
@@ -44,16 +49,43 @@ export interface Project {
 	readonly policies?: readonly EventPolicyCatalogEntry[];
 	/** Service builders `services.<name>.use` may name (none is built in). */
 	readonly services?: readonly ServiceCatalogEntry[];
+	/** Whether the `"afora"` fields of the packages of the project are read, on each call (unless `false`). */
+	readonly discover?: boolean;
 }
 
-/** What codegen needs from the project besides the spec. */
-export function codegenOptionsOf(project: Project): CodegenOptions {
-	return {
+/** The catalogs of the project: those its packages declare, read now, and those given by flag. */
+export interface ProjectCatalogs {
+	readonly options: CodegenOptions;
+	/** The problems of the discovered catalogs (a field that is not an object, a name two packages give...). */
+	readonly issues: readonly SpecIssue[];
+	/** The discovered entries an entry given by flag replaced. */
+	readonly replaced: readonly ReplacedEntry[];
+}
+
+/**
+ * The catalogs codegen gets for the project: the `"afora"` fields of the
+ * packages it depends on, read again on each call so that a package
+ * installed while the server runs is seen, with the flags added.
+ */
+export async function catalogsOf(project: Project): Promise<ProjectCatalogs> {
+	const given: CodegenOptions = {
 		...(project.providers ? { providers: project.providers } : {}),
 		...(project.stages ? { stages: project.stages } : {}),
 		...(project.policies ? { policies: project.policies } : {}),
 		...(project.services ? { services: project.services } : {}),
 	};
+	if (project.discover === false)
+		return { options: given, issues: [], replaced: [] };
+	const discovered = await discoverCatalog(project.root);
+	const { options, replaced } = mergeCatalogs(discovered, given);
+	return { options, issues: discovered.issues, replaced };
+}
+
+/** What codegen needs from the project besides the spec. */
+export async function codegenOptionsOf(
+	project: Project,
+): Promise<CodegenOptions> {
+	return (await catalogsOf(project)).options;
 }
 
 /** The project directory, resolved; it must exist. */
@@ -64,6 +96,7 @@ export async function openProject(
 	stages?: readonly StageCatalogEntry[],
 	policies?: readonly EventPolicyCatalogEntry[],
 	services?: readonly ServiceCatalogEntry[],
+	discover = true,
 ): Promise<Project> {
 	let root: string;
 	try {
@@ -73,6 +106,7 @@ export async function openProject(
 	}
 	return {
 		root,
+		...(discover ? {} : { discover: false }),
 		...(app ? { app } : {}),
 		...(providers ? { providers } : {}),
 		...(stages ? { stages } : {}),
@@ -282,6 +316,55 @@ export async function readSpec(
 	}
 }
 
+/**
+ * The contracts documents of the remotes of `spec`, from the pin beside its
+ * file (\`afora.remotes.lock.json\`), which \`afora generate\` wrote: read
+ * from the disk only, never from the network. A pin that is missing, stale
+ * or edited is an issue that names \`afora generate\`.
+ */
+export async function remoteDocumentsOf(
+	project: Project,
+	file: SpecFile,
+	spec: Spec,
+): Promise<{
+	readonly documents: Record<string, Record<string, unknown>>;
+	readonly issues: SpecIssue[];
+}> {
+	const remotes = (spec as { remotes?: unknown }).remotes;
+	if (typeof remotes !== "object" || remotes === null) {
+		return { documents: {}, issues: [] };
+	}
+	const pinPath = remotePinPath(file.path);
+	const confined = await confinePath(project.root, pinPath).catch(
+		(error: unknown) => ({
+			ok: false as const,
+			reason: error instanceof Error ? error.message : String(error),
+		}),
+	);
+	// A pin that is a link, or leaves the project, is refused for what it is.
+	if (!confined.ok) {
+		return {
+			documents: {},
+			issues: [
+				{
+					path: ["remotes"],
+					code: "remote_pin",
+					message: `refused ${pinPath}: ${confined.reason}. Nothing is read from it; replace it with the file afora generate writes.`,
+				},
+			],
+		};
+	}
+	const text = existsSync(confined.absolute)
+		? await readFile(confined.absolute, "utf8").catch(() => undefined)
+		: undefined;
+	return remoteDocumentsOfPin(
+		remotes as NonNullable<Spec["remotes"]>,
+		text,
+		pinPath,
+		"afora",
+	);
+}
+
 /** Writes the spec, tab-indented with its keys in a stable order. Confined to the project. */
 export async function writeSpec(
 	project: Project,
@@ -389,9 +472,11 @@ export async function validateInProject(
 	// file), the reason is told once, on the entry: neither the "not loaded" of
 	// validateSpec nor the declarations missing for it.
 	const failed = leaves || loaded.issues.length > 0;
+	const catalogs = await catalogsOf(project);
 	const issues = [
 		...boundary,
-		...validateSpec(spec, loaded.extended, codegenOptionsOf(project)).filter(
+		...catalogs.issues,
+		...validateSpec(spec, loaded.extended, catalogs.options).filter(
 			(issue) =>
 				!failed ||
 				(issue.code !== "unresolved_extends" && issue.code !== "unknown_type"),

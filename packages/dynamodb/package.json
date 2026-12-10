@@ -1,9 +1,10 @@
 {
 	"name": "@afora/dynamodb",
-	"version": "27.1.0-beta.2",
+	"version": "27.1.0-beta.3",
 	"description": "A repository provider for @afora/core on one DynamoDB table.",
 	"keywords": [
 		"afora",
+		"afora-provider",
 		"dynamodb",
 		"aws",
 		"repository",
@@ -38,6 +39,15 @@
 		"bun": ">=1.4.4",
 		"node": ">=22"
 	},
+	"afora": {
+		"providers": [
+			{
+				"name": "dynamodb",
+				"module": "@afora/dynamodb",
+				"export": "dynamoDbProvider"
+			}
+		]
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true
@@ -53,7 +63,7 @@
 		"@types/bun": "^1.4.4"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-beta.2",
+		"@afora/core": ">=27.1.0-beta.3",
 		"@aws-sdk/client-dynamodb": "^3.1164.0",
 		"@aws-sdk/lib-dynamodb": "^3.1164.0"
 	}

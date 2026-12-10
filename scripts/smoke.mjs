@@ -7,6 +7,7 @@ import {
 	jwtOf,
 	outputValueOf,
 	RESERVED_RECORD_KEYS,
+	verifyWebhook,
 } from "../dist/adapters.js";
 import * as client from "../dist/client.js";
 import { sliceOf, sliceValue } from "../dist/experimental.js";
@@ -219,5 +220,213 @@ const disguised = await uploadRoute.handle(
 	multipart(new File(["<svg/>"], "a.png", { type: "image/png" })),
 );
 assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
+
+// the afora binary of @afora/cli (built by `bun run smoke`), on this Node
+{
+	const { execFileSync, spawnSync } = await import("node:child_process");
+	const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { fileURLToPath } = await import("node:url");
+	const bin = fileURLToPath(
+		new URL("../packages/cli/dist/bin.js", import.meta.url),
+	);
+	const help = execFileSync(process.execPath, [bin, "--help"], {
+		encoding: "utf8",
+	});
+	assert.match(help, /afora check \[afora\.json\]/);
+	const project = mkdtempSync(join(tmpdir(), "afora-smoke-"));
+	try {
+		writeFileSync(
+			join(project, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				entities: { Note: { fields: { title: "text" } } },
+			}),
+		);
+		const check = spawnSync(process.execPath, [bin, "check"], {
+			cwd: project,
+			encoding: "utf8",
+		});
+		assert.equal(check.status, 0, check.stderr);
+		assert.match(check.stdout, /afora\.json is valid\./);
+		writeFileSync(
+			join(project, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				entities: { X: { fields: { a: "nope" } } },
+			}),
+		);
+		const bad = spawnSync(process.execPath, [bin, "check"], {
+			cwd: project,
+			encoding: "utf8",
+		});
+		assert.equal(bad.status, 1);
+		assert.match(bad.stderr, /\[unknown_type\]/);
+		const misuse = spawnSync(process.execPath, [bin, "check", "--bogus"], {
+			encoding: "utf8",
+		});
+		assert.equal(misuse.status, 2);
+		// --json: one document on standard output, the plain output inside it.
+		const json = spawnSync(process.execPath, [bin, "check", "--json"], {
+			cwd: project,
+			encoding: "utf8",
+		});
+		assert.equal(json.status, 1);
+		const document = JSON.parse(json.stdout);
+		assert.equal(document.exitCode, 1);
+		assert.equal(document.issues[0].code, "unknown_type");
+	} finally {
+		rmSync(project, { recursive: true, force: true });
+	}
+	// @afora/cli/ui loads on Node without React, and paints the banner.
+	const ui = await import("../packages/cli/dist/ui/index.js");
+	const banner = ui
+		.bannerLines(ui.painter(3), { version: "1.0.0", columns: 80 })
+		.map(ui.strip)
+		.join("\n");
+	assert.match(banner, /Simple to write\. Built to hold\./);
+	assert.match(banner, /\u283f/);
+	console.log("afora: --help, check, --json and the ui entry ran on node");
+}
+
+// the create-afora binary (built by `bun run smoke`), on this Node: it makes a
+// project from a template, and refuses a name and a target that is not empty
+{
+	const { spawnSync } = await import("node:child_process");
+	const { existsSync, mkdtempSync, readFileSync, rmSync } = await import(
+		"node:fs"
+	);
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { fileURLToPath } = await import("node:url");
+	const bin = fileURLToPath(
+		new URL("../packages/create-afora/dist/bin.js", import.meta.url),
+	);
+	const cwd = mkdtempSync(join(tmpdir(), "create-afora-smoke-"));
+	const create = (...args) =>
+		spawnSync(process.execPath, [bin, ...args], { cwd, encoding: "utf8" });
+	try {
+		const made = create("my-app", "--template", "drizzle");
+		assert.equal(made.status, 0, made.stderr);
+		assert.match(made.stdout, /^Created my-app from the template drizzle: /);
+		const manifest = JSON.parse(
+			readFileSync(join(cwd, "my-app", "package.json"), "utf8"),
+		);
+		assert.equal(manifest.name, "my-app");
+		assert.ok(existsSync(join(cwd, "my-app", ".gitignore")));
+		assert.ok(existsSync(join(cwd, "my-app", "src", "domain", "schema.ts")));
+		assert.equal(create("my-app", "--yes").status, 1);
+		assert.equal(create("My App", "--yes").status, 1);
+		assert.equal(create("other").status, 2);
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+	console.log(
+		"create-afora: a template, a refused target, name and prompt ran on node",
+	);
+}
+
+// Webhooks: a Stripe-style signature, verified with the Web Crypto of Node
+// (no node:crypto, no Buffer), on its own and through a compiled route.
+const webhookSecret = "whsec_smoke_secret";
+const stripeSignature = async (payload, secret, t) => {
+	const encoder = new TextEncoder();
+	const key = await crypto.subtle.importKey(
+		"raw",
+		encoder.encode(secret),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"],
+	);
+	const signature = new Uint8Array(
+		await crypto.subtle.sign("HMAC", key, encoder.encode(`${t}.${payload}`)),
+	);
+	const hex = [...signature]
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("");
+	return `t=${t},v1=${hex}`;
+};
+const event = JSON.stringify({ id: "evt_1", type: "paid", amount: 1200 });
+const nowSeconds = Math.floor(Date.now() / 1000);
+const stripeOptions = { scheme: "stripe", secret: { env: "SMOKE_STRIPE" } };
+const stripeRequest = (signature, payload = event) => ({
+	header: (name) => (name === "stripe-signature" ? signature : undefined),
+	body: new TextEncoder().encode(payload),
+});
+assert.equal(
+	await verifyWebhook(
+		stripeOptions,
+		[webhookSecret],
+		stripeRequest(await stripeSignature(event, webhookSecret, nowSeconds)),
+	),
+	undefined,
+);
+assert.equal(
+	await verifyWebhook(
+		stripeOptions,
+		[webhookSecret],
+		stripeRequest(
+			await stripeSignature(event, webhookSecret, nowSeconds),
+			event.replace("1200", "9999"),
+		),
+	),
+	"mismatch",
+);
+assert.equal(
+	await verifyWebhook(
+		stripeOptions,
+		[webhookSecret],
+		stripeRequest(
+			await stripeSignature(event, webhookSecret, nowSeconds - 3600),
+		),
+	),
+	"expired",
+);
+class Paid extends useCaseOf({
+	name: "Paid",
+	blueprint: blueprintOf((ctx) => ({ type: ctx.string, amount: ctx.integer })),
+	response: blueprintOf((ctx) => ({ type: ctx.string, amount: ctx.integer })),
+}) {
+	async execute() {
+		return { type: this.input.type, amount: this.input.amount };
+	}
+}
+const Hooks = outputOf({
+	name: "Hooks",
+	commands: [commandOf({ name: "Hooks", useCases: { paid: Paid } })],
+});
+process.env.SMOKE_STRIPE = webhookSecret;
+const [paidRoute] = compileRoutes(
+	Hooks.operations,
+	{
+		webhooks: {
+			"Hooks.paid": { ...stripeOptions, unknownKeys: "strip" },
+		},
+	},
+	{ output: { name: "Hooks", statuses: Hooks.statuses } },
+	{ source: "smoke", bytes: true },
+).routes;
+const webhookCall = (signature) => ({
+	param: () => undefined,
+	query: () => ({}),
+	header: (name) =>
+		({ "content-type": "application/json", "stripe-signature": signature })[
+			name
+		],
+	text: () => assert.fail("a webhook route reads the bytes, not the text"),
+	bytes: () => new TextEncoder().encode(event),
+});
+const paid = await paidRoute.handle(
+	webhookCall(await stripeSignature(event, webhookSecret, nowSeconds)),
+);
+assert.equal(paid.status, 200);
+assert.deepEqual(JSON.parse(paid.body), { type: "paid", amount: 1200 });
+const forged = await paidRoute.handle(
+	webhookCall(await stripeSignature(event, "whsec_forged", nowSeconds)),
+);
+assert.equal(forged.status, 401);
+assert.equal(JSON.parse(forged.body).title, "InvalidWebhookSignature");
+delete process.env.SMOKE_STRIPE;
 
 console.log(`smoke ok on node ${process.version}`);

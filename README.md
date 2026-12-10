@@ -76,6 +76,8 @@ A `User` with a masked password and a unique email, a use case written as steps,
 bun add @afora/core @afora/hono hono typebox   # or: npm install @afora/core @afora/hono hono typebox
 ```
 
+To start from a whole project instead, `bun create afora my-app` (or `npm create afora@latest my-app`) copies a small tested one with this domain, in memory, on SQLite or on DynamoDB ([create-afora](packages/create-afora/README.md)).
+
 Save this as `quickstart.ts` and run `bun quickstart.ts`. It is the code of `examples/interop/quickstart.ts`, run by `bun run test:interop` (there the imports resolve to the local sources).
 
 ```ts
@@ -312,8 +314,8 @@ export { stages } from "@afora/hono";
 ```
 
 ```bash
-bun add -d @afora/codegen                                      # or: npm install -D @afora/codegen
-bunx afora-codegen generate afora.json --stages ./stages.ts   # writes src/domain/*.ts (npx on Node)
+bun add -d @afora/cli                                  # or: npm install -D @afora/cli
+bunx afora generate afora.json --stages ./stages.ts   # writes src/domain/*.ts (npx on Node)
 ```
 
 and serve the application from `src/server.ts` (`bun src/server.ts`):
@@ -330,7 +332,7 @@ if (import.meta.main) Bun.serve({ fetch: api.fetch });
 
 These three files are `examples/interop/from-json`, which `bun run test:interop` generates and serves.
 
-`generate` writes one file per kind (`entities.ts`, `repositories.ts`, `use-cases.ts`, `commands.ts`, `outputs.ts`...), an `application.ts` and an `index.ts`, each starting with a banner saying not to edit it. `afora-codegen extract` goes the other way and gives the `afora.json` of an `Application`. The guide is in [docs/afora-json.md](docs/afora-json.md).
+`generate` writes one file per kind (`entities.ts`, `repositories.ts`, `use-cases.ts`, `commands.ts`, `outputs.ts`...), an `application.ts` and an `index.ts`, each starting with a banner saying not to edit it. With `@afora/hono` in the dependencies of the project, `--stages` can be left out: its package.json names the stage. `afora extract` goes the other way and gives the `afora.json` of an `Application`. The guide is in [docs/afora-json.md](docs/afora-json.md).
 
 </details>
 
@@ -346,6 +348,8 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 | Package                                                    | What it does                                                      |
 | ---------------------------------------------------------- | ----------------------------------------------------------------- |
 | [`@afora/core`](https://www.npmjs.com/package/@afora/core) | The framework: from properties to outputs (this repository).      |
+| [`@afora/cli`](packages/cli/README.md)                     | The `afora` command line: check, generate, extract, mcp...        |
+| [`create-afora`](packages/create-afora/README.md)          | `bun create afora`: a project from a template, tested.            |
 | [`@afora/codegen`](packages/codegen/README.md)             | `afora.json` to TypeScript, and an application back to its spec.  |
 | [`@afora/mcp`](packages/mcp/README.md)                     | An MCP server that lets an agent build the domain.                |
 | [`@afora/hono`](packages/hono/README.md)                   | Serves the operations on Hono, with an optional OpenAPI document. |
@@ -357,6 +361,7 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 | [`@afora/dynamodb`](packages/dynamodb/README.md)           | Repositories on one DynamoDB table.                               |
 | [`@afora/otel`](packages/otel/README.md)                   | OpenTelemetry spans per command, use case and repository call.    |
 | [`@afora/mvc`](packages/mvc/README.md)                     | Use-case contracts bound to views, with typed call states.        |
+| [`@afora/payments`](packages/payments/README.md)           | Payments over any gateway, card and Pix, with a test kit.         |
 
 ## Performance
 

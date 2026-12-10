@@ -1306,7 +1306,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ExceptionDeclaration<Details> { readonly layer: ExceptionLayers; readonly name: string; readonly message: ExceptionMessage<Details>; }",
   ],
   "ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -1595,6 +1595,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "InvalidUseCaseStep": [
     "InvalidUseCaseStep: import("../../index.js").DeclaredExceptionClass<{ readonly index: number; readonly reason: string; readonly code?: string; readonly issues?: readonly Issue[]; }>",
+  ],
+  "InvalidWebhookSignature": [
+    "InvalidWebhookSignature: import("../../index.js").DeclaredExceptionClass<{ readonly scheme: string; readonly reason: string; }>",
   ],
   "Ip": [
     "Ip: import("../../index.js").PropertyClass<Type.TUnion<[ Type.TString, Type.TString ]>, string>",
@@ -1920,6 +1923,12 @@ exports[`exports of the package and their declarations 1`] = `
   "RegisteredApplication": [
     "export type RegisteredApplication = Register extends { readonly application: infer Application extends AnyApplication; } ? Application : AnyApplication;",
   ],
+  "RemoteService": [
+    "export interface RemoteService<Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>> extends ServiceDeclaration<ClientOf<Contracts>> { readonly contracts: Contracts; readonly factory: ServiceFactory<ClientOf<Contracts>>; }",
+  ],
+  "RemoteServiceOptions": [
+    "export interface RemoteServiceOptions { readonly transport: Transport | ((scope: ServiceScope) => Transport | Promise<Transport>); readonly requestId?: boolean | string; }",
+  ],
   "ReplacementOf": [
     "export type ReplacementOf<Declaration> = Declaration extends AnyRepository ? Partial<Declaration> : DependencyOf<Declaration>;",
   ],
@@ -2118,7 +2127,7 @@ exports[`exports of the package and their declarations 1`] = `
     "ServiceOutsideExecution: import("../../index.js").DeclaredExceptionClass<{ readonly service: string; }>",
   ],
   "ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
   ],
   "ServiceValueOf": [
     "export type ServiceValueOf<Service> = Service extends ServiceDeclaration<infer Value> ? Value : never;",
@@ -2445,6 +2454,9 @@ exports[`exports of the package and their declarations 1`] = `
   "VersionedIdentity": [
     "export type VersionedIdentity<Identity extends IEntityIdentity, Versioned extends boolean> = Versioned extends true ? Identity & IEntityVersion : Identity;",
   ],
+  "WebhookSecretMissing": [
+    "WebhookSecretMissing: import("../../index.js").DeclaredExceptionClass<{ readonly variables: readonly string[]; }>",
+  ],
   "applicationOf": [
     "export declare function applicationOf<const Name extends string, const Extended extends readonly AnyApplication[] = readonly [ ], const Properties extends ApplicationCollections["properties"] = Record<never, never>, const Blueprints extends ApplicationCollections["blueprints"] = Record<never, never>, const Records extends ApplicationCollections["records"] = Record<never, never>, const Entities extends ApplicationCollections["entities"] = Record<never, never>, const Environments extends ApplicationCollections["environments"] = Record<never, never>, const Repositories extends ApplicationCollections["repositories"] = Record<never, never>, const UseCases extends ApplicationCollections["useCases"] = Record<never, never>, const Commands extends ApplicationCollections["commands"] = Record<never, never>, const Outputs extends ApplicationCollections["outputs"] = Record<never, never>, const Exceptions extends ApplicationCollections["exceptions"] = Record<never, never>, Services extends ServiceFactories = Record<never, never>>(settings: ApplicationSettings<Name, Extended, { properties: Properties; blueprints: Blueprints; records: Records; entities: Entities; environments: Environments; repositories: Repositories; useCases: UseCases; commands: Commands; outputs: Outputs; exceptions: Exceptions; }, Services>): IApplication<Name, MergedCollections<{ properties: Properties; blueprints: Blueprints; records: Records; entities: Entities; environments: Environments; repositories: Repositories; useCases: UseCases; commands: Commands; outputs: Outputs; exceptions: Exceptions; }, Extended>, MergedServices<Services, Extended>>;",
   ],
@@ -2663,6 +2675,9 @@ exports[`exports of the package and their declarations 1`] = `
   "recordPluginOf": [
     "export declare function recordPluginOf<Record extends AnyRecordClass, const Name extends string>(name: Name, Record: Record, { version, description }?: RecordPluginOptions): IRecordPlugin<Record, Name>;",
   ],
+  "remoteServiceOf": [
+    "export declare function remoteServiceOf<const Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>>(name: string, contracts: Contracts, options: RemoteServiceOptions): RemoteService<Contracts>;",
+  ],
   "repositoryOf": [
     "export declare function repositoryOf<Entity extends AnyRepositoryEntity, const Actions extends readonly RepositoryAction<Entity>[], const Environment extends EnvironmentDependencies | undefined = undefined, const Capabilities extends ProviderCapabilities = { readonly keyset: true; }>(settings: RepositorySettings<Entity, Actions, Environment, Capabilities>): RepositoryOfProvider<Entity, Actions, MergedEnvironment<Environment>, ProviderKeyset<{ readonly capabilities: Capabilities; }>>;",
   ],
@@ -2880,7 +2895,7 @@ exports[`client entry (contract) 1`] = `
     "export interface ExceptionDeclaration<Details> { readonly layer: ExceptionLayers; readonly name: string; readonly message: ExceptionMessage<Details>; }",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -3561,7 +3576,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type ExceptionClass<Instance = any> = abstract new (...args: never[]) => Instance;",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -3893,7 +3908,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type ServiceFactory<Value = unknown> = (scope: ServiceScope) => Value | Promise<Value>;",
   ],
   "(internal) ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
   ],
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
@@ -3995,7 +4010,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface CommandDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly context?: FieldsDescription; readonly refs?: { readonly context?: string; }; readonly operations: Readonly<Record<string, { readonly ref: string; }>>; readonly transaction: boolean; readonly environments?: readonly string[]; readonly events: "after-commit" | "manual" | EventPolicyDescription | { readonly kind: "opaque"; }; readonly onEventError?: { readonly kind: "opaque"; }; }",
   ],
   "CompileRoutesSettings": [
-    "export interface CompileRoutesSettings { readonly source: string; readonly authenticator?: Authenticator; readonly repositories?: Readonly<Record<string, unknown>>; readonly document?: (document: unknown) => unknown; }",
+    "export interface CompileRoutesSettings { readonly source: string; readonly authenticator?: Authenticator; readonly repositories?: Readonly<Record<string, unknown>>; readonly document?: (document: unknown) => unknown; readonly bytes?: boolean; readonly bindings?: (request: HttpRequest) => Readonly<Record<string, unknown>> | undefined; }",
   ],
   "CompiledRoute": [
     "export interface CompiledRoute { readonly operation: OperationDescriptor; readonly method: OpenAPIMethod; readonly path: string; readonly parameters: readonly string[]; handle(request: HttpRequest): Promise<HttpResult>; }",
@@ -4025,13 +4040,13 @@ exports[`adapters entry (contract) 1`] = `
     "export interface FormParts { entries(): Iterable<readonly [ string, unknown ]>; }",
   ],
   "HTTP_OPTION_KEYS": [
-    "HTTP_OPTION_KEYS: readonly [ "basePath", "route", "responses", "requestId", "security", "docs", "contracts", "debug", "maxParts", "context", "auth" ]",
+    "HTTP_OPTION_KEYS: readonly [ "basePath", "route", "responses", "requestId", "security", "docs", "contracts", "debug", "maxParts", "context", "auth", "webhooks" ]",
   ],
   "HttpOptions": [
-    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; }; }",
+    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "HttpRequest": [
-    "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; variable?(name: string): unknown; readonly native?: unknown; }",
+    "export interface HttpRequest { param(name: string): string | undefined; query(): Readonly<Record<string, string | undefined>>; header(name: string): string | undefined; text(): string | Promise<string>; form?(): Promise<FormParts>; bytes?(): Uint8Array | Promise<Uint8Array>; variable?(name: string): unknown; readonly native?: unknown; }",
   ],
   "HttpResult": [
     "export interface HttpResult { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly cookies: readonly string[]; readonly body: string | null; }",
@@ -4198,6 +4213,21 @@ exports[`adapters entry (contract) 1`] = `
   "UseCaseDescription": [
     "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
   ],
+  "WEBHOOK_SCHEMES": [
+    "WEBHOOK_SCHEMES: readonly [ "stripe", "github", "standard-webhooks", "hmac-sha256" ]",
+  ],
+  "WebhookFailure": [
+    "export type WebhookFailure = "missing_signature" | "malformed_signature" | "expired" | "mismatch";",
+  ],
+  "WebhookOptions": [
+    "export interface WebhookOptions { readonly scheme: WebhookScheme; readonly secret: { readonly env: string | readonly string[]; }; readonly header?: string; readonly encoding?: "hex" | "base64"; readonly prefix?: string; readonly tolerance?: number; readonly unknownKeys?: "reject" | "strip"; }",
+  ],
+  "WebhookRequest": [
+    "export interface WebhookRequest { header(name: string): string | undefined; readonly body: Uint8Array; readonly now?: number; }",
+  ],
+  "WebhookScheme": [
+    "export type WebhookScheme = (typeof WEBHOOK_SCHEMES)[number];",
+  ],
   "chosenStatusOf": [
     "export declare function chosenStatusOf(value: unknown): number | undefined;",
   ],
@@ -4267,6 +4297,9 @@ exports[`adapters entry (contract) 1`] = `
   "serviceFactoryOf": [
     "export declare function serviceFactoryOf<Value, Options extends object = ServiceOptions>(settings: ServiceFactorySettings<Value, Options>): ServiceFactory<Value>;",
   ],
+  "signatureHeadersOf": [
+    "export declare function signatureHeadersOf(options: WebhookOptions): readonly string[];",
+  ],
   "sinkOf": [
     "export declare function sinkOf<Result, Options extends object = StageOptions, Hooks = never>(settings: SinkSettings<Result, Options, Hooks>): SinkFactory<Result, Options, Hooks>;",
   ],
@@ -4281,6 +4314,12 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "statusOf": [
     "export declare function statusOf(error: unknown, operation?: Pick<OperationDescriptor, "errors">, statuses?: OutputStatuses): number;",
+  ],
+  "verifyWebhook": [
+    "export declare function verifyWebhook(options: WebhookOptions, secrets: readonly string[], request: WebhookRequest): Promise<WebhookFailure | undefined>;",
+  ],
+  "webhookOptionsIssue": [
+    "export declare function webhookOptionsIssue(options: unknown, where: string): string | undefined;",
   ],
 }
 `;
@@ -4483,7 +4522,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type ExceptionClass<Instance = any> = abstract new (...args: never[]) => Instance;",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -5086,6 +5125,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) AnyUseCaseClass": [
     "export interface AnyUseCaseClass { readonly [Kind]: "use-case"; readonly useCaseName: string; readonly blueprint: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly dependencies: UseCaseCollection; readonly context: AnyBlueprint | undefined; readonly description: string | undefined; readonly tags: readonly string[]; readonly deprecated: boolean; readonly errors: readonly AnyExceptionClass[]; readonly route: RouteDeclaration | undefined; readonly access: AccessDeclaration | undefined; new (input: any, ...options: any[]): { execute(): Promise<unknown>; pullEvents(): EntityEvent[]; }; }",
   ],
+  "(internal) AnyUseCasePlugin": [
+    "export type AnyUseCasePlugin = IUseCasePlugin<string, any>;",
+  ],
   "(internal) AnyUseCaseResponse": [
     "export type AnyUseCaseResponse = AnyBlueprint | AnyBlueprintList;",
   ],
@@ -5288,7 +5330,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ExceptionDescription { readonly from: string; readonly layer: ExceptionLayers; readonly message?: string; }",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -5321,7 +5363,7 @@ exports[`testing entry (contract) 1`] = `
     "export type FieldsDescription = Readonly<Record<string, FieldDescription>>;",
   ],
   "(internal) HttpOptions": [
-    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; }; }",
+    "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "(internal) IApplication": [
     "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services>>; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
@@ -5370,6 +5412,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) ISchemaType": [
     "export type ISchemaType<SchemaType extends TSchema, Value = Static<SchemaType>> = Validator<Record<string, TSchema>, SchemaType, Value, Value>;",
+  ],
+  "(internal) IUseCasePlugin": [
+    "export interface IUseCasePlugin<Name extends string = string, Make extends UseCaseMaker = UseCaseMaker> { readonly [Kind]: "use-case-plugin"; readonly name: Name; readonly version: string; readonly description?: string; readonly requires: Required<UseCasePluginRequirements>; readonly make: Make; toJSON(): UseCasePluginDescriptor; }",
   ],
   "(internal) IdGenerator": [
     "export type IdGenerator = () => string;",
@@ -5767,7 +5812,7 @@ exports[`testing entry (contract) 1`] = `
     "export type ServiceOptions = { readonly [key: string]: JsonValue; };",
   ],
   "(internal) ServiceScope": [
-    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
+    "export interface ServiceScope { readonly name: string; readonly context: unknown; readonly principal: Principal | null | undefined; readonly logger: ILogger; readonly native: unknown; readonly requestId?: string; environment<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; }",
   ],
   "(internal) ServiceValue": [
     "ServiceValue: unique symbol",
@@ -5841,8 +5886,17 @@ exports[`testing entry (contract) 1`] = `
   "(internal) UseCaseInput": [
     "export type UseCaseInput<Class extends Declaration> = BlueprintInput<Class["blueprint"]["properties"]>;",
   ],
+  "(internal) UseCaseMaker": [
+    "export type UseCaseMaker = (repository: any, options?: any) => AnyUseCaseClass;",
+  ],
   "(internal) UseCaseOptions": [
     "export type UseCaseOptions<Context extends IBlueprintCollection | undefined = undefined> = Context extends IBlueprintCollection ? { readonly context: BlueprintInput<Context>; } : { readonly context?: undefined; };",
+  ],
+  "(internal) UseCasePluginDescriptor": [
+    "export interface UseCasePluginDescriptor { readonly kind: "use-case-plugin"; readonly name: string; readonly version: string; readonly description?: string; readonly requires: Required<UseCasePluginRequirements>; }",
+  ],
+  "(internal) UseCasePluginRequirements": [
+    "export interface UseCasePluginRequirements { readonly actions?: readonly string[]; readonly plugins?: readonly string[]; }",
   ],
   "(internal) UseCaseReplacements": [
     "export type UseCaseReplacements<Declarations extends readonly unknown[]> = { readonly [Index in keyof Declarations]: readonly [ declaration: ReplacedDeclaration<Declarations[Index]>, replacement: ReplacementOf<NoInfer<Declarations[Index]>> ]; };",
@@ -5864,6 +5918,15 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) VariantValue": [
     "type VariantValue<Key extends string, Variants, Mode extends FieldMode> = 0 extends 1 & Variants ? any : { [Tag in keyof Variants & string]: VariantMember<Key, Tag, Variants[Tag], Mode>; }[keyof Variants & string];",
+  ],
+  "(internal) WEBHOOK_SCHEMES": [
+    "WEBHOOK_SCHEMES: readonly [ "stripe", "github", "standard-webhooks", "hmac-sha256" ]",
+  ],
+  "(internal) WebhookOptions": [
+    "export interface WebhookOptions { readonly scheme: WebhookScheme; readonly secret: { readonly env: string | readonly string[]; }; readonly header?: string; readonly encoding?: "hex" | "base64"; readonly prefix?: string; readonly tolerance?: number; readonly unknownKeys?: "reject" | "strip"; }",
+  ],
+  "(internal) WebhookScheme": [
+    "export type WebhookScheme = (typeof WEBHOOK_SCHEMES)[number];",
   ],
   "ClockSpan": [
     "export type ClockSpan = { readonly [Unit in keyof typeof UNITS]?: number; };",
@@ -5895,6 +5958,9 @@ exports[`testing entry (contract) 1`] = `
   "MissingSample": [
     "MissingSample: import("../index.js").DeclaredExceptionClass<{ readonly key: string; readonly reason: string; }>",
   ],
+  "PropertyContractOptions": [
+    "export interface PropertyContractOptions { readonly valid: readonly unknown[]; readonly invalid: readonly unknown[]; readonly stored?: readonly (readonly [ input: unknown, stored: unknown ])[]; readonly converts?: readonly unknown[]; }",
+  ],
   "ProviderContractOptions": [
     "export interface ProviderContractOptions { readonly transactions?: boolean; readonly keyset?: boolean; readonly indexes?: boolean; readonly versioning?: boolean; readonly atomic?: boolean; readonly expiry?: boolean; readonly generatedIds?: boolean; readonly schemaEvolution?: boolean; readonly schemaVersionKey?: boolean; readonly journal?: boolean; }",
   ],
@@ -5925,6 +5991,9 @@ exports[`testing entry (contract) 1`] = `
   "UnexpectedEvents": [
     "UnexpectedEvents: import("../index.js").DeclaredExceptionClass<{ readonly expected: readonly string[]; readonly raised: readonly string[]; }>",
   ],
+  "UseCasePluginContractOptions": [
+    "export interface UseCasePluginContractOptions { readonly target: () => AnyRepository; readonly options?: readonly object[]; readonly missing?: () => AnyRepository; }",
+  ],
   "eventsOf": [
     "export declare function eventsOf(source: EventSource): RaisedEvent[];",
   ],
@@ -5946,6 +6015,9 @@ exports[`testing entry (contract) 1`] = `
   "memoryPublisher": [
     "export declare function memoryPublisher(): MemoryPublisher;",
   ],
+  "propertyContract": [
+    "export declare function propertyContract(runner: ContractRunner, Property: AnyPropertyConstructor, options: PropertyContractOptions): void;",
+  ],
   "providerContract": [
     "export declare function providerContract(runner: ContractRunner, makeProvider: () => IRepositoryProvider | Promise<IRepositoryProvider>, options?: ProviderContractOptions): void;",
   ],
@@ -5963,6 +6035,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "testApplicationOf": [
     "export declare function testApplicationOf<App extends AnyApplication, Provider extends IRepositoryProvider = InMemoryProvider>(app: App, options?: TestApplicationOptions<App, Provider>): Promise<TestApplication<App, Provider>>;",
+  ],
+  "useCasePluginContract": [
+    "export declare function useCasePluginContract(runner: ContractRunner, plugin: AnyUseCasePlugin, options: UseCasePluginContractOptions): void;",
   ],
 }
 `;
@@ -8197,6 +8272,75 @@ exports[`afora.json schema 1`] = `
           },
           "required": [
             "fields",
+          ],
+          "type": "object",
+        },
+      },
+      "type": "object",
+    },
+    "remotes": {
+      "description": "Deployed afora applications the use cases call, by name, each a service of the application (remoteServiceOf) that a use case names in its dependencies: { "payments": { "spec": "https://payments.example.com/.afora/contracts", "baseUrl": "https://payments.example.com" } }. Resolved to contracts, never to code.",
+      "patternProperties": {
+        "^[a-z][A-Za-z0-9]*$": {
+          "additionalProperties": false,
+          "properties": {
+            "baseUrl": {
+              "anyOf": [
+                {
+                  "type": "string",
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "env": {
+                      "description": "An environment variable of the caller, read by the generated code at each call.",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "env",
+                  ],
+                  "type": "object",
+                },
+              ],
+              "description": "Where the application is called: an https: URL, or { "env": "NAME" } read at each call.",
+            },
+            "description": {
+              "type": "string",
+            },
+            "headers": {
+              "description": "Headers sent with each call, by lower-case name, each read from an environment variable of the caller: credentials are named here, never written.",
+              "patternProperties": {
+                "^[a-z0-9!#$%&'*+.^_\`|~-]+$": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "env": {
+                      "description": "An environment variable of the caller, read by the generated code at each call.",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string",
+                    },
+                    "prefix": {
+                      "description": "Written before the value: "Bearer ".",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "env",
+                  ],
+                  "type": "object",
+                },
+              },
+              "type": "object",
+            },
+            "spec": {
+              "description": "Where the contracts document of the application is read, only by \`generate\` (never by \`check\` or an MCP tool): an https: URL (http: only to the machine itself), such as its /.afora/contracts, or a JSON file of the project. It is read as data, validated as a spec and pinned beside the spec; a document with code (import, run) is refused.",
+              "type": "string",
+            },
+          },
+          "required": [
+            "spec",
+            "baseUrl",
           ],
           "type": "object",
         },

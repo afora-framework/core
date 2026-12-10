@@ -1,6 +1,6 @@
 {
 	"$schema": "https://unpkg.com/knip@6/schema.json",
-	"ignore": ["examples/**"],
+	"ignore": ["examples/**", "packages/create-afora/templates/**"],
 	"ignoreBinaries": ["run.ts"],
 	"tags": ["-@internal"],
 	"workspaces": {
@@ -19,6 +19,7 @@
 		"packages/codegen": {
 			"entry": [
 				"src/index.ts",
+				"src/main.ts",
 				"src/cli.ts",
 				"scripts/*.ts",
 				"tests/**/*.test.ts"
@@ -66,12 +67,37 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
-		"packages/mcp": {
+		"packages/cli": {
 			"entry": [
 				"src/index.ts",
 				"src/bin.ts",
+				"src/ui/index.ts",
+				"tests/**/*.test.{ts,tsx}"
+			],
+			"project": ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"],
+			"ignoreDependencies": ["@afora/mcp"]
+		},
+		"packages/create-afora": {
+			"entry": ["src/bin.ts", "scripts/*.ts", "tests/**/*.test.ts"],
+			"project": ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/mcp": {
+			"entry": [
+				"src/index.ts",
+				"src/cli.ts",
+				"src/bin.ts",
 				"src/extract-child.ts",
 				"tests/**/*.test.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/payments": {
+			"entry": [
+				"src/index.ts",
+				"src/testing.ts",
+				"src/std.ts",
+				"tests/**/*.test.ts",
+				"tests/fixtures/**/*.ts"
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		}

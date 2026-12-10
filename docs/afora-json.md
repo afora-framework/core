@@ -8,15 +8,17 @@ This guide is the workflow. The reference of every declaration, option and issue
 
 ```bash
 bun add @afora/core typebox
-bun add -d @afora/codegen
-# or: npm install @afora/core typebox && npm install -D @afora/codegen
+bun add -d @afora/cli
+# or: npm install @afora/core typebox && npm install -D @afora/cli
 ```
 
 ```bash
-afora-codegen check [afora.json] [--providers module] [--stages module]                 # validate
-afora-codegen generate [afora.json] [--out dir] [--providers module] [--stages module]  # write the code into output.dir
-afora-codegen extract src/app.ts#App [--import key=./file.ts#name] > afora.json
+afora check [afora.json] [--providers module] [--stages module]                 # validate
+afora generate [afora.json] [--out dir] [--providers module] [--stages module]  # write the code into output.dir
+afora extract src/app.ts#App [--import key=./file.ts#name] > afora.json
 ```
+
+`afora` is the binary of `@afora/cli`; `afora-codegen`, of `@afora/codegen`, takes the same commands ([command line](cli.md)).
 
 1. Write the spec. The quick start in the [README](../README.md#the-same-app-as-an-aforajson) is a complete one.
 2. `check` validates it. Every issue has a path, a stable `code` and a message, and `generate` throws `InvalidSpecError` with the same issues instead of writing a partial result.
@@ -312,6 +314,52 @@ The options are public: they are in `afora.json`, in the generated `application.
 | `invalid_service`         | The service has both `use` and `import`.                                                         |
 | `unknown_key`             | A key other than `use` and `options`.                                                            |
 | `duplicate_name`          | The name of the service is also the name of a declaration.                                       |
+
+## Deployed applications as services
+
+A use case that calls another afora application already deployed (a payments backend, a catalog, a moderation service) names it in `remotes`, by the URL of its contracts. The reference is data: it is resolved to contracts, never to code.
+
+```json afora:partial
+"remotes": {
+	"payments": {
+		"spec": "https://payments.example.com/.afora/contracts",
+		"baseUrl": "https://payments.example.com",
+		"headers": { "authorization": { "env": "PAYMENTS_TOKEN", "prefix": "Bearer " } }
+	}
+}
+```
+
+- **`spec`** is where the contracts document is read: the `contracts` that an HTTP sink of that application serves ([Serving the contracts](outputs.md#serving-the-contracts)), or a JSON file of the project (`"./payments.contracts.json"`, relative to the spec, no `..`). Only `https:`, and `http:` to the machine itself (`localhost`, `127.0.0.1`, `[::1]`) for tests and local development. A URL with a user or a password in it is refused.
+- **`baseUrl`** is where the application is called: an `https:` URL under the same rules, or `{ "env": "PAYMENTS_URL" }`, read when it is called.
+- **`headers`** are sent with each call, each read from an environment variable of the caller (`{ "env": "NAME", "prefix"?: "Bearer " }`). A credential is named here and never written: a value given as text is `remote_credential`. `host`, `content-length`, `content-type`, `transfer-encoding` and `connection` are the transport's.
+
+A remote is a service of the application, under its own name: a use case lists it in `dependencies` (`"payments": "payments"`) and its hand-written `execute` calls `this.dependencies.payments.Charge({ ... })`, typed by the contracts. The name is lower camel case, other than `contracts`, `env`, `fetchTransport` and `remoteServiceOf`, and is not the name of a declaration or of a key of `services` (`duplicate_name`).
+
+**What `generate` does.** `afora generate` reads the document of a remote; with `afora client --from <url>`, which reads a contracts document under the same rules, they are the only commands that read the network. It fetches it as text (at most `--max-bytes`, 1 MB by default, within `--timeout`, 30 s by default; a redirect is followed only to the same origin), parses it as JSON, refuses it when a key holds or names code, then validates it as any spec, without catalogs. From it, it writes:
+
+- `<output.dir>/remotes/payments.contracts.ts`: one `contractOf` per use case with a route, as [`afora client`](cli.md#afora-client) writes them;
+- `<output.dir>/remotes/payments.ts`: `export const payments = remoteServiceOf("payments", contracts, { transport: fetchTransport({ baseUrl, headers }) })` ([Another application as a service](use-cases.md#another-application-as-a-service)), with the variables of `baseUrl` and `headers` read from `process.env` at each call;
+- `services: { payments: payments.factory }` in `application.ts`, so `describe()` lists the dependency;
+- the pin, `afora.remotes.lock.json` beside the spec (`<name>.remotes.lock.json` for another spec file): `{ "lockVersion": 1, "remotes": { "payments": { "spec", "sha256", "document" } } }`, the document it read with the sha256 of its JSON.
+
+A use case of the remote that a client cannot call (a standard use case, one without a route, a list response of values that are not objects) is left out of its service and printed as `skipped <path>: [code] message`, as [`afora client`](cli.md#afora-client) prints it; `generate` and `check` still exit `0`, since the use cases the service has are those it can call. The pin is held to the rules of every generated file: a pin that is a symbolic link (one that leads nowhere included), or resolves outside the directory of the spec, is refused (`refused <path>: <reason>`), and nothing is read, written or removed. A remote is a `const` of its name, so a reserved word of JavaScript (`delete`, `class`, `await`...) is `invalid_name`.
+
+The generated files and the pin are committed and reviewed like any generated code: a change of the remote is a diff in the repository, not a surprise at build time. A remote taken out of the spec takes its files and its pin with it at the next `generate`.
+
+**What reads the pin, and never the network.** `afora check` compares the pin with the spec (the same `spec`, a hash that matches the document, a document that is still valid) and with the files: the files generated from the pinned document must be those on disk, and each that differs is printed as a diff, with exit `1`. `afora check --out <dir>` looks for them where `generate --out <dir>` wrote them. `afora generate --check` generates from the pin, and reports a pin left after the last remote was removed as `stale`. `afora_spec_validate` and every tool of `@afora/mcp` read no network: `afora_generate` generates the services from the pin, and without one answers `remote_unpinned`, naming `afora generate`.
+
+**Not done, by decision.** Nothing is downloaded as TypeScript or JavaScript, nothing is passed to `import()`, `eval` or `new Function`, and nothing of the document is compiled: it is JSON validated against [`afora.schema.json`](../packages/codegen/afora.schema.json). A remote has no `import`. A remote document is refused with `remote_code`, and nothing is written, when it has `import`, `run`, `fn`, `use`, `handler`, `steps`, `implementation` or `extends` where the spec gives it that meaning (a key of a declaration, of a service, of a step...), never as a name the author chose: the key of a field, the tag of a variant (`of`), a dependency, an exception of `statuses`, and never inside data (`default`, `options`, `with`, a `route`). A variant tagged `run` or a field named `import` is data; the options of a standard use case are data too, but for its hooks `before` and `after`, which name code and are refused. A test reads the source of the fetch path to keep it free of `import(`, `eval` and `new Function`.
+
+| Issue                | When                                                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `invalid_remote_url` | `spec` or `baseUrl` is not `https:` (or `http:` to the machine itself), holds credentials, or is a file that leaves the project or is not `.json`. |
+| `remote_credential`  | A header given as text instead of `{ "env": "NAME" }`.                                                                               |
+| `remote_code`        | The document holds or names code (`import`, `run`, `steps`...), or the remote has an `import`.                                       |
+| `remote_unpinned`    | `check`, `generate --check` or `afora_generate` finds no pin, or none for this remote.                                               |
+| `remote_pin`         | The pin is of another `spec`, its hash does not match its document, or it pins a remote the spec no longer names.                    |
+| `invalid_remote`     | A remote, its `baseUrl`, `headers` or a header is not of the shapes above.                                                           |
+
+A fetch that fails, an answer over `--max-bytes`, past `--timeout`, not a 2xx, or a redirect to another origin (another host, `http:` from `https:`, `file:`) exits `1` and writes nothing: no file and no pin.
 
 ## Tracing
 
@@ -680,7 +728,8 @@ export const services = [
 ];
 ```
 
-- In the CLI, `--providers <module>`, `--stages <module>`, `--policies <module>` and `--services <module>` take a module that exports `providers`, `stages`, `policies` or `services` (or has it as the default export), an array of those entries. `loadCatalog(path, key)` of `@afora/codegen` reads one the same way. The flags resolve the module as a file, not a package: `@afora/drizzle` and `@afora/hono` export their own entries, so a local module that re-exports them (`export { providers } from "@afora/drizzle";`, `export { stages } from "@afora/hono";`) passed as `--providers ./providers.ts --stages ./stages.ts` is enough.
+- A package states its own entries in an `"afora"` field of its `package.json`, `{ "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...] }`, and the CLI and the MCP server read the field of each package the project lists in `dependencies` or `devDependencies`, as JSON, without importing it. `@afora/drizzle`, `@afora/dynamodb`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws` and `@afora/mcp` have it, so a project that installs `@afora/drizzle` and `@afora/hono` validates `{ "use": "drizzle" }` and `{ "sink": "hono" }` with no flag. In a field, `module` defaults to the package, and a relative one is a path inside it, refused when it leaves it. A dependency of a dependency, a package linked from outside the project and a package of a parent directory are not read, and two packages giving one name is an issue naming both. The project's own `package.json` can have the field too, for a policy of the project. `discoverCatalog(root)` of `@afora/codegen` reads them the same way; see [Catalogs](cli.md#catalogs).
+- In the CLI, `--providers <module>`, `--stages <module>`, `--policies <module>` and `--services <module>` add to what was found, an entry of a flag replacing a found one of the same name (the command says so), and `--no-discover` turns the reading of the fields off. Each flag takes a module that exports `providers`, `stages`, `policies` or `services` (or has it as the default export), an array of those entries. `loadCatalog(path, key)` of `@afora/codegen` reads one the same way. The flags resolve the module as a file, not a package: a local module that re-exports the entries of a package (`export { stages } from "@afora/hono";`) passed as `--stages ./stages.ts` gives them without discovery.
 - In code, they are the `providers`, `stages`, `policies` and `services` options of `validateSpec(spec, extended, options)` and `generate(spec, extended, options)`.
 - `inMemory` is the only built-in provider, `select` and `openapi` the built-in stages (`StdStages` of `@afora/core`) and `publishEvents` the built-in event policy (`StdEventPolicies`); `catalog()` lists them. No service is built in.
 - `module` is a package or a path relative to the output directory, and `export` is the factory, called with the options object (omitted when there are none). `kind` on a stage entry is optional and checks `transform` or `sink`.
@@ -708,6 +757,7 @@ What the spec and the round trip do not cover. Each is reported by an issue or a
 - **Constructs the core does not describe.** A `change` on a plugin key and the order of `plugins` are not recovered.
 - **Entity methods are written by hand.** An entity with methods names its class with `implementation` (see [Entities with methods](#entities-with-methods)); a record with methods does the same (see [Entities with methods](#entities-with-methods)), and is extracted without its class unless `imports` maps it.
 - **Generated code needs TypeScript 5.5 or newer** to type-check.
+- **Remotes come back as services.** `extractSpec` of an application that binds a remote's service gives it back under `services` (with an `imports` entry), not as `remotes`: the URL of the contracts is not in the application.
 - **Extension by path.** `"extends": ["../auth/afora.json", "@acme/auth"]` takes the declarations of other specs; the same name for different declarations is a conflict, and the same declaration reached twice is registered once. The generated `application.ts` extends their `App`. A package that a workspace links into `node_modules` (`packages/lib` as `@acme/lib`) is extended by its name:
 
   ```text

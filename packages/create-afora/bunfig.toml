@@ -1,0 +1,3 @@
+[test]
+# templates/ holds the tests of the projects it makes, run by tests/templates.test.ts in a project of their own
+root = "tests"

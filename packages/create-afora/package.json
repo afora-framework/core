@@ -1,0 +1,53 @@
+{
+	"name": "create-afora",
+	"version": "27.1.0-beta.3",
+	"description": "Start an afora project: bun create afora my-app copies a small, tested project, in memory, on SQLite with Drizzle or on DynamoDB.",
+	"keywords": [
+		"afora",
+		"afora-tool",
+		"create",
+		"scaffold",
+		"template",
+		"domain-modeling"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/create-afora#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/create-afora"
+	},
+	"type": "module",
+	"exports": {
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"templates",
+		"LICENSE"
+	],
+	"bin": {
+		"create-afora": "dist/bin.js"
+	},
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/bin.ts --outdir ./dist --root ./src --target node --format esm --packages external --tsconfig-override tsconfig.build.json",
+		"test": "bun test",
+		"regenerate": "bun scripts/regenerate.ts"
+	},
+	"dependencies": {
+		"@afora/cli": "workspace:*"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.4"
+	}
+}

@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 611 exports.
+Tier: stable. 616 exports.
 
 ### Access
 
@@ -1662,6 +1662,15 @@ or while the steps run (a `change` or `invoke` on something that is not a
 record or has no such member, or `args` that a `run`'s `params` reject).
 `details.index` is the position of the step.
 
+### InvalidWebhookSignature
+
+*const* · tier: stable · `import { InvalidWebhookSignature } from "@afora/core"`
+
+A webhook request whose signature is missing, malformed, expired or wrong
+(401, unless the output `statuses` say otherwise). The message never says
+which: `details.reason` does, and reaches the caller only in the `trace`
+of a `debug` problem, so a sender cannot probe which check failed.
+
 ### Ip
 
 *const* · tier: stable · `import { Ip } from "@afora/core"`
@@ -2380,6 +2389,21 @@ declare module "@afora/core" {
 *type* · tier: stable · `import type { RegisteredApplication } from "@afora/core"`
 
 The application declared in `Register`, or any application.
+
+### RemoteService
+
+*interface* · tier: stable · `import type { RemoteService } from "@afora/core"`
+
+A service made by {@link remoteServiceOf}: a declaration whose value is
+the typed client of `Contracts`, which a use case lists in its
+`dependencies`, plus the `factory` an application binds it with
+(`services: { payments: Payments.factory }`).
+
+### RemoteServiceOptions
+
+*interface* · tier: stable · `import type { RemoteServiceOptions } from "@afora/core"`
+
+What {@link remoteServiceOf} takes besides the name and the contracts.
 
 ### ReplacementOf
 
@@ -3617,6 +3641,12 @@ A UUID of any version, in lower case.
 
 `Identity`, with `version` when `Versioned` is `true`.
 
+### WebhookSecretMissing
+
+*const* · tier: stable · `import { WebhookSecretMissing } from "@afora/core"`
+
+None of the variables that hold a webhook secret is set (500: configuration).
+
 ### applicationOf
 
 *function* · tier: stable · `import { applicationOf } from "@afora/core"`
@@ -4663,6 +4693,89 @@ constructor of `Record` does not run for them, and its methods cannot use
 private (`#`) members. E.g.
 `recordPluginOf("publishable", Publishable, { version: "1.0.0" })`.
 
+### remoteServiceOf
+
+*function* · tier: stable · `import { remoteServiceOf } from "@afora/core"`
+
+A service that calls another afora application through the contracts of
+its use cases (`contractOf`): its value is the client `clientOf` makes for
+`contracts`, typed by `ContractInput` and `ContractResponse`, so a use
+case that lists it in `dependencies` calls
+`this.dependencies.payments.Charge({ ... })`. An application binds it
+with its `factory`, and `execute({ payments: fake })` replaces it as any
+service.
+
+- Each call sends the request id of the use case call in a header
+  (`x-request-id` unless `requestId` says otherwise): the `requestId` of
+  the scope (`ServiceScope.requestId`: that of the context of the call
+  when it has one, else one made for the call), so every remote call of
+  one use case call, through any remote service and its child use cases,
+  sends the same one. The logger of the call writes a `remote-service`
+  line (debug) with the service, the call, the request id, the outcome and
+  the time.
+- A problem whose `type` names an error the contract declares is raised
+  as that class (`instanceof` holds) in layer `Service`, its source the
+  remote call (`payments.Charge`), with the message and the `issues` of
+  the problem. Any other failure, a transport that fails included, is a
+  `ContractCallFailed` of layer `Service` with the `status` and the
+  `problem`, its cause the error of the transport. An input or a response
+  the contract refuses is a `ContractCallFailed` too (its cause the
+  `InvalidBlueprintValue`): a fault between two servers, a 500 whose
+  detail a sink masks, never the issues of the caller's own caller.
+- When the callee answers with the `trace` of a debug output, its frames
+  follow the frame of the remote call in `trace` and `toString()`, so the
+  trace does not end at the HTTP edge. They are kept as a `RemoteTrace`
+  cause, not as exceptions: the `origin` of the exception, and the status
+  and the problem a sink gives for it, are the same with or without
+  `debug` on the callee.
+
+**Throws** {
+
+**Throws** {
+
+**Example**
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	contractOf,
+	fetchTransport,
+	remoteServiceOf,
+	useCaseOf,
+} from "@afora/core";
+
+const Charge = contractOf({
+	name: "Charge",
+	route: { method: "post", path: "/charges", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer })),
+	response: blueprintOf((ctx) => ({ id: ctx.string })),
+});
+const Payments = remoteServiceOf(
+	"payments",
+	{ Charge },
+	{ transport: fetchTransport({ baseUrl: "https://payments.example.com" }) },
+);
+
+class Checkout extends useCaseOf({
+	name: "Checkout",
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer })),
+	response: blueprintOf((ctx) => ({ charge: ctx.string })),
+	dependencies: { payments: Payments },
+}) {
+	override async execute() {
+		const { id } = await this.dependencies.payments.Charge(this.input);
+		return { charge: id };
+	}
+}
+
+const Shop = applicationOf({
+	name: "shop",
+	useCases: { Checkout },
+	services: { payments: Payments.factory },
+});
+```
+
 ### repositoryOf
 
 *function* · tier: stable · `import { repositoryOf } from "@afora/core"`
@@ -5515,7 +5628,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 100 exports.
+Tier: adapters. 108 exports.
 
 ### ApplicationDescription
 
@@ -6000,6 +6113,40 @@ What a use case depends on, by the name it has in the application.
 
 A use case: its metadata, fields and what it depends on.
 
+### WEBHOOK_SCHEMES
+
+*const* · tier: adapters · `import { WEBHOOK_SCHEMES } from "@afora/core/adapters"`
+
+The signature schemes the `webhooks` option of the HTTP sinks verifies.
+Each one signs the body: a shared token in a header is not offered, since
+it does not bind what was sent.
+
+### WebhookFailure
+
+*type* · tier: adapters · `import type { WebhookFailure } from "@afora/core/adapters"`
+
+Why a request failed verification; never sent to the caller without `debug`.
+
+### WebhookOptions
+
+*interface* · tier: adapters · `import type { WebhookOptions } from "@afora/core/adapters"`
+
+The verification of one webhook route, the value of each entry of the
+`webhooks` option of the HTTP sinks. JSON, so it can live in an
+`afora.json`.
+
+### WebhookRequest
+
+*interface* · tier: adapters · `import type { WebhookRequest } from "@afora/core/adapters"`
+
+What `verifyWebhook` reads of a request.
+
+### WebhookScheme
+
+*type* · tier: adapters · `import type { WebhookScheme } from "@afora/core/adapters"`
+
+One of {@link WEBHOOK_SCHEMES}: how a webhook request is signed.
+
 ### chosenStatusOf
 
 *function* · tier: adapters · `import { chosenStatusOf } from "@afora/core/adapters"`
@@ -6309,6 +6456,12 @@ export const smtpMail = (options: { host: string; port?: number }) =>
 
 **Throws** {
 
+### signatureHeadersOf
+
+*function* · tier: adapters · `import { signatureHeadersOf } from "@afora/core/adapters"`
+
+The headers a scheme reads, as written in the OpenAPI document.
+
 ### sinkOf
 
 *function* · tier: adapters · `import { sinkOf } from "@afora/core/adapters"`
@@ -6356,6 +6509,33 @@ or a delete its children restrict; 401 for
 `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 422 for a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
+
+### verifyWebhook
+
+*function* · tier: adapters · `import { verifyWebhook } from "@afora/core/adapters"`
+
+Whether `request` is signed by one of `secrets` under `options.scheme`:
+`undefined` when it is, else why not. Uses Web Crypto only, so it runs on
+Bun, Node and Workers; signatures are compared by `crypto.subtle.verify`.
+
+### webhookOptionsIssue
+
+*function* · tier: adapters · `import { webhookOptionsIssue } from "@afora/core/adapters"`
+
+Why the options of one webhook are not valid, naming them `where`;
+`undefined` when they are. The check `http({ webhooks })` makes of each
+entry, for an adapter that takes webhook options of its own: an unknown
+scheme, a `tolerance` that is not a whole number of seconds, 0 or more,
+or a `header` missing for `"hmac-sha256"`.
+
+**Example**
+
+```ts
+import { webhookOptionsIssue } from "@afora/core/adapters";
+
+webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 }, "webhook");
+// "Expected webhook.tolerance to be a whole number of seconds, 0 or more."
+```
 
 ## @afora/core/experimental
 
@@ -6537,7 +6717,7 @@ who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 
 ## @afora/core/testing
 
-Tier: testing. 33 exports.
+Tier: testing. 37 exports.
 
 ### ClockSpan
 
@@ -6601,6 +6781,12 @@ A publisher that keeps what it is given, for tests.
 property with no `default` (so no sample), or a unique key whose sample
 has no valid numbered form. `key` is its path (`"lines.0.code"`); give the
 value in the overrides, or a `sequence` in the defaults of the factory.
+
+### PropertyContractOptions
+
+*interface* · tier: testing · `import type { PropertyContractOptions } from "@afora/core/testing"`
+
+What {@link propertyContract} takes besides the runner and the property.
 
 ### ProviderContractOptions
 
@@ -6669,6 +6855,12 @@ The options of `testApplicationOf`.
 
 `expectEvents` found other events than the names it was given; the message
 lists both, in order.
+
+### UseCasePluginContractOptions
+
+*interface* · tier: testing · `import type { UseCasePluginContractOptions } from "@afora/core/testing"`
+
+What {@link useCasePluginContract} takes besides the runner and the plugin.
 
 ### eventsOf
 
@@ -6816,6 +7008,63 @@ It starts at `start` (2026-01-01T00:00:00.000Z by default).
 
 A publisher for `applicationOf({ publishers })` in tests: it keeps each
 `{ topic, event }` it is given in `published`.
+
+### propertyContract
+
+*function* · tier: testing · `import { propertyContract } from "@afora/core/testing"`
+
+The contract test of a property (made by `propertyOf`, refined by `with`
+or extending one): the promises a record, a store and the schema tools
+rely on, each as a case of `runner`.
+
+- each `valid` input constructs, and `safeParse` and `~standard.validate`
+  give the same value, with no issue;
+- the value it stores is accepted again and stays equal
+  (`new P(new P(x).value).value`), as reading a row back does; for a
+  property with a `PropertyInput`, what `convert` gives is accepted by the
+  property, for each of `converts`, the `valid` inputs its `accepts` takes
+  and the demo value of `accepts` (at least one of them);
+- each `invalid` input makes the constructor throw `InvalidPropertyValue`
+  (`PropertyRequired` for `undefined` on a required property), and
+  `safeParse` and `~standard.validate` give issues without throwing;
+- `demo()` and `new P(Demo)` give an accepted value, when the property has
+  a `default` or `examples`;
+- `P.with({ description })` keeps `optional`, `sensitive`, `unique` and
+  the static members of `P`;
+- a sensitive property is masked by `toJSON()` of a record that holds it
+  (an input it stores as `undefined` is left out, but at least one must
+  be checked);
+- the JSON Schema of a blueprint with the property (`jsonSchemaOf`)
+  accepts the JSON of every value it stores. A `Blob`, a bigint, a
+  symbol or a function is skipped, but a value whose JSON throws fails,
+  and so does a list of valid inputs none of which has JSON (`Blob`s
+  aside, which travel as multipart parts).
+
+`stored` adds pairs of an input and the value it must be stored as. A
+failure names the property and says what to change. It imports nothing
+of the Std catalog and uses only Web APIs.
+
+**Example**
+
+```ts
+import { describe, expect, it } from "bun:test";
+import { propertyOf } from "@afora/core";
+import { propertyContract } from "@afora/core/testing";
+import { Type } from "typebox";
+
+const Sku = propertyOf({
+	name: "sku",
+	schema: Type.String({ pattern: "^[A-Z]{3}-[0-9]{4}$" }),
+	preHandle: (value) => value.trim().toUpperCase(),
+	default: "MUG-0001",
+});
+
+propertyContract({ describe, it, expect }, Sku, {
+	valid: ["MUG-0001", " cup-1234 "],
+	invalid: [undefined, "MUG-1", 42],
+	stored: [[" cup-1234 ", "CUP-1234"]],
+});
+```
 
 ### providerContract
 
@@ -6967,4 +7216,57 @@ await using app = await testApplicationOf(App, {
 });
 await app.repositories.Notes.count(); // 1, in this application only
 await app.provider.clear(); // empties it, if the test needs to
+```
+
+### useCasePluginContract
+
+*function* · tier: testing · `import { useCasePluginContract } from "@afora/core/testing"`
+
+The contract test of a use case plugin (made by `useCasePluginOf`, or an
+object of the same shape): what every plugin promises, each as a case of
+`runner`. What the use cases it makes do on real input stays the tests of
+its author.
+
+- `plugin.toJSON()` is `{ kind: "use-case-plugin", name, version,
+  description?, requires }`, the name an identifier and the version
+  semantic;
+- `make(repository, options)` gives the same class for the same
+  repository and equal options, another for another repository (and for
+  the first two `options`, when given), and `useCaseOriginOf` of the class
+  gives the plugin, the repository and the options;
+- the class registers in an application with what it depends on, and
+  `app.describe()` describes it;
+- a repository that lacks what `requires` names makes `make` throw
+  `UseCaseUnavailable`, whose `details.missing` names what lacks; what is
+  not a repository, and options that are not a plain object, make it
+  throw `InvalidUseCasePlugin`;
+- `useCaseCatalogOf(plugin).resolve(name)` and
+  `resolve("name@<version>")` give the plugin.
+
+A failure names the plugin and says what to change. It imports nothing
+of the Std catalog and uses only Web APIs.
+
+**Example**
+
+```ts
+import { describe, expect, it } from "bun:test";
+import {
+	blueprintOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+	StdUseCases,
+} from "@afora/core";
+import { useCasePluginContract } from "@afora/core/testing";
+
+class Post extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+
+useCasePluginContract({ describe, it, expect }, StdUseCases.plugins.get, {
+	target: () =>
+		repositoryOf({
+			entity: Post,
+			actions: ["findById"],
+			provider: inMemoryProvider(),
+		}),
+});
 ```

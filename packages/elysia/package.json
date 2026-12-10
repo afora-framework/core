@@ -1,9 +1,10 @@
 {
 	"name": "@afora/elysia",
-	"version": "27.1.0-beta.2",
+	"version": "27.1.0-beta.3",
 	"description": "An Elysia sink for afora outputs: one route per operation, problem+json errors, sensitive data masked, declared access enforced and an optional OpenAPI document.",
 	"keywords": [
 		"afora",
+		"afora-sink",
 		"elysia",
 		"openapi",
 		"problem-json",
@@ -38,6 +39,16 @@
 		"bun": ">=1.4.4",
 		"node": ">=22"
 	},
+	"afora": {
+		"stages": [
+			{
+				"name": "elysia",
+				"module": "@afora/elysia",
+				"export": "elysia",
+				"kind": "sink"
+			}
+		]
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true
@@ -53,7 +64,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-beta.2",
+		"@afora/core": ">=27.1.0-beta.3",
 		"elysia": "^2.0.0-rc.4",
 		"typebox": "^1"
 	}

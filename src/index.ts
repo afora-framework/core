@@ -281,8 +281,10 @@ export {
 	DuplicateOperation,
 	Forbidden,
 	InvalidOutputStage,
+	InvalidWebhookSignature,
 	Unauthenticated,
 	UndeclaredStatus,
+	WebhookSecretMissing,
 } from "./core/output/exceptions";
 export type {
 	OpenAPIDocument,
@@ -508,6 +510,11 @@ export {
 	isUseCaseCatalog,
 	useCaseCatalogOf,
 } from "./core/use-case/plugin-catalog";
+export type {
+	RemoteService,
+	RemoteServiceOptions,
+} from "./core/use-case/remote-service";
+export { remoteServiceOf } from "./core/use-case/remote-service";
 export type {
 	AnyUseCaseResponse,
 	ResponseBlueprint,
