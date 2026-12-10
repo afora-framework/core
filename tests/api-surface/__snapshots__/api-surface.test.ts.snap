@@ -8275,6 +8275,75 @@ exports[`afora.json schema 1`] = `
       },
       "type": "object",
     },
+    "remotes": {
+      "description": "Deployed afora applications the use cases call, by name, each a service of the application (remoteServiceOf) that a use case names in its dependencies: { "payments": { "spec": "https://payments.example.com/.afora/contracts", "baseUrl": "https://payments.example.com" } }. Resolved to contracts, never to code.",
+      "patternProperties": {
+        "^[a-z][A-Za-z0-9]*$": {
+          "additionalProperties": false,
+          "properties": {
+            "baseUrl": {
+              "anyOf": [
+                {
+                  "type": "string",
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "env": {
+                      "description": "An environment variable of the caller, read by the generated code at each call.",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "env",
+                  ],
+                  "type": "object",
+                },
+              ],
+              "description": "Where the application is called: an https: URL, or { "env": "NAME" } read at each call.",
+            },
+            "description": {
+              "type": "string",
+            },
+            "headers": {
+              "description": "Headers sent with each call, by lower-case name, each read from an environment variable of the caller: credentials are named here, never written.",
+              "patternProperties": {
+                "^[a-z0-9!#$%&'*+.^_\`|~-]+$": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "env": {
+                      "description": "An environment variable of the caller, read by the generated code at each call.",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string",
+                    },
+                    "prefix": {
+                      "description": "Written before the value: "Bearer ".",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "env",
+                  ],
+                  "type": "object",
+                },
+              },
+              "type": "object",
+            },
+            "spec": {
+              "description": "Where the contracts document of the application is read, only by \`generate\` (never by \`check\` or an MCP tool): an https: URL (http: only to the machine itself), such as its /.afora/contracts, or a JSON file of the project. It is read as data, validated as a spec and pinned beside the spec; a document with code (import, run) is refused.",
+              "type": "string",
+            },
+          },
+          "required": [
+            "spec",
+            "baseUrl",
+          ],
+          "type": "object",
+        },
+      },
+      "type": "object",
+    },
     "repositories": {
       "additionalProperties": false,
       "description": "Repositories of entities, by name.",

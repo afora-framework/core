@@ -65,6 +65,12 @@ function serviceNamesOf(
 	if (isObject(services)) {
 		for (const key of Object.keys(services)) found.set(key, undefined);
 	}
+	// A remote is a service of the application that declares it.
+	const remotes = (resolved.spec as unknown as Record<string, unknown>)
+		?.remotes;
+	if (isObject(remotes)) {
+		for (const key of Object.keys(remotes)) found.set(key, undefined);
+	}
 }
 
 /** Every key of `publishers` that `resolved` declares or inherits. */
@@ -333,6 +339,11 @@ export function scopeOf(
 	if (isObject(spec.services)) {
 		for (const [key, value] of Object.entries(spec.services)) {
 			serviceNames.set(key, value);
+		}
+	}
+	if (isObject(spec.remotes)) {
+		for (const [key, value] of Object.entries(spec.remotes)) {
+			if (!serviceNames.has(key)) serviceNames.set(key, { remote: value });
 		}
 	}
 	return {

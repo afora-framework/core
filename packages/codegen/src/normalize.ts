@@ -583,6 +583,14 @@ export function normalizeSpec(
 				}),
 		);
 	}
+	// Remotes by name in order.
+	if (isObject(spec.remotes) && Object.keys(spec.remotes).length > 0) {
+		out.remotes = Object.fromEntries(
+			Object.keys(spec.remotes)
+				.sort()
+				.map((key) => [key, cloneJson((spec.remotes as Json)[key])]),
+		);
+	}
 	for (const collection of COLLECTIONS) {
 		const declared = spec[collection];
 		if (!isObject(declared)) continue;

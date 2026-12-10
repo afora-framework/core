@@ -35,11 +35,22 @@ const CATALOG: Readonly<Record<string, FlagSpec>> = {
 
 /** The commands of `afora`, in the order of the usage. */
 export const COMMANDS: readonly Command[] = [
-	{ name: "check", owner: "codegen", flags: CATALOG, args: [0, 1] },
+	{
+		name: "check",
+		owner: "codegen",
+		flags: { ...CATALOG, out: string },
+		args: [0, 1],
+	},
 	{
 		name: "generate",
 		owner: "codegen",
-		flags: { ...CATALOG, out: string, check: boolean },
+		flags: {
+			...CATALOG,
+			out: string,
+			check: boolean,
+			"max-bytes": string,
+			timeout: string,
+		},
 		args: [0, 1],
 	},
 	{
