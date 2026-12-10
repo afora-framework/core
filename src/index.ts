@@ -511,6 +511,11 @@ export {
 	useCaseCatalogOf,
 } from "./core/use-case/plugin-catalog";
 export type {
+	RemoteService,
+	RemoteServiceOptions,
+} from "./core/use-case/remote-service";
+export { remoteServiceOf } from "./core/use-case/remote-service";
+export type {
 	AnyUseCaseResponse,
 	ResponseBlueprint,
 	ResponseOf,

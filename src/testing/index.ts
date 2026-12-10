@@ -20,6 +20,8 @@ export { httpProviderContract } from "./http-provider-contract";
 export { sequentialIds } from "./ids";
 export type { MemoryPublisher } from "./memory-publisher";
 export { memoryPublisher } from "./memory-publisher";
+export type { PropertyContractOptions } from "./property-contract";
+export { propertyContract } from "./property-contract";
 export type {
 	ContractRunner,
 	ProviderContractOptions,
@@ -32,3 +34,5 @@ export type {
 export { serviceContract } from "./service-contract";
 export type { ProviderSpy, SpiedCall } from "./spy";
 export { spyProvider } from "./spy";
+export type { UseCasePluginContractOptions } from "./use-case-plugin-contract";
+export { useCasePluginContract } from "./use-case-plugin-contract";

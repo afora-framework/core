@@ -1059,3 +1059,61 @@ exports[`package mode experience errors 1`] = `
   TS2322 L15:64 recordOf(blueprintOf((ctx) => ({ n: ctx.number })), { unique: [‸"missing"] });
     Type '"missing"' is not assignable to type '"n"'."
 `;
+
+exports[`source mode experience remote service 1`] = `
+"hover L9:7 const ‸Payments = remoteServiceOf("payments", { Charge }, { transport: fetchTransport({ baseUrl: "/payments" }) });
+  const Payments: RemoteService<{
+      readonly Charge: UseCaseContract<StoredFields<{
+          amount: CallableProperty<PropertyClass<TInteger, number>>;
+          card: CallableProperty<PropertyClass<TString, string>>;
+      }>, StoredFields<{
+          id: CallableProperty<PropertyClass<TString, string>>;
+          amount: CallableProperty<PropertyClass<TInteger, number>>;
+      }>, Omit<{
+          readonly method: "post";
+          readonly path: "/charges";
+          readonly status: 201;
+      }, "method"> & {
+          ...;
+      }>;
+  }>
+hover L18:9 const ‸charge = await payments.Charge(this.input);
+  const charge: {
+      id: string;
+      amount: number;
+  }
+complete L18:33 const charge = await payments.‸Charge(this.input);
+  Charge (property)
+signature L18:40 const charge = await payments.Charge(‸this.input);
+  * Charge(input: { amount: number; card: string; }, options?: { readonly signal?: AbortSignal; } | undefined): Promise<{ id: string; amount: number; }>  [arg 0]
+diagnostics (0)"
+`;
+
+exports[`package mode experience remote service 1`] = `
+"hover L9:7 const ‸Payments = remoteServiceOf("payments", { Charge }, { transport: fetchTransport({ baseUrl: "/payments" }) });
+  const Payments: RemoteService<{
+      readonly Charge: UseCaseContract<StoredFields<{
+          amount: CallableProperty<PropertyClass<TInteger, number>>;
+          card: CallableProperty<PropertyClass<TString, string>>;
+      }>, StoredFields<{
+          id: CallableProperty<PropertyClass<TString, string>>;
+          amount: CallableProperty<PropertyClass<TInteger, number>>;
+      }>, Omit<{
+          readonly method: "post";
+          readonly path: "/charges";
+          readonly status: 201;
+      }, "method"> & {
+          ...;
+      }>;
+  }>
+hover L18:9 const ‸charge = await payments.Charge(this.input);
+  const charge: {
+      id: string;
+      amount: number;
+  }
+complete L18:33 const charge = await payments.‸Charge(this.input);
+  Charge (property)
+signature L18:40 const charge = await payments.Charge(‸this.input);
+  * Charge(input: { amount: number; card: string; }, options?: { readonly signal?: AbortSignal; } | undefined): Promise<{ id: string; amount: number; }>  [arg 0]
+diagnostics (0)"
+`;
