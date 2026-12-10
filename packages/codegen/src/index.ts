@@ -11,13 +11,12 @@ export {
 	type SchemaKind,
 	type StdPropertyInfo,
 } from "./catalog";
-export { loadCatalog } from "./catalog-module";
+export { type CatalogKey, loadCatalog } from "./catalog-module";
 export {
 	type GenerateClientOptions,
 	type GeneratedClient,
 	generateClient,
 } from "./client";
-
 export {
 	DIAGRAM_FORMATS,
 	DIAGRAM_VIEWS,
@@ -26,6 +25,14 @@ export {
 	type DiagramView,
 	diagramOf,
 } from "./diagram";
+export {
+	type DiscoveredCatalog,
+	type DiscoveredEntry,
+	discoverCatalog,
+	mergeCatalogs,
+	type ReplacedEntry,
+	replacedLine,
+} from "./discover";
 export { ExtractionError, type ExtractOptions, extractSpec } from "./extract";
 export {
 	BANNER,

@@ -1,0 +1,45 @@
+# @afora/cli
+
+The command line of afora: one binary, `afora`, for every command. It checks and generates an [`afora.json`](../../docs/afora-json.md), extracts the spec of an application, keeps its schema lock, writes validators, clients and diagrams, sets up an agent, and runs the MCP server. Each command is run by the package that owns it, [`@afora/codegen`](../codegen/README.md) or [`@afora/mcp`](../mcp/README.md); this package parses the arguments, prints the usage and returns the exit code.
+
+```bash
+bun add @afora/core typebox
+bun add -d @afora/cli
+# or: npm install @afora/core typebox && npm install -D @afora/cli
+```
+
+`@afora/core` and TypeBox (`typebox: ^1`) are peer dependencies. `@afora/codegen` comes with it, at the same version. `@afora/mcp` is an optional peer: install it (`bun add -d @afora/mcp`) to run `afora mcp`. `afora` runs on Node >= 22 or Bun >= 1.4.4.
+
+## Commands
+
+```bash
+afora check                          # validate afora.json
+afora generate                       # write the code into output.dir
+afora generate --check               # fail when the generated files differ from the spec
+afora extract src/app.ts#App         # print the afora.json of an application
+afora schema lock src/app.ts#App     # write afora.lock.json
+afora schema check src/app.ts#App    # in CI: fail on a stale lock
+afora validators --out web/src/validators
+afora client --from https://api.example.com/.afora/contracts
+afora diagram --view operations
+afora init --agent claude
+afora mcp --project .                # the MCP server, on stdio
+afora --version
+afora --help
+```
+
+Every command, flag, output and exit code is in [Command line](../../docs/cli.md). The exit codes are `0` for success, `1` for a failure and `2` for a command used wrongly: an unknown command or flag exits `2` with the usage on standard error.
+
+## Catalogs
+
+`check`, `generate`, `validators`, `client`, `diagram` and `mcp` find the providers, stages, event policies and services a spec may name in the packages of the project: the `"afora"` field of the `package.json` of each package the project lists in `dependencies` or `devDependencies`. With `@afora/drizzle` and `@afora/hono` installed, `{ "use": "drizzle" }` and `{ "sink": "hono" }` validate with no flag. `--providers`, `--stages`, `--policies` and `--services` add to what was found, and `--no-discover` turns it off. See [Catalogs](../../docs/cli.md#catalogs).
+
+## What it does not do
+
+`afora` never installs a package, never runs `npx` or `bunx` on its own, and never looks for a command on the `PATH`. A command that needs a package that is not installed exits `1` and prints the command that installs it. `extract`, `schema` and `mcp --app` import the code of the project, as `afora-codegen` does; nothing else does.
+
+`afora-codegen` and `afora-mcp`, the binaries of `@afora/codegen` and `@afora/mcp`, stay, with the same arguments and output.
+
+## API
+
+`run(argv, io?)` runs the command line and gives the exit code; `parse(argv)` gives what the arguments ask for without running it. Everything `afora` prints itself goes through an `Io` (`out`, `err`, `env`, `isTTY`, `cwd`), and `outputMode(io, command)` decides how a run is shown; today it is always `"plain"`.

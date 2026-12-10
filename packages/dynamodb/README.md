@@ -189,8 +189,13 @@ const report = await migrateTable({
 	client,
 	from: "cms",
 	to: "cms-v2",
-	contexts: [{ entity: Entry, name: "EntryRepository", unique: ["id", "slug"], env: {} }],
-	legacy: { entityPk: (context) => `E#${recordNameOf(context.entity)}`, markerSk: String },
+	contexts: [
+		{ entity: Entry, name: "EntryRepository", unique: ["id", "slug"], env: {} },
+	],
+	legacy: {
+		entityPk: (context) => `E#${recordNameOf(context.entity)}`,
+		markerSk: String,
+	},
 });
 // report.repositories.EntryRepository: { copied: 2, existing: 0 } (MigrateTableReport)
 ```
@@ -256,7 +261,7 @@ The provider needs `dynamodb:GetItem`, `BatchGetItem`, `Query`, `PutItem`, `Upda
 
 ## Codegen and extraction
 
-The package exports the catalog entry for `@afora/codegen`:
+The package exports the catalog entry for `@afora/codegen`, and declares it in the `"afora"` field of its package.json, which `afora check`, `afora generate` and the MCP server read in the packages a project depends on ([Catalogs](../../docs/cli.md#catalogs)):
 
 ```ts
 export const providers = [

@@ -132,18 +132,13 @@ jobs:
         run: |
           # npm does not rewrite the workspace: protocol, so pin the real version:
           # a range for a stable version, the exact one for a prerelease, which
-          # may break from one to the next.
-          if [ "$PRERELEASE" = "true" ]; then
-            pin="$VERSION"
-          else
-            pin="^$VERSION"
-          fi
-          (cd packages/mcp && npm pkg set "dependencies.@afora/codegen=$pin")
+          # may break from one to the next (pinOf of scripts/release-channel.ts).
+          bun scripts/release-channel.ts pin-workspace "$VERSION"
 
           out="$RUNNER_TEMP/packages"
           mkdir -p "$out"
           : > "$out/packages.txt"
-          for dir in . packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel packages/mvc; do
+          for dir in . packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel packages/mvc packages/cli; do
             name="$(node -p "require('./$dir/package.json').name")"
             file="$(cd "$dir" && npm pack --ignore-scripts --pack-destination "$out" | tail -n 1)"
             echo "$name $file" >> "$out/packages.txt"

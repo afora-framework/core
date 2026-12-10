@@ -31,6 +31,12 @@ export interface ServerOptions {
 	readonly policies?: readonly EventPolicyCatalogEntry[];
 	/** The service builders a spec's `services.<name>.use` may name; none is built in. */
 	readonly services?: readonly ServiceCatalogEntry[];
+	/**
+	 * Whether the catalogs the packages of the project declare in the
+	 * `"afora"` field of their package.json are read (again on each call),
+	 * the catalogs above adding to them. `true` by default.
+	 */
+	readonly discover?: boolean;
 }
 
 const RESOURCES = [
@@ -74,6 +80,7 @@ export async function createServer(
 		options.stages,
 		options.policies,
 		options.services,
+		options.discover ?? true,
 	);
 	const server = new Server(
 		{ name: "afora", version: "0.0.1" },

@@ -37,6 +37,16 @@
 		"bun": ">=1.4.4",
 		"node": ">=22"
 	},
+	"afora": {
+		"stages": [
+			{
+				"name": "websocket",
+				"module": "@afora/ws",
+				"export": "websocket",
+				"kind": "sink"
+			}
+		]
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true

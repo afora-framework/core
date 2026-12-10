@@ -11,6 +11,7 @@ import {
 	fieldDefinition,
 	generate,
 	InvalidSpecError,
+	replacedLine,
 	type Spec,
 	type SpecIssue,
 	specSchema,
@@ -30,6 +31,7 @@ import {
 	projectViewOfSpec,
 } from "./project-view";
 import {
+	catalogsOf,
 	codegenOptionsOf,
 	dependentIssues,
 	type Project,
@@ -184,39 +186,47 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_catalog",
 		description:
-			"What an afora.json can use, read from @afora/core: the Std properties (type, flags sensitive/unique/optional, and the `with` options each accepts), factories (enum, file, money), the Std record plugins (keys they add, unique/sensitive/change keys, methods), reserved record/entity keys, identity keys and the repository action rules. The `providers` list is what `provider.use` may name; `exceptionLayers` and `coreExceptions` are what an exception's `layer` and a use case's `errors` may use; `stages` (select, openapi and the ones given to the server with --stages) are what an output's `pipe` may name with `transform` or `sink`; `policies` (publishEvents and the ones given with --policies) are what a command's `events` may name with `policy`; `services` (the ones given with --services, none built in) are what a top-level `services.<name>` may name with `{ \"use\": name, \"options\": {...} }`, each with what it does and the JSON Schema of its options. Call this first; do not guess property names.",
+			'What an afora.json can use, read from @afora/core: the Std properties (type, flags sensitive/unique/optional, and the `with` options each accepts), factories (enum, file, money), the Std record plugins (keys they add, unique/sensitive/change keys, methods), reserved record/entity keys, identity keys and the repository action rules. The `providers` list is what `provider.use` may name; `exceptionLayers` and `coreExceptions` are what an exception\'s `layer` and a use case\'s `errors` may use; `stages` (select, openapi and the ones given to the server with --stages) are what an output\'s `pipe` may name with `transform` or `sink`; `policies` (publishEvents and the ones given with --policies) are what a command\'s `events` may name with `policy`; `services` (the ones given with --services, none built in) are what a top-level `services.<name>` may name with `{ "use": name, "options": {...} }`, each with what it does and the JSON Schema of its options. Besides the flags, the providers, stages, policies and services the packages of the project declare (the "afora" field of their package.json, read again on each call, so a package installed meanwhile is listed) are included, each with `package`, the package it comes from; `catalogIssues` lists the problems of those fields (two packages giving one name) and `replaced` the discovered entries a flag replaced. Call this first; do not guess property names.',
 		inputSchema: {
 			type: "object",
 			properties: {},
 			additionalProperties: false,
 		},
 		readOnly: true,
-		handle: async (_args, project) => ({
-			...catalog(),
-			providers: [
-				{
-					name: "inMemory",
-					builtin: true,
-					note: 'provider: "inMemory" (or { "use": "inMemory" }), no options.',
-				},
-				...(project.providers ?? []),
-			],
-			stages: [
-				...catalog().stages,
-				...(project.stages ?? []).map((stage) => ({
-					...stage,
-					builtin: false,
-				})),
-			],
-			policies: [
-				...catalog().policies,
-				...(project.policies ?? []).map((policy) => ({
-					...policy,
-					builtin: false,
-				})),
-			],
-			services: [...(project.services ?? [])],
-		}),
+		handle: async (_args, project) => {
+			// Read again on each call: a package installed since the last one is listed.
+			const { options, issues, replaced } = await catalogsOf(project);
+			return {
+				...catalog(),
+				providers: [
+					{
+						name: "inMemory",
+						builtin: true,
+						note: 'provider: "inMemory" (or { "use": "inMemory" }), no options.',
+					},
+					...(options.providers ?? []),
+				],
+				stages: [
+					...catalog().stages,
+					...(options.stages ?? []).map((stage) => ({
+						...stage,
+						builtin: false,
+					})),
+				],
+				policies: [
+					...catalog().policies,
+					...(options.policies ?? []).map((policy) => ({
+						...policy,
+						builtin: false,
+					})),
+				],
+				services: [...(options.services ?? [])],
+				...(issues.length > 0 ? { catalogIssues: issues } : {}),
+				...(replaced.length > 0
+					? { replaced: replaced.map(replacedLine) }
+					: {}),
+			};
+		},
 	},
 	{
 		name: "afora_spec_read",
@@ -632,7 +642,7 @@ export const tools: readonly ToolDefinition[] = [
 			const home = dirname(file.path);
 			let files: ReturnType<typeof generate>;
 			try {
-				files = generate(spec, extended, codegenOptionsOf(project)).map(
+				files = generate(spec, extended, await codegenOptionsOf(project)).map(
 					(generated) =>
 						home === "."
 							? generated
