@@ -45,6 +45,8 @@ type Parsed = {
 
 /** The static members `propertyOf` and `AbstractProperty` give every property class. */
 const OWN_STATICS = new Set(["length", "name", "prototype", "type"]);
+/** The types of a value `JSON.stringify` has no JSON for. */
+const NO_JSON: ReadonlySet<string> = new Set(["bigint", "symbol", "function"]);
 /** How many characters of a value a message shows. */
 const SHOWN = 120;
 
@@ -148,10 +150,13 @@ function withoutRemoteRefs(schema: unknown): unknown {
  * - `P.with({ description })` keeps `optional`, `sensitive`, `unique` and
  *   the static members of `P`;
  * - a sensitive property is masked by `toJSON()` of a record that holds it
- *   (an input it stores as `undefined` is left out);
+ *   (an input it stores as `undefined` is left out, but at least one must
+ *   be checked);
  * - the JSON Schema of a blueprint with the property (`jsonSchemaOf`)
- *   accepts the JSON of every value it stores; a value with no JSON (a
- *   `Blob`, a bigint, a symbol, a function) is skipped.
+ *   accepts the JSON of every value it stores. A `Blob`, a bigint, a
+ *   symbol or a function is skipped, but a value whose JSON throws fails,
+ *   and so does a list of valid inputs none of which has JSON (`Blob`s
+ *   aside, which travel as multipart parts).
  *
  * `stored` adds pairs of an input and the value it must be stored as. A
  * failure names the property and says what to change. It imports nothing
@@ -198,6 +203,11 @@ export function propertyContract(
 	if (!Array.isArray(valid) || valid.length === 0) {
 		throw new TypeError(
 			"propertyContract: expected options.valid to list at least one input the property accepts.",
+		);
+	}
+	if (!Array.isArray(converts)) {
+		throw new TypeError(
+			"propertyContract: expected options.converts to be a list of inputs of the accepts of its PropertyInput.",
 		);
 	}
 	if (!Array.isArray(invalid)) {
@@ -306,6 +316,13 @@ export function propertyContract(
 						return false;
 					}
 				};
+				for (const input of converts) {
+					if (!takes(input)) {
+						fail(
+							`converts lists ${show(input)}, which the accepts of its PropertyInput (${Accepts.type.name}) refuses: list inputs ${Accepts.type.name} takes.`,
+						);
+					}
+				}
 				const plains = [
 					...converts,
 					...valid.filter(takes),
@@ -462,6 +479,7 @@ export function propertyContract(
 			) as unknown as new (
 				value: object,
 			) => { toJSON(): { readonly secret?: unknown } };
+			let seen = 0;
 			for (const input of valid) {
 				// An optional property left out has nothing to mask.
 				if (
@@ -469,6 +487,7 @@ export function propertyContract(
 					storedOf(input, "the valid input") === undefined
 				)
 					continue;
+				seen++;
 				const json = new Holder({ secret: input }).toJSON();
 				const masked = (value: unknown): boolean =>
 					value === MASK ||
@@ -483,6 +502,11 @@ export function propertyContract(
 					);
 				}
 			}
+			if (seen === 0) {
+				fail(
+					"it is sensitive, but every valid input is stored as undefined, so the mask was not checked: list in valid an input it stores as a value.",
+				);
+			}
 		});
 
 		it("the JSON Schema of a blueprint with it accepts every value it stores", () => {
@@ -494,25 +518,37 @@ export function propertyContract(
 				fail(`jsonSchemaOf cannot describe it: ${describeError(error)}.`);
 			}
 			const checked = withoutRemoteRefs(schema);
+			let seen = 0;
+			const unrepresentable: unknown[] = [];
 			for (const input of valid) {
 				const value = storedOf(input, "the valid input");
 				// A file has no JSON: it travels as a part of a multipart body.
 				if (value instanceof Blob) continue;
 				// Nor has a bigint, a symbol or a function: no schema describes it.
+				if (NO_JSON.has(typeof value)) {
+					unrepresentable.push(input);
+					continue;
+				}
 				let text: string;
 				try {
 					text = JSON.stringify({ value });
-				} catch {
-					continue;
+				} catch (error) {
+					return fail(
+						`what it stores for ${show(input)} has no JSON (${describeError(error)}): a record, a sink and afora.json tools cannot send it.`,
+					);
 				}
-				// JSON leaves out a symbol or a function: `{}`.
-				if (value !== undefined && text === "{}") continue;
+				seen++;
 				const json = JSON.parse(text) as object;
 				if (!Value.Check(checked as never, json)) {
 					fail(
 						`its JSON Schema refuses ${show(json)}, the JSON of what it stores for ${show(input)}: OpenAPI and afora.json tools would reject a value it keeps. Schema: ${show(schema)}.`,
 					);
 				}
+			}
+			if (seen === 0 && unrepresentable.length > 0) {
+				fail(
+					`none of its valid inputs is stored as a value with JSON (${unrepresentable.map(show).join(", ")}), so its JSON Schema was not checked: list in valid an input whose stored value has JSON.`,
+				);
 			}
 		});
 	});

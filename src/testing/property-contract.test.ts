@@ -396,15 +396,117 @@ describe("propertyContract: a property with a defect fails its case (#323)", () 
 		]);
 	});
 
-	test("a value with no JSON form is skipped by the JSON Schema case, never a raw error (#323)", async () => {
+	test("a top-level bigint is skipped by the JSON Schema case, but valid inputs none of which has JSON fail it (#323)", async () => {
+		const JSON_CASE =
+			"the JSON Schema of a blueprint with it accepts every value it stores";
+		const Mixed = propertyOf({
+			name: "mixed",
+			schema: Type.Union([Type.BigInt(), Type.Number()]),
+		});
+		const mixed = await casesOf((given) =>
+			propertyContract(given, Mixed, { valid: [1n, 2], invalid: ["1"] }),
+		);
+		expect(mixed.get(JSON_CASE)).toBeUndefined();
+
 		const Big = propertyOf({ name: "big", schema: Type.BigInt() });
-		const results = await casesOf((given) =>
+		const big = await casesOf((given) =>
 			propertyContract(given, Big, { valid: [1n, 2n], invalid: ["1"] }),
 		);
-		const failed = results.get(
-			"the JSON Schema of a blueprint with it accepts every value it stores",
+		expect((big.get(JSON_CASE) as Error).message).toBe(
+			'Property "big": none of its valid inputs is stored as a value with JSON (1n, 2n), so its JSON Schema was not checked: list in valid an input whose stored value has JSON.',
 		);
-		expect(failed).toBeUndefined();
+	});
+
+	test("a stored value whose JSON throws fails the JSON Schema case, naming the property (#323)", async () => {
+		const JSON_CASE =
+			"the JSON Schema of a blueprint with it accepts every value it stores";
+		// afterHandle runs after the check: a nested bigint is never checked.
+		const Nested = propertyOf({
+			name: "nested",
+			schema: Type.Object({ n: Type.Number() }),
+			afterHandle: (value) => ({ ...value, extra: 1n }) as never,
+		});
+		const nested = await casesOf((given) =>
+			propertyContract(given, Nested, { valid: [{ n: 1 }], invalid: [1] }),
+		);
+		expect((nested.get(JSON_CASE) as Error).message).toStartWith(
+			'Property "nested": what it stores for {"n":1} has no JSON (',
+		);
+
+		const Throwing = propertyOf({
+			name: "throwing",
+			schema: Type.Object({ n: Type.Number() }),
+			afterHandle: (value) =>
+				({
+					...value,
+					toJSON() {
+						throw new Error("no JSON here");
+					},
+				}) as never,
+		});
+		const throwing = await casesOf((given) =>
+			propertyContract(given, Throwing, { valid: [{ n: 1 }], invalid: [1] }),
+		);
+		expect((throwing.get(JSON_CASE) as Error).message).toContain(
+			'Property "throwing": what it stores for',
+		);
+		expect((throwing.get(JSON_CASE) as Error).message).toContain(
+			"no JSON here",
+		);
+	});
+
+	test("a sensitive property whose valid inputs are all stored as undefined fails the mask case (#323)", async () => {
+		const Hint = propertyOf({
+			name: "hint",
+			schema: Type.String(),
+			sensitive: true,
+			optional: true,
+		});
+		const results = await casesOf((given) =>
+			propertyContract(given, Hint, { valid: [undefined], invalid: [1] }),
+		);
+		expect(
+			(
+				results.get(
+					"a sensitive property is masked by toJSON() of a record that holds it",
+				) as Error
+			).message,
+		).toContain(
+			'Property "hint": it is sensitive, but every valid input is stored as undefined',
+		);
+	});
+
+	test("converts must be a list of inputs its accepts takes (#323)", async () => {
+		const Plain = propertyOf({
+			name: "plain",
+			schema: Type.String({ pattern: "^[a-z]+$" }),
+		});
+		const Key = class extends propertyOf({
+			name: "key",
+			schema: Type.String({ pattern: "^k:[a-z]+$" }),
+		}) {
+			static readonly [PropertyInput] = {
+				accepts: Plain,
+				convert: async (plain: unknown) => `k:${plain as string}`,
+			};
+		};
+		expect(() =>
+			propertyContract(runner, Key, {
+				valid: ["k:a"],
+				invalid: [],
+				converts: "abc" as never,
+			}),
+		).toThrow("options.converts");
+		const results = await casesOf((given) =>
+			propertyContract(given, Key, {
+				valid: ["k:a"],
+				invalid: [],
+				converts: ["ABC"],
+			}),
+		);
+		expect((results.get(ROUND_TRIP) as Error).message).toBe(
+			'Property "key": converts lists "ABC", which the accepts of its PropertyInput (plain) refuses: list inputs plain takes.',
+		);
 	});
 
 	test("refuses what it cannot run (#323)", () => {

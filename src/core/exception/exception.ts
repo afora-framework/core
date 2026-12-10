@@ -76,7 +76,8 @@ function queryErrorCopyOf(error: Error): Error {
  * (`Exception.toString()`) read back by `remoteServiceOf`. It is not an
  * exception, so the chain of the exception (its `origin`, `find`, `is`,
  * `passedThrough`, and what sinks read for the status) ends where it was
- * raised here; `trace` and `toString()` show its frames before it, in order.
+ * raised here; `trace` and `toString()` show its frames before it, in order,
+ * each marked `remote: true` (and `(remote)` in `toString()`).
  * @internal
  */
 export class RemoteTrace extends Error {
@@ -84,9 +85,11 @@ export class RemoteTrace extends Error {
 	/** The frames, the first the outermost one, as `toString()` lists them. */
 	readonly frames: readonly ExceptionFrame[];
 
-	constructor(text: string, frames: readonly ExceptionFrame[]) {
-		super(text);
-		this.frames = Object.freeze([...frames]);
+	constructor(frames: readonly Omit<ExceptionFrame, "remote">[]) {
+		super(`The trace another process sent (${frames.length} frames).`);
+		this.frames = Object.freeze(
+			frames.map((frame) => Object.freeze({ ...frame, remote: true as const })),
+		);
 	}
 }
 
@@ -227,7 +230,7 @@ export class Exception<Details = unknown> extends Error {
 		return [...chain, ...remoteFramesOf(chain)]
 			.map(
 				(frame, index) =>
-					`${index === 0 ? "" : "  <- "}${frame.name} [${frame.layer} @ ${frame.source}]: ${frame.message}`,
+					`${index === 0 ? "" : "  <- "}${"remote" in frame && frame.remote === true ? "(remote) " : ""}${frame.name} [${frame.layer} @ ${frame.source}]: ${frame.message}`,
 			)
 			.join("\n");
 	}

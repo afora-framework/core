@@ -61,8 +61,11 @@ export interface ServiceScope {
 	): EnvironmentValue<Environment>;
 }
 
-/** A request id worth sending: visible ASCII, at most 200 characters (as the HTTP sinks read it). */
-const REQUEST_ID = /^[\x21-\x7e]{1,200}$/;
+/**
+ * A request id worth sending: visible ASCII, at most 200 characters (as the HTTP sinks read it).
+ * @internal
+ */
+export const REQUEST_ID = /^[\x21-\x7e]{1,200}$/;
 
 /**
  * The `requestId` of `context` when it is one worth sending, else a new one.

@@ -1306,7 +1306,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ExceptionDeclaration<Details> { readonly layer: ExceptionLayers; readonly name: string; readonly message: ExceptionMessage<Details>; }",
   ],
   "ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -2895,7 +2895,7 @@ exports[`client entry (contract) 1`] = `
     "export interface ExceptionDeclaration<Details> { readonly layer: ExceptionLayers; readonly name: string; readonly message: ExceptionMessage<Details>; }",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -3576,7 +3576,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type ExceptionClass<Instance = any> = abstract new (...args: never[]) => Instance;",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -4519,7 +4519,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type ExceptionClass<Instance = any> = abstract new (...args: never[]) => Instance;",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",
@@ -5327,7 +5327,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ExceptionDescription { readonly from: string; readonly layer: ExceptionLayers; readonly message?: string; }",
   ],
   "(internal) ExceptionFrame": [
-    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; }",
+    "export interface ExceptionFrame<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details: Details; readonly remote?: true; }",
   ],
   "(internal) ExceptionInit": [
     "export interface ExceptionInit<Details = unknown> extends ExceptionScope { readonly name: string; readonly message: string; readonly details?: Details; readonly cause?: unknown; }",

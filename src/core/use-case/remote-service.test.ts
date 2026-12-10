@@ -280,10 +280,10 @@ describe("remoteServiceOf", () => {
 		expect(exception.toString().split("\n")).toEqual([
 			"PaymentDeclined [use-case @ Checkout]: The card was declined.",
 			"  <- PaymentDeclined [service @ payments.Charge]: The card was declined.",
-			"  <- PaymentDeclined [command @ Payments.charge]: The card was declined.",
-			"  <- PaymentDeclined [use-case @ Charge]: The card was declined.",
-			"  <- PaymentDeclined [use-case @ gateway]: The card was declined.",
-			"  <- CardBlocked [service @ acquirer]: The card is blocked.",
+			"  <- (remote) PaymentDeclined [command @ Payments.charge]: The card was declined.",
+			"  <- (remote) PaymentDeclined [use-case @ Charge]: The card was declined.",
+			"  <- (remote) PaymentDeclined [use-case @ gateway]: The card was declined.",
+			"  <- (remote) CardBlocked [service @ acquirer]: The card is blocked.",
 		]);
 	});
 
@@ -732,6 +732,135 @@ describe("remoteServiceOf", () => {
 		expect(error).toBeInstanceOf(InvalidClientDeclaration);
 		expect(error.details.reason).toContain('remoteServiceOf("payments")');
 		expect(error.details.reason).toContain("it gave object");
+	});
+
+	test("a callee's trace is bounded, cleaned of line breaks and marked remote (#314)", async () => {
+		/** A callee answering Charge with a declared problem and `trace`. */
+		const tracing = (trace: string): Transport => ({
+			send: async () =>
+				new Response(
+					JSON.stringify({
+						type: "urn:afora:exception:PaymentDeclined",
+						title: "PaymentDeclined",
+						status: 422,
+						detail: "The card was declined.",
+						trace,
+					}),
+					{
+						status: 422,
+						headers: { "content-type": "application/problem+json" },
+					},
+				),
+		});
+		const raised = async (trace: string) => {
+			const { Shop } = shopOf(tracing(trace));
+			return (await new Shop.useCases.Checkout(
+				{ amount: 5, card: "declined" },
+				{ context: {} },
+			)
+				.execute()
+				.catch((caught: unknown) => caught)) as Exception;
+		};
+
+		// 200,000 frames: at most 32 kept, then one that says the rest was cut.
+		const many = Array.from(
+			{ length: 200_000 },
+			(_, index) => `Deep [use-case @ f${index}]: frame ${index}`,
+		).join("\n  <- ");
+		const flooded = await raised(many);
+		const remote = flooded.trace.filter((frame) => frame.remote === true);
+		expect(remote.length).toBeLessThanOrEqual(33);
+		expect(remote[0]?.name).toBe("RemoteTrace");
+		expect(remote[0]?.message).toContain("was cut");
+		expect(flooded.toString().length).toBeLessThan(20_000);
+
+		// One long message: cut to 1,000 characters.
+		const long = await raised(`Deep [use-case @ f]: ${"x".repeat(50_000)}`);
+		const message =
+			long.trace.find((frame) => frame.remote && frame.name === "Deep")
+				?.message ?? "";
+		expect(message.length).toBeLessThanOrEqual(1_010);
+		expect(message.endsWith("… (cut)")).toBe(true);
+
+		// A message that prints what looks like a local error of its own.
+		const spoofed = await raised(
+			"Deep [use-case @ f]: oops\nAdminDeleted [use-case @ Admin]: fake\r\nmore\u2028end",
+		);
+		const lines = spoofed.toString().split("\n");
+		expect(lines).toHaveLength(3);
+		expect(lines[2]).toStartWith("  <- (remote) Deep [use-case @ f]: oops ");
+		expect(spoofed.toString()).not.toMatch(/\nAdminDeleted/);
+
+		// Remote frames are marked in trace and toJSON; local ones are not.
+		const json = spoofed.toJSON();
+		expect(json.trace.map((frame) => frame.remote ?? false)).toEqual([
+			true,
+			false,
+			false,
+		]);
+		expect(Object.hasOwn(json.trace[1] as object, "remote")).toBe(false);
+	});
+
+	test("an exception without a remote cause prints and serializes as before (#314)", () => {
+		const inner = new PaymentDeclined({ source: "gateway" });
+		const outer = inner.propagate({
+			layer: ExceptionLayers.UseCase,
+			source: "Checkout",
+		});
+		expect(outer.toString()).toBe(
+			"PaymentDeclined [use-case @ Checkout]: The card was declined.\n  <- PaymentDeclined [use-case @ gateway]: The card was declined.",
+		);
+		expect(outer.trace).toEqual([
+			{
+				layer: ExceptionLayers.UseCase,
+				name: "PaymentDeclined",
+				source: "gateway",
+				message: "The card was declined.",
+				details: undefined,
+			},
+			{
+				layer: ExceptionLayers.UseCase,
+				name: "PaymentDeclined",
+				source: "Checkout",
+				message: "The card was declined.",
+				details: undefined,
+			},
+		]);
+		expect(outer.trace.every((frame) => !Object.hasOwn(frame, "remote"))).toBe(
+			true,
+		);
+	});
+
+	test("an invalid requestId in a scope made by hand is replaced by a fresh one (#314)", async () => {
+		const server = paymentsServer();
+		const seen: (string | undefined)[] = [];
+		const Remote = remoteServiceOf(
+			"payments",
+			{ Charge },
+			{
+				transport: {
+					send: (request) => {
+						seen.push(request.headers["x-request-id"]);
+						return handlerTransport(server.handler).send(request);
+					},
+				},
+			},
+		);
+		const client = await Remote.factory({
+			name: "payments",
+			context: undefined,
+			principal: undefined,
+			native: undefined,
+			requestId: "evil\r\nx-admin: 1",
+			logger: silent,
+			environment: () => {
+				throw new Error("no environment");
+			},
+		});
+		await client.Charge({ amount: 1, card: "a" });
+
+		expect(seen[0]).not.toContain("evil");
+		expect(seen[0]).toMatch(/^[\x21-\x7e]{1,200}$/);
 	});
 
 	test("refuses what it cannot call (#314)", () => {

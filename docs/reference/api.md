@@ -7013,10 +7013,13 @@ rely on, each as a case of `runner`.
 - `P.with({ description })` keeps `optional`, `sensitive`, `unique` and
   the static members of `P`;
 - a sensitive property is masked by `toJSON()` of a record that holds it
-  (an input it stores as `undefined` is left out);
+  (an input it stores as `undefined` is left out, but at least one must
+  be checked);
 - the JSON Schema of a blueprint with the property (`jsonSchemaOf`)
-  accepts the JSON of every value it stores; a value with no JSON (a
-  `Blob`, a bigint, a symbol, a function) is skipped.
+  accepts the JSON of every value it stores. A `Blob`, a bigint, a
+  symbol or a function is skipped, but a value whose JSON throws fails,
+  and so does a list of valid inputs none of which has JSON (`Blob`s
+  aside, which travel as multipart parts).
 
 `stored` adds pairs of an input and the value it must be stored as. A
 failure names the property and says what to change. It imports nothing

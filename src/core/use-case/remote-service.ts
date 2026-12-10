@@ -11,9 +11,11 @@ import type {
 import type { AnyContract } from "../contract/types/contract.interface";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception, RemoteTrace } from "../exception/exception";
+import type { ExceptionFrame } from "../exception/types/exception.interface";
 import { clock, elapsed, writeLog } from "../logger/logger";
 import { HEADER_NAME } from "./route";
 import {
+	REQUEST_ID,
 	requestIdOf,
 	type ServiceDeclaration,
 	type ServiceFactory,
@@ -69,6 +71,15 @@ const FRAME = /^(\S+) \[([a-z-]+) @ ([\s\S]*?)\]: ([\s\S]*)$/;
 /** What starts each frame of `Exception.toString()` after the first. */
 const FRAME_SEPARATOR = "\n  <- ";
 const LAYERS: ReadonlySet<string> = new Set(Object.values(ExceptionLayers));
+/** The most frames of a callee's trace kept on an exception. */
+const MAX_REMOTE_FRAMES = 32;
+/** The most characters of the message of one remote frame. */
+const MAX_REMOTE_MESSAGE = 1_000;
+/** The most characters of a callee's trace read, and kept in all. */
+const MAX_REMOTE_TRACE = 16_384;
+/** Control characters and line breaks, which a remote frame never keeps. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it replaces.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 
 /**
  * A service that calls another afora application through the contracts of
@@ -208,7 +219,10 @@ export function remoteServiceOf<
 			});
 		}
 		// One request id for every remote call of the use case call.
-		const id = scope.requestId ?? requestIdOf(scope.context);
+		const id =
+			typeof scope.requestId === "string" && REQUEST_ID.test(scope.requestId)
+				? scope.requestId
+				: requestIdOf(scope.context);
 		const client: Record<
 			string,
 			(input?: unknown, options?: object) => Promise<unknown>
@@ -294,32 +308,52 @@ async function problemTraceOf(response: Response): Promise<string | undefined> {
 /**
  * The frames of the `trace` text of a debug problem
  * (`Exception.toString()`, one frame per line), the first the outermost, as
- * a `RemoteTrace`; a text that is not made of such frames is one frame of
- * layer `Service`.
+ * a `RemoteTrace`. The callee wrote it, so it is bounded and cleaned: at
+ * most `MAX_REMOTE_FRAMES` frames, `MAX_REMOTE_MESSAGE` characters per
+ * message and `MAX_REMOTE_TRACE` in all (a last frame says what was left
+ * out), with control characters and line breaks replaced by spaces, so a
+ * frame never reads as a line of its own. A part that is not a frame is one
+ * frame of layer `Service` named `RemoteTrace`.
  */
 function remoteTraceOf(text: string, source: string): RemoteTrace {
-	const frames = text.split(FRAME_SEPARATOR).map((part) => FRAME.exec(part));
-	if (frames.some((frame) => frame === null || !LAYERS.has(frame[2] ?? ""))) {
-		return new RemoteTrace(text, [
-			{
-				layer: ExceptionLayers.Service,
-				name: "RemoteTrace",
-				source,
-				message: text,
-				details: undefined,
-			},
-		]);
-	}
-	return new RemoteTrace(
-		text,
-		(frames as RegExpExecArray[]).map(([, name, layer, at, message]) => ({
-			layer: layer as ExceptionLayers,
-			name: name as string,
-			source: at as string,
-			message: message as string,
+	const parts = text.slice(0, MAX_REMOTE_TRACE).split(FRAME_SEPARATOR);
+	const frames: Omit<ExceptionFrame, "remote">[] = [];
+	let used = 0;
+	let left = 0;
+	for (const [index, part] of parts.entries()) {
+		if (frames.length === MAX_REMOTE_FRAMES || used >= MAX_REMOTE_TRACE) {
+			left = parts.length - index;
+			break;
+		}
+		const match = FRAME.exec(part);
+		const known = match !== null && LAYERS.has(match[2] ?? "");
+		const frame = {
+			layer: known ? (match[2] as ExceptionLayers) : ExceptionLayers.Service,
+			name: known ? cleaned(match[1] as string, 200) : "RemoteTrace",
+			source: known ? cleaned(match[3] as string, 200) : source,
+			message: cleaned(known ? (match[4] as string) : part, MAX_REMOTE_MESSAGE),
 			details: undefined,
-		})),
-	);
+		};
+		used += frame.name.length + frame.source.length + frame.message.length;
+		frames.push(frame);
+	}
+	const cut = text.length > MAX_REMOTE_TRACE;
+	if (left > 0 || cut) {
+		frames.push({
+			layer: ExceptionLayers.Service,
+			name: "RemoteTrace",
+			source,
+			message: `The trace the callee sent was cut: ${left > 0 ? `${left}${cut ? " or more" : ""} more frames` : "its end"} left out.`,
+			details: undefined,
+		});
+	}
+	return new RemoteTrace(frames);
+}
+
+/** `text` with control characters and line breaks as spaces, cut to `max` characters. */
+function cleaned(text: string, max: number): string {
+	const clean = text.replace(CONTROL, " ");
+	return clean.length > max ? `${clean.slice(0, max)}… (cut)` : clean;
 }
 
 /** What the callee answered a call with, as the wrapper of its transport saw it. */
