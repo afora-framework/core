@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The catalogs the packages of the project declare in the `"afora"` field of their package.json are read again on each tool call, with the flags added (#318); `afora_catalog` lists each found entry with its `package`, and `--no-discover` (`discover: false` of `createServer`) turns it off. The package.json has the field, with `mcpTools`.
+- `@afora/mcp/cli` exports `main(argv)`, `serverOptionsOf` and `USAGE`, for `afora mcp` of `@afora/cli` (#319). The usage names the `afora` equivalent. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-beta.2 — 2026-12-09
 
 A candidate of 27.1.0, with no changes since 27.1.0-beta.1. See the [root CHANGELOG](../../CHANGELOG.md).

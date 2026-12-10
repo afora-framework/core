@@ -1,0 +1,70 @@
+{
+	"name": "@afora/cli",
+	"version": "27.1.0-beta.2",
+	"description": "The afora command line: check, generate, extract, schema, validators, diagram, client, init and mcp, in one binary.",
+	"keywords": [
+		"afora",
+		"cli",
+		"codegen",
+		"mcp",
+		"domain-modeling"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/cli#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/cli"
+	},
+	"type": "module",
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"bin": {
+		"afora": "dist/bin.js"
+	},
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/bin.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test"
+	},
+	"dependencies": {
+		"@afora/codegen": "workspace:*"
+	},
+	"devDependencies": {
+		"@afora/mcp": "workspace:*",
+		"@types/bun": "^1.4.4",
+		"typebox": "^1.4.3"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.1.0-beta.2",
+		"@afora/mcp": ">=27.1.0-beta.2",
+		"typebox": "^1"
+	},
+	"peerDependenciesMeta": {
+		"@afora/mcp": {
+			"optional": true
+		}
+	}
+}

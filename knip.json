@@ -19,6 +19,7 @@
 		"packages/codegen": {
 			"entry": [
 				"src/index.ts",
+				"src/main.ts",
 				"src/cli.ts",
 				"scripts/*.ts",
 				"tests/**/*.test.ts"
@@ -66,9 +67,15 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/cli": {
+			"entry": ["src/index.ts", "src/bin.ts", "tests/**/*.test.ts"],
+			"project": ["src/**/*.ts", "tests/**/*.ts"],
+			"ignoreDependencies": ["@afora/mcp"]
+		},
 		"packages/mcp": {
 			"entry": [
 				"src/index.ts",
+				"src/cli.ts",
 				"src/bin.ts",
 				"src/extract-child.ts",
 				"tests/**/*.test.ts"

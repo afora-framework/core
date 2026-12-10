@@ -197,7 +197,7 @@ The same object works under `hono(...)`, `express(...)` and `elysia(...)`, and a
 
 ## Serving the contracts
 
-A client in another repository cannot import the contracts of the server. The HTTP sinks can serve them instead, as data: with the `contracts` option, a `GET` at `contracts.path` (`/.afora/contracts` by default) answers an `afora.json` document (`version: 1`) with each use case of the output, the route it is served at (`basePath` and `route` applied), its input, response and declared `errors`, and the records, entities and exceptions they name. `afora-codegen client --from <url>` turns it into a typed client ([command line](cli.md#afora-codegen-client)).
+A client in another repository cannot import the contracts of the server. The HTTP sinks can serve them instead, as data: with the `contracts` option, a `GET` at `contracts.path` (`/.afora/contracts` by default) answers an `afora.json` document (`version: 1`) with each use case of the output, the route it is served at (`basePath` and `route` applied), its input, response and declared `errors`, and the records, entities and exceptions they name. `afora-codegen client --from <url>` turns it into a typed client ([command line](cli.md#afora-client)).
 
 ```ts
 import { hono } from "@afora/hono";

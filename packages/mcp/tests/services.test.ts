@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServiceCatalogEntry } from "@afora/codegen";
-import { main, serverOptionsOf } from "../src/bin";
+import { main, serverOptionsOf } from "../src/cli";
 import { type Connected, connect, makeProject, removeProject } from "./project";
 
 const projects: string[] = [];

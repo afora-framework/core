@@ -27,6 +27,29 @@
         "typescript",
       ],
     },
+    "packages/cli": {
+      "name": "@afora/cli",
+      "version": "27.1.0-beta.2",
+      "bin": {
+        "afora": "dist/bin.js",
+      },
+      "dependencies": {
+        "@afora/codegen": "workspace:*",
+      },
+      "devDependencies": {
+        "@afora/mcp": "workspace:*",
+        "@types/bun": "^1.4.4",
+        "typebox": "^1.4.3",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.1.0-beta.2",
+        "@afora/mcp": ">=27.1.0-beta.2",
+        "typebox": "^1",
+      },
+      "optionalPeers": [
+        "@afora/mcp",
+      ],
+    },
     "packages/codegen": {
       "name": "@afora/codegen",
       "version": "27.1.0-beta.2",
@@ -194,6 +217,8 @@
     "@afora/core": "link:.",
   },
   "packages": {
+    "@afora/cli": ["@afora/cli@workspace:packages/cli"],
+
     "@afora/codegen": ["@afora/codegen@workspace:packages/codegen"],
 
     "@afora/core": ["@afora/core@link:.", { "hasInstallScript": true }],

@@ -38,6 +38,16 @@
 		"bun": ">=1.4.4",
 		"node": ">=22"
 	},
+	"afora": {
+		"stages": [
+			{
+				"name": "fastify",
+				"module": "@afora/fastify",
+				"export": "fastify",
+				"kind": "sink"
+			}
+		]
+	},
 	"publishConfig": {
 		"access": "public",
 		"provenance": true

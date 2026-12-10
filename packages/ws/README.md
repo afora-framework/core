@@ -218,7 +218,7 @@ Invalid options throw `InvalidOutputStage` when the stage is made.
 
 ## Catalog
 
-`WsStages` is `stageCatalogOf(websocket)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "websocket" }` in an `afora.json`. The CLIs read `--stages` as a file, so re-export them from a module of the project (`export { stages } from "@afora/ws";` in `stages.ts`) and pass `--stages ./stages.ts`:
+`WsStages` is `stageCatalogOf(websocket)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "websocket" }` in an `afora.json`. The package.json of `@afora/ws` declares them in its `"afora"` field, which the CLIs and the MCP server read in the packages a project depends on, so a project that lists `@afora/ws` needs no flag ([Catalogs](../../docs/cli.md#catalogs)). With `--no-discover`, the CLIs read `--stages` as a file: re-export them from a module of the project (`export { stages } from "@afora/ws";` in `stages.ts`) and pass `--stages ./stages.ts`:
 
 ```ts
 import { stages } from "@afora/ws";

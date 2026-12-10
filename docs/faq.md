@@ -137,7 +137,7 @@ Yes: the `mcpTools` stage of `@afora/mcp` turns the operations of an output into
 
 **Does the code generator overwrite my files?**
 
-Only files that carry the generated banner. A file that exists without it is refused, and nothing is written. See [CLI](cli.md#afora-codegen-generate).
+Only files that carry the generated banner. A file that exists without it is refused, and nothing is written. See [CLI](cli.md#afora-generate).
 
 ## More
 

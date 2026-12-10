@@ -221,6 +221,58 @@ const disguised = await uploadRoute.handle(
 );
 assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 
+// the afora binary of @afora/cli (built by `bun run smoke`), on this Node
+{
+	const { execFileSync, spawnSync } = await import("node:child_process");
+	const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { fileURLToPath } = await import("node:url");
+	const bin = fileURLToPath(
+		new URL("../packages/cli/dist/bin.js", import.meta.url),
+	);
+	const help = execFileSync(process.execPath, [bin, "--help"], {
+		encoding: "utf8",
+	});
+	assert.match(help, /afora check \[afora\.json\]/);
+	const project = mkdtempSync(join(tmpdir(), "afora-smoke-"));
+	try {
+		writeFileSync(
+			join(project, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				entities: { Note: { fields: { title: "text" } } },
+			}),
+		);
+		const check = spawnSync(process.execPath, [bin, "check"], {
+			cwd: project,
+			encoding: "utf8",
+		});
+		assert.equal(check.status, 0, check.stderr);
+		assert.match(check.stdout, /afora\.json is valid\./);
+		writeFileSync(
+			join(project, "afora.json"),
+			JSON.stringify({
+				version: 1,
+				entities: { X: { fields: { a: "nope" } } },
+			}),
+		);
+		const bad = spawnSync(process.execPath, [bin, "check"], {
+			cwd: project,
+			encoding: "utf8",
+		});
+		assert.equal(bad.status, 1);
+		assert.match(bad.stderr, /\[unknown_type\]/);
+		const misuse = spawnSync(process.execPath, [bin, "check", "--bogus"], {
+			encoding: "utf8",
+		});
+		assert.equal(misuse.status, 2);
+	} finally {
+		rmSync(project, { recursive: true, force: true });
+	}
+	console.log("afora: --help and check ran on node");
+}
+
 // Webhooks: a Stripe-style signature, verified with the Web Crypto of Node
 // (no node:crypto, no Buffer), on its own and through a compiled route.
 const webhookSecret = "whsec_smoke_secret";
