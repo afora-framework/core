@@ -4,6 +4,7 @@
 	"description": "A Hono sink for afora outputs: one route per operation, problem+json errors, sensitive data masked and an optional OpenAPI document.",
 	"keywords": [
 		"afora",
+		"afora-sink",
 		"hono",
 		"openapi",
 		"problem-json",

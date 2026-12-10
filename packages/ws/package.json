@@ -4,6 +4,7 @@
 	"description": "A WebSocket sink for afora outputs: operations over a JSON protocol, problem+json errors, masked values and topic subscriptions fed by domain events.",
 	"keywords": [
 		"afora",
+		"afora-sink",
 		"websocket",
 		"realtime",
 		"events",

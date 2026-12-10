@@ -95,8 +95,8 @@ The colors follow the terminal: true color with `COLORTERM=truecolor` or `24bit`
 ## Commands
 
 ```text
-afora check [afora.json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
-afora generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
 afora extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
 afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
 afora schema check <file.ts>#App [--lock afora.lock.json]
@@ -161,6 +161,8 @@ Validates the spec and writes nothing.
 - **Argument.** The spec file; `afora.json` in the current directory when left out. A spec that `extends` others is resolved first.
 - **Flags.** The four catalog flags and `--no-discover` ([Catalogs](#catalogs)).
 - **Output.** `<absolute path> is valid.` and exit `0`; or the issues and exit `1`. A file that cannot be read or parsed prints `Cannot read <path>: ...` and exits `1`.
+- **`--out dir`.** Where `generate --out dir` wrote the code: the files of the remotes are compared there.
+- **Remotes.** When the spec has [`remotes`](afora-json.md#deployed-applications-as-services), it also reads the pin beside it (`afora.remotes.lock.json`) and never the network: a missing or stale pin, or one edited by hand (its sha256 no longer matches its document), is an issue (`remote_unpinned`, `remote_pin`), and each file of a remote that differs from what the pinned document gives is printed as a diff (`--- <path> (on disk)`, `+++ <path> (from the pin)`). Either exits `1`.
 
 ```bash
 bunx afora check
@@ -174,7 +176,9 @@ Validates the spec like `check`, then writes the TypeScript.
 - **Argument.** The spec file, `afora.json` by default.
 - **`--out dir`.** Where to write, replacing `output.dir` of the spec. Both are relative to the directory of the spec file.
 - **Catalog flags.** As in `check`, with `--no-discover`.
-- **`--check`.** Writes nothing. Each file that `generate` would write or remove is printed as `stale <path>`, and the exit code is `1`; when there is none it prints `The generated files are up to date.` and exits `0`. It is the check that the committed code is what the spec gives, without git.
+- **Remotes.** For each of [`remotes`](afora-json.md#deployed-applications-as-services), it reads the contracts document (with `client --from <url>`, the only commands that read the network), refuses one with code (`remote_code`), writes `remotes/<name>.contracts.ts` and `remotes/<name>.ts` (a `remoteServiceOf` service) under the output directory, binds it in `application.ts`, and writes the pin, `afora.remotes.lock.json`, beside the spec (`wrote <path>` when it changed). A use case of a remote that a client cannot call is printed as `skipped <path>: [code] message`, a warning. A pin that is a symbolic link or leaves the directory of the spec is refused, before anything is read, and nothing is written. With `--check`, a pin that no remote needs any more is `stale`. A URL is `https:`, or `http:` to the machine itself; a redirect is followed only to the same origin. A document that cannot be read, is refused or is invalid exits `1`, and nothing is written, no file and no pin.
+- **`--max-bytes n`, `--timeout ms`.** The most bytes read for a remote document (`1000000` by default) and the most milliseconds for its whole answer (`30000`). Not whole numbers above 0: exit `2`.
+- **`--check`.** Writes nothing, and reads the remotes from the pin, not the network. Each file that `generate` would write or remove is printed as `stale <path>`, and the exit code is `1`; when there is none it prints `The generated files are up to date.` and exits `0`. It is the check that the committed code is what the spec gives, without git.
 - **Output.** One line per file, `wrote <path>` or `removed <path>`, or `Everything is up to date.` when nothing changed. Exit `0`.
 - **What it touches.** It overwrites and removes only files that start with the generated banner, so rerunning it is safe and a file you wrote by hand is never replaced. A file that exists without the banner, is not a regular file, is a symbolic link, or would resolve outside the project is refused: nothing is written, each is printed as `refused <path>: <reason>`, and the exit code is `1`.
 
@@ -217,7 +221,7 @@ bunx afora validators src/app.ts#App --out web/src/validators --allow-skipped
 
 Writes a typed client of the use cases of a spec, or of the contracts a running server serves (the [`contracts` option](outputs.md#serving-the-contracts) of the HTTP sinks): `contracts.ts`, with one `contractOf` per use case and the blueprints, records, entities and exceptions it names, and `client.ts`, whose `client({ transport })` is [`clientOf`](use-cases.md#calling-a-contract) of them all. Both import only `@afora/core/client`.
 
-- **`--from`.** An `http://` or `https://` URL, or a spec file. A URL is fetched with `accept: application/json` and read as data: nothing is loaded or run from it, and a document read from a URL cannot `extends` another spec. A redirect is followed only to another `http` or `https` URL. A file is read as `check` reads it, with what it extends.
+- **`--from`.** An `http://` or `https://` URL, or a spec file. A URL is fetched with `accept: application/json` and read as data: nothing is loaded or run from it, and a document read from a URL cannot `extends` another spec. A URL is `https:`, or `http:` to the machine itself (any other host exits `1`), and a redirect is followed only to the same origin, as for the remotes of `generate`. A file is read as `check` reads it, with what it extends.
 - **`--out dir`.** Where to write, relative to the current directory. `src/client` by default.
 - **`--max-bytes n`.** The most bytes read from a URL, counted as they arrive, with or without a `content-length`. `1000000` (1 MB) by default.
 - **`--timeout ms`.** The most milliseconds to wait for the answer of a URL and its whole body. `30000` by default.
@@ -225,7 +229,7 @@ Writes a typed client of the use cases of a spec, or of the contracts a running 
 - **`--allow-skipped`.** Exits `0` even when a use case is not written.
 - **What it writes.** Each use case with a `route`, with its `input`, `response`, `errors`, `description`, `tags` and `deprecated` (not its `access`, which the server enforces). A record or an entity is the blueprint of its JSON, as the server sends it: an entity with `id`, `createdAt`, `updatedAt` and `deletedAt` (and `version`, `expiresAt` when it has them), and a key the record declares sensitive as the mask (text, or any JSON for an object or a list). A `password` is text: the server checks and hashes it. An exception is `exceptionOf` with its name and layer, so a problem that names it is raised as it.
 - **Output.** As `generate`: `wrote <path>` per file, or `Everything is up to date.`, and `refused <path>: <reason>` with exit `1` and nothing written. Then what it left out, `skipped <path>: [code] message`: a standard use case (`client_generic`), a use case without a route (`client_no_route`), a response that is a list of values other than objects (`client_list_response`), and the keys the `plugins` of a record add (`client_plugins`; the record is written without them, so the client rejects a response that holds them). Then `N declarations are not in the client.` (`1 declaration is` for one) and exit `1`, or `0` with `--allow-skipped`. The files are written either way: the exit code is what tells CI that something is missing.
-- **Failures.** A URL that cannot be fetched, an answer that does not end within `--timeout`, that is not a 2xx, that is larger than `--max-bytes`, that is not JSON, that has `extends` (`invalid_extends`), or that is not a valid spec (its issues are printed as `check` prints them) exits `1` and writes nothing. A `--from` with a scheme other than `http` or `https` (`ftp://`, `file://`) exits `2`.
+- **Failures.** A URL that cannot be fetched, an answer that does not end within `--timeout`, that is not a 2xx, that is larger than `--max-bytes`, that is not JSON, that has `extends` (`invalid_extends`), that holds code where the spec gives a key that meaning (`remote_code`, as for [remotes](afora-json.md#deployed-applications-as-services)), or that is not a valid spec (its issues are printed as `check` prints them) exits `1` and writes nothing. A redirect to another origin, an `http:` URL to another host and a URL holding a user or a password exit `1` too. A `--from` with a scheme other than `http` or `https` (`ftp://`, `file://`) exits `2`.
 
 ```bash
 bunx afora client --from https://api.example.com/.afora/contracts --out web/src/api

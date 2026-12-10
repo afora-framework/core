@@ -49,6 +49,16 @@ export {
 	SpecLoadError,
 } from "./load";
 export { compactSpec, normalizeSpec } from "./normalize";
+export {
+	documentHash,
+	type RemotePin,
+	type RemotePinEntry,
+	remoteCodeIssues,
+	remoteDocumentIssues,
+	remoteDocumentsOfPin,
+	remotePinPath,
+	remoteSkippedIssues,
+} from "./remotes";
 export { declarationSchemas, fieldDefinition, specSchema } from "./spec/schema";
 export type {
 	AccessSpec,
@@ -64,6 +74,7 @@ export type {
 	EnumField,
 	EnumValue,
 	EnvironmentSpec,
+	EnvRef,
 	EventPolicyCatalogEntry,
 	EventPolicySpec,
 	ExceptionSpec,
@@ -88,6 +99,8 @@ export type {
 	ProviderSpec,
 	ProviderTablesEntry,
 	RecordSpec,
+	RemoteHeaderSpec,
+	RemoteSpec,
 	RepositoryIndexSpec,
 	RepositoryParentSpec,
 	RepositorySpec,
