@@ -547,3 +547,80 @@ describe("afora --version (#319)", () => {
 		expect(satisfies("27.1.0", "~27.1.0 || 28")).toBeUndefined();
 	});
 });
+
+describe("afora generate and check keep the rules of remotes (#315)", () => {
+	const contracts = {
+		version: 1,
+		useCases: {
+			Ping: {
+				route: { method: "post", path: "/ping" },
+				input: { fields: {} },
+				response: { fields: { at: "string" } },
+			},
+		},
+	};
+	let hits = 0;
+	const server = Bun.serve({
+		port: 0,
+		fetch(request) {
+			hits++;
+			const { pathname } = new URL(request.url);
+			if (pathname === "/away") {
+				return new Response(null, {
+					status: 302,
+					headers: { location: "https://example.com/contracts" },
+				});
+			}
+			if (pathname === "/large") return new Response(" ".repeat(5_000));
+			return Response.json(contracts);
+		},
+	});
+	const specOf = (spec: string) =>
+		json({
+			version: 1,
+			remotes: { ping: { spec, baseUrl: "https://ping.example.com" } },
+		});
+	const url = (path: string) => `http://127.0.0.1:${server.port}${path}`;
+
+	test("generate pins and check reads no network; every refusal exits 1 and writes nothing (#315)", async () => {
+		try {
+			const dir = await temp();
+			await writeFile(join(dir, "afora.json"), specOf(url("/contracts")));
+			const made = await exec(dir, "bun", AFORA, "generate", "--no-discover");
+			expect(made.stdout).toContain("afora.remotes.lock.json");
+			expect(made.code).toBe(0);
+			const before = hits;
+			const checked = await exec(dir, "bun", AFORA, "check", "--no-discover");
+			expect(checked.code).toBe(0);
+			expect(hits).toBe(before);
+
+			for (const [spec, args] of [
+				["file:///etc/hosts", []],
+				["javascript:alert(1)", []],
+				["http://example.com/contracts", []],
+				[url("/away"), []],
+				[url("/large"), ["--max-bytes", "1000"]],
+			] as const) {
+				const refused = await temp();
+				await writeFile(join(refused, "afora.json"), specOf(spec));
+				const failed = await exec(
+					refused,
+					"bun",
+					AFORA,
+					"generate",
+					"--no-discover",
+					...args,
+				);
+				expect(failed.code).toBe(1);
+				expect(
+					await Bun.file(join(refused, "afora.remotes.lock.json")).exists(),
+				).toBe(false);
+				expect(
+					await Bun.file(join(refused, "src/domain/application.ts")).exists(),
+				).toBe(false);
+			}
+		} finally {
+			server.stop(true);
+		}
+	});
+});
