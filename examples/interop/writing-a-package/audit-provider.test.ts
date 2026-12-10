@@ -5,6 +5,7 @@ import {
 	entityOf,
 	repositoryOf,
 } from "@afora/core";
+import type { RepositoryContext } from "@afora/core/adapters";
 import { providerContract } from "@afora/core/testing";
 import { auditProvider, type Write } from "./audit-provider.ts";
 
@@ -35,6 +36,33 @@ describe("auditProvider, the worked package of docs/writing-a-package.md", () =>
 			"update",
 			"remove",
 		]);
+	});
+
+	test("increment and the writes of a transaction are heard too", async () => {
+		const writes: Write[] = [];
+		const provider = auditProvider({}, { onWrite: (w) => writes.push(w) });
+		const context = {
+			entity: Note,
+			name: "NoteRepository",
+			unique: ["id"],
+		} as unknown as RepositoryContext;
+
+		await provider.insert(context, { id: "a", hits: 0 });
+		await provider.increment?.(context, "a", { hits: 1 });
+		await provider.transaction?.(async (scoped) => {
+			await scoped.insert(context, { id: "b", hits: 0 });
+			await scoped.remove(context, "b");
+		});
+
+		expect(writes.map((write) => write.op)).toEqual([
+			"insert",
+			"increment",
+			"insert",
+			"remove",
+		]);
+		expect(writes.every((write) => write.repository === "NoteRepository")).toBe(
+			true,
+		);
 	});
 
 	test("describe() names the provider, with its options", () => {

@@ -3,7 +3,7 @@ import type { IRepositoryProvider } from "@afora/core/adapters";
 
 /** One write that went through the provider. */
 export interface Write {
-	readonly op: "insert" | "update" | "remove";
+	readonly op: "insert" | "update" | "remove" | "increment";
 	readonly repository: string;
 }
 
@@ -26,24 +26,43 @@ export function auditProvider(
 		options,
 		create: (): IRepositoryProvider => {
 			// A real provider turns each method into a query of its store; this one
-			// keeps the rows in memory and tells `onWrite` what was written.
-			const store = inMemoryProvider();
-			return {
-				...store, // reads, count, capabilities, increment, transaction, close
+			// keeps the rows in memory and tells `onWrite` what was written. A write
+			// is `insert`, `update`, `remove` and `increment`, also inside a
+			// transaction, whose callback gets a provider of its own.
+			const heard = (op: Write["op"], context: { readonly name: string }) =>
+				hooks.onWrite?.({ op, repository: context.name });
+			const audited = (store: IRepositoryProvider): IRepositoryProvider => ({
+				...store, // reads, count, capabilities, close
 				insert: async (context, data) => {
 					const given = await store.insert(context, data);
-					hooks.onWrite?.({ op: "insert", repository: context.name });
+					heard("insert", context);
 					return given;
 				},
 				update: async (context, data, updateOptions) => {
 					await store.update(context, data, updateOptions);
-					hooks.onWrite?.({ op: "update", repository: context.name });
+					heard("update", context);
 				},
 				remove: async (context, id) => {
 					await store.remove(context, id);
-					hooks.onWrite?.({ op: "remove", repository: context.name });
+					heard("remove", context);
 				},
-			};
+				increment:
+					store.increment &&
+					((context, id, deltas, incrementOptions) =>
+						store
+							.increment?.(context, id, deltas, incrementOptions)
+							.then((row) => {
+								heard("increment", context);
+								return row;
+							}) as Promise<never>),
+				transaction:
+					store.transaction &&
+					((run) =>
+						store.transaction?.((scoped) =>
+							run(audited(scoped)),
+						) as Promise<never>),
+			});
+			return audited(inMemoryProvider());
 		},
 	});
 }

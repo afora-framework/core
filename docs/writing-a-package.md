@@ -6,7 +6,7 @@ A package for afora is code someone else installs and gives to an application: a
 
 | Kind | What it adds | Builder | Imports from | Kit | Catalog key |
 | ---- | ------------ | ------- | ------------ | --- | ----------- |
-| Repository provider | A store for repositories ([Providers](providers.md), [recipe](recipes/custom-provider.md)) | `providerOf` | `@afora/core` (stable); the type `IRepositoryProvider` from `@afora/core/adapters` | `providerContract` | `providers` |
+| Repository provider | A store for repositories ([Repositories](repositories.md), [recipe](recipes/custom-provider.md)) | `providerOf` | `@afora/core` (stable); the type `IRepositoryProvider` from `@afora/core/adapters` | `providerContract` | `providers` |
 | HTTP provider (sink) | A server for outputs ([Writing a provider](providers.md#writing-a-provider)) | `sinkOf`, `compileRoutes` | `@afora/core/adapters` | `httpProviderContract` | `stages`, with `"kind": "sink"` |
 | Stage | A transform of the operations of an output ([Outputs](outputs.md), [recipe](recipes/custom-sink-or-stage.md)) | `transformOf`, `stageCatalogOf` | `transformOf` from `@afora/core`, `stageCatalogOf` from `@afora/core/adapters` | none | `stages` |
 | Event policy | What happens to the events of a command ([Event policies](commands.md#event-policies)) | `eventPolicyOf`, `eventPolicyCatalogOf` | `eventPolicyOf` from `@afora/core`, `eventPolicyCatalogOf` from `@afora/core/adapters` | `memoryPublisher`, to test with | `policies` |
@@ -16,7 +16,7 @@ A package for afora is code someone else installs and gives to an application: a
 | Property | A value with its own rules ([recipe](recipes/custom-property.md)) | `propertyOf` | `@afora/core` | `propertyContract` | none |
 | Service | A client of a system outside the application ([Services](use-cases.md#services)) | `serviceOf`, `remoteServiceOf` | `@afora/core` | `serviceContract` | `services` |
 
-- **Kits** are exported by `@afora/core/testing`. They take the functions of your test runner first, so `bun:test`, vitest and jest fit ([Testing](testing.md)).
+- **Kits** are exported by `@afora/core/testing`. They take the functions of your test runner (`{ describe, it, expect }`), so `bun:test`, vitest and jest fit ([Testing](testing.md)). All but one take them first: `httpProviderContract(name, settings, runner)` takes them last.
 - **A kit gains cases in a minor release**, listed in the CHANGELOG, so run it in CI and not only once.
 - **No catalog key** means the package is code only: the application imports it. A spec reaches `providers`, `stages`, `policies` and `services` by name, through the catalog ([afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services)).
 - **The tiers** are in [API tiers](api-tiers.md#deciding-a-tier): what a package imports is stable, adapters or testing, all inside the contract.
@@ -25,7 +25,7 @@ A package for afora is code someone else installs and gives to an application: a
 
 ## A worked package
 
-`afora-provider-audit` is a repository provider that tells you what was written. To stay short it keeps the rows in memory with `inMemoryProvider()` and calls `onWrite` after each write; a real provider turns each method into a query of its store. The shape is the one a real package has: a factory with JSON options, built by `providerOf`, and code (the hook) apart from them.
+`afora-provider-audit` is a repository provider that tells you what was written. To stay short it keeps the rows in memory with `inMemoryProvider()` and calls `onWrite` after each write (`insert`, `update`, `remove` and `increment`, also those inside a `transaction`, whose callback gets a provider of its own, which the package wraps too); a real provider turns each method into a query of its store. The shape is the one a real package has: a factory with JSON options, built by `providerOf`, and code (the hook) apart from them.
 
 <!-- docs:code tested: examples/interop/writing-a-package/audit-provider.ts -->
 ```ts
@@ -34,7 +34,7 @@ import type { IRepositoryProvider } from "@afora/core/adapters";
 
 /** One write that went through the provider. */
 export interface Write {
-	readonly op: "insert" | "update" | "remove";
+	readonly op: "insert" | "update" | "remove" | "increment";
 	readonly repository: string;
 }
 
@@ -57,30 +57,49 @@ export function auditProvider(
 		options,
 		create: (): IRepositoryProvider => {
 			// A real provider turns each method into a query of its store; this one
-			// keeps the rows in memory and tells `onWrite` what was written.
-			const store = inMemoryProvider();
-			return {
-				...store, // reads, count, capabilities, increment, transaction, close
+			// keeps the rows in memory and tells `onWrite` what was written. A write
+			// is `insert`, `update`, `remove` and `increment`, also inside a
+			// transaction, whose callback gets a provider of its own.
+			const heard = (op: Write["op"], context: { readonly name: string }) =>
+				hooks.onWrite?.({ op, repository: context.name });
+			const audited = (store: IRepositoryProvider): IRepositoryProvider => ({
+				...store, // reads, count, capabilities, close
 				insert: async (context, data) => {
 					const given = await store.insert(context, data);
-					hooks.onWrite?.({ op: "insert", repository: context.name });
+					heard("insert", context);
 					return given;
 				},
 				update: async (context, data, updateOptions) => {
 					await store.update(context, data, updateOptions);
-					hooks.onWrite?.({ op: "update", repository: context.name });
+					heard("update", context);
 				},
 				remove: async (context, id) => {
 					await store.remove(context, id);
-					hooks.onWrite?.({ op: "remove", repository: context.name });
+					heard("remove", context);
 				},
-			};
+				increment:
+					store.increment &&
+					((context, id, deltas, incrementOptions) =>
+						store
+							.increment?.(context, id, deltas, incrementOptions)
+							.then((row) => {
+								heard("increment", context);
+								return row;
+							}) as Promise<never>),
+				transaction:
+					store.transaction &&
+					((run) =>
+						store.transaction?.((scoped) =>
+							run(audited(scoped)),
+						) as Promise<never>),
+			});
+			return audited(inMemoryProvider());
 		},
 	});
 }
 ```
 
-`providerOf` is what makes `app.describe()` say `{ kind: "provider", name: "audit" }` and not `{ kind: "opaque" }`, and what lets extraction write the provider back to an `afora.json`. The hook is not part of the options, because [hooks are not data](providers.md).
+`providerOf` is what makes `app.describe()` say `{ kind: "provider", name: "audit" }` and not `{ kind: "opaque" }`, and what lets extraction write the provider back to an `afora.json`. The hook is not part of the options: `providerOf` keeps the options as JSON, which is what `app.describe()` and an `afora.json` carry, and a function is code.
 
 Its tests run the contract of its kind and then what is its own:
 
@@ -89,7 +108,7 @@ Its tests run the contract of its kind and then what is its own:
 providerContract({ describe, it, expect }, () => auditProvider());
 ```
 
-`providerContract` takes a factory of fresh providers and checks inserts, queries, unique keys, soft deletion, transactions and cursors, each group by what the provider advertises in `capabilities`. The file runs with `bun run test:interop`, so the page cannot drift from the code.
+`providerContract` takes a factory of fresh providers and checks inserts, queries, unique keys and soft deletion, and the groups that depend on a capability only when the provider advertises it in `capabilities` (or the options say so): cursors (`keyset`), indexes, transactions, versions, `increment` (`atomic`), expiry and ids the store assigns. The file runs with `bun run test:interop`, so the page cannot drift from the code.
 
 The `package.json` of the package has the peers, a range, the keywords and the `"afora"` field, which names the export for a catalog:
 
@@ -142,7 +161,9 @@ Give the package the keyword `afora` and one keyword of its kind:
 | `afora-plugin` | A record, use case or blueprint plugin, a property or an event policy |
 | `afora-service` | A service |
 
-A search for `keywords:afora-provider` on npm then lists providers. The packages of this repository carry the keyword `afora` and their kind too, so the search shows them beside community ones; the tools that use afora without extending it (`@afora/cli`, `@afora/codegen`, `@afora/mvc`, `@afora/otel`) carry `afora-tool`. `bun run test:packages` checks it for each package under `packages/`. The keyword is the whole mechanism for now: there is no registry and no listing on the site.
+The keyword `afora-tool` is reserved for the tools of this repository that use afora without extending it (`@afora/cli`, `@afora/codegen`, `@afora/mvc`, `@afora/otel`); a community package takes one of the five above.
+
+A search for `keywords:afora-provider` on npm then lists providers. The packages of this repository carry the keyword `afora` and their kind too, so the search shows them beside community ones. `bun run test:packages` checks it for each package under `packages/`. The keyword is the whole mechanism for now: there is no registry and no listing on the site.
 
 ## What afora does not run for you
 

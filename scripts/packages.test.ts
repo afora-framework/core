@@ -59,11 +59,17 @@ test("the package.json of VERSIONING.md follows its own policy", () => {
 	expect(Bun.semver.satisfies("27.9.3", range)).toBe(true);
 	expect(Bun.semver.satisfies("28.0.0", range)).toBe(false);
 	expect(Bun.semver.satisfies("27.1.0-beta.3", range)).toBe(false);
-	// the range that names a prerelease, as the text of the policy gives it
-	expect(Bun.semver.satisfies("27.1.0-beta.4", ">=27.1.0-beta.3 <28")).toBe(
-		true,
-	);
-	expect(Bun.semver.satisfies("28.0.0", ">=27.1.0-beta.3 <28")).toBe(false);
+	// the range of a package that needs a prerelease, as the text gives it
+	const prerelease =
+		/`(>=27\.\d+\.\d+-beta\.\d+ <28)`/.exec(section)?.[1] ?? "";
+	expect(prerelease).not.toBe("");
+	const from = /^>=(\S+)/.exec(prerelease)?.[1] ?? "";
+	expect(Bun.semver.satisfies(from, prerelease)).toBe(true);
+	expect(Bun.semver.satisfies("27.1.0", prerelease)).toBe(true);
+	expect(Bun.semver.satisfies("27.4.2", prerelease)).toBe(true);
+	expect(Bun.semver.satisfies("27.1.0-beta.2", prerelease)).toBe(false);
+	expect(Bun.semver.satisfies("27.2.0-beta.1", prerelease)).toBe(false);
+	expect(Bun.semver.satisfies("28.0.0", prerelease)).toBe(false);
 	expect(pkg.keywords).toContain("afora");
 	expect(
 		pkg.keywords.filter((word: string) => KINDS.includes(word)),
@@ -81,7 +87,11 @@ test("VERSIONING.md names every export of @afora/core/testing", () => {
 		.map((name) => name.trim())
 		.filter(Boolean);
 	expect(names.length).toBeGreaterThan(20);
-	const versioning = read("VERSIONING.md");
+	const versioning =
+		read("VERSIONING.md")
+			.split("## What is the contract")[1]
+			?.split("\n## ")[0] ?? "";
+	expect(versioning.length).toBeGreaterThan(500);
 	for (const name of names) expect(versioning, name).toContain(`\`${name}\``);
 });
 
