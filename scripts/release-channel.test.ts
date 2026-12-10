@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	copyFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -13,6 +20,8 @@ import {
 	packageIssues,
 	parseVersion,
 	peerRangeOf,
+	pinOf,
+	pinWorkspaceRanges,
 	preparedVersion,
 	setVersion,
 	touchesNext,
@@ -1125,5 +1134,67 @@ The first candidate.
 		expect(() => changelogSection(dated, "27.0.0")).toThrow(
 			"no section for 27.0.0",
 		);
+	});
+});
+
+describe("pinWorkspaceRanges", () => {
+	const repo = join(import.meta.dir, "..");
+	/** A copy of the manifests of the repository, as a pack would see them. */
+	const copy = () => {
+		const root = mkdtempSync(join(tmpdir(), "afora-pin-"));
+		copyFileSync(join(repo, "package.json"), join(root, "package.json"));
+		for (const dir of readdirSync(join(repo, "packages"))) {
+			mkdirSync(join(root, "packages", dir), { recursive: true });
+			copyFileSync(
+				join(repo, "packages", dir, "package.json"),
+				join(root, "packages", dir, "package.json"),
+			);
+		}
+		return root;
+	};
+
+	test("pins every workspace: range and every @afora peer but the core, exact for a prerelease (#319)", () => {
+		expect(pinOf("27.1.0-beta.3")).toBe("27.1.0-beta.3");
+		expect(pinOf("27.1.0")).toBe("^27.1.0");
+		const root = copy();
+		const written = pinWorkspaceRanges("27.1.0-beta.3", root);
+		expect(written.length).toBeGreaterThan(0);
+		for (const dir of readdirSync(join(root, "packages"))) {
+			const text = readFileSync(
+				join(root, "packages", dir, "package.json"),
+				"utf8",
+			);
+			expect({ dir, workspace: text.includes("workspace:") }).toEqual({
+				dir,
+				workspace: false,
+			});
+		}
+		const cli = JSON.parse(
+			readFileSync(join(root, "packages/cli/package.json"), "utf8"),
+		);
+		expect(cli.dependencies["@afora/codegen"]).toBe("27.1.0-beta.3");
+		expect(cli.peerDependencies["@afora/mcp"]).toBe("27.1.0-beta.3");
+		// The core peer is the range of setVersion, not a pin.
+		expect(cli.peerDependencies["@afora/core"]).not.toBe("27.1.0-beta.3");
+		expect(pinWorkspaceRanges("27.1.0-beta.3", root)).toEqual([]);
+	});
+
+	test("npm pack of @afora/cli, after the pin, has no workspace: range (#319)", async () => {
+		const root = copy();
+		pinWorkspaceRanges("27.1.0-beta.3", root);
+		const dir = join(root, "packages/cli");
+		const out = mkdtempSync(join(tmpdir(), "afora-pack-"));
+		const pack = Bun.spawnSync(
+			["npm", "pack", "--ignore-scripts", "--pack-destination", out],
+			{ cwd: dir, stdout: "pipe", stderr: "pipe" },
+		);
+		expect(pack.exitCode).toBe(0);
+		const tarball = pack.stdout.toString().trim().split("\n").at(-1) as string;
+		const manifest = Bun.spawnSync(
+			["tar", "-xzOf", join(out, tarball), "package/package.json"],
+			{ stdout: "pipe" },
+		).stdout.toString();
+		expect(JSON.parse(manifest).name).toBe("@afora/cli");
+		expect(manifest).not.toContain("workspace:");
 	});
 });

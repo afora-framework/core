@@ -16,6 +16,7 @@
  *
  *   bun scripts/release-channel.ts version <v>   # bun run release:version <v>: setVersion, then bun install
  *   bun scripts/release-channel.ts set-version <v>   # setVersion alone (the publish of the Next)
+ *   bun scripts/release-channel.ts pin-workspace <v> # pinWorkspaceRanges, before npm pack or publish
  *   bun scripts/release-channel.ts detect        # the job detect of release.yml
  *   bun scripts/release-channel.ts prepare --channel rc [--version <v>] [--date YYYY-MM-DD]
  *       # prepare-release.yml: preparedVersion, datedChangelog, setVersion, bun install
@@ -439,6 +440,63 @@ export function setVersion(version: string, root = process.cwd()): string[] {
 			);
 		}
 		writeFileSync(path, text);
+		written.push(path);
+	}
+	return written;
+}
+
+/**
+ * The range a package of this repository names another one with when it is
+ * published: the exact version for a prerelease (which may break from one to
+ * the next), `^<version>` for a stable one.
+ */
+export function pinOf(version: string): string {
+	return parseOrThrow(version).kind === "stable" ? `^${version}` : version;
+}
+
+/** The fields of a manifest that name other packages. */
+const DEPENDENCY_FIELDS = [
+	"dependencies",
+	"devDependencies",
+	"optionalDependencies",
+	"peerDependencies",
+] as const;
+
+/**
+ * Pins, in every packages/* /package.json, what npm would publish as it is
+ * and no one could install: each `workspace:` range, and each peer range on
+ * another `@afora/*` package than the core (whose range `setVersion` writes),
+ * set to `pinOf(version)`. npm does not rewrite the `workspace:` protocol, so
+ * every pack and publish (release.yml, release-setup.sh) runs this first on a
+ * copy it throws away. Gives the files it changed.
+ */
+export function pinWorkspaceRanges(
+	version: string,
+	root = process.cwd(),
+): string[] {
+	const pin = pinOf(version);
+	const written: string[] = [];
+	for (const { path } of manifestsOf(root)) {
+		const manifest = JSON.parse(readFileSync(path, "utf8"));
+		let changed = false;
+		for (const field of DEPENDENCY_FIELDS) {
+			const deps = manifest[field];
+			if (typeof deps !== "object" || deps === null) continue;
+			for (const [name, range] of Object.entries(deps)) {
+				const workspace =
+					typeof range === "string" && range.startsWith("workspace:");
+				const siblingPeer =
+					field === "peerDependencies" &&
+					name.startsWith("@afora/") &&
+					name !== "@afora/core";
+				if ((workspace || siblingPeer) && range !== pin) {
+					deps[name] = pin;
+					changed = true;
+				}
+			}
+		}
+		if (!changed) continue;
+		writeFileSync(path, `${JSON.stringify(manifest, null, "\t")}\n`);
 		written.push(path);
 	}
 	return written;
@@ -1084,6 +1142,7 @@ async function prepare(
 const USAGE = `usage: bun scripts/release-channel.ts
   version <v> [--no-install]   setVersion, then bun install (bun run release:version)
   set-version <v>              setVersion alone (the publish of the Next)
+  pin-workspace <v>            pinWorkspaceRanges: no workspace: range left to pack
   detect                       the job detect of release.yml
   prepare --channel <rc|beta|stable|patch> [--version <v>] [--date YYYY-MM-DD] [--branch <b>] [--no-install]
   section <v> [--link-base <url>]   the section of <v> in CHANGELOG.md`;
@@ -1095,6 +1154,11 @@ async function main(args: string[]) {
 		if (command === "version" && !flags.includes("--no-install")) {
 			await Bun.$`bun install`;
 		}
+		return;
+	}
+	if (command === "pin-workspace" && version) {
+		for (const path of pinWorkspaceRanges(version))
+			console.log(`pinned ${path}`);
 		return;
 	}
 	if (command === "detect") return emit(await detect());

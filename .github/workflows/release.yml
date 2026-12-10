@@ -132,14 +132,8 @@ jobs:
         run: |
           # npm does not rewrite the workspace: protocol, so pin the real version:
           # a range for a stable version, the exact one for a prerelease, which
-          # may break from one to the next.
-          if [ "$PRERELEASE" = "true" ]; then
-            pin="$VERSION"
-          else
-            pin="^$VERSION"
-          fi
-          (cd packages/mcp && npm pkg set "dependencies.@afora/codegen=$pin")
-          (cd packages/cli && npm pkg set "dependencies.@afora/codegen=$pin" "peerDependencies.@afora/mcp=$pin")
+          # may break from one to the next (pinOf of scripts/release-channel.ts).
+          bun scripts/release-channel.ts pin-workspace "$VERSION"
 
           out="$RUNNER_TEMP/packages"
           mkdir -p "$out"
