@@ -17,6 +17,78 @@ This page is the reference of what each command takes, prints and returns. For t
 
 **Exit codes.** `0` for success, `1` for a failure (an invalid spec, a refused file, a lock that is stale, a file that cannot be loaded, a package that is not installed), `2` for a command used wrongly: an unknown command, an unknown flag, a flag without its value, a wrong number of arguments (`extract` without its `<file.ts>#App`, `check` with two files), `schema` without `lock` or `check` or with a flag of the other one, and, as the package that runs the command decides, `extract` without `#Export`, `diagram` with an unknown `--view` or `--format`, `client` without `--from`, with a `--max-bytes` or `--timeout` that is not a whole number or a URL that is not `http(s)`, `init` without a known `--agent` or with an `--app` that is not `<path>#Export` (letters, digits and `_ . / @ -` in the path). A misuse prints the message and the usage of the command to standard error. With no command, or `--help`, `-h` or `help`, `afora` prints the usage to standard output and exits `0`; `afora <command> --help` prints the usage of that command.
 
+## In a terminal
+
+In a terminal, `afora` has an interface in afora's colors:
+
+- `afora` and `afora --help`: the symbol rising from the horizon beside the word `afora`, the line and the version, then the commands in two columns.
+- `check`: a live tree of the spec, each problem with its path, its code and, for an unknown name, the name it likely meant.
+- `generate`: one file per line (`wrote`, `unchanged`, `removed`, `refused`, or `stale` for `--check`) under a progress bar, then a box with the counts and the time.
+- `init` without `--agent`: a list of the agents to choose from with the arrows; typing filters it.
+- `extract`, `schema`, `validators`, `diagram` and `client`: their usual output, with the status word of each line (`wrote`, `refused`...) in color.
+- A command used wrongly: `✗ afora: unknown command "chek"` and `➜ did you mean "check"` on standard error, exit `2`.
+
+Outside a terminal the output is the plain output of `afora-codegen`, byte for byte, in English, so scripts and CI read what they always read. The interface never changes what a command does, what it writes or its exit code.
+
+| Mode    | When                                                                                                                                            | Output                                                            |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `plain` | standard output is not a terminal, or `CI`, `NO_COLOR` (any value), `FORCE_COLOR=0` or `TERM=dumb` is set, or `--plain`; always for `afora mcp` | the output of `afora-codegen`, in English                         |
+| `json`  | `--json`                                                                                                                                        | one JSON document on standard output                              |
+| `color` | standard output is a terminal and standard input is not                                                                                         | the screens, in color, drawn once, without prompts                |
+| `rich`  | standard input and standard output are terminals, outside CI                                                                                    | the screens, moving, with prompts (Ink, loaded only in this mode) |
+
+The colors follow the terminal: true color with `COLORTERM=truecolor` or `24bit` and in the terminals known to show it (iTerm2, VS Code, WezTerm, Ghostty, Hyper, Tabby), 256 colors with a `TERM` that says `256`, the 16 basic ones otherwise (with no red: problems are orange or yellow), and `FORCE_COLOR=1`, `2` or `3` to choose. `FORCE_COLOR` sets the level only: piped output stays plain. The palette is that of [the brand](brand.md#colors), for a dark terminal unless `AFORA_THEME=light` is set or `COLORFGBG` names a light background. `afora mcp` never writes the interface: its standard output is the protocol.
+
+**Global flags**, before or after the command:
+
+| Flag            | What it does                                                                     |
+| --------------- | -------------------------------------------------------------------------------- |
+| `--plain`       | the plain output, in a terminal too                                              |
+| `--json`        | one JSON document on standard output, for scripts and agents                     |
+| `--lang en\|pt` | the language of the interface                                                    |
+| `--no-motion`   | the last frame of each screen at once: no sunrise, no spinner, no progress drawn |
+
+**Environment variables:**
+
+| Variable          | What it does                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------- |
+| `AFORA_LANG`      | `en` or `pt`, as `--lang`                                                                         |
+| `AFORA_NO_MOTION` | any value but `0` or `false`: as `--no-motion`                                                    |
+| `AFORA_THEME`     | `dark` or `light`: the palette                                                                    |
+| `NO_COLOR`        | set and not empty: plain                                                                          |
+| `CI`              | set and not `0` or `false`: plain                                                                 |
+| `TERM`            | `dumb`: plain; a `TERM` with `256`: 256 colors                                                    |
+| `FORCE_COLOR`     | `0`: plain; `1`, `2`, `3`: the color level                                                        |
+| `COLORTERM`       | `truecolor` or `24bit`: true color                                                                |
+| `COLUMNS`         | the width, when the terminal does not say it (the banner puts the word under the symbol below 60) |
+
+**Language.** The interface speaks English or Portuguese: `--lang`, then `AFORA_LANG`, then `LC_ALL` and `LC_MESSAGES`, then the language of the system (on macOS the first of its languages, which the `LANG` of a terminal often does not follow), then `LANG`; English otherwise. Only the words of the interface change: the problems of a spec and the messages of the commands stay as `@afora/codegen` writes them, plain and json are always English, and the line, "Simple to write. Built to hold.", stays in English.
+
+**`--json`.** One document on standard output, whatever the command, and the exit code of the command:
+
+```json
+{
+	"command": "check",
+	"ok": false,
+	"exitCode": 1,
+	"file": "/app/afora.json",
+	"issues": [
+		{
+			"path": ["entities", "Post", "fields", "author", "type"],
+			"code": "unknown_type",
+			"message": "...",
+			"didYouMean": "User"
+		}
+	],
+	"out": "",
+	"err": "entities.Post.fields.author.type: [unknown_type] ...\n1 problem.\n"
+}
+```
+
+`out` and `err` are what plain mode prints. `check` adds `file`, `valid` and `issues`; `generate` adds `files` (`path`, `status`, `reason`); `--help` gives `usage`, `--version` gives `packages`, and a command used wrongly gives `error` and `didYouMean` (exit `2`).
+
+**`@afora/cli/ui`.** The interface is exported for the other command lines of afora (`create-afora`): `sessionOf(io, flags)` (the mode, the colors, the language and the width, by the rules above), `banner`, `select`, `steps` and `nextSteps`, and the pieces they are made of: `painter`, `box`, `strip`, `width`, `bannerLines`, `logoLines`, `spinner`, `layerBar`. Importing it does not load React; Ink is imported, by a dynamic import, when a screen moves or asks, which happens in rich mode only. `select` gives `undefined` outside rich mode, where there is no one to ask.
+
 ## Commands
 
 ```text
@@ -273,6 +345,8 @@ bunx afora --version
 The difference is in the parsing of a command used wrongly. `afora` refuses an unknown flag with exit `2`, where `afora-codegen` takes it for an argument, and `afora-codegen` prints its usage, not the usage of the command, to standard error even for `--help`.
 
 Each package exports its command line as `main(argv)`, which gives the exit code and is what `afora` calls: `import { main } from "@afora/codegen/cli"` (`main(["check", "afora.json"])`) and `import { main } from "@afora/mcp/cli"` (`main(["--project", "."])`, which starts the server on stdio). Importing them runs nothing.
+
+`main` of `@afora/codegen/cli` takes a `reporter` too: every command reports what happens as events (`loaded`, `issues`, `valid`, `file` with its status, and each other `line`) instead of printing them. The default, `printReporter`, prints the lines `linesOf(event)` gives, which are the output of `afora-codegen`; `afora` passes its own to draw the screens of a terminal and the document of `--json`.
 
 ```bash
 bunx afora-codegen check            # the same as: bunx afora check

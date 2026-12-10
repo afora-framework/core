@@ -1,13 +1,32 @@
+import type { CodegenEvent, Reporter } from "@afora/codegen/cli";
 import type { Owner } from "./commands";
+import {
+	chooseAgent,
+	jsonOf,
+	type LinesOf,
+	showCheck,
+	showGenerate,
+	showHelp,
+	showMisuse,
+	showVersion,
+	statusReporter,
+} from "./interface";
 import { type Io, processIo } from "./io";
-import { outputMode } from "./mode";
 import { parse } from "./parse";
+import { print, type Session, sessionOf } from "./ui/session";
 import { USAGE, usageOf } from "./usage";
 import { ownManifest, versionReport } from "./version";
 
 /** The `main(argv)` a package exports from its `./cli` entry. */
 export interface PackageCli {
-	main(argv: string[], options?: { readonly bin?: string }): Promise<number>;
+	main(
+		argv: string[],
+		options?: { readonly bin?: string; readonly reporter?: Reporter },
+	): Promise<number>;
+	/** The lines plain mode prints for an event (`@afora/codegen`). */
+	readonly linesOf?: LinesOf;
+	/** The clients `init --agent` sets up (`@afora/codegen`). */
+	readonly AGENTS?: readonly string[];
 }
 
 /** How `afora` loads the package that runs a command; a test replaces it. */
@@ -152,22 +171,62 @@ export async function run(
 	load: LoadCli = loadCli,
 ): Promise<number> {
 	const parsed = parse(argv);
-	// Every command is shown plain today; the interface of a terminal decides here.
-	outputMode(io, parsed.kind === "run" ? parsed.command.name : undefined);
+	const s = sessionOf(io, {
+		...parsed.globals,
+		...(parsed.kind === "run" ? { command: parsed.command.name } : {}),
+	});
+	const mode = s.display.mode;
+	const json = (document: Record<string, unknown>) =>
+		io.out(`${JSON.stringify(document, null, 2)}\n`);
 	if (parsed.kind === "help") {
-		io.out(`${parsed.command ? usageOf(parsed.command) : USAGE}\n`);
+		const usage = parsed.command ? usageOf(parsed.command) : USAGE;
+		if (mode === "json") {
+			json({
+				command: "help",
+				ok: true,
+				exitCode: 0,
+				...(parsed.command ? { of: parsed.command } : {}),
+				usage,
+			});
+		} else if (mode === "plain") io.out(`${usage}\n`);
+		else
+			await showHelp(
+				s,
+				ownManifest().version,
+				parsed.command ? usage : undefined,
+			);
 		return 0;
 	}
 	if (parsed.kind === "version") {
-		const { lines, warning } = versionReport(io.cwd);
-		io.out(`${lines.join("\n")}\n`);
-		if (warning) io.err(`warning: ${warning}\n`);
+		const report = versionReport(io.cwd);
+		if (mode === "json") {
+			json({
+				command: "version",
+				ok: true,
+				exitCode: 0,
+				packages: report.packages,
+				...(report.warning ? { warning: report.warning } : {}),
+			});
+		} else if (mode === "plain") {
+			io.out(`${report.lines.join("\n")}\n`);
+			if (report.warning) io.err(`warning: ${report.warning}\n`);
+		} else showVersion(s, report);
 		return 0;
 	}
 	if (parsed.kind === "misuse") {
-		io.err(
-			`${parsed.message}\n\n${parsed.command ? usageOf(parsed.command) : USAGE}\n`,
-		);
+		if (mode === "json") {
+			json({
+				...(parsed.command ? { command: parsed.command } : {}),
+				ok: false,
+				exitCode: 2,
+				error: parsed.message,
+				...(parsed.suggestion ? { didYouMean: parsed.suggestion } : {}),
+			});
+		} else if (mode === "plain") {
+			io.err(
+				`${parsed.message}\n\n${parsed.command ? usageOf(parsed.command) : USAGE}\n`,
+			);
+		} else showMisuse(s, parsed);
 		return 2;
 	}
 	const pkg = PACKAGES[parsed.command.owner];
@@ -191,13 +250,68 @@ export async function run(
 						? `a newer ${pkg}: the one installed has no ./cli entry`
 						: `a newer ${missing.name}: the one installed is too old for ${pkg}`
 					: `${missing.name}, which ${pkg} imports and is missing or too old`;
-		io.err(
-			`afora ${parsed.command.name} needs ${what}. Install it in the project:\n  bun add${dev ? " -d" : ""} ${spec}\n  (or: npm install${dev ? " -D" : ""} ${spec})\n`,
-		);
+		const message = `afora ${parsed.command.name} needs ${what}. Install it in the project:\n  bun add${dev ? " -d" : ""} ${spec}\n  (or: npm install${dev ? " -D" : ""} ${spec})`;
+		if (mode === "json") {
+			json({
+				command: parsed.command.name,
+				ok: false,
+				exitCode: 1,
+				error: message,
+			});
+		} else io.err(`${message}\n`);
 		return 1;
 	}
-	if (parsed.command.owner === "codegen") {
-		return cli.main([...parsed.forward], { bin: "afora" });
+	if (parsed.command.owner !== "codegen") return cli.main([...parsed.forward]);
+	return runCodegen(s, parsed.command.name, [...parsed.forward], cli);
+}
+
+/**
+ * Runs a command of `@afora/codegen` in the mode of the session: plain
+ * leaves the printing to the package, as `afora-codegen` does; json
+ * collects what it reports into one document; color and rich show `check`
+ * and `generate` as screens, ask for the agent of `init` in a terminal, and
+ * color the status lines of the others.
+ */
+async function runCodegen(
+	s: Session,
+	command: string,
+	forward: string[],
+	cli: PackageCli,
+): Promise<number> {
+	const mode = s.display.mode;
+	if (mode === "plain") return cli.main(forward, { bin: "afora" });
+	const events: CodegenEvent[] = [];
+	const collect: Reporter = (event) => void events.push(event);
+	if (mode === "json") {
+		const code = await cli.main(forward, { bin: "afora", reporter: collect });
+		s.io.out(
+			`${JSON.stringify(jsonOf(command, code, events, cli.linesOf), null, 2)}\n`,
+		);
+		return code;
 	}
-	return cli.main([...parsed.forward]);
+	if (command === "check" || command === "generate") {
+		const started = performance.now();
+		const code = await cli.main(forward, { bin: "afora", reporter: collect });
+		const ms = Math.round(performance.now() - started);
+		if (command === "check") await showCheck(s, events, ms);
+		else await showGenerate(s, events, ms);
+		return code;
+	}
+	if (
+		command === "init" &&
+		mode === "rich" &&
+		!forward.includes("--agent") &&
+		cli.AGENTS !== undefined
+	) {
+		const agent = await chooseAgent(s, cli.AGENTS);
+		if (agent === undefined) {
+			print(s, [`  ${s.paint.role("muted", s.m.cancelled)}`, ""], "err");
+			return 2;
+		}
+		forward.push("--agent", agent);
+	}
+	return cli.main(forward, {
+		bin: "afora",
+		reporter: statusReporter(s, cli.linesOf),
+	});
 }
