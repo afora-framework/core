@@ -267,10 +267,27 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 			encoding: "utf8",
 		});
 		assert.equal(misuse.status, 2);
+		// --json: one document on standard output, the plain output inside it.
+		const json = spawnSync(process.execPath, [bin, "check", "--json"], {
+			cwd: project,
+			encoding: "utf8",
+		});
+		assert.equal(json.status, 1);
+		const document = JSON.parse(json.stdout);
+		assert.equal(document.exitCode, 1);
+		assert.equal(document.issues[0].code, "unknown_type");
 	} finally {
 		rmSync(project, { recursive: true, force: true });
 	}
-	console.log("afora: --help and check ran on node");
+	// @afora/cli/ui loads on Node without React, and paints the banner.
+	const ui = await import("../packages/cli/dist/ui/index.js");
+	const banner = ui
+		.bannerLines(ui.painter(3), { version: "1.0.0", columns: 80 })
+		.map(ui.strip)
+		.join("\n");
+	assert.match(banner, /Simple to write\. Built to hold\./);
+	assert.match(banner, /\u283f/);
+	console.log("afora: --help, check, --json and the ui entry ran on node");
 }
 
 // Webhooks: a Stripe-style signature, verified with the Web Crypto of Node

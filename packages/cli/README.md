@@ -30,6 +30,12 @@ afora --help
 
 Every command, flag, output and exit code is in [Command line](../../docs/cli.md). The exit codes are `0` for success, `1` for a failure and `2` for a command used wrongly: an unknown command or flag exits `2` with the usage on standard error.
 
+## In a terminal
+
+In a terminal, `afora` draws its interface in afora's colors: the symbol rising beside the word on `afora` and `--help`, a live tree of the spec on `check` with the name an unknown one likely meant, the files of `generate` under a progress bar with a summary, and a list to choose the agent of `init`. It speaks English or Portuguese (`--lang`, `AFORA_LANG`, the language of the system). Outside a terminal, in CI, with `NO_COLOR`, `FORCE_COLOR=0`, `TERM=dumb` or `--plain`, the output is that of `afora-codegen`, byte for byte, in English; `--json` gives one JSON document, and `--no-motion` (or `AFORA_NO_MOTION`) turns the animation off. React and Ink are loaded only when the interface moves or asks. See [In a terminal](../../docs/cli.md#in-a-terminal).
+
+`@afora/cli/ui` exports the same interface (mode detection, the painter, the banner, a select, steps and the box of next steps) for the other command lines of afora.
+
 ## Catalogs
 
 `check`, `generate`, `validators`, `client`, `diagram` and `mcp` find the providers, stages, event policies and services a spec may name in the packages of the project: the `"afora"` field of the `package.json` of each package the project lists in `dependencies` or `devDependencies`. With `@afora/drizzle` and `@afora/hono` installed, `{ "use": "drizzle" }` and `{ "sink": "hono" }` validate with no flag. `--providers`, `--stages`, `--policies` and `--services` add to what was found, and `--no-discover` turns it off. See [Catalogs](../../docs/cli.md#catalogs).
@@ -42,4 +48,4 @@ Every command, flag, output and exit code is in [Command line](../../docs/cli.md
 
 ## API
 
-`run(argv, io?)` runs the command line and gives the exit code; `parse(argv)` gives what the arguments ask for without running it. Everything `afora` prints itself goes through an `Io` (`out`, `err`, `env`, `isTTY`, `cwd`), and `outputMode(io, command)` decides how a run is shown; today it is always `"plain"`.
+`run(argv, io?)` runs the command line and gives the exit code; `parse(argv)` gives what the arguments ask for, with the global flags, without running it. Everything `afora` prints itself goes through an `Io` (`out`, `err`, `env`, `isTTY`, `cwd`, and `terminal` for the interactive screens), and `displayOf(io, command, flags)` decides how a run is shown: `plain`, `color`, `rich` or `json`, with its color level and whether it moves.
