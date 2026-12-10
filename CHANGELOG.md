@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Packages built on afora (#321, #322)
+
+- **Docs.** [Packages built on afora](VERSIONING.md#packages-built-on-afora) in `VERSIONING.md` says what a package that is not ours may import, why `@afora/core` and `typebox` are peers and which range, what the core promises within a major, what a package must not do, how it checks itself with the contract kits, and that the `"afora"` field of `package.json` is part of the contract of `@afora/codegen`; "What is the contract" now lists every export of `@afora/core/testing`. [Writing a package](docs/writing-a-package.md) has the kinds of package with their builder, entry, kit and catalog key, a worked repository provider (`examples/interop/writing-a-package/`, which passes `providerContract` in `bun run test:interop`), naming and the keywords `afora-provider`, `afora-sink`, `afora-stage`, `afora-plugin` and `afora-service`.
+- Each package under `packages/` carries the keyword `afora` and its kind (`afora-provider`, `afora-sink` or `afora-tool`); `bun run test:packages` checks it for every package, and that the builders and kits of the guide are exported from the entries it names.
+
 ### Another application as a service (#314)
 
 - `remoteServiceOf(name, contracts, { transport, requestId? })` in `@afora/core` makes a service from the contracts of another afora application. Its value is the client `clientOf` gives for them, typed by `ContractInput` and `ContractResponse`, so a use case lists it in `dependencies` and calls `this.dependencies.payments.Charge({ ... })`. An application binds it with its `factory` (`services: { payments: Payments.factory }`); `describe()` reports it as `{ kind: "service", ref: name }`, an application without it throws `UnregisteredUseCaseDependency`, and `execute({ payments: fake })` replaces it, as for any service. `transport` is a transport, or a function of the scope of the call that makes one (the address of the callee from an environment); a function that throws fails the call. See [Another application as a service](docs/use-cases.md#another-application-as-a-service).

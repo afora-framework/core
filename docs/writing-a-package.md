@@ -1,0 +1,152 @@
+# Writing a package for afora
+
+A package for afora is code someone else installs and gives to an application: a repository provider, an HTTP sink, a stage, an event policy, a plugin, a property or a service. This page says which kind you are writing, which builder makes it, which entry to import from, which kit checks it, how an `afora.json` names it and what to call it. It links to the pages that explain each builder instead of repeating them. The rules a package keeps are in [VERSIONING.md](../VERSIONING.md#packages-built-on-afora).
+
+## The kinds
+
+| Kind | What it adds | Builder | Imports from | Kit | Catalog key |
+| ---- | ------------ | ------- | ------------ | --- | ----------- |
+| Repository provider | A store for repositories ([Providers](providers.md), [recipe](recipes/custom-provider.md)) | `providerOf` | `@afora/core` (stable); the type `IRepositoryProvider` from `@afora/core/adapters` | `providerContract` | `providers` |
+| HTTP provider (sink) | A server for outputs ([Writing a provider](providers.md#writing-a-provider)) | `sinkOf`, `compileRoutes` | `@afora/core/adapters` | `httpProviderContract` | `stages`, with `"kind": "sink"` |
+| Stage | A transform of the operations of an output ([Outputs](outputs.md), [recipe](recipes/custom-sink-or-stage.md)) | `transformOf`, `stageCatalogOf` | `transformOf` from `@afora/core`, `stageCatalogOf` from `@afora/core/adapters` | none | `stages` |
+| Event policy | What happens to the events of a command ([Event policies](commands.md#event-policies)) | `eventPolicyOf`, `eventPolicyCatalogOf` | `eventPolicyOf` from `@afora/core`, `eventPolicyCatalogOf` from `@afora/core/adapters` | `memoryPublisher`, to test with | `policies` |
+| Record plugin | Keys and behavior that records and entities share ([Plugins](records.md#plugins)) | `recordPluginOf`, `recordPluginCatalogOf` | `@afora/core` | none | none |
+| Use case plugin | A use case made for a repository ([Plugins](use-cases.md#plugins)) | `useCasePluginOf`, `useCaseCatalogOf` | `@afora/core` | `useCasePluginContract` | none |
+| Blueprint plugin | Fields of the `ctx` of `blueprintOf` ([Blueprints](blueprints.md)) | `blueprintPluginOf` | `@afora/core` | none | none |
+| Property | A value with its own rules ([recipe](recipes/custom-property.md)) | `propertyOf` | `@afora/core` | `propertyContract` | none |
+| Service | A client of a system outside the application ([Services](use-cases.md#services)) | `serviceOf`, `remoteServiceOf` | `@afora/core` | `serviceContract` | `services` |
+
+- **Kits** are exported by `@afora/core/testing`. They take the functions of your test runner first, so `bun:test`, vitest and jest fit ([Testing](testing.md)).
+- **A kit gains cases in a minor release**, listed in the CHANGELOG, so run it in CI and not only once.
+- **No catalog key** means the package is code only: the application imports it. A spec reaches `providers`, `stages`, `policies` and `services` by name, through the catalog ([afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services)).
+- **The tiers** are in [API tiers](api-tiers.md#deciding-a-tier): what a package imports is stable, adapters or testing, all inside the contract.
+
+`bun run test:packages` checks that every builder and kit named in this table is exported from the entry it says.
+
+## A worked package
+
+`afora-provider-audit` is a repository provider that tells you what was written. To stay short it keeps the rows in memory with `inMemoryProvider()` and calls `onWrite` after each write; a real provider turns each method into a query of its store. The shape is the one a real package has: a factory with JSON options, built by `providerOf`, and code (the hook) apart from them.
+
+<!-- docs:code tested: examples/interop/writing-a-package/audit-provider.ts -->
+```ts
+import { inMemoryProvider, providerOf } from "@afora/core";
+import type { IRepositoryProvider } from "@afora/core/adapters";
+
+/** One write that went through the provider. */
+export interface Write {
+	readonly op: "insert" | "update" | "remove";
+	readonly repository: string;
+}
+
+/** What the package takes besides its JSON options: code, so it is not part of the spec. */
+export interface AuditHooks {
+	readonly onWrite?: (write: Write) => void;
+}
+
+/**
+ * `auditProvider` is the export the `"afora"` field of the package names.
+ * `providerOf` gives the provider a name and JSON options, so `app.describe()`
+ * says `{ kind: "provider", name: "audit" }` instead of `{ kind: "opaque" }`.
+ */
+export function auditProvider(
+	options: { readonly label?: string } = {},
+	hooks: AuditHooks = {},
+) {
+	return providerOf({
+		name: "audit",
+		options,
+		create: (): IRepositoryProvider => {
+			// A real provider turns each method into a query of its store; this one
+			// keeps the rows in memory and tells `onWrite` what was written.
+			const store = inMemoryProvider();
+			return {
+				...store, // reads, count, capabilities, increment, transaction, close
+				insert: async (context, data) => {
+					const given = await store.insert(context, data);
+					hooks.onWrite?.({ op: "insert", repository: context.name });
+					return given;
+				},
+				update: async (context, data, updateOptions) => {
+					await store.update(context, data, updateOptions);
+					hooks.onWrite?.({ op: "update", repository: context.name });
+				},
+				remove: async (context, id) => {
+					await store.remove(context, id);
+					hooks.onWrite?.({ op: "remove", repository: context.name });
+				},
+			};
+		},
+	});
+}
+```
+
+`providerOf` is what makes `app.describe()` say `{ kind: "provider", name: "audit" }` and not `{ kind: "opaque" }`, and what lets extraction write the provider back to an `afora.json`. The hook is not part of the options, because [hooks are not data](providers.md).
+
+Its tests run the contract of its kind and then what is its own:
+
+<!-- docs:code tested: examples/interop/writing-a-package/audit-provider.test.ts -->
+```ts
+providerContract({ describe, it, expect }, () => auditProvider());
+```
+
+`providerContract` takes a factory of fresh providers and checks inserts, queries, unique keys, soft deletion, transactions and cursors, each group by what the provider advertises in `capabilities`. The file runs with `bun run test:interop`, so the page cannot drift from the code.
+
+The `package.json` of the package has the peers, a range, the keywords and the `"afora"` field, which names the export for a catalog:
+
+```json
+{
+	"name": "afora-provider-audit",
+	"keywords": ["afora", "afora-provider", "repository", "provider"],
+	"type": "module",
+	"peerDependencies": {
+		"@afora/core": "^27.1.0",
+		"typebox": "^1"
+	},
+	"devDependencies": {
+		"@afora/core": "27.1.0",
+		"typebox": "^1.4.7"
+	},
+	"afora": {
+		"providers": [{ "name": "audit", "export": "auditProvider" }]
+	}
+}
+```
+
+A project that lists the package in its `dependencies` can then write `"provider": { "use": "audit" }` in its `afora.json`: `afora check` reads the field as JSON, and `generate` writes an import of `afora-provider-audit`. See [Catalogs](cli.md#catalogs).
+
+## The rules
+
+[Packages built on afora](../VERSIONING.md#packages-built-on-afora) has them in full. In short:
+
+- `@afora/core` and `typebox` are peers, never dependencies, with a range such as `^27.1.0`; a second copy of the core does not recognize the first one's blueprints, records or providers.
+- Import only `@afora/core`, `/client`, `/adapters` and `/testing`; `/experimental` only with a range held to one minor; nothing under `dist/`.
+- Handle what a minor can add: a new optional method, a new issue `code`, a new exception class or layer. Keep a fallback.
+- Declare exceptions with `exceptionOf` in an existing layer (`ExceptionLayers.Service` for a client of an outside system), never a layer of your own.
+- Do not use a key of `RESERVED_RECORD_KEYS` or `RESERVED_ENTITY_KEYS`, nor a built-in catalog name (`inMemory`, `select`, `openapi`, `publishEvents`).
+- Do not import a Node or Bun API at load if the package says it runs on Workers or in a browser.
+- Run the kit of your kind against the lowest core you accept and against `@afora/core@next`.
+
+## Naming
+
+`@afora/*` is the scope of this repository. A community package is `afora-<kind>-<name>` (`afora-provider-mongodb`, `afora-sink-koa`) or `@<scope>/afora-<name>`. The names inside the package's catalog are short and in lower camel case, as `drizzle`, `hono` and `inMemory` are.
+
+## Being found
+
+Give the package the keyword `afora` and one keyword of its kind:
+
+| Keyword | For |
+| ------- | --- |
+| `afora-provider` | A repository provider |
+| `afora-sink` | A sink for outputs, such as an HTTP server |
+| `afora-stage` | A transform of operations |
+| `afora-plugin` | A record, use case or blueprint plugin, a property or an event policy |
+| `afora-service` | A service |
+
+A search for `keywords:afora-provider` on npm then lists providers. The packages of this repository carry the keyword `afora` and their kind too, so the search shows them beside community ones; the tools that use afora without extending it (`@afora/cli`, `@afora/codegen`, `@afora/mvc`, `@afora/otel`) carry `afora-tool`. `bun run test:packages` checks it for each package under `packages/`. The keyword is the whole mechanism for now: there is no registry and no listing on the site.
+
+## What afora does not run for you
+
+- **A package is code the application imports and runs with the application's rights.** afora does not sandbox it, review it or check its provenance. Read what you install.
+- **The catalog is read as JSON.** `afora check` and the MCP server read the `"afora"` field of a package without importing it, so installing a package does not make them run its code. `generate` writes an import of its module, and the application runs it.
+- **The kit is yours to run.** Nothing runs `providerContract` or the others for a package that does not call them, and nothing checks that a package keeps the rules above.
+- **Nothing lists or ranks packages**, and nothing checks that the keywords are honest.
