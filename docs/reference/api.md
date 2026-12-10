@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 613 exports.
+Tier: stable. 616 exports.
 
 ### Access
 
@@ -2390,6 +2390,21 @@ declare module "@afora/core" {
 
 The application declared in `Register`, or any application.
 
+### RemoteService
+
+*interface* · tier: stable · `import type { RemoteService } from "@afora/core"`
+
+A service made by {@link remoteServiceOf}: a declaration whose value is
+the typed client of `Contracts`, which a use case lists in its
+`dependencies`, plus the `factory` an application binds it with
+(`services: { payments: Payments.factory }`).
+
+### RemoteServiceOptions
+
+*interface* · tier: stable · `import type { RemoteServiceOptions } from "@afora/core"`
+
+What {@link remoteServiceOf} takes besides the name and the contracts.
+
 ### ReplacementOf
 
 *type* · tier: stable · `import type { ReplacementOf } from "@afora/core"`
@@ -4678,6 +4693,89 @@ constructor of `Record` does not run for them, and its methods cannot use
 private (`#`) members. E.g.
 `recordPluginOf("publishable", Publishable, { version: "1.0.0" })`.
 
+### remoteServiceOf
+
+*function* · tier: stable · `import { remoteServiceOf } from "@afora/core"`
+
+A service that calls another afora application through the contracts of
+its use cases (`contractOf`): its value is the client `clientOf` makes for
+`contracts`, typed by `ContractInput` and `ContractResponse`, so a use
+case that lists it in `dependencies` calls
+`this.dependencies.payments.Charge({ ... })`. An application binds it
+with its `factory`, and `execute({ payments: fake })` replaces it as any
+service.
+
+- Each call sends the request id of the use case call in a header
+  (`x-request-id` unless `requestId` says otherwise): the `requestId` of
+  the scope (`ServiceScope.requestId`: that of the context of the call
+  when it has one, else one made for the call), so every remote call of
+  one use case call, through any remote service and its child use cases,
+  sends the same one. The logger of the call writes a `remote-service`
+  line (debug) with the service, the call, the request id, the outcome and
+  the time.
+- A problem whose `type` names an error the contract declares is raised
+  as that class (`instanceof` holds) in layer `Service`, its source the
+  remote call (`payments.Charge`), with the message and the `issues` of
+  the problem. Any other failure, a transport that fails included, is a
+  `ContractCallFailed` of layer `Service` with the `status` and the
+  `problem`, its cause the error of the transport. An input or a response
+  the contract refuses is a `ContractCallFailed` too (its cause the
+  `InvalidBlueprintValue`): a fault between two servers, a 500 whose
+  detail a sink masks, never the issues of the caller's own caller.
+- When the callee answers with the `trace` of a debug output, its frames
+  follow the frame of the remote call in `trace` and `toString()`, so the
+  trace does not end at the HTTP edge. They are kept as a `RemoteTrace`
+  cause, not as exceptions: the `origin` of the exception, and the status
+  and the problem a sink gives for it, are the same with or without
+  `debug` on the callee.
+
+**Throws** {
+
+**Throws** {
+
+**Example**
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	contractOf,
+	fetchTransport,
+	remoteServiceOf,
+	useCaseOf,
+} from "@afora/core";
+
+const Charge = contractOf({
+	name: "Charge",
+	route: { method: "post", path: "/charges", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer })),
+	response: blueprintOf((ctx) => ({ id: ctx.string })),
+});
+const Payments = remoteServiceOf(
+	"payments",
+	{ Charge },
+	{ transport: fetchTransport({ baseUrl: "https://payments.example.com" }) },
+);
+
+class Checkout extends useCaseOf({
+	name: "Checkout",
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer })),
+	response: blueprintOf((ctx) => ({ charge: ctx.string })),
+	dependencies: { payments: Payments },
+}) {
+	override async execute() {
+		const { id } = await this.dependencies.payments.Charge(this.input);
+		return { charge: id };
+	}
+}
+
+const Shop = applicationOf({
+	name: "shop",
+	useCases: { Checkout },
+	services: { payments: Payments.factory },
+});
+```
+
 ### repositoryOf
 
 *function* · tier: stable · `import { repositoryOf } from "@afora/core"`
@@ -6600,7 +6698,7 @@ who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 
 ## @afora/core/testing
 
-Tier: testing. 33 exports.
+Tier: testing. 37 exports.
 
 ### ClockSpan
 
@@ -6664,6 +6762,12 @@ A publisher that keeps what it is given, for tests.
 property with no `default` (so no sample), or a unique key whose sample
 has no valid numbered form. `key` is its path (`"lines.0.code"`); give the
 value in the overrides, or a `sequence` in the defaults of the factory.
+
+### PropertyContractOptions
+
+*interface* · tier: testing · `import type { PropertyContractOptions } from "@afora/core/testing"`
+
+What {@link propertyContract} takes besides the runner and the property.
 
 ### ProviderContractOptions
 
@@ -6732,6 +6836,12 @@ The options of `testApplicationOf`.
 
 `expectEvents` found other events than the names it was given; the message
 lists both, in order.
+
+### UseCasePluginContractOptions
+
+*interface* · tier: testing · `import type { UseCasePluginContractOptions } from "@afora/core/testing"`
+
+What {@link useCasePluginContract} takes besides the runner and the plugin.
 
 ### eventsOf
 
@@ -6879,6 +6989,63 @@ It starts at `start` (2026-01-01T00:00:00.000Z by default).
 
 A publisher for `applicationOf({ publishers })` in tests: it keeps each
 `{ topic, event }` it is given in `published`.
+
+### propertyContract
+
+*function* · tier: testing · `import { propertyContract } from "@afora/core/testing"`
+
+The contract test of a property (made by `propertyOf`, refined by `with`
+or extending one): the promises a record, a store and the schema tools
+rely on, each as a case of `runner`.
+
+- each `valid` input constructs, and `safeParse` and `~standard.validate`
+  give the same value, with no issue;
+- the value it stores is accepted again and stays equal
+  (`new P(new P(x).value).value`), as reading a row back does; for a
+  property with a `PropertyInput`, what `convert` gives is accepted by the
+  property, for each of `converts`, the `valid` inputs its `accepts` takes
+  and the demo value of `accepts` (at least one of them);
+- each `invalid` input makes the constructor throw `InvalidPropertyValue`
+  (`PropertyRequired` for `undefined` on a required property), and
+  `safeParse` and `~standard.validate` give issues without throwing;
+- `demo()` and `new P(Demo)` give an accepted value, when the property has
+  a `default` or `examples`;
+- `P.with({ description })` keeps `optional`, `sensitive`, `unique` and
+  the static members of `P`;
+- a sensitive property is masked by `toJSON()` of a record that holds it
+  (an input it stores as `undefined` is left out, but at least one must
+  be checked);
+- the JSON Schema of a blueprint with the property (`jsonSchemaOf`)
+  accepts the JSON of every value it stores. A `Blob`, a bigint, a
+  symbol or a function is skipped, but a value whose JSON throws fails,
+  and so does a list of valid inputs none of which has JSON (`Blob`s
+  aside, which travel as multipart parts).
+
+`stored` adds pairs of an input and the value it must be stored as. A
+failure names the property and says what to change. It imports nothing
+of the Std catalog and uses only Web APIs.
+
+**Example**
+
+```ts
+import { describe, expect, it } from "bun:test";
+import { propertyOf } from "@afora/core";
+import { propertyContract } from "@afora/core/testing";
+import { Type } from "typebox";
+
+const Sku = propertyOf({
+	name: "sku",
+	schema: Type.String({ pattern: "^[A-Z]{3}-[0-9]{4}$" }),
+	preHandle: (value) => value.trim().toUpperCase(),
+	default: "MUG-0001",
+});
+
+propertyContract({ describe, it, expect }, Sku, {
+	valid: ["MUG-0001", " cup-1234 "],
+	invalid: [undefined, "MUG-1", 42],
+	stored: [[" cup-1234 ", "CUP-1234"]],
+});
+```
 
 ### providerContract
 
@@ -7030,4 +7197,57 @@ await using app = await testApplicationOf(App, {
 });
 await app.repositories.Notes.count(); // 1, in this application only
 await app.provider.clear(); // empties it, if the test needs to
+```
+
+### useCasePluginContract
+
+*function* · tier: testing · `import { useCasePluginContract } from "@afora/core/testing"`
+
+The contract test of a use case plugin (made by `useCasePluginOf`, or an
+object of the same shape): what every plugin promises, each as a case of
+`runner`. What the use cases it makes do on real input stays the tests of
+its author.
+
+- `plugin.toJSON()` is `{ kind: "use-case-plugin", name, version,
+  description?, requires }`, the name an identifier and the version
+  semantic;
+- `make(repository, options)` gives the same class for the same
+  repository and equal options, another for another repository (and for
+  the first two `options`, when given), and `useCaseOriginOf` of the class
+  gives the plugin, the repository and the options;
+- the class registers in an application with what it depends on, and
+  `app.describe()` describes it;
+- a repository that lacks what `requires` names makes `make` throw
+  `UseCaseUnavailable`, whose `details.missing` names what lacks; what is
+  not a repository, and options that are not a plain object, make it
+  throw `InvalidUseCasePlugin`;
+- `useCaseCatalogOf(plugin).resolve(name)` and
+  `resolve("name@<version>")` give the plugin.
+
+A failure names the plugin and says what to change. It imports nothing
+of the Std catalog and uses only Web APIs.
+
+**Example**
+
+```ts
+import { describe, expect, it } from "bun:test";
+import {
+	blueprintOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+	StdUseCases,
+} from "@afora/core";
+import { useCasePluginContract } from "@afora/core/testing";
+
+class Post extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+
+useCasePluginContract({ describe, it, expect }, StdUseCases.plugins.get, {
+	target: () =>
+		repositoryOf({
+			entity: Post,
+			actions: ["findById"],
+			provider: inMemoryProvider(),
+		}),
+});
 ```

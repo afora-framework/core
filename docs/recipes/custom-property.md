@@ -36,4 +36,22 @@ export const Product = shopBlueprintOf((ctx) => ({
 
 A property is also usable directly as a field (`sku: Sku`) in any blueprint, with no plugin.
 
+## Check it
+
+`propertyContract` of `@afora/core/testing` checks what a record and a store rely on: each valid input is accepted and stored the same way by the constructor, `safeParse` and `~standard.validate`, the stored value is accepted again unchanged (as reading a row back does), each invalid input is refused with `InvalidPropertyValue` (`PropertyRequired` for `undefined`), `Sku.demo()` is valid, `Sku.with(...)` keeps `unique`, and the JSON Schema written for OpenAPI accepts what it stores. `recipes.test.ts` runs it:
+
+<!-- docs:code continue -->
+```ts
+import { describe, expect, it } from "bun:test";
+import { propertyContract } from "@afora/core/testing";
+
+propertyContract({ describe, it, expect }, Sku, {
+	valid: ["MUG-0001", " cup-1234 "],
+	invalid: [undefined, "MUG-1", 42],
+	stored: [[" cup-1234 ", "CUP-1234"]], // the input and what it stores
+});
+```
+
+A `preHandle` that changes a value it already stored (one that hashes again, or adds a prefix again) fails the case `the stored value is accepted again and stays equal`, with a message that names the property. See [Testing](../testing.md#properties-and-use-case-plugins).
+
 More: [Properties](../properties.md), [Blueprints](../blueprints.md) (plugins, builders), [Records](../records.md).

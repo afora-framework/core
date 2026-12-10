@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from "bun:test";
 import { RepositoryUniqueViolation } from "@afora/core";
-import { providerContract } from "@afora/core/testing";
+import { propertyContract, providerContract } from "@afora/core/testing";
 import { allTitles, Entries } from "./recipes/cursor-pagination.ts";
 import { Product, Sku } from "./recipes/custom-property.ts";
 import { countingProvider } from "./recipes/custom-provider.ts";
@@ -104,6 +104,15 @@ test("custom property: normalizes, rejects and is unique", () => {
 	const bad = Product.safeParse({ sku: "mug", name: "Mug" });
 	expect(bad.issues?.[0]?.path).toEqual(["sku"]);
 	expect(Sku.demo().value).toBe("MUG-0001");
+});
+
+describe("custom property: its contract (#323)", () => {
+	// The contract of a property: what docs/recipes/custom-property.md runs
+	propertyContract({ describe, it, expect }, Sku, {
+		valid: ["MUG-0001", " cup-1234 "],
+		invalid: [undefined, "MUG-1", 42],
+		stored: [[" cup-1234 ", "CUP-1234"]],
+	});
 });
 
 describe("custom provider", () => {
