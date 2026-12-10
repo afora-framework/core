@@ -1,0 +1,46 @@
+# @afora/payments
+
+The contract of a payment service for [`@afora/core`](../../README.md), independent of any gateway. A use case charges, captures, refunds, subscribes and reads webhooks through one interface, `PaymentGateway`; the gateway behind it can change, or be replaced by one in memory in tests, without touching the use case. Ways to pay are plugins: `card` and `pix` are built in. The whole guide is in [Payments](../../docs/payments.md).
+
+```bash
+bun add @afora/core @afora/payments
+# or: npm install @afora/core @afora/payments
+```
+
+`@afora/core` and `typebox` are peer dependencies. The package imports no runtime module, so it runs on Bun, Node >= 22, browsers and Workers.
+
+## Example
+
+```ts
+import { blueprintOf, useCaseOf } from "@afora/core";
+import { Payments } from "@afora/payments";
+import { memoryGateway } from "@afora/payments/testing";
+
+class PayOrder extends useCaseOf({
+	name: "PayOrder",
+	blueprint: blueprintOf((ctx) => ({ order: ctx.string, cents: ctx.integer })),
+	response: blueprintOf((ctx) => ({ redirectUrl: ctx.url })),
+	dependencies: { payments: Payments },
+}) {
+	override async execute({ payments = this.dependencies.payments } = {}) {
+		const charge = await payments.charge({
+			method: "card",
+			amount: { amount: this.input.cents, currency: "BRL" },
+			reference: this.input.order,
+			input: { returnUrl: `https://shop.example/orders/${this.input.order}` },
+		});
+		return { redirectUrl: charge.instructions.redirectUrl };
+	}
+}
+
+// A test runs the flow with no network.
+await new PayOrder({ order: "o-1", cents: 1990 }).execute({ payments: memoryGateway() });
+```
+
+## What it has
+
+- **`@afora/payments`**: the contract (`PaymentGateway`, `Payment`, `PaymentEvent`), the methods `card` and `pix` and `paymentMethodOf` for others, `paymentGatewayOf` (a gateway from what it implements, with its capabilities declared), `paymentRouterOf` (gateways joined by method), the BR Code helpers and the exceptions of the layer `service`. A refund above what was captured or in another currency, Pix in a currency other than BRL, and a BR Code whose CRC16 does not match are refused before any call.
+- **`@afora/payments/testing`**: `memoryGateway()`, card and Pix in memory, and `paymentGatewayContract`, the contract test kit every gateway runs. It tests only what a gateway declares.
+- **`@afora/payments/std`** (experimental): `stripe(...)`, a card gateway over Stripe's HTTP API, with `stripePayments(...)` as a catalog builder; and `apiPix(...)`, a gateway over the Pix API specification for any provider that follows it, with mutual TLS taken from the `fetch` you pass. Each is promoted when the kit also passes against the provider's test mode or sandbox in a scheduled CI job.
+
+A gateway published as its own package exports a gateway made with `paymentGatewayOf`, runs the kit, and names itself in the `"afora".services` field of its package.json: see [Writing a gateway](../../docs/payments.md#writing-a-gateway).

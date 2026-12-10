@@ -48,6 +48,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Payments",
+					"path": "docs/payments.md",
+					"type": "guide"
+				},
+				{
 					"title": "Testing an application",
 					"path": "docs/testing.md",
 					"type": "guide"
