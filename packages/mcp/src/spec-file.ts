@@ -335,11 +335,28 @@ export async function remoteDocumentsOf(
 		return { documents: {}, issues: [] };
 	}
 	const pinPath = remotePinPath(file.path);
-	const confined = await confinePath(project.root, pinPath);
-	const text =
-		confined.ok && existsSync(confined.absolute)
-			? await readFile(confined.absolute, "utf8").catch(() => undefined)
-			: undefined;
+	const confined = await confinePath(project.root, pinPath).catch(
+		(error: unknown) => ({
+			ok: false as const,
+			reason: error instanceof Error ? error.message : String(error),
+		}),
+	);
+	// A pin that is a link, or leaves the project, is refused for what it is.
+	if (!confined.ok) {
+		return {
+			documents: {},
+			issues: [
+				{
+					path: ["remotes"],
+					code: "remote_pin",
+					message: `refused ${pinPath}: ${confined.reason}. Nothing is read from it; replace it with the file afora generate writes.`,
+				},
+			],
+		};
+	}
+	const text = existsSync(confined.absolute)
+		? await readFile(confined.absolute, "utf8").catch(() => undefined)
+		: undefined;
 	return remoteDocumentsOfPin(
 		remotes as NonNullable<Spec["remotes"]>,
 		text,

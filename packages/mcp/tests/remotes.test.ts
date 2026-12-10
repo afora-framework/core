@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { writeFile } from "node:fs/promises";
+import { symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { documentHash } from "@afora/codegen";
 import { type Connected, connect, makeProject, removeProject } from "./project";
@@ -122,6 +122,24 @@ describe("afora-mcp: remotes are never fetched (#315)", () => {
 		expect(
 			refused.data.issues.map((issue: { code: string }) => issue.code),
 		).toEqual(["remote_code"]);
+		expect(hits).toBe(0);
+	});
+
+	test("a pin that is a dangling symbolic link is reported as refused, not as missing (#315)", async () => {
+		const dir = await makeProject();
+		projects.push(dir);
+		await writeFile(join(dir, "afora.json"), JSON.stringify(spec));
+		await symlink(
+			join(dir, "nowhere.json"),
+			join(dir, "afora.remotes.lock.json"),
+		);
+		const client = await connect({ project: dir });
+		clients.push(client);
+		const refused = await client.call("afora_generate", { dryRun: true });
+		expect(refused.data.generated).toBe(false);
+		const issues = refused.data.issues as { code: string; message: string }[];
+		expect(issues.map((issue) => issue.code)).toEqual(["remote_pin"]);
+		expect(issues[0]?.message).toContain("dangling");
 		expect(hits).toBe(0);
 	});
 });

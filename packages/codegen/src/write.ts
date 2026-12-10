@@ -74,7 +74,16 @@ export async function confinePath(
 	if (!inside(base, absolute)) {
 		return { ok: false, reason: "outside the project directory" };
 	}
-	const real = await realWithin(absolute);
+	let real: string;
+	try {
+		real = await realWithin(absolute);
+	} catch {
+		// A link that leads nowhere: what it would resolve to is unknown.
+		return {
+			ok: false,
+			reason: "is a symbolic link that leads to nothing (dangling)",
+		};
+	}
 	if (!inside(realBase, real)) {
 		return { ok: false, reason: "resolves outside the project (symlink)" };
 	}

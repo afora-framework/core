@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { readFile, symlink, writeFile } from "node:fs/promises";
+import { readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Value } from "typebox/value";
 import {
@@ -734,5 +734,77 @@ describe("remotes, after review (#315)", () => {
 		const checked = await run(dir, "bun", CLI, "check", "--no-discover");
 		expect(checked.output).toContain("[client_no_route]");
 		expect(checked.code).toBe(0);
+	});
+});
+
+describe("remotes, after the second review (#315)", () => {
+	test("the hooks of the options of a standard use case are code; its other options are data (#315)", () => {
+		const document = {
+			version: 1,
+			entities: { Note: { fields: { title: "text" } } },
+			repositories: { Notes: { entity: "Note", actions: ["create"] } },
+			useCases: {
+				AddNote: {
+					generic: "create",
+					repository: "Notes",
+					route: { method: "post", path: "/notes" },
+					options: {
+						as: "note",
+						before: { import: "./hooks.ts#before" },
+						after: { import: "./hooks.ts#after" },
+					},
+				},
+			},
+		};
+		expect(
+			remoteDocumentIssues(document, "notes").map(
+				(found) => `${found.code}@${found.path.slice(3).join(".")}`,
+			),
+		).toEqual([
+			"remote_code@useCases.AddNote.options.before",
+			"remote_code@useCases.AddNote.options.after",
+		]);
+	});
+
+	test("a pin that is a dangling symbolic link is refused, not a crash, and a spec without remotes is not stopped by it (#315)", async () => {
+		const dir = await shop(urlOf("/.afora/contracts"));
+		await symlink(
+			join(dir, "nowhere.json"),
+			join(dir, "afora.remotes.lock.json"),
+		);
+		for (const args of [["generate"], ["check"], ["generate", "--check"]]) {
+			const failed = await run(dir, "bun", CLI, ...args, "--no-discover");
+			expect(failed.output).toContain("refused afora.remotes.lock.json:");
+			expect(failed.output).toContain("dangling");
+			expect(failed.output).not.toContain("ENOENT");
+			expect(failed.code).toBe(1);
+		}
+		expect(existsSync(join(dir, "src/domain"))).toBe(false);
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify({ version: 1, name: "plain" }),
+		);
+		const plain = await run(dir, "bun", CLI, "generate", "--no-discover");
+		expect(plain.code).toBe(0);
+		const checked = await run(dir, "bun", CLI, "check", "--no-discover");
+		expect(checked.code).toBe(0);
+	});
+
+	test("the pin is written through a file beside it, renamed over it, and printed as the other files are (#315)", async () => {
+		const dir = await shop(urlOf("/.afora/contracts"));
+		const made = await run(dir, "bun", CLI, "generate", "--no-discover");
+		expect(made.code).toBe(0);
+		expect(made.output).toContain("\nwrote afora.remotes.lock.json\n");
+		expect(made.output).not.toContain(`wrote ${dir}`);
+		expect(
+			(await readdir(dir)).filter((name) => name.endsWith(".tmp")),
+		).toEqual([]);
+		const spec = shopSpec("unused") as Record<string, unknown>;
+		delete spec.remotes;
+		spec.useCases = {};
+		spec.commands = {};
+		await writeFile(join(dir, "afora.json"), JSON.stringify(spec));
+		const removed = await run(dir, "bun", CLI, "generate", "--no-discover");
+		expect(removed.output).toContain("\nremoved afora.remotes.lock.json\n");
 	});
 });

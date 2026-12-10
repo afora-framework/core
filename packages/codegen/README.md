@@ -11,8 +11,8 @@ bun add -d @afora/cli               # the afora command line, which brings @afor
 `@afora/core` and TypeBox (`typebox: ^1`) are peer dependencies. Generated files use the application's dependencies; codegen does not generate a package manifest. The commands below run as `afora <command>` with [`@afora/cli`](../cli/README.md), and as `afora-codegen <command>`, the binary of this package, with the same arguments and output ([command line](../../docs/cli.md)).
 
 ```bash
-afora-codegen check [afora.json] [--providers module] [--stages module] [--no-discover]  # validate
-afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module]  # write the code into output.dir; --check fails on drift
+afora-codegen check [afora.json] [--out dir] [--providers module] [--stages module] [--no-discover]  # validate, and the pin of the remotes (no network)
+afora-codegen generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module]  # write the code into output.dir and pin the remotes; --check fails on drift
 afora-codegen extract src/app.ts#App [--import provider=./db.ts#provider] > afora.json
 afora-codegen schema lock src/app.ts#App [--out afora.lock.json] [--force]             # write the schema lock
 afora-codegen schema check src/app.ts#App [--lock afora.lock.json]                     # CI: fail on a stale lock

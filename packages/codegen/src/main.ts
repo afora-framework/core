@@ -1,11 +1,12 @@
 import {
 	existsSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { basename, dirname, resolve } from "node:path";
+import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadCatalog } from "./catalog-module";
 import { DEFAULT_CLIENT_DIR, generateClient } from "./client";
@@ -670,7 +671,7 @@ async function pinnedDocuments(
 	const pinFile = remotePinPath(file);
 	const pin = await pinOf(file);
 	if (!pin.ok) {
-		console.error(`refused ${pinFile}: ${pin.reason}`);
+		console.error(`refused ${relative(dirname(file), pinFile)}: ${pin.reason}`);
 		return undefined;
 	}
 	const { documents, issues } = remoteDocumentsOfPin(
@@ -864,6 +865,8 @@ export async function main(
 			const remotes = remotesOf(spec);
 			const hasRemotes = Object.keys(remotes).length > 0;
 			const pinFile = remotePinPath(file);
+			// The pin as the other files are printed: from the directory of the spec.
+			const pinName = relative(dirname(file), pinFile);
 			if (command === "check") {
 				if (hasRemotes && !(await remotesMatchPin(file, spec, out))) {
 					return 1;
@@ -875,7 +878,7 @@ export async function main(
 			const pin = await pinOf(file);
 			if (!pin.ok) {
 				if (hasRemotes || existsSync(pinFile)) {
-					console.error(`refused ${pinFile}: ${pin.reason}`);
+					console.error(`refused ${pinName}: ${pin.reason}`);
 					console.error("Nothing was written.");
 					return 1;
 				}
@@ -914,7 +917,7 @@ export async function main(
 			if (checkOnly) {
 				const stale = [...result.written, ...result.removed];
 				// A pin the spec no longer needs is a file generate would remove.
-				if (stalePin) stale.push(pinFile);
+				if (stalePin) stale.push(pinName);
 				for (const path of stale) console.error(`stale ${path}`);
 				if (stale.length > 0) {
 					console.error(
@@ -928,15 +931,26 @@ export async function main(
 			for (const path of result.written) console.log(`wrote ${path}`);
 			for (const path of result.removed) console.log(`removed ${path}`);
 			let pinWritten = false;
-			if (stalePin && pin.ok) {
-				// The spec names no remote any more: its pin goes with its services.
-				rmSync(pin.absolute);
-				console.log(`removed ${pinFile}`);
-				pinWritten = true;
-			}
-			if (pinText !== undefined && pin.ok && pin.text !== pinText) {
-				writeFileSync(pin.absolute, pinText);
-				console.log(`wrote ${pinFile}`);
+			const pinChange =
+				stalePin || (pinText !== undefined && pin.ok && pin.text !== pinText);
+			if (pinChange) {
+				// Confined again right before the change: the fetches took time.
+				const again = await pinOf(file);
+				if (!again.ok) {
+					console.error(`refused ${pinName}: ${again.reason}`);
+					return 1;
+				}
+				if (pinText === undefined) {
+					// The spec names no remote any more: its pin goes with its services.
+					rmSync(again.absolute);
+					console.log(`removed ${pinName}`);
+				} else {
+					// Written beside it, then renamed over it: a link put there meanwhile is replaced, never followed.
+					const temporary = `${again.absolute}.${process.pid}.tmp`;
+					writeFileSync(temporary, pinText, { flag: "wx" });
+					renameSync(temporary, again.absolute);
+					console.log(`wrote ${pinName}`);
+				}
 				pinWritten = true;
 			}
 			if (

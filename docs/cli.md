@@ -20,8 +20,8 @@ This page is the reference of what each command takes, prints and returns. For t
 ## Commands
 
 ```text
-afora check [afora.json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
-afora generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
 afora extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
 afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
 afora schema check <file.ts>#App [--lock afora.lock.json]

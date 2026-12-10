@@ -120,6 +120,9 @@ const DATA_KEYS = new Set([
 	"tags",
 ]);
 
+/** The keys of the options of a standard use case that name code: its hooks, each \`{ "import": ... }\`. */
+const USE_CASE_OPTION_CODE = ["before", "after"] as const;
+
 /** The keys of a remote entry. */
 const REMOTE_KEYS = new Set(["spec", "baseUrl", "headers", "description"]);
 
@@ -353,6 +356,25 @@ function codeKeys(
 		// the spec: only the values under them are constructs again.
 		if (names) {
 			codeKeys(child, [...path, key], false, issues, depth + 1);
+			continue;
+		}
+		// The options of a standard use case are data, but for its hooks: code.
+		if (
+			key === "options" &&
+			path[path.length - 2] === "useCases" &&
+			isObject(child)
+		) {
+			for (const hook of USE_CASE_OPTION_CODE) {
+				if (Object.hasOwn(child, hook)) {
+					issues.push(
+						issue(
+							[...path, key, hook],
+							"remote_code",
+							`"${hook}" of the options of a standard use case names code ({ "import": ... }): a remote document is contracts, read as data, and never brings code into the project.`,
+						),
+					);
+				}
+			}
 			continue;
 		}
 		// Data at every depth: an option, a default, a route.
