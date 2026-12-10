@@ -1920,6 +1920,12 @@ exports[`exports of the package and their declarations 1`] = `
   "RegisteredApplication": [
     "export type RegisteredApplication = Register extends { readonly application: infer Application extends AnyApplication; } ? Application : AnyApplication;",
   ],
+  "RemoteService": [
+    "export interface RemoteService<Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>> extends ServiceDeclaration<ClientOf<Contracts>> { readonly contracts: Contracts; readonly factory: ServiceFactory<ClientOf<Contracts>>; }",
+  ],
+  "RemoteServiceOptions": [
+    "export interface RemoteServiceOptions { readonly transport: Transport | ((scope: ServiceScope) => Transport | Promise<Transport>); readonly requestId?: boolean | string; }",
+  ],
   "ReplacementOf": [
     "export type ReplacementOf<Declaration> = Declaration extends AnyRepository ? Partial<Declaration> : DependencyOf<Declaration>;",
   ],
@@ -2662,6 +2668,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "recordPluginOf": [
     "export declare function recordPluginOf<Record extends AnyRecordClass, const Name extends string>(name: Name, Record: Record, { version, description }?: RecordPluginOptions): IRecordPlugin<Record, Name>;",
+  ],
+  "remoteServiceOf": [
+    "export declare function remoteServiceOf<const Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>>(name: string, contracts: Contracts, options: RemoteServiceOptions): RemoteService<Contracts>;",
   ],
   "repositoryOf": [
     "export declare function repositoryOf<Entity extends AnyRepositoryEntity, const Actions extends readonly RepositoryAction<Entity>[], const Environment extends EnvironmentDependencies | undefined = undefined, const Capabilities extends ProviderCapabilities = { readonly keyset: true; }>(settings: RepositorySettings<Entity, Actions, Environment, Capabilities>): RepositoryOfProvider<Entity, Actions, MergedEnvironment<Environment>, ProviderKeyset<{ readonly capabilities: Capabilities; }>>;",

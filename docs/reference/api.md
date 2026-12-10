@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 611 exports.
+Tier: stable. 614 exports.
 
 ### Access
 
@@ -2381,6 +2381,21 @@ declare module "@afora/core" {
 
 The application declared in `Register`, or any application.
 
+### RemoteService
+
+*interface* · tier: stable · `import type { RemoteService } from "@afora/core"`
+
+A service made by {@link remoteServiceOf}: a declaration whose value is
+the typed client of `Contracts`, which a use case lists in its
+`dependencies`, plus the `factory` an application binds it with
+(`services: { payments: Payments.factory }`).
+
+### RemoteServiceOptions
+
+*interface* · tier: stable · `import type { RemoteServiceOptions } from "@afora/core"`
+
+What {@link remoteServiceOf} takes besides the name and the contracts.
+
 ### ReplacementOf
 
 *type* · tier: stable · `import type { ReplacementOf } from "@afora/core"`
@@ -4662,6 +4677,82 @@ changes to its keys; the plugins of `Record` are applied with it. The
 constructor of `Record` does not run for them, and its methods cannot use
 private (`#`) members. E.g.
 `recordPluginOf("publishable", Publishable, { version: "1.0.0" })`.
+
+### remoteServiceOf
+
+*function* · tier: stable · `import { remoteServiceOf } from "@afora/core"`
+
+A service that calls another afora application through the contracts of
+its use cases (`contractOf`): its value is the client `clientOf` makes for
+`contracts`, typed by `ContractInput` and `ContractResponse`, so a use
+case that lists it in `dependencies` calls
+`this.dependencies.payments.Charge({ ... })`. An application binds it
+with its `factory`, and `execute({ payments: fake })` replaces it as any
+service.
+
+- Each call sends the request id of the use case call in a header
+  (`x-request-id` unless `requestId` says otherwise): the `requestId` of
+  its context when it has one, else one made for the call and shared by
+  its remote calls. The logger of the call writes a `remote-service` line
+  (debug) with the service, the call, the request id, the outcome and the
+  time.
+- A problem whose `type` names an error the contract declares is raised
+  as that class (`instanceof` holds) in layer `Service`, its source the
+  remote call (`payments.Charge`). Any other failure, a transport that
+  fails included, is a `ContractCallFailed` of layer `Service` with the
+  `status` and the `problem`, its cause the error of the transport; an
+  input or a response the contract refuses is its `InvalidBlueprintValue`,
+  passed through layer `Service`.
+- When the callee answers with the `trace` of a debug output, its frames
+  follow the frame of the remote call in the trace of the exception, so
+  it does not end at the HTTP edge.
+
+**Throws** {
+
+**Throws** {
+
+**Example**
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	contractOf,
+	fetchTransport,
+	remoteServiceOf,
+	useCaseOf,
+} from "@afora/core";
+
+const Charge = contractOf({
+	name: "Charge",
+	route: { method: "post", path: "/charges", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer })),
+	response: blueprintOf((ctx) => ({ id: ctx.string })),
+});
+const Payments = remoteServiceOf(
+	"payments",
+	{ Charge },
+	{ transport: fetchTransport({ baseUrl: "https://payments.example.com" }) },
+);
+
+class Checkout extends useCaseOf({
+	name: "Checkout",
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer })),
+	response: blueprintOf((ctx) => ({ charge: ctx.string })),
+	dependencies: { payments: Payments },
+}) {
+	override async execute() {
+		const { id } = await this.dependencies.payments.Charge(this.input);
+		return { charge: id };
+	}
+}
+
+const Shop = applicationOf({
+	name: "shop",
+	useCases: { Checkout },
+	services: { payments: Payments.factory },
+});
+```
 
 ### repositoryOf
 

@@ -456,6 +456,77 @@ The options are what the spec gives, exactly: `describe()` reports them and extr
 
 `serviceFactoryOf` throws `InvalidUseCaseDeclaration` when `name` is not an identifier, `options` is not a JSON object or `create` is not a function. To check an implementation against what its kind of service must do, run `serviceContract` of `@afora/core/testing` (see [Testing](testing.md#services)).
 
+### Another application as a service
+
+When the service is another afora application (a payments app, a catalog app), its [contracts](#contracts) already say how to call it. `remoteServiceOf(name, contracts, { transport })` makes the service from them: its value is the client `clientOf` gives for those contracts, typed by `ContractInput` and `ContractResponse`, and its `factory` is what the application binds:
+
+<!-- docs:code continue -->
+```ts
+import {
+	contractOf,
+	ExceptionLayers,
+	exceptionOf,
+	fetchTransport,
+	remoteServiceOf,
+} from "@afora/core";
+
+// payments.contract.ts: shared by the payments application and its callers
+const PaymentDeclined = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "PaymentDeclined",
+	message: "The card was declined.",
+});
+const Charge = contractOf({
+	name: "Charge",
+	route: { method: "post", path: "/charges", status: 201 },
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer, card: ctx.string })),
+	response: blueprintOf((ctx) => ({ id: ctx.string })),
+	errors: [PaymentDeclined],
+});
+
+const PaymentsEnv = environmentOf(
+	blueprintOf((ctx) => ({ PAYMENTS_URL: ctx.url })),
+);
+const Payments = remoteServiceOf(
+	"payments",
+	{ Charge },
+	// A transport, or a function of the scope of the call that makes one.
+	{
+		transport: (scope) =>
+			fetchTransport({ baseUrl: scope.environment(PaymentsEnv).PAYMENTS_URL }),
+	},
+);
+
+class Checkout extends useCaseOf({
+	name: "Checkout",
+	blueprint: blueprintOf((ctx) => ({ amount: ctx.integer, card: ctx.string })),
+	response: blueprintOf((ctx) => ({ charge: ctx.string })),
+	context: blueprintOf((ctx) => ({ requestId: ctx.optional.string })),
+	dependencies: { payments: Payments },
+}) {
+	override async execute({ payments = this.dependencies.payments } = {}) {
+		const { id } = await payments.Charge(this.input);
+		return { charge: id };
+	}
+}
+
+const Shop = applicationOf({
+	name: "shop",
+	environments: { PaymentsEnv },
+	useCases: { Checkout },
+	services: { payments: Payments.factory },
+});
+```
+
+It is a service like any other: `describe()` reports the dependency as `{ kind: "service", ref: "payments" }`, an application whose `services` lack it throws `UnregisteredUseCaseDependency`, `execute({ payments: fake })` replaces it, and a factory that fails (a `transport` function that throws, say) fails the call. In a test, `handlerTransport` wires the caller to the callee in the same process, with no network.
+
+- **Errors.** A problem whose `type` names a class of the contract `errors` is raised as that class (`instanceof` holds), of layer `Service`, its `source` the remote call (`payments.Charge`). In the trace it comes after the frames of the caller, and `exception.passedThrough(ExceptionLayers.Service)` is true. Any other answer, and a transport that fails, is one `ContractCallFailed` of layer `Service`, with the `status` and the `problem` in its `details` and the error of the transport as its cause. An input or a response the contract refuses is its `InvalidBlueprintValue`, passed through layer `Service`.
+- **The trace of the callee.** A callee that runs with `debug` sends its trace in the problem, as text (see [Outputs](outputs.md)). Its frames are then kept on the exception after the frame of the remote call, in order, so the trace no longer ends at the HTTP edge: `exception.toString()` reads the use case of the caller, then `payments.Charge`, then the frames of the callee down to where it was raised. Without `debug`, the remote call is the last frame.
+- **The request id.** Each call sends the request id of the use case call in the `x-request-id` header: the `requestId` of the context of the call (the use case's own, or the command's) when it has one, else one made for the call and shared by all its remote calls. `requestId: "x-trace"` names another header and `requestId: false` sends none. The callee reads it with `context: { headers: { requestId: "x-request-id" } }` of its HTTP sink, so both logs can carry it. The logger of the caller writes a `remote-service` line (level `debug`) per call, with the `service`, the `call`, the `requestId`, the `outcome` (`ok`, or the name of the exception) and `ms`.
+- **What it refuses.** A `name` that is not an identifier throws `InvalidUseCaseDeclaration`, as `serviceOf` does. Contracts `clientOf` would refuse, a `transport` that is neither a transport nor a function, and a `requestId` that is not a boolean or a header name throw `InvalidClientDeclaration`.
+
+The types are `RemoteService<Contracts>` (the declaration, its `contracts` and its `factory`) and `RemoteServiceOptions`. Events published by another application are a different concept, outside services.
+
 ## Steps
 
 Instead of writing `execute`, a use case can declare `steps`: plain data that the use case interprets. The class is concrete, so it needs no body, and `describe()` reports the steps (a hand-written `execute` is `{ kind: "opaque" }`). Steps are a sequence, with no branching, loops or expressions; a rule that needs them is written in code (see [What steps will never have](#what-steps-will-never-have)).

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Another application as a service (#314)
+
+- `remoteServiceOf(name, contracts, { transport, requestId? })` in `@afora/core` makes a service from the contracts of another afora application. Its value is the client `clientOf` gives for them, typed by `ContractInput` and `ContractResponse`, so a use case lists it in `dependencies` and calls `this.dependencies.payments.Charge({ ... })`. An application binds it with its `factory` (`services: { payments: Payments.factory }`); `describe()` reports it as `{ kind: "service", ref: name }`, an application without it throws `UnregisteredUseCaseDependency`, and `execute({ payments: fake })` replaces it, as for any service. `transport` is a transport, or a function of the scope of the call that makes one (the address of the callee from an environment); a function that throws fails the call. See [Another application as a service](docs/use-cases.md#another-application-as-a-service).
+- A problem that names a declared error of the contract is raised as that class, of layer `Service`, with a frame naming the remote call (`payments.Charge`) after the frames of the caller. Any other answer, and a transport that fails, is one `ContractCallFailed` of layer `Service` with the `status`, the `problem` and the error of the transport as its cause; an input or a response the contract refuses is its `InvalidBlueprintValue`, passed through layer `Service`.
+- When the callee runs with `debug`, the frames of the trace text of its problem follow the frame of the remote call, in order, so the trace of the exception no longer ends at the HTTP edge.
+- Each call sends the request id of the use case call in `x-request-id` (`requestId: "<header>"` names another, `false` sends none): the `requestId` of the context of the call, else one made for the call and shared by its remote calls. The callee reads it into its context with `context.headers` of its HTTP sink, and the logger of the caller writes a `remote-service` line (debug) per call with the service, the call, the request id, the outcome and the time.
+- The types `RemoteService<Contracts>` and `RemoteServiceOptions`. Stable, as `clientOf` and `serviceOf` are.
+
 ## 27.1.0-beta.2 — 2026-12-09
 
 ### Contracts served by the backend (#311)
