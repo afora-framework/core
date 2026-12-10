@@ -20,7 +20,8 @@
 			"!bench/aot/realistic/generated",
 			"!packages/codegen/src/validators/runtime-source.ts",
 			"!bench/results",
-			"!docs/reference/api.md"
+			"!docs/reference/api.md",
+			"!packages/create-afora/templates/drizzle/drizzle"
 		]
 	},
 	"formatter": {

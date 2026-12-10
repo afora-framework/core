@@ -1,6 +1,6 @@
 {
 	"$schema": "https://unpkg.com/knip@6/schema.json",
-	"ignore": ["examples/**"],
+	"ignore": ["examples/**", "packages/create-afora/templates/**"],
 	"ignoreBinaries": ["run.ts"],
 	"tags": ["-@internal"],
 	"workspaces": {
@@ -76,6 +76,10 @@
 			],
 			"project": ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"],
 			"ignoreDependencies": ["@afora/mcp"]
+		},
+		"packages/create-afora": {
+			"entry": ["src/bin.ts", "scripts/*.ts", "tests/**/*.test.ts"],
+			"project": ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
 		},
 		"packages/mcp": {
 			"entry": [

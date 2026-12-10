@@ -1,0 +1,23 @@
+{
+	"name": "afora-app",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"start": "bun src/server.ts",
+		"check": "afora check && afora generate --check",
+		"generate": "afora generate",
+		"typecheck": "bun --check",
+		"test": "bun test"
+	},
+	"dependencies": {
+		"@afora/core": "27.1.0-beta.2",
+		"@afora/hono": "27.1.0-beta.2",
+		"hono": "^4.13.23",
+		"typebox": "^1.4.7"
+	},
+	"devDependencies": {
+		"@afora/cli": "27.1.0-beta.2",
+		"@types/bun": "^1.4.5"
+	}
+}
