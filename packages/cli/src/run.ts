@@ -18,11 +18,20 @@ const PACKAGES: Readonly<Record<Owner, string>> = {
 	mcp: "@afora/mcp",
 };
 
+/**
+ * The `./cli` entry of `@afora/mcp`, an optional peer. A specifier held in a
+ * variable, so that neither the type check nor the declaration build of this
+ * package needs `@afora/mcp` (or its built types) to be there: its `main`
+ * is typed by `PackageCli`, and a project without it gets the message of
+ * `run`.
+ */
+const MCP_CLI: string = "@afora/mcp/cli";
+
 /** Imports the `./cli` entry of the package that owns a command. */
 export const loadCli: LoadCli = (owner) =>
 	owner === "codegen"
 		? import("@afora/codegen/cli")
-		: (import("@afora/mcp/cli") as Promise<PackageCli>);
+		: (import(MCP_CLI) as Promise<PackageCli>);
 
 /** The package name of a module specifier: `@scope/name` or `name`. */
 const packageOf = (specifier: string): string =>
