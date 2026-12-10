@@ -29,8 +29,8 @@ export const TEMPLATES: readonly Template[] = [
 	{
 		name: "dynamodb",
 		hint: {
-			en: "one DynamoDB table through @afora/dynamodb, DynamoDB Local in development",
-			pt: "uma tabela DynamoDB com @afora/dynamodb, DynamoDB Local no desenvolvimento",
+			en: "one DynamoDB table, DynamoDB Local in development",
+			pt: "uma tabela DynamoDB, DynamoDB Local no desenvolvimento",
 		},
 		before: (pm) => [
 			"docker run -d -p 8000:8000 amazon/dynamodb-local",
