@@ -33,6 +33,14 @@ Usage:
   afora --version                                   the versions of the afora packages
   afora --help                                      this text; afora <command> --help for one
 
+Global flags, before or after the command:
+  --plain                                           the plain output of afora-codegen: no color,
+                                                    no interface (also outside a terminal, in
+                                                    CI, with NO_COLOR or TERM=dumb)
+  --json                                            one JSON document on standard output
+  --lang en|pt                                      the language of the interface (AFORA_LANG)
+  --no-motion                                       no animation (AFORA_NO_MOTION)
+
 The catalogs are read from the "afora" field of the package.json of each package the
 project lists in dependencies or devDependencies; the catalog flags add to them.
 afora-codegen and afora-mcp take the same commands and flags.

@@ -111,6 +111,8 @@ export function satisfies(version: string, range: string): boolean | undefined {
 /** The lines of `afora --version`, and the warning when the resolved `@afora/core` is out of range. */
 export function versionReport(cwd: string): {
 	readonly lines: readonly string[];
+	/** Each package and its version, `null` when it is not installed (for `--json`). */
+	readonly packages: Readonly<Record<string, string | null>>;
 	readonly warning?: string;
 } {
 	const own = ownManifest();
@@ -121,6 +123,12 @@ export function versionReport(cwd: string): {
 	const mcp = versionOf("@afora/mcp", self);
 	const core = versionOf("@afora/core", from);
 	const range = own.peerDependencies?.["@afora/core"];
+	const packages = {
+		"@afora/cli": own.version ?? null,
+		"@afora/codegen": codegen ?? null,
+		"@afora/mcp": mcp ?? null,
+		"@afora/core": core ?? null,
+	};
 	const lines = [
 		`@afora/cli ${own.version ?? "unknown"}`,
 		`@afora/codegen ${codegen ?? "not installed"}`,
@@ -132,14 +140,16 @@ export function versionReport(cwd: string): {
 	if (core === undefined) {
 		return {
 			lines,
+			packages,
 			warning: `@afora/core is not installed in the project: bun add @afora/core typebox (or npm install @afora/core typebox).`,
 		};
 	}
 	if (range !== undefined && satisfies(core, range) === false) {
 		return {
 			lines,
+			packages,
 			warning: `@afora/core ${core} is outside the range @afora/cli ${own.version ?? ""} supports (${range}): install a version in it.`,
 		};
 	}
-	return { lines };
+	return { lines, packages };
 }
