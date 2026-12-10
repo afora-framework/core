@@ -66,7 +66,7 @@ Changing the server is changing the import and the name of the sink. The use cas
 
 ## The same options
 
-Every provider takes the `HttpOptions`, as JSON, so the stage can live in an `afora.json`: `basePath`, `route`, `responses`, `requestId`, `security`, `docs`, `debug`, `context` and `auth`. They are described in [Outputs](outputs.md), and each package lists them. A provider may add options of its own (`webhooks` in `@afora/hono`).
+Every provider takes the `HttpOptions`, as JSON, so the stage can live in an `afora.json`: `basePath`, `route`, `responses`, `requestId`, `security`, `docs`, `contracts`, `debug`, `maxParts`, `context`, `auth` and `webhooks`. They are described in [Outputs](outputs.md) ([Webhooks](outputs.md#webhooks) for the last), and each package lists them. A provider may add options of its own.
 
 ## The same hooks
 
@@ -86,7 +86,7 @@ Hooks are not data: `describe()` and `afora.json` describe the sink by its name 
 
 A request is handled by `compileRoutes` (from `@afora/core/adapters`), which decides everything once, when the output is built: which keys come from the path, the query, a header or a cookie, how text is converted, which context keys are read, whether the caller is asked for, the status and headers of a success, the cookies to send. A request then only reads, validates and runs; the provider adds the lookup of its own router. The response body is serialized once.
 
-That is also why the providers cannot drift apart: `httpProviderContract` (from `@afora/core/testing`) is one set of cases, on real requests, that all four packages pass: declared routes, input from each place, context, 400 problems with issues, statuses, masked values, access (401 and 403, and closed without an authenticator), cookies, the request id and the document.
+That is also why the providers cannot drift apart: `httpProviderContract` (from `@afora/core/testing`) is one set of cases, on real requests, that all four packages pass: declared routes, input from each place, context, 400 problems with issues, statuses, masked values, access (401 and 403, and closed without an authenticator), cookies, the request id, the document, and webhooks (a good signature runs the operation; a bad one, a stale timestamp, a changed body and a missing secret answer 401 or 500 before the use case runs; a webhook route with a path parameter throws at build).
 
 ## Writing a provider
 
@@ -140,7 +140,7 @@ export const myServer = sinkOf<MyApp, HttpOptions, MyHooks>({
 });
 ```
 
-- **`requestOf`** adapts the request of the server to `{ param(name), query(), header(name), text(), variable?(name), native? }`. `text()` is the body as it was sent: the table parses it, so an invalid body is a problem like the others.
+- **`requestOf`** adapts the request of the server to `{ param(name), query(), header(name), text(), form?(), bytes?(), variable?(name), native? }`. `text()` is the body as it was sent: the table parses it, so an invalid body is a problem like the others. `bytes()` is the body byte for byte, which the routes of `webhooks` read instead; a sink that has it says so with `bytes: true` in the settings of `compileRoutes` (and may pass `bindings(request)`, where secrets are looked up before `process.env`). Without it, a webhook route throws `InvalidOutputStage` at build.
 - **`send`** writes `{ status, headers, cookies, body }` as is: `body` is a string or `null`, `cookies` one `set-cookie` header each.
 - **`table.notFound(request)`** and **`table.failure(error, { request })`** are the problems for the handlers of the server, when the sink owns the app.
 - **Test it** with `httpProviderContract("myServer", { sink, fetch, close? }, { describe, it, expect })`: `fetch(server, request)` sends a standard `Request` to what the sink built and gives a `Response`.

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Webhooks in every HTTP sink (#329)
+
+- `webhooks` is now an option of every sink that serves HTTP (`@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`), through `HttpOptions`, `HTTP_OPTION_KEYS` and `httpOptionsIssue`. `compileRoutes` verifies the signature over the raw body before anything is parsed (401 `InvalidWebhookSignature`, 500 `WebhookSecretMissing`), strips undeclared keys with `unknownKeys: "strip"`, refuses at build a webhook route that reads an input key from the path, the query, a header or a cookie, or that has no body, and adds the signature headers, the `401` and `x-afora-webhook` to the OpenAPI document. An `afora.json` with `webhooks` under `{ "sink": "fastify" }` (or `express`, `elysia`) is now served with its verification. See [Webhooks](docs/outputs.md#webhooks).
+- `verifyWebhook`, `signatureHeadersOf`, `WEBHOOK_SCHEMES` and the types `WebhookOptions`, `WebhookRequest`, `WebhookFailure` and `WebhookScheme` move to `@afora/core/adapters`; `InvalidWebhookSignature` and `WebhookSecretMissing` to `@afora/core`. `@afora/hono` re-exports all of them under the same names, so nothing changes for its users; `HonoOptions` is now `HttpOptions`, which holds `webhooks`.
+- `HttpRequest` gains an optional `bytes()`, the body as it was received, which a webhook route reads in place of `text()`; `CompileRoutesSettings` gains `bytes` (the requests of the sink have it; without it a webhook route throws `InvalidOutputStage` at build, since a body re-encoded from parsed text is not what was signed) and `bindings(request)`, where secrets are looked up before `process.env` (read through `globalThis`, never imported). Each first-party sink implements it: Hono and Elysia from the `Request`, Fastify through a content type parser that keeps the buffer of those routes, Express through `express.raw()` on those routes. `@afora/express` exports `RawBodyAlreadyRead`, the 500 of a webhook body another parser of the app already read.
+- `@afora/express` takes a `bodyLimit` option (bytes, 1 MiB by default, as Fastify's `bodyLimit`) for the body of its webhook routes; a larger one is a 413 problem `RequestBodyTooLarge` (new export), with or without an `app` hook.
+- The timestamp check of `"stripe"` and `"standard-webhooks"` now reads the clock of the core (`currentTime()`, set by `configure({ clock })`, `manualClock` or an application's runtime) instead of `Date.now()`. Nothing changes unless a test or an application sets the clock, in which case the `tolerance` is measured against that clock.
+- `httpProviderContract` gains a webhook group: a good signature runs the operation; a bad signature, a stale timestamp, a changed body and a missing secret answer 401 or 500 before the use case runs; a webhook route with a path parameter throws at build. The four first-party sinks pass it.
+
 ## 27.1.0-beta.2 — 2026-12-09
 
 ### Contracts served by the backend (#311)
