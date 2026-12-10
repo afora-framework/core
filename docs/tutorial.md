@@ -13,6 +13,8 @@ bun add @afora/core @afora/hono hono typebox
 
 `@afora/core` is the library, `@afora/hono` serves it on [Hono](https://hono.dev). The other servers (Fastify, Express, Elysia) take the same code: see [HTTP providers](providers.md).
 
+This tutorial writes each file by hand, to show what each line does. To start a project of your own from a template instead, `bun create afora my-app` (or `npm create afora@latest my-app`) makes a small, tested one with an `afora.json`, its generated code, a server and a test, storing in memory, in SQLite through Drizzle or in DynamoDB: see [create-afora](cli.md#start-a-project-create-afora).
+
 ## 2. A CRUD API on one screen
 
 Save this as `blog.ts`:
@@ -447,6 +449,7 @@ test("a post needs a signed-in author", async () => {
 ## Where to go next
 
 - A real database: [Storing data](storing-data.md) moves this application to SQL with [`@afora/drizzle`](../packages/drizzle/README.md), or to DynamoDB.
+- A project to start from: `bun create afora my-app --template drizzle` gives the same layout as an afora.json project, with the migrations of drizzle-kit ([create-afora](cli.md#start-a-project-create-afora)).
 - [Testing an application](testing.md): `testApplicationOf`, replacing what a test swaps with `app.with`, and `spyProvider` to count reads or make the database fail.
 - More in a use case: a [list as the response](use-cases.md#a-list-as-the-response) (`response: listOf(PostSummary)`), [file uploads](std-properties.md#files) with `ctx.fileOf({ types: ["image/*"] })`, and [services](use-cases.md#services) (a cache, a storage, another API's client) given by the application.
 - [Real time](real-time.md): the same operations over a WebSocket, with domain events pushed to subscribers.

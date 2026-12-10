@@ -121,7 +121,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 
 ## Packages
 
-Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, and the storage providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
+Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [create-afora](../packages/create-afora/README.md) (`bun create afora`, a project from a template), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, and the storage providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
 
 ## Runtime and deployment
 

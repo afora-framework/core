@@ -76,6 +76,8 @@ A `User` with a masked password and a unique email, a use case written as steps,
 bun add @afora/core @afora/hono hono typebox   # or: npm install @afora/core @afora/hono hono typebox
 ```
 
+To start from a whole project instead, `bun create afora my-app` (or `npm create afora@latest my-app`) copies a small tested one with this domain, in memory, on SQLite or on DynamoDB ([create-afora](packages/create-afora/README.md)).
+
 Save this as `quickstart.ts` and run `bun quickstart.ts`. It is the code of `examples/interop/quickstart.ts`, run by `bun run test:interop` (there the imports resolve to the local sources).
 
 ```ts
@@ -347,6 +349,7 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 | ---------------------------------------------------------- | ----------------------------------------------------------------- |
 | [`@afora/core`](https://www.npmjs.com/package/@afora/core) | The framework: from properties to outputs (this repository).      |
 | [`@afora/cli`](packages/cli/README.md)                     | The `afora` command line: check, generate, extract, mcp...        |
+| [`create-afora`](packages/create-afora/README.md)          | `bun create afora`: a project from a template, tested.            |
 | [`@afora/codegen`](packages/codegen/README.md)             | `afora.json` to TypeScript, and an application back to its spec.  |
 | [`@afora/mcp`](packages/mcp/README.md)                     | An MCP server that lets an agent build the domain.                |
 | [`@afora/hono`](packages/hono/README.md)                   | Serves the operations on Hono, with an optional OpenAPI document. |
