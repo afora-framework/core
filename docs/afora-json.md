@@ -315,6 +315,50 @@ The options are public: they are in `afora.json`, in the generated `application.
 | `unknown_key`             | A key other than `use` and `options`.                                                            |
 | `duplicate_name`          | The name of the service is also the name of a declaration.                                       |
 
+## Deployed applications as services
+
+A use case that calls another afora application already deployed (a payments backend, a catalog, a moderation service) names it in `remotes`, by the URL of its contracts. The reference is data: it is resolved to contracts, never to code.
+
+```json afora:partial
+"remotes": {
+	"payments": {
+		"spec": "https://payments.example.com/.afora/contracts",
+		"baseUrl": "https://payments.example.com",
+		"headers": { "authorization": { "env": "PAYMENTS_TOKEN", "prefix": "Bearer " } }
+	}
+}
+```
+
+- **`spec`** is where the contracts document is read: the `contracts` that an HTTP sink of that application serves ([Serving the contracts](outputs.md#serving-the-contracts)), or a JSON file of the project (`"./payments.contracts.json"`, relative to the spec, no `..`). Only `https:`, and `http:` to the machine itself (`localhost`, `127.0.0.1`, `[::1]`) for tests and local development. A URL with a user or a password in it is refused.
+- **`baseUrl`** is where the application is called: an `https:` URL under the same rules, or `{ "env": "PAYMENTS_URL" }`, read when it is called.
+- **`headers`** are sent with each call, each read from an environment variable of the caller (`{ "env": "NAME", "prefix"?: "Bearer " }`). A credential is named here and never written: a value given as text is `remote_credential`. `host`, `content-length`, `content-type`, `transfer-encoding` and `connection` are the transport's.
+
+A remote is a service of the application, under its own name: a use case lists it in `dependencies` (`"payments": "payments"`) and its hand-written `execute` calls `this.dependencies.payments.Charge({ ... })`, typed by the contracts. The name is lower camel case, other than `contracts`, `env`, `fetchTransport` and `remoteServiceOf`, and is not the name of a declaration or of a key of `services` (`duplicate_name`).
+
+**What `generate` does.** `afora generate` is the only command that reads the document. It fetches it as text (at most `--max-bytes`, 1 MB by default, within `--timeout`, 30 s by default; a redirect is followed only to the same origin), parses it as JSON, refuses it when a key holds or names code, then validates it as any spec, without catalogs. From it, it writes:
+
+- `<output.dir>/remotes/payments.contracts.ts`: one `contractOf` per use case with a route, as [`afora client`](cli.md#afora-client) writes them;
+- `<output.dir>/remotes/payments.ts`: `export const payments = remoteServiceOf("payments", contracts, { transport: fetchTransport({ baseUrl, headers }) })` ([Another application as a service](use-cases.md#another-application-as-a-service)), with the variables of `baseUrl` and `headers` read from `process.env` at each call;
+- `services: { payments: payments.factory }` in `application.ts`, so `describe()` lists the dependency;
+- the pin, `afora.remotes.lock.json` beside the spec (`<name>.remotes.lock.json` for another spec file): `{ "lockVersion": 1, "remotes": { "payments": { "spec", "sha256", "document" } } }`, the document it read with the sha256 of its JSON.
+
+The generated files and the pin are committed and reviewed like any generated code: a change of the remote is a diff in the repository, not a surprise at build time. A remote taken out of the spec takes its files and its pin with it at the next `generate`.
+
+**What reads the pin, and never the network.** `afora check` compares the pin with the spec (the same `spec`, a hash that matches the document, a document that is still valid) and with the files: the files generated from the pinned document must be those on disk, and each that differs is printed as a diff, with exit `1`. `afora generate --check` generates from the pin. `afora_spec_validate` and every tool of `@afora/mcp` read no network: `afora_generate` generates the services from the pin, and without one answers `remote_unpinned`, naming `afora generate`.
+
+**Not done, by decision.** Nothing is downloaded as TypeScript or JavaScript, nothing is passed to `import()`, `eval` or `new Function`, and nothing of the document is compiled: it is JSON validated against [`afora.schema.json`](../packages/codegen/afora.schema.json). A remote has no `import`. A remote document is refused with `remote_code`, and nothing is written, when a key at any depth (the names of `fields` aside) is `import`, `run`, `fn`, `use`, `handler`, `steps`, `implementation` or `extends`. A test reads the source of the fetch path to keep it free of `import(`, `eval` and `new Function`.
+
+| Issue                | When                                                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `invalid_remote_url` | `spec` or `baseUrl` is not `https:` (or `http:` to the machine itself), holds credentials, or is a file that leaves the project or is not `.json`. |
+| `remote_credential`  | A header given as text instead of `{ "env": "NAME" }`.                                                                               |
+| `remote_code`        | The document holds or names code (`import`, `run`, `steps`...), or the remote has an `import`.                                       |
+| `remote_unpinned`    | `check`, `generate --check` or `afora_generate` finds no pin, or none for this remote.                                               |
+| `remote_pin`         | The pin is of another `spec`, its hash does not match its document, or it pins a remote the spec no longer names.                    |
+| `invalid_remote`     | A remote, its `baseUrl`, `headers` or a header is not of the shapes above.                                                           |
+
+A fetch that fails, an answer over `--max-bytes`, past `--timeout`, not a 2xx, or a redirect to another origin (another host, `http:` from `https:`, `file:`) exits `1` and writes nothing: no file and no pin.
+
 ## Tracing
 
 `"trace"` is the tracer of the application (see [Tracing](tracing.md)), an import of one written by hand, such as `otelTracer()` of [`@afora/otel`](../packages/otel/README.md):
@@ -711,6 +755,7 @@ What the spec and the round trip do not cover. Each is reported by an issue or a
 - **Constructs the core does not describe.** A `change` on a plugin key and the order of `plugins` are not recovered.
 - **Entity methods are written by hand.** An entity with methods names its class with `implementation` (see [Entities with methods](#entities-with-methods)); a record with methods does the same (see [Entities with methods](#entities-with-methods)), and is extracted without its class unless `imports` maps it.
 - **Generated code needs TypeScript 5.5 or newer** to type-check.
+- **Remotes come back as services.** `extractSpec` of an application that binds a remote's service gives it back under `services` (with an `imports` entry), not as `remotes`: the URL of the contracts is not in the application.
 - **Extension by path.** `"extends": ["../auth/afora.json", "@acme/auth"]` takes the declarations of other specs; the same name for different declarations is a conflict, and the same declaration reached twice is registered once. The generated `application.ts` extends their `App`. A package that a workspace links into `node_modules` (`packages/lib` as `@acme/lib`) is extended by its name:
 
   ```text
