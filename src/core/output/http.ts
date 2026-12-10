@@ -1,5 +1,6 @@
 import { jwtOf, jwtOptionsIssue, VERSION_CLAIM } from "../auth/jwt";
 import { Exception } from "../exception/exception";
+import { stripUndeclared } from "../parse/strip";
 import { inspectRepository } from "../repository/state";
 import { respondedWith, responseJsonOf } from "../use-case/response";
 import { HEADER_NAME } from "../use-case/route";
@@ -10,8 +11,10 @@ import { coerceTextValues } from "./coerce";
 import { contractsDocumentFrom, DEFAULT_CONTRACTS_PATH } from "./contracts";
 import {
 	InvalidOutputStage,
+	InvalidWebhookSignature,
 	Unauthenticated,
 	UndeclaredStatus,
+	WebhookSecretMissing,
 } from "./exceptions";
 import {
 	contentMismatchOf,
@@ -49,6 +52,14 @@ import type {
 	OperationDescriptor,
 	StageContext,
 } from "./types/output.interface";
+import {
+	secretsOf,
+	verifyWebhook,
+	type WebhookOptions,
+	webhookRouteIssue,
+	webhooksIssue,
+	withWebhooks,
+} from "./webhook";
 
 type Obj = Record<string, unknown>;
 
@@ -72,6 +83,7 @@ export const HTTP_OPTION_KEYS = [
 	"maxParts",
 	"context",
 	"auth",
+	"webhooks",
 ] as const;
 
 /**
@@ -96,7 +108,11 @@ export function httpOptionsIssue(
 	) {
 		return `Expected ${where}.maxParts to be a whole number, 1 or more.`;
 	}
-	const { docs, contracts, context, auth } = given;
+	const { docs, contracts, context, auth, webhooks } = given;
+	if (webhooks !== undefined) {
+		const bad = webhooksIssue(webhooks, `${where}.webhooks`);
+		if (bad) return bad;
+	}
 	if (contracts !== undefined) {
 		if (!isObject(contracts)) {
 			return `Expected ${where}.contracts to be an object: { path?, access?, include? }.`;
@@ -440,6 +456,16 @@ export function compileRoutes(
 	const contextHeaders = options.context?.headers ?? {};
 	const contextVariables = options.context?.variables ?? {};
 	const requestIdHeader = requestIdHeaderOf(options);
+	const webhooks = options.webhooks ?? {};
+	for (const id of Object.keys(webhooks)) {
+		const reason =
+			webhookRouteIssue(id, routes.get(id), `${source}.webhooks`) ??
+			(settings.bytes === true
+				? undefined
+				: `${source}.webhooks["${id}"] needs the body as it was received, and the requests of ${source} have no bytes(): a body re-encoded from parsed text is not what was signed.`);
+		if (reason) throw new InvalidOutputStage({ source, details: { reason } });
+	}
+	const decoder = new TextDecoder();
 
 	const idOf = (request: Pick<HttpRequest, "header"> | undefined): string => {
 		const sent = request?.header(requestIdHeader as string);
@@ -536,9 +562,61 @@ export function compileRoutes(
 		const hasContext = operation.context !== undefined;
 		// An input with a file is read from a multipart body when one is sent.
 		const takesFiles = body && fileKeysOf(operation.input).length > 0;
+		const webhook: WebhookOptions | undefined = Object.hasOwn(
+			webhooks,
+			operation.id,
+		)
+			? webhooks[operation.id]
+			: undefined;
 
 		const handle = async (request: HttpRequest): Promise<HttpResult> => {
 			try {
+				// A webhook: the signature over the bytes as sent, before
+				// anything else reads the request. Its text replaces `text()`.
+				let signed: string | undefined;
+				if (webhook) {
+					const bytes = await (
+						request.bytes as NonNullable<HttpRequest["bytes"]>
+					).call(request);
+					const secrets = secretsOf(webhook, settings.bindings?.(request));
+					if (secrets.length === 0) {
+						return fail(
+							new WebhookSecretMissing({
+								source,
+								details: { variables: [webhook.secret.env].flat() },
+							}),
+							undefined,
+							request,
+						);
+					}
+					const reason = await verifyWebhook(webhook, secrets, {
+						header: (name) => request.header(name.toLowerCase()),
+						body: bytes,
+					});
+					if (reason) {
+						// A 401, unless the output `statuses` say otherwise.
+						return fail(
+							new InvalidWebhookSignature({
+								source,
+								details: { scheme: webhook.scheme, reason },
+							}),
+							undefined,
+							request,
+							401,
+						);
+					}
+					signed = decoder.decode(bytes);
+					if (webhook.unknownKeys === "strip" && signed.trim() !== "") {
+						try {
+							signed = JSON.stringify(
+								stripUndeclared(operation.input, JSON.parse(signed)),
+							);
+						} catch {
+							// Not JSON: the route answers the 400 of an invalid body.
+						}
+					}
+				}
+
 				// Nothing is made for a request that the route does not need.
 				let cookies: Map<string, string> | undefined;
 				let principal: Principal | null | undefined;
@@ -557,7 +635,11 @@ export function compileRoutes(
 				}
 
 				let input: unknown;
-				if (takesFiles && isMultipart(request.header("content-type"))) {
+				if (
+					takesFiles &&
+					signed === undefined &&
+					isMultipart(request.header("content-type"))
+				) {
 					if (request.form === undefined) {
 						return problem(
 							{
@@ -618,7 +700,7 @@ export function compileRoutes(
 					if (type !== undefined && !isJson(type)) {
 						return problem(unsupportedBody, 415, request);
 					}
-					const text = await request.text();
+					const text = signed ?? (await request.text());
 					if (text.trim() !== "" && type === undefined) {
 						return problem(unsupportedBody, 415, request);
 					}
@@ -783,8 +865,12 @@ export function compileRoutes(
 			...(servers ? { servers } : {}),
 			...(routing as RouteOptions),
 		}).build(operations, context);
+		const served =
+			Object.keys(webhooks).length > 0
+				? withWebhooks(document, webhooks, routes)
+				: document;
 		const text = JSON.stringify(
-			settings.document ? settings.document(document) : document,
+			settings.document ? settings.document(served) : served,
 		);
 		const headers = Object.freeze({ "content-type": JSON_TYPE });
 		docs = Object.freeze({

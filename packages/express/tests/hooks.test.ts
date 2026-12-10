@@ -99,6 +99,140 @@ describe("express sink: a multipart body", () => {
 	});
 });
 
+describe("express sink: a webhook body", () => {
+	const github = "x-hub-signature-256";
+	const signed = async (body: string) => {
+		const key = await crypto.subtle.importKey(
+			"raw",
+			new TextEncoder().encode("express-secret"),
+			{ name: "HMAC", hash: "SHA-256" },
+			false,
+			["sign"],
+		);
+		const signature = new Uint8Array(
+			await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)),
+		);
+		return `sha256=${[...signature].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+	};
+	const app = (
+		parser?: ReturnType<typeof createExpress.json>,
+		options: ExpressOptions = {},
+		own = true,
+	) => {
+		const mine = createExpress();
+		if (parser) mine.use(parser);
+		return outputOf({
+			name: "Api",
+			commands: [Api],
+			pipe: [
+				express(
+					{
+						...options,
+						webhooks: {
+							"Api.whoami": {
+								scheme: "github",
+								secret: { env: "EXPRESS_WEBHOOK_SECRET" },
+							},
+						},
+					},
+					own ? { app: mine } : {},
+				),
+			],
+		}).build();
+	};
+	afterEach(() => {
+		delete process.env.EXPRESS_WEBHOOK_SECRET;
+	});
+	const large = (size: number) =>
+		JSON.stringify({ note: "x".repeat(size - 12) });
+
+	test("a signed body of 150 KB is verified and served (#329)", async () => {
+		process.env.EXPRESS_WEBHOOK_SECRET = "express-secret";
+		const body = large(150 * 1024);
+		for (const own of [true, false]) {
+			const served = await call(app(undefined, {}, own), "/whoami", {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					[github]: await signed(body),
+				},
+				body,
+			});
+			expect(served.status).toBe(200);
+		}
+	});
+
+	test("a body over bodyLimit is a 413 problem, with or without an app of its own (#329)", async () => {
+		process.env.EXPRESS_WEBHOOK_SECRET = "express-secret";
+		for (const [size, options] of [
+			[2 * 1024 * 1024, {}],
+			[4096, { bodyLimit: 1024 }],
+		] as const) {
+			const body = large(size);
+			for (const own of [true, false]) {
+				const served = await call(app(undefined, options, own), "/whoami", {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						[github]: await signed(body),
+					},
+					body,
+				});
+				expect(served.status).toBe(413);
+				expect(served.headers.get("content-type")).toBe(
+					"application/problem+json",
+				);
+				expect(((await served.json()) as { title: string }).title).toBe(
+					"RequestBodyTooLarge",
+				);
+			}
+		}
+	});
+
+	test("bodyLimit is validated when the stage is made (#329)", () => {
+		for (const bodyLimit of [0, 1.5, "1mb"]) {
+			expect(() => express({ bodyLimit } as unknown as ExpressOptions)).toThrow(
+				"express.bodyLimit",
+			);
+		}
+		expect(() => express({ bodyLimit: 2048 })).not.toThrow();
+	});
+
+	test("is verified from the bytes as sent, kept by express.raw() or read from the stream (#329)", async () => {
+		process.env.EXPRESS_WEBHOOK_SECRET = "express-secret";
+		const body = '{ "note":  "spaced as sent" }';
+		for (const parser of [undefined, createExpress.raw({ type: "*/*" })]) {
+			const served = await call(app(parser), "/whoami", {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					[github]: await signed(body),
+				},
+				body,
+			});
+			expect(served.status).toBe(200);
+			expect(await served.json()).toEqual({ note: "spaced as sent" });
+		}
+	});
+
+	test("already parsed by express.json() is a 500 RawBodyAlreadyRead, never verified re-serialized (#329)", async () => {
+		process.env.EXPRESS_WEBHOOK_SECRET = "express-secret";
+		const body = '{"note":"n"}';
+		const served = await call(app(createExpress.json()), "/whoami", {
+			method: "POST",
+			headers: {
+				"content-type": "application/json",
+				[github]: await signed(body),
+			},
+			body,
+		});
+		expect(served.status).toBe(500);
+		expect(((await served.json()) as { title: string }).title).toBe(
+			"RawBodyAlreadyRead",
+		);
+	});
+});
+
 describe("express sink: hooks", () => {
 	test("middlewares run before the routes, and may answer", async () => {
 		const order: string[] = [];

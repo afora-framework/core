@@ -89,7 +89,7 @@ const customer = Customer.safeParse(
 );
 ```
 
-The `webhooks` option of [`@afora/hono`](../packages/hono/README.md#webhooks) does this with `unknownKeys: "strip"`.
+The [`webhooks` option](outputs.md#webhooks) of the HTTP sinks does this with `unknownKeys: "strip"`.
 
 `Record.safeParse` builds the instance through the class constructor, so a subclass that normalizes its input, or throws its own exception, is honored: what `new User(value)` accepts, `User.safeParse(value)` accepts, and an error thrown by the constructor becomes an issue (code `invalid_value`, path `[]`) instead of escaping. An instance of the class is returned as it is. The constructor always runs, for any class (the one `recordOf` returns, a subclass with or without a constructor of its own, an entity), since only the constructor can tell what the record is. What `safeParse` saves is the exception of a value the record rejects: the record it is building hands its issues over without building the exception `new` throws for them, with its stack and its trace, which nobody would read. Records built by `new`, inside a constructor included, throw as they always do.
 

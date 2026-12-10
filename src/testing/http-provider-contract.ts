@@ -1,9 +1,11 @@
 import type { Authenticator, HttpOptions, SinkStage } from "../adapters";
+import { currentTime } from "../core/clock";
 import {
 	blueprintOf,
 	commandOf,
 	ExceptionLayers,
 	exceptionOf,
+	InvalidOutputStage,
 	outputOf,
 	recordOf,
 	useCaseOf,
@@ -230,6 +232,71 @@ function operations() {
 	});
 }
 
+/** The variable that holds the secret of the webhook cases, and one never set. */
+const WEBHOOK_SECRET_ENV = "AFORA_CONTRACT_WEBHOOK_SECRET";
+const WEBHOOK_UNSET_ENV = "AFORA_CONTRACT_WEBHOOK_UNSET";
+const WEBHOOK_SECRET = "whsec_contract_secret";
+
+/** The operations of the webhook cases; `runs` counts the calls that reached the use case. */
+function webhookOperations(runs: { count: number }) {
+	class Paid extends useCaseOf({
+		name: "ContractPaid",
+		blueprint: blueprintOf((ctx) => ({
+			type: ctx.string,
+			amount: ctx.integer,
+		})),
+		response: blueprintOf((ctx) => ({ type: ctx.string, amount: ctx.integer })),
+		route: { method: "post", path: "/hooks/paid" },
+	}) {
+		override async execute() {
+			runs.count++;
+			return { type: this.input.type, amount: this.input.amount };
+		}
+	}
+	class Tenant extends useCaseOf({
+		name: "ContractTenantPaid",
+		blueprint: blueprintOf((ctx) => ({ tenant: ctx.string, type: ctx.string })),
+		response: blueprintOf((ctx) => ({ type: ctx.string })),
+		route: { method: "post", path: "/hooks/{tenant}/paid" },
+	}) {
+		override async execute() {
+			runs.count++;
+			return { type: this.input.type };
+		}
+	}
+	return commandOf({
+		name: "ContractHooks",
+		useCases: { paid: Paid, tenant: Tenant },
+	});
+}
+
+/** The `Stripe-Signature` header of `body`: HMAC-SHA256 of `"<t>.<body>"`, with Web Crypto. */
+async function stripeSignature(
+	body: string,
+	secret: string,
+	timestamp: number,
+): Promise<string> {
+	const encoder = new TextEncoder();
+	const key = await crypto.subtle.importKey(
+		"raw",
+		encoder.encode(secret),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"],
+	);
+	const signature = new Uint8Array(
+		await crypto.subtle.sign(
+			"HMAC",
+			key,
+			encoder.encode(`${timestamp}.${body}`),
+		),
+	);
+	const hex = [...signature]
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("");
+	return `t=${timestamp},v1=${hex}`;
+}
+
 /** A value `ctx.password` accepts: the argon2 hash of a password. */
 async function hashed(): Promise<string> {
 	return "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$4VbQ3OqJ7xk8Y0mG0iZ1c2k1m2Qe0sQeJ7xk8Y0mG0i";
@@ -286,10 +353,11 @@ export function httpProviderContract<Server>(
 			}>,
 		) => Promise<void>,
 		hooks: { authenticator?: Authenticator } = { authenticator },
+		commands: readonly ReturnType<typeof commandOf>[] = [operations()],
 	) => {
 		const server = outputOf({
 			name: "Contract",
-			commands: [operations()],
+			commands: [...commands],
 			statuses: { ContractRejected: 409, ContractUpstream: 502 },
 			pipe: [settings.sink(options, hooks)],
 		}).build();
@@ -766,6 +834,207 @@ export function httpProviderContract<Server>(
 					]);
 				},
 			);
+		});
+	});
+
+	describe(`${name}: HTTP provider contract, webhooks`, () => {
+		const stripe = (env: string) => ({
+			"ContractHooks.paid": {
+				scheme: "stripe" as const,
+				secret: { env },
+				unknownKeys: "strip" as const,
+			},
+		});
+		/** Runs `body` with the secret set, and counts the calls of the use case. */
+		const withWebhook = async (
+			env: string,
+			body: (
+				send: (
+					text: string,
+					headers: Record<string, string>,
+				) => Promise<{ status: number; json: unknown }>,
+				runs: { count: number },
+			) => Promise<void>,
+		) => {
+			const variables = (
+				globalThis as {
+					process?: { env?: Record<string, string | undefined> };
+				}
+			).process?.env;
+			const saved = variables?.[WEBHOOK_SECRET_ENV];
+			if (variables) variables[WEBHOOK_SECRET_ENV] = WEBHOOK_SECRET;
+			const runs = { count: 0 };
+			try {
+				await withServer(
+					{
+						webhooks: stripe(env),
+						docs: { path: "/openapi.json", info: { title: "C", version: "1" } },
+					},
+					(send) =>
+						body(async (text, headers) => {
+							const sent = await send("POST", "/hooks/paid", {
+								headers,
+								body: text,
+							});
+							return { status: sent.status, json: sent.json };
+						}, runs),
+					{},
+					[webhookOperations(runs)],
+				);
+			} finally {
+				if (variables) {
+					if (saved === undefined) delete variables[WEBHOOK_SECRET_ENV];
+					else variables[WEBHOOK_SECRET_ENV] = saved;
+				}
+			}
+		};
+		// The time the sink verifies against: the clock of the core.
+		const now = () => Math.floor(currentTime() / 1000);
+		const event = JSON.stringify({
+			id: "evt_1",
+			type: "payment.succeeded",
+			amount: 1200,
+		});
+
+		it("runs the operation on a good signature, undeclared keys stripped (#329)", async () => {
+			await withWebhook(WEBHOOK_SECRET_ENV, async (send, runs) => {
+				const sent = await send(event, {
+					"stripe-signature": await stripeSignature(
+						event,
+						WEBHOOK_SECRET,
+						now(),
+					),
+				});
+				expect(sent.status).toBe(200);
+				expect(sent.json).toEqual({ type: "payment.succeeded", amount: 1200 });
+				expect(runs.count).toBe(1);
+			});
+		});
+
+		it("answers a bad signature, a stale timestamp and a modified body with 401, before the use case runs (#329)", async () => {
+			await withWebhook(WEBHOOK_SECRET_ENV, async (send, runs) => {
+				const refused = [
+					// Signed with another secret.
+					await send(event, {
+						"stripe-signature": await stripeSignature(
+							event,
+							"whsec_other",
+							now(),
+						),
+					}),
+					// Signed long ago.
+					await send(event, {
+						"stripe-signature": await stripeSignature(
+							event,
+							WEBHOOK_SECRET,
+							now() - 3600,
+						),
+					}),
+					// Signed, then changed on the way.
+					await send(event.replace("1200", "9999"), {
+						"stripe-signature": await stripeSignature(
+							event,
+							WEBHOOK_SECRET,
+							now(),
+						),
+					}),
+					// Not signed at all.
+					await send(event, {}),
+				];
+				for (const sent of refused) {
+					expect(sent.status).toBe(401);
+					const problem = sent.json as { title: string; detail: string };
+					expect(problem.title).toBe("InvalidWebhookSignature");
+					// The caller is never told which check failed.
+					expect(problem.detail).toBe(
+						"The webhook signature is missing, invalid or expired.",
+					);
+				}
+				expect(runs.count).toBe(0);
+			});
+		});
+
+		it("answers a missing secret with 500, before the use case runs (#329)", async () => {
+			await withWebhook(WEBHOOK_UNSET_ENV, async (send, runs) => {
+				const sent = await send(event, {
+					"stripe-signature": await stripeSignature(
+						event,
+						WEBHOOK_SECRET,
+						now(),
+					),
+				});
+				expect(sent.status).toBe(500);
+				const problem = sent.json as { title: string; detail: string };
+				expect(problem.title).toBe("WebhookSecretMissing");
+				expect(problem.detail).toBe("Internal error.");
+				expect(runs.count).toBe(0);
+			});
+		});
+
+		it("documents the signature header and the 401 of a webhook route (#329)", async () => {
+			await withServer(
+				{
+					webhooks: stripe(WEBHOOK_SECRET_ENV),
+					docs: { path: "/openapi.json", info: { title: "C", version: "1" } },
+				},
+				async (send) => {
+					const docs = await send("GET", "/openapi.json");
+					const paid = (
+						docs.json as {
+							paths: Record<
+								string,
+								{
+									post: {
+										parameters?: { name: string; in: string }[];
+										responses: object;
+										"x-afora-webhook"?: unknown;
+									};
+								}
+							>;
+						}
+					).paths["/hooks/paid"]?.post;
+					expect(paid?.parameters?.map((parameter) => parameter.name)).toEqual([
+						"Stripe-Signature",
+					]);
+					expect(Object.keys(paid?.responses ?? {}).includes("401")).toBe(true);
+					expect(paid?.["x-afora-webhook"]).toEqual({ scheme: "stripe" });
+				},
+				{},
+				[webhookOperations({ count: 0 })],
+			);
+		});
+
+		it("throws at build for a webhook route with a path parameter (#329)", () => {
+			const build = () =>
+				outputOf({
+					name: "Contract",
+					commands: [webhookOperations({ count: 0 })],
+					pipe: [
+						settings.sink(
+							{
+								webhooks: {
+									"ContractHooks.tenant": {
+										scheme: "stripe",
+										secret: { env: WEBHOOK_SECRET_ENV },
+									},
+								},
+							},
+							{},
+						),
+					],
+				}).build();
+			let thrown: unknown;
+			try {
+				build();
+			} catch (error) {
+				thrown = error;
+			}
+			expect(thrown instanceof InvalidOutputStage).toBe(true);
+			expect(
+				String((thrown as Error | undefined)?.message).includes(
+					'reads the input keys "tenant" from the path',
+				),
+			).toBe(true);
 		});
 	});
 }

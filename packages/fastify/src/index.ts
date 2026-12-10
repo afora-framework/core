@@ -19,9 +19,10 @@ import Fastify, {
 /**
  * The options of the `fastify` sink: those of every sink that serves HTTP
  * (`basePath`, `route`, `responses`, `requestId`, `security`, `docs`,
- * `contracts`, `debug`, `context`, `auth`). JSON, so the stage can live in an
- * `afora.json`. The `variables` of `context` are properties a hook set on
- * the request (`request.tenant`, after `decorateRequest`).
+ * `contracts`, `debug`, `maxParts`, `context`, `auth`, `webhooks`). JSON, so
+ * the stage can live in an `afora.json`. The `variables` of `context` are
+ * properties a hook set on the request (`request.tenant`, after
+ * `decorateRequest`).
  */
 export type FastifyOptions = HttpOptions;
 
@@ -83,6 +84,14 @@ class FastifyHttpRequest implements HttpRequest {
 	}
 	header(name: string) {
 		return first(this.native.headers[name]);
+	}
+	bytes() {
+		const { body } = this.native;
+		// The routes of `webhooks` keep the body as its bytes; any other
+		// body was read as text, which is not what was signed.
+		if (body instanceof Uint8Array) return body;
+		if (body === undefined || body === null) return new Uint8Array();
+		throw new TypeError("The body of this route was not kept as bytes.");
 	}
 	text() {
 		const { body } = this.native;
@@ -146,6 +155,7 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 	build: (operations, options, context, hooks) => {
 		const table = compileRoutes(operations, options, context, {
 			source: "fastify",
+			bytes: true,
 			...(hooks?.authenticator ? { authenticator: hooks.authenticator } : {}),
 			...(hooks?.repositories ? { repositories: hooks.repositories } : {}),
 		});
@@ -158,6 +168,7 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 				send(reply, table.failure(error, { request: requestOf(request) })),
 			);
 		}
+		const webhooks = options.webhooks ?? {};
 		app.register(async (scope) => {
 			// The table parses the body: here it stays the text that was sent.
 			scope.removeAllContentTypeParsers();
@@ -176,12 +187,36 @@ export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({
 			for (const middleware of hooks?.middlewares ?? []) {
 				scope.addHook("onRequest", middleware);
 			}
+			const verified = table.routes.filter((route) =>
+				Object.hasOwn(webhooks, route.operation.id),
+			);
 			for (const route of table.routes) {
+				if (verified.includes(route)) continue;
 				scope.route({
 					method: route.method.toUpperCase() as "GET",
 					url: fastifyPath(route.path),
 					handler: async (request, reply) =>
 						send(reply, await route.handle(requestOf(request))),
+				});
+			}
+			// The routes of `webhooks` verify the bytes as sent: whatever the
+			// content type, their body is kept as a buffer.
+			if (verified.length > 0) {
+				scope.register(async (raw) => {
+					raw.removeAllContentTypeParsers();
+					raw.addContentTypeParser(
+						"*",
+						{ parseAs: "buffer" },
+						(_request, body, done) => done(null, body),
+					);
+					for (const route of verified) {
+						raw.route({
+							method: route.method.toUpperCase() as "GET",
+							url: fastifyPath(route.path),
+							handler: async (request, reply) =>
+								send(reply, await route.handle(requestOf(request))),
+						});
+					}
 				});
 			}
 			// The OpenAPI document and the contracts, when the options serve them.

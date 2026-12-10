@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 614 exports.
+Tier: stable. 616 exports.
 
 ### Access
 
@@ -1661,6 +1661,15 @@ A step of a use case is invalid: at declaration (`useCaseOf({ steps })`),
 or while the steps run (a `change` or `invoke` on something that is not a
 record or has no such member, or `args` that a `run`'s `params` reject).
 `details.index` is the position of the step.
+
+### InvalidWebhookSignature
+
+*const* · tier: stable · `import { InvalidWebhookSignature } from "@afora/core"`
+
+A webhook request whose signature is missing, malformed, expired or wrong
+(401, unless the output `statuses` say otherwise). The message never says
+which: `details.reason` does, and reaches the caller only in the `trace`
+of a `debug` problem, so a sender cannot probe which check failed.
 
 ### Ip
 
@@ -3631,6 +3640,12 @@ A UUID of any version, in lower case.
 *type* · tier: stable · `import type { VersionedIdentity } from "@afora/core"`
 
 `Identity`, with `version` when `Versioned` is `true`.
+
+### WebhookSecretMissing
+
+*const* · tier: stable · `import { WebhookSecretMissing } from "@afora/core"`
+
+None of the variables that hold a webhook secret is set (500: configuration).
 
 ### applicationOf
 
@@ -5606,7 +5621,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 100 exports.
+Tier: adapters. 107 exports.
 
 ### ApplicationDescription
 
@@ -6091,6 +6106,40 @@ What a use case depends on, by the name it has in the application.
 
 A use case: its metadata, fields and what it depends on.
 
+### WEBHOOK_SCHEMES
+
+*const* · tier: adapters · `import { WEBHOOK_SCHEMES } from "@afora/core/adapters"`
+
+The signature schemes the `webhooks` option of the HTTP sinks verifies.
+Each one signs the body: a shared token in a header is not offered, since
+it does not bind what was sent.
+
+### WebhookFailure
+
+*type* · tier: adapters · `import type { WebhookFailure } from "@afora/core/adapters"`
+
+Why a request failed verification; never sent to the caller without `debug`.
+
+### WebhookOptions
+
+*interface* · tier: adapters · `import type { WebhookOptions } from "@afora/core/adapters"`
+
+The verification of one webhook route, the value of each entry of the
+`webhooks` option of the HTTP sinks. JSON, so it can live in an
+`afora.json`.
+
+### WebhookRequest
+
+*interface* · tier: adapters · `import type { WebhookRequest } from "@afora/core/adapters"`
+
+What `verifyWebhook` reads of a request.
+
+### WebhookScheme
+
+*type* · tier: adapters · `import type { WebhookScheme } from "@afora/core/adapters"`
+
+One of {@link WEBHOOK_SCHEMES}: how a webhook request is signed.
+
 ### chosenStatusOf
 
 *function* · tier: adapters · `import { chosenStatusOf } from "@afora/core/adapters"`
@@ -6400,6 +6449,12 @@ export const smtpMail = (options: { host: string; port?: number }) =>
 
 **Throws** {
 
+### signatureHeadersOf
+
+*function* · tier: adapters · `import { signatureHeadersOf } from "@afora/core/adapters"`
+
+The headers a scheme reads, as written in the OpenAPI document.
+
 ### sinkOf
 
 *function* · tier: adapters · `import { sinkOf } from "@afora/core/adapters"`
@@ -6447,6 +6502,14 @@ or a delete its children restrict; 401 for
 `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 422 for a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
+
+### verifyWebhook
+
+*function* · tier: adapters · `import { verifyWebhook } from "@afora/core/adapters"`
+
+Whether `request` is signed by one of `secrets` under `options.scheme`:
+`undefined` when it is, else why not. Uses Web Crypto only, so it runs on
+Bun, Node and Workers; signatures are compared by `crypto.subtle.verify`.
 
 ## @afora/core/experimental
 

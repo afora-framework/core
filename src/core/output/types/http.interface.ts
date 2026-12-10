@@ -5,6 +5,7 @@ import type {
 	OpenAPISinkOptions,
 	RouteOptions,
 } from "../openapi-sink";
+import type { WebhookOptions } from "../webhook";
 import type { OperationDescriptor } from "./output.interface";
 
 /**
@@ -94,6 +95,17 @@ export interface HttpOptions extends RouteOptions {
 			readonly versionFrom: string;
 		};
 	};
+	/**
+	 * Operations that receive webhooks, by operation id: the signature of each
+	 * request is verified over the raw body (`request.bytes()`) before
+	 * anything is parsed, and a request that fails is a 401
+	 * `InvalidWebhookSignature` problem (a 500 `WebhookSecretMissing` when no
+	 * secret is set). Every input key comes from the signed body: a webhook
+	 * route that reads one from the path, the query, a header or a cookie, or
+	 * that has no body, throws `InvalidOutputStage` at build, and so does one
+	 * on a sink whose requests have no `bytes`. See {@link WebhookOptions}.
+	 */
+	readonly webhooks?: { readonly [operationId: string]: WebhookOptions };
 }
 
 /**
@@ -120,6 +132,14 @@ export interface HttpRequest {
 	 * says it sends one; a server without it answers such a request with 415.
 	 */
 	form?(): Promise<FormParts>;
+	/**
+	 * The body, byte for byte as it was received. Called at most once, in
+	 * place of `text`, by a route of the `webhooks` option, whose signature
+	 * covers those bytes: a sink whose requests lack it cannot serve one
+	 * (`InvalidOutputStage` at build), since a body re-encoded from parsed
+	 * text would not be the bytes that were signed.
+	 */
+	bytes?(): Uint8Array | Promise<Uint8Array>;
 	/** A value a middleware of the server set for this request, by name. */
 	variable?(name: string): unknown;
 	/** The request of the server itself, for an authenticator that needs it. */
@@ -212,4 +232,18 @@ export interface CompileRoutesSettings {
 	readonly repositories?: Readonly<Record<string, unknown>>;
 	/** Changes the OpenAPI document before it is served (a sink with routes of its own kind). */
 	readonly document?: (document: unknown) => unknown;
+	/**
+	 * Whether the requests of the sink have `bytes`. A route of the
+	 * `webhooks` option needs the raw body: without it, one throws
+	 * `InvalidOutputStage` at build.
+	 */
+	readonly bytes?: boolean;
+	/**
+	 * The bindings of a request, where the secrets of the `webhooks` option
+	 * are looked up first (the `env` of a Workers request); then
+	 * `process.env`, when the runtime has one.
+	 */
+	readonly bindings?: (
+		request: HttpRequest,
+	) => Readonly<Record<string, unknown>> | undefined;
 }
