@@ -10,6 +10,12 @@
 - Each call sends the request id of the use case call in `x-request-id` (`requestId: "<header>"` names another, `false` sends none): the `requestId` of the context of the call, else one made for the call and shared by its remote calls. The callee reads it into its context with `context.headers` of its HTTP sink, and the logger of the caller writes a `remote-service` line (debug) per call with the service, the call, the request id, the outcome and the time.
 - The types `RemoteService<Contracts>` and `RemoteServiceOptions`. Stable, as `clientOf` and `serviceOf` are.
 
+### Contract tests for properties and use case plugins (#323)
+
+- `propertyContract(runner, Property, { valid, invalid, stored? })` in `@afora/core/testing` checks a property against what records, stores and schema tools rely on: valid inputs construct and parse to the same value with `safeParse` and `~standard.validate`; the stored value is accepted again unchanged, as reading a row back does (a `preHandle` that hashes again fails here, naming the property), and so is what the `convert` of a `PropertyInput` gives; invalid inputs throw `InvalidPropertyValue` (or another exception of layer `property`, `PropertyRequired` for `undefined`) and parse to issues without throwing; `demo()` is valid; `with(...)` keeps the flags and the static members; a sensitive property is masked by `toJSON()` of a record; and `jsonSchemaOf` accepts the JSON of every stored value. Every Std property passes it.
+- `useCasePluginContract(runner, plugin, { target, options?, missing? })` checks a use case plugin: the shape of `toJSON()`, one class per repository and equal options and its `useCaseOriginOf`, a class that registers in an application which describes it, `UseCaseUnavailable` with `details.missing` for a repository that lacks what `requires` names, `InvalidUseCasePlugin` for options that are not a plain object, and `resolve` of a catalog by name and by `name@version`. Every plugin of `StdUseCases` passes it.
+- Both follow the calling convention of `providerContract` (`ContractRunner` first), import nothing of the Std catalog and use only Web APIs. The types `PropertyContractOptions` and `UseCasePluginContractOptions`. A case added later is a minor change, listed here, since it can fail a package that passed before. See [Properties and use case plugins](docs/testing.md#properties-and-use-case-plugins); the custom property recipe and [Plugins](docs/use-cases.md#plugins) run them.
+
 ## 27.1.0-beta.2 — 2026-12-09
 
 ### Contracts served by the backend (#311)

@@ -781,4 +781,17 @@ The second type argument is the call signature of `make`. TypeScript cannot deri
 
 `useCaseCatalogOf(...plugins)` groups plugins by name (`InvalidUseCasePlugin` for two with one name): `catalog.plugins`, `catalog.list`, `catalog.context` (the `make` of each, by name) and `catalog.resolve("get")` or `("get@1.0.0")`, which throws `UnknownUseCasePlugin` or `IncompatibleUseCasePlugin` (same major version, not older; same minor below 1.0.0). `isUseCasePlugin` and `isUseCaseCatalog` identify them, and `plugin.toJSON()` gives `{ kind: "use-case-plugin", name, version, description?, requires }`.
 
+A plugin checks what every plugin promises with `useCasePluginContract` of `@afora/core/testing`: the shape of `toJSON()`, one class per repository and equal options and its `useCaseOriginOf`, a class that registers in an application, `UseCaseUnavailable` with `details.missing` for a repository that lacks what `requires` names, `InvalidUseCasePlugin` for options that are not a plain object, and `resolve` of a catalog. It takes the functions of the test runner, the plugin and a factory of fresh repositories it can serve (see [Testing](testing.md#properties-and-use-case-plugins)):
+
+<!-- docs:code continue -->
+```ts
+import { describe, expect, it } from "bun:test";
+import { useCasePluginContract } from "@afora/core/testing";
+
+useCasePluginContract({ describe, it, expect }, get, {
+	target: () => repositoryOf({ entity: Post, actions: ["findById"] }),
+	options: [{}, { name: "ReadPost" }],
+});
+```
+
 `UseCaseEntityNotFound`, `UseCaseEntityConflict` and `UseCaseInvalidCredentials` are exceptions for plugins to throw by default; `statusOf` gives them 404, 409 and 401. Being exported by the package, they need no registration in an application.

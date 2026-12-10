@@ -6628,7 +6628,7 @@ who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 
 ## @afora/core/testing
 
-Tier: testing. 33 exports.
+Tier: testing. 37 exports.
 
 ### ClockSpan
 
@@ -6692,6 +6692,12 @@ A publisher that keeps what it is given, for tests.
 property with no `default` (so no sample), or a unique key whose sample
 has no valid numbered form. `key` is its path (`"lines.0.code"`); give the
 value in the overrides, or a `sequence` in the defaults of the factory.
+
+### PropertyContractOptions
+
+*interface* · tier: testing · `import type { PropertyContractOptions } from "@afora/core/testing"`
+
+What {@link propertyContract} takes besides the runner and the property.
 
 ### ProviderContractOptions
 
@@ -6760,6 +6766,12 @@ The options of `testApplicationOf`.
 
 `expectEvents` found other events than the names it was given; the message
 lists both, in order.
+
+### UseCasePluginContractOptions
+
+*interface* · tier: testing · `import type { UseCasePluginContractOptions } from "@afora/core/testing"`
+
+What {@link useCasePluginContract} takes besides the runner and the plugin.
 
 ### eventsOf
 
@@ -6907,6 +6919,57 @@ It starts at `start` (2026-01-01T00:00:00.000Z by default).
 
 A publisher for `applicationOf({ publishers })` in tests: it keeps each
 `{ topic, event }` it is given in `published`.
+
+### propertyContract
+
+*function* · tier: testing · `import { propertyContract } from "@afora/core/testing"`
+
+The contract test of a property (made by `propertyOf`, refined by `with`
+or extending one): the promises a record, a store and the schema tools
+rely on, each as a case of `runner`.
+
+- each `valid` input constructs, and `safeParse` and `~standard.validate`
+  give the same value, with no issue;
+- the value it stores is accepted again and stays equal
+  (`new P(new P(x).value).value`), as reading a row back does; for a
+  property with a `PropertyInput`, what `convert` gives for the demo value
+  of `accepts` is accepted by the property;
+- each `invalid` input makes the constructor throw `InvalidPropertyValue`
+  (`PropertyRequired` for `undefined` on a required property), and
+  `safeParse` and `~standard.validate` give issues without throwing;
+- `demo()` and `new P(Demo)` give an accepted value, when the property has
+  a `default` or `examples`;
+- `P.with({ description })` keeps `optional`, `sensitive`, `unique` and
+  the static members of `P`;
+- a sensitive property is masked by `toJSON()` of a record that holds it;
+- the JSON Schema of a blueprint with the property (`jsonSchemaOf`)
+  accepts the JSON of every value it stores.
+
+`stored` adds pairs of an input and the value it must be stored as. A
+failure names the property and says what to change. It imports nothing
+of the Std catalog and uses only Web APIs.
+
+**Example**
+
+```ts
+import { describe, expect, it } from "bun:test";
+import { propertyOf } from "@afora/core";
+import { propertyContract } from "@afora/core/testing";
+import { Type } from "typebox";
+
+const Sku = propertyOf({
+	name: "sku",
+	schema: Type.String({ pattern: "^[A-Z]{3}-[0-9]{4}$" }),
+	preHandle: (value) => value.trim().toUpperCase(),
+	default: "MUG-0001",
+});
+
+propertyContract({ describe, it, expect }, Sku, {
+	valid: ["MUG-0001", " cup-1234 "],
+	invalid: [undefined, "MUG-1", 42],
+	stored: [[" cup-1234 ", "CUP-1234"]],
+});
+```
 
 ### providerContract
 
@@ -7058,4 +7121,57 @@ await using app = await testApplicationOf(App, {
 });
 await app.repositories.Notes.count(); // 1, in this application only
 await app.provider.clear(); // empties it, if the test needs to
+```
+
+### useCasePluginContract
+
+*function* · tier: testing · `import { useCasePluginContract } from "@afora/core/testing"`
+
+The contract test of a use case plugin (made by `useCasePluginOf`, or an
+object of the same shape): what every plugin promises, each as a case of
+`runner`. What the use cases it makes do on real input stays the tests of
+its author.
+
+- `plugin.toJSON()` is `{ kind: "use-case-plugin", name, version,
+  description?, requires }`, the name an identifier and the version
+  semantic;
+- `make(repository, options)` gives the same class for the same
+  repository and equal options, another for another repository (and for
+  the first two `options`, when given), and `useCaseOriginOf` of the class
+  gives the plugin, the repository and the options;
+- the class registers in an application with what it depends on, and
+  `app.describe()` describes it;
+- a repository that lacks what `requires` names makes `make` throw
+  `UseCaseUnavailable`, whose `details.missing` names what lacks; what is
+  not a repository, and options that are not a plain object, make it
+  throw `InvalidUseCasePlugin`;
+- `useCaseCatalogOf(plugin).resolve(name)` and
+  `resolve("name@<version>")` give the plugin.
+
+A failure names the plugin and says what to change. It imports nothing
+of the Std catalog and uses only Web APIs.
+
+**Example**
+
+```ts
+import { describe, expect, it } from "bun:test";
+import {
+	blueprintOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+	StdUseCases,
+} from "@afora/core";
+import { useCasePluginContract } from "@afora/core/testing";
+
+class Post extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+
+useCasePluginContract({ describe, it, expect }, StdUseCases.plugins.get, {
+	target: () =>
+		repositoryOf({
+			entity: Post,
+			actions: ["findById"],
+			provider: inMemoryProvider(),
+		}),
+});
 ```
