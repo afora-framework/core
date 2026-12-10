@@ -117,6 +117,118 @@ let bin = DEFAULT_BIN;
 const usage = () =>
 	bin === DEFAULT_BIN ? USAGE : USAGE.split("afora-codegen").join(bin);
 
+/** What a file of `generate`, `validators` or `client` came to. */
+export type FileStatus =
+	| "wrote"
+	| "unchanged"
+	| "removed"
+	| "refused"
+	/** `generate --check`: the file differs from what the spec gives. */
+	| "stale";
+
+/**
+ * What `main` reports while it runs, in the order it happens. Each event is
+ * printed by `printReporter` as the lines `linesOf` gives, which are the
+ * output of `afora-codegen`; another reporter (the interface of `afora`)
+ * can show the same facts its own way.
+ */
+export type CodegenEvent =
+	/** A line of output as it is printed (`raw`: without a newline added). */
+	| {
+			readonly kind: "line";
+			readonly stream: "out" | "err";
+			readonly text: string;
+			readonly raw?: boolean;
+	  }
+	/** The spec `check` or `generate` read, before it is validated. Prints nothing. */
+	| {
+			readonly kind: "loaded";
+			readonly command: string;
+			readonly file: string;
+			readonly spec: unknown;
+	  }
+	/** The problems of a spec: nothing is written. */
+	| { readonly kind: "issues"; readonly issues: readonly SpecIssue[] }
+	/** `check` found the spec valid. */
+	| { readonly kind: "valid"; readonly file: string }
+	/** A generated file and what was done with it. */
+	| {
+			readonly kind: "file";
+			readonly status: FileStatus;
+			readonly path: string;
+			readonly reason?: string;
+	  };
+
+/** Takes every event `main` reports. */
+export type Reporter = (event: CodegenEvent) => void;
+
+/** One line printed for an event. */
+export interface PrintedLine {
+	readonly stream: "out" | "err";
+	readonly text: string;
+	/** Written as it is, without a newline. */
+	readonly raw?: boolean;
+}
+
+/** The lines `afora-codegen` prints for `event`, byte for byte. */
+export function linesOf(event: CodegenEvent): readonly PrintedLine[] {
+	switch (event.kind) {
+		case "line":
+			return [event];
+		case "loaded":
+			return [];
+		case "issues":
+			return [
+				...event.issues.map((item) => ({
+					stream: "err" as const,
+					text: `${item.path.join(".") || "(root)"}: [${item.code}] ${item.message}`,
+				})),
+				{
+					stream: "err",
+					text: `${event.issues.length} problem${event.issues.length === 1 ? "" : "s"}.`,
+				},
+			];
+		case "valid":
+			return [{ stream: "out", text: `${event.file} is valid.` }];
+		case "file":
+			switch (event.status) {
+				case "wrote":
+				case "removed":
+					return [{ stream: "out", text: `${event.status} ${event.path}` }];
+				case "unchanged":
+					return [];
+				case "refused":
+					return [
+						{ stream: "err", text: `refused ${event.path}: ${event.reason}` },
+					];
+				case "stale":
+					return [{ stream: "err", text: `stale ${event.path}` }];
+			}
+	}
+}
+
+/** The reporter of `afora-codegen`: prints the lines of each event to the process. */
+export const printReporter: Reporter = (event) => {
+	for (const line of linesOf(event)) {
+		if (line.raw) process.stdout.write(line.text);
+		else if (line.stream === "out") console.log(line.text);
+		else console.error(line.text);
+	}
+};
+
+/** The reporter of the current call of `main`. */
+let reporter: Reporter = printReporter;
+
+const say = (text: string) => reporter({ kind: "line", stream: "out", text });
+const warn = (text: string) => reporter({ kind: "line", stream: "err", text });
+const fileEvent = (status: FileStatus, path: string, reason?: string) =>
+	reporter({
+		kind: "file",
+		status,
+		path,
+		...(reason === undefined ? {} : { reason }),
+	});
+
 /** Takes every `--import key=value` out of `args`. */
 function importFlags(args: string[]): Record<string, string> {
 	const imports: Record<string, string> = {};
@@ -141,12 +253,7 @@ function flag(args: string[], name: string): string | undefined {
 }
 
 function report(issues: readonly SpecIssue[]): void {
-	for (const item of issues) {
-		console.error(
-			`${item.path.join(".") || "(root)"}: [${item.code}] ${item.message}`,
-		);
-	}
-	console.error(`${issues.length} problem${issues.length === 1 ? "" : "s"}.`);
+	reporter({ kind: "issues", issues });
 }
 
 /** The application `target` (`file.ts#Name`) exports; prints why not and gives `undefined`. */
@@ -155,8 +262,8 @@ async function loadApplication(
 	command: string,
 ): Promise<Parameters<typeof extractSpec>[0] | undefined> {
 	if (!target?.includes("#")) {
-		console.error(`${command} needs <file.ts>#ExportName.\n`);
-		console.error(usage());
+		warn(`${command} needs <file.ts>#ExportName.\n`);
+		warn(usage());
 		return undefined;
 	}
 	const [path, name] = target.split("#") as [string, string];
@@ -170,7 +277,7 @@ async function loadApplication(
 		app === null ||
 		typeof (app as { describe?: unknown }).describe !== "function"
 	) {
-		console.error(`${path} does not export an application named ${name}.`);
+		warn(`${path} does not export an application named ${name}.`);
 		return undefined;
 	}
 	return app as Parameters<typeof extractSpec>[0];
@@ -180,7 +287,7 @@ async function loadApplication(
 async function schema(args: string[]): Promise<number> {
 	const sub = args.shift();
 	if (sub !== "lock" && sub !== "check") {
-		console.error(usage());
+		warn(usage());
 		return 2;
 	}
 	const file = resolve(
@@ -195,7 +302,7 @@ async function schema(args: string[]): Promise<number> {
 	const current = lockOfApplication(app);
 	const exists = existsSync(file);
 	if (!exists && sub === "check") {
-		console.error(`${file} does not exist: write it with ${bin} schema lock.`);
+		warn(`${file} does not exist: write it with ${bin} schema lock.`);
 		return 1;
 	}
 	const check = exists
@@ -208,45 +315,43 @@ async function schema(args: string[]): Promise<number> {
 			check.missingSteps.length > 0);
 	const explain = () => {
 		if (!check) return;
-		for (const problem of check.problems) console.error(problem);
+		for (const problem of check.problems) warn(problem);
 		for (const missing of check.missingSteps) {
 			if (missing.bump) {
-				console.error(
+				warn(
 					`${missing.entity}: schemaVersion must go above ${missing.locked} for its upgrade step.`,
 				);
 			}
 		}
 		if (check.missingSteps.length > 0) {
-			console.error("\nAdd to the options of entityOf:\n");
+			warn("\nAdd to the options of entityOf:\n");
 			for (const missing of check.missingSteps) {
-				console.error(`${stubOf(missing)}\n`);
+				warn(`${stubOf(missing)}\n`);
 			}
 		}
 	};
 	if (sub === "lock") {
 		if (blocking && !force) {
 			for (const change of check?.unsatisfied ?? []) {
-				console.error(changeLine(change));
+				warn(changeLine(change));
 			}
 			explain();
-			console.error(
-				`Not written: declare what the changes need, or pass --force.`,
-			);
+			warn(`Not written: declare what the changes need, or pass --force.`);
 			return 1;
 		}
 		writeFileSync(file, `${JSON.stringify(current, null, "\t")}\n`);
-		console.log(`wrote ${file}`);
+		say(`wrote ${file}`);
 		return 0;
 	}
 	const changes = check?.changes ?? [];
 	if (changes.length === 0 && !blocking) {
-		console.log(`${file} is up to date.`);
+		say(`${file} is up to date.`);
 		return 0;
 	}
-	for (const change of changes) console.error(changeLine(change));
+	for (const change of changes) warn(changeLine(change));
 	explain();
 	if (changes.length > 0) {
-		console.error(
+		warn(
 			`${file} is stale: ${changes.length} change${changes.length === 1 ? "" : "s"}; update it with ${bin} schema lock.`,
 		);
 	}
@@ -287,19 +392,17 @@ async function validators(args: string[]): Promise<number> {
 	const written = await writeGenerated(root, result.files);
 	if (written.refused.length > 0) {
 		for (const item of written.refused) {
-			console.error(`refused ${item.path}: ${item.reason}`);
+			fileEvent("refused", item.path, item.reason);
 		}
 		return 1;
 	}
-	for (const path of written.written) console.log(`wrote ${path}`);
-	if (written.written.length === 0) console.log("Everything is up to date.");
+	for (const path of written.written) fileEvent("wrote", path);
+	if (written.written.length === 0) say("Everything is up to date.");
 	for (const item of result.issues) {
-		console.error(
-			`skipped ${item.path.join(".")}: [${item.code}] ${item.message}`,
-		);
+		warn(`skipped ${item.path.join(".")}: [${item.code}] ${item.message}`);
 	}
 	if (result.issues.length > 0) {
-		console.error(
+		warn(
 			`${result.issues.length} declaration${result.issues.length === 1 ? " has" : "s have"} no validator.`,
 		);
 		return allowSkipped ? 0 : 1;
@@ -398,14 +501,14 @@ async function client(args: string[]): Promise<number> {
 		!Number.isInteger(timeout) ||
 		timeout < 1
 	) {
-		console.error(
+		warn(
 			`client needs --from <url | afora.json>${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}, and --max-bytes and --timeout whole numbers (bytes and milliseconds), 1 or more.\n\n${usage()}`,
 		);
 		return 2;
 	}
 	const remote = /^https?:\/\//i.test(from);
 	if (!remote && /^[a-z][a-z0-9+.-]*:\/\//i.test(from)) {
-		console.error(
+		warn(
 			`client --from reads an http(s) URL or a file, not ${from}.\n\n${usage()}`,
 		);
 		return 2;
@@ -415,13 +518,13 @@ async function client(args: string[]): Promise<number> {
 	if (remote) {
 		const answer = await fetchText(from, limit, timeout);
 		if ("reason" in answer) {
-			console.error(`${answer.reason} Nothing was written.`);
+			warn(`${answer.reason} Nothing was written.`);
 			return 1;
 		}
 		try {
 			spec = JSON.parse(answer.text);
 		} catch {
-			console.error(`${from} did not answer JSON. Nothing was written.`);
+			warn(`${from} did not answer JSON. Nothing was written.`);
 			return 1;
 		}
 		// The contracts are data: a spec they extend would be read from elsewhere.
@@ -438,7 +541,7 @@ async function client(args: string[]): Promise<number> {
 						'A spec read from a URL cannot extend another one: "extends" names files or packages it would read.',
 				},
 			]);
-			console.error("Nothing was written.");
+			warn("Nothing was written.");
 			return 1;
 		}
 	} else {
@@ -449,7 +552,7 @@ async function client(args: string[]): Promise<number> {
 	const issues = [...catalogs.issues, ...validateSpec(spec, extended, options)];
 	if (issues.length > 0) {
 		report(issues);
-		console.error("Nothing was written.");
+		warn("Nothing was written.");
 		return 1;
 	}
 	const result = generateClient(spec as Spec, extended, {
@@ -459,19 +562,17 @@ async function client(args: string[]): Promise<number> {
 	const written = await writeGenerated(process.cwd(), result.files);
 	if (written.refused.length > 0) {
 		for (const item of written.refused) {
-			console.error(`refused ${item.path}: ${item.reason}`);
+			fileEvent("refused", item.path, item.reason);
 		}
 		return 1;
 	}
-	for (const path of written.written) console.log(`wrote ${path}`);
-	if (written.written.length === 0) console.log("Everything is up to date.");
+	for (const path of written.written) fileEvent("wrote", path);
+	if (written.written.length === 0) say("Everything is up to date.");
 	for (const item of result.issues) {
-		console.error(
-			`skipped ${item.path.join(".")}: [${item.code}] ${item.message}`,
-		);
+		warn(`skipped ${item.path.join(".")}: [${item.code}] ${item.message}`);
 	}
 	if (result.issues.length > 0) {
-		console.error(
+		warn(
 			`${result.issues.length} declaration${result.issues.length === 1 ? " is" : "s are"} not in the client.`,
 		);
 		return allowSkipped ? 0 : 1;
@@ -520,7 +621,7 @@ async function catalogOptions(args: string[]): Promise<Catalogs> {
 	if (noDiscover !== -1) return { options: given, issues: [] };
 	const discovered = await discoverCatalog(process.cwd());
 	const { options, replaced } = mergeCatalogs(discovered, given);
-	for (const entry of replaced) console.error(replacedLine(entry));
+	for (const entry of replaced) warn(replacedLine(entry));
 	return { options, issues: discovered.issues };
 }
 
@@ -529,13 +630,13 @@ async function diagram(args: string[]): Promise<number> {
 	const view = (flag(args, "--view") ?? "entities") as DiagramView;
 	const format = (flag(args, "--format") ?? "mermaid") as DiagramFormat;
 	if (!DIAGRAM_VIEWS.includes(view)) {
-		console.error(
+		warn(
 			`Unknown view "${view}": use ${DIAGRAM_VIEWS.join(", ")}.\n\n${usage()}`,
 		);
 		return 2;
 	}
 	if (!DIAGRAM_FORMATS.includes(format)) {
-		console.error(
+		warn(
 			`Unknown format "${format}": use ${DIAGRAM_FORMATS.join(" or ")}.\n\n${usage()}`,
 		);
 		return 2;
@@ -568,8 +669,8 @@ async function diagram(args: string[]): Promise<number> {
 	}
 	if (out) {
 		writeFileSync(resolve(out), text);
-		console.log(`wrote ${resolve(out)}`);
-	} else process.stdout.write(text);
+		say(`wrote ${resolve(out)}`);
+	} else reporter({ kind: "line", stream: "out", text, raw: true });
 	return 0;
 }
 
@@ -581,13 +682,13 @@ async function init(args: string[]): Promise<number> {
 	const force = args.includes("--force");
 	const rest = args.filter((arg) => arg !== "--dry-run" && arg !== "--force");
 	if (!agent || !AGENTS.includes(agent) || rest.length > 0) {
-		console.error(
+		warn(
 			`init needs --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}.\n\n${usage()}`,
 		);
 		return 2;
 	}
 	if (app !== undefined && !APP_REFERENCE.test(app)) {
-		console.error(
+		warn(
 			`--app needs <file.ts>#ExportName, with letters, digits and _ . / @ - in the path.\n\n${usage()}`,
 		);
 		return 2;
@@ -601,20 +702,20 @@ async function init(args: string[]): Promise<number> {
 	});
 	if (plan.refused.length > 0) {
 		for (const item of plan.refused) {
-			console.error(`refused ${item.path}: ${item.reason}`);
+			fileEvent("refused", item.path, item.reason);
 		}
-		console.error("Nothing was written.");
+		warn("Nothing was written.");
 		return 1;
 	}
 	for (const change of plan.changes) {
 		if (dryRun) {
-			console.log(
+			say(
 				change.action === "unchanged"
 					? `unchanged ${change.path}`
 					: `would ${change.action} ${change.path}:\n${change.contents}`,
 			);
 		} else {
-			console.log(
+			say(
 				`${change.action === "unchanged" ? "unchanged" : change.action === "create" ? "created" : "updated"} ${change.path}`,
 			);
 		}
@@ -631,7 +732,16 @@ export interface MainOptions {
 	 * `afora-codegen` by default.
 	 */
 	readonly bin?: string;
+	/**
+	 * Takes what the command reports instead of printing it (`printReporter`
+	 * by default, the output of `afora-codegen`). `afora` passes its own to
+	 * show `check` and `generate` in a terminal, or as one JSON document.
+	 */
+	readonly reporter?: Reporter;
 }
+
+/** The clients `init --agent` sets up, for a prompt that picks one. */
+export { AGENTS } from "./init";
 
 /** Runs the CLI; returns the exit code. */
 export async function main(
@@ -639,6 +749,7 @@ export async function main(
 	options: MainOptions = {},
 ): Promise<number> {
 	bin = options.bin ?? DEFAULT_BIN;
+	reporter = options.reporter ?? printReporter;
 	const args = [...argv];
 	const command = args.shift();
 	try {
@@ -650,6 +761,7 @@ export async function main(
 			const options = catalogs.options;
 			const file = resolve(args[0] ?? "afora.json");
 			const { spec, extended } = await loadSpec(file);
+			reporter({ kind: "loaded", command, file, spec });
 			const issues = [
 				...catalogs.issues,
 				...validateSpec(spec, extended, options),
@@ -659,7 +771,7 @@ export async function main(
 				return 1;
 			}
 			if (command === "check") {
-				console.log(`${file} is valid.`);
+				reporter({ kind: "valid", file });
 				return 0;
 			}
 			const files = generate(
@@ -672,26 +784,35 @@ export async function main(
 			});
 			if (result.refused.length > 0) {
 				for (const item of result.refused) {
-					console.error(`refused ${item.path}: ${item.reason}`);
+					fileEvent("refused", item.path, item.reason);
 				}
 				return 1;
 			}
 			if (checkOnly) {
 				const stale = [...result.written, ...result.removed];
-				for (const path of stale) console.error(`stale ${path}`);
+				const unchanged = new Set(result.unchanged);
+				// In the order of the files, the unchanged ones among them (which print nothing).
+				for (const { path } of files) {
+					fileEvent(unchanged.has(path) ? "unchanged" : "stale", path);
+				}
+				for (const path of result.removed) fileEvent("stale", path);
 				if (stale.length > 0) {
-					console.error(
+					warn(
 						`${stale.length} generated file${stale.length === 1 ? " differs" : "s differ"} from what the spec gives; run ${bin} generate.`,
 					);
 					return 1;
 				}
-				console.log("The generated files are up to date.");
+				say("The generated files are up to date.");
 				return 0;
 			}
-			for (const path of result.written) console.log(`wrote ${path}`);
-			for (const path of result.removed) console.log(`removed ${path}`);
+			const unchanged = new Set(result.unchanged);
+			// In the order of the files: the unchanged ones print nothing.
+			for (const { path } of files) {
+				fileEvent(unchanged.has(path) ? "unchanged" : "wrote", path);
+			}
+			for (const path of result.removed) fileEvent("removed", path);
 			if (result.written.length === 0 && result.removed.length === 0) {
-				console.log("Everything is up to date.");
+				say("Everything is up to date.");
 			}
 			return 0;
 		}
@@ -705,8 +826,8 @@ export async function main(
 			const imports = importFlags(args);
 			const target = args[0];
 			if (!target?.includes("#")) {
-				console.error("extract needs <file.ts>#ExportName.\n");
-				console.error(usage());
+				warn("extract needs <file.ts>#ExportName.\n");
+				warn(usage());
 				return 2;
 			}
 			const [path, name] = target.split("#") as [string, string];
@@ -719,17 +840,17 @@ export async function main(
 				app === null ||
 				typeof (app as { describe?: unknown }).describe !== "function"
 			) {
-				console.error(`${path} does not export an application named ${name}.`);
+				warn(`${path} does not export an application named ${name}.`);
 				return 1;
 			}
 			const spec = extractSpec(app as Parameters<typeof extractSpec>[0], {
 				...(outputDir ? { outputDir } : {}),
 				...(Object.keys(imports).length > 0 ? { imports } : {}),
 			});
-			console.log(JSON.stringify(spec, null, "\t"));
+			say(JSON.stringify(spec, null, "\t"));
 			return 0;
 		}
-		console.error(usage());
+		warn(usage());
 		return command === undefined || command === "--help" || command === "-h"
 			? 0
 			: 2;
@@ -737,9 +858,9 @@ export async function main(
 		if (error instanceof InvalidSpecError) {
 			report(error.issues);
 		} else if (error instanceof SpecLoadError) {
-			console.error(error.message);
+			warn(error.message);
 		} else {
-			console.error(error instanceof Error ? error.message : String(error));
+			warn(error instanceof Error ? error.message : String(error));
 		}
 		return 1;
 	}

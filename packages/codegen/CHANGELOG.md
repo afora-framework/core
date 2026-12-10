@@ -4,6 +4,7 @@
 
 - `discoverCatalog(root)` and `mergeCatalogs(discovered, given)` (#318): the catalogs the packages of a project declare in the `"afora"` field of their package.json, read as JSON, never imported. `check`, `generate`, `validators`, `client` and `diagram` read them by default; the catalog flags add to them and win, and `--no-discover` turns it off.
 - `@afora/codegen/cli` exports `main(argv)` and `USAGE`, the command line of `afora-codegen`, for `afora` of `@afora/cli` (#319). The usage names the `afora` equivalent. See the [root CHANGELOG](../../CHANGELOG.md).
+- `main(argv, { bin, reporter })` reports what a command does as events (`loaded`, `issues`, `valid`, `file`, `line`) to a `reporter`, which `afora` uses for its terminal interface and `--json` (#319). The default, `printReporter`, prints the lines `linesOf(event)` gives: the output of `afora-codegen` does not change. `AGENTS`, the clients of `init --agent`, is exported too.
 
 ## 27.1.0-beta.2 — 2026-12-09
 
