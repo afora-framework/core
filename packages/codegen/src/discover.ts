@@ -1,6 +1,6 @@
 import { readFile, realpath } from "node:fs/promises";
-import { join, posix } from "node:path";
-import { isInside } from "./boundary";
+import { join } from "node:path";
+import { isInside, packageProblem, specifierProblem } from "./boundary";
 import type { CatalogKey } from "./catalog-module";
 import { packageParts } from "./load";
 import { issue } from "./scope";
@@ -99,26 +99,46 @@ function directDependencies(manifest: Json): string[] {
 /**
  * The `module` of an entry of the package `pkg`: the package itself when
  * left out, a relative path as a subpath of the package (`./x.js` is
- * `pkg/x.js`), and another package as it is. A path that leaves the
- * package, or an absolute one, gives `undefined`.
+ * `pkg/x.js`), and another package as it is. Why not, as `problem`: a path
+ * that leaves the package (a `..` segment, an absolute path), a URL or a
+ * scheme (`file:`, `data:`, `node:`), a `%`, `?`, `#`, backslash or control
+ * character (which a resolver may decode or cut), an empty, `.` or `..`
+ * segment in a package name, or a module built into the runtime.
  */
-function moduleOf(pkg: string, module: unknown): string | undefined | false {
-	if (module === undefined) return pkg;
-	if (typeof module !== "string" || module === "") return false;
-	if (
-		module.includes("\\") ||
-		module.startsWith("/") ||
-		/^[a-z]:/i.test(module)
-	)
-		return undefined;
-	if (!module.startsWith(".")) return module;
-	const normal = posix.normalize(module);
-	if (normal === "." || normal === "./") return pkg;
-	if (normal === ".." || normal.startsWith("../")) return undefined;
-	const parts = normal.split("/");
-	if (parts.some((part) => part.toLowerCase() === "node_modules"))
-		return undefined;
-	return `${pkg}/${normal.replace(/^\.\//, "")}`;
+function moduleOf(
+	pkg: string,
+	module: unknown,
+): { readonly module: string } | { readonly problem: string } {
+	if (module === undefined) return { module: pkg };
+	if (typeof module !== "string" || module === "") {
+		return { problem: "must be a package or a path inside the package" };
+	}
+	const specifier = specifierProblem(module);
+	if (specifier !== undefined) return { problem: specifier };
+	if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(module)) {
+		return { problem: "is a URL, or names a scheme" };
+	}
+	if (module.startsWith("/")) return { problem: "is an absolute path" };
+	if (module.startsWith(".")) {
+		if (module === "." || module === "./") return { module: pkg };
+		if (!module.startsWith("./")) return { problem: "leaves the package" };
+		const parts = module.slice(2).split("/");
+		if (parts.some((part) => part === ".."))
+			return { problem: "leaves the package" };
+		if (
+			parts.some(
+				(part) =>
+					part === "" || part === "." || part.toLowerCase() === "node_modules",
+			)
+		) {
+			return {
+				problem: 'has an empty or "." segment, or goes through node_modules',
+			};
+		}
+		return { module: `${pkg}/${parts.join("/")}` };
+	}
+	const problem = packageProblem(module);
+	return problem === undefined ? { module } : { problem };
 }
 
 /** What one package (or the project) gives, by kind. */
@@ -171,36 +191,31 @@ function fieldOf(
 				bad(`${key}[${index}]: "name" must be a non-empty string.`);
 				continue;
 			}
-			const module = own
+			const resolved = own
 				? entry.module === undefined
-					? pkg
+					? { module: pkg }
 					: typeof entry.module === "string" && entry.module !== ""
-						? entry.module
-						: false
+						? { module: entry.module }
+						: { problem: "must be a package or a path" }
 				: moduleOf(pkg, entry.module);
-			if (module === false) {
+			if ("problem" in resolved) {
 				bad(
-					`${key}[${index}]: "module" must be a package or a path inside the package.`,
+					`${key}[${index}]: "module" ${JSON.stringify(entry.module)} ${resolved.problem}; it must be a path inside the package, or another package.`,
 				);
 				continue;
 			}
-			if (module === undefined) {
-				bad(
-					`${key}[${index}]: "module" ${JSON.stringify(entry.module)} leaves the package; it must be a path inside it, or another package.`,
-				);
-				continue;
-			}
+			const { module } = resolved;
 			let tables = entry.tables;
 			if (!own && key === "providers" && isRecord(tables)) {
 				if (tables.module !== undefined) {
 					const tablesModule = moduleOf(pkg, tables.module);
-					if (tablesModule === undefined || tablesModule === false) {
+					if ("problem" in tablesModule) {
 						bad(
-							`${key}[${index}]: "tables.module" ${JSON.stringify(tables.module)} leaves the package; it must be a path inside it, or another package.`,
+							`${key}[${index}]: "tables.module" ${JSON.stringify(tables.module)} ${tablesModule.problem}; it must be a path inside the package, or another package.`,
 						);
 						continue;
 					}
-					tables = { ...tables, module: tablesModule };
+					tables = { ...tables, module: tablesModule.module };
 				}
 			}
 			found.entries[key].push({

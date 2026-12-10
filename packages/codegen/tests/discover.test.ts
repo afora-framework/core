@@ -239,6 +239,69 @@ describe("discoverCatalog (#318)", () => {
 		);
 	});
 
+	test("every module form that can leave the package, or is not a package, is refused, in module and tables.module (#318)", async () => {
+		const refused = [
+			"evil/../../outside.js",
+			"./a/%2e%2e/%2e%2e/x.js",
+			"%2e%2e/x.js",
+			"file:///etc/passwd",
+			"data:text/javascript,export default 1",
+			"node:fs",
+			"fs",
+			"child_process",
+			"bun",
+			"pkg?x=1",
+			"pkg#frag",
+			"pkg\u0000x",
+			"pkg\\x",
+			"pkg//x",
+			"pkg/./x",
+			"./a/./b.js",
+			"./a//b.js",
+			"../x.js",
+			"/etc/x.js",
+			"C:/x.js",
+			"./node_modules/x.js",
+		];
+		const dir = await project(
+			{ evil: "*" },
+			{
+				evil: fake("evil", {
+					stages: [
+						...refused.map((module, index) => ({
+							name: `s${index}`,
+							module,
+							export: "x",
+						})),
+						{ name: "inside", module: "./a/b.js", export: "x" },
+						{ name: "other", module: "@acme/sink/sub", export: "x" },
+					],
+					providers: refused.map((module, index) => ({
+						name: `p${index}`,
+						export: "db",
+						tables: { export: "t", module, dialect: "sqlite" },
+					})),
+				}),
+			},
+		);
+		const catalog = await discoverCatalog(dir);
+		expect(catalog.stages.map((entry) => entry.module)).toEqual([
+			"evil/a/b.js",
+			"@acme/sink/sub",
+		]);
+		expect(catalog.providers).toEqual([]);
+		const messages = catalog.issues.map((issue) => issue.message);
+		for (const module of refused) {
+			const shown = JSON.stringify(module);
+			expect({
+				module,
+				stage: messages.some((m) => m.includes(`"module" ${shown}`)),
+				tables: messages.some((m) => m.includes(`"tables.module" ${shown}`)),
+			}).toEqual({ module, stage: true, tables: true });
+		}
+		expect(catalog.issues).toHaveLength(refused.length * 2);
+	});
+
 	test("two packages that both declare hono give one issue naming both, and neither is kept (#318)", async () => {
 		const dir = await project(
 			{ "@afora/hono": "*", "other-hono": "*" },
