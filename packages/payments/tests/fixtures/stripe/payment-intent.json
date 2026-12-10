@@ -1,0 +1,25 @@
+{
+	"id": "pi_3Fixture",
+	"object": "payment_intent",
+	"amount": 1990,
+	"amount_capturable": 0,
+	"amount_received": 1990,
+	"capture_method": "automatic_async",
+	"created": 1796860860,
+	"currency": "brl",
+	"last_payment_error": null,
+	"latest_charge": {
+		"id": "ch_3Fixture",
+		"object": "charge",
+		"amount": 1990,
+		"amount_captured": 1990,
+		"amount_refunded": 0,
+		"currency": "brl",
+		"paid": true,
+		"refunded": false,
+		"status": "succeeded"
+	},
+	"livemode": false,
+	"metadata": {},
+	"status": "succeeded"
+}

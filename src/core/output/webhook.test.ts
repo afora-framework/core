@@ -9,6 +9,7 @@ import {
 	verifyWebhook,
 	WEBHOOK_SCHEMES,
 	type WebhookOptions,
+	webhookOptionsIssue,
 } from "../../adapters";
 import {
 	blueprintOf,
@@ -299,5 +300,23 @@ describe("webhooks in the core", () => {
 		]);
 		expect(paid["x-afora-webhook"]).toEqual({ scheme: "stripe" });
 		expect(served?.body).not.toContain("CORE_WEBHOOK_SECRET");
+	});
+});
+
+describe("webhookOptionsIssue", () => {
+	test("checks one webhook entry as http({ webhooks }) does (#316)", () => {
+		const secret = { env: "WHSEC" };
+		expect(
+			webhookOptionsIssue({ scheme: "stripe", secret }, "w"),
+		).toBeUndefined();
+		expect(
+			webhookOptionsIssue({ scheme: "stripe", secret, tolerance: -1 }, "w"),
+		).toBe("Expected w.tolerance to be a whole number of seconds, 0 or more.");
+		expect(webhookOptionsIssue({ scheme: "strype", secret }, "w")).toStartWith(
+			"Expected w.scheme to be one of",
+		);
+		expect(webhookOptionsIssue({ scheme: "hmac-sha256", secret }, "w")).toBe(
+			"Expected w.header to be a header name.",
+		);
 	});
 });

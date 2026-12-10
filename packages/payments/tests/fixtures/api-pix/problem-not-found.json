@@ -1,0 +1,6 @@
+{
+	"type": "https://pix.bcb.gov.br/api/v2/error/CobNaoEncontrado",
+	"title": "Cobrança não encontrada",
+	"status": 404,
+	"detail": "Não foi encontrada a cobrança para o txid informado."
+}

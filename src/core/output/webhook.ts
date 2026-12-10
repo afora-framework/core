@@ -301,6 +301,28 @@ export function webhooksIssue(
 	return undefined;
 }
 
+/**
+ * Why the options of one webhook are not valid, naming them `where`;
+ * `undefined` when they are. The check `http({ webhooks })` makes of each
+ * entry, for an adapter that takes webhook options of its own: an unknown
+ * scheme, a `tolerance` that is not a whole number of seconds, 0 or more,
+ * or a `header` missing for `"hmac-sha256"`.
+ *
+ * @example
+ * ```ts
+ * import { webhookOptionsIssue } from "@afora/core/adapters";
+ *
+ * webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 }, "webhook");
+ * // "Expected webhook.tolerance to be a whole number of seconds, 0 or more."
+ * ```
+ */
+export function webhookOptionsIssue(
+	options: unknown,
+	where: string,
+): string | undefined {
+	return webhookIssue(options, where);
+}
+
 function webhookIssue(entry: unknown, where: string): string | undefined {
 	if (!isObject(entry)) return `Expected ${where} to be an object.`;
 	const bad = onlyKeys(entry, WEBHOOK_KEYS, where);

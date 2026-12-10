@@ -41,6 +41,7 @@ jobs:
       - run: bun run --cwd packages/otel typecheck
       - run: bun run --cwd packages/mvc typecheck
       - run: bun run --cwd packages/cli typecheck
+      - run: bun run --cwd packages/payments typecheck
       - run: bun run --cwd packages/create-afora typecheck
 
   commitlint:
@@ -125,8 +126,8 @@ jobs:
 
   packages:
     # The rulesets of main, dev and release/** require this check by this exact
-    # name, so it stays as it is when a package is added (mvc, cli and create-afora
-    # run here too).
+    # name, so it stays as it is when a package is added (mvc, cli, payments and
+    # create-afora run here too).
     name: Packages (codegen, mcp, hono, fastify, express, elysia, ws, drizzle, dynamodb, otel)
     runs-on: ubuntu-latest
     services:
@@ -161,6 +162,7 @@ jobs:
       - run: bun run test:otel
       - run: bun run test:mvc
       - run: bun run test:cli
+      - run: bun run test:payments
       - run: bun run --cwd packages/codegen build
       - run: bun run --cwd packages/mcp build
       - run: bun run --cwd packages/hono build
@@ -173,6 +175,7 @@ jobs:
       - run: bun run --cwd packages/otel build
       - run: bun run --cwd packages/mvc build
       - run: bun run --cwd packages/cli build
+      - run: bun run --cwd packages/payments build
       - run: bun run --cwd packages/create-afora build
       # create-afora makes each template from the tarballs of the builds above,
       # runs its check, generate and tests (DynamoDB Local above), and a smoke on Node 22

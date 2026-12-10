@@ -361,6 +361,7 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 | [`@afora/dynamodb`](packages/dynamodb/README.md)           | Repositories on one DynamoDB table.                               |
 | [`@afora/otel`](packages/otel/README.md)                   | OpenTelemetry spans per command, use case and repository call.    |
 | [`@afora/mvc`](packages/mvc/README.md)                     | Use-case contracts bound to views, with typed call states.        |
+| [`@afora/payments`](packages/payments/README.md)           | Payments over any gateway, card and Pix, with a test kit.         |
 
 ## Performance
 

@@ -1,0 +1,37 @@
+{
+	"name": "outside-pix-fixture",
+	"version": "0.0.0",
+	"private": true,
+	"description": "A fictitious third-party Pix package, written as an outside package would be: it exports a gateway made with paymentGatewayOf, runs paymentGatewayContract, and names itself in its afora.services field.",
+	"type": "module",
+	"main": "./src/index.ts",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"afora": {
+		"services": [
+			{
+				"name": "outsidePix",
+				"module": "outside-pix-fixture",
+				"export": "outsidePix",
+				"description": "A Pix gateway of a third-party package (a fixture of @afora/payments).",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"account"
+					],
+					"properties": {
+						"account": {
+							"type": "string"
+						}
+					}
+				}
+			}
+		]
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.1.0-beta.2",
+		"@afora/payments": ">=27.1.0-beta.2"
+	}
+}
