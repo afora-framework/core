@@ -7,6 +7,7 @@ import {
 	jwtOf,
 	outputValueOf,
 	RESERVED_RECORD_KEYS,
+	verifyWebhook,
 } from "../dist/adapters.js";
 import * as client from "../dist/client.js";
 import { sliceOf, sliceValue } from "../dist/experimental.js";
@@ -271,5 +272,107 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 	}
 	console.log("afora: --help and check ran on node");
 }
+
+// Webhooks: a Stripe-style signature, verified with the Web Crypto of Node
+// (no node:crypto, no Buffer), on its own and through a compiled route.
+const webhookSecret = "whsec_smoke_secret";
+const stripeSignature = async (payload, secret, t) => {
+	const encoder = new TextEncoder();
+	const key = await crypto.subtle.importKey(
+		"raw",
+		encoder.encode(secret),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"],
+	);
+	const signature = new Uint8Array(
+		await crypto.subtle.sign("HMAC", key, encoder.encode(`${t}.${payload}`)),
+	);
+	const hex = [...signature]
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("");
+	return `t=${t},v1=${hex}`;
+};
+const event = JSON.stringify({ id: "evt_1", type: "paid", amount: 1200 });
+const nowSeconds = Math.floor(Date.now() / 1000);
+const stripeOptions = { scheme: "stripe", secret: { env: "SMOKE_STRIPE" } };
+const stripeRequest = (signature, payload = event) => ({
+	header: (name) => (name === "stripe-signature" ? signature : undefined),
+	body: new TextEncoder().encode(payload),
+});
+assert.equal(
+	await verifyWebhook(
+		stripeOptions,
+		[webhookSecret],
+		stripeRequest(await stripeSignature(event, webhookSecret, nowSeconds)),
+	),
+	undefined,
+);
+assert.equal(
+	await verifyWebhook(
+		stripeOptions,
+		[webhookSecret],
+		stripeRequest(
+			await stripeSignature(event, webhookSecret, nowSeconds),
+			event.replace("1200", "9999"),
+		),
+	),
+	"mismatch",
+);
+assert.equal(
+	await verifyWebhook(
+		stripeOptions,
+		[webhookSecret],
+		stripeRequest(
+			await stripeSignature(event, webhookSecret, nowSeconds - 3600),
+		),
+	),
+	"expired",
+);
+class Paid extends useCaseOf({
+	name: "Paid",
+	blueprint: blueprintOf((ctx) => ({ type: ctx.string, amount: ctx.integer })),
+	response: blueprintOf((ctx) => ({ type: ctx.string, amount: ctx.integer })),
+}) {
+	async execute() {
+		return { type: this.input.type, amount: this.input.amount };
+	}
+}
+const Hooks = outputOf({
+	name: "Hooks",
+	commands: [commandOf({ name: "Hooks", useCases: { paid: Paid } })],
+});
+process.env.SMOKE_STRIPE = webhookSecret;
+const [paidRoute] = compileRoutes(
+	Hooks.operations,
+	{
+		webhooks: {
+			"Hooks.paid": { ...stripeOptions, unknownKeys: "strip" },
+		},
+	},
+	{ output: { name: "Hooks", statuses: Hooks.statuses } },
+	{ source: "smoke", bytes: true },
+).routes;
+const webhookCall = (signature) => ({
+	param: () => undefined,
+	query: () => ({}),
+	header: (name) =>
+		({ "content-type": "application/json", "stripe-signature": signature })[
+			name
+		],
+	text: () => assert.fail("a webhook route reads the bytes, not the text"),
+	bytes: () => new TextEncoder().encode(event),
+});
+const paid = await paidRoute.handle(
+	webhookCall(await stripeSignature(event, webhookSecret, nowSeconds)),
+);
+assert.equal(paid.status, 200);
+assert.deepEqual(JSON.parse(paid.body), { type: "paid", amount: 1200 });
+const forged = await paidRoute.handle(
+	webhookCall(await stripeSignature(event, "whsec_forged", nowSeconds)),
+);
+assert.equal(forged.status, 401);
+assert.equal(JSON.parse(forged.body).title, "InvalidWebhookSignature");
+delete process.env.SMOKE_STRIPE;
 
 console.log(`smoke ok on node ${process.version}`);

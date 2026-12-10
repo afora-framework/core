@@ -97,6 +97,8 @@ const HANDLING: Record<string, string> = {
 	InvalidUrlOptions: DECLARATION,
 	InvalidOpenAPIModel: DECLARATION,
 	InvalidOutputStage: DECLARATION,
+	InvalidWebhookSignature:
+		"An HTTP sink answers 401 (or what the output `statuses` give it) to a webhook request whose signature is missing, malformed, expired or wrong; the use case does not run. `details.reason` says which, and reaches the caller only in the `trace` of a `debug` problem.",
 	InvalidPropertyValue:
 		"Thrown by a property built on its own. A record passes it up to the `Record` layer with the key in `details`, and a use case reports it as an issue; use `safeParse` to collect every issue instead of catching it.",
 	InvalidRecordDeclaration: DECLARATION,
@@ -168,6 +170,8 @@ const HANDLING: Record<string, string> = {
 	UnregisteredRepositoryDependency: `${DECLARATION} Register it in the application.`,
 	UnregisteredUseCaseDependency: `${DECLARATION} Register it in the application.`,
 	UnusedUseCaseReplacement: `${BUG} Replace only what a use case of the call declares; a renamed or removed dependency is listed in \`details.replacements\`.`,
+	WebhookSecretMissing:
+		"None of the variables named by `secret.env` of a webhook is set: an HTTP sink answers a masked 500 to every request of that route. Set the variable (or the binding) where the server runs.",
 	UseCaseAlreadyExecuted: `${BUG} Create a new instance for each call (\`app.run\` and commands do).`,
 	UseCaseEntityConflict:
 		"An output answers 409. Pass your own error in the use case's options to name it in your domain.",

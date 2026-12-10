@@ -281,8 +281,10 @@ export {
 	DuplicateOperation,
 	Forbidden,
 	InvalidOutputStage,
+	InvalidWebhookSignature,
 	Unauthenticated,
 	UndeclaredStatus,
+	WebhookSecretMissing,
 } from "./core/output/exceptions";
 export type {
 	OpenAPIDocument,

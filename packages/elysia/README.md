@@ -89,6 +89,7 @@ All options are JSON, so the stage can live in an `afora.json` (`{ "sink": "elys
 | `debug`     | `true` adds the `trace` to problems and the real `detail` to 5xx ones. Off by default.                                                                                                                                                              |
 | `context`   | `{ headers?: { [contextKey]: headerName }, variables?: { [contextKey]: name } }`: the context of an operation from request headers and from what a plugin put in the context of the request (`derive`, `resolve`, `decorate`), else in the `store`. |
 | `auth`      | `{ jwt: { secret: { env }, issuer?, audience?, algorithm?, header?, cookie? } }`: authenticates callers from a JSON Web Token. Experimental: see [Tokens and sessions](../../docs/auth.md#tokens-and-sessions).                                     |
+| `webhooks`  | `{ [operationId]: { scheme, secret, ... } }`: verifies the signature of each request to these operations over the raw body before parsing it. See [Webhooks](../../docs/outputs.md#webhooks).                                                       |
 
 What JSON cannot hold goes in a second argument, the hooks: `elysia(options, { authenticator, middlewares, app })`. The type `ElysiaHooks` is exported.
 
