@@ -1,0 +1,15 @@
+{
+	"calendario": { "criacao": "2026-12-10T12:00:00.000Z", "expiracao": 3600 },
+	"txid": "7978c0c97ea847e78e8849634473c1f1",
+	"revisao": 0,
+	"loc": {
+		"id": 789,
+		"location": "pix.psp.example/qr/v2/7978c0c97ea847e78e8849634473c1f1",
+		"tipoCob": "cob"
+	},
+	"location": "pix.psp.example/qr/v2/7978c0c97ea847e78e8849634473c1f1",
+	"status": "ATIVA",
+	"valor": { "original": "19.90" },
+	"chave": "6a8e1f3c-2b4d-4e5f-9a7b-1c2d3e4f5a6b",
+	"pixCopiaECola": ""
+}

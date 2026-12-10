@@ -1,0 +1,12 @@
+{
+	"id": "re_3Fixture",
+	"object": "refund",
+	"amount": 100,
+	"charge": "ch_3Fixture",
+	"created": 1796860920,
+	"currency": "brl",
+	"metadata": {},
+	"payment_intent": "pi_3Fixture",
+	"reason": null,
+	"status": "succeeded"
+}
