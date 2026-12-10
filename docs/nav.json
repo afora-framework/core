@@ -48,6 +48,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "Payments",
+					"path": "docs/payments.md",
+					"type": "guide"
+				},
+				{
 					"title": "Testing an application",
 					"path": "docs/testing.md",
 					"type": "guide"
@@ -251,6 +256,11 @@
 				{
 					"title": "@afora/mvc",
 					"path": "packages/mvc/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/payments",
+					"path": "packages/payments/README.md",
 					"type": "reference"
 				},
 				{

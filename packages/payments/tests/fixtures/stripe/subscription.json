@@ -1,0 +1,26 @@
+{
+	"id": "sub_1Fixture",
+	"object": "subscription",
+	"cancel_at_period_end": false,
+	"created": 1796860800,
+	"currency": "brl",
+	"customer": "cus_Fixture",
+	"items": {
+		"object": "list",
+		"data": [
+			{
+				"id": "si_Fixture",
+				"object": "subscription_item",
+				"price": {
+					"id": "price_Fixture",
+					"object": "price",
+					"currency": "brl",
+					"unit_amount": 1990
+				},
+				"quantity": 1
+			}
+		]
+	},
+	"livemode": false,
+	"status": "active"
+}

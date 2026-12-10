@@ -1,0 +1,7 @@
+{
+	"id": "123456",
+	"rtrId": "D12345678202612101200abcdefghijk",
+	"valor": "1.00",
+	"horario": { "solicitacao": "2026-12-10T12:10:00.000Z" },
+	"status": "EM_PROCESSAMENTO"
+}

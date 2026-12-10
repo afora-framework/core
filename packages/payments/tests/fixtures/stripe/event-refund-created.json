@@ -1,0 +1,19 @@
+{
+	"id": "evt_refund_fixture",
+	"object": "event",
+	"api_version": "2025-03-31.basil",
+	"created": 1796860930,
+	"type": "refund.created",
+	"livemode": false,
+	"data": {
+		"object": {
+			"id": "re_3Fixture",
+			"object": "refund",
+			"amount": 500,
+			"currency": "brl",
+			"metadata": { "payment": "cs_test_a1b2c3", "refund": "refund0001" },
+			"payment_intent": "pi_3Fixture",
+			"status": "succeeded"
+		}
+	}
+}

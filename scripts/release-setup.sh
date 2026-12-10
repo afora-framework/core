@@ -21,7 +21,7 @@ REPO=afora-framework/core
 WORKFLOW=release.yml
 ENVIRONMENT=npm
 # core first, then the packages that depend on it (mcp and cli depend on codegen)
-DIRS=(. packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel packages/mvc packages/cli)
+DIRS=(. packages/codegen packages/mcp packages/hono packages/fastify packages/express packages/elysia packages/ws packages/drizzle packages/dynamodb packages/otel packages/mvc packages/cli packages/payments)
 
 # npm trust needs npm >= 11.10; the npm of the local Node may be older. An exact
 # version, not a range: this npm logs in and publishes, so a new release of it
