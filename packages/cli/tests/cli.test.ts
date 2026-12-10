@@ -290,7 +290,7 @@ describe("afora runs the commands of afora-codegen (#319)", () => {
 
 	test("a missing peer of @afora/codegen is named, not taken for @afora/codegen (#319)", async () => {
 		for (const [specifier, name, install] of [
-			["typebox", "typebox", "bun add typebox"],
+			["typebox", "typebox", "bun add typebox@^1"],
 			["@afora/core/adapters", "@afora/core", "bun add @afora/core@"],
 		] as const) {
 			const io = memoryIo();
@@ -304,7 +304,7 @@ describe("afora runs the commands of afora-codegen (#319)", () => {
 			});
 			expect(code).toBe(1);
 			expect(io.stderr).toContain(
-				`afora check needs ${name}, which @afora/codegen imports and is not installed`,
+				`afora check needs ${name}, which @afora/codegen imports and is missing or too old`,
 			);
 			expect(io.stderr).toContain(install);
 			expect(io.stderr).not.toContain("-d @afora/codegen");
@@ -319,9 +319,74 @@ describe("afora runs the commands of afora-codegen (#319)", () => {
 			);
 		});
 		expect(old.stderr).toContain(
-			"needs @afora/codegen with its ./cli entry (an older version is installed)",
+			"needs a newer @afora/codegen: the one installed has no ./cli entry",
 		);
 		expect(old.stderr).toMatch(/bun add -d @afora\/codegen@\S+/);
+	});
+
+	test("a subpath a dependency of @afora/codegen does not export blames that dependency, on Node and on Bun (#319)", async () => {
+		const fail = (error: Error) => async () => {
+			throw error;
+		};
+		// Node: the manifest of the package without the subpath, then the importer.
+		for (const root of ["/p", "/p/node_modules/.bun/@afora+core@27.0.0"]) {
+			const node = memoryIo();
+			const code = await run(
+				["check"],
+				node,
+				fail(
+					Object.assign(
+						new Error(
+							`Package subpath './adapters' is not defined by "exports" in ${root}/node_modules/@afora/core/package.json imported from /p/node_modules/@afora/codegen/dist/main.js`,
+						),
+						{ code: "ERR_PACKAGE_PATH_NOT_EXPORTED" },
+					),
+				),
+			);
+			expect(code).toBe(1);
+			expect(node.stderr).toContain(
+				"afora check needs a newer @afora/core: the one installed is too old for @afora/codegen.",
+			);
+			expect(node.stderr).toMatch(/bun add @afora\/core@\S+/);
+			expect(node.stderr).not.toContain("@afora/codegen@");
+			expect(node.stderr).not.toContain("./cli entry");
+		}
+		const plain = memoryIo();
+		await run(
+			["check"],
+			plain,
+			fail(
+				Object.assign(
+					new Error(
+						"Package subpath './x' is not defined by \"exports\" in /p/node_modules/typebox/package.json imported from /p/node_modules/@afora/codegen/dist/main.js",
+					),
+					{ code: "ERR_PACKAGE_PATH_NOT_EXPORTED" },
+				),
+			),
+		);
+		expect(plain.stderr).toContain(
+			"needs a newer typebox: the one installed is too old for @afora/codegen",
+		);
+		expect(plain.stderr).toContain("bun add typebox@^1");
+		// Bun says the package cannot be found, whether it is missing or older.
+		const bun = memoryIo();
+		await run(
+			["check"],
+			bun,
+			fail(
+				Object.assign(
+					new Error(
+						"Cannot find package '@afora/core' from '/p/node_modules/@afora/codegen/dist/main.js'",
+					),
+					{ code: "ERR_MODULE_NOT_FOUND" },
+				),
+			),
+		);
+		expect(bun.stderr).toContain(
+			"afora check needs @afora/core, which @afora/codegen imports and is missing or too old.",
+		);
+		expect(bun.stderr).toMatch(/bun add @afora\/core@\S+/);
+		expect(bun.stderr).not.toContain("-d @afora/codegen");
 	});
 
 	test("another error of a package is not taken for a missing one (#319)", async () => {

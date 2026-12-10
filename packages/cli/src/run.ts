@@ -40,20 +40,39 @@ const packageOf = (specifier: string): string =>
 		.slice(0, specifier.startsWith("@") ? 2 : 1)
 		.join("/");
 
+/** Why a package could not be loaded, as `missingPackageOf` tells it. */
+type MissingReason =
+	/** Not installed. */
+	| "missing"
+	/** Installed, without the subpath imported from it: too old. */
+	| "old"
+	/** Not found as imported, which Bun also says of a subpath an old version lacks. */
+	| "missing-or-old";
+
 /**
  * The package that could not be loaded, when `error` says that one is not
- * installed (or does not export what is imported, an older version):
+ * installed or does not export what is imported (an older version):
  * `@afora/codegen` itself, or a package it imports, such as its peers
  * `@afora/core` and `typebox`. `undefined` for any other error.
+ *
+ * A subpath that is not exported names its package in the path of its
+ * manifest (`... in <p>/node_modules/@afora/core/package.json imported from
+ * <p>/node_modules/@afora/codegen/...`): that package, not the importer, is
+ * the one to update.
  */
 export function missingPackageOf(
 	error: unknown,
 	owner: string,
-): { readonly name: string; readonly entry: boolean } | undefined {
+): { readonly name: string; readonly reason: MissingReason } | undefined {
 	const code = (error as { code?: unknown } | null)?.code;
 	const message = error instanceof Error ? error.message : String(error);
 	if (code === "ERR_PACKAGE_PATH_NOT_EXPORTED") {
-		return message.includes(owner) ? { name: owner, entry: true } : undefined;
+		const manifest =
+			/ in (?:.*[\\/])?node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)[\\/]package\.json/.exec(
+				message,
+			);
+		const name = manifest?.[1]?.replace("\\", "/");
+		return name === undefined ? undefined : { name, reason: "old" };
 	}
 	const named = /cannot find (?:package|module) ['"]([^'"]+)['"]/i.exec(
 		message,
@@ -73,7 +92,27 @@ export function missingPackageOf(
 	) {
 		return undefined;
 	}
-	return { name: packageOf(specifier), entry: false };
+	const name = packageOf(specifier);
+	// The owner itself is imported by its ./cli entry, which every version
+	// that afora can run has; a package it imports may be there, but older.
+	return { name, reason: name === owner ? "missing" : "missing-or-old" };
+}
+
+/**
+ * The version to install of `name`: the version of `afora` for a package
+ * of afora (they are released together), the range `@afora/cli` takes as a
+ * peer for another one when it is safe on a command line, else none.
+ */
+function installSpecOf(name: string): string {
+	const manifest = ownManifest() as {
+		version?: string;
+		peerDependencies?: Record<string, string>;
+	};
+	if (name.startsWith("@afora/") && manifest.version) {
+		return `${name}@${manifest.version}`;
+	}
+	const range = manifest.peerDependencies?.[name];
+	return range && /^[\w.^~-]+$/.test(range) ? `${name}@${range}` : name;
 }
 
 /**
@@ -115,15 +154,20 @@ export async function run(
 	} catch (error) {
 		const missing = missingPackageOf(error, pkg);
 		if (missing === undefined) throw error;
-		const version = ownManifest().version;
-		const afora = missing.name.startsWith("@afora/");
-		const spec = afora && version ? `${missing.name}@${version}` : missing.name;
+		const spec = installSpecOf(missing.name);
 		// The peers of the afora packages are dependencies of the project.
 		const dev = missing.name === pkg || missing.name === "@afora/mcp";
+		const own = missing.name === pkg;
 		const what =
-			missing.name === pkg
-				? `${pkg}${missing.entry ? " with its ./cli entry (an older version is installed)" : ""}, which is not installed`
-				: `${missing.name}, which ${pkg} imports and is not installed`;
+			missing.reason === "missing"
+				? own
+					? `${pkg}, which is not installed`
+					: `${missing.name}, which ${pkg} imports and is not installed`
+				: missing.reason === "old"
+					? own
+						? `a newer ${pkg}: the one installed has no ./cli entry`
+						: `a newer ${missing.name}: the one installed is too old for ${pkg}`
+					: `${missing.name}, which ${pkg} imports and is missing or too old`;
 		io.err(
 			`afora ${parsed.command.name} needs ${what}. Install it in the project:\n  bun add${dev ? " -d" : ""} ${spec}\n  (or: npm install${dev ? " -D" : ""} ${spec})\n`,
 		);

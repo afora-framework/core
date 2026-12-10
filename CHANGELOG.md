@@ -16,7 +16,7 @@
 - `afora-codegen` and `afora-mcp` stay, with the same arguments and output; their usage names the `afora` equivalent. The README and [Command line](docs/cli.md) now use `afora` (`bun add -d @afora/cli`), with the old binaries as aliases. `bun run smoke` runs `afora --help` and `afora check` on Node.
 - The output is the plain output of `afora-codegen`; a terminal interface comes later.
 - `main(argv, { bin })` of `@afora/codegen/cli` takes the command that was typed, and `afora` passes its own: the usage and the hints (`run afora generate`, `write it with afora schema lock`) name it, and `afora init` writes `afora check && afora generate --check` (as does any `init` in a project that lists `@afora/cli`). With an isolated linker a project that lists only `@afora/cli` has no `afora-codegen`; calling it directly needs `@afora/codegen` as a direct dependency.
-- When a package that `@afora/codegen` or `@afora/mcp` imports is missing (a peer such as `@afora/core` or `typebox`), `afora` names that package and its install command, not `@afora/codegen`.
+- When a package that `@afora/codegen` or `@afora/mcp` imports is missing (a peer such as `@afora/core` or `typebox`), `afora` names that package and its install command, not `@afora/codegen`; a subpath it lacks (an older `@afora/core`) says that the package is too old.
 - The first publish (`scripts/release-setup.sh`) and the release workflow pin every `workspace:` range of the packages to the released version through `bun scripts/release-channel.ts pin-workspace <version>`, so `@afora/cli` is not published depending on `workspace:*`.
 
 ### Webhooks in every HTTP sink (#329)
