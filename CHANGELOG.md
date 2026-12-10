@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-beta.3 — 2026-12-10
 
 ### Start a project: create-afora (#320)
 

@@ -1,6 +1,6 @@
 {
 	"name": "@afora/cli",
-	"version": "27.1.0-beta.2",
+	"version": "27.1.0-beta.3",
 	"description": "The afora command line: check, generate, extract, schema, validators, diagram, client, init and mcp, in one binary, with an interface in afora's colors in a terminal.",
 	"keywords": [
 		"afora",
@@ -68,7 +68,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-beta.2",
+		"@afora/core": ">=27.1.0-beta.3",
 		"@afora/mcp": ">=27.1.0-beta.2",
 		"typebox": "^1"
 	},

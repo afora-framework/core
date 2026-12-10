@@ -1,6 +1,6 @@
 {
 	"name": "create-afora",
-	"version": "27.1.0-beta.2",
+	"version": "27.1.0-beta.3",
 	"description": "Start an afora project: bun create afora my-app copies a small, tested project, in memory, on SQLite with Drizzle or on DynamoDB.",
 	"keywords": [
 		"afora",
