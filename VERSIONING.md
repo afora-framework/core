@@ -19,12 +19,13 @@ Versions are `YY.minor.patch`, for example `27.1.3`, with an optional prerelease
   - `@afora/core` (`src/index.ts`): the stable API, what application code imports;
   - `@afora/core/client` (`src/client.ts`): the part of the stable API a client needs to declare blueprints and parse values, the same objects as `@afora/core`; that it reaches none of the code of records, entities, repositories, use cases or outputs is part of the contract too (`src/client.test.ts` names the few leaf modules of those folders it shares, such as the check of a declared name);
   - `@afora/core/adapters` (`src/adapters.ts`): the plumbing for sinks, providers and code generators, such as `IRepositoryProvider`, `sinkOf`, `problemOf` and the `app.describe()` types;
-  - `@afora/core/testing` (`src/testing/index.ts`): `providerContract` and `memoryPublisher`.
+  - `@afora/core/testing` (`src/testing/index.ts`), all of the testing tier: the contract kits `providerContract`, `httpProviderContract`, `propertyContract`, `useCasePluginContract` and `serviceContract` with their types (`ContractRunner`, `ProviderContractOptions`, `HttpProviderContractSettings`, `PropertyContractOptions`, `UseCasePluginContractOptions`, `ServiceContractCase`, `ServiceContractSettings`); `memoryPublisher` and `MemoryPublisher`; `spyProvider`, `ProviderSpy` and `SpiedCall`; `manualClock`, `ManualClock` and `ClockSpan`; `testApplicationOf`, `TestApplication` and `TestApplicationOptions`; the test data and event assertions `exampleOf`, `factoryOf`, `sequence`, `sequentialIds`, `eventsOf`, `expectEvents`, `MissingSample`, `UnexpectedEvents` and the types `Factory`, `FactoryDefaults`, `FactoryInput`, `Sequence`, `EventSource` and `RaisedEvent`. A case added to a kit later is a minor change, listed in the CHANGELOG, since it can fail a package that passed before.
 
   [docs/api-tiers.md](docs/api-tiers.md) lists the tier of every export.
 - The format of serializable descriptors: record plugin descriptors (`kind: "record-plugin"`), the output of `app.describe()`, and operation descriptors when they exist.
 - Standard Schema behavior: the vendor is `"afora"`, `~standard.validate` never throws for invalid input, and each issue has a `code`, a `path` and a `source`. The `code` values are part of the contract.
 - The `afora.json` spec (`version: 1`) and its JSON Schema, `afora.schema.json`. The spec only receives additions.
+- The `"afora"` field of a `package.json`, by which a package states its catalog (`{ "providers"?, "stages"?, "policies"?, "services"? }`, each an array of `{ name, module?, export, ... }`), and what `discoverCatalog` of `@afora/codegen` reads from it: it is part of the contract of `@afora/codegen`, as the spec is, and only receives additions. See [Packages built on afora](#packages-built-on-afora).
 - The lists of reserved keys, such as `RESERVED_RECORD_KEYS` (in `@afora/core/adapters`). They do not grow: new framework members are only added under symbol keys, so a key that is valid today stays valid.
 
 ## What is not the contract
@@ -85,10 +86,60 @@ It is removed only in a major, and no sooner than the next year's major.
 
 Dropping a version of TypeScript, Bun or Node is breaking, except when that version is no longer supported by its own maintainers.
 
+## Packages built on afora
+
+A provider, an HTTP sink, a stage, a plugin or a service published as `afora-<kind>-<name>` or `@<scope>/afora-<name>` is not ours, but it is written against the contract above. This is what it can count on, and what it owes. [Writing a package](docs/writing-a-package.md) applies it, step by step.
+
+1. **What a package may import.** `@afora/core`, `@afora/core/client`, `@afora/core/adapters` and `@afora/core/testing`: they follow semver, and each export keeps its tier ([API tiers](docs/api-tiers.md)). `@afora/core/experimental` only with a range held to one minor (`~27.1.0`) and a line in the README of the package saying so, since an experimental export may change in any release. Nothing under `dist/`: the `exports` map of `@afora/core` lists the entries above and `./package.json`, so a deep import (`@afora/core/dist/core/...`) is refused by the resolver, and what it would reach is not the API.
+2. **How a package depends on the core.** `@afora/core` and `typebox` are `peerDependencies`, never `dependencies`. The brands that tell a blueprint, a record or a provider (`Kind`, `State`, `Meta`, `Demo` in `src/core/symbols/`) are plain `Symbol(...)`, so a second copy of the core does not recognize what the first made, and a package that brings its own copy breaks silently. The range is `^<the lowest 27.x it needs>`, so a package of the 27 cycle never accepts a core of 28. A prerelease satisfies only a range that names a prerelease of the same `YY.minor.patch` (see [Peer ranges](#channels)): to test against one, install it as a development dependency (`@afora/core@next`); to publish a package that needs one, name it in the range, as the `@afora/*` packages do, bounded by the major (`>=27.1.0-beta.3 <28`).
+3. **What the core promises a package within a major.** The list of [Additive changes](#additive-changes), read from the side of a package. These can reach a package in a minor: a new optional method on an interface it implements (`IRepositoryProvider`), a new optional field in a descriptor, a new issue `code`, a new exception class, a new exception layer. A package handles them: a fallback on `code` and on `layer`, and no exhaustive check of the keys of a descriptor that fails on an unknown optional one. What does not happen in a minor: a new required member of an interface it implements, a key added to a reserved list, a renamed or removed export of the entries above.
+4. **What a package must not do.**
+   - Declare an exception layer of its own: the set is closed. It declares its exceptions with `exceptionOf` in an existing layer (`ExceptionLayers.Service` for a client of a system outside the application).
+   - Use a key of `RESERVED_RECORD_KEYS` or `RESERVED_ENTITY_KEYS` (`@afora/core/adapters`) for a member it adds to a record or an entity. Those lists do not grow, so a key free today stays free.
+   - Take a catalog name that is built in: `inMemory` (providers), `select` and `openapi` (stages), `publishEvents` (policies). See [Catalog flags](docs/cli.md#catalogs).
+   - Import a Node or Bun API at load if the package says it runs on Workers or in a browser: the rule of [Supported ranges](#supported-ranges), `src/` imports no `node:crypto`, `Buffer` or Bun-only API at load. Look the API up lazily, as `src/std/runtime.ts` does.
+5. **How a package checks itself.** It runs the contract kit of its kind in its own tests (`providerContract`, `httpProviderContract`, `propertyContract`, `useCasePluginContract`, `serviceContract`), against the lowest core it accepts and against `@afora/core@next`, which publishes every push to `dev`. A break found against `next` is a bug of the core, and is reported before the next release. A kit gains cases in a minor, so a package that passed before can fail after an upgrade: that is the point of running it in CI.
+6. **Deprecation reaches packages too.** A deprecated export warns once per process, the CHANGELOG lists it under "Deprecated", and it is removed only in the next year's major, so a package has a full cycle to move.
+7. **The `"afora"` field.** The shape of the field in `package.json` is part of the contract of `@afora/codegen` (see [What is the contract](#what-is-the-contract)). A package only adds entries to it.
+
+A provider written against this policy has a `package.json` such as this one (a test parses it and checks the peers, the range and the keywords):
+
+```json
+{
+	"name": "afora-provider-audit",
+	"version": "1.0.0",
+	"description": "A repository provider for @afora/core that tells you what was written.",
+	"keywords": ["afora", "afora-provider", "repository", "provider"],
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": ["dist"],
+	"peerDependencies": {
+		"@afora/core": "^27.1.0",
+		"typebox": "^1"
+	},
+	"devDependencies": {
+		"@afora/core": "27.1.0",
+		"typebox": "^1.4.7"
+	},
+	"afora": {
+		"providers": [{ "name": "audit", "export": "auditProvider" }]
+	}
+}
+```
+
+The keywords are `afora` and one of the kind (`afora-provider`, `afora-sink`, `afora-stage`, `afora-plugin`, `afora-service`), so a search for `keywords:afora-provider` on npm lists providers.
+
 ## How it is enforced
 
 - `bun run test:api` snapshots the public surface of each entry (exports, signatures and `afora.schema.json`). A change to the snapshot has to be intended and shows up in review.
 - `bun run test:types` type-checks the packed package on the supported TypeScript versions.
+- `scripts/packages.test.ts` (`bun run test:packages`) parses the example `package.json` of [Packages built on afora](#packages-built-on-afora), checks that every export of `@afora/core/testing` is named in [What is the contract](#what-is-the-contract) and that every package of this repository carries its keywords.
 - `bun run test:type-perf` budgets the editor cost and snapshots hovers, completions and diagnostics.
 - `CHANGELOG.md` lists every public change under the section of the next release; a breaking one is marked **Breaking.** and has a Migration block (before and after).
 
