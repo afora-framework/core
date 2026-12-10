@@ -1,12 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, it, test } from "bun:test";
 import { InvalidWebhookSignature } from "@afora/core";
 import {
 	InvalidPaymentDeclaration,
+	PaymentCapabilityMissing,
 	PaymentMethodNotSupported,
 	paymentRouterOf,
 } from "@afora/payments";
 import { apiPix, stripe } from "@afora/payments/std";
-import { memoryGateway } from "@afora/payments/testing";
+import {
+	type MemoryGateway,
+	memoryGateway,
+	paymentGatewayContract,
+} from "@afora/payments/testing";
 import {
 	API_PIX_BASE,
 	API_PIX_CLIENT,
@@ -137,5 +142,70 @@ describe("paymentRouterOf", () => {
 				...stripeWebhookOf(body, { timestamp, secret: "whsec_other" }),
 			}),
 		).rejects.toBeInstanceOf(InvalidWebhookSignature);
+	});
+});
+
+/**
+ * Card on a gateway that captures and refunds, Pix on one with no capability:
+ * the router declares refund (one route has it), and is held per method.
+ */
+const routes = new WeakMap<object, Record<string, MemoryGateway>>();
+const made: MemoryGateway[] = [];
+/** The kit gives settle a watched proxy of the router: the payment is found by id. */
+function settleMixed(id: string) {
+	for (const gateway of made) {
+		try {
+			return gateway.pay(id);
+		} catch {}
+	}
+	throw new Error(`no memory gateway holds ${id}`);
+}
+function mixed() {
+	const card = memoryGateway({
+		methods: ["card"],
+		capabilities: ["capture", "refund"],
+	});
+	const pixOnly = memoryGateway({ methods: ["pix"], capabilities: [] });
+	const router = paymentRouterOf({ card, pix: pixOnly });
+	routes.set(router, { card, pix: pixOnly });
+	made.push(card, pixOnly);
+	return router;
+}
+
+paymentGatewayContract(
+	{ describe, it, expect },
+	{
+		name: "a router of card with capture and pix without",
+		create: mixed,
+		settle: (_router, payment) => settleMixed(payment.id),
+	},
+);
+
+describe("paymentRouterOf, capabilities per method", () => {
+	test("goes to the route of the payment's method, which may lack the capability (#316)", async () => {
+		const router = mixed();
+		const gateways = routes.get(router) as Record<string, MemoryGateway>;
+		expect(router.has("refund")).toBe(true);
+		expect(router.has("refund", "card")).toBe(true);
+		expect(router.has("refund", "pix")).toBe(false);
+		expect(router.has("capture", "card")).toBe(true);
+		expect(router.has("capture", "pix")).toBe(false);
+
+		const card = await router.charge({
+			method: "card",
+			amount: BRL(1990),
+			input: { returnUrl: "https://shop.example/return", capture: "manual" },
+		});
+		gateways.card?.pay(card.id);
+		const captured = await router.capture(await router.find(card.id));
+		expect(captured.status).toBe("paid");
+
+		const pix = await router.charge({ method: "pix", amount: BRL(1990) });
+		gateways.pix?.pay(pix.id);
+		const paid = await router.find(pix.id);
+		await expect(router.refund(paid)).rejects.toBeInstanceOf(
+			PaymentCapabilityMissing,
+		);
+		expect(gateways.pix?.calls()).toEqual(["charge", "find"]);
 	});
 });

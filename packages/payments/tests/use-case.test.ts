@@ -95,7 +95,8 @@ describe("a use case with the memory gateway", () => {
 			const refund = await payments.refund(paid);
 			expect(refund.amount).toEqual({ amount: 990, currency: "BRL" });
 			expect((await payments.find(paymentId)).status).toBe("refunded");
-			expect(payments.calls()).toEqual(["charge", "refund", "find"]);
+			// The refund reads the payment again before it is made.
+			expect(payments.calls()).toEqual(["charge", "find", "refund", "find"]);
 		} finally {
 			globalThis.fetch = realFetch;
 		}

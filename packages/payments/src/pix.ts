@@ -109,6 +109,19 @@ export interface BrCode {
 
 const PIX_GUI = "br.gov.bcb.pix";
 
+/** The fields by id; a BR Code that gives one id twice is refused. */
+function uniqueOf(
+	fields: readonly { readonly id: string; readonly value: string }[],
+	where: string,
+): Map<string, string> {
+	const byId = new Map<string, string>();
+	for (const field of fields) {
+		if (byId.has(field.id)) fail(`${where} gives the field ${field.id} twice.`);
+		byId.set(field.id, field.value);
+	}
+	return byId;
+}
+
 /**
  * Reads a BR Code (the "Pix copia e cola" text of a Pix QR code), as the
  * Pix specification defines it over EMV MPM: the fields in order, the
@@ -131,7 +144,7 @@ export function readBrCode(text: string): BrCode {
 		fail("the CRC16 does not match the payload.");
 	}
 	const fields = fieldsOf(text.slice(0, crcAt), "The BR Code");
-	const byId = new Map(fields.map((field) => [field.id, field.value]));
+	const byId = uniqueOf(fields, "the BR Code");
 	if (fields[0]?.id !== "00" || fields[0].value !== "01") {
 		fail("field 00 (payload format) must come first, valued 01.");
 	}
@@ -142,9 +155,7 @@ export function readBrCode(text: string): BrCode {
 	const account = byId.get("26");
 	if (account === undefined)
 		fail("field 26 (Pix merchant account) is missing.");
-	const inner = new Map(
-		fieldsOf(account, "Field 26").map((field) => [field.id, field.value]),
-	);
+	const inner = uniqueOf(fieldsOf(account, "Field 26"), "field 26");
 	if (inner.get("00")?.toLowerCase() !== PIX_GUI) {
 		fail(`field 26 does not carry the GUI ${PIX_GUI}.`);
 	}
@@ -163,17 +174,20 @@ export function readBrCode(text: string): BrCode {
 	const rawAmount = byId.get("54");
 	let amount: MoneyValue<"BRL"> | undefined;
 	if (rawAmount !== undefined) {
-		if (!/^\d+(\.\d{1,2})?$/.test(rawAmount)) {
-			fail("field 54 (amount) is not a decimal of BRL.");
+		if (rawAmount.length > 13 || !/^\d+(\.\d{1,2})?$/.test(rawAmount)) {
+			fail("field 54 (amount) is not a decimal of BRL of up to 13 characters.");
 		}
-		amount = { amount: moneyFromDecimal(rawAmount, "BRL"), currency: "BRL" };
+		try {
+			amount = { amount: moneyFromDecimal(rawAmount, "BRL"), currency: "BRL" };
+		} catch {
+			fail("field 54 (amount) is not an amount of BRL.");
+		}
 	}
 	const additional = byId.get("62");
 	const txid =
 		additional === undefined
 			? undefined
-			: fieldsOf(additional, "Field 62").find((field) => field.id === "05")
-					?.value;
+			: uniqueOf(fieldsOf(additional, "Field 62"), "field 62").get("05");
 	return {
 		initiation: initiation === "12" ? "dynamic" : "static",
 		...(key === undefined ? {} : { key }),

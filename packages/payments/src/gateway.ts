@@ -6,7 +6,7 @@ import {
 	PaymentCapabilityMissing,
 	PaymentMethodNotSupported,
 } from "./exceptions";
-import { REFUND_ID, randomAlphanumeric } from "./pix";
+import { randomAlphanumeric } from "./pix";
 import type {
 	AnyPaymentMethod,
 	CaptureRequest,
@@ -166,6 +166,40 @@ export function paymentGatewayOf<
 		}
 		return payment as Payment;
 	};
+	/** What is left to refund of a payment: captured less refunded, in its currency. */
+	const leftOf = (payment: Payment): MoneyValue => {
+		if (payment.captured.currency !== payment.refunded.currency) {
+			refuse(name, "The payment holds amounts in two currencies.");
+		}
+		const left = payment.captured.amount - payment.refunded.amount;
+		if (left <= 0) refuse(name, "Nothing of the payment is left to refund.");
+		return { amount: left, currency: payment.captured.currency };
+	};
+	/**
+	 * The payment as the gateway holds it, read again by id; refused when the
+	 * object given disagrees with it (an older copy, or one edited), so the
+	 * limits never rest on what the caller passes.
+	 */
+	const heldAs = async (given: Payment, what: string): Promise<Payment> => {
+		const stored = await settings.find(given.id);
+		const same = (a: MoneyValue, b: MoneyValue) =>
+			a.amount === b.amount && a.currency === b.currency;
+		if (
+			stored.id !== given.id ||
+			stored.method !== given.method ||
+			stored.status !== given.status ||
+			!same(stored.amount, given.amount) ||
+			!same(stored.captured, given.captured) ||
+			!same(stored.refunded, given.refunded) ||
+			stored.endToEndId !== given.endToEndId
+		) {
+			refuse(
+				name,
+				`The payment given to ${what} is not the one the gateway holds now: read it again with find.`,
+			);
+		}
+		return stored;
+	};
 
 	const gateway: PaymentGateway<Methods[number]> = {
 		name,
@@ -174,7 +208,9 @@ export function paymentGatewayOf<
 		]) as readonly Methods[number]["name"][],
 		capabilities,
 		supports: (method) => methods.has(method),
-		has: (capability) => capabilities.includes(capability),
+		has: (capability, method) =>
+			capabilities.includes(capability) &&
+			(method === undefined || methods.has(method)),
 		methodOf: (method) => methods.get(method),
 
 		async charge(intent) {
@@ -261,49 +297,53 @@ export function paymentGatewayOf<
 		},
 
 		async capture(payment, request: CaptureRequest = {}) {
-			const checked = paymentOf(payment, "capture");
-			const method = methodFor(checked.method);
+			const given = paymentOf(payment, "capture");
+			const method = methodFor(given.method);
 			if (!method.capture) missing("capture", method.name);
 			if (implemented.capture === undefined) missing("capture");
-			if (checked.status !== "authorized") {
+			// First against the object given, so an obvious refusal makes no call.
+			if (given.status !== "authorized") {
 				refuse(
 					name,
-					`Only an authorized payment is captured; this one is ${checked.status}.`,
+					`Only an authorized payment is captured; this one is ${given.status}.`,
 				);
 			}
+			checkedAmount(name, "capture", request.amount, given.amount);
+			// Then against the payment the gateway holds: the object is the caller's.
+			const stored = await heldAs(given, "capture");
 			const amount = checkedAmount(
 				name,
 				"capture",
 				request.amount,
-				checked.amount,
+				stored.amount,
 			);
 			return (
 				implemented.capture as NonNullable<PaymentCapabilities["capture"]>
-			)(checked, amount);
+			)(stored, amount);
 		},
 
 		async refund(payment, request: RefundRequest = {}) {
-			const checked = paymentOf(payment, "refund");
-			const method = methodFor(checked.method);
+			const given = paymentOf(payment, "refund");
+			const method = methodFor(given.method);
 			if (implemented.refund === undefined) missing("refund");
-			if (checked.captured.currency !== checked.refunded.currency) {
-				refuse(name, "The payment holds amounts in two currencies.");
-			}
-			const left = {
-				amount: checked.captured.amount - checked.refunded.amount,
-				currency: checked.captured.currency,
-			};
-			if (left.amount <= 0) {
-				refuse(name, "Nothing of the payment is left to refund.");
-			}
-			const amount = checkedAmount(name, "refund", request.amount, left);
 			const id = request.id ?? randomAlphanumeric(32);
-			if (!REFUND_ID.test(id)) {
-				refuse(name, "The id of a refund has 1 to 35 letters and digits.");
+			if (typeof id !== "string" || id.length === 0 || id.length > 255) {
+				refuse(name, "The id of a refund is a string of 1 to 255 characters.");
 			}
-			method.check?.refund?.(checked, { amount, id });
+			// First against the object given, so an obvious refusal makes no call.
+			checkedAmount(name, "refund", request.amount, leftOf(given));
+			method.check?.refund?.(given, { amount: request.amount, id });
+			// Then against the payment the gateway holds: the object is the caller's.
+			const stored = await heldAs(given, "refund");
+			const amount = checkedAmount(
+				name,
+				"refund",
+				request.amount,
+				leftOf(stored),
+			);
+			method.check?.refund?.(stored, { amount, id });
 			return (implemented.refund as NonNullable<PaymentCapabilities["refund"]>)(
-				checked,
+				stored,
 				{ amount, id },
 			);
 		},

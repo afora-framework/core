@@ -94,6 +94,7 @@ export {
 	verifyWebhook,
 	WEBHOOK_SCHEMES,
 	type WebhookFailure,
+	webhookOptionsIssue,
 	type WebhookOptions,
 	type WebhookRequest,
 	type WebhookScheme,

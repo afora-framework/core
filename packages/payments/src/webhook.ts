@@ -1,6 +1,56 @@
 import { InvalidWebhookSignature } from "@afora/core";
-import { verifyWebhook, type WebhookOptions } from "@afora/core/adapters";
+import {
+	verifyWebhook,
+	type WebhookOptions,
+	webhookOptionsIssue,
+} from "@afora/core/adapters";
+import { InvalidPaymentDeclaration } from "./exceptions";
 import type { PaymentWebhookRequest } from "./types";
+
+/** The webhook options an adapter takes, besides the secrets. */
+export type WebhookScheme = Pick<
+	WebhookOptions,
+	"scheme" | "header" | "encoding" | "prefix" | "tolerance"
+>;
+
+/**
+ * Checks the webhook options of an adapter when it is made, as `http({
+ * webhooks })` checks its own (`webhookOptionsIssue` of
+ * `@afora/core/adapters`), and that the secrets are strings, one at least:
+ * a bad `tolerance` would turn off the check of the timestamp, a scheme
+ * misspelled would fail at the first request.
+ *
+ * @throws {@link InvalidPaymentDeclaration} with the reason.
+ */
+export function checkedWebhook(
+	source: string,
+	where: string,
+	options: WebhookScheme,
+	secrets: unknown,
+): readonly string[] {
+	const list = [secrets ?? []].flat() as unknown[];
+	const issue =
+		webhookOptionsIssue(
+			{
+				...Object.fromEntries(
+					Object.entries(options).filter(([, value]) => value !== undefined),
+				),
+				secret: { env: "WEBHOOK_SECRET" },
+			},
+			where,
+		) ??
+		(list.length === 0 ||
+		list.some((secret) => typeof secret !== "string" || secret === "")
+			? `Expected the secrets of ${where} to be strings, one at least.`
+			: undefined);
+	if (issue !== undefined) {
+		throw new InvalidPaymentDeclaration({
+			source,
+			details: { reason: issue },
+		});
+	}
+	return list as string[];
+}
 
 /**
  * Verifies `request` with `verifyWebhook` of `@afora/core/adapters`, and
@@ -9,10 +59,7 @@ import type { PaymentWebhookRequest } from "./types";
  */
 export async function verifiedOrThrow(
 	source: string,
-	options: Pick<
-		WebhookOptions,
-		"scheme" | "header" | "encoding" | "prefix" | "tolerance"
-	>,
+	options: WebhookScheme,
 	secrets: readonly string[],
 	request: PaymentWebhookRequest,
 ): Promise<void> {

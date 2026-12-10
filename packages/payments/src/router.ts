@@ -30,6 +30,11 @@ type RoutedMethod<Routes> = {
  * a gateway name); without one, to each gateway that verifies webhooks,
  * until one trusts it.
  *
+ * Capabilities are per method: `capabilities` and `has(capability)` say
+ * whether any route has one, `has(capability, method)` whether the route of
+ * `method` does. A capture or a refund of a payment whose route lacks the
+ * capability throws `PaymentCapabilityMissing` from that route.
+ *
  * @throws {@link InvalidPaymentDeclaration} for no routes, or a route whose
  * gateway does not take its method.
  */
@@ -90,7 +95,11 @@ export function paymentRouterOf<
 		methods: Object.freeze(entries.map(([method]) => method)),
 		capabilities,
 		supports: (method) => byMethod.has(method),
-		has: (capability) => capabilities.includes(capability),
+		// Without a method: whether any route has it. With one: the route's own answer.
+		has: (capability, method) =>
+			method === undefined
+				? capabilities.includes(capability)
+				: (byMethod.get(method)?.has(capability, method) ?? false),
 		methodOf: (method) => byMethod.get(method)?.methodOf(method),
 		charge: async (intent) =>
 			routeOf(intent?.method).charge(intent as never) as Promise<Charge<never>>,

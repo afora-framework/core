@@ -5,7 +5,7 @@ import {
 	InvalidPaymentRequest,
 	InvalidPaymentResponse,
 } from "./exceptions";
-import { END_TO_END_ID, readBrCode, TXID } from "./pix";
+import { END_TO_END_ID, REFUND_ID, readBrCode, TXID } from "./pix";
 import type { PaymentMethod, PaymentMethodChecks } from "./types";
 
 /** What {@link paymentMethodOf} takes. */
@@ -192,7 +192,16 @@ export const pix = paymentMethodOf({
 				});
 			}
 		},
-		refund(payment) {
+		refund(payment, refund) {
+			if (refund.id !== undefined && !REFUND_ID.test(refund.id)) {
+				throw new InvalidPaymentRequest({
+					source: "pix",
+					details: {
+						reason:
+							"The id of a Pix refund (devolução) has 1 to 35 letters and digits.",
+					},
+				});
+			}
 			if (
 				payment.endToEndId === undefined ||
 				!END_TO_END_ID.test(payment.endToEndId)

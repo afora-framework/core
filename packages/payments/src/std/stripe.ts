@@ -1,6 +1,7 @@
-import type { MoneyValue } from "@afora/core";
+import { currencyDecimals, type MoneyValue } from "@afora/core";
 import {
 	InvalidPaymentDeclaration,
+	InvalidPaymentRequest,
 	InvalidPaymentResponse,
 	PaymentDeclined,
 	PaymentNotFound,
@@ -15,7 +16,7 @@ import type {
 	Refund,
 	Subscription,
 } from "../types";
-import { jsonBodyOf, verifiedOrThrow } from "../webhook";
+import { checkedWebhook, jsonBodyOf, verifiedOrThrow } from "../webhook";
 import {
 	call,
 	type Fetch,
@@ -46,11 +47,101 @@ type Json = Record<string, unknown>;
 const upper = (currency: unknown): string =>
 	String(currency ?? "").toUpperCase();
 
-/** The money of a provider object: an integer of minor units and a lower-case code. */
-const moneyOf = (amount: unknown, currency: unknown): MoneyValue => ({
-	amount: Number(amount ?? 0),
-	currency: upper(currency),
+/**
+ * The decimals Stripe writes an amount with, where they differ from ISO
+ * 4217 (what `moneyOf` holds): ISK and UGX in a two-decimal form (a
+ * multiple of 100), MGA with none, and the three-decimal currencies with a
+ * last digit of 0. Every other currency Stripe takes has the ISO decimals.
+ */
+const STRIPE_DECIMALS: Readonly<Record<string, number>> = Object.freeze({
+	BIF: 0,
+	CLP: 0,
+	DJF: 0,
+	GNF: 0,
+	JPY: 0,
+	KMF: 0,
+	KRW: 0,
+	MGA: 0,
+	PYG: 0,
+	RWF: 0,
+	VND: 0,
+	VUV: 0,
+	XAF: 0,
+	XOF: 0,
+	XPF: 0,
+	ISK: 2,
+	UGX: 2,
+	BHD: 3,
+	JOD: 3,
+	KWD: 3,
+	OMR: 3,
+	TND: 3,
 });
+
+/** The scale from an ISO amount to Stripe's: Stripe = ISO * 10^shift; `undefined` when Stripe has no known form. */
+const shiftOf = (currency: string): number | undefined => {
+	const iso = currencyDecimals(currency);
+	if (Object.hasOwn(STRIPE_DECIMALS, currency)) {
+		return (STRIPE_DECIMALS[currency] as number) - iso;
+	}
+	return iso === 2 ? 0 : undefined;
+};
+
+/**
+ * An amount as Stripe takes it, from minor units of ISO 4217.
+ *
+ * @throws {@link InvalidPaymentRequest} for a currency Stripe writes in no
+ * known form, or an amount that has no exact form at Stripe (MGA not a
+ * multiple of 100, a three-decimal amount whose last digit is not 0).
+ */
+const toStripe = (money: MoneyValue): number => {
+	const shift = shiftOf(money.currency);
+	const refuse = (reason: string): never => {
+		throw new InvalidPaymentRequest({ source: NAME, details: { reason } });
+	};
+	if (shift === undefined) {
+		refuse(`The Stripe adapter does not take ${money.currency}.`);
+	}
+	const factor = 10 ** Math.abs(shift as number);
+	if ((shift as number) < 0 && money.amount % factor !== 0) {
+		refuse(
+			`Stripe takes ${money.currency} in whole units: ${money.amount} minor units have no exact form there.`,
+		);
+	}
+	const amount =
+		(shift as number) >= 0 ? money.amount * factor : money.amount / factor;
+	if (STRIPE_DECIMALS[money.currency] === 3 && amount % 10 !== 0) {
+		refuse(
+			`Stripe takes ${money.currency} with a last digit of 0: ${money.amount} has another.`,
+		);
+	}
+	return amount;
+};
+
+/** The money of a Stripe object (an amount in Stripe's form, a lower-case code), in minor units of ISO 4217. */
+const moneyOf = (amount: unknown, currency: unknown): MoneyValue => {
+	const code = upper(currency);
+	const given = Number(amount ?? 0);
+	const shift = shiftOf(code);
+	const factor = 10 ** Math.abs(shift ?? 0);
+	if (
+		shift === undefined ||
+		!Number.isSafeInteger(given) ||
+		(shift > 0 && given % factor !== 0)
+	) {
+		throw new InvalidPaymentResponse({
+			source: NAME,
+			details: {
+				gateway: NAME,
+				reason: `Stripe gave an amount of ${code} with no exact form in minor units.`,
+			},
+		});
+	}
+	return {
+		amount: shift >= 0 ? given / factor : given * factor,
+		currency: code,
+	};
+};
 
 /**
  * A payment gateway for the `card` method over Stripe's HTTP API, through
@@ -78,7 +169,16 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 		options.apiBase ?? "https://api.stripe.com",
 	);
 	const fetcher: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
-	const secrets = [options.webhookSecrets ?? []].flat();
+	const scheme = {
+		scheme: "stripe" as const,
+		...(options.tolerance === undefined
+			? {}
+			: { tolerance: options.tolerance }),
+	};
+	const secrets =
+		options.webhookSecrets === undefined
+			? []
+			: checkedWebhook(NAME, "stripe webhook", scheme, options.webhookSecrets);
 
 	async function request(
 		method: "GET" | "POST" | "DELETE",
@@ -233,7 +333,7 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 					"line_items[0][quantity]": 1,
 					"line_items[0][price_data][currency]":
 						intent.amount.currency.toLowerCase(),
-					"line_items[0][price_data][unit_amount]": intent.amount.amount,
+					"line_items[0][price_data][unit_amount]": toStripe(intent.amount),
 					"line_items[0][price_data][product_data][name]":
 						intent.description ?? intent.reference ?? "Payment",
 					"payment_intent_data[capture_method]":
@@ -264,11 +364,12 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 		},
 		capabilities: {
 			async capture(payment, amount) {
+				const amountToCapture = toStripe(amount);
 				const intent = await intentIdOf(payment.id);
 				const captured = await request(
 					"POST",
 					`/v1/payment_intents/${encodeURIComponent(intent)}/capture`,
-					{ amount_to_capture: amount.amount },
+					{ amount_to_capture: amountToCapture },
 				);
 				return {
 					...payment,
@@ -277,13 +378,14 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 				};
 			},
 			async refund(payment, { amount, id }): Promise<Refund> {
+				const stripeAmount = toStripe(amount);
 				const intent = await intentIdOf(payment.id);
 				const refund = await request(
 					"POST",
 					"/v1/refunds",
 					{
 						payment_intent: intent,
-						amount: amount.amount,
+						amount: stripeAmount,
 						"metadata[payment]": payment.id,
 						"metadata[refund]": id,
 					},
@@ -322,17 +424,7 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 				? {}
 				: {
 						async verifyWebhook(webhook) {
-							await verifiedOrThrow(
-								NAME,
-								{
-									scheme: "stripe",
-									...(options.tolerance === undefined
-										? {}
-										: { tolerance: options.tolerance }),
-								},
-								secrets,
-								webhook,
-							);
+							await verifiedOrThrow(NAME, scheme, secrets, webhook);
 							return eventsOf(jsonBodyOf(NAME, webhook));
 						},
 					}),
@@ -374,7 +466,11 @@ function eventsOf(body: unknown): readonly PaymentEvent[] {
 					...reference,
 				},
 			];
-		case "refund.created": {
+		case "refund.created":
+		case "refund.updated": {
+			// Only a refund that went through is "refunded": a pending one may
+			// still fail, and a failed or canceled one gave nothing back.
+			if (object.status !== "succeeded") return [];
 			const metadata = objectOf(object.metadata);
 			return [
 				{

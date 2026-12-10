@@ -16,7 +16,12 @@ import type {
 	PaymentStatus,
 	Refund,
 } from "../types";
-import { base64Of, jsonBodyOf, verifiedOrThrow } from "../webhook";
+import {
+	base64Of,
+	checkedWebhook,
+	jsonBodyOf,
+	verifiedOrThrow,
+} from "../webhook";
 import {
 	call,
 	type Fetch,
@@ -215,7 +220,16 @@ export function apiPix(options: ApiPixOptions): PaymentGateway<typeof pix> {
 		};
 	}
 
-	const webhook = options.webhook;
+	const webhook =
+		options.webhook === undefined
+			? undefined
+			: (() => {
+					const { secrets, ...scheme } = options.webhook;
+					return {
+						scheme,
+						secrets: checkedWebhook(name, `${name} webhook`, scheme, secrets),
+					};
+				})();
 
 	return paymentGatewayOf({
 		name,
@@ -326,8 +340,12 @@ export function apiPix(options: ApiPixOptions): PaymentGateway<typeof pix> {
 				? {}
 				: {
 						async verifyWebhook(request) {
-							const { secrets, ...scheme } = webhook;
-							await verifiedOrThrow(name, scheme, secrets, request);
+							await verifiedOrThrow(
+								name,
+								webhook.scheme,
+								webhook.secrets,
+								request,
+							);
 							return eventsOf(jsonBodyOf(name, request));
 						},
 					}),

@@ -4318,6 +4318,9 @@ exports[`adapters entry (contract) 1`] = `
   "verifyWebhook": [
     "export declare function verifyWebhook(options: WebhookOptions, secrets: readonly string[], request: WebhookRequest): Promise<WebhookFailure | undefined>;",
   ],
+  "webhookOptionsIssue": [
+    "export declare function webhookOptionsIssue(options: unknown, where: string): string | undefined;",
+  ],
 }
 `;
 

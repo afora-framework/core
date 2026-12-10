@@ -31,6 +31,8 @@ if (key.startsWith("sk_test_")) {
 						secret: valid ? LOCAL_WEBHOOK_SECRET : "whsec_wrong",
 					}),
 			},
+			// Settling needs a payer and a subscription a price: not here.
+			unexercised: ["capture", "refund", "subscribe", "cancel"],
 			unknownId: "cs_test_afora_unknown",
 		},
 	);

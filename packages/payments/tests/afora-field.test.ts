@@ -13,3 +13,15 @@ test('the "afora" field of package.json is the catalog the package exports (#316
 		services: JSON.parse(JSON.stringify(services)),
 	});
 });
+
+test("the README of the package is in the Packages section of the docs nav (#316)", async () => {
+	const nav = await Bun.file(
+		join(import.meta.dir, "../../../docs/nav.json"),
+	).json();
+	const packages = (
+		nav.sections as { title: string; pages: { path: string }[] }[]
+	).find((section) => section.title === "Packages");
+	expect(
+		packages?.pages.some((page) => page.path === "packages/payments/README.md"),
+	).toBe(true);
+});

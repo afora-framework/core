@@ -254,6 +254,11 @@
 					"type": "reference"
 				},
 				{
+					"title": "@afora/payments",
+					"path": "packages/payments/README.md",
+					"type": "reference"
+				},
+				{
 					"title": "@afora/drizzle",
 					"path": "packages/drizzle/README.md",
 					"type": "reference"

@@ -7,8 +7,12 @@
  * in `@afora/payments/testing`; ready adapters in `@afora/payments/std`.
  */
 import { serviceOf } from "@afora/core";
-import type { card, pix } from "./methods";
-import type { PaymentGateway, PaymentWebhookRequest } from "./types";
+import { card, pix } from "./methods";
+import type {
+	AnyPaymentMethod,
+	PaymentGateway,
+	PaymentWebhookRequest,
+} from "./types";
 
 export {
 	InvalidBrCode,
@@ -46,6 +50,7 @@ export type {
 	AnyPaymentMethod,
 	CaptureRequest,
 	Charge,
+	ChargeIntent,
 	ChargeResult,
 	Payment,
 	PaymentCapabilities,
@@ -75,8 +80,19 @@ export type BuiltInPaymentMethod = typeof card | typeof pix;
  * use case declares it in `dependencies`, and the application gives a
  * gateway (or a router) in `services.payments`.
  */
-export const Payments =
-	serviceOf<PaymentGateway<BuiltInPaymentMethod>>("payments");
+export const Payments = paymentsOf(card, pix);
+
+/**
+ * The payment service typed for `methods`, under the name `"payments"`:
+ * `paymentsOf(card, pix, boleto)` for an application that takes a method
+ * of a third-party package besides the built-in ones. A gateway or a router
+ * binds to it when it takes those methods (and may take more).
+ */
+export function paymentsOf<const Methods extends readonly AnyPaymentMethod[]>(
+	..._methods: Methods
+) {
+	return serviceOf<PaymentGateway<Methods[number]>>("payments");
+}
 
 /**
  * A webhook request for `verifyWebhook` from a web `Request`: its headers

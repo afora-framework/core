@@ -87,4 +87,71 @@ describe("Pix by the specification", () => {
 			gateway.refund({ ...charge, status: "paid", captured: charge.amount }),
 		).rejects.toBeInstanceOf(InvalidPaymentRequest);
 	});
+
+	test("a BR Code that gives a field id twice is refused, at the top, in 26 and in 62 (#316)", () => {
+		const field = (id: string, value: string) =>
+			`${id}${String(value.length).padStart(2, "0")}${value}`;
+		const signed = (payload: string) =>
+			`${payload}6304${crc16(`${payload}6304`)}`;
+		const codeOf = ({
+			account = field("00", "br.gov.bcb.pix") + field("01", "key-a"),
+			additional = field("05", "***"),
+			extra = "",
+		} = {}) =>
+			signed(
+				field("00", "01") +
+					field("26", account) +
+					field("52", "0000") +
+					field("53", "986") +
+					extra +
+					field("58", "BR") +
+					field("59", "LOJA") +
+					field("60", "SAO PAULO") +
+					field("62", additional),
+			);
+		expect(readBrCode(codeOf()).key).toBe("key-a");
+		// The amount twice, at the top level.
+		expect(() =>
+			readBrCode(codeOf({ extra: field("54", "1.00") + field("54", "9.00") })),
+		).toThrow(InvalidBrCode);
+		// The key twice, inside the merchant account.
+		expect(() =>
+			readBrCode(
+				codeOf({
+					account:
+						field("00", "br.gov.bcb.pix") +
+						field("01", "key-a") +
+						field("01", "key-b"),
+				}),
+			),
+		).toThrow(InvalidBrCode);
+		// The txid twice, inside the additional data.
+		expect(() =>
+			readBrCode(
+				codeOf({
+					additional:
+						field("05", "aaaaaaaaaaaaaaaaaaaaaaaaaa") + field("05", "***"),
+				}),
+			),
+		).toThrow(InvalidBrCode);
+	});
+
+	test("an amount too large for field 54 throws InvalidBrCode (#316)", () => {
+		const field = (id: string, value: string) =>
+			`${id}${String(value.length).padStart(2, "0")}${value}`;
+		for (const amount of ["99999999999999999999.99", "9999999999999.99"]) {
+			const payload =
+				field("00", "01") +
+				field("26", field("00", "br.gov.bcb.pix") + field("01", "key-a")) +
+				field("52", "0000") +
+				field("53", "986") +
+				field("54", amount) +
+				field("58", "BR") +
+				field("59", "LOJA") +
+				field("60", "SAO PAULO") +
+				field("62", field("05", "***"));
+			const code = `${payload}6304${crc16(`${payload}6304`)}`;
+			expect(() => readBrCode(code)).toThrow(InvalidBrCode);
+		}
+	});
 });

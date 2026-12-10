@@ -58,8 +58,20 @@ export interface PaymentIntent<Name extends string = string, Input = unknown> {
 	readonly input?: Input;
 }
 
+/**
+ * The intent of a charge as `charge` takes it: `input` is required when the
+ * method's input blueprint has a required field, optional otherwise.
+ */
+export type ChargeIntent<Name extends string = string, Input = unknown> = Omit<
+	PaymentIntent<Name, Input>,
+	"input"
+> &
+	(Record<string, never> extends Input
+		? { readonly input?: Input }
+		: { readonly input: Input });
+
 /** The intent of a charge of `Method`. */
-export type PaymentIntentOf<Method extends AnyPaymentMethod> = PaymentIntent<
+export type PaymentIntentOf<Method extends AnyPaymentMethod> = ChargeIntent<
 	Method["name"],
 	PaymentInputOf<Method>
 >;
@@ -250,13 +262,17 @@ export interface PaymentGateway<
 	readonly capabilities: readonly PaymentCapability[];
 	/** Whether it takes payments of `method`. */
 	supports(method: string): boolean;
-	/** Whether it declares `capability`. */
-	has(capability: PaymentCapability): boolean;
+	/**
+	 * Whether it declares `capability`; with `method`, whether a payment of
+	 * that method has it (a router answers for the gateway of the method's
+	 * route, a gateway for itself when it takes the method).
+	 */
+	has(capability: PaymentCapability, method?: string): boolean;
 	/** The method declaration of `name`, or `undefined`. */
 	methodOf(name: string): AnyPaymentMethod | undefined;
 	/** Charges `intent.amount` by `intent.method`, and gives the instructions of that method. */
 	charge<Name extends Method["name"]>(
-		intent: PaymentIntent<
+		intent: ChargeIntent<
 			Name,
 			PaymentInputOf<Extract<Method, { readonly name: Name }>>
 		>,

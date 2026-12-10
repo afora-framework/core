@@ -11,11 +11,11 @@ import {
 	PaymentMethodNotSupported,
 	PaymentNotFound,
 } from "./exceptions";
-import { PAYMENT_CAPABILITIES } from "./gateway";
 import type {
 	Payment,
 	PaymentEvent,
 	PaymentGateway,
+	PaymentCapability,
 	PaymentIntent,
 	PaymentWebhookRequest,
 } from "./types";
@@ -62,6 +62,13 @@ export interface PaymentGatewayContractSettings<
 	 * Without them, `subscribe` and `cancel` are not exercised.
 	 */
 	readonly subscription?: { readonly plan: string; readonly customer: string };
+	/**
+	 * Declared capabilities the kit does not exercise, for a test account
+	 * where no payer settles a payment (a live sandbox). Without this, a
+	 * gateway that declares `capture` or `refund` needs `settle`, and one
+	 * that declares `subscribe` needs `subscription`.
+	 */
+	readonly unexercised?: readonly PaymentCapability[];
 	/** An id the gateway has no payment for; 30 letters and digits by default. */
 	readonly unknownId?: string;
 }
@@ -137,8 +144,10 @@ const scopeOf = (): ServiceScope => ({
  * `@afora/core/testing`, so the shared service checks run too (a new value
  * per call, nothing leaks, errors of the layer `service`). It tests only
  * what the gateway declares: each method it takes is charged and found, and
- * each capability it declares is exercised; each it does not declare must
- * throw `PaymentCapabilityMissing`. The refusals every gateway shares (a
+ * each capability it declares is exercised, its effect read back through
+ * `find`; each it does not declare must throw `PaymentCapabilityMissing`.
+ * `capture` and `refund` are checked per method (`has(capability, method)`),
+ * so a router is held to the gateway of each route. The refusals every gateway shares (a
  * refund above what was captured or in another currency, Pix in a currency
  * other than BRL, a method it does not take) are checked for each. Webhook
  * signatures (bad, stale, a changed body) are checked in a group of their
@@ -164,7 +173,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			`give settings.intents["${method}"]: the kit knows card and pix only.`,
 		);
 
-	/** A payment as if settled, for refusals that need no call. */
+	/** A payment as if settled, for the cases that only need the shape. */
 	const settledCopy = (payment: Payment): Payment => ({
 		...payment,
 		status: "paid",
@@ -175,6 +184,7 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 	});
 
 	const probe = async (): Promise<Gateway> => settings.create(scopeOf());
+	const skipped = new Set(settings.unexercised ?? []);
 
 	type Case = {
 		readonly name: string;
@@ -184,7 +194,36 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 	/** The cases, from a gateway made once to read what it declares. */
 	const casesOf = (gateway: Gateway): Case[] => {
 		const cases: Case[] = [];
+		const { settle } = settings;
+		/** Charges `method` and settles it, as its payer would; gives it as found. */
+		const settled = async (
+			service: Gateway,
+			where: string,
+			intent: PaymentIntent,
+			status: Payment["status"],
+		): Promise<Payment> => {
+			const charge = await service.charge(intent as never);
+			await (settle as NonNullable<typeof settle>)(service, charge);
+			const found = await service.find(charge.id);
+			if (found.status !== status) {
+				fail(where, `a settled payment is ${found.status}, not ${status}.`);
+			}
+			return found;
+		};
+		/** A declared capability the kit cannot exercise without `settle` fails the suite, unless named in `unexercised`. */
+		const exercised = (capability: string, method: string): boolean => {
+			if (skipped.has(capability as never)) return false;
+			if (settle === undefined) {
+				fail(
+					`${capability} (${method})`,
+					`the gateway declares ${capability}: give settings.settle, so the kit exercises it, or name it in settings.unexercised.`,
+				);
+			}
+			return true;
+		};
+
 		for (const method of gateway.methods) {
+			const declared = gateway.methodOf(method);
 			cases.push({
 				name: `charge (${method}) gives the payment and the instructions of ${method} (#316)`,
 				async run(service, expect) {
@@ -193,10 +232,10 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 					const charge = await service.charge(intent as never);
 					expect(charge.method).toBe(method);
 					expect(charge.amount).toEqual(intent.amount);
-					const declared = service.methodOf(method);
-					if (declared === undefined)
+					const own = service.methodOf(method);
+					if (own === undefined)
 						fail(where, "methodOf gives nothing for a declared method.");
-					const parsed = declared?.instructions.safeParse(charge.instructions);
+					const parsed = own?.instructions.safeParse(charge.instructions);
 					if (parsed?.issues)
 						fail(
 							where,
@@ -216,47 +255,171 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 					expect(found.id).toBe(charge.id);
 					expect(found.method).toBe(method);
 					expect(found.amount).toEqual(intent.amount);
+					expect(found.status).toBe(charge.status);
 				},
 			});
-			cases.push({
-				name: `a refund above what was captured is refused (${method}) (#316)`,
-				async run(service) {
-					if (!service.has("refund")) return;
-					const charge = await service.charge(
-						intentOf("refund", method) as never,
-					);
-					const paid = settledCopy(charge);
-					await throwsOf(
-						"a refund above what was captured",
-						InvalidPaymentRequest,
-						() =>
+
+			// refund, per method: a router answers for the route of the method.
+			if (!gateway.has("refund", method)) {
+				cases.push({
+					name: `refund (${method}), which it does not declare, throws PaymentCapabilityMissing (#316)`,
+					async run(service) {
+						const charge = await service.charge(
+							intentOf("refund", method) as never,
+						);
+						await throwsOf(
+							`refund (${method}) without the capability`,
+							PaymentCapabilityMissing,
+							() => service.refund(settledCopy(charge)),
+						);
+					},
+				});
+			} else if (exercised("refund", method)) {
+				cases.push({
+					name: `a refund above what was captured is refused (${method}) (#316)`,
+					async run(service, expect) {
+						const where = `a refund above what was captured (${method})`;
+						const paid = await settled(
+							service,
+							where,
+							intentOf(where, method),
+							"paid",
+						);
+						await throwsOf(where, InvalidPaymentRequest, () =>
 							service.refund(paid, {
 								amount: { ...paid.captured, amount: paid.captured.amount + 1 },
 							}),
-					);
-				},
-			});
-			cases.push({
-				name: `a refund in another currency is refused (${method}) (#316)`,
-				async run(service) {
-					if (!service.has("refund")) return;
-					const charge = await service.charge(
-						intentOf("refund", method) as never,
-					);
-					const paid = settledCopy(charge);
-					await throwsOf(
-						"a refund in another currency",
-						InvalidPaymentRequest,
-						() =>
+						);
+						const after = await service.find(paid.id);
+						expect(after.refunded.amount).toBe(0);
+					},
+				});
+				cases.push({
+					name: `a refund in another currency is refused (${method}) (#316)`,
+					async run(service, expect) {
+						const where = `a refund in another currency (${method})`;
+						const paid = await settled(
+							service,
+							where,
+							intentOf(where, method),
+							"paid",
+						);
+						await throwsOf(where, InvalidPaymentRequest, () =>
 							service.refund(paid, {
 								amount: {
 									amount: 1,
 									currency: paid.captured.currency === "USD" ? "EUR" : "USD",
 								},
 							}),
-					);
-				},
-			});
+						);
+						const after = await service.find(paid.id);
+						expect(after.refunded.amount).toBe(0);
+					},
+				});
+				cases.push({
+					name: `a partial refund of a paid payment is kept (${method}) (#316)`,
+					async run(service, expect) {
+						const where = `a partial refund (${method})`;
+						const paid = await settled(
+							service,
+							where,
+							intentOf(where, method),
+							"paid",
+						);
+						const amount = { ...paid.captured, amount: 100 };
+						const refund = await service.refund(paid, { amount });
+						expect(refund.amount).toEqual(amount);
+						expect(refund.paymentId).toBe(paid.id);
+						expect(refund.method).toBe(method);
+						const after = await service.find(paid.id);
+						expect(after.refunded).toEqual(amount);
+						expect(after.captured).toEqual(paid.captured);
+						expect(after.status).toBe("paid");
+					},
+				});
+				cases.push({
+					name: `a whole refund makes the payment refunded, and a stale copy refunds nothing more (${method}) (#316)`,
+					async run(service, expect) {
+						const where = `a whole refund (${method})`;
+						const paid = await settled(
+							service,
+							where,
+							intentOf(where, method),
+							"paid",
+						);
+						const refund = await service.refund(paid);
+						expect(refund.amount).toEqual(paid.captured);
+						const after = await service.find(paid.id);
+						expect(after.refunded).toEqual(paid.captured);
+						expect(after.status).toBe("refunded");
+						// The same object again: it is stale, and the payment holds nothing to refund.
+						await throwsOf(
+							`a second refund of a stale copy (${method})`,
+							InvalidPaymentRequest,
+							() => service.refund(paid),
+						);
+						const last = await service.find(paid.id);
+						expect(last.refunded).toEqual(paid.captured);
+					},
+				});
+			}
+
+			// capture, per method: only for a method that has a capture step.
+			if (declared?.capture !== true || !gateway.has("capture", method)) {
+				cases.push({
+					name: `capture (${method}) throws PaymentCapabilityMissing (#316)`,
+					async run(service) {
+						const charge = await service.charge(
+							intentOf("capture", method) as never,
+						);
+						await throwsOf(
+							`capture (${method}) without the capability`,
+							PaymentCapabilityMissing,
+							() => service.capture({ ...charge, status: "authorized" }),
+						);
+					},
+				});
+			} else if (method === "card" && exercised("capture", method)) {
+				cases.push({
+					name: `an authorized payment is captured once, and not above what was authorized (${method}) (#316)`,
+					async run(service, expect) {
+						const where = `capture (${method})`;
+						const base = intentOf(where, method);
+						const authorized = await settled(
+							service,
+							where,
+							{
+								...base,
+								input: { ...(base.input as object), capture: "manual" },
+							},
+							"authorized",
+						);
+						await throwsOf(
+							"a capture above what was authorized",
+							InvalidPaymentRequest,
+							() =>
+								service.capture(authorized, {
+									amount: {
+										...authorized.amount,
+										amount: authorized.amount.amount + 1,
+									},
+								}),
+						);
+						const captured = await service.capture(authorized);
+						expect(captured.status).toBe("paid");
+						expect(captured.captured).toEqual(authorized.amount);
+						const after = await service.find(authorized.id);
+						expect(after.status).toBe("paid");
+						expect(after.captured).toEqual(authorized.amount);
+						// The same object again: it is stale, the payment is no longer authorized.
+						await throwsOf(
+							"a second capture of a stale copy",
+							InvalidPaymentRequest,
+							() => service.capture(authorized),
+						);
+					},
+				});
+			}
 		}
 		cases.push({
 			name: "find of an unknown payment throws PaymentNotFound (#316)",
@@ -298,125 +461,53 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 						} as never),
 					),
 			});
-			cases.push({
-				name: "a Pix payment has no capture (#316)",
-				async run(service) {
-					const charge = await service.charge(intentOf("pix", "pix") as never);
-					await throwsOf(
-						"capture of a Pix payment",
-						PaymentCapabilityMissing,
-						() => service.capture({ ...charge, status: "authorized" }),
-					);
-				},
-			});
 		}
-		for (const capability of PAYMENT_CAPABILITIES) {
+		// The capabilities of the whole gateway.
+		for (const capability of [
+			"subscribe",
+			"cancel",
+			"verifyWebhook",
+		] as const) {
 			if (gateway.has(capability)) continue;
 			cases.push({
 				name: `${capability}, which it does not declare, throws PaymentCapabilityMissing (#316)`,
-				async run(service) {
-					const where = `${capability} without the capability`;
-					const method = service.methods[0] as string;
-					const charge = await service.charge(intentOf(where, method) as never);
-					const paid = settledCopy(charge);
-					const calls: Record<string, () => unknown> = {
-						capture: () =>
-							service.capture({
-								...charge,
-								method: method,
-								status: "authorized",
-							}),
-						refund: () => service.refund(paid),
-						subscribe: () => service.subscribe("plan", "customer"),
-						cancel: () => service.cancel("subscription"),
-						verifyWebhook: () =>
-							service.verifyWebhook({
-								header: () => undefined,
-								body: new Uint8Array(),
-							}),
-					};
-					if (
-						capability === "capture" &&
-						service.methodOf(method)?.capture === false
-					)
-						return;
-					await throwsOf(
-						where,
+				run: (service) =>
+					throwsOf(
+						`${capability} without the capability`,
 						PaymentCapabilityMissing,
-						calls[capability] as () => unknown,
-					);
-				},
-			});
-		}
-		const { settle } = settings;
-		if (settle !== undefined && gateway.has("refund")) {
-			for (const method of gateway.methods) {
-				cases.push({
-					name: `a partial refund of a paid payment is kept (${method}) (#316)`,
-					async run(service, expect) {
-						const charge = await service.charge(
-							intentOf("refund", method) as never,
-						);
-						await settle(service, charge);
-						const paid = await service.find(charge.id);
-						expect(paid.status).toBe("paid");
-						const amount = { ...paid.captured, amount: 100 };
-						const refund = await service.refund(paid, { amount });
-						expect(refund.amount).toEqual(amount);
-						expect(refund.paymentId).toBe(charge.id);
-						const after = await service.find(charge.id);
-						expect(after.refunded).toEqual(amount);
-					},
-				});
-			}
-		}
-		if (
-			settle !== undefined &&
-			gateway.has("capture") &&
-			gateway.supports("card")
-		) {
-			cases.push({
-				name: "an authorized card payment is captured, and not above what was authorized (#316)",
-				async run(service, expect) {
-					const base = intentOf("capture", "card");
-					const charge = await service.charge({
-						...base,
-						input: { ...(base.input as object), capture: "manual" },
-					} as never);
-					await settle(service, charge);
-					const authorized = await service.find(charge.id);
-					expect(authorized.status).toBe("authorized");
-					await throwsOf(
-						"a capture above what was authorized",
-						InvalidPaymentRequest,
-						() =>
-							service.capture(authorized, {
-								amount: {
-									...authorized.amount,
-									amount: authorized.amount.amount + 1,
-								},
-							}),
-					);
-					const captured = await service.capture(authorized);
-					expect(captured.status).toBe("paid");
-					expect(captured.captured).toEqual(authorized.amount);
-				},
+						{
+							subscribe: () => service.subscribe("plan", "customer"),
+							cancel: () => service.cancel("subscription"),
+							verifyWebhook: () =>
+								service.verifyWebhook({
+									header: () => undefined,
+									body: new Uint8Array(),
+								}),
+						}[capability],
+					),
 			});
 		}
 		const { subscription: plan } = settings;
-		if (gateway.has("subscribe") && plan !== undefined) {
+		if (gateway.has("subscribe") && !skipped.has("subscribe")) {
+			if (plan === undefined) {
+				fail(
+					"subscribe",
+					"the gateway declares subscribe: give settings.subscription, or name subscribe in settings.unexercised.",
+				);
+			}
 			cases.push({
 				name: "subscribe, then cancel (#316)",
 				async run(service, expect) {
-					const subscription = await service.subscribe(
-						plan.plan,
-						plan.customer,
-					);
+					const { plan: id, customer } = plan as NonNullable<typeof plan>;
+					const subscription = await service.subscribe(id, customer);
+					expect(subscription.plan).toBe(id);
+					expect(subscription.customer).toBe(customer);
 					expect(["active", "incomplete"].includes(subscription.status)).toBe(
 						true,
 					);
 					const cancelled = await service.cancel(subscription.id);
 					expect(cancelled.id).toBe(subscription.id);
+					expect(cancelled.plan).toBe(id);
 					expect(cancelled.status).toBe("cancelled");
 				},
 			});

@@ -1,5 +1,9 @@
 import type { MoneyValue } from "@afora/core";
-import { PaymentDeclined, PaymentNotFound } from "./exceptions";
+import {
+	InvalidPaymentRequest,
+	PaymentDeclined,
+	PaymentNotFound,
+} from "./exceptions";
 import { paymentGatewayOf } from "./gateway";
 import { card, pix } from "./methods";
 import { brCodeOf, randomAlphanumeric, txidOf } from "./pix";
@@ -98,6 +102,8 @@ export function memoryGateway(
 		methodNames.includes(method.name),
 	);
 	let sequence = 0;
+	// Ids differ between gateways, as they do between accounts at a provider.
+	const instance = randomAlphanumeric(8).toLowerCase();
 
 	const stored = (id: string): Stored => {
 		const found = payments.get(id);
@@ -118,13 +124,36 @@ export function memoryGateway(
 	const all: PaymentCapabilities = {
 		async capture(payment, amount) {
 			calls.push("capture");
-			stored(payment.id);
+			// The gateway keeps its own limits, whatever reaches it.
+			const current = stored(payment.id).payment;
+			if (
+				current.status !== "authorized" ||
+				amount.currency !== current.amount.currency ||
+				amount.amount <= 0 ||
+				amount.amount > current.amount.amount
+			) {
+				throw new InvalidPaymentRequest({
+					source: "memory",
+					details: { reason: "The memory gateway refuses this capture." },
+				});
+			}
 			return update(payment.id, { status: "paid", captured: amount });
 		},
 		async refund(payment, { amount, id }) {
 			calls.push("refund");
 			const current = stored(payment.id).payment;
 			const refunded = current.refunded.amount + amount.amount;
+			// The gateway keeps its own limits, whatever reaches it.
+			if (
+				amount.currency !== current.captured.currency ||
+				amount.amount <= 0 ||
+				refunded > current.captured.amount
+			) {
+				throw new InvalidPaymentRequest({
+					source: "memory",
+					details: { reason: "The memory gateway refuses this refund." },
+				});
+			}
 			update(payment.id, {
 				refunded: { amount: refunded, currency: amount.currency },
 				status:
@@ -243,7 +272,7 @@ export function memoryGateway(
 					},
 				};
 			}
-			const id = `pay_memory_${sequence}`;
+			const id = `pay_memory_${instance}_${sequence}`;
 			const manual =
 				(intent.input as { capture?: string }).capture === "manual";
 			payments.set(id, {
