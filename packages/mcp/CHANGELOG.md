@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-beta.3 — 2026-12-10
 
 - `afora_generate` generates the services of `remotes` from the pin beside the spec and answers `remote_unpinned` without one (#315): no tool reads the network. See the [root CHANGELOG](../../CHANGELOG.md).
 - The catalogs the packages of the project declare in the `"afora"` field of their package.json are read again on each tool call, with the flags added (#318); `afora_catalog` lists each found entry with its `package`, and `--no-discover` (`discover: false` of `createServer`) turns it off. The package.json has the field, with `mcpTools`.

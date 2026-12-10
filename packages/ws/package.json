@@ -1,6 +1,6 @@
 {
 	"name": "@afora/ws",
-	"version": "27.1.0-beta.2",
+	"version": "27.1.0-beta.3",
 	"description": "A WebSocket sink for afora outputs: operations over a JSON protocol, problem+json errors, masked values and topic subscriptions fed by domain events.",
 	"keywords": [
 		"afora",
@@ -62,7 +62,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-beta.2",
+		"@afora/core": ">=27.1.0-beta.3",
 		"typebox": "^1"
 	}
 }

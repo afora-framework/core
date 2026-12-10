@@ -1,6 +1,6 @@
 {
 	"name": "@afora/mvc",
-	"version": "27.1.0-beta.2",
+	"version": "27.1.0-beta.3",
 	"description": "Bind afora use-case contracts to views: a controller holds the typed state of each binding (idle, pending, success, failure) and a view host shows it; no view library is bundled.",
 	"keywords": [
 		"afora",
@@ -64,6 +64,6 @@
 		"hono": "^4.13.14"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-beta.2"
+		"@afora/core": ">=27.1.0-beta.3"
 	}
 }
