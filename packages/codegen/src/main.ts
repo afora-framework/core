@@ -68,9 +68,11 @@ export const USAGE = `afora-codegen: generate @afora/core code from an afora.jso
 
 Usage:
   afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
-                                                    validate the spec
-  afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
-                                                    write the code (to output.dir, or --out); with
+                                                    validate the spec, and the pin of its remotes
+                                                    against their files (no network)
+  afora-codegen generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    write the code (to output.dir, or --out) and
+                                                    read and pin the contracts of the remotes; with
                                                     --check, write nothing and fail when it would
   afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
                                                     print the afora.json of an application
@@ -118,8 +120,13 @@ validators writes one module per property, blueprint, record and entity (the JSO
 record or entity, as <Name>Json) and a runtime.ts they share; a declaration it cannot write
 (an opaque property, a field holding a record) is reported and fails the command, unless
 --allow-skipped. --providers, --stages, --policies and --services are read as for generate.
-client fetches the URL as JSON only, at most --max-bytes (1000000 by default), and loads
-or runs nothing from it; a standard use case or one without a route is reported and fails
+generate reads the contracts of each of "remotes" (an https: URL, or http: to the machine
+itself, or a JSON file of the project) as JSON only, at most --max-bytes (1000000 by default)
+within --timeout (30000 ms), following a redirect only to the same origin; it refuses a
+document with code (remote_code) and writes nothing then, and pins each document with its
+sha256 in <spec>.remotes.lock.json beside the spec. check and generate --check read the pin,
+never the network.
+client fetches the URL as JSON only, under the same rules, and loads or runs nothing from it; a standard use case or one without a route is reported and fails
 the command, unless --allow-skipped.
 schema lock refuses to replace a lock when a change needs a declaration the code lacks
 (a fill, renamedFrom, previousNames or an upgrade step) unless --force; schema check prints

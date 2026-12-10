@@ -39,7 +39,13 @@ export const COMMANDS: readonly Command[] = [
 	{
 		name: "generate",
 		owner: "codegen",
-		flags: { ...CATALOG, out: string, check: boolean },
+		flags: {
+			...CATALOG,
+			out: string,
+			check: boolean,
+			"max-bytes": string,
+			timeout: string,
+		},
 		args: [0, 1],
 	},
 	{
