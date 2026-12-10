@@ -30,7 +30,7 @@ export function isEndToEndId(value: unknown): value is string {
 const ALPHANUMERIC =
 	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
-/** `length` random letters and digits, from Web Crypto. @internal */
+/** `length` random letters and digits, from Web Crypto. */
 export function randomAlphanumeric(length: number): string {
 	const bytes = new Uint8Array(length);
 	crypto.getRandomValues(bytes);

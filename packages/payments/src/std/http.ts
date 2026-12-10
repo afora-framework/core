@@ -3,7 +3,7 @@ import { PaymentGatewayFailed } from "../exceptions";
 /** The `fetch` an adapter calls: the global one, or one the application passes. */
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** A request to a provider, and its body as JSON (or `undefined`). @internal */
+/** A request to a provider, and its body as JSON (or `undefined`). */
 export async function call(
 	gateway: string,
 	fetcher: Fetch,
@@ -41,7 +41,7 @@ export async function call(
 	return { status: response.status, body };
 }
 
-/** A failure the adapter does not map to another exception. @internal */
+/** A failure the adapter does not map to another exception. */
 export function failed(
 	gateway: string,
 	status: number,
@@ -54,7 +54,7 @@ export function failed(
 	});
 }
 
-/** `fields` as `application/x-www-form-urlencoded`, keys kept in order. @internal */
+/** `fields` as `application/x-www-form-urlencoded`, keys kept in order. */
 export function formOf(
 	fields: Readonly<Record<string, string | number | undefined>>,
 ): string {
@@ -65,7 +65,7 @@ export function formOf(
 	return params.toString();
 }
 
-/** A process variable, read through `globalThis` so no runtime module is imported. @internal */
+/** A process variable, read through `globalThis` so no runtime module is imported. */
 export function variableOf(name: string): string | undefined {
 	const env = (
 		globalThis as { process?: { env?: Record<string, string | undefined> } }
@@ -74,7 +74,7 @@ export function variableOf(name: string): string | undefined {
 	return typeof value === "string" && value !== "" ? value : undefined;
 }
 
-/** An object, or an empty one. @internal */
+/** An object, or an empty one. */
 export const objectOf = (value: unknown): Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
 		? (value as Record<string, unknown>)

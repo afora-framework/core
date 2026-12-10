@@ -27,8 +27,8 @@ export const PAYMENT_CAPABILITIES: readonly PaymentCapability[] = Object.freeze(
 
 const GATEWAY_NAME = /^[a-zA-Z][a-zA-Z0-9-]*$/;
 
-/** Whether `value` is an amount of money as `moneyOf` holds it. @internal */
-export function isMoney(value: unknown): value is MoneyValue {
+/** Whether `value` is an amount of money as `moneyOf` holds it. */
+function isMoney(value: unknown): value is MoneyValue {
 	return (
 		typeof value === "object" &&
 		value !== null &&

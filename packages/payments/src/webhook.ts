@@ -5,7 +5,7 @@ import type { PaymentWebhookRequest } from "./types";
 /**
  * Verifies `request` with `verifyWebhook` of `@afora/core/adapters`, and
  * throws `InvalidWebhookSignature` (with the scheme and the reason in its
- * details) when no secret verifies it. @internal
+ * details) when no secret verifies it.
  */
 export async function verifiedOrThrow(
 	source: string,
@@ -38,7 +38,7 @@ export async function verifiedOrThrow(
 	}
 }
 
-/** The body of a verified request as JSON; a body that is not JSON is an untrusted request. @internal */
+/** The body of a verified request as JSON; a body that is not JSON is an untrusted request. */
 export function jsonBodyOf(
 	source: string,
 	request: PaymentWebhookRequest,
@@ -55,7 +55,7 @@ export function jsonBodyOf(
 
 const encoder = new TextEncoder();
 
-/** The HMAC-SHA256 of `data` with `key`. @internal */
+/** The HMAC-SHA256 of `data` with `key`. */
 export async function hmacSha256(
 	key: Uint8Array,
 	data: string | Uint8Array,
@@ -72,15 +72,11 @@ export async function hmacSha256(
 	return new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, bytes));
 }
 
-/** `bytes` as lower-case hex. @internal */
-export const hexOf = (bytes: Uint8Array): string =>
-	[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-
-/** `bytes` as base64. @internal */
+/** `bytes` as base64. */
 export const base64Of = (bytes: Uint8Array): string =>
 	btoa(String.fromCharCode(...bytes));
 
-/** A request over `body` with these headers (names compared without case). @internal */
+/** A request over `body` with these headers (names compared without case). */
 export function requestOf(
 	body: string | Uint8Array,
 	headers: Readonly<Record<string, string>>,

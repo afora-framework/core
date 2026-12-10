@@ -119,7 +119,8 @@
 		"test:otel": "bun test --cwd packages/otel",
 		"test:mvc": "bun test --cwd packages/mvc",
 		"test:cli": "bun test --cwd packages/cli",
-		"build:packages": "bun run build && bun run --cwd packages/codegen build && bun run --cwd packages/mcp build && bun run --cwd packages/hono build && bun run --cwd packages/fastify build && bun run --cwd packages/express build && bun run --cwd packages/elysia build && bun run --cwd packages/ws build && bun run --cwd packages/drizzle build && bun run --cwd packages/dynamodb build && bun run --cwd packages/otel build && bun run --cwd packages/mvc build && bun run --cwd packages/cli build",
+		"test:payments": "bun test --cwd packages/payments",
+		"build:packages": "bun run build && bun run --cwd packages/codegen build && bun run --cwd packages/mcp build && bun run --cwd packages/hono build && bun run --cwd packages/fastify build && bun run --cwd packages/express build && bun run --cwd packages/elysia build && bun run --cwd packages/ws build && bun run --cwd packages/drizzle build && bun run --cwd packages/dynamodb build && bun run --cwd packages/otel build && bun run --cwd packages/mvc build && bun run --cwd packages/cli build && bun run --cwd packages/payments build",
 		"test:release": "bun test ./scripts/release-channel.test.ts",
 		"release:version": "bun scripts/release-channel.ts version"
 	},
