@@ -57,7 +57,10 @@ export interface PaymentGatewayContractSettings<
 	};
 	/** The intent of each method that is not built in (the kit knows `card` and `pix`). */
 	readonly intents?: Readonly<Record<string, PaymentIntent>>;
-	/** The plan and customer of the subscription cases (ids at the gateway). */
+	/**
+	 * The plan and customer of the subscription cases (ids at the gateway).
+	 * Without them, `subscribe` and `cancel` are not exercised.
+	 */
 	readonly subscription?: { readonly plan: string; readonly customer: string };
 	/** An id the gateway has no payment for; 30 letters and digits by default. */
 	readonly unknownId?: string;
@@ -400,15 +403,15 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 				},
 			});
 		}
-		if (gateway.has("subscribe")) {
+		const { subscription: plan } = settings;
+		if (gateway.has("subscribe") && plan !== undefined) {
 			cases.push({
 				name: "subscribe, then cancel (#316)",
 				async run(service, expect) {
-					const { plan, customer } = settings.subscription ?? {
-						plan: "plan_kit",
-						customer: "customer_kit",
-					};
-					const subscription = await service.subscribe(plan, customer);
+					const subscription = await service.subscribe(
+						plan.plan,
+						plan.customer,
+					);
 					expect(["active", "incomplete"].includes(subscription.status)).toBe(
 						true,
 					);

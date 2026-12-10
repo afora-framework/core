@@ -8,6 +8,7 @@ paymentGatewayContract(
 		name: "memory",
 		create: () => memoryGateway(),
 		settle: (gateway, payment) => gateway.pay(payment.id),
+		subscription: { plan: "plan_kit", customer: "customer_kit" },
 		webhook: {
 			request: (gateway, { event, timestamp, valid }) =>
 				gateway.webhookOf([event], {

@@ -256,7 +256,10 @@ export interface PaymentGateway<
 	methodOf(name: string): AnyPaymentMethod | undefined;
 	/** Charges `intent.amount` by `intent.method`, and gives the instructions of that method. */
 	charge<Name extends Method["name"]>(
-		intent: PaymentIntentOf<Extract<Method, { readonly name: Name }>>,
+		intent: PaymentIntent<
+			Name,
+			PaymentInputOf<Extract<Method, { readonly name: Name }>>
+		>,
 	): Promise<Charge<Extract<Method, { readonly name: Name }>>>;
 	/** The payment with this id; throws `PaymentNotFound` when there is none. */
 	find(id: string): Promise<Payment>;

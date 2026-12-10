@@ -92,7 +92,7 @@ export function paymentRouterOf<
 		supports: (method) => byMethod.has(method),
 		has: (capability) => capabilities.includes(capability),
 		methodOf: (method) => byMethod.get(method)?.methodOf(method),
-		charge: (intent) =>
+		charge: async (intent) =>
 			routeOf(intent?.method).charge(intent as never) as Promise<Charge<never>>,
 		async find(id) {
 			for (const gateway of gateways) {
@@ -107,13 +107,14 @@ export function paymentRouterOf<
 				details: { gateway: name, id },
 			});
 		},
-		capture: (payment, request) =>
+		capture: async (payment, request) =>
 			routeOf(payment?.method).capture(payment, request),
-		refund: (payment, request) =>
+		refund: async (payment, request) =>
 			routeOf(payment?.method).refund(payment, request),
-		subscribe: (plan, customer) =>
+		subscribe: async (plan, customer) =>
 			declaring("subscribe").subscribe(plan, customer),
-		cancel: (subscriptionId) => declaring("cancel").cancel(subscriptionId),
+		cancel: async (subscriptionId) =>
+			declaring("cancel").cancel(subscriptionId),
 		async verifyWebhook(request) {
 			const route = request?.route;
 			if (route !== undefined) {
