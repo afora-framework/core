@@ -232,7 +232,7 @@ What the table has already is skipped, so `migrate` can run again. Nested keys (
 
 ## Codegen and extraction
 
-The package exports the catalog entry for `@afora/codegen`:
+The package exports the catalog entry for `@afora/codegen`, and declares it in the `"afora"` field of its package.json, which `afora check`, `afora generate` and the MCP server read in the packages a project depends on: a project that lists `@afora/drizzle` validates `{ "use": "drizzle" }` with no flag ([Catalogs](../../docs/cli.md#catalogs)). `drizzleCatalogOf`, for the tables, is given with `--providers`, which replaces the found entry:
 
 ```ts
 export const providers = [
@@ -240,7 +240,7 @@ export const providers = [
 ];
 ```
 
-so with a module of the project that re-exports it (`export { providers } from "@afora/drizzle";` in `providers.ts`; the CLI reads `--providers` as a file), `afora-codegen generate --providers ./providers.ts` accepts
+so with a module of the project that re-exports it (`export { providers } from "@afora/drizzle";` in `providers.ts`; the CLI reads `--providers` as a file), `afora generate --providers ./providers.ts` accepts, as does `afora generate` with `@afora/drizzle` in the dependencies,
 
 ```json
 {

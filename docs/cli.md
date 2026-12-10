@@ -1,37 +1,74 @@
 # Command line
 
-Two packages install a command: `@afora/codegen` gives `afora-codegen`, and `@afora/mcp` gives `afora-mcp`. Both are published as ESM with a `node` shebang and run on Node >= 22 or Bun >= 1.4.4. Each has peer dependencies on `@afora/core` and TypeBox, so install them in the project:
+`afora`, from `@afora/cli`, is the command line of afora: one binary for every command. It parses the arguments and hands each command to the package that owns it, `@afora/codegen` for the spec and the code, `@afora/mcp` for the MCP server. It is published as ESM with a `node` shebang and runs on Node >= 22 or Bun >= 1.4.4. `@afora/core` and TypeBox are peer dependencies, so install them in the project:
 
 ```bash
 bun add @afora/core typebox
-bun add -d @afora/codegen           # afora-codegen
-bun add -d @afora/mcp               # afora-mcp
-bunx afora-codegen --help           # or: npx afora-codegen --help
+bun add -d @afora/cli               # afora; brings @afora/codegen
+bun add -d @afora/mcp               # only for afora mcp
+bunx afora --help                   # or: npx afora --help
 ```
+
+`@afora/codegen` is a dependency of `@afora/cli`, at the same version. `@afora/mcp` is an optional peer, so a project that only checks and generates does not install the MCP SDK; without it, `afora mcp` exits `1` and prints the command that installs it. `afora` never installs a package, never runs `npx` or `bunx` on its own, and never looks for a command on the `PATH`: a command is part of the package or it does not exist.
+
+The two binaries the packages had before, `afora-codegen` and `afora-mcp`, stay: they take the same arguments and give the same output (see [Aliases](#aliases-afora-codegen-and-afora-mcp)). On npm, no package is named `afora`, so the bin name is free; a project that installs another package with an `afora` binary can call `afora-codegen` and `afora-mcp` instead.
 
 This page is the reference of what each command takes, prints and returns. For the format of the spec, see [afora.json](afora-json.md), and for each issue code, the [troubleshooting](troubleshooting.md#afora-codegen-and-afora-mcp) table.
 
-**Exit codes of `afora-codegen`.** `0` for success, `1` for a failure (an invalid spec, a refused file, a lock that is stale, a file that cannot be loaded), `2` for a command used wrongly (an unknown command, `extract` without `#Export`, `schema` without `lock` or `check`, `diagram` with an unknown `--view` or `--format`, `client` without `--from`, with a `--max-bytes` or `--timeout` that is not a whole number or a URL that is not `http(s)`, `init` without a known `--agent`, with an `--app` that is not `<path>#Export` (letters, digits and `_ . / @ -` in the path), or with an argument it does not take). With no command, or `--help` or `-h`, it prints the usage and exits `0`. The usage always goes to standard error.
+**Exit codes.** `0` for success, `1` for a failure (an invalid spec, a refused file, a lock that is stale, a file that cannot be loaded, a package that is not installed), `2` for a command used wrongly: an unknown command, an unknown flag, a flag without its value, a wrong number of arguments (`extract` without its `<file.ts>#App`, `check` with two files), `schema` without `lock` or `check` or with a flag of the other one, and, as the package that runs the command decides, `extract` without `#Export`, `diagram` with an unknown `--view` or `--format`, `client` without `--from`, with a `--max-bytes` or `--timeout` that is not a whole number or a URL that is not `http(s)`, `init` without a known `--agent` or with an `--app` that is not `<path>#Export` (letters, digits and `_ . / @ -` in the path). A misuse prints the message and the usage of the command to standard error. With no command, or `--help`, `-h` or `help`, `afora` prints the usage to standard output and exits `0`; `afora <command> --help` prints the usage of that command.
 
-## afora-codegen
+## Commands
 
 ```text
-afora-codegen check [afora.json] [--providers module] [--stages module] [--policies module] [--services module]
-afora-codegen generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module] [--services module]
-afora-codegen extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
-afora-codegen schema lock <file.ts>#App [--out afora.lock.json] [--force]
-afora-codegen schema check <file.ts>#App [--lock afora.lock.json]
-afora-codegen validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped]
-afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module]
-afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file]
-afora-codegen init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
+afora check [afora.json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
+afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
+afora schema check <file.ts>#App [--lock afora.lock.json]
+afora validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+afora init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
+afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora --version
+afora --help
 ```
+
+The flags are parsed once, with `parseArgs` of `node:util`, by the same rules for every command: `--name value` or `--name=value`, and `--` before an argument that starts with `-`. The commands, their flags and their exit codes are a stable contract; the text of the usage and of `--version` is not.
 
 Problems print one per line to standard error as `path: [code] message`, then `N problems.` (the path is `(root)` for the spec itself).
 
-### Catalog flags
+### Catalogs
 
-`--providers`, `--stages`, `--policies` and `--services` give codegen the names a spec may use beyond the built-in ones. Each takes the path of a module (relative to the current directory) that exports `providers`, `stages`, `policies` or `services`, or a default export, as an array:
+A spec names a provider, a stage, an event policy or a service that is not built in (`{ "use": "drizzle" }`, `{ "sink": "hono" }`), and a catalog says which module and export make it. `check`, `generate`, `validators`, `client`, `diagram` and `mcp` read the catalogs in two places: the packages of the project, and the catalog flags.
+
+**Found in the packages.** A package states its entries in an `"afora"` field of its own `package.json`:
+
+```json
+{
+	"name": "@afora/hono",
+	"afora": {
+		"stages": [
+			{
+				"name": "hono",
+				"module": "@afora/hono",
+				"export": "hono",
+				"kind": "sink"
+			}
+		]
+	}
+}
+```
+
+The field holds `providers`, `stages`, `policies` and `services`, each an array of the entries of the table below. `module` defaults to the package itself, and a relative `module` is a path inside the package (`"./sinks.js"` in `@acme/x` is `@acme/x/sinks.js`). `@afora/drizzle`, `@afora/dynamodb`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws` and `@afora/mcp` have it, equal to the `providers` or `stages` they export. A command reads, as JSON and without importing anything (`discoverCatalog(root)` of `@afora/codegen`):
+
+- the `"afora"` field of each package the project (the current directory; `--project` for `mcp`) lists in `dependencies` or `devDependencies` of its `package.json`, and of that `package.json` itself (a policy of the project, whose relative `module` stays relative to the output directory, as in a flag module);
+- only from `<project>/node_modules`, and only a package that is really inside the project: a dependency of a dependency, a package linked from outside the project (`bun link`, a `file:` path out of it), one in the `node_modules` of a parent directory, a global install or a cache is not read;
+- each entry with its `package`, which `afora_catalog` of the MCP server shows.
+
+Since nothing is imported, installing a package cannot make `check` run its code; `generate` writes an import of `module`, as it does for a flag. A field that is not an object is an `invalid_afora_field` issue, and an entry that is not `{ name, module?, export }`, or whose `module` leaves its package (`"../../x.js"`, an absolute path), is an `invalid_provider_catalog`, `invalid_stage_catalog`, `invalid_policy_catalog` or `invalid_service_catalog` issue naming the package; the entry is left out. Two packages that give one name for one kind are one issue naming both, and neither is kept: give the one to use with a flag. Issues are printed and fail the command as the issues of the spec do.
+
+**Catalog flags.** `--providers`, `--stages`, `--policies` and `--services` add to what was found. An entry of a flag replaces a found entry of the same name, and the command prints `--stages: "hono" replaces the one of @afora/hono.` to standard error. `--no-discover` reads only the flags. Each flag takes the path of a module (relative to the current directory) that exports `providers`, `stages`, `policies` or `services`, or a default export, as an array:
 
 | Flag          | Exports                                                          | Built in            |
 | ------------- | ---------------------------------------------------------------- | ------------------- |
@@ -42,36 +79,36 @@ Problems print one per line to standard error as `path: [code] message`, then `N
 
 `module` is a package or a path relative to the output directory, and `export` is the factory (for a service, the builder that gives the factory). The `options` of a service entry is the JSON Schema its options are checked against. A provider with `tables` (`{ export, module?, dialect }`, as `drizzleCatalogOf` of `@afora/drizzle` gives) also has its tables generated from the entities stored through it, in `schema.ts` (one dialect) or `schema.<dialect>.ts` (several; `postgres` is `schema.pg.ts`). A module that does not export an array fails with `<path> must export <key> (or a default export): an array of { name, module, export }.` See [afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services).
 
-### afora-codegen check
+### afora check
 
 Validates the spec and writes nothing.
 
 - **Argument.** The spec file; `afora.json` in the current directory when left out. A spec that `extends` others is resolved first.
-- **Flags.** The four catalog flags.
+- **Flags.** The four catalog flags and `--no-discover` ([Catalogs](#catalogs)).
 - **Output.** `<absolute path> is valid.` and exit `0`; or the issues and exit `1`. A file that cannot be read or parsed prints `Cannot read <path>: ...` and exits `1`.
 
 ```bash
-bunx afora-codegen check
-bunx afora-codegen check specs/blog.afora.json --stages ./stages.ts
+bunx afora check
+bunx afora check specs/blog.afora.json --stages ./stages.ts
 ```
 
-### afora-codegen generate
+### afora generate
 
 Validates the spec like `check`, then writes the TypeScript.
 
 - **Argument.** The spec file, `afora.json` by default.
 - **`--out dir`.** Where to write, replacing `output.dir` of the spec. Both are relative to the directory of the spec file.
-- **Catalog flags.** As in `check`.
+- **Catalog flags.** As in `check`, with `--no-discover`.
 - **`--check`.** Writes nothing. Each file that `generate` would write or remove is printed as `stale <path>`, and the exit code is `1`; when there is none it prints `The generated files are up to date.` and exits `0`. It is the check that the committed code is what the spec gives, without git.
 - **Output.** One line per file, `wrote <path>` or `removed <path>`, or `Everything is up to date.` when nothing changed. Exit `0`.
 - **What it touches.** It overwrites and removes only files that start with the generated banner, so rerunning it is safe and a file you wrote by hand is never replaced. A file that exists without the banner, is not a regular file, is a symbolic link, or would resolve outside the project is refused: nothing is written, each is printed as `refused <path>: <reason>`, and the exit code is `1`.
 
 ```bash
-bunx afora-codegen generate --stages ./stages.ts
-bunx afora-codegen generate afora.json --out src/domain
+bunx afora generate --stages ./stages.ts
+bunx afora generate afora.json --out src/domain
 ```
 
-### afora-codegen extract
+### afora extract
 
 Prints the `afora.json` of an application written in TypeScript.
 
@@ -82,26 +119,26 @@ Prints the `afora.json` of an application written in TypeScript.
 - **Runtime.** It imports your file: run it with Bun, or Node >= 22.18 (type stripping on by default) for TypeScript files.
 
 ```bash
-bunx afora-codegen extract src/app.ts#App > afora.json
-bunx afora-codegen extract src/app.ts#App --import provider=./db.ts#provider > afora.json
+bunx afora extract src/app.ts#App > afora.json
+bunx afora extract src/app.ts#App --import provider=./db.ts#provider > afora.json
 ```
 
-### afora-codegen validators
+### afora validators
 
 Writes validators for a client: one module per property, blueprint, record and entity, and per inline input and response of a use case, which parse as `@afora/core` does without loading it or TypeBox. See [Validators for a client](client-validators.md).
 
 - **Argument.** The spec file (`afora.json` by default), or `<file.ts>#ExportName` for an application written in TypeScript, whose spec is read as `extract` reads it.
 - **`--out dir`.** Where to write. `<output.dir>/validators` of the spec by default. Relative to the directory of the spec file, or to the current directory for an application.
 - **`--allow-skipped`.** Exits `0` even when a declaration has no validator.
-- **Catalog flags.** As in `check`.
+- **Catalog flags.** As in `check`, with `--no-discover`.
 - **Output.** As `generate`: `wrote <path>` per file, or `Everything is up to date.`, and `refused <path>: <reason>` with exit `1` for a file without the banner. Then each declaration it could not write, `skipped <path>: [code] message` (an opaque property, a field that holds a record, a schema the runtime does not check...), then `N declarations have no validator.` (`1 declaration has` for one) and exit `1`, or `0` with `--allow-skipped`. An invalid spec is reported as in `check`, nothing written, exit `1`.
 
 ```bash
-bunx afora-codegen validators --out web/src/validators
-bunx afora-codegen validators src/app.ts#App --out web/src/validators --allow-skipped
+bunx afora validators --out web/src/validators
+bunx afora validators src/app.ts#App --out web/src/validators --allow-skipped
 ```
 
-### afora-codegen client
+### afora client
 
 Writes a typed client of the use cases of a spec, or of the contracts a running server serves (the [`contracts` option](outputs.md#serving-the-contracts) of the HTTP sinks): `contracts.ts`, with one `contractOf` per use case and the blueprints, records, entities and exceptions it names, and `client.ts`, whose `client({ transport })` is [`clientOf`](use-cases.md#calling-a-contract) of them all. Both import only `@afora/core/client`.
 
@@ -109,24 +146,24 @@ Writes a typed client of the use cases of a spec, or of the contracts a running 
 - **`--out dir`.** Where to write, relative to the current directory. `src/client` by default.
 - **`--max-bytes n`.** The most bytes read from a URL, counted as they arrive, with or without a `content-length`. `1000000` (1 MB) by default.
 - **`--timeout ms`.** The most milliseconds to wait for the answer of a URL and its whole body. `30000` by default.
-- **Catalog flags.** `--providers`, `--stages`, `--policies` and `--services`, as for `generate` ([Catalog flags](#catalog-flags)): the spec is validated with them.
+- **Catalog flags.** `--providers`, `--stages`, `--policies` and `--services`, as for `generate` ([Catalogs](#catalogs)): the spec is validated with them.
 - **`--allow-skipped`.** Exits `0` even when a use case is not written.
 - **What it writes.** Each use case with a `route`, with its `input`, `response`, `errors`, `description`, `tags` and `deprecated` (not its `access`, which the server enforces). A record or an entity is the blueprint of its JSON, as the server sends it: an entity with `id`, `createdAt`, `updatedAt` and `deletedAt` (and `version`, `expiresAt` when it has them), and a key the record declares sensitive as the mask (text, or any JSON for an object or a list). A `password` is text: the server checks and hashes it. An exception is `exceptionOf` with its name and layer, so a problem that names it is raised as it.
 - **Output.** As `generate`: `wrote <path>` per file, or `Everything is up to date.`, and `refused <path>: <reason>` with exit `1` and nothing written. Then what it left out, `skipped <path>: [code] message`: a standard use case (`client_generic`), a use case without a route (`client_no_route`), a response that is a list of values other than objects (`client_list_response`), and the keys the `plugins` of a record add (`client_plugins`; the record is written without them, so the client rejects a response that holds them). Then `N declarations are not in the client.` (`1 declaration is` for one) and exit `1`, or `0` with `--allow-skipped`. The files are written either way: the exit code is what tells CI that something is missing.
 - **Failures.** A URL that cannot be fetched, an answer that does not end within `--timeout`, that is not a 2xx, that is larger than `--max-bytes`, that is not JSON, that has `extends` (`invalid_extends`), or that is not a valid spec (its issues are printed as `check` prints them) exits `1` and writes nothing. A `--from` with a scheme other than `http` or `https` (`ftp://`, `file://`) exits `2`.
 
 ```bash
-bunx afora-codegen client --from https://api.example.com/.afora/contracts --out web/src/api
-bunx afora-codegen client --from afora.json
+bunx afora client --from https://api.example.com/.afora/contracts --out web/src/api
+bunx afora client --from afora.json
 ```
 
-### afora-codegen schema
+### afora schema
 
 Writes and checks the [schema lock](schema-evolution.md#the-lock), `afora.lock.json`, which records the shape of each entity of an application.
 
 ```bash
-bunx afora-codegen schema lock src/app.ts#App            # write afora.lock.json; commit it
-bunx afora-codegen schema check src/app.ts#App           # in CI
+bunx afora schema lock src/app.ts#App            # write afora.lock.json; commit it
+bunx afora schema check src/app.ts#App           # in CI
 ```
 
 **`schema lock <file.ts>#App`**
@@ -142,7 +179,7 @@ bunx afora-codegen schema check src/app.ts#App           # in CI
 
 `app.start({ lock })` runs the same check in the process, and refuses to start with `SchemaLockMismatch`. See [Schema evolution](schema-evolution.md).
 
-### afora-codegen diagram
+### afora diagram
 
 Prints a diagram of the application as text, Mermaid or PlantUML, from the spec or from the code. It is `diagramOf` of the [package](../packages/codegen/README.md#api).
 
@@ -154,11 +191,11 @@ Prints a diagram of the application as text, Mermaid or PlantUML, from the spec 
 - **Output.** Deterministic: names sorted, no dates, so the file can be committed and compared in CI. The names of the nodes are not part of the contract; the views and the flags are. Exit `0`; `1` for an invalid spec (its issues are printed as `check` prints them) or a file that does not export the application; `2` for an unknown view or format.
 
 ```bash
-bunx afora-codegen diagram --view operations > docs/operations.mmd
-bunx afora-codegen diagram src/domain/application.ts#App --format plantuml --out entities.puml
+bunx afora diagram --view operations > docs/operations.mmd
+bunx afora diagram src/domain/application.ts#App --format plantuml --out entities.puml
 ```
 
-### afora-codegen init
+### afora init
 
 Sets up an agent for the project in the current directory: the MCP entry of its client, a short block of instructions, and an `afora:check` script.
 
@@ -170,29 +207,26 @@ Sets up an agent for the project in the current directory: the MCP entry of its 
 - **What it touches.** Only those files, inside the current directory. A file that is a symbolic link to another file of the project (`CLAUDE.md -> AGENTS.md`) is written through the link, to its target. A path that resolves outside the project (a link out, a directory that links out, a link to nothing) or into `node_modules` or `.git` is refused, and then nothing is written; each target is checked again right before the write. Installing `@afora/codegen` or `@afora/mcp` runs nothing and writes nothing: no package of afora declares an install script, so this command is the one step that sets an agent up, and `--dry-run` shows what it would write before it writes.
 
 ```bash
-bunx afora-codegen init --agent claude --dry-run
-bunx afora-codegen init --agent claude --app src/domain/application.ts#App
+bunx afora init --agent claude --dry-run
+bunx afora init --agent claude --app src/domain/application.ts#App
 ```
 
-## afora-mcp
+### afora mcp
 
-An [MCP](https://modelcontextprotocol.io) server on standard input and output. It does not take a subcommand: an MCP client starts it and speaks to it.
+An [MCP](https://modelcontextprotocol.io) server on standard input and output, run by `main(argv)` of `@afora/mcp/cli`. It needs `@afora/mcp` installed in the project (`bun add -d @afora/mcp`); without it, `afora mcp` exits `1` and prints the command that installs it. An MCP client starts it and speaks to it; nothing but the protocol is written to standard output.
 
-```text
-afora-mcp [--project <dir>] [--app <file.ts#Export>] [--providers <module>] [--stages <module>] [--policies <module>] [--services <module>]
-```
+| Flag            | Meaning                                                                                                                                                                    | Default               |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `--project`     | The project directory. Every write stays inside it.                                                                                                                        | The current directory |
+| `--app`         | An application (`src/app.ts#App`) to extract the spec from when the project has no `afora.json`. Importing it needs Bun on the `PATH`.                                     | None                  |
+| `--providers`   | A module, as a path from the project, exporting `providers` (or a default export): `{ name, module, export }[]`, the providers `provider.use` may name besides `inMemory`. | None                  |
+| `--stages`      | The same for the stages of an output's `pipe`: `{ name, module, export, kind? }[]`; `select` and `openapi` are built in.                                                   | None                  |
+| `--policies`    | The same for the event policies of a command: `{ name, module, export }[]`; `publishEvents` is built in.                                                                   | None                  |
+| `--services`    | The same for the service builders of the top-level `services`: `{ name, module, export, description?, options? }[]`; none is built in. `afora_catalog` lists them.         | None                  |
+| `--no-discover` | Reads the catalogs only from the flags.                                                                                                                                    | Found and flags       |
+| `-h`, `--help`  | Prints the usage and exits `0`.                                                                                                                                            |                       |
 
-| Flag           | Meaning                                                                                                                                                                    | Default               |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| `--project`    | The project directory. Every write stays inside it.                                                                                                                        | The current directory |
-| `--app`        | An application (`src/app.ts#App`) to extract the spec from when the project has no `afora.json`. Importing it needs Bun on the `PATH`.                                     | None                  |
-| `--providers`  | A module, as a path from the project, exporting `providers` (or a default export): `{ name, module, export }[]`, the providers `provider.use` may name besides `inMemory`. | None                  |
-| `--stages`     | The same for the stages of an output's `pipe`: `{ name, module, export, kind? }[]`; `select` and `openapi` are built in.                                                   | None                  |
-| `--policies`   | The same for the event policies of a command: `{ name, module, export }[]`; `publishEvents` is built in.                                                                   | None                  |
-| `--services`   | The same for the service builders of the top-level `services`: `{ name, module, export, description?, options? }[]`; none is built in. `afora_catalog` lists them.         | None                  |
-| `-h`, `--help` | Prints the usage to standard error (standard output carries the protocol) and exits `0`.                                                                                   |                       |
-
-The catalog paths are resolved from `--project` here, not from the current directory as in `afora-codegen`.
+The catalog paths are resolved from `--project` here, not from the current directory as for the other commands. The catalogs found in the packages of the project ([Catalogs](#catalogs)) are read again on each tool call, so a package installed while the server runs is listed by the next `afora_catalog`, each entry with its `package`, without a restart.
 
 **Exit codes.** `0` after the usage; `2` for an unknown flag or a flag without its value; `1` when it cannot start (for example a catalog module that does not export an array).
 
@@ -202,13 +236,13 @@ The catalog paths are resolved from `--project` here, not from the current direc
 claude mcp add afora -- bunx @afora/mcp --project .
 ```
 
-Any MCP client that starts a stdio server takes the same command and arguments.
+Any MCP client that starts a stdio server takes the same command and arguments; `bunx afora mcp --project .` starts the same server from a project that has `@afora/cli` and `@afora/mcp`.
 
 ### Tools
 
 | Tool                  | What it does                                                                                                                                                                                                                   |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `afora_catalog`       | What a spec can use: Std properties, record plugins, reserved keys, repository action rules, exception layers, core exceptions, and the catalogs given by the flags.                                                           |
+| `afora_catalog`       | What a spec can use: Std properties, record plugins, reserved keys, repository action rules, exception layers, core exceptions, and the catalogs found in the packages (with `package`) and given by the flags.                |
 | `afora_project`       | The project as a map, read-only: entities, repositories, operations with their route and access, outputs. Reads an `--app` directly, else `afora.json`; lists drift when both exist.                                           |
 | `afora_spec_read`     | Reads `afora.json` with its issues; with no file and an `--app`, the spec extracted from that code (not written).                                                                                                              |
 | `afora_extract`       | Extracts the spec of an application of the project, in a Bun subprocess. Writes nothing.                                                                                                                                       |
@@ -221,3 +255,24 @@ Any MCP client that starts a stdio server takes the same command and arguments.
 | `afora_docs`          | The documentation of the installed version: the list of pages, a page by `name`, or the pages that contain a `search` term. Only the pages packaged with the server can be read.                                               |
 
 Three resources are available as well: `afora://spec/schema` (the JSON Schema of `afora.json`), `afora://catalog` and `afora://spec/guide` (a short guide for the agent). The [mcp README](../packages/mcp/README.md) has the details of each tool and of what the server runs.
+
+### afora --version
+
+Prints the versions of `@afora/cli`, `@afora/codegen` and `@afora/mcp` (`not installed` when it is not), and of the `@afora/core` the project resolves from the current directory. When that `@afora/core` is outside the peer range of `@afora/cli`, or is not found, it prints a warning to standard error. It exits `0`.
+
+```bash
+bunx afora --version
+```
+
+## Aliases: afora-codegen and afora-mcp
+
+`@afora/codegen` keeps its `afora-codegen` binary and `@afora/mcp` its `afora-mcp`, with the same arguments, the same output and the same exit codes: `afora-codegen <command>` is `afora <command>` for every command but `mcp`, and `afora-mcp` is `afora mcp`. Their usage names the `afora` equivalent. Nothing is deprecated.
+
+The difference is in the parsing of a command used wrongly. `afora` refuses an unknown flag with exit `2`, where `afora-codegen` takes it for an argument, and `afora-codegen` prints its usage, not the usage of the command, to standard error even for `--help`.
+
+Each package exports its command line as `main(argv)`, which gives the exit code and is what `afora` calls: `import { main } from "@afora/codegen/cli"` (`main(["check", "afora.json"])`) and `import { main } from "@afora/mcp/cli"` (`main(["--project", "."])`, which starts the server on stdio). Importing them runs nothing.
+
+```bash
+bunx afora-codegen check            # the same as: bunx afora check
+bunx afora-mcp --project .          # the same as: bunx afora mcp --project .
+```

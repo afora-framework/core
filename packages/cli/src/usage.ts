@@ -1,0 +1,51 @@
+/** The usage of `afora`. Each command is told in full in docs/cli.md. */
+export const USAGE = `afora: the afora command line
+
+Usage:
+  afora check [afora.json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    validate the spec
+  afora generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    write the code (to output.dir, or --out); with
+                                                    --check, write nothing and fail when it would
+  afora extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
+                                                    print the afora.json of an application
+  afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
+                                                    write the schema lock of the application
+  afora schema check <file.ts>#App [--lock afora.lock.json]
+                                                    fail when the lock is stale or a change
+                                                    is not declared
+  afora validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    write validators for a client, which parse
+                                                    as the blueprints do without @afora/core
+  afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    write a typed client of the use cases of a
+                                                    spec, or of the contracts a server serves
+  afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
+                                                    print a diagram of the application
+  afora init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
+                                                    set up an agent for the project: its MCP
+                                                    entry, its instructions and a check script
+  afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    run the MCP server of the project on stdio
+                                                    (needs @afora/mcp)
+  afora --version                                   the versions of the afora packages
+  afora --help                                      this text; afora <command> --help for one
+
+The catalogs are read from the "afora" field of the package.json of each package the
+project lists in dependencies or devDependencies; the catalog flags add to them.
+afora-codegen and afora-mcp take the same commands and flags.
+Exit codes: 0 success, 1 failure, 2 a command used wrongly.`;
+
+/** The usage lines of `command` (with their descriptions). */
+export function usageOf(command: string): string {
+	const lines = USAGE.split("\n");
+	const picked: string[] = [];
+	let taking = false;
+	for (const line of lines) {
+		if (line.startsWith("  afora ")) {
+			taking = line.startsWith(`  afora ${command} `);
+		} else if (!line.startsWith("      ")) taking = false;
+		if (taking) picked.push(line);
+	}
+	return `Usage:\n${picked.join("\n")}`;
+}

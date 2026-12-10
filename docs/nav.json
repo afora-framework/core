@@ -194,6 +194,11 @@
 			"title": "Packages",
 			"pages": [
 				{
+					"title": "@afora/cli",
+					"path": "packages/cli/README.md",
+					"type": "reference"
+				},
+				{
 					"title": "@afora/codegen",
 					"path": "packages/codegen/README.md",
 					"type": "reference"

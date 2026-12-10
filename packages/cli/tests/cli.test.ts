@@ -1,0 +1,363 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { blogSpec } from "../../codegen/tests/fixtures";
+import { type Io, parse, run, satisfies, versionReport } from "../src";
+
+const AFORA = resolve(import.meta.dir, "../src/bin.ts");
+const CODEGEN = resolve(import.meta.dir, "../../codegen/src/cli.ts");
+const MCP = resolve(import.meta.dir, "../../mcp/src/bin.ts");
+const CORE = JSON.stringify(resolve(import.meta.dir, "../../../src/index.ts"));
+
+const dirs: string[] = [];
+async function temp() {
+	const dir = await mkdtemp(join(tmpdir(), "afora-cli-"));
+	dirs.push(dir);
+	return dir;
+}
+afterEach(async () => {
+	await Promise.all(
+		dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+	);
+});
+
+const json = (value: unknown) => JSON.stringify(value, null, 2);
+
+/** Runs a command in `cwd`; gives its standard output, standard error and exit code. */
+async function exec(cwd: string, ...command: string[]) {
+	const proc = Bun.spawn(command, { cwd, stdout: "pipe", stderr: "pipe" });
+	const [stdout, stderr] = await Promise.all([
+		new Response(proc.stdout).text(),
+		new Response(proc.stderr).text(),
+	]);
+	return { code: await proc.exited, stdout, stderr };
+}
+
+/** An `Io` that keeps what is written. */
+function memoryIo(
+	cwd = process.cwd(),
+): Io & { stdout: string; stderr: string } {
+	const io = {
+		stdout: "",
+		stderr: "",
+		out: (text: string) => {
+			io.stdout += text;
+		},
+		err: (text: string) => {
+			io.stderr += text;
+		},
+		env: {},
+		isTTY: false,
+		cwd,
+	};
+	return io;
+}
+
+/** An application with one entity, for extract and schema. */
+const APP = (entity: string) =>
+	`import { applicationOf, blueprintOf, entityOf } from ${CORE};
+class Entry extends entityOf(${entity}) {}
+export const App = applicationOf({ name: "cms", entities: { Entry } });
+`;
+const V1 = `blueprintOf((ctx) => ({ title: ctx.text })), { name: "Entry" }`;
+const V2 = `blueprintOf((ctx) => ({ title: ctx.text, note: ctx.optionalOf(ctx.text) })), { name: "Entry" }`;
+
+describe("afora runs the commands of afora-codegen (#319)", () => {
+	test("check, generate, extract and schema give the same stdout, stderr and exit code as afora-codegen (#319)", async () => {
+		// Two copies of one project: afora runs in one, afora-codegen in the other.
+		const base = await temp();
+		await writeFile(join(base, "afora.json"), json(blogSpec));
+		await writeFile(
+			join(base, "bad.json"),
+			json({ version: 1, entities: { X: { fields: { a: "nope" } } } }),
+		);
+		await writeFile(join(base, "app.ts"), APP(V1));
+		const a = await temp();
+		const b = await temp();
+		await cp(base, a, { recursive: true });
+		await cp(base, b, { recursive: true });
+
+		const steps: { args: string[]; before?: (dir: string) => Promise<void> }[] =
+			[
+				{ args: ["check"] },
+				{ args: ["check", "bad.json"] },
+				{ args: ["check", "missing.json"] },
+				{ args: ["generate", "--check"] },
+				{ args: ["generate"] },
+				{ args: ["generate"] },
+				{ args: ["generate", "--check"] },
+				{ args: ["generate", "--out", "other/place"] },
+				{ args: ["extract", "app.ts#App"] },
+				{ args: ["extract", "app.ts#App", "--output-dir", "lib"] },
+				{ args: ["extract", "app.ts#Nope"] },
+				{ args: ["schema", "check", "app.ts#App"] },
+				{ args: ["schema", "lock", "app.ts#App"] },
+				{ args: ["schema", "check", "app.ts#App"] },
+				{
+					args: ["schema", "check", "app.ts#App"],
+					before: (dir) => writeFile(join(dir, "app.ts"), APP(V2)),
+				},
+				{ args: ["schema", "lock", "app.ts#App", "--out", "other.lock.json"] },
+				{ args: ["diagram"] },
+				{ args: ["validators", "--out", "web/validators"] },
+			];
+		const normal = (text: string, dir: string) =>
+			text
+				.split(dir)
+				.join("<dir>")
+				.split(dir.replace("/private", ""))
+				.join("<dir>");
+		for (const step of steps) {
+			await step.before?.(a);
+			await step.before?.(b);
+			const afora = await exec(a, "bun", AFORA, ...step.args);
+			const codegen = await exec(b, "bun", CODEGEN, ...step.args);
+			const label = step.args.join(" ");
+			expect({
+				label,
+				...afora,
+				stdout: normal(afora.stdout, a),
+				stderr: normal(afora.stderr, a),
+			}).toEqual({
+				label,
+				...codegen,
+				stdout: normal(codegen.stdout, b),
+				stderr: normal(codegen.stderr, b),
+			});
+		}
+	}, 60_000);
+
+	test("afora mcp answers tools/list on stdio with the tools of afora-mcp (#319)", async () => {
+		const dir = await temp();
+		const toolsOf = async (...command: string[]) => {
+			const proc = Bun.spawn(command, {
+				cwd: dir,
+				stdin: "pipe",
+				stdout: "pipe",
+				stderr: "pipe",
+			});
+			const send = (message: unknown) =>
+				proc.stdin.write(`${JSON.stringify(message)}\n`);
+			send({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "initialize",
+				params: {
+					protocolVersion: "2025-06-18",
+					capabilities: {},
+					clientInfo: { name: "test", version: "1.0.0" },
+				},
+			});
+			send({ jsonrpc: "2.0", method: "notifications/initialized" });
+			send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+			await proc.stdin.flush();
+			const reader = proc.stdout.getReader();
+			let buffer = "";
+			let tools: unknown;
+			while (tools === undefined) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				buffer += new TextDecoder().decode(value);
+				for (const line of buffer.split("\n").slice(0, -1)) {
+					const message = JSON.parse(line);
+					if (message.id === 2) tools = message.result.tools;
+				}
+				buffer = buffer.slice(buffer.lastIndexOf("\n") + 1);
+			}
+			proc.kill();
+			await proc.exited;
+			return tools as { name: string }[];
+		};
+		const viaAfora = await toolsOf("bun", AFORA, "mcp", "--project", dir);
+		const viaMcp = await toolsOf("bun", MCP, "--project", dir);
+		expect(viaAfora.map((tool) => tool.name)).toContain("afora_catalog");
+		expect(viaAfora).toEqual(viaMcp);
+	}, 30_000);
+
+	test("afora-codegen and afora-mcp keep working, and their usage names the afora equivalent (#319)", async () => {
+		const dir = await temp();
+		const codegen = await exec(dir, "bun", CODEGEN, "--help");
+		expect(codegen.code).toBe(0);
+		expect(codegen.stderr).toContain("afora <command>");
+		expect(codegen.stderr).toContain("afora-codegen check [afora.json]");
+		const mcp = await exec(dir, "bun", MCP, "--help");
+		expect(mcp.code).toBe(0);
+		expect(mcp.stderr).toContain("afora mcp");
+	});
+
+	test("afora mcp without @afora/mcp installed exits 1 with the command to install it (#319)", async () => {
+		const io = memoryIo();
+		const code = await run(["mcp"], io, async (owner) => {
+			if (owner === "mcp") {
+				throw Object.assign(
+					new Error("Cannot find package '@afora/mcp' imported from /x/run.js"),
+					{ code: "ERR_MODULE_NOT_FOUND" },
+				);
+			}
+			return import("@afora/codegen/cli");
+		});
+		expect(code).toBe(1);
+		expect(io.stderr).toContain("afora mcp needs @afora/mcp");
+		expect(io.stderr).toMatch(/bun add -d @afora\/mcp@\S+/);
+		expect(io.stdout).toBe("");
+	});
+
+	test("another error of a package is not taken for a missing one (#319)", async () => {
+		await expect(
+			run(["check"], memoryIo(), async () => {
+				throw new Error("boom");
+			}),
+		).rejects.toThrow("boom");
+	});
+});
+
+describe("afora parses its arguments once (#319)", () => {
+	test("an unknown command and an unknown flag exit 2 with the usage on stderr (#319)", async () => {
+		const dir = await temp();
+		for (const args of [
+			["frobnicate"],
+			["check", "--bogus"],
+			["generate", "--providers"],
+			["mcp", "--nope"],
+			["--nope"],
+			["check", "a.json", "b.json"],
+			["extract"],
+			["schema", "unlock", "app.ts#App"],
+			["schema", "check", "app.ts#App", "--force"],
+			["client", "afora.json"],
+		]) {
+			const result = await exec(dir, "bun", AFORA, ...args);
+			expect({ args, code: result.code }).toEqual({ args, code: 2 });
+			expect(result.stdout).toBe("");
+			expect(result.stderr).toContain("Usage:");
+		}
+	});
+
+	test("--help exits 0 with the usage, and <command> --help with its own (#319)", async () => {
+		const dir = await temp();
+		for (const args of [[], ["--help"], ["-h"], ["help"]]) {
+			const result = await exec(dir, "bun", AFORA, ...args);
+			expect(result.code).toBe(0);
+			expect(result.stdout).toContain("afora check [afora.json]");
+			expect(result.stdout).toContain("afora mcp [--project dir]");
+		}
+		const one = await exec(dir, "bun", AFORA, "generate", "--help");
+		expect(one.code).toBe(0);
+		expect(one.stdout).toContain("afora generate [afora.json]");
+		expect(one.stdout).not.toContain("afora check");
+		expect((await exec(dir, "bun", AFORA, "help", "schema")).stdout).toContain(
+			"afora schema check",
+		);
+	});
+
+	test("each command is handed over as <command> <arguments> <flags>, in the order written (#319)", () => {
+		expect(
+			parse([
+				"diagram",
+				"--import",
+				"a=./a.ts#a",
+				"afora.json",
+				"--view=events",
+				"--import",
+				"b=./b.ts#b",
+				"--no-discover",
+			]),
+		).toMatchObject({
+			kind: "run",
+			forward: [
+				"diagram",
+				"afora.json",
+				"--import",
+				"a=./a.ts#a",
+				"--view",
+				"events",
+				"--import",
+				"b=./b.ts#b",
+				"--no-discover",
+			],
+		});
+		expect(parse(["mcp", "--project", "x", "--stages", "s.ts"])).toMatchObject({
+			kind: "run",
+			command: { owner: "mcp" },
+			forward: ["--project", "x", "--stages", "s.ts"],
+		});
+	});
+
+	test("the catalog flags are the same under check, generate and mcp (#319)", () => {
+		for (const command of [
+			"check",
+			"generate",
+			"mcp",
+			"validators",
+			"client",
+			"diagram",
+		]) {
+			const parsed = parse([
+				command,
+				...(command === "client" ? ["--from", "afora.json"] : []),
+				"--providers",
+				"p.ts",
+				"--stages",
+				"s.ts",
+				"--policies",
+				"q.ts",
+				"--services",
+				"v.ts",
+				"--no-discover",
+			]);
+			expect({ command, kind: parsed.kind }).toEqual({ command, kind: "run" });
+		}
+	});
+});
+
+describe("afora --version (#319)", () => {
+	test("names the versions of cli, codegen and mcp and the @afora/core the project resolves (#319)", async () => {
+		const dir = await temp();
+		const result = await exec(dir, "bun", AFORA, "--version");
+		expect(result.code).toBe(0);
+		expect(result.stdout).toMatch(
+			/^@afora\/cli \S+\n@afora\/codegen \S+\n@afora\/mcp \S+\n@afora\/core \S+ /,
+		);
+	});
+
+	test("warns when the resolved @afora/core is outside the peer range (#319)", async () => {
+		const dir = await temp();
+		await writeFile(join(dir, "package.json"), json({ name: "app" }));
+		const core = join(dir, "node_modules/@afora/core");
+		await Bun.write(
+			join(core, "package.json"),
+			json({ name: "@afora/core", version: "26.9.0" }),
+		);
+		const old = versionReport(dir);
+		expect(old.lines).toContain(
+			"@afora/core 26.9.0 (as the project resolves it)",
+		);
+		expect(old.warning).toContain("@afora/core 26.9.0 is outside the range");
+
+		const io = memoryIo(dir);
+		expect(await run(["--version"], io)).toBe(0);
+		expect(io.stderr).toStartWith("warning: @afora/core 26.9.0 is outside");
+
+		const own = JSON.parse(
+			await Bun.file(resolve(import.meta.dir, "../package.json")).text(),
+		);
+		await Bun.write(
+			join(core, "package.json"),
+			json({ name: "@afora/core", version: own.version }),
+		);
+		expect(versionReport(dir).warning).toBeUndefined();
+	});
+
+	test("reads the ranges the afora packages use, prereleases as npm does (#319)", () => {
+		expect(satisfies("27.1.0-beta.3", ">=27.1.0-beta.2")).toBe(true);
+		expect(satisfies("27.1.0-beta.1", ">=27.1.0-beta.2")).toBe(false);
+		expect(satisfies("27.1.0", ">=27.1.0-beta.2")).toBe(true);
+		expect(satisfies("27.2.0-beta.1", ">=27.1.0-beta.2")).toBe(false);
+		expect(satisfies("27.3.1", "^27.1.0")).toBe(true);
+		expect(satisfies("28.0.0", "^27.1.0")).toBe(false);
+		expect(satisfies("27.0.9", "^27.1.0")).toBe(false);
+		expect(satisfies("27.1.0", "27.1.0")).toBe(true);
+		expect(satisfies("27.1.0", "~27.1.0 || 28")).toBeUndefined();
+	});
+});

@@ -292,7 +292,7 @@ mountMcp(app, "/mcp", Tools.build()); // the `mcpTools` output
 
 ## Catalog
 
-`HonoStages` is `stageCatalogOf(hono)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "hono" }` in an `afora.json`:
+`HonoStages` is `stageCatalogOf(hono)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "hono" }` in an `afora.json`. The package.json of `@afora/hono` declares the same entries in its `"afora"` field, which `afora check`, `afora generate` and the MCP server read in the packages a project depends on, so a project that lists `@afora/hono` needs no `--stages` ([Catalogs](../../docs/cli.md#catalogs)):
 
 ```ts
 import { stages } from "@afora/hono";

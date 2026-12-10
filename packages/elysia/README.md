@@ -141,7 +141,7 @@ A value a middleware sets reaches the use case through `context.variables`, for 
 
 ## Catalog
 
-`ElysiaStages` is `stageCatalogOf(elysia)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "elysia" }` in an `afora.json`:
+`ElysiaStages` is `stageCatalogOf(elysia)` (from `@afora/core/adapters`), and `stages` are the entries codegen reads to resolve `{ "sink": "elysia" }` in an `afora.json`. Its package.json declares them in an `"afora"` field, which `afora check` and `afora generate` (and the MCP server) read in the packages the project depends on, so a project that lists `@afora/elysia` in its dependencies needs no flag ([Catalogs](../../docs/cli.md#catalogs)). With `--no-discover`, or to replace an entry, a module of the project re-exports them and `--stages` names it:
 
 ```ts
 // stages.ts
@@ -149,7 +149,7 @@ export { stages } from "@afora/elysia";
 ```
 
 ```bash
-bunx afora-codegen generate --stages ./stages.ts  # npx on Node
+bunx afora generate --stages ./stages.ts  # npx on Node
 ```
 
 ## Testing a sink

@@ -8,15 +8,17 @@ This guide is the workflow. The reference of every declaration, option and issue
 
 ```bash
 bun add @afora/core typebox
-bun add -d @afora/codegen
-# or: npm install @afora/core typebox && npm install -D @afora/codegen
+bun add -d @afora/cli
+# or: npm install @afora/core typebox && npm install -D @afora/cli
 ```
 
 ```bash
-afora-codegen check [afora.json] [--providers module] [--stages module]                 # validate
-afora-codegen generate [afora.json] [--out dir] [--providers module] [--stages module]  # write the code into output.dir
-afora-codegen extract src/app.ts#App [--import key=./file.ts#name] > afora.json
+afora check [afora.json] [--providers module] [--stages module]                 # validate
+afora generate [afora.json] [--out dir] [--providers module] [--stages module]  # write the code into output.dir
+afora extract src/app.ts#App [--import key=./file.ts#name] > afora.json
 ```
+
+`afora` is the binary of `@afora/cli`; `afora-codegen`, of `@afora/codegen`, takes the same commands ([command line](cli.md)).
 
 1. Write the spec. The quick start in the [README](../README.md#the-same-app-as-an-aforajson) is a complete one.
 2. `check` validates it. Every issue has a path, a stable `code` and a message, and `generate` throws `InvalidSpecError` with the same issues instead of writing a partial result.
@@ -680,7 +682,8 @@ export const services = [
 ];
 ```
 
-- In the CLI, `--providers <module>`, `--stages <module>`, `--policies <module>` and `--services <module>` take a module that exports `providers`, `stages`, `policies` or `services` (or has it as the default export), an array of those entries. `loadCatalog(path, key)` of `@afora/codegen` reads one the same way. The flags resolve the module as a file, not a package: `@afora/drizzle` and `@afora/hono` export their own entries, so a local module that re-exports them (`export { providers } from "@afora/drizzle";`, `export { stages } from "@afora/hono";`) passed as `--providers ./providers.ts --stages ./stages.ts` is enough.
+- A package states its own entries in an `"afora"` field of its `package.json`, `{ "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...] }`, and the CLI and the MCP server read the field of each package the project lists in `dependencies` or `devDependencies`, as JSON, without importing it. `@afora/drizzle`, `@afora/dynamodb`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws` and `@afora/mcp` have it, so a project that installs `@afora/drizzle` and `@afora/hono` validates `{ "use": "drizzle" }` and `{ "sink": "hono" }` with no flag. In a field, `module` defaults to the package, and a relative one is a path inside it, refused when it leaves it. A dependency of a dependency, a package linked from outside the project and a package of a parent directory are not read, and two packages giving one name is an issue naming both. The project's own `package.json` can have the field too, for a policy of the project. `discoverCatalog(root)` of `@afora/codegen` reads them the same way; see [Catalogs](cli.md#catalogs).
+- In the CLI, `--providers <module>`, `--stages <module>`, `--policies <module>` and `--services <module>` add to what was found, an entry of a flag replacing a found one of the same name (the command says so), and `--no-discover` turns the reading of the fields off. Each flag takes a module that exports `providers`, `stages`, `policies` or `services` (or has it as the default export), an array of those entries. `loadCatalog(path, key)` of `@afora/codegen` reads one the same way. The flags resolve the module as a file, not a package: a local module that re-exports the entries of a package (`export { stages } from "@afora/hono";`) passed as `--stages ./stages.ts` gives them without discovery.
 - In code, they are the `providers`, `stages`, `policies` and `services` options of `validateSpec(spec, extended, options)` and `generate(spec, extended, options)`.
 - `inMemory` is the only built-in provider, `select` and `openapi` the built-in stages (`StdStages` of `@afora/core`) and `publishEvents` the built-in event policy (`StdEventPolicies`); `catalog()` lists them. No service is built in.
 - `module` is a package or a path relative to the output directory, and `export` is the factory, called with the options object (omitted when there are none). `kind` on a stage entry is optional and checks `transform` or `sink`.
