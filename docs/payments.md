@@ -78,7 +78,7 @@ A method the gateway does not take throws `PaymentMethodNotSupported`; a capabil
 A method is a plugin made by `paymentMethodOf({ name, input, instructions, currencies?, capture?, check? })`: `input` is the blueprint of what a charge of it takes, `instructions` the blueprint of what the payer receives, `currencies` those it takes, `capture` whether a payment can be authorized now and captured later, and `check` holds the rules beyond the blueprints, run around every gateway of it. The instructions a gateway gives are checked by the method's blueprint before the caller sees them (`InvalidPaymentResponse` otherwise).
 
 - **`card`**: `input` is `{ returnUrl, cancelUrl?, capture?: "automatic" | "manual" }`, the instructions are `{ redirectUrl }`, the page of the gateway the payer is sent to. It can be captured later.
-- **`pix`**: by the specification of the Banco Central do Brasil. BRL only and no capture. `input` is `{ txid?, expiresIn?, dueDate?, payer? }`: a txid of 26 to 35 letters and digits (a new one by default), the seconds an immediate charge stays payable, or a due date with the payer (name and CPF or CNPJ). The instructions are `{ txid, brCode, expiresAt }`; the BR Code is checked with its CRC16 before the payer sees it. A refund (devolução) goes by the `endToEndId` of the payment.
+- **`pix`**: by the specification of the Banco Central do Brasil. BRL only and no capture. `input` is `{ txid?, expiresIn?, dueDate?, payer? }`: a txid of 26 to 35 letters and digits (a new one by default), the seconds an immediate charge stays payable, or a due date with the payer (name and CPF or CNPJ). The instructions are `{ txid, brCode, expiresAt }`; the BR Code is checked with its CRC16 (`InvalidBrCode`), and against the amount of the charge (`InvalidPaymentResponse`), before the payer sees it. A refund (devolução) goes by the `endToEndId` of the payment.
 
 The BR Code helpers are exported: `readBrCode(text)` reads the EMV fields and checks the CRC16 (CRC-16/CCITT-FALSE), throwing `InvalidBrCode` with the reason; `brCodeOf({ key | url, amount?, merchantName, merchantCity, txid? })` writes one; `crc16`, `isTxid`, `isEndToEndId` and `txidOf` are there too.
 
@@ -137,7 +137,7 @@ Both adapters call their provider through `fetch`, and both are **experimental**
 
 ## Writing a gateway
 
-A gateway is a function that gives `paymentGatewayOf({ name, methods, charge, find, capabilities })`. `charge` gets an intent already checked (and its input parsed) and gives `{ id, status, instructions }`; `find` gives a `Payment` or throws `PaymentNotFound`; `capabilities` holds the optional `capture`, `refund`, `subscribe` with `cancel`, and `verifyWebhook`, each called only after the shared checks. What the gateway throws is an exception of the layer `service` (`PaymentDeclined`, `PaymentNotFound`, `PaymentGatewayFailed`, or one of its own), except `InvalidWebhookSignature` for a webhook it does not trust.
+A gateway is a function that returns `paymentGatewayOf({ name, methods, charge, find, capabilities })`. `charge` gets an intent already checked (and its input parsed) and gives `{ id, status, instructions }`; `find` gives a `Payment` or throws `PaymentNotFound`; `capabilities` holds the optional `capture`, `refund`, `subscribe` with `cancel`, and `verifyWebhook`, each called only after the shared checks. What the gateway throws is an exception of the layer `service` (`PaymentDeclined`, `PaymentNotFound`, `PaymentGatewayFailed`, or one of its own), except `InvalidWebhookSignature` for a webhook it does not trust.
 
 ```ts
 import {

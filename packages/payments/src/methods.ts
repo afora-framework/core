@@ -1,6 +1,10 @@
 import { type AnyParsable, blueprintOf, propertyOf } from "@afora/core";
 import { Type } from "typebox";
-import { InvalidPaymentDeclaration, InvalidPaymentRequest } from "./exceptions";
+import {
+	InvalidPaymentDeclaration,
+	InvalidPaymentRequest,
+	InvalidPaymentResponse,
+} from "./exceptions";
 import { END_TO_END_ID, readBrCode, TXID } from "./pix";
 import type { PaymentMethod, PaymentMethodChecks } from "./types";
 
@@ -179,9 +183,10 @@ export const pix = paymentMethodOf({
 				read.amount !== undefined &&
 				read.amount.amount !== intent.amount.amount
 			) {
-				throw new InvalidPaymentRequest({
+				throw new InvalidPaymentResponse({
 					source: "pix",
 					details: {
+						gateway: "pix",
 						reason: "The BR Code holds another amount than the charge.",
 					},
 				});
