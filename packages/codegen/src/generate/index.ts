@@ -14,6 +14,12 @@ import { type Field, parseField, parseFields } from "../model";
 import { defaultMessageOf, normalizeSpec } from "../normalize";
 import { pipeKindOf } from "../output";
 import { dialectsOf, isImportObject, parseImportRef } from "../provider";
+import {
+	remoteDocumentIssues,
+	remoteFiles,
+	remoteModule,
+	remotesOf,
+} from "../remotes";
 import { type Decl, type Scope, scopeOf } from "../scope";
 import { isIdentifier, isListResponseSpec, isObject } from "../spec/field";
 import {
@@ -726,6 +732,8 @@ interface Providers {
 		string,
 		{ readonly from: string; readonly alias: string }
 	>;
+	/** The remotes of the spec: the names whose service is the `remoteServiceOf` of `remotes/<name>.ts`. */
+	readonly remotes: ReadonlySet<string>;
 }
 
 /** `Providers.<key>`, the storage imported from this spec or the extended one. */
@@ -1250,6 +1258,10 @@ function serviceDoc(
 	scope: Scope,
 	providers: Providers,
 ): string {
+	// A remote of the spec: its service is the declaration itself.
+	if (providers.remotes.has(name)) {
+		return e.bind(remoteModule(name), name, providers.taken);
+	}
 	const factory = scope.serviceNames.get(name);
 	const serviceOf = e.use("serviceOf");
 	// A builder of the catalog: typed by what the factory it gives makes.
@@ -1353,6 +1365,7 @@ function serviceNamesIn(
 	if (isObject(declared)) {
 		for (const name of Object.keys(declared)) found.add(name);
 	}
+	for (const name of Object.keys(remotesOf(resolved.spec))) found.add(name);
 	return found;
 }
 
@@ -1588,6 +1601,10 @@ export function generate(
 	// The canonical form leaves out what a property or plugin already implies.
 	const spec = normalizeSpec(original, extended);
 	const input = spec as unknown as Record<string, unknown>;
+	// Each remote from its pinned document: generate reads nothing itself.
+	const remotes = remotesOf(spec);
+	const remoteOut: GeneratedFile[] = [];
+	const remoteIssues: SpecIssue[] = [];
 	const scope = scopeOf(input, extended, []);
 	const own = [...scope.decls.values()].filter(
 		(decl) => decl.via === undefined,
@@ -1596,6 +1613,27 @@ export function generate(
 	// Trailing `/` trimmed in a loop: `/\/+$/` is quadratic on a run of `/` not at the end.
 	let dir = (spec.output?.dir ?? DEFAULT_OUTPUT_DIR).replace(/^\.\//, "");
 	while (dir.endsWith("/")) dir = dir.slice(0, -1);
+	for (const [name, remote] of Object.entries(remotes)) {
+		const document = options.remotes?.[name];
+		if (document === undefined) {
+			remoteIssues.push({
+				path: ["remotes", name],
+				code: "remote_unpinned",
+				message: `The contracts of "${name}" were not given: afora-codegen generate reads them from "spec" and pins them beside the spec; nothing else reads the network.`,
+			});
+			continue;
+		}
+		const problems = remoteDocumentIssues(document, name);
+		if (problems.length > 0) {
+			remoteIssues.push(...problems);
+			continue;
+		}
+		remoteOut.push(
+			...remoteFiles(name, remote, document as Record<string, unknown>, dir)
+				.files,
+		);
+	}
+	if (remoteIssues.length > 0) throw new InvalidSpecError(remoteIssues);
 
 	// The use cases and entities hand-written classes need have a file each,
 	// which never imports `use-cases.ts` or `entities.ts`; the other
@@ -1675,6 +1713,7 @@ export function generate(
 		),
 		inheritedServices: inheritedServicesOf(scope, extendedInfo),
 		serviceApps: serviceAppsOf(scope, extendedInfo),
+		remotes: new Set(Object.keys(remotes)),
 	};
 
 	const emitterOf = (file: string): Emitter =>
@@ -1951,14 +1990,28 @@ export function generate(
 		]);
 	}
 	const services = (spec as { services?: Record<string, unknown> }).services;
-	if (services && Object.keys(services).length > 0) {
+	const remoteNames = Object.keys(remotes).sort();
+	if (
+		(services && Object.keys(services).length > 0) ||
+		remoteNames.length > 0
+	) {
 		props.push([
 			"services",
 			objectDoc(
-				Object.entries(services).map(
-					([key, factory]) =>
-						[key, serviceFactoryDoc(factory, app, providers)] as const,
-				),
+				[
+					...Object.entries(services ?? {}).map(
+						([key, factory]) =>
+							[key, serviceFactoryDoc(factory, app, providers)] as const,
+					),
+					// A remote is bound by the factory of its service.
+					...remoteNames.map(
+						(name) =>
+							[
+								name,
+								`${app.bind(remoteModule(name), name, providers.taken)}.factory`,
+							] as const,
+					),
+				],
 				false,
 				true,
 			),
@@ -2053,6 +2106,7 @@ export function generate(
 		exportsList.push([module, exportFromDoc(names, module)]);
 	}
 	exportsList.sort(([a], [b]) => compareSources(a, b));
+	out.push(...remoteOut);
 	out.push({
 		path: posix.join(dir || ".", "index.ts"),
 		contents: print([

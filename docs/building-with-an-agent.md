@@ -108,6 +108,8 @@ Without an `afora.json`, start the server with `--app src/app.ts#App`. `afora_pr
 
 The input of the server comes from an agent and is treated as untrusted. Every write stays inside `--project`; an `import` or `extends` that leaves the project, or names a module built into the runtime, is refused with `outside_project`, and a package named by `extends` is read only from the project's own `node_modules`; nothing an agent sends is executed, it can only name files of the project to import. The full trust model is in the [package README](../packages/mcp/README.md#safety).
 
+No tool reads the network. An agent may write a [remote](afora-json.md#deployed-applications-as-services), a deployed afora application referenced by the URL of its contracts, but only `afora generate` (or `afora client --from <url>` for a client), run by a person in a terminal, fetches that document; `afora_spec_validate` checks the reference without reading it, and `afora_generate` writes the service from the pin `afora generate` left beside the spec (`remote_unpinned` without one). What a remote gives is contracts, never code: a document with an `import`, a `run` or a step is refused with `remote_code`, nothing is written, and nothing of it is passed to `import()`, `eval` or `new Function`. Credentials are named in the spec as environment variables (`{ "env": "PAYMENTS_TOKEN" }`) and stay in the environment of the caller.
+
 ## The other direction
 
 `@afora/mcp` also turns an application into MCP tools: the `mcpTools` sink serves the operations of an output to an agent, with the same validation, access checks and masked responses as HTTP. See [Expose an output as MCP tools](../packages/mcp/README.md#expose-an-output-as-mcp-tools).

@@ -22,6 +22,8 @@ import {
 	type ReplacedEntry,
 	type ResolvedSpec,
 	referenceToPath,
+	remoteDocumentsOfPin,
+	remotePinPath,
 	resolveExtended,
 	type ServiceCatalogEntry,
 	type Spec,
@@ -312,6 +314,55 @@ export async function readSpec(
 		// Never the engine's message: it can quote the text of the file.
 		throw new ToolError(`${file.path} is not valid JSON.`);
 	}
+}
+
+/**
+ * The contracts documents of the remotes of `spec`, from the pin beside its
+ * file (\`afora.remotes.lock.json\`), which \`afora generate\` wrote: read
+ * from the disk only, never from the network. A pin that is missing, stale
+ * or edited is an issue that names \`afora generate\`.
+ */
+export async function remoteDocumentsOf(
+	project: Project,
+	file: SpecFile,
+	spec: Spec,
+): Promise<{
+	readonly documents: Record<string, Record<string, unknown>>;
+	readonly issues: SpecIssue[];
+}> {
+	const remotes = (spec as { remotes?: unknown }).remotes;
+	if (typeof remotes !== "object" || remotes === null) {
+		return { documents: {}, issues: [] };
+	}
+	const pinPath = remotePinPath(file.path);
+	const confined = await confinePath(project.root, pinPath).catch(
+		(error: unknown) => ({
+			ok: false as const,
+			reason: error instanceof Error ? error.message : String(error),
+		}),
+	);
+	// A pin that is a link, or leaves the project, is refused for what it is.
+	if (!confined.ok) {
+		return {
+			documents: {},
+			issues: [
+				{
+					path: ["remotes"],
+					code: "remote_pin",
+					message: `refused ${pinPath}: ${confined.reason}. Nothing is read from it; replace it with the file afora generate writes.`,
+				},
+			],
+		};
+	}
+	const text = existsSync(confined.absolute)
+		? await readFile(confined.absolute, "utf8").catch(() => undefined)
+		: undefined;
+	return remoteDocumentsOfPin(
+		remotes as NonNullable<Spec["remotes"]>,
+		text,
+		pinPath,
+		"afora",
+	);
 }
 
 /** Writes the spec, tab-indented with its keys in a stable order. Confined to the project. */

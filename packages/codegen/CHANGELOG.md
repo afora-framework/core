@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `remotes` in `afora.json` (#315): deployed afora applications as services. `generate` reads each contracts document (https only, a size limit, a timeout, no redirect to another origin), refuses one with code (`remote_code`), writes a `remoteServiceOf` service and pins the document with its sha256 in `afora.remotes.lock.json`; `check` and `generate --check` read only the pin and print a diff when a file differs. `client --from` uses the same fetch path. See the [root CHANGELOG](../../CHANGELOG.md).
 - `discoverCatalog(root)` and `mergeCatalogs(discovered, given)` (#318): the catalogs the packages of a project declare in the `"afora"` field of their package.json, read as JSON, never imported. `check`, `generate`, `validators`, `client` and `diagram` read them by default; the catalog flags add to them and win, and `--no-discover` turns it off.
 - `@afora/codegen/cli` exports `main(argv)` and `USAGE`, the command line of `afora-codegen`, for `afora` of `@afora/cli` (#319). The usage names the `afora` equivalent. See the [root CHANGELOG](../../CHANGELOG.md).
 

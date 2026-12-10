@@ -2,10 +2,12 @@
 export const USAGE = `afora: the afora command line
 
 Usage:
-  afora check [afora.json] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
-                                                    validate the spec
-  afora generate [afora.json] [--out dir] [--check] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
-                                                    write the code (to output.dir, or --out); with
+  afora check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    validate the spec, and the pin of its remotes
+                                                    against their files (no network)
+  afora generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    write the code (to output.dir, or --out) and
+                                                    read and pin the contracts of the remotes; with
                                                     --check, write nothing and fail when it would
   afora extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
                                                     print the afora.json of an application

@@ -41,6 +41,7 @@ import {
 	checkTrace,
 	isImportObject,
 } from "./provider";
+import { checkRemotes } from "./remotes";
 import { isRooted } from "./rooted";
 import {
 	checkEnvironmentNames,
@@ -85,6 +86,7 @@ const TOP_LEVEL_KEYS = [
 	"trace",
 	"publishers",
 	"services",
+	"remotes",
 	...COLLECTIONS,
 ];
 
@@ -1682,6 +1684,12 @@ function check(
 		input.services,
 		(name) => scope.decls.has(name),
 		services,
+		issues,
+	);
+	checkRemotes(
+		input.remotes,
+		(name) => scope.decls.has(name),
+		input.services,
 		issues,
 	);
 	if (input.provider !== undefined) {
