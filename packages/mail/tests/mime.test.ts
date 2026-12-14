@@ -103,6 +103,26 @@ describe("the message as MIME", () => {
 			expect(line.length).toBeLessThanOrEqual(998);
 	});
 
+	test("a long name that is not ASCII is written in RFC 2231 continuations of short folded lines (#330)", () => {
+		const filename = "日".repeat(255);
+		const raw = rendered({ attachments: [{ filename, content: "x" }] });
+		for (const line of raw.split("\r\n"))
+			expect(line.length).toBeLessThanOrEqual(998);
+		const head = raw.slice(raw.indexOf("Content-Disposition: attachment"));
+		const disposition = head.slice(0, head.indexOf("\r\n\r\n"));
+		for (const line of disposition.split("\r\n").slice(1, -1))
+			expect(line.length).toBeLessThanOrEqual(78);
+		const pieces = [
+			...disposition.matchAll(/filename\*(\d+)\*=(?:UTF-8'')?([^;\r]+)/g),
+		];
+		expect(pieces.map((each) => Number(each[1]))).toEqual(
+			pieces.map((_, index) => index),
+		);
+		expect(decodeURIComponent(pieces.map((each) => each[2]).join(""))).toBe(
+			filename,
+		);
+	});
+
 	test("quoted-printable keeps lines under 77, encodes = and a trailing space, and uses CRLF (#330)", () => {
 		const encoded = quotedPrintableOf(`a=b \n${"x".repeat(200)}\r\nend`);
 		expect(encoded.startsWith("a=3Db=20\r\n")).toBe(true);

@@ -105,7 +105,10 @@ function boundaryOf(): string {
 	return `afora-${[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** A parameter of a header (`filename`, `name`): quoted ASCII, or RFC 2231 for the rest. */
+/**
+ * A parameter of a header (`filename`, `name`): quoted ASCII, or RFC 2231
+ * for the rest, in continuations of folded lines when it is long.
+ */
 function parameterOf(key: string, value: string): string {
 	if (PLAIN.test(value)) return `${key}="${value.replace(/[\\"]/g, "\\$&")}"`;
 	const encoded = [...encoder.encode(value)]
@@ -115,7 +118,20 @@ function parameterOf(key: string, value: string): string {
 				: `%${byte.toString(16).toUpperCase().padStart(2, "0")}`,
 		)
 		.join("");
-	return `${key}*=UTF-8''${encoded}`;
+	if (encoded.length <= 60) return `${key}*=UTF-8''${encoded}`;
+	// RFC 2231 continuations, one per folded line, so a long name keeps lines under 998.
+	const pieces: string[] = [""];
+	for (const token of encoded.match(/%[0-9A-F]{2}|[^%]/g) ?? []) {
+		if ((pieces[pieces.length - 1] as string).length + token.length > 60)
+			pieces.push("");
+		pieces[pieces.length - 1] += token;
+	}
+	return pieces
+		.map(
+			(piece, index) =>
+				`${key}*${index}*=${index === 0 ? "UTF-8''" : ""}${piece}`,
+		)
+		.join(`;${CRLF} `);
 }
 
 /** A MIME part: its headers and its body. */
