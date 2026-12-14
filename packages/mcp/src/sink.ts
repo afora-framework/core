@@ -564,20 +564,19 @@ export async function callerOf(
 	} catch (error) {
 		if ((error as { name?: unknown } | null)?.name !== "Unauthenticated") {
 			return {
-				problem: problemOf(error, { status: 500, statuses: [] }) as Record<
-					string,
-					unknown
-				>,
+				problem: { ...problemOf(error, { status: 500, statuses: {} }) },
 			};
 		}
 		principal = null;
 	}
 	if (isPrincipal(principal)) return { principal };
 	return {
-		problem: problemOf(new Unauthenticated({ source: name }), {
-			status: 401,
-			statuses: [],
-		}) as Record<string, unknown>,
+		problem: {
+			...problemOf(new Unauthenticated({ source: name }), {
+				status: 401,
+				statuses: {},
+			}),
+		},
 	};
 }
 
