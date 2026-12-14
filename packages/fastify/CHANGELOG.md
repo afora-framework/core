@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.1.0-beta.4 — 2026-12-14
+
+A candidate of 27.1.0, with no changes since 27.1.0-beta.3. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-beta.3 — 2026-12-10
 
 - The package.json has an `"afora"` field with the `stages` the package exports (#318), which `afora check`, `afora generate` and `@afora/mcp` read in the packages a project depends on: no catalog flag is needed for it. A test keeps the field equal to the export. See the [root CHANGELOG](../../CHANGELOG.md).

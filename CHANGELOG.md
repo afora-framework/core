@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-beta.4 — 2026-12-14
+
+Code mode on the server, experimental: `execute_code` in `@afora/mcp/experimental` runs the code an agent wrote in a sandbox Worker on Cloudflare, with no network, calls each tool as the caller of `execute_code` would, needs an authenticated caller by default and stops at limits of time, memory, calls, input and result, with a contract kit for any executor (#317).
+
+Two commands of `afora`: `new package` writes a provider, sink, service or property package that passes the contract test of its kind (#324), and `dev` regenerates the code on each change of the spec and restarts the command it runs (#328).
+
+Three new packages, each with its contract and its test kit: `@afora/mail`, in memory and over SMTP (#330); `@afora/storage`, in memory, on disk and on S3-compatible services, joined to uploads (#331); and `@afora/lambda`, which runs an application on AWS Lambda from API Gateway, a function URL or a load balancer (#332). SMTP, the disk and S3 backends and `@afora/lambda` are experimental.
+
+The first results of the agent-built evaluation, made by a workflow started by hand: 60 runs of one model, published as measured, with the two faults of the ownership check that lowered them named beside them (#325). Two guides, coming from NestJS and from tRPC or oRPC (#326, #327), and an index of the examples (#333).
 
 ### The agent-built evaluation, run by a workflow (#325)
 

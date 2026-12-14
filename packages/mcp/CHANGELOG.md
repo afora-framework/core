@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-beta.4 — 2026-12-14
 
 - Code mode, experimental (#317): `codeModeTool` and `cloudflareExecutor` in `@afora/mcp/experimental`, `executorContract` in `@afora/mcp/testing`. `mcpTools` does not register `execute_code`. See [Code mode](README.md#code-mode-experimental) and the [root CHANGELOG](../../CHANGELOG.md).
 
