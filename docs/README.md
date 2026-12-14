@@ -56,7 +56,7 @@ The pages follow the sections of the site, in reading order; [nav.json](nav.json
 
 ## Getting started
 
-The [README](../README.md) says what afora is and when not to use it, installs it on Bun or Node, and has a quick start in TypeScript and in `afora.json`. The concepts build on each other the way the code does:
+The [README](../README.md) says what afora is and when not to use it, installs it on Bun or Node, and has a quick start in TypeScript and in `afora.json`. For projects to read or copy, see the [examples](../examples/README.md). The concepts build on each other the way the code does:
 
 property → blueprint → record → entity → repository → use case → command → output → application
 
