@@ -1,5 +1,12 @@
 # Changelog
 
+## 27.1.0-beta.4 — 2026-12-14
+
+### Added
+
+- `afora dev [afora.json] [--out dir] [--run "<command>"]` (#328): watches the spec, what it extends and its catalogs, checks and generates on each change with `@afora/codegen`, and restarts the command of `--run` when a file changed. See the [root CHANGELOG](../../CHANGELOG.md).
+- `afora new package <name> --kind provider|sink|service|property` (#324): writes a package for afora from the templates of this package (`templates/`), with its contract test passing and the `"afora"` field codegen reads. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-beta.3 — 2026-12-10
 
 ### Added

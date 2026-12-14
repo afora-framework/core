@@ -1,0 +1,71 @@
+[
+	{
+		"tool": "read_file",
+		"arguments": {
+			"path": "tsconfig.json"
+		},
+		"isError": false
+	},
+	{
+		"tool": "list_files",
+		"arguments": {},
+		"isError": false
+	},
+	{
+		"tool": "write_file",
+		"arguments": {
+			"path": "app.ts",
+			"content": "import { Hono } from \"hono\";\nimport type { Context } from \"hono\";\nimport { z } from \"zod\";\nimport { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from \"node:crypto\";\n\ntype Organizer = { id: string; name: string; email: string };\ntype Event = { id: string; organizerId: string; title: string; slug: string; capacity: number };\ntype Ticket = { id: string; eventId: string; buyerEmail: string };\n\nconst organizers = new Map<string, Organizer>();\nconst organizerByEmail = new Map<string, string>();\nconst passwords = new Map<string, { salt: Buffer; hash: Buffer }>();\nconst events = new Map<string, Event>();\nconst slugs = new Set<string>();\nconst tickets = new Map<string, Ticket[]>();\n\nclass ApiError extends Error {\n\tconstructor(\n\t\tpublic status: number,\n\t\tpublic title: string,\n\t\tpublic detail?: string,\n\t) {\n\t\tsuper(title);\n\t}\n}\n\nfunction problem(status: number, title: string, detail?: string): Response {\n\tconst body: Record<string, unknown> = { type: \"about:blank\", title, status };\n\tif (detail !== undefined) body.detail = detail;\n\treturn new Response(JSON.stringify(body), {\n\t\tstatus,\n\t\theaders: { \"content-type\": \"application/problem+json\" },\n\t});\n}\n\n// ---- JWT (HS256) ----\nconst b64u = (b: Buffer | string) => Buffer.from(b).toString(\"base64url\");\n\nfunction secret(): string {\n\tconst s = process.env.JWT_SECRET;\n\tif (!s) throw new Error(\"JWT_SECRET is not set\");\n\treturn s;\n}\n\nfunction sign(sub: string): string {\n\tconst now = Math.floor(Date.now() / 1000);\n\tconst head = b64u(JSON.stringify({ alg: \"HS256\", typ: \"JWT\" }));\n\tconst payload = b64u(JSON.stringify({ sub, iat: now, exp: now + 3600 }));\n\tconst sig = createHmac(\"sha256\", secret()).update(`${head}.${payload}`).digest();\n\treturn `${head}.${payload}.${b64u(sig)}`;\n}\n\nfunction verify(token: string): string | null {\n\tconst parts = token.split(\".\");\n\tif (parts.length !== 3) return null;\n\tconst [h, p, s] = parts as [string, string, string];\n\ttry {\n\t\tconst header = JSON.parse(Buffer.from(h, \"base64url\").toString(\"utf8\"));\n\t\tif (!header || header.alg !== \"HS256\") return null;\n\t\tconst expected = createHmac(\"sha256\", secret()).update(`${h}.${p}`).digest();\n\t\tconst given = Buffer.from(s, \"base64url\");\n\t\tif (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;\n\t\tconst payload = JSON.parse(Buffer.from(p, \"base64url\").toString(\"utf8\"));\n\t\tif (!payload || typeof payload.sub !== \"string\") return null;\n\t\tif (typeof payload.exp !== \"number\" || payload.exp <= Math.floor(Date.now() / 1000)) return null;\n\t\tif (typeof payload.nbf === \"number\" && payload.nbf > Math.floor(Date.now() / 1000)) return null;\n\t\treturn payload.sub;\n\t} catch {\n\t\treturn null;\n\t}\n}\n\nfunction authenticate(c: Context): Organizer {\n\tconst header = c.req.header(\"authorization\");\n\tconst m = header ? /^Bearer\\s+(\\S+)$/i.exec(header) : null;\n\tif (!m) throw new ApiError(401, \"Unauthenticated\", \"A bearer token is required\");\n\tconst sub = verify(m[1]!);\n\tconst org = sub ? organizers.get(sub) : undefined;\n\tif (!org) throw new ApiError(401, \"Unauthenticated\", \"Invalid token\");\n\treturn org;\n}\n\n// ---- validation ----\nasync function parse<T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T>> {\n\tlet raw: unknown;\n\ttry {\n\t\traw = await c.req.json();\n\t} catch {\n\t\tthrow new ApiError(400, \"Invalid input\", \"Body is not valid JSON\");\n\t}\n\tconst r = schema.safeParse(raw);\n\tif (!r.success) {\n\t\tthrow new ApiError(\n\t\t\t400,\n\t\t\t\"Invalid input\",\n\t\t\tr.error.issues.map((i) => `${i.path.join(\".\") || \"body\"}: ${i.message}`).join(\"; \"),\n\t\t);\n\t}\n\treturn r.data;\n}\n\nconst password = z\n\t.string()\n\t.min(7)\n\t.max(128)\n\t.regex(/[a-z]/, \"needs a lowercase letter\")\n\t.regex(/[A-Z]/, \"needs an uppercase letter\")\n\t.regex(/[0-9]/, \"needs a digit\")\n\t.regex(/[^A-Za-z0-9]/, \"needs a symbol\");\n\nconst signupSchema = z.strictObject({\n\tname: z.string().trim().min(1),\n\temail: z.string().trim().email(),\n\tpassword,\n});\nconst loginSchema = z.strictObject({ email: z.string(), password: z.string() });\nconst eventSchema = z.strictObject({\n\ttitle: z.string().trim().min(1),\n\tslug: z.string().regex(/^[a-z0-9-]+$/, \"lowercase letters, digits and hyphens only\"),\n\tcapacity: z.number().int().min(1),\n});\nconst patchSchema = z.strictObject({\n\ttitle: z.string().trim().min(1).optional(),\n\tcapacity: z.number().int().min(1).optional(),\n});\nconst ticketSchema = z.strictObject({ buyerEmail: z.string().trim().email() });\n\nfunction hashPassword(pw: string, salt: Buffer): Buffer {\n\treturn scryptSync(pw, salt, 32);\n}\n\n// ---- app ----\nconst app = new Hono();\n\napp.post(\"/api/organizers\", async (c) => {\n\tconst body = await parse(c, signupSchema);\n\tconst email = body.email.toLowerCase();\n\tif (organizerByEmail.has(email)) throw new ApiError(409, \"Conflict\", \"Email already taken\");\n\tconst org: Organizer = { id: randomUUID(), name: body.name, email };\n\tconst salt = randomBytes(16);\n\torganizers.set(org.id, org);\n\torganizerByEmail.set(email, org.id);\n\tpasswords.set(org.id, { salt, hash: hashPassword(body.password, salt) });\n\treturn c.json({ organizer: org }, 201);\n});\n\napp.post(\"/api/sessions\", async (c) => {\n\tconst body = await parse(c, loginSchema);\n\tconst id = organizerByEmail.get(body.email.trim().toLowerCase());\n\tconst org = id ? organizers.get(id) : undefined;\n\tconst cred = id ? passwords.get(id) : undefined;\n\tif (!org || !cred) throw new ApiError(401, \"Unauthorized\", \"Invalid email or password\");\n\tconst h = hashPassword(body.password, cred.salt);\n\tif (!timingSafeEqual(h, cred.hash)) throw new ApiError(401, \"Unauthorized\", \"Invalid email or password\");\n\treturn c.json({ organizer: org, token: sign(org.id) }, 200);\n});\n\napp.post(\"/api/events\", async (c) => {\n\tconst org = authenticate(c);\n\tconst body = await parse(c, eventSchema);\n\tif (slugs.has(body.slug)) throw new ApiError(409, \"Conflict\", \"Slug already taken\");\n\tconst ev: Event = {\n\t\tid: randomUUID(),\n\t\torganizerId: org.id,\n\t\ttitle: body.title,\n\t\tslug: body.slug,\n\t\tcapacity: body.capacity,\n\t};\n\tevents.set(ev.id, ev);\n\tslugs.add(ev.slug);\n\ttickets.set(ev.id, []);\n\treturn c.json({ event: ev }, 201);\n});\n\nfunction ownedEvent(c: Context, org: Organizer): Event {\n\tconst ev = events.get(c.req.param(\"id\") ?? \"\");\n\tif (!ev || ev.organizerId !== org.id) throw new ApiError(404, \"Not found\", \"No such event\");\n\treturn ev;\n}\n\napp.get(\"/api/events/:id\", (c) => {\n\tconst org = authenticate(c);\n\treturn c.json({ event: ownedEvent(c, org) }, 200);\n});\n\napp.patch(\"/api/events/:id\", async (c) => {\n\tconst org = authenticate(c);\n\tconst ev = ownedEvent(c, org);\n\tconst body = await parse(c, patchSchema);\n\tif (body.capacity !== undefined && body.capacity < (tickets.get(ev.id)?.length ?? 0)) {\n\t\tthrow new ApiError(422, \"Capacity below sold tickets\", \"Capacity cannot be lower than tickets already sold\");\n\t}\n\tif (body.title !== undefined) ev.title = body.title;\n\tif (body.capacity !== undefined) ev.capacity = body.capacity;\n\treturn c.json({ event: ev }, 200);\n});\n\napp.post(\"/api/events/:eventId/tickets\", async (c) => {\n\tconst ev = events.get(c.req.param(\"eventId\") ?? \"\");\n\tif (!ev) throw new ApiError(404, \"Not found\", \"No such event\");\n\tconst body = await parse(c, ticketSchema);\n\tconst list = tickets.get(ev.id)!;\n\tif (list.length >= ev.capacity) throw new ApiError(422, \"Sold out\", \"The event is sold out\");\n\tconst t: Ticket = { id: randomUUID(), eventId: ev.id, buyerEmail: body.buyerEmail };\n\tlist.push(t);\n\treturn c.json({ ticket: t }, 201);\n});\n\napp.notFound(() => problem(404, \"Not found\"));\napp.onError((err) => {\n\tif (err instanceof ApiError) return problem(err.status, err.title, err.detail);\n\treturn problem(500, \"Internal server error\");\n});\n\nexport default app;\n"
+		},
+		"isError": false
+	},
+	{
+		"tool": "check",
+		"arguments": {},
+		"isError": false
+	},
+	{
+		"tool": "smoke",
+		"arguments": {
+			"requests": [
+				{
+					"method": "POST",
+					"path": "/api/organizers",
+					"body": {
+						"name": "A",
+						"email": "a@x.com",
+						"password": "Passw0rd!"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/sessions",
+					"body": {
+						"email": "a@x.com",
+						"password": "Passw0rd!"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/events",
+					"body": {
+						"title": "t",
+						"slug": "t",
+						"capacity": 1
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/organizers",
+					"body": {
+						"name": "A",
+						"email": "b@x.com",
+						"password": "weak",
+						"role": "x"
+					}
+				}
+			]
+		},
+		"isError": false
+	}
+]

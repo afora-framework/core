@@ -1,0 +1,41 @@
+{
+	"version": "2.0",
+	"routeKey": "$default",
+	"rawPath": "/where",
+	"rawQueryString": "tag=a%20b&tag=c%26d&plus=1%2B1+2",
+	"cookies": ["sid=abc", "theme=dark"],
+	"headers": {
+		"accept": "*/*",
+		"content-length": "0",
+		"host": "fghij56789.execute-api.us-east-1.amazonaws.com",
+		"user-agent": "curl/8.7.1",
+		"x-amzn-trace-id": "Root=1-6955b902-000000000000000000000009",
+		"x-forwarded-for": "203.0.113.10",
+		"x-forwarded-host": "evil.example",
+		"x-forwarded-port": "443",
+		"x-forwarded-proto": "https"
+	},
+	"queryStringParameters": {
+		"plus": "1+1 2",
+		"tag": "a b,c&d"
+	},
+	"requestContext": {
+		"accountId": "123456789012",
+		"apiId": "fghij56789",
+		"domainName": "fghij56789.execute-api.us-east-1.amazonaws.com",
+		"domainPrefix": "fghij56789",
+		"http": {
+			"method": "GET",
+			"path": "/where",
+			"protocol": "HTTP/1.1",
+			"sourceIp": "203.0.113.10",
+			"userAgent": "curl/8.7.1"
+		},
+		"requestId": "EXAMPLEreqId014=",
+		"routeKey": "$default",
+		"stage": "$default",
+		"time": "01/Jan/2026:00:00:02 +0000",
+		"timeEpoch": 1767225602862
+	},
+	"isBase64Encoded": false
+}

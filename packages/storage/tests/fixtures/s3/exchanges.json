@@ -1,0 +1,200 @@
+[
+	{
+		"name": "PutObject",
+		"request": {
+			"method": "PUT",
+			"url": "https://examplebucket.s3.amazonaws.com/avatars/u1.txt",
+			"headers": {
+				"authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=d00dadb54925a22cbcc98a40b6254205bda485bee194da94b68882e906df0779",
+				"content-type": "text/plain",
+				"x-amz-content-sha256": "44ce7dd67c959e0d3524ffac1771dfbba87d2b6b4b4e99e42034a8b803f8b072",
+				"x-amz-date": "20130524T000000Z"
+			},
+			"body": "Welcome to Amazon S3."
+		},
+		"response": {
+			"status": 200,
+			"headers": {
+				"x-amz-request-id": "4442587FB7D0A2F9",
+				"etag": "\"1b2cf535f27731c974343645a3985328\""
+			},
+			"body": ""
+		}
+	},
+	{
+		"name": "GetObject",
+		"request": {
+			"method": "GET",
+			"url": "https://examplebucket.s3.amazonaws.com/avatars/u1.txt",
+			"headers": {
+				"authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=f94f42eb6f0442a5825470116fc334cc840565fb7e821ec5cd1642b321964224",
+				"x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"x-amz-date": "20130524T000000Z"
+			}
+		},
+		"response": {
+			"status": 200,
+			"headers": {
+				"content-type": "text/plain",
+				"content-length": "21",
+				"etag": "\"1b2cf535f27731c974343645a3985328\"",
+				"last-modified": "Fri, 24 May 2013 00:00:00 GMT"
+			},
+			"body": "Welcome to Amazon S3."
+		}
+	},
+	{
+		"name": "GetObject of a missing key (NoSuchKey)",
+		"request": {
+			"method": "GET",
+			"url": "https://examplebucket.s3.amazonaws.com/avatars/missing.txt",
+			"headers": {
+				"authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=e78d249784df22c62ea62d6e281f4035ed944f7deed81030440af6e744c3d016",
+				"x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"x-amz-date": "20130524T000000Z"
+			}
+		},
+		"response": {
+			"status": 404,
+			"headers": {
+				"content-type": "application/xml"
+			},
+			"body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message><Key>avatars/missing.txt</Key><RequestId>4442587FB7D0A2F9</RequestId><HostId>eftixk72aD6Ap51TnqcoF8eFidJG9Z/2mkiDFu8yU9AS1ed4OpIszj7UDNEHGran</HostId></Error>"
+		}
+	},
+	{
+		"name": "GetObject in a missing bucket (NoSuchBucket)",
+		"request": {
+			"method": "GET",
+			"url": "https://examplebucket.s3.amazonaws.com/avatars/u1.txt",
+			"headers": {
+				"authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=f94f42eb6f0442a5825470116fc334cc840565fb7e821ec5cd1642b321964224",
+				"x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"x-amz-date": "20130524T000000Z"
+			}
+		},
+		"response": {
+			"status": 404,
+			"headers": {
+				"content-type": "application/xml"
+			},
+			"body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist</Message><RequestId>4442587FB7D0A2F9</RequestId><HostId>eftixk72aD6Ap51TnqcoF8eFidJG9Z/2mkiDFu8yU9AS1ed4OpIszj7UDNEHGran</HostId></Error>"
+		}
+	},
+	{
+		"name": "HeadObject",
+		"request": {
+			"method": "HEAD",
+			"url": "https://examplebucket.s3.amazonaws.com/avatars/u1.txt",
+			"headers": {
+				"authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=17f7db391c80612bce931e1969cdbfb94034b0d3f5c6644289e45e47f60de499",
+				"x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"x-amz-date": "20130524T000000Z"
+			}
+		},
+		"response": {
+			"status": 200,
+			"headers": {
+				"content-type": "text/plain",
+				"content-length": "21",
+				"etag": "\"1b2cf535f27731c974343645a3985328\""
+			},
+			"body": ""
+		}
+	},
+	{
+		"name": "HeadObject of a missing key",
+		"request": {
+			"method": "HEAD",
+			"url": "https://examplebucket.s3.amazonaws.com/avatars/missing.txt",
+			"headers": {
+				"authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=b9ca617199e77e39f6f0bdd4d13e5e45ec5c77b18932ca8c854962295142c59d",
+				"x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"x-amz-date": "20130524T000000Z"
+			}
+		},
+		"response": {
+			"status": 404,
+			"headers": {},
+			"body": ""
+		}
+	},
+	{
+		"name": "DeleteObject",
+		"request": {
+			"method": "DELETE",
+			"url": "https://examplebucket.s3.amazonaws.com/avatars/u1.txt",
+			"headers": {
+				"authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=c3c703e1cbb2a04a2a31b6f60cef551159892a7503143fe765d404388802e1bc",
+				"x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"x-amz-date": "20130524T000000Z"
+			}
+		},
+		"response": {
+			"status": 204,
+			"headers": {
+				"x-amz-request-id": "4442587FB7D0A2F9"
+			},
+			"body": ""
+		}
+	},
+	{
+		"name": "PutObject denied (AccessDenied)",
+		"request": {
+			"method": "PUT",
+			"url": "https://examplebucket.s3.amazonaws.com/avatars/u2.txt",
+			"headers": {
+				"authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=9565ce7a141a4ab202ea2eeb024209cfe6e15994a05ad3e4fcb5f8000a48b36e",
+				"content-type": "text/plain",
+				"x-amz-content-sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+				"x-amz-date": "20130524T000000Z"
+			},
+			"body": "x"
+		},
+		"response": {
+			"status": 403,
+			"headers": {
+				"content-type": "application/xml"
+			},
+			"body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>AccessDenied</Code><Message>Access Denied</Message><RequestId>4442587FB7D0A2F9</RequestId><HostId>eftixk72aD6Ap51TnqcoF8eFidJG9Z/2mkiDFu8yU9AS1ed4OpIszj7UDNEHGran</HostId></Error>"
+		}
+	},
+	{
+		"name": "GetObject with a wrong secret (SignatureDoesNotMatch)",
+		"request": {
+			"method": "GET",
+			"url": "https://examplebucket.s3.amazonaws.com/avatars/u1.txt",
+			"headers": {
+				"authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=f94f42eb6f0442a5825470116fc334cc840565fb7e821ec5cd1642b321964224",
+				"x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"x-amz-date": "20130524T000000Z"
+			}
+		},
+		"response": {
+			"status": 403,
+			"headers": {
+				"content-type": "application/xml"
+			},
+			"body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calculated does not match the signature you provided. Check your key and signing method.</Message><RequestId>4442587FB7D0A2F9</RequestId><HostId>eftixk72aD6Ap51TnqcoF8eFidJG9Z/2mkiDFu8yU9AS1ed4OpIszj7UDNEHGran</HostId></Error>"
+		}
+	},
+	{
+		"name": "GetObject when S3 is down (ServiceUnavailable)",
+		"request": {
+			"method": "GET",
+			"url": "https://examplebucket.s3.amazonaws.com/avatars/u1.txt",
+			"headers": {
+				"authorization": "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=f94f42eb6f0442a5825470116fc334cc840565fb7e821ec5cd1642b321964224",
+				"x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"x-amz-date": "20130524T000000Z"
+			}
+		},
+		"response": {
+			"status": 503,
+			"headers": {
+				"content-type": "application/xml"
+			},
+			"body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>SlowDown</Code><Message>Please reduce your request rate.</Message><RequestId>4442587FB7D0A2F9</RequestId><HostId>eftixk72aD6Ap51TnqcoF8eFidJG9Z/2mkiDFu8yU9AS1ed4OpIszj7UDNEHGran</HostId></Error>"
+		}
+	}
+]

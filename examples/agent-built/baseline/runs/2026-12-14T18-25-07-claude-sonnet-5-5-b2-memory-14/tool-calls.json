@@ -1,0 +1,66 @@
+[
+	{
+		"tool": "read_file",
+		"arguments": {
+			"path": "tsconfig.json"
+		},
+		"isError": false
+	},
+	{
+		"tool": "write_file",
+		"arguments": {
+			"path": "app.ts",
+			"content": "import { Hono } from \"hono\";\nimport type { Context, Next } from \"hono\";\nimport { HTTPException } from \"hono/http-exception\";\nimport { sign, verify } from \"hono/jwt\";\nimport { z } from \"zod\";\n\ntype Organizer = { id: string; name: string; email: string };\ntype Stored = Organizer & { salt: string; hash: string };\ntype Event = { id: string; organizerId: string; title: string; slug: string; capacity: number };\ntype Ticket = { id: string; eventId: string; buyerEmail: string };\n\nconst organizers = new Map<string, Stored>();\nconst organizerByEmail = new Map<string, string>();\nconst events = new Map<string, Event>();\nconst eventBySlug = new Map<string, string>();\nconst tickets = new Map<string, Ticket[]>();\n\nclass ProblemError extends Error {\n\tconstructor(public status: number, public title: string, public detail?: string) {\n\t\tsuper(title);\n\t}\n}\n\nfunction problem(status: number, title: string, detail?: string): Response {\n\tconst body: Record<string, unknown> = { type: \"about:blank\", title, status };\n\tif (detail !== undefined) body.detail = detail;\n\treturn new Response(JSON.stringify(body), {\n\t\tstatus,\n\t\theaders: { \"content-type\": \"application/problem+json\" },\n\t});\n}\n\nconst enc = new TextEncoder();\nfunction toHex(buf: ArrayBuffer): string {\n\treturn Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, \"0\")).join(\"\");\n}\nasync function hashPassword(password: string, salt: string): Promise<string> {\n\tconst key = await crypto.subtle.importKey(\"raw\", enc.encode(password), \"PBKDF2\", false, [\"deriveBits\"]);\n\tconst bits = await crypto.subtle.deriveBits(\n\t\t{ name: \"PBKDF2\", hash: \"SHA-256\", salt: enc.encode(salt), iterations: 100000 },\n\t\tkey,\n\t\t256,\n\t);\n\treturn toHex(bits);\n}\nfunction safeEqual(a: string, b: string): boolean {\n\tif (a.length !== b.length) return false;\n\tlet r = 0;\n\tfor (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);\n\treturn r === 0;\n}\n\nfunction secret(): string {\n\tconst s = process.env.JWT_SECRET;\n\tif (!s) throw new Error(\"JWT_SECRET is not set\");\n\treturn s;\n}\n\nconst password = z\n\t.string()\n\t.min(7)\n\t.max(128)\n\t.regex(/[a-z]/, \"needs a lowercase letter\")\n\t.regex(/[A-Z]/, \"needs an uppercase letter\")\n\t.regex(/[0-9]/, \"needs a digit\")\n\t.regex(/[^a-zA-Z0-9]/, \"needs a symbol\");\n\nconst emailField = z.string().trim().toLowerCase().pipe(z.email());\n\nconst signupSchema = z.strictObject({\n\tname: z.string().trim().min(1),\n\temail: emailField,\n\tpassword,\n});\nconst loginSchema = z.strictObject({ email: z.string(), password: z.string() });\nconst eventSchema = z.strictObject({\n\ttitle: z.string().trim().min(1),\n\tslug: z.string().regex(/^[a-z0-9-]+$/),\n\tcapacity: z.number().int().min(1),\n});\nconst patchSchema = z.strictObject({\n\ttitle: z.string().trim().min(1).optional(),\n\tcapacity: z.number().int().min(1).optional(),\n});\nconst ticketSchema = z.strictObject({ buyerEmail: emailField });\n\nasync function parse<T extends z.ZodType>(c: Context, schema: T): Promise<z.output<T>> {\n\tlet raw: unknown;\n\ttry {\n\t\traw = await c.req.json();\n\t} catch {\n\t\tthrow new ProblemError(400, \"Invalid input\", \"The body is not valid JSON\");\n\t}\n\tconst r = schema.safeParse(raw);\n\tif (!r.success) {\n\t\tthrow new ProblemError(\n\t\t\t400,\n\t\t\t\"Invalid input\",\n\t\t\tr.error.issues.map((i) => `${i.path.join(\".\") || \"body\"}: ${i.message}`).join(\"; \"),\n\t\t);\n\t}\n\treturn r.data;\n}\n\ntype Env = { Variables: { organizerId: string } };\nconst app = new Hono<Env>();\n\nasync function auth(c: Context<Env>, next: Next) {\n\tconst header = c.req.header(\"authorization\") ?? \"\";\n\tconst m = /^Bearer\\s+(\\S+)$/i.exec(header);\n\tif (!m) throw new ProblemError(401, \"Unauthenticated\", \"A bearer token is required\");\n\tlet sub: unknown;\n\ttry {\n\t\tconst payload = await verify(m[1]!, secret(), \"HS256\");\n\t\tsub = payload.sub;\n\t} catch {\n\t\tthrow new ProblemError(401, \"Unauthenticated\", \"The token is invalid or expired\");\n\t}\n\tif (typeof sub !== \"string\" || !organizers.has(sub)) {\n\t\tthrow new ProblemError(401, \"Unauthenticated\", \"The token is invalid\");\n\t}\n\tc.set(\"organizerId\", sub);\n\tawait next();\n}\n\nfunction publicOrganizer(o: Stored): Organizer {\n\treturn { id: o.id, name: o.name, email: o.email };\n}\n\napp.post(\"/api/organizers\", async (c) => {\n\tconst body = await parse(c, signupSchema);\n\tif (organizerByEmail.has(body.email)) throw new ProblemError(409, \"Conflict\", \"The email is taken\");\n\tconst salt = crypto.randomUUID();\n\tconst hash = await hashPassword(body.password, salt);\n\tif (organizerByEmail.has(body.email)) throw new ProblemError(409, \"Conflict\", \"The email is taken\");\n\tconst o: Stored = { id: crypto.randomUUID(), name: body.name, email: body.email, salt, hash };\n\torganizers.set(o.id, o);\n\torganizerByEmail.set(o.email, o.id);\n\treturn c.json({ organizer: publicOrganizer(o) }, 201);\n});\n\napp.post(\"/api/sessions\", async (c) => {\n\tconst body = await parse(c, loginSchema);\n\tconst id = organizerByEmail.get(body.email.trim().toLowerCase());\n\tconst o = id ? organizers.get(id) : undefined;\n\tconst hash = await hashPassword(body.password, o ? o.salt : \"unknown-salt\");\n\tif (!o || !safeEqual(hash, o.hash)) {\n\t\tthrow new ProblemError(401, \"Unauthorized\", \"Wrong email or password\");\n\t}\n\tconst now = Math.floor(Date.now() / 1000);\n\tconst token = await sign({ sub: o.id, iat: now, exp: now + 3600 }, secret(), \"HS256\");\n\treturn c.json({ organizer: publicOrganizer(o), token }, 200);\n});\n\napp.post(\"/api/events\", auth, async (c) => {\n\tconst body = await parse(c, eventSchema);\n\tif (eventBySlug.has(body.slug)) throw new ProblemError(409, \"Conflict\", \"The slug is taken\");\n\tconst e: Event = {\n\t\tid: crypto.randomUUID(),\n\t\torganizerId: c.get(\"organizerId\"),\n\t\ttitle: body.title,\n\t\tslug: body.slug,\n\t\tcapacity: body.capacity,\n\t};\n\tevents.set(e.id, e);\n\teventBySlug.set(e.slug, e.id);\n\ttickets.set(e.id, []);\n\treturn c.json({ event: e }, 201);\n});\n\nfunction ownedEvent(c: Context<Env>): Event {\n\tconst e = events.get(c.req.param(\"id\") ?? \"\");\n\tif (!e || e.organizerId !== c.get(\"organizerId\")) throw new ProblemError(404, \"Not found\", \"No such event\");\n\treturn e;\n}\n\napp.get(\"/api/events/:id\", auth, (c) => c.json({ event: ownedEvent(c) }, 200));\n\napp.patch(\"/api/events/:id\", auth, async (c) => {\n\tconst e = ownedEvent(c);\n\tconst body = await parse(c, patchSchema);\n\tif (body.title !== undefined) e.title = body.title;\n\tif (body.capacity !== undefined) e.capacity = body.capacity;\n\treturn c.json({ event: e }, 200);\n});\n\napp.post(\"/api/events/:eventId/tickets\", async (c) => {\n\tconst e = events.get(c.req.param(\"eventId\") ?? \"\");\n\tif (!e) throw new ProblemError(404, \"Not found\", \"No such event\");\n\tconst body = await parse(c, ticketSchema);\n\tconst list = tickets.get(e.id)!;\n\tif (list.length >= e.capacity) throw new ProblemError(422, \"Sold out\", \"The event is sold out\");\n\tconst t: Ticket = { id: crypto.randomUUID(), eventId: e.id, buyerEmail: body.buyerEmail };\n\tlist.push(t);\n\treturn c.json({ ticket: t }, 201);\n});\n\napp.notFound(() => problem(404, \"Not found\"));\napp.onError((err) => {\n\tif (err instanceof ProblemError) return problem(err.status, err.title, err.detail);\n\tif (err instanceof HTTPException) return problem(err.status, err.message || \"Error\");\n\treturn problem(500, \"Internal server error\");\n});\n\nexport default app;\n"
+		},
+		"isError": false
+	},
+	{
+		"tool": "check",
+		"arguments": {},
+		"isError": false
+	},
+	{
+		"tool": "smoke",
+		"arguments": {
+			"requests": [
+				{
+					"method": "POST",
+					"path": "/api/organizers",
+					"body": {
+						"name": "A",
+						"email": "a@x.com",
+						"password": "Abcd12!x"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/sessions",
+					"body": {
+						"email": "a@x.com",
+						"password": "Abcd12!x"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/events",
+					"body": {
+						"title": "t",
+						"slug": "t",
+						"capacity": 1
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/organizers",
+					"body": {
+						"name": "A",
+						"email": "b@x.com",
+						"password": "Abcd12!x",
+						"role": "admin"
+					}
+				}
+			]
+		},
+		"isError": false
+	}
+]

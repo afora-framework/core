@@ -29,7 +29,7 @@
     },
     "packages/cli": {
       "name": "@afora/cli",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "bin": {
         "afora": "dist/bin.js",
       },
@@ -46,7 +46,7 @@
         "typebox": "^1.4.3",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
         "@afora/mcp": ">=27.1.0-beta.2",
         "typebox": "^1",
       },
@@ -56,7 +56,7 @@
     },
     "packages/codegen": {
       "name": "@afora/codegen",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "bin": {
         "afora-codegen": "dist/cli.js",
       },
@@ -67,13 +67,13 @@
         "typebox": "^1.4.3",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
         "typebox": "^1",
       },
     },
     "packages/create-afora": {
       "name": "create-afora",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "bin": {
         "create-afora": "dist/bin.js",
       },
@@ -86,7 +86,7 @@
     },
     "packages/drizzle": {
       "name": "@afora/drizzle",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "devDependencies": {
         "@electric-sql/pglite": "0.6.0",
         "@types/bun": "^1.4.5",
@@ -94,41 +94,41 @@
         "typebox": "^1.4.3",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
         "drizzle-orm": "^0.45.4",
       },
     },
     "packages/dynamodb": {
       "name": "@afora/dynamodb",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "devDependencies": {
         "@aws-sdk/client-dynamodb": "^3.1169.0",
         "@aws-sdk/lib-dynamodb": "^3.1164.0",
         "@types/bun": "^1.4.4",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
         "@aws-sdk/client-dynamodb": "^3.1164.0",
         "@aws-sdk/lib-dynamodb": "^3.1164.0",
       },
     },
     "packages/elysia": {
       "name": "@afora/elysia",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "devDependencies": {
         "@types/bun": "^1.4.4",
         "elysia": "^2.0.0-rc.4",
         "typebox": "^1.4.3",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
         "elysia": "^2.0.0-rc.4",
         "typebox": "^1",
       },
     },
     "packages/express": {
       "name": "@afora/express",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "devDependencies": {
         "@types/bun": "^1.4.4",
         "@types/express": "^5.0.6",
@@ -136,28 +136,28 @@
         "typebox": "^1.4.3",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
         "express": "^5.3.0",
         "typebox": "^1",
       },
     },
     "packages/fastify": {
       "name": "@afora/fastify",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "devDependencies": {
         "@types/bun": "^1.4.4",
         "fastify": "^5.12.8",
         "typebox": "^1.4.3",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
         "fastify": "^5.12.8",
         "typebox": "^1",
       },
     },
     "packages/hono": {
       "name": "@afora/hono",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "devDependencies": {
         "@seriousme/openapi-schema-validator": "2.12.0",
         "@types/bun": "^1.4.4",
@@ -165,14 +165,40 @@
         "typebox": "^1.4.3",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
         "hono": "^4.13.14",
+        "typebox": "^1",
+      },
+    },
+    "packages/lambda": {
+      "name": "@afora/lambda",
+      "version": "27.1.0-beta.4",
+      "devDependencies": {
+        "@afora/hono": "workspace:*",
+        "@types/bun": "^1.4.4",
+        "hono": "^4.13.14",
+        "typebox": "^1.4.3",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.1.0-beta.4",
+        "typebox": "^1",
+      },
+    },
+    "packages/mail": {
+      "name": "@afora/mail",
+      "version": "27.1.0-beta.4",
+      "devDependencies": {
+        "@types/bun": "^1.4.4",
+        "typebox": "^1.4.3",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.1.0-beta.4",
         "typebox": "^1",
       },
     },
     "packages/mcp": {
       "name": "@afora/mcp",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "bin": {
         "afora-mcp": "dist/bin.js",
       },
@@ -183,27 +209,28 @@
       "devDependencies": {
         "@types/bun": "^1.4.4",
         "typebox": "^1.4.3",
+        "workerd": "1.20261211.1",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
         "typebox": "^1",
       },
     },
     "packages/mvc": {
       "name": "@afora/mvc",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "devDependencies": {
         "@afora/hono": "workspace:*",
         "@types/bun": "^1.4.4",
         "hono": "^4.13.14",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
       },
     },
     "packages/otel": {
       "name": "@afora/otel",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "devDependencies": {
         "@afora/hono": "workspace:*",
         "@opentelemetry/api": "^1.9.0",
@@ -213,31 +240,45 @@
         "hono": "^4.13.14",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
         "@opentelemetry/api": "^1.9.0",
       },
     },
     "packages/payments": {
       "name": "@afora/payments",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "devDependencies": {
         "@types/bun": "^1.4.4",
         "typebox": "^1.4.3",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
+        "typebox": "^1",
+      },
+    },
+    "packages/storage": {
+      "name": "@afora/storage",
+      "version": "27.1.0-beta.4",
+      "devDependencies": {
+        "@afora/hono": "workspace:*",
+        "@types/bun": "^1.4.4",
+        "hono": "^4.13.14",
+        "typebox": "^1.4.3",
+      },
+      "peerDependencies": {
+        "@afora/core": ">=27.1.0-beta.4",
         "typebox": "^1",
       },
     },
     "packages/ws": {
       "name": "@afora/ws",
-      "version": "27.1.0-beta.3",
+      "version": "27.1.0-beta.4",
       "devDependencies": {
         "@types/bun": "^1.4.4",
         "typebox": "^1.4.3",
       },
       "peerDependencies": {
-        "@afora/core": ">=27.1.0-beta.3",
+        "@afora/core": ">=27.1.0-beta.4",
         "typebox": "^1",
       },
     },
@@ -264,6 +305,10 @@
 
     "@afora/hono": ["@afora/hono@workspace:packages/hono"],
 
+    "@afora/lambda": ["@afora/lambda@workspace:packages/lambda"],
+
+    "@afora/mail": ["@afora/mail@workspace:packages/mail"],
+
     "@afora/mcp": ["@afora/mcp@workspace:packages/mcp"],
 
     "@afora/mvc": ["@afora/mvc@workspace:packages/mvc"],
@@ -271,6 +316,8 @@
     "@afora/otel": ["@afora/otel@workspace:packages/otel"],
 
     "@afora/payments": ["@afora/payments@workspace:packages/payments"],
+
+    "@afora/storage": ["@afora/storage@workspace:packages/storage"],
 
     "@afora/ws": ["@afora/ws@workspace:packages/ws"],
 
@@ -357,6 +404,16 @@
     "@chevrotain/types": ["@chevrotain/types@13.2.0", "", {}, "sha512-7qrYHRlKfWf2AvBfJi5eVOrKAkbxvMFsy/iIHTGIiApNcEecCaVIdR+mIQhyCBsTDJxBz4JWXHMo6krbhR9hVg=="],
 
     "@chevrotain/utils": ["@chevrotain/utils@13.2.0", "", {}, "sha512-SzKYY68rseOrb9KILVzPsl6SjkQtdWw01SRGB5aCVI5kFcHltQsOYV3JB0Ffst72DgkvHCyDQ0NLwxtmCCf97Q=="],
+
+    "@cloudflare/workerd-darwin-64": ["@cloudflare/workerd-darwin-64@1.20261211.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-GudjtwLsONqO+yhSXbY2mE+NbEVya7GOAT7rb5sDpliBLXjiruCmprHRRypoJ3xWQGR04Jl4RiDle9eUkHAgag=="],
+
+    "@cloudflare/workerd-darwin-arm64": ["@cloudflare/workerd-darwin-arm64@1.20261211.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-DPOh6GJptWrSZSxU2UY+zHK0trurvHgEzX3eGpUow9lRtJTtwXINMCxeOra1M2Pt5RZx6QL5VtGnASoQNRfXyQ=="],
+
+    "@cloudflare/workerd-linux-64": ["@cloudflare/workerd-linux-64@1.20261211.1", "", { "os": "linux", "cpu": "x64" }, "sha512-yKgtx8aOxOEKI1M0Oiisq7Yt2EkW6sDOnrATwPi5O+Qo19rPLLLxEEz+8FC8taWOHgjdNbM+QoC1pXtE0TYjYA=="],
+
+    "@cloudflare/workerd-linux-arm64": ["@cloudflare/workerd-linux-arm64@1.20261211.1", "", { "os": "linux", "cpu": "arm64" }, "sha512-drxdKW9jzxRBLEnBkgXoGzDsM/sUQsgyjMtp3IOQzqepqGi4MdHq8Q36kC0Cjfc3NzW7AfpV2C2upUD4n2PrBg=="],
+
+    "@cloudflare/workerd-windows-64": ["@cloudflare/workerd-windows-64@1.20261211.1", "", { "os": "win32", "cpu": "x64" }, "sha512-fudEUQ0WzKRhu7ngR/jWbSUZXFSOpxyFr5UYuR7Y7vvuV3r334EOhmoU6VBcVSufmZH7zSFIs0pNYQ6jHhMhWg=="],
 
     "@commitlint/cli": ["@commitlint/cli@21.2.4", "", { "dependencies": { "@commitlint/config-conventional": "^21.2.4", "@commitlint/format": "^21.2.3", "@commitlint/lint": "^21.2.4", "@commitlint/load": "^21.2.4", "@commitlint/read": "^21.2.3", "@commitlint/types": "^21.2.3", "tinyexec": "^1.0.0", "yargs": "^18.0.0" }, "bin": { "commitlint": "cli.js" } }, "sha512-g3M/wrQdElqGH5vROIeL2QiYIxrzqUkhCgsDyDlWfKEyQdCt10OyMB28W2cJtpZ+VNGMvmaN923infr1hOfyrg=="],
 
@@ -1243,6 +1300,8 @@
     "which": ["which@2.0.2", "", { "dependencies": { "isexe": "^2.0.0" }, "bin": { "node-which": "./bin/node-which" } }, "sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA=="],
 
     "widest-line": ["widest-line@6.0.0", "", { "dependencies": { "string-width": "^8.1.0" } }, "sha512-U89AsyEeAsyoF0zVJBkG9zBgekjgjK7yk9sje3F4IQpXBJ10TF6ByLlIfjMhcmHMJgHZI4KHt4rdNfktzxIAMA=="],
+
+    "workerd": ["workerd@1.20261211.1", "", { "optionalDependencies": { "@cloudflare/workerd-darwin-64": "1.20261211.1", "@cloudflare/workerd-darwin-arm64": "1.20261211.1", "@cloudflare/workerd-linux-64": "1.20261211.1", "@cloudflare/workerd-linux-arm64": "1.20261211.1", "@cloudflare/workerd-windows-64": "1.20261211.1" }, "hasInstallScript": true, "bin": { "workerd": "bin/workerd" } }, "sha512-9hIMiDwbm97LLuy8P/lgMP80TEqvFl850R73A8j5NERHhfV9IfaTNmA3ygYXYyQB0mftDircZTUUayQ/rgz9fw=="],
 
     "wrap-ansi": ["wrap-ansi@10.0.2", "", { "dependencies": { "ansi-styles": "^6.2.3", "string-width": "^8.2.0" } }, "sha512-6OLRNZqRntVGBm26ghZ5eZhCuWWyOkRCSn8XsOIuq5stpCE/tjLbdozd93naILZig0lmD8ANfRwnhn0DLeXGlg=="],
 

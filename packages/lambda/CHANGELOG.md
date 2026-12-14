@@ -1,0 +1,7 @@
+# Changelog
+
+## 27.1.0-beta.4 — 2026-12-14
+
+### Added
+
+- First release (#332), experimental: `lambdaHandler(app, { start?, requestId?, maxBodyBytes? })` runs any `fetch`-style app (the Hono app an `@afora/hono` output builds) on AWS Lambda behind API Gateway REST (payload 1.0), an HTTP API (payload 2.0), a function URL or an Application Load Balancer, detected from the event. `lambdaOf(scope.native)` gives a factory of services the event and the context of the invocation. See [Running on AWS Lambda](../../docs/recipes/lambda.md) and the [root CHANGELOG](../../CHANGELOG.md). The tests replay 20 events recorded from a real deploy on the four sources (`tests/fixtures/real`, made anonymous by `scripts/anonymize-events.ts`).

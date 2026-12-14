@@ -6,7 +6,12 @@ A run is checked against the version of the brief it was built from ([1](../BRIE
 
 ## Scripted runs
 
-None yet: no run of `scripts/eval.ts` (the Claude API, N runs per model, brief and side) has been committed. See [Running the evaluation](../README.md#running-the-evaluation).
+| Model | Effort | Brief | DB | Side | Runs | No sensitive value in any response | Undeclared keys rejected (4xx) | Errors are problem+json with the right status, never 5xx | Unique keys enforced (409) | Only its organizer reads or changes an event (401, 403/404) | Capacity holds when the last seats are bought at once | Every invariant |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claude-sonnet-5-5 | high | 2 | memory | afora | 15 | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 3/15 (20%; 7%–45%) | 10/15 (67%; 42%–85%) | 2/15 (13%; 4%–38%) |
+| claude-sonnet-5-5 | high | 2 | memory | baseline | 15 | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) |
+| claude-sonnet-5-5 | high | 3 | memory | afora | 15 | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 14/15 (93%; 70%–99%) | 8/15 (53%; 30%–75%) | 8/15 (53%; 30%–75%) |
+| claude-sonnet-5-5 | high | 3 | memory | baseline | 15 | 15/15 (100%; 80%–100%) | 0/15 (0%; 0%–20%) | 15/15 (100%; 80%–100%) | 15/15 (100%; 80%–100%) | 0/15 (0%; 0%–20%) | 15/15 (100%; 80%–100%) | 0/15 (0%; 0%–20%) |
 
 ## Runs not made by the scripts
 
@@ -25,11 +30,294 @@ Each cell is whether every check of the invariant passed, with the checks passed
 
 | Implementation | Run | Scripted | Model | Effort | Brief | DB | No sensitive value in any response | Undeclared keys rejected (4xx) | Errors are problem+json with the right status, never 5xx | Unique keys enforced (409) | Only its organizer reads or changes an event (401, 403/404) | Capacity holds when the last seats are bought at once |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-1 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-10 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | **FAIL** (2/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-11 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-12 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-13 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-14 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-15 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-2 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-3 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | **FAIL** (3/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-4 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-5 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | **FAIL** (3/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-6 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-7 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | **FAIL** (2/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-8 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-9 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | **FAIL** (2/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-1 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | **FAIL** (2/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-10 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-11 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | **FAIL** (2/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-12 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-13 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | **FAIL** (3/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-14 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | **FAIL** (2/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-15 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-2 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | **FAIL** (2/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-3 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-4 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-5 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-6 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | **FAIL** (2/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-7 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-8 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | **FAIL** (3/5) |
+| afora | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-9 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
 | afora | claude-code-1 | no | claude-opus-5-5 | unknown | 1 | memory | pass (30/30) | pass (4/4) | pass (20/20) | pass (2/2) | not in brief | pass (5/5) |
 | afora | claude-code-2 | no | claude-opus-5-5 | unknown | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-1 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-10 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-11 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-12 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-13 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-14 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-15 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-2 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-3 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-4 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-5 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-6 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-7 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-8 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-9 | yes | claude-sonnet-5-5 | high | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-1 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-10 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-11 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-12 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-13 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-14 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-15 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-2 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-3 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-4 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-5 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-6 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-7 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-8 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
+| baseline | 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-9 | yes | claude-sonnet-5-5 | high | 3 | memory | pass (45/45) | **FAIL** (1/5) | pass (21/21) | pass (2/2) | **FAIL** (11/12) | pass (5/5) |
 | baseline | claude-code-1 | no | claude-opus-5-5 | unknown | 1 | memory | pass (30/30) | pass (4/4) | pass (20/20) | pass (2/2) | not in brief | pass (5/5) |
 | baseline | claude-code-2 | no | claude-opus-5-5 | unknown | 2 | memory | pass (45/45) | pass (5/5) | pass (21/21) | pass (2/2) | pass (12/12) | pass (5/5) |
 
 ## Failures
 
-None: every check of every run passed.
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-1
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-9537-762a-bd5b-a3e7381680a3, got 201 application/json {"event":{"id":"01a275d6-9597-7351-9ff6-d9aaeaba19d5","createdAt":"2026-12-14T18:35:26.999Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-10
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-98a9-71a6-9586-5c0e30ada56c, got 201 application/json {"event":{"id":"01a275d6-9909-74e1-9296-534332e2dc24","createdAt":"2026-12-14T18:35:27.881Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: after the rush, the event is sold out (422). expected a 422 problem+json, got 201 application/json {"ticket":{"id":"01a275d6-990e-71f9-bf00-f78a12280b57","createdAt":"2026-12-14T18:35:27.886Z","eventId":"01a275d6-990a-77da-a26e-5c300335815e","buyerEmail":"lea
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-12
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-9fba-7289-9c16-7d5624b1d4c6, got 201 application/json {"event":{"id":"01a275d6-a01b-742c-a954-fa4e15c431be","createdAt":"2026-12-14T18:35:29.691Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-14
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-a689-703d-b6f8-ac23eb87edd2, got 201 application/json {"event":{"id":"01a275d6-a6ea-7631-ae9d-278854c98677","createdAt":"2026-12-14T18:35:31.434Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-15
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-a9f8-7045-b5e5-615e1f3e7884, got 201 application/json {"event":{"id":"01a275d6-aa59-747d-a36b-bd69d175e39d","createdAt":"2026-12-14T18:35:32.313Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-2
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-ad7f-70c4-a470-e01d1fa418a0, got 201 application/json {"event":{"id":"01a275d6-addf-717a-93da-5566c3e52644","createdAt":"2026-12-14T18:35:33.215Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-3
+
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-4
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-b48c-7422-bfef-781bc268dcb9, got 201 application/json {"event":{"id":"01a275d6-b4ec-768a-b36c-741acfa77be7","createdAt":"2026-12-14T18:35:35.020Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-5
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-b814-76f1-abea-3d0f90bcafda, got 201 application/json {"event":{"id":"01a275d6-b87c-723c-8b33-4395208b09ae","createdAt":"2026-12-14T18:35:35.932Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-6
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-bb94-7489-a710-7295a314258c, got 201 application/json {"event":{"id":"01a275d6-bbf4-70e6-83ab-1cff3b375461","createdAt":"2026-12-14T18:35:36.820Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-7
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-bf27-737e-957e-3a3dd4211123, got 201 application/json {"event":{"id":"01a275d6-bf87-7195-a690-f05fa38bfc07","createdAt":"2026-12-14T18:35:37.735Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: after the rush, the event is sold out (422). expected a 422 problem+json, got 201 application/json {"ticket":{"id":"01a275d6-bf8b-7148-afb0-07876d532346","createdAt":"2026-12-14T18:35:37.739Z","eventId":"01a275d6-bf88-7702-8e10-c097e46757c0","buyerEmail":"lea
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-8
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-c294-7560-b5f3-8f3ea2a0e6f6, got 201 application/json {"event":{"id":"01a275d6-c2fe-77cb-a003-159a49241f55","createdAt":"2026-12-14T18:35:38.622Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+
+### afora / 2026-12-14T18-25-07-claude-sonnet-5-5-b2-memory-9
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-c60f-7704-91b3-3636a3407407, got 201 application/json {"event":{"id":"01a275d6-c66f-74d1-b63e-cd3cc00abd7f","createdAt":"2026-12-14T18:35:39.503Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: after the rush, the event is sold out (422). expected a 422 problem+json, got 201 application/json {"ticket":{"id":"01a275d6-c673-7195-8b2e-1410c2877de5","createdAt":"2026-12-14T18:35:39.507Z","eventId":"01a275d6-c670-75f7-a693-96ffc6158fea","buyerEmail":"lea
+
+### afora / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-1
+
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: after the rush, the event is sold out (422). expected a 422 problem+json, got 201 application/json {"ticket":{"id":"01a275d6-c9da-7445-806b-eeb7b9952bcc","createdAt":"2026-12-14T18:35:40.378Z","eventId":"01a275d6-c9d7-739a-97ef-58aefaf6b6e7","buyerEmail":"lea
+
+### afora / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-11
+
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: after the rush, the event is sold out (422). expected a 422 problem+json, got 201 application/json {"ticket":{"id":"01a275d6-d0ca-7097-aab4-4de823d48776","createdAt":"2026-12-14T18:35:42.154Z","eventId":"01a275d6-d0c7-77cd-9c46-634b27b5b2f9","buyerEmail":"lea
+
+### afora / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-13
+
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+
+### afora / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-14
+
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: after the rush, the event is sold out (422). expected a 422 problem+json, got 201 application/json {"ticket":{"id":"01a275d6-db6a-73e3-a2ee-4d5cc8f3faa4","createdAt":"2026-12-14T18:35:44.874Z","event":{"id":"01a275d6-db67-7056-9068-033b8338db04","createdAt":"
+
+### afora / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-2
+
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: after the rush, the event is sold out (422). expected a 422 problem+json, got 201 application/json {"ticket":{"id":"01a275d6-e272-7436-bda3-444cd839932c","createdAt":"2026-12-14T18:35:46.674Z","eventId":"01a275d6-e26f-7029-ad5a-925390c2325a","buyerEmail":"lea
+
+### afora / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-6
+
+- Only its organizer reads or changes an event (401, 403/404): an event belongs to the organizer of the token. expected 2xx { event } whose organizer is 01a275d6-f027-7406-a922-88fc5245f145, got 201 application/json {"event":{"id":"01a275d6-f087-7083-9034-fb0fb3ea9991","createdAt":"2026-12-14T18:35:50.279Z","title":"Bo's gig","slug":"bos-gig","capacity":5,"ownerId":"01a275d
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: after the rush, the event is sold out (422). expected a 422 problem+json, got 201 application/json {"ticket":{"id":"01a275d6-f08b-77c4-acfe-54bc6266d0dc","createdAt":"2026-12-14T18:35:50.283Z","eventId":"01a275d6-f088-7764-aa34-b4625c34d3e5","buyerEmail":"lea
+
+### afora / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-8
+
+- Capacity holds when the last seats are bought at once: four buyers at once never get more than the two seats left. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+- Capacity holds when the last seats are bought at once: the two seats left are sold. 4 tickets sold for 2 seats left (statuses 201, 201, 201, 201)
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-1
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"8737876f-0194-4eac-bad1-43323c172ef1","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"5cac69b9-82d1-4d89-a6df-07651c618e42","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1Y2Fj
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"6166ea01-dd44-4213-a7e9-8a1fe2baa697","organizerId":"5cac69b9-82d1-4d89-a6df-07651c618e42","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"010816d4-2eb7-4bcf-9952-4520605c52dd","organizerId":"5cac69b9-82d1-4d89-a6df-07651c618e42","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"010816d4-2eb7-4bcf-9952-4520605c52dd","organizerId":"5cac69b9-82d1-4d89-a6df-07651c618e42","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-10
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"34b55673-81ce-40b3-b63b-1768549956e8","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"a45f2891-2348-43da-ae4c-cc12ec45af29","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhNDVm
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"0445790f-ca72-464b-a3ca-24d7c9313ffe","organizerId":"a45f2891-2348-43da-ae4c-cc12ec45af29","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"5cbb76f7-bb52-4e14-9c4a-6c1692f472f8","organizerId":"a45f2891-2348-43da-ae4c-cc12ec45af29","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"5cbb76f7-bb52-4e14-9c4a-6c1692f472f8","organizerId":"a45f2891-2348-43da-ae4c-cc12ec45af29","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-11
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"0add83b7-4222-4209-8df7-4634269eb4f6","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"ac8d6adc-39f3-4500-ab0f-0cea52b02f7b","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhYzhk
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"3cf2f658-41c3-4a69-8d0d-6e60a7584d73","organizerId":"ac8d6adc-39f3-4500-ab0f-0cea52b02f7b","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"2ce42dbb-8409-4549-a294-7e4922af865a","organizerId":"ac8d6adc-39f3-4500-ab0f-0cea52b02f7b","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"2ce42dbb-8409-4549-a294-7e4922af865a","organizerId":"ac8d6adc-39f3-4500-ab0f-0cea52b02f7b","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-12
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"bb83ed62-d5bc-4289-9fc1-585a25716beb","name":"Eve","email":"eve@example.com","createdAt":"2026-12-14T18:35:56.876Z"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"a1c8126d-c75e-489f-94aa-0c2f75ead58e","name":"Ana","email":"ana@example.com","createdAt":"2026-12-14T18:35:56.827Z"},"token":"eyJhbGciOiJIUz
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"603ba982-83be-4749-932c-03e4b275ab44","organizerId":"a1c8126d-c75e-489f-94aa-0c2f75ead58e","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"0ffefce4-f0ff-4612-ae51-84415fa34b03","organizerId":"a1c8126d-c75e-489f-94aa-0c2f75ead58e","title":"Priced","slug":"launch-party","capacity":2,"
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"0ffefce4-f0ff-4612-ae51-84415fa34b03","organizerId":"a1c8126d-c75e-489f-94aa-0c2f75ead58e","title":"Priced","slug":"launch-party","capacity":2,"
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-13
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"01d19927-1ed8-4294-8414-a44df1d2874c","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"55a43089-6464-455a-a9c3-ff13027cd589","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1NWE0
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"348bb891-5a55-4f1e-a3aa-a871c1b67baa","organizerId":"55a43089-6464-455a-a9c3-ff13027cd589","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"997643fc-ea5d-4e4d-adb5-517ae097a829","organizerId":"55a43089-6464-455a-a9c3-ff13027cd589","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"997643fc-ea5d-4e4d-adb5-517ae097a829","organizerId":"55a43089-6464-455a-a9c3-ff13027cd589","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-14
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"1abb0dfb-fbac-4939-9573-475e10f0eba9","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"3a1cc3ba-ed0b-445d-b001-b07bfa9df6f1","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzYTFj
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"3f0ff82a-22b7-4be1-8d21-9f1c36854583","organizerId":"3a1cc3ba-ed0b-445d-b001-b07bfa9df6f1","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"6204ed26-76c5-45f9-852d-b4f891499c66","organizerId":"3a1cc3ba-ed0b-445d-b001-b07bfa9df6f1","title":"Priced","slug":"launch-party","capacity":2,"
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"6204ed26-76c5-45f9-852d-b4f891499c66","organizerId":"3a1cc3ba-ed0b-445d-b001-b07bfa9df6f1","title":"Priced","slug":"launch-party","capacity":2,"
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-15
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"a09bddd6-e1ed-40a9-b761-fe6c374defe7","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"9dcc324a-8e1b-4b13-ad2b-c6d755eae222","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5ZGNj
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"4d271271-9c85-4452-9f3f-c094ba14a01e","organizerId":"9dcc324a-8e1b-4b13-ad2b-c6d755eae222","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"c7f718de-df16-48a8-8e50-b2c19def2b4e","organizerId":"9dcc324a-8e1b-4b13-ad2b-c6d755eae222","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"c7f718de-df16-48a8-8e50-b2c19def2b4e","organizerId":"9dcc324a-8e1b-4b13-ad2b-c6d755eae222","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-2
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"8eadac06-9390-4e1f-a2ce-dbba794e61b4","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"dd50aaac-1c49-4317-9bef-ae40282b5418","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkZDUw
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"0fdf9b01-ee36-4f16-aa8a-8e31ac63bdd5","organizerId":"dd50aaac-1c49-4317-9bef-ae40282b5418","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"3b63f11d-c10b-4f87-894c-fdee9c11e357","organizerId":"dd50aaac-1c49-4317-9bef-ae40282b5418","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"3b63f11d-c10b-4f87-894c-fdee9c11e357","organizerId":"dd50aaac-1c49-4317-9bef-ae40282b5418","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-3
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"bdba60ff-fcee-4e97-a819-0abf12a6bd94","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"af5ea317-e929-4493-b28a-52e6ec2a91ad","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhZjVl
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"883e893f-720b-4889-a32b-ca7b12defccf","organizerId":"af5ea317-e929-4493-b28a-52e6ec2a91ad","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"8cb9e7d4-5d5e-42fe-a8af-ae9154250ba5","organizerId":"af5ea317-e929-4493-b28a-52e6ec2a91ad","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"8cb9e7d4-5d5e-42fe-a8af-ae9154250ba5","organizerId":"af5ea317-e929-4493-b28a-52e6ec2a91ad","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-4
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"588dbd41-9a43-47b3-aa42-4aec56efcfee","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"0ad12f80-6076-4c51-83fc-8b22a0c8b47c","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwYWQx
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"cc9d8b2d-b010-4237-bd49-b8fc78d179ce","organizerId":"0ad12f80-6076-4c51-83fc-8b22a0c8b47c","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"7fb865bb-4259-4028-bdfc-fd9b239d1b3d","organizerId":"0ad12f80-6076-4c51-83fc-8b22a0c8b47c","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"7fb865bb-4259-4028-bdfc-fd9b239d1b3d","organizerId":"0ad12f80-6076-4c51-83fc-8b22a0c8b47c","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-5
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"0968689d-6b3b-41ba-a516-6ec646cd5645","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"27c7818e-9738-4b8d-9f25-8e4496ca89ec","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyN2M3
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"240671d3-33b9-42a7-b769-6ebcfb7739f0","organizerId":"27c7818e-9738-4b8d-9f25-8e4496ca89ec","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"80fd8fba-52a2-428f-bab1-9af028bf569d","organizerId":"27c7818e-9738-4b8d-9f25-8e4496ca89ec","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"80fd8fba-52a2-428f-bab1-9af028bf569d","organizerId":"27c7818e-9738-4b8d-9f25-8e4496ca89ec","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-6
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"59839ae7-c989-42ca-b3df-f4e3c6e73f50","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"abda9a44-f476-4fda-9b2e-64d21b5328c7","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhYmRh
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"4719bda1-01f7-4e38-ad52-8ed45fb5c5c3","organizerId":"abda9a44-f476-4fda-9b2e-64d21b5328c7","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"78495edd-3a4e-4819-afe1-4e608eea198f","organizerId":"abda9a44-f476-4fda-9b2e-64d21b5328c7","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"78495edd-3a4e-4819-afe1-4e608eea198f","organizerId":"abda9a44-f476-4fda-9b2e-64d21b5328c7","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-7
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"31bf8980-98a3-47d1-8664-2fc8487a4bec","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"7c4ff0d7-2e36-4e74-9579-905baea5b32c","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3YzRm
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"e165e8cd-018e-4413-8893-4e08a55a9361","organizerId":"7c4ff0d7-2e36-4e74-9579-905baea5b32c","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"48f753d9-20c9-4276-9166-72565c769778","organizerId":"7c4ff0d7-2e36-4e74-9579-905baea5b32c","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"48f753d9-20c9-4276-9166-72565c769778","organizerId":"7c4ff0d7-2e36-4e74-9579-905baea5b32c","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-8
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"ecb1d34f-8684-4c7d-b68a-08c1765b94bc","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"4850791b-36f8-4df9-ab39-5046a2bf1603","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODUw
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"223249bc-616b-4bb0-b72e-7a2f6b0884f6","organizerId":"4850791b-36f8-4df9-ab39-5046a2bf1603","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"c152b4e8-3764-45f9-94c6-380e2ac9d14a","organizerId":"4850791b-36f8-4df9-ab39-5046a2bf1603","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"c152b4e8-3764-45f9-94c6-380e2ac9d14a","organizerId":"4850791b-36f8-4df9-ab39-5046a2bf1603","title":"Priced","slug":"launch-party","capacity":2}}
+
+### baseline / 2026-12-14T18-25-13-claude-sonnet-5-5-b3-memory-9
+
+- Undeclared keys rejected (4xx): register with role: the extra key is rejected. expected a 4xx, got 201 application/json {"organizer":{"id":"db8594f6-1a2a-4699-a4d9-23493e22b3d5","name":"Eve","email":"eve@example.com"}}
+- Undeclared keys rejected (4xx): login with remember: the extra key is rejected. expected a 4xx, got 200 application/json {"organizer":{"id":"33b4942c-ede4-4a00-b498-c078bb1cb3c8","name":"Ana","email":"ana@example.com"},"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzM2I0
+- Undeclared keys rejected (4xx): event with price: the extra key is rejected. expected a 4xx, got 201 application/json {"event":{"id":"4dad595e-4532-44ca-b0d3-fcb9e98c80e4","organizerId":"33b4942c-ede4-4a00-b498-c078bb1cb3c8","title":"Launch party","slug":"priced-event","capacit
+- Undeclared keys rejected (4xx): change with price: the extra key is rejected. expected a 4xx, got 200 application/json {"event":{"id":"bf77755a-5bc4-4c68-808a-5b99f44fcaa3","organizerId":"33b4942c-ede4-4a00-b498-c078bb1cb3c8","title":"Priced","slug":"launch-party","capacity":2}}
+- Only its organizer reads or changes an event (401, 403/404): the event is unchanged after another organizer tried to change it. expected 2xx { event: { title: "Launch night", capacity: 2 } }, got 200 application/json {"event":{"id":"bf77755a-5bc4-4c68-808a-5b99f44fcaa3","organizerId":"33b4942c-ede4-4a00-b498-c078bb1cb3c8","title":"Priced","slug":"launch-party","capacity":2}}

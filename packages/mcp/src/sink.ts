@@ -1,4 +1,9 @@
-import { InvalidOutputStage, type Principal, toOpenAPI } from "@afora/core";
+import {
+	InvalidOutputStage,
+	type Principal,
+	toOpenAPI,
+	Unauthenticated,
+} from "@afora/core";
 import {
 	type Authenticator,
 	coerceTextValues,
@@ -349,6 +354,256 @@ function structuredOf(value: unknown): McpToolResult["structuredContent"] {
 	return isObject(value) ? value : undefined;
 }
 
+/** What `serveOf` needs of a built sink, besides the tools it serves. */
+interface ServeContext {
+	readonly options: McpToolsOptions;
+	readonly operations: readonly OperationDescriptor[];
+	readonly authenticator: Authenticator | undefined;
+	readonly requiredScopes: readonly string[];
+}
+
+/** One tool `serveOf` lists: an operation tool, or one a host added (`execute_code`). */
+interface ServedTool {
+	readonly name: string;
+	readonly description: string;
+	readonly inputSchema: McpToolDefinition["inputSchema"];
+	readonly outputSchema?: McpToolDefinition["outputSchema"];
+	readonly annotations?: McpToolDefinition["annotations"];
+}
+
+/**
+ * The operation an authenticator is asked about for a call that names no
+ * operation (the HTTP gate, `execute_code`): the first served operation
+ * that requires access, else the first served one. Never an operation
+ * `include` leaves out.
+ */
+function probeOf(
+	operations: readonly OperationDescriptor[],
+	include: readonly string[] | undefined,
+): OperationDescriptor | undefined {
+	const served = include
+		? operations.filter((operation) => include.includes(operation.id))
+		: operations;
+	return (
+		served.find(
+			(operation) => operation.access && operation.access.public !== true,
+		) ?? served[0]
+	);
+}
+
+/** `register`, `server` and `fetch` over `tools` and `call`, as `mcpTools` serves them. */
+function serveOf(
+	{ options, operations, authenticator, requiredScopes }: ServeContext,
+	tools: readonly ServedTool[],
+	call: McpTools["call"],
+): Pick<McpTools, "register" | "server" | "fetch"> {
+	const include = options.include;
+	const register = (server: Server) => {
+		server.setRequestHandler(ListToolsRequestSchema, async () => ({
+			tools: tools.map(
+				({ name, description, inputSchema, outputSchema, annotations }) => ({
+					name,
+					description,
+					inputSchema,
+					...(outputSchema ? { outputSchema } : {}),
+					...(annotations ? { annotations } : {}),
+				}),
+			),
+		}));
+		server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+			const values: Record<string, string | undefined> = {};
+			const meta = request.params._meta as Obj | undefined;
+			for (const [key, value] of Object.entries(meta ?? {})) {
+				if (typeof value === "string") values[key] = value;
+			}
+			const headers = extra.requestInfo?.headers ?? {};
+			for (const [key, value] of Object.entries(headers)) {
+				const one = Array.isArray(value) ? value[0] : value;
+				if (one !== undefined) values[key.toLowerCase()] = one;
+			}
+			const result = await call(request.params.name, request.params.arguments, {
+				values,
+			});
+			return { ...result, content: [...result.content] };
+		});
+		return server;
+	};
+
+	const challenge = (extra = "") => `Bearer realm="${options.name}"${extra}`;
+	const fetch: McpTools["fetch"] = async (request) => {
+		if (request.method !== "POST") {
+			return problemResponse(
+				405,
+				"MethodNotAllowed",
+				"This endpoint accepts POST only.",
+				{ allow: "POST" },
+			);
+		}
+		if (authenticator) {
+			const probe = probeOf(operations, include);
+			let principal: Principal | null = null;
+			let refused = false;
+			try {
+				principal = probe
+					? await authenticator({
+							header: (name) => request.headers.get(name) ?? undefined,
+							cookie: () => undefined,
+							operation: probe,
+							native: request,
+						})
+					: null;
+			} catch (error) {
+				if (authenticatorFailed(error)) {
+					return problemResponse(500, "InternalError", "Internal error.");
+				}
+				refused = true;
+			}
+			if (!principal) {
+				const sent = refused || request.headers.has("authorization");
+				return problemResponse(
+					401,
+					"Unauthorized",
+					"Authentication is required.",
+					{
+						"www-authenticate": challenge(
+							sent ? ', error="invalid_token"' : "",
+						),
+					},
+				);
+			}
+			const missing = requiredScopes.filter(
+				(scope) => !principal.scopes.includes(scope),
+			);
+			if (missing.length > 0) {
+				return problemResponse(
+					403,
+					"Forbidden",
+					"The caller lacks a required scope.",
+					{
+						"www-authenticate": challenge(
+							`, error="insufficient_scope", scope="${requiredScopes.join(" ")}"`,
+						),
+					},
+				);
+			}
+		}
+		const server = buildServer();
+		const transport = new WebStandardStreamableHTTPServerTransport({
+			enableJsonResponse: true,
+		});
+		await server.connect(transport);
+		try {
+			return await transport.handleRequest(request);
+		} finally {
+			void server.close();
+		}
+	};
+	const buildServer = () =>
+		register(
+			new Server(
+				{ name: options.name, version: options.version },
+				{ capabilities: { tools: {} } },
+			),
+		);
+
+	return { register, fetch, server: buildServer };
+}
+
+/**
+ * Serves the tools of `mcp` and `extra`, `call` running each: what
+ * `codeModeTool` uses to add `execute_code` beside the operation tools.
+ * `undefined` for a value `mcpTools` did not build.
+ */
+export function serveWith(
+	mcp: McpTools,
+	extra: readonly ServedTool[],
+	call: McpTools["call"],
+): Pick<McpTools, "register" | "server" | "fetch"> | undefined {
+	const context = served.get(mcp);
+	return context && serveOf(context, [...mcp.tools, ...extra], call);
+}
+
+const served = new WeakMap<McpTools, ServeContext>();
+
+/**
+ * Whether what an authenticator threw is a failure (the 500 `InternalError`
+ * problem) rather than a refusal of the caller (401): anything not named
+ * `Unauthenticated`, whatever it is. The HTTP gate and `callerOf` share it.
+ */
+function authenticatorFailed(error: unknown): boolean {
+	try {
+		return (error as { name?: unknown } | null)?.name !== "Unauthenticated";
+	} catch {
+		return true;
+	}
+}
+
+const isPrincipal = (value: unknown): value is Principal =>
+	isObject(value) &&
+	typeof value.subject === "string" &&
+	Array.isArray(value.scopes);
+
+/**
+ * Who calls a tool of `mcp` that is not an operation (`execute_code`), asked
+ * as an operation with an `access` asks: `extra.principal`, else the
+ * authenticator of the sink over `extra.values`. No principal is the 401
+ * problem such an operation answers; an authenticator that fails otherwise,
+ * whatever it throws, is the 500 `InternalError` problem of the HTTP gate. `undefined` for a value `mcpTools` did not build.
+ */
+export async function callerOf(
+	mcp: McpTools,
+	name: string,
+	extra: McpCallExtra | undefined,
+): Promise<
+	| { readonly principal: Principal }
+	| { readonly problem: Record<string, unknown> }
+	| undefined
+> {
+	const context = served.get(mcp);
+	if (!context) return undefined;
+	const { options, operations, authenticator } = context;
+	const include = options.include;
+	let principal: unknown = null;
+	try {
+		if (extra?.principal !== undefined) {
+			principal = extra.principal;
+		} else if (authenticator) {
+			const probe = probeOf(operations, include);
+			const values = extra?.values ?? {};
+			principal = probe
+				? await authenticator({
+						header: (header) => values[header],
+						cookie: () => undefined,
+						operation: probe,
+						native: extra,
+					})
+				: null;
+		}
+	} catch (error) {
+		if (authenticatorFailed(error)) {
+			// What the HTTP gate answers for the same failure.
+			return {
+				problem: {
+					type: "about:blank",
+					title: "InternalError",
+					status: 500,
+					detail: "Internal error.",
+				},
+			};
+		}
+		principal = null;
+	}
+	if (isPrincipal(principal)) return { principal };
+	return {
+		problem: {
+			...problemOf(new Unauthenticated({ source: name }), {
+				status: 401,
+				statuses: {},
+			}),
+		},
+	};
+}
+
 /**
  * MCP tools for the operations, one per operation, named
  * `{prefix}{command}_{operation}` in snake case (`users_register`).
@@ -506,135 +761,15 @@ export const mcpTools = sinkOf<McpTools, McpToolsOptions, McpToolsHooks>({
 			}
 		};
 
-		const register = (server: Server) => {
-			server.setRequestHandler(ListToolsRequestSchema, async () => ({
-				tools: tools.map(
-					({ name, description, inputSchema, outputSchema, annotations }) => ({
-						name,
-						description,
-						inputSchema,
-						outputSchema,
-						...(annotations ? { annotations } : {}),
-					}),
-				),
-			}));
-			server.setRequestHandler(
-				CallToolRequestSchema,
-				async (request, extra) => {
-					const values: Record<string, string | undefined> = {};
-					const meta = request.params._meta as Obj | undefined;
-					for (const [key, value] of Object.entries(meta ?? {})) {
-						if (typeof value === "string") values[key] = value;
-					}
-					const headers = extra.requestInfo?.headers ?? {};
-					for (const [key, value] of Object.entries(headers)) {
-						const one = Array.isArray(value) ? value[0] : value;
-						if (one !== undefined) values[key.toLowerCase()] = one;
-					}
-					const result = await call(
-						request.params.name,
-						request.params.arguments,
-						{ values },
-					);
-					return { ...result, content: [...result.content] };
-				},
-			);
-			return server;
+		const context: ServeContext = {
+			options,
+			operations,
+			authenticator,
+			requiredScopes,
 		};
-
-		const challenge = (extra = "") => `Bearer realm="${options.name}"${extra}`;
-		const fetch: McpTools["fetch"] = async (request) => {
-			if (request.method !== "POST") {
-				return problemResponse(
-					405,
-					"MethodNotAllowed",
-					"This endpoint accepts POST only.",
-					{ allow: "POST" },
-				);
-			}
-			if (authenticator) {
-				const probe =
-					operations.find(
-						(operation) =>
-							(!include || include.includes(operation.id)) &&
-							operation.access &&
-							operation.access.public !== true,
-					) ?? operations[0];
-				let principal: Principal | null = null;
-				let refused = false;
-				try {
-					principal = probe
-						? await authenticator({
-								header: (name) => request.headers.get(name) ?? undefined,
-								cookie: () => undefined,
-								operation: probe,
-								native: request,
-							})
-						: null;
-				} catch (error) {
-					if (
-						error instanceof Error &&
-						(error as { name?: string }).name !== "Unauthenticated"
-					) {
-						return problemResponse(500, "InternalError", "Internal error.");
-					}
-					refused = true;
-				}
-				if (!principal) {
-					const sent = refused || request.headers.has("authorization");
-					return problemResponse(
-						401,
-						"Unauthorized",
-						"Authentication is required.",
-						{
-							"www-authenticate": challenge(
-								sent ? ', error="invalid_token"' : "",
-							),
-						},
-					);
-				}
-				const missing = requiredScopes.filter(
-					(scope) => !principal.scopes.includes(scope),
-				);
-				if (missing.length > 0) {
-					return problemResponse(
-						403,
-						"Forbidden",
-						"The caller lacks a required scope.",
-						{
-							"www-authenticate": challenge(
-								`, error="insufficient_scope", scope="${requiredScopes.join(" ")}"`,
-							),
-						},
-					);
-				}
-			}
-			const server = buildServer();
-			const transport = new WebStandardStreamableHTTPServerTransport({
-				enableJsonResponse: true,
-			});
-			await server.connect(transport);
-			try {
-				return await transport.handleRequest(request);
-			} finally {
-				void server.close();
-			}
-		};
-		const buildServer = () =>
-			register(
-				new Server(
-					{ name: options.name, version: options.version },
-					{ capabilities: { tools: {} } },
-				),
-			);
-
-		return {
-			tools,
-			call,
-			register,
-			fetch,
-			server: buildServer,
-		};
+		const result: McpTools = { tools, call, ...serveOf(context, tools, call) };
+		served.set(result, context);
+		return result;
 	},
 });
 

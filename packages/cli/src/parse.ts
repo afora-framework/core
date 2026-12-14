@@ -253,10 +253,10 @@ function parseCommand(argv: readonly string[]): Request {
 	return {
 		kind: "run",
 		command,
-		// afora-codegen takes the command; afora-mcp is one command.
+		// afora-codegen and afora itself take the command; afora-mcp is one command.
 		forward:
-			command.owner === "codegen"
-				? [command.name, ...positionals, ...flags]
-				: [...positionals, ...flags],
+			command.owner === "mcp"
+				? [...positionals, ...flags]
+				: [command.name, ...positionals, ...flags],
 	};
 }

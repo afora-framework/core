@@ -41,7 +41,7 @@ An HTTP backend written by an agent (or in a hurry) tends to break the same few 
 | A duplicate email is written twice             | `unique` keys are enforced by the repository, and a violation is a 409 ([repositories](docs/repositories.md)).          |
 | One user reads or changes another user's data  | A use case declares its `access` (scopes, owner), and every output enforces it before it runs ([access](docs/auth.md)). |
 
-[`examples/agent-built`](examples/agent-built/README.md) checks these five on the running API of a ticketing backend an agent built through the MCP server, next to a Hono + Zod baseline written from the same brief. Both hold them; the afora one wrote no code for any of them.
+[`examples/agent-built`](examples/agent-built/README.md) (one of the [examples](examples/README.md)) checks these five on the running API of a ticketing backend an agent built through the MCP server. Next to it is a baseline the same model wrote from the same brief without afora, with Hono and Zod. The first scripted evaluation ran Claude Sonnet 5.5, 15 runs per side and brief, in memory. The first four held in all 30 afora runs, with no code written for them. The baseline held all five when the brief listed them. When the brief did not list them, no baseline run rejected undeclared keys. On the afora side, ownership and capacity under concurrent purchases failed in part of the runs; the agent declares both in the spec. The ownership failures of both sides come from faults of the check itself. The [results](examples/agent-built/README.md#results) give how often and why, with the numbers re-scored without those faults.
 
 ## For you and your agent
 
@@ -58,7 +58,7 @@ An HTTP backend written by an agent (or in a hurry) tends to break the same few 
 - **The application is data:** an `afora.json` declares the entities, the use cases (as steps), the commands and the HTTP API ([guide](docs/afora-json.md)).
 - **An MCP server to write it:** [`@afora/mcp`](packages/mcp/README.md) lets an agent read the catalog, edit and validate the spec, generate the code and see its TypeScript diagnostics.
 - **Code you review:** [`@afora/codegen`](packages/codegen/README.md) turns the spec into the TypeScript you would write by hand, committed; `extractSpec(app)` gives the spec back from code written by hand.
-- **The runtime holds what the agent forgets:** the five rows above, with no code written for them. `examples/blog` is a whole API generated from one `afora.json`.
+- **The runtime holds what the agent forgets:** the five rows above, with no code written for them. [`examples/blog`](examples/blog/README.md) is a whole API generated from one `afora.json`.
 
 ## Install
 
@@ -362,6 +362,9 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 | [`@afora/otel`](packages/otel/README.md)                   | OpenTelemetry spans per command, use case and repository call.    |
 | [`@afora/mvc`](packages/mvc/README.md)                     | Use-case contracts bound to views, with typed call states.        |
 | [`@afora/payments`](packages/payments/README.md)           | Payments over any gateway, card and Pix, with a test kit.         |
+| [`@afora/mail`](packages/mail/README.md)                   | Sends mail in memory or over SMTP, with a test kit.               |
+| [`@afora/storage`](packages/storage/README.md)             | File storage in memory, on a disk or on S3, with a test kit.      |
+| [`@afora/lambda`](packages/lambda/README.md)               | Runs the application on AWS Lambda (experimental).                |
 
 ## Performance
 

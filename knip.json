@@ -87,11 +87,39 @@
 				"src/cli.ts",
 				"src/bin.ts",
 				"src/extract-child.ts",
-				"tests/**/*.test.ts"
+				"src/experimental.ts",
+				"src/testing.ts",
+				"tests/**/*.test.ts",
+				"tests/workerd/parent.ts"
 			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"],
+			"ignoreDependencies": ["workerd"]
+		},
+		"packages/lambda": {
+			"entry": ["src/index.ts", "tests/**/*.test.ts"],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
 		"packages/payments": {
+			"entry": [
+				"src/index.ts",
+				"src/testing.ts",
+				"src/std.ts",
+				"tests/**/*.test.ts",
+				"tests/fixtures/**/*.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/mail": {
+			"entry": [
+				"src/index.ts",
+				"src/testing.ts",
+				"src/smtp.ts",
+				"tests/**/*.test.ts",
+				"tests/fixtures/**/*.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/storage": {
 			"entry": [
 				"src/index.ts",
 				"src/testing.ts",

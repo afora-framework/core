@@ -1,0 +1,127 @@
+{
+	"name": "@afora/storage",
+	"version": "27.1.0-beta.4",
+	"description": "File storage for afora: one contract for put, get, delete, exists and url, keys checked before any backend sees them, memory and a contract test kit, and experimental local disk and S3-compatible backends.",
+	"keywords": [
+		"afora",
+		"afora-service",
+		"storage",
+		"files",
+		"uploads",
+		"s3",
+		"r2",
+		"minio"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/storage#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/storage"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js",
+			"default": "./dist/testing.js"
+		},
+		"./std": {
+			"types": "./dist/std.d.ts",
+			"import": "./dist/std.js",
+			"default": "./dist/std.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"afora": {
+		"services": [
+			{
+				"name": "localStorage",
+				"module": "@afora/storage/std",
+				"export": "localStorageService",
+				"description": "A file storage on a local directory (experimental): every key resolves inside it, a symbolic link that leaves it is refused, and writes go through a temporary file and a rename.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"directory"
+					],
+					"properties": {
+						"directory": {
+							"type": "string",
+							"minLength": 1
+						}
+					}
+				}
+			},
+			{
+				"name": "s3Storage",
+				"module": "@afora/storage/std",
+				"export": "s3StorageService",
+				"description": "A file storage on S3 or a compatible service such as R2 or MinIO (experimental), signed with SigV4 over fetch. The credentials are read from AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"bucket",
+						"region"
+					],
+					"properties": {
+						"bucket": {
+							"type": "string"
+						},
+						"region": {
+							"type": "string"
+						},
+						"endpoint": {
+							"type": "string"
+						},
+						"forcePathStyle": {
+							"type": "boolean"
+						},
+						"insecure": {
+							"type": "boolean"
+						}
+					}
+				}
+			}
+		]
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/std.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@afora/hono": "workspace:*",
+		"@types/bun": "^1.4.4",
+		"hono": "^4.13.14",
+		"typebox": "^1.4.3"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.1.0-beta.4",
+		"typebox": "^1"
+	}
+}
