@@ -64,18 +64,22 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 
 ## Tutorial and guides
 
-| Page                                                | For                                                                              |
-| --------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [Tutorial](tutorial.md)                             | Building an API step by step, on Bun or Node.                                    |
-| [Coming from Hono + Zod](coming-from-hono-zod.md)   | The same endpoint before and after, what moves where, and what you can keep.     |
-| [afora.json](afora-json.md)                         | Writing the application as data, by hand or with an agent.                       |
-| [Building with an agent](building-with-an-agent.md) | An agent that writes the application through `@afora/mcp`, and what you review.  |
-| [Storing data](storing-data.md)                     | Moving from memory to SQL with Drizzle, or to DynamoDB, and what each can do.    |
-| [Writing a package](writing-a-package.md)           | A provider, sink, stage, plugin or service as a package: kinds, kits, naming.    |
-| [Real time](real-time.md)                           | Serving operations and pushing domain events over a WebSocket.                   |
-| [Views over contracts](views.md)                    | Showing each call of a use-case contract in a view, with `@afora/mvc`.           |
-| [Payments](payments.md)                             | Taking payments over any gateway, card and Pix, with `@afora/payments`.          |
-| [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database. |
+| Page                                                | For                                                                                |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [Tutorial](tutorial.md)                             | Building an API step by step, on Bun or Node.                                      |
+| [Coming from Hono + Zod](coming-from-hono-zod.md)   | The same endpoint before and after, what moves where, and what you can keep.       |
+| [Coming from NestJS](coming-from-nestjs.md)         | The same endpoint in Nest and in afora, what moves where, and what Nest does well. |
+| [Coming from tRPC or oRPC](coming-from-rpc.md)      | The same operation three ways, the typed client, and what you can keep.            |
+| [afora.json](afora-json.md)                         | Writing the application as data, by hand or with an agent.                         |
+| [Building with an agent](building-with-an-agent.md) | An agent that writes the application through `@afora/mcp`, and what you review.    |
+| [Storing data](storing-data.md)                     | Moving from memory to SQL with Drizzle, or to DynamoDB, and what each can do.      |
+| [Writing a package](writing-a-package.md)           | A provider, sink, stage, plugin or service as a package: kinds, kits, naming.      |
+| [Real time](real-time.md)                           | Serving operations and pushing domain events over a WebSocket.                     |
+| [Views over contracts](views.md)                    | Showing each call of a use-case contract in a view, with `@afora/mvc`.             |
+| [Payments](payments.md)                             | Taking payments over any gateway, card and Pix, with `@afora/payments`.            |
+| [Mail](mail.md)                                     | Sending mail through one contract, in memory or over SMTP, with `@afora/mail`.     |
+| [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.       |
+| [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database.   |
 
 ## Concepts
 
@@ -116,13 +120,14 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 - [A custom provider](recipes/custom-provider.md)
 - [A custom stage and sink](recipes/custom-sink-or-stage.md)
 - [Uploading a file to a storage](recipes/file-upload.md)
+- [Running on AWS Lambda](recipes/lambda.md) (its code is type-checked by `bun run docs:code` and the handler tested in `packages/lambda`)
 - [Overriding a repository method in a test](recipes/override-repository-method.md)
 
 [From a hand-written application to the current core](recipes/from-hand-written.md) is a longer page, for an application that wrote some features by hand before afora had them: a DynamoDB provider, updates that overwrite, listings that read everything, clients passed beside the application, renames applied on read, an OpenAPI document and MCP tools. For each one, it gives what replaces it, how to move without downtime and what to delete. Its code is type-checked by `bun run docs:code`, not run.
 
 ## Packages
 
-Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [create-afora](../packages/create-afora/README.md) (`bun create afora`, a project from a template), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, the [payments](../packages/payments/README.md) contract and its gateways, and the storage providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
+Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [create-afora](../packages/create-afora/README.md) (`bun create afora`, a project from a template), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, the [payments](../packages/payments/README.md) contract and its gateways, the [mail](../packages/mail/README.md) contract and its SMTP service, the [storage](../packages/storage/README.md) contract for files and its backends, [lambda](../packages/lambda/README.md) to run on AWS Lambda, and the database providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
 
 ## Runtime and deployment
 
@@ -148,7 +153,7 @@ Every export belongs to a tier, and the tier says where to import it from. [API 
 | stable       | `@afora/core/client`       | For an interface: blueprints and parsing, the same objects as `@afora/core`, without the modules only a server runs.                     | yes    |
 | adapters     | `@afora/core/adapters`     | Plumbing for sinks, providers and code generators: `IRepositoryProvider`, `sinkOf`, `problemOf`, `statusOf`, the `app.describe()` types. | yes    |
 | testing      | `@afora/core/testing`      | `providerContract` and `memoryPublisher`, for packages that implement a provider or a publisher.                                         | yes    |
-| experimental | `@afora/core/experimental` | Slicing, use case introspection such as `useCaseTargetOf`, and types cut before 27.0.                                                     | no     |
+| experimental | `@afora/core/experimental` | Slicing, use case introspection such as `useCaseTargetOf`, and types cut before 27.0.                                                    | no     |
 | internal     | not exported               | Base classes (`AbstractEntity`...), runtime guards, constants of a rule.                                                                 | no     |
 
 Only stable (with its client entry), adapters and testing are the contract of [VERSIONING.md](../VERSIONING.md): before 27.0 a break there is marked **Breaking.** in the CHANGELOG with a Migration block (before and after), and from 27.0 on it waits for the next year's major. Experimental exports may change in any release, and internal code is not the API. Application code needs only `@afora/core`.

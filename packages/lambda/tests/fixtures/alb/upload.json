@@ -1,0 +1,22 @@
+{
+	"requestContext": {
+		"elb": {
+			"targetGroupArn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/afora-lambda/49e9d65c45c6791a"
+		}
+	},
+	"httpMethod": "PUT",
+	"path": "/avatars/ana",
+	"queryStringParameters": {},
+	"headers": {
+		"accept": "*/*",
+		"host": "afora-lambda-123578498.us-east-1.elb.amazonaws.com",
+		"user-agent": "curl/8.7.1",
+		"x-amzn-trace-id": "Root=1-675d7a00-0123456789abcdef01234567",
+		"x-forwarded-for": "203.0.113.10",
+		"x-forwarded-port": "80",
+		"x-forwarded-proto": "http",
+		"content-type": "multipart/form-data; boundary=----aforaLambdaBoundary7MA4YWxkTrZu0gW"
+	},
+	"body": "LS0tLS0tYWZvcmFMYW1iZGFCb3VuZGFyeTdNQTRZV3hrVHJadTBnVw0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJhdmF0YXIiOyBmaWxlbmFtZT0iYW5hLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNColQTkcNChoKAAAADUlIRFIAAAABAAAAAQgGAAAAHxXEif/+AMMogA0KLS0tLS0tYWZvcmFMYW1iZGFCb3VuZGFyeTdNQTRZV3hrVHJadTBnVy0tDQo=",
+	"isBase64Encoded": true
+}

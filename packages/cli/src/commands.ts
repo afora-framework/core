@@ -4,8 +4,11 @@ export interface FlagSpec {
 	readonly multiple?: boolean;
 }
 
-/** Which package runs a command: `afora` parses it and hands it over. */
-export type Owner = "codegen" | "mcp";
+/**
+ * Which package runs a command: `afora` parses it and hands it over, or
+ * runs it itself (`cli`).
+ */
+export type Owner = "codegen" | "mcp" | "cli";
 
 /** A command of `afora`. Its usage lines are those of `USAGE` that name it. */
 export interface Command {
@@ -51,6 +54,12 @@ export const COMMANDS: readonly Command[] = [
 			"max-bytes": string,
 			timeout: string,
 		},
+		args: [0, 1],
+	},
+	{
+		name: "dev",
+		owner: "cli",
+		flags: { ...CATALOG, out: string, run: string },
 		args: [0, 1],
 	},
 	{
@@ -103,6 +112,13 @@ export const COMMANDS: readonly Command[] = [
 		owner: "codegen",
 		flags: { agent: string, app: string, "dry-run": boolean, force: boolean },
 		args: [0, 0],
+	},
+	{
+		name: "new",
+		owner: "cli",
+		flags: { kind: string, dir: string, license: boolean },
+		args: [2, 2],
+		sub: ["package"],
 	},
 	{
 		name: "mcp",

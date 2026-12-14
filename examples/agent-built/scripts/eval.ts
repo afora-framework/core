@@ -12,14 +12,22 @@
  * that fails for any other reason, or ends without a working app, stays and
  * fails the evaluation.
  */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	rm,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { holdsAll, writeResults } from "../eval/run.ts";
 import { buildBaselineRun } from "./build-baseline.ts";
 import { buildAgentRun, systemPrompt, toolsOf } from "./build-with-agent.ts";
-import { clientOrExit, stampOf } from "./claude.ts";
+import { clientOrExit, stampOf, usedSecret } from "./claude.ts";
 import { connectMcp } from "./mcp.ts";
 import {
 	baselineAnswerChars,
@@ -180,6 +188,31 @@ export async function makeRun(
 	return undefined;
 }
 
+/**
+ * The files under `dirs` that hold `secret`, by path: what the workflow is
+ * about to upload, looked at before it does. The secret is never printed.
+ */
+export async function filesHolding(
+	secret: string,
+	dirs: readonly string[],
+): Promise<string[]> {
+	const needle = Buffer.from(secret);
+	const found: string[] = [];
+	const walk = async (dir: string): Promise<void> => {
+		for (const entry of await readdir(dir, { withFileTypes: true })) {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) await walk(full);
+			else if (entry.isFile() && (await readFile(full)).includes(needle))
+				found.push(full);
+		}
+	};
+	for (const dir of dirs) if (existsSync(dir)) await walk(dir);
+	return found.sort();
+}
+
+/** Written when the runs of this invocation hold no secret; the workflow uploads only then. */
+export const SECRET_SCAN_CLEAN = join(ROOT, ".tmp/secret-scan-clean");
+
 async function main(): Promise<void> {
 	let plan: Plan;
 	try {
@@ -218,6 +251,27 @@ async function main(): Promise<void> {
 	await Promise.all(
 		Array.from({ length: Math.min(plan.parallel, jobs.length) }, worker),
 	);
+	// what the runs wrote is uploaded as it is: it must not hold the key
+	await rm(SECRET_SCAN_CLEAN, { force: true });
+	const secret = usedSecret();
+	if (secret) {
+		const dirs = jobs.map((job) =>
+			join(
+				ROOT,
+				job.side === "afora" ? "runs" : "baseline/runs",
+				jobName(job, stamp),
+			),
+		);
+		const leaks = await filesHolding(secret, dirs);
+		if (leaks.length > 0) {
+			console.error(
+				`The API key was found in ${leaks.length} file(s) the runs wrote; nothing is to be uploaded:\n${leaks.map((file) => file.slice(ROOT.length + 1)).join("\n")}`,
+			);
+			process.exit(3);
+		}
+		await mkdir(join(ROOT, ".tmp"), { recursive: true });
+		await writeFile(SECRET_SCAN_CLEAN, `${jobs.length} runs\n`);
+	}
 	if (missing.length > 0) {
 		console.error(
 			`${missing.length} run(s) were left out after ${ATTEMPTS} API errors each; run them again to complete the sample:\n${missing.join("\n")}`,

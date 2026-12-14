@@ -5,6 +5,7 @@
  * `smoke` loads app.ts in a fresh process and sends it requests.
  */
 import {
+	chmod,
 	mkdir,
 	mkdtemp,
 	readdir,
@@ -23,6 +24,7 @@ import {
 } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { ToolResult } from "./mcp.ts";
+import { collect, sandboxed, sandboxUser } from "./sandbox.ts";
 import type { Db } from "./storage.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -121,18 +123,11 @@ async function filesOf(dir: string, base = dir): Promise<string[]> {
 	return files.sort();
 }
 
-/** The environment of a command the agent's code runs in: no API credentials. */
-function cleanEnv(
-	env: Record<string, string | undefined> = process.env,
-): Record<string, string | undefined> {
-	const copy = { ...env };
-	for (const key of Object.keys(copy)) {
-		if (key.startsWith("ANTHROPIC_")) delete copy[key];
-	}
-	return copy;
-}
-
-/** Runs a command with a timeout; gives its output and code. */
+/**
+ * Runs a command that runs the agent's code, with a timeout; gives its output
+ * and code. It gets the allow-listed environment and `env`, never a copy of
+ * ours (scripts/sandbox.ts), so no API credential.
+ */
 async function run(
 	command: string[],
 	options: {
@@ -142,24 +137,19 @@ async function run(
 		timeoutMs: number;
 	},
 ): Promise<{ code: number | null; output: string; timedOut: boolean }> {
-	const child = Bun.spawn(command, {
+	const spawn = sandboxed(command, options.env);
+	const child = Bun.spawn(spawn.command, {
 		cwd: options.cwd,
-		env: cleanEnv(options.env),
+		env: spawn.env,
 		stdin: options.stdin === undefined ? "ignore" : new Blob([options.stdin]),
 		stdout: "pipe",
 		stderr: "pipe",
 	});
-	let timedOut = false;
-	const timer = setTimeout(() => {
-		timedOut = true;
-		child.kill();
-	}, options.timeoutMs);
-	const [stdout, stderr, code] = await Promise.all([
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-		child.exited,
-	]);
-	clearTimeout(timer);
+	const { code, stdout, stderr, timedOut } = await collect(
+		child,
+		options.timeoutMs,
+		{ signal: "SIGTERM" },
+	);
 	return { code, output: `${stdout}${stderr}`, timedOut };
 }
 
@@ -222,12 +212,12 @@ export function baselineTools(
 					return fail("There is no app.ts yet.");
 				}
 				const scratch = await mkdtemp(join(tmpdir(), "afora-smoke-"));
+				// the sandbox user writes the SQLite file of the smoke here
+				if (sandboxUser()) await chmod(scratch, 0o1777);
 				try {
 					const env: Record<string, string | undefined> = {
-						...process.env,
 						JWT_SECRET: SMOKE_JWT_SECRET,
 					};
-					delete env.DATABASE_PATH;
 					if (db === "sqlite")
 						env.DATABASE_PATH = join(scratch, "smoke.sqlite");
 					const result = await run(
