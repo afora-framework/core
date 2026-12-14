@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.1.0-beta.4 — 2026-12-14
+
+A candidate of 27.1.0, with no changes since 27.1.0-beta.3. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-beta.3 — 2026-12-10
 
 - `remotes` in `afora.json` (#315): deployed afora applications as services. `generate` reads each contracts document (https only, a size limit, a timeout, no redirect to another origin), refuses one with code (`remote_code`), writes a `remoteServiceOf` service and pins the document with its sha256 in `afora.remotes.lock.json`; `check` and `generate --check` read only the pin and print a diff when a file differs. `client --from` uses the same fetch path. See the [root CHANGELOG](../../CHANGELOG.md).
