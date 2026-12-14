@@ -756,3 +756,96 @@ describe("create with computed", () => {
 		).toEqual(normalizeSpec(school));
 	}, 120_000);
 });
+
+describe("an owner key named by the domain", () => {
+	/** Events owned by their organizer: a plain id field, no ownable plugin. */
+	const events: Spec = {
+		version: 1,
+		name: "events",
+		output: { dir: "src/domain" },
+		provider: "inMemory",
+		entities: {
+			Event: {
+				fields: { name: "text", organizerId: "id" },
+				change: ["name"],
+			},
+		},
+		repositories: {
+			Events: {
+				entity: "Event",
+				actions: ["findById", "findPage", "create", "update", "delete"],
+			},
+		},
+		useCases: Object.fromEntries(
+			(["create", "get", "update", "delete", "list"] as const).map((verb) => [
+				`${verb[0]?.toUpperCase()}${verb.slice(1)}Event`,
+				{
+					generic: verb,
+					repository: "Events",
+					options: { owner: { key: "organizerId", context: "userId" } },
+				},
+			]),
+		),
+		commands: {
+			Organizing: {
+				context: { fields: { userId: "id" } },
+				useCases: {
+					create: "CreateEvent",
+					get: "GetEvent",
+					update: "UpdateEvent",
+					remove: "DeleteEvent",
+					list: "ListEvent",
+				},
+			},
+		},
+	};
+
+	test('owner.key "organizerId" on a plain id field enforces ownership on create/get/update/delete/list like ownable (#424)', async () => {
+		expect(validateSpec(events)).toEqual([]);
+		const dir = await makeProject(generate(events));
+		projects.push(dir);
+		const domain = await import(join(dir, "src/domain/index.ts"));
+		const { Organizing: Events } = domain.App.commands;
+		const ana = { context: { userId: "0190a6a0-0000-7000-8000-00000000000a" } };
+		const bia = { context: { userId: "0190a6a0-0000-7000-8000-00000000000b" } };
+
+		// create stores the caller, whatever the input says
+		const { item } = await Events.run("create", { name: "Launch" }, ana);
+		expect(item.organizerId).toBe(ana.context.userId);
+		await expect(
+			Events.run(
+				"create",
+				{ name: "Other", organizerId: bia.context.userId },
+				ana,
+			),
+		).rejects.toThrow();
+
+		const notFound = { name: "UseCaseEntityNotFound" };
+		// another organizer sees nothing and changes nothing
+		await expect(Events.run("get", { id: item.id }, bia)).rejects.toMatchObject(
+			notFound,
+		);
+		await expect(
+			Events.run("update", { id: item.id, name: "Taken" }, bia),
+		).rejects.toMatchObject(notFound);
+		await expect(
+			Events.run("remove", { id: item.id }, bia),
+		).rejects.toMatchObject(notFound);
+		expect((await Events.run("list", {}, bia)).total).toBe(0);
+
+		// the organizer does
+		expect((await Events.run("get", { id: item.id }, ana)).item.name).toBe(
+			"Launch",
+		);
+		expect(
+			(await Events.run("update", { id: item.id, name: "Launch 2" }, ana)).item
+				.name,
+		).toBe("Launch 2");
+		expect((await Events.run("list", {}, ana)).total).toBe(1);
+		await Events.run("remove", { id: item.id }, ana);
+		expect((await Events.run("list", {}, ana)).total).toBe(0);
+
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.output).toBe("");
+	}, 120_000);
+});

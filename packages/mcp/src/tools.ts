@@ -171,13 +171,33 @@ async function saveIfValid(
 const brokenNote = (file: SpecFile) =>
 	`${file.path} was written: it is valid on its own. The issues are in the specs that extend it (each names its file in \`spec\`): change them, or ${file.path} again.`;
 
-/** At most 240 characters of `line` around the first `term` in it. */
-function around(line: string, term: string): string {
+/**
+ * At most 240 characters of `line` around `term`, cut between words: around
+ * the first match outside a code span when there is one (prose says more than
+ * the name of an option), else around the first match.
+ */
+export function around(line: string, term: string): string {
 	const text = line.trim();
 	if (text.length <= 240) return text;
-	const start = Math.max(0, text.toLowerCase().indexOf(term) - 100);
-	const end = Math.min(text.length, start + 240);
-	return `${start > 0 ? "..." : ""}${text.slice(start, end)}${end < text.length ? "..." : ""}`;
+	const lower = text.toLowerCase();
+	const matches: number[] = [];
+	for (let at = lower.indexOf(term); at >= 0; at = lower.indexOf(term, at + 1))
+		matches.push(at);
+	const inCode = (at: number) =>
+		(text.slice(0, at).match(/`/g)?.length ?? 0) % 2 === 1;
+	const match = matches.find((at) => !inCode(at)) ?? matches[0] ?? 0;
+	let start = Math.max(0, match - 100);
+	let end = Math.min(text.length, start + 240);
+	if (start > 0 && !/\s/.test(text[start - 1] ?? "")) {
+		const space = text.indexOf(" ", start);
+		if (space >= 0 && space < match) start = space + 1;
+	}
+	if (end < text.length && !/\s/.test(text[end] ?? "")) {
+		const space = text.lastIndexOf(" ", end);
+		if (space > match + term.length) end = space;
+	}
+	const slice = text.slice(start, end).trim();
+	return `${start > 0 ? "..." : ""}${slice}${end < text.length ? "..." : ""}`;
 }
 
 /** The `spec` argument of the tools that work on one spec file. */

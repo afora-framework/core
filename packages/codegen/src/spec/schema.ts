@@ -576,7 +576,7 @@ const RecordDeclaration = Type.Object(
 		),
 		plugins: Type.Optional(
 			StringList(
-				"Std record plugins: publishable, archivable, taggable, ownable, authenticatable, session.",
+				"Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session.",
 			),
 		),
 		events: Type.Optional(EntityEvents),
@@ -1145,7 +1145,7 @@ const CommandDeclaration = Type.Object(
 			Type.Boolean({
 				default: false,
 				description:
-					"Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it).",
+					"Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it). Set it on a command whose use cases read and then write on what they read: in memory and synchronous SQLite run the calls one at a time; Postgres and MySQL use their default isolation (hold a limit with a unique key there); DynamoDB refuses it.",
 			}),
 		),
 		environments: Type.Optional(

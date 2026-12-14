@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Owner keys and transactions in the guide (#424, #425)
+
+- The MCP guide (`afora://spec/guide`) says to name the owner key by the domain (`"organizerId": "id"` with `"owner": { "key": "organizerId", "context": "userId" }`) and that leaving `key` out means `ownerId`, the key `ownable` adds; the plugins line and the `plugins` description of `afora.schema.json` say so too (#424). [Standard use cases](docs/std-use-cases.md) has the same advice, with an example. No runtime changes: the checks of `owner` were already the same for any key.
+- The guide, the `transaction` description of `afora.schema.json`, [Commands](docs/commands.md), [Repositories](docs/repositories.md), [afora.json](docs/afora-json.md) and the [Drizzle provider](packages/drizzle/README.md#transactions) say that a use case that reads and then writes on what it read (a count against a limit) belongs in a command with `transaction: true`, and what each provider isolates: in memory and on a synchronous SQLite driver calls run one at a time; on Postgres and MySQL they run at the default isolation of the database, so a limit there needs a unique key or code, as on an asynchronous SQLite driver (libsql), whose transactions the provider does not run one at a time; DynamoDB refuses the flag (#425).
+- `afora_docs` with `search` cuts each line it returns between words, around the first match outside a code span when there is one, so a match in prose is shown with its sentence (#425).
+
 ### The ownership checks of the agent-built evaluation, versioned (#423)
 
 - The checks of `examples/agent-built` now have versions, and each run is scored with the version its `run.json` names (`"checks"`), version 1 when it names none. Version 2 fixes the two faults of the ownership check named in 27.1.0-beta.4: it finds the owner of an event under `organizer`, `organizerId`, `owner` or `ownerId` (an id or `{ id }`), and fails an event whose owner keys disagree; and it compares the event another organizer tried to change with the event its organizer read just before, so an undeclared key the organizer's own change was allowed to apply is counted under undeclared keys, not as a change by the other organizer. Runs made by the scripts from now on record `"checks": 2` (the runs of #415 included). The runs of #325 stay on version 1, so `eval/RESULTS.md` keeps the numbers as measured; it now says which version scored each run.
