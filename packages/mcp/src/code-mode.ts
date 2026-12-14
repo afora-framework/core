@@ -21,6 +21,11 @@ export interface CodeModeLimits {
 	readonly resultBytes: number;
 	/** The code, in bytes (UTF-8). */
 	readonly codeBytes: number;
+	/**
+	 * The input of one inner call, as JSON text, in bytes (UTF-8). A larger
+	 * input never reaches the tool: the call answers a 413 problem.
+	 */
+	readonly inputBytes: number;
 }
 
 /** The limits a `codeModeTool` uses where none is given. */
@@ -30,6 +35,7 @@ export const DEFAULT_CODE_MODE_LIMITS: CodeModeLimits = Object.freeze({
 	calls: 50,
 	resultBytes: 64 * 1024,
 	codeBytes: 64 * 1024,
+	inputBytes: 256 * 1024,
 });
 
 /** The problem of a tool call, as `mcp.call` answers it (`problemOf`). */
@@ -263,6 +269,39 @@ export function isPlainData(value: unknown, depth = 64): boolean {
 	}
 	return true;
 }
+
+/**
+ * Whether the JSON text of `value`, plain data (`isPlainData`), is surely
+ * over `max` bytes, from a lower bound of its size that stops as soon as it
+ * passes `max`: a host can refuse a large input before it copies it.
+ */
+export function plainDataOver(value: unknown, max: number): boolean {
+	let size = 0;
+	const stack: unknown[] = [value];
+	while (stack.length > 0) {
+		const item = stack.pop();
+		if (typeof item === "string") size += item.length + 2;
+		else if (Array.isArray(item)) {
+			size += item.length + 1;
+			for (const element of item) stack.push(element);
+		} else if (typeof item === "object" && item !== null) {
+			for (const [key, element] of Object.entries(item)) {
+				size += key.length + 4;
+				stack.push(element);
+			}
+			size += 1;
+		} else size += 1;
+		if (size > max) return true;
+	}
+	return false;
+}
+
+/** The problem of an inner call whose input is over `inputBytes`. */
+export const inputLimitProblem = (inputBytes: number) => ({
+	title: "InputLimitExceeded",
+	status: 413,
+	detail: `The input is over ${inputBytes} bytes.`,
+});
 
 /** The text of the `ToolError` declaration the agent reads. */
 const TOOL_ERROR_DECLARATION = `/**
@@ -666,17 +705,26 @@ export function codeModeTool(
 					span,
 				);
 				let copy: unknown;
+				let over = false;
 				// Plain data only, checked before it is read: what reaches the
-				// tool is what JSON can carry.
+				// tool is what JSON can carry, up to `inputBytes`, measured
+				// before it is copied.
 				if (isPlainData(input ?? {})) {
+					over = plainDataOver(input ?? {}, limits.inputBytes);
 					try {
-						copy = JSON.parse(JSON.stringify(input ?? {}));
+						const text = over ? undefined : JSON.stringify(input ?? {});
+						over ||=
+							text === undefined ||
+							text.length > limits.inputBytes ||
+							bytesOf(text) > limits.inputBytes;
+						if (!over && text !== undefined) copy = JSON.parse(text);
 					} catch {
 						copy = undefined;
 					}
 				}
-				const result: McpToolResult =
-					copy === undefined
+				const result: McpToolResult = over
+					? errorResult(inputLimitProblem(limits.inputBytes))
+					: copy === undefined
 						? errorResult({
 								title: "InvalidInput",
 								status: 400,

@@ -190,3 +190,65 @@ describe("SEC-60: inner calls in flight when a limit ends the execution", () => 
 		}
 	});
 });
+
+describe("SEC-61: a byte limit on the input of an inner call", () => {
+	test("SEC-61: inputBytes has a default and is validated as the other limits", () => {
+		expect(DEFAULT_CODE_MODE_LIMITS.inputBytes).toBeGreaterThan(0);
+		expect(() =>
+			codeModeTool(build(), {
+				executor: scripted(async () => 1),
+				limits: { inputBytes: 0 },
+			}),
+		).toThrow(TypeError);
+	});
+
+	test("SEC-61: an input over inputBytes never reaches the tool", async () => {
+		committed.length = 0;
+		let outcome: BindingOutcome | undefined;
+		const code = codeModeTool(build(), {
+			allowAnonymous: true,
+			limits: { inputBytes: 1_024 },
+			executor: scripted(async (bindings) => {
+				outcome = await bindings.notes_write?.({ id: "x".repeat(2_000) });
+				const small = await bindings.notes_write?.({ id: "y" });
+				return small?.ok;
+			}),
+		});
+		expect(parse(await code.run({ code: "return 1;" }))).toBe(true);
+		expect(outcome).toMatchObject({
+			ok: false,
+			problem: { title: "InputLimitExceeded", status: 413 },
+		});
+		expect(committed).toEqual(["y"]);
+	});
+
+	test("SEC-61: cloudflareExecutor refuses an input over inputBytes before the binding", async () => {
+		const reached: unknown[] = [];
+		const answered: BindingOutcome[] = [];
+		const outcome = await runCloudflare(
+			fakeLoader(async (call) => {
+				// The sandbox sends each input as the JSON text it wrote.
+				answered.push(
+					await call("write", JSON.stringify({ id: "x".repeat(4_096) })),
+				);
+				answered.push(await call("write", { id: "not text" }));
+				answered.push(await call("write", JSON.stringify({ id: "y" })));
+				return { ok: true, result: "1" };
+			}),
+			{
+				write: async (input) => {
+					reached.push(input);
+					return { ok: true, value: null };
+				},
+			},
+			{ inputBytes: 1_024 },
+		);
+		expect(outcome).toEqual({ ok: true, result: "1" });
+		expect(reached).toEqual([{ id: "y" }]);
+		expect(answered[0]).toMatchObject({
+			ok: false,
+			problem: { title: "InputLimitExceeded", status: 413 },
+		});
+		expect(answered[1]).toMatchObject({ ok: false, problem: { status: 400 } });
+	});
+});

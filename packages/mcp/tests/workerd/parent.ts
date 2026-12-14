@@ -127,11 +127,48 @@ function own(loader: CloudflareWorkerLoader): Case[] {
 				calls: 5,
 				resultBytes: 4_096,
 				codeBytes: 64 * 1024,
+				inputBytes: 256 * 1024,
 			},
 			signal: new AbortController().signal,
 		});
 	const size = () => JSON.stringify(sent.pop() ?? null).length;
 	return [
+		{
+			name: "SEC-61: cloudflareExecutor > an input over inputBytes is refused in the sandbox and never reaches the host",
+			async body() {
+				const reached: unknown[] = [];
+				const outcome = await executor.run({
+					code: `const big = await echo({ id: "x".repeat(4_096) }).catch((error) => error.status);
+const small = await echo({ id: "y" });
+return [big, small];`,
+					bindings: Object.freeze({
+						echo: async (input: unknown) => {
+							reached.push(input);
+							return { ok: true as const, value: input };
+						},
+					}),
+					declarations: "",
+					limits: {
+						timeMs: 2_000,
+						memoryBytes: 64 * 1024 * 1024,
+						calls: 5,
+						resultBytes: 4_096,
+						codeBytes: 64 * 1024,
+						inputBytes: 1_024,
+					},
+					signal: new AbortController().signal,
+				});
+				const expected = JSON.stringify([413, { id: "y" }]);
+				if (!outcome.ok || outcome.result !== expected) {
+					throw new Error(
+						`Expected ${expected}, got ${JSON.stringify(outcome)}`,
+					);
+				}
+				if (JSON.stringify(reached) !== JSON.stringify([{ id: "y" }])) {
+					throw new Error(`The host received ${JSON.stringify(reached)}`);
+				}
+			},
+		},
 		{
 			name: "cloudflareExecutor > caps in the sandbox a result or a message the code inflates by patching built-ins (#317)",
 			async body() {
