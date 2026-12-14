@@ -371,6 +371,26 @@ interface ServedTool {
 	readonly annotations?: McpToolDefinition["annotations"];
 }
 
+/**
+ * The operation an authenticator is asked about for a call that names no
+ * operation (the HTTP gate, `execute_code`): the first served operation
+ * that requires access, else the first served one. Never an operation
+ * `include` leaves out.
+ */
+function probeOf(
+	operations: readonly OperationDescriptor[],
+	include: readonly string[] | undefined,
+): OperationDescriptor | undefined {
+	const served = include
+		? operations.filter((operation) => include.includes(operation.id))
+		: operations;
+	return (
+		served.find(
+			(operation) => operation.access && operation.access.public !== true,
+		) ?? served[0]
+	);
+}
+
 /** `register`, `server` and `fetch` over `tools` and `call`, as `mcpTools` serves them. */
 function serveOf(
 	{ options, operations, authenticator, requiredScopes }: ServeContext,
@@ -420,13 +440,7 @@ function serveOf(
 			);
 		}
 		if (authenticator) {
-			const probe =
-				operations.find(
-					(operation) =>
-						(!include || include.includes(operation.id)) &&
-						operation.access &&
-						operation.access.public !== true,
-				) ?? operations[0];
+			const probe = probeOf(operations, include);
 			let principal: Principal | null = null;
 			let refused = false;
 			try {
@@ -544,13 +558,7 @@ export async function callerOf(
 		if (extra?.principal !== undefined) {
 			principal = extra.principal;
 		} else if (authenticator) {
-			const probe =
-				operations.find(
-					(operation) =>
-						(!include || include.includes(operation.id)) &&
-						operation.access &&
-						operation.access.public !== true,
-				) ?? operations[0];
+			const probe = probeOf(operations, include);
 			const values = extra?.values ?? {};
 			principal = probe
 				? await authenticator({

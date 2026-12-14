@@ -320,3 +320,50 @@ describe("SEC-63: module syntax after a spread", () => {
 		expect(loaded).toBe(0);
 	});
 });
+
+describe("SEC-64: the operation the authentication of execute_code asks about", () => {
+	test("SEC-64: only an operation the server serves is asked about", async () => {
+		const asked: string[] = [];
+		const hooks: McpToolsHooks = {
+			authenticator: (request) => {
+				asked.push(request.operation.id);
+				const key = request.header("authorization");
+				if (request.operation.id === "Notes.purge") {
+					return key === "Bearer admin"
+						? { subject: "admin", scopes: ["admin"] }
+						: null;
+				}
+				return key ? { subject: "user", scopes: [] } : null;
+			},
+		};
+		const mcp = build(hooks, ["Notes.ping"]);
+		expect(mcp.tools.map((tool) => tool.name)).toEqual(["notes_ping"]);
+		const code = codeModeTool(mcp, {
+			executor: scripted(async (bindings) => {
+				const outcome = await bindings.notes_ping?.({ id: "p" });
+				return outcome?.ok ? outcome.value : outcome;
+			}),
+		});
+		const result = await code.run(
+			{ code: "return 1;" },
+			{ values: { authorization: "Bearer user" } },
+		);
+		expect(parse(result)).toEqual({ id: "p" });
+		expect(asked).not.toContain("Notes.purge");
+
+		asked.length = 0;
+		const response = await code.fetch(
+			new Request("http://localhost/mcp", {
+				method: "POST",
+				headers: {
+					authorization: "Bearer user",
+					"content-type": "application/json",
+					accept: "application/json, text/event-stream",
+				},
+				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+			}),
+		);
+		expect(response.status).toBe(200);
+		expect(asked).not.toContain("Notes.purge");
+	});
+});
