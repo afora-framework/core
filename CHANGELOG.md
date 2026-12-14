@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Owner keys and transactions in the guide (#424, #425)
+
+- The MCP guide (`afora://spec/guide`) says to name the owner key by the domain (`"organizerId": "id"` with `"owner": { "key": "organizerId", "context": "userId" }`) and that leaving `key` out means `ownerId`, the key `ownable` adds; the plugins line and the `plugins` description of `afora.schema.json` say so too (#424). [Standard use cases](docs/std-use-cases.md) has the same advice, with an example. No runtime changes: the checks of `owner` were already the same for any key.
+- The guide, the `transaction` description of `afora.schema.json`, [Commands](docs/commands.md), [Repositories](docs/repositories.md), [afora.json](docs/afora-json.md) and the [Drizzle provider](packages/drizzle/README.md#transactions) say that a use case that reads and then writes on what it read (a count against a limit) belongs in a command with `transaction: true`, and what each provider isolates: in memory and on a synchronous SQLite driver calls run one at a time; on Postgres and MySQL they run at the default isolation of the database, so a limit there needs a unique key or code; DynamoDB refuses the flag (#425).
+- `afora_docs` with `search` cuts each line it returns between words, around the first match outside a code span when there is one, so a match in prose is shown with its sentence (#425).
+
 ## 27.1.0-beta.4 — 2026-12-14
 
 Code mode on the server, experimental: `execute_code` in `@afora/mcp/experimental` runs the code an agent wrote in a sandbox Worker on Cloudflare, with no network, calls each tool as the caller of `execute_code` would, needs an authenticated caller by default and stops at limits of time, memory, calls, input and result, with a contract kit for any executor (#317).

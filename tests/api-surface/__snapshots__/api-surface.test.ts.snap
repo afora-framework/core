@@ -6607,7 +6607,7 @@ exports[`afora.json schema 1`] = `
             },
             "transaction": {
               "default": false,
-              "description": "Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it).",
+              "description": "Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it). Set it on a command whose use cases read and then write on what they read: in memory and synchronous SQLite run the calls one at a time; Postgres and MySQL use their default isolation (hold a limit with a unique key there); DynamoDB refuses it.",
               "type": "boolean",
             },
             "useCases": {
@@ -7068,7 +7068,7 @@ exports[`afora.json schema 1`] = `
               "type": "object",
             },
             "plugins": {
-              "description": "Std record plugins: publishable, archivable, taggable, ownable, authenticatable, session.",
+              "description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session.",
               "items": {
                 "type": "string",
               },
@@ -8212,7 +8212,7 @@ exports[`afora.json schema 1`] = `
               "type": "object",
             },
             "plugins": {
-              "description": "Std record plugins: publishable, archivable, taggable, ownable, authenticatable, session.",
+              "description": "Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session.",
               "items": {
                 "type": "string",
               },
