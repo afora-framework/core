@@ -276,6 +276,32 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 		const document = JSON.parse(json.stdout);
 		assert.equal(document.exitCode, 1);
 		assert.equal(document.issues[0].code, "unknown_type");
+		// new package: its usage, and a package written from the templates on Node.
+		const newHelp = execFileSync(
+			process.execPath,
+			[bin, "new", "package", "--help"],
+			{
+				encoding: "utf8",
+			},
+		);
+		assert.match(newHelp, /afora new package <name> --kind/);
+		const devHelp = execFileSync(process.execPath, [bin, "dev", "--help"], {
+			encoding: "utf8",
+		});
+		assert.match(devHelp, /afora dev \[afora\.json\]/);
+		const made = spawnSync(
+			process.execPath,
+			[bin, "new", "package", "afora-provider-smoke", "--kind", "provider"],
+			{ cwd: project, encoding: "utf8" },
+		);
+		assert.equal(made.status, 0, made.stderr);
+		assert.match(made.stdout, /wrote afora-provider-smoke\/src\/index\.ts/);
+		const again = spawnSync(
+			process.execPath,
+			[bin, "new", "package", "afora-provider-smoke", "--kind", "provider"],
+			{ cwd: project, encoding: "utf8" },
+		);
+		assert.equal(again.status, 1);
 	} finally {
 		rmSync(project, { recursive: true, force: true });
 	}
@@ -287,7 +313,9 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 		.join("\n");
 	assert.match(banner, /Simple to write\. Built to hold\./);
 	assert.match(banner, /\u283f/);
-	console.log("afora: --help, check, --json and the ui entry ran on node");
+	console.log(
+		"afora: --help, check, --json, new package, dev --help and the ui entry ran on node",
+	);
 }
 
 // the create-afora binary (built by `bun run smoke`), on this Node: it makes a
@@ -324,6 +352,53 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 	}
 	console.log(
 		"create-afora: a template, a refused target, name and prompt ran on node",
+	);
+}
+
+// @afora/lambda: an API Gateway event through the built handler, on Node,
+// with a binary body in and out (base64 with atob and btoa, no Buffer).
+{
+	const { lambdaHandler, lambdaOf } = await import(
+		"../packages/lambda/dist/index.js"
+	);
+	let starts = 0;
+	const handler = lambdaHandler(
+		{
+			fetch: async (request, bindings) =>
+				new Response(new Uint8Array(await request.arrayBuffer()), {
+					headers: {
+						"content-type": "application/octet-stream",
+						"x-url": request.url,
+						"x-id": lambdaOf(bindings).context.awsRequestId,
+					},
+				}),
+		},
+		{ start: { start: async () => void starts++ } },
+	);
+	const event = {
+		version: "2.0",
+		rawPath: "/echo",
+		rawQueryString: "a=1",
+		headers: { "x-forwarded-host": "evil.example" },
+		body: btoa(String.fromCharCode(0xff, 0x00, 0x89)),
+		isBase64Encoded: true,
+		requestContext: {
+			domainName: "abc.execute-api.us-east-1.amazonaws.com",
+			http: { method: "POST" },
+		},
+	};
+	const result = await handler(event, { awsRequestId: "smoke-1" });
+	await handler(event, { awsRequestId: "smoke-2" });
+	assert.equal(result.isBase64Encoded, true);
+	assert.equal(result.body, event.body);
+	assert.equal(
+		result.headers["x-url"],
+		"https://abc.execute-api.us-east-1.amazonaws.com/echo?a=1",
+	);
+	assert.equal(result.headers["x-id"], "smoke-1");
+	assert.equal(starts, 1);
+	console.log(
+		"lambda: an HTTP API event, base64 both ways, started once on node",
 	);
 }
 

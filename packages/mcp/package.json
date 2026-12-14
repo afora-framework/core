@@ -33,6 +33,16 @@
 			"import": "./dist/cli.js",
 			"default": "./dist/cli.js"
 		},
+		"./experimental": {
+			"types": "./dist/experimental.d.ts",
+			"import": "./dist/experimental.js",
+			"default": "./dist/experimental.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js",
+			"default": "./dist/testing.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -64,8 +74,9 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun scripts/docs.ts && bun build ./src/index.ts ./src/cli.ts ./src/bin.ts ./src/extract-child.ts --outdir ./dist --target node --format esm --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
-		"test": "bun test"
+		"build": "rm -rf dist && bun scripts/docs.ts && bun build ./src/index.ts ./src/cli.ts ./src/bin.ts ./src/extract-child.ts ./src/experimental.ts ./src/testing.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test --path-ignore-patterns=tests/workerd/**",
+		"test:workerd": "bun test tests/workerd"
 	},
 	"dependencies": {
 		"@afora/codegen": "workspace:*",
@@ -73,7 +84,8 @@
 	},
 	"devDependencies": {
 		"@types/bun": "^1.4.4",
-		"typebox": "^1.4.3"
+		"typebox": "^1.4.3",
+		"workerd": "1.20261211.1"
 	},
 	"peerDependencies": {
 		"@afora/core": ">=27.1.0-beta.3",

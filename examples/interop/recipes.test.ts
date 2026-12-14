@@ -1,6 +1,7 @@
 import { describe, expect, it, test } from "bun:test";
 import { RepositoryUniqueViolation } from "@afora/core";
 import { propertyContract, providerContract } from "@afora/core/testing";
+import { memoryStorage } from "@afora/storage/testing";
 import { allTitles, Entries } from "./recipes/cursor-pagination.ts";
 import { Product, Sku } from "./recipes/custom-property.ts";
 import { countingProvider } from "./recipes/custom-provider.ts";
@@ -174,35 +175,34 @@ describe("override a repository method in a test", () => {
 });
 
 describe("file upload to a storage service", () => {
-	const stored = new Map<string, Blob>();
-	const api = uploadsWith({
-		put: async (key, file) => {
-			stored.set(key, file);
-			return `https://cdn.example.com/${key}`;
-		},
-	}).outputs.Api.build();
+	const storage = memoryStorage();
+	const api = uploadsWith(storage).outputs.Api.build();
 	const upload = (file: File) => {
 		const form = new FormData();
 		form.set("avatar", file);
-		return api.request("/users/u1/avatar", { method: "PUT", body: form });
+		return api.request("/avatars", { method: "POST", body: form });
 	};
 
-	it("stores the file through the service and answers its URL", async () => {
+	it("stores the file through @afora/storage under a key of its own, and reads it back", async () => {
 		const png = new Uint8Array(40);
 		png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 		const response = await upload(
-			new File([png], "me.png", { type: "image/png" }),
+			new File([png], "../../me.png", { type: "image/png" }),
 		);
 
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({
-			url: "https://cdn.example.com/avatars/u1",
-			bytes: 40,
-		});
-		expect(stored.get("avatars/u1")?.size).toBe(40);
+		const body = await response.json();
+		expect(body.bytes).toBe(40);
+		expect(body.url).toBeUndefined();
+		expect(body.key).toMatch(/^avatars\/[0-9a-f-]{36}\.png$/);
+		expect(body.key).not.toContain("me");
+		const stored = await storage.get(body.key);
+		expect(new Uint8Array(await (stored as Blob).arrayBuffer())).toEqual(png);
+		expect(stored?.type).toBe("image/png");
 	});
 
 	it("refuses another type, and a file that only claims to be a PNG", async () => {
+		const before = storage.keys().length;
 		const text = await upload(
 			new File(["hello"], "a.txt", { type: "text/plain" }),
 		);
@@ -213,5 +213,6 @@ describe("file upload to a storage service", () => {
 		expect(text.status).toBe(400);
 		expect(disguised.status).toBe(400);
 		expect((await disguised.json()).title).toBe("InvalidFileContent");
+		expect(storage.keys().length).toBe(before);
 	});
 });

@@ -1,0 +1,64 @@
+{
+	"resource": "/{proxy+}",
+	"path": "/notes",
+	"httpMethod": "POST",
+	"headers": {
+		"Accept": "*/*",
+		"Host": "abcdef1234.execute-api.us-east-1.amazonaws.com",
+		"User-Agent": "curl/8.7.1",
+		"X-Amzn-Trace-Id": "Root=1-675d7a00-0123456789abcdef01234567",
+		"X-Forwarded-For": "203.0.113.10",
+		"X-Forwarded-Port": "443",
+		"X-Forwarded-Proto": "https",
+		"Content-Type": "application/json"
+	},
+	"multiValueHeaders": {
+		"Accept": ["*/*"],
+		"Host": ["abcdef1234.execute-api.us-east-1.amazonaws.com"],
+		"User-Agent": ["curl/8.7.1"],
+		"X-Amzn-Trace-Id": ["Root=1-675d7a00-0123456789abcdef01234567"],
+		"X-Forwarded-For": ["203.0.113.10"],
+		"X-Forwarded-Port": ["443"],
+		"X-Forwarded-Proto": ["https"],
+		"Content-Type": ["application/json"]
+	},
+	"queryStringParameters": null,
+	"multiValueQueryStringParameters": null,
+	"pathParameters": {
+		"proxy": "notes"
+	},
+	"stageVariables": null,
+	"requestContext": {
+		"resourceId": "a1b2c3",
+		"resourcePath": "/{proxy+}",
+		"httpMethod": "POST",
+		"extendedRequestId": "Q1w2E3r4T5yAbCd=",
+		"requestTime": "14/Dec/2026:12:00:00 +0000",
+		"path": "/Prod/notes",
+		"accountId": "123456789012",
+		"protocol": "HTTP/1.1",
+		"stage": "Prod",
+		"domainPrefix": "abcdef1234",
+		"requestTimeEpoch": 1797249600000,
+		"requestId": "c6af9ac6-7b61-11e6-9a41-93e8deadbeef",
+		"identity": {
+			"cognitoIdentityPoolId": null,
+			"accountId": null,
+			"cognitoIdentityId": null,
+			"caller": null,
+			"sourceIp": "203.0.113.10",
+			"principalOrgId": null,
+			"accessKey": null,
+			"cognitoAuthenticationType": null,
+			"cognitoAuthenticationProvider": null,
+			"userArn": null,
+			"userAgent": "curl/8.7.1",
+			"user": null
+		},
+		"domainName": "abcdef1234.execute-api.us-east-1.amazonaws.com",
+		"deploymentId": "x1y2z3",
+		"apiId": "abcdef1234"
+	},
+	"body": "{\"title\":\"Hello\"}",
+	"isBase64Encoded": false
+}
