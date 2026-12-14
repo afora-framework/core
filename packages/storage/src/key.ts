@@ -128,10 +128,12 @@ export const essenceOf = (mediaType: string): string =>
  */
 export function keyOf(prefix: string, mediaType?: string): string {
 	if (prefix !== "") checkStorageKey(prefix, "keyOf");
+	const essence = mediaType === undefined ? undefined : essenceOf(mediaType);
+	// Own entries only: `constructor` or `__proto__` is a type outside the list, not a member of Object.
 	const extension =
-		mediaType === undefined
-			? undefined
-			: MEDIA_EXTENSIONS[essenceOf(mediaType)];
+		essence !== undefined && Object.hasOwn(MEDIA_EXTENSIONS, essence)
+			? MEDIA_EXTENSIONS[essence]
+			: undefined;
 	const name = `${Id.generate().value}${extension === undefined ? "" : `.${extension}`}`;
 	return checkStorageKey(prefix === "" ? name : `${prefix}/${name}`, "keyOf");
 }

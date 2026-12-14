@@ -15,10 +15,10 @@ import type {
 } from "./types";
 
 const BACKEND_NAME = /^[a-zA-Z][a-zA-Z0-9-]*$/;
-// type "/" subtype, then parameters of tokens or quoted strings; nothing else.
+// type "/" subtype, then parameters of tokens or quoted strings of printable ASCII; nothing else.
 const TOKEN = "[A-Za-z0-9!#$%&'*+.^_`|~-]+";
 const MEDIA_TYPE = new RegExp(
-	`^${TOKEN}/${TOKEN}(?:[ \\t]*;[ \\t]*${TOKEN}=(?:${TOKEN}|"[^"\\\\\\u0000-\\u001f\\u007f]*"))*$`,
+	`^${TOKEN}/${TOKEN}(?:[ \\t]*;[ \\t]*${TOKEN}=(?:${TOKEN}|"[^"\\\\\\u0000-\\u001f\\u007f-\\uffff]*"))*$`,
 );
 /** The default `expiresIn`, in seconds. */
 export const DEFAULT_EXPIRES_IN = 900;

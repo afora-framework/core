@@ -87,6 +87,37 @@ const leaves = (): never => {
 	});
 };
 
+/**
+ * The name on disk of a segment of a key. A key keeps its case, but the
+ * disks of macOS and Windows do not tell `A.png` from `a.png`: each upper-case
+ * letter is written as `_` and the letter in lower case, and `_` as `__`, so
+ * two keys that differ only in case are two files everywhere (a name with no
+ * upper-case letter and no `_` is unchanged). The mapping is one to one, and
+ * a name it gives never starts with a dot.
+ */
+const nameOnDisk = (segment: string): string => {
+	const name = segment.replace(/[A-Z_]/g, (char) =>
+		char === "_" ? "__" : `_${char.toLowerCase()}`,
+	);
+	if (name.length > 255) {
+		throw new InvalidStorageKey({
+			source: BACKEND,
+			details: {
+				reason:
+					"a segment is too long on disk (each upper-case letter and `_` takes two characters).",
+			},
+		});
+	}
+	return name;
+};
+
+/** The segments of `key` as names on disk: the directories, then the file. */
+const pathOf = (key: string): { segments: string[]; name: string } => {
+	const segments = key.split("/").map(nameOnDisk);
+	const name = segments.pop() as string;
+	return { segments, name };
+};
+
 /** A random name for a temporary file. */
 const temporaryName = (): string =>
 	`${TEMPORARY}${[...crypto.getRandomValues(new Uint8Array(12))]
@@ -193,8 +224,7 @@ export function localStorage(options: LocalStorageOptions): StorageService {
 	/** The real path of the file of `key`, or `undefined` when there is none. */
 	const fileOf = async (key: string): Promise<string | undefined> => {
 		const { fs, path } = modules();
-		const segments = key.split("/");
-		const name = segments.pop() as string;
+		const { segments, name } = pathOf(key);
 		const parent = await directoryOf(segments, false);
 		if (parent === undefined) return undefined;
 		const target = path.join(parent, name);
@@ -231,10 +261,16 @@ export function localStorage(options: LocalStorageOptions): StorageService {
 		const temporary = path.join(parent, temporaryName());
 		const handle = await fs.open(temporary, "wx", 0o644);
 		try {
-			await handle.writeFile(data);
-			await handle.sync();
-		} finally {
-			await handle.close();
+			try {
+				await handle.writeFile(data);
+				await handle.sync();
+			} finally {
+				await handle.close();
+			}
+		} catch (error) {
+			// A disk that filled up or failed leaves no half-written temporary file.
+			await fs.unlink(temporary).catch(() => {});
+			throw error;
 		}
 		try {
 			await fs.rename(temporary, target);
@@ -244,12 +280,41 @@ export function localStorage(options: LocalStorageOptions): StorageService {
 		}
 	};
 
-	/** The file of the content type of `key`, flat under `.afora-meta`. */
+	/**
+	 * The file of the content type of `key`, flat under `.afora-meta`. With
+	 * `create`, the directory is made when missing; a `.afora-meta` that is
+	 * a symbolic link or not a directory is refused, so nothing is written
+	 * or read through it outside `directory`.
+	 */
 	const metaOf = async (
 		key: string,
+		create = false,
 	): Promise<{ dir: string; file: string }> => {
-		const { path } = modules();
+		const { fs, path } = modules();
 		const dir = path.join(await rootOf(), META);
+		let stats: Stats | undefined;
+		try {
+			stats = await fs.lstat(dir);
+		} catch (error) {
+			if (codeOf(error) !== "ENOENT") throw error;
+		}
+		if (stats === undefined && create) {
+			try {
+				await fs.mkdir(dir);
+			} catch (error) {
+				if (codeOf(error) !== "EEXIST") throw error;
+			}
+			stats = await fs.lstat(dir);
+		}
+		if (stats !== undefined && !stats.isDirectory()) {
+			throw new StorageTransportFailed({
+				source: BACKEND,
+				details: {
+					backend: BACKEND,
+					detail: `${META} is not a directory (a symbolic link is refused).`,
+				},
+			});
+		}
 		return { dir, file: path.join(dir, await sha256Hex(key)) };
 	};
 
@@ -268,8 +333,7 @@ export function localStorage(options: LocalStorageOptions): StorageService {
 		put: (key, body, contentType) =>
 			disk(async () => {
 				const { fs, path } = modules();
-				const segments = key.split("/");
-				const name = segments.pop() as string;
+				const { segments, name } = pathOf(key);
 				const bytes = new Uint8Array(await body.arrayBuffer());
 				const parent = (await directoryOf(segments, true)) as string;
 				const target = path.join(parent, name);
@@ -289,8 +353,7 @@ export function localStorage(options: LocalStorageOptions): StorageService {
 				} catch (error) {
 					if (codeOf(error) !== "ENOENT") throw error;
 				}
-				const meta = await metaOf(key);
-				await fs.mkdir(meta.dir, { recursive: true });
+				const meta = await metaOf(key, true);
 				await writeAtomically(meta.dir, meta.file, contentType);
 				await writeAtomically(parent, target, bytes);
 			}),
@@ -314,8 +377,7 @@ export function localStorage(options: LocalStorageOptions): StorageService {
 		delete: (key) =>
 			disk(async () => {
 				const { fs, path } = modules();
-				const segments = key.split("/");
-				const name = segments.pop() as string;
+				const { segments, name } = pathOf(key);
 				const parent = await directoryOf(segments, false);
 				if (parent === undefined) return;
 				const target = path.join(parent, name);

@@ -104,6 +104,19 @@ describe("keyOf", () => {
 		});
 	});
 
+	test("a type named like a member of Object gives no extension, not an error (#331)", () => {
+		withRuntime({ idGenerator: () => ID }, () => {
+			for (const type of [
+				"constructor",
+				"__proto__",
+				"hasOwnProperty",
+				"valueOf",
+			]) {
+				expect(keyOf("a", type)).toBe(`a/${ID}`);
+			}
+		});
+	});
+
 	test("the client's file name never reaches the key (#331)", () => {
 		const file = new File(["x"], "../../etc/passwd.png", { type: "image/png" });
 		const key = keyOf("uploads", file.type);

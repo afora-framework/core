@@ -203,6 +203,30 @@ export function storageContract<Storage extends StorageService>(
 			},
 		},
 		{
+			name: "keys that differ only in case, or by `_`, are different objects (#331)",
+			async run(storage, expect) {
+				const prefix = prefixOf();
+				const keys = [
+					`${prefix}/Photo.png`,
+					`${prefix}/photo.png`,
+					`${prefix}/_photo.png`,
+					`${prefix}/__photo.png`,
+				];
+				for (const [index, key] of keys.entries()) {
+					await storage.put(key, new Blob([`object ${index}`]), {
+						contentType: index === 0 ? "image/png" : "text/plain",
+					});
+				}
+				for (const [index, key] of keys.entries()) {
+					const found = await storage.get(key);
+					if (found === undefined) fail("case", `get gave nothing for ${key}.`);
+					expect(await found?.text()).toBe(`object ${index}`);
+					expect(typeOf(found)).toBe(index === 0 ? "image/png" : "text/plain");
+				}
+				for (const key of keys) await storage.delete(key);
+			},
+		},
+		{
 			name: "exists and delete agree with get, and delete of a missing key does nothing (#331)",
 			async run(storage, expect) {
 				const key = `${prefixOf()}/nested/deeper/file.txt`;

@@ -164,6 +164,46 @@ describe("localStorage", () => {
 		}
 	});
 
+	test("keys that differ only in case are two files, on a disk that ignores case too (#331)", async () => {
+		const directory = fresh();
+		const storage = localStorage({ directory });
+		await storage.put("a/X.png", new Blob(["PNG"]), {
+			contentType: "image/png",
+		});
+		await storage.put("a/x.png", new Blob(["text"]), {
+			contentType: "text/plain",
+		});
+		const upper = await storage.get("a/X.png");
+		expect(await upper?.text()).toBe("PNG");
+		expect(upper?.type).toBe("image/png");
+		expect(await (await storage.get("a/x.png"))?.text()).toBe("text");
+		// An upper-case letter is `_` and the letter on disk, `_` is `__`.
+		expect(readdirSync(join(directory, "a")).sort()).toEqual([
+			"_x.png",
+			"x.png",
+		]);
+		await storage.put("My_Dir/f", new Blob(["y"]));
+		expect(readFileSync(join(directory, "_my___dir", "f"), "utf8")).toBe("y");
+		// A segment that grows past 255 characters on disk is refused.
+		await expect(
+			storage.put("A".repeat(200), new Blob(["z"])),
+		).rejects.toBeInstanceOf(InvalidStorageKey);
+	});
+
+	test("a .afora-meta that is a symbolic link is refused: no content type is written or read outside (#331)", async () => {
+		const directory = fresh();
+		const outside = fresh();
+		mkdirSync(directory, { recursive: true });
+		mkdirSync(outside, { recursive: true });
+		symlinkSync(outside, join(directory, ".afora-meta"), "dir");
+		const storage = localStorage({ directory });
+		await expect(
+			storage.put("k.txt", new Blob(["x"]), { contentType: "text/plain" }),
+		).rejects.toBeInstanceOf(StorageTransportFailed);
+		expect(readdirSync(outside)).toEqual([]);
+		await expect(storage.get("k.txt")).resolves.toBeUndefined();
+	});
+
 	test("a directory that is not a path is refused when declared (#331)", () => {
 		expect(() => localStorage({ directory: "" })).toThrow(
 			InvalidStorageDeclaration,

@@ -40,7 +40,9 @@ export interface S3StorageOptions {
 	/**
 	 * `true`: the bucket is the first segment of the path
 	 * (`<endpoint>/<bucket>/<key>`), as MinIO needs; `false` (the default):
-	 * the bucket is in the host (`<bucket>.<endpoint host>`).
+	 * the bucket is in the host (`<bucket>.<endpoint host>`), unless it has
+	 * a dot and the endpoint is https, where the host would not match the
+	 * certificate: then it goes in the path.
 	 */
 	readonly forcePathStyle?: boolean;
 	/** The `fetch` to call; the global one by default. */
@@ -148,7 +150,11 @@ export function s3Storage(options: S3StorageOptions): StorageService {
 	const origin = originOf(
 		options.endpoint ?? `https://s3.${region}.amazonaws.com`,
 	);
-	const pathStyle = options.forcePathStyle === true;
+	// A bucket with a dot does not match the certificate of `*.<endpoint host>`
+	// over https, so it goes in the path, as the AWS SDKs do.
+	const pathStyle =
+		options.forcePathStyle === true ||
+		(bucket.includes(".") && origin.protocol === "https:");
 	const call: Fetch =
 		options.fetch ?? ((input, init) => globalThis.fetch(input, init));
 	const credentialsOf = async (): Promise<AwsCredentials> => {

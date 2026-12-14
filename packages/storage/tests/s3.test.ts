@@ -183,6 +183,34 @@ describe("s3Storage against recorded exchanges", () => {
 });
 
 describe("s3Storage", () => {
+	test("a bucket with a dot goes in the path over https, where the host would not match the certificate (#331)", async () => {
+		const urls: string[] = [];
+		const record = async (url: string) => {
+			urls.push(url);
+			return new Response(null, { status: 200 });
+		};
+		const of = (bucket: string, endpoint: string) =>
+			s3Storage({
+				bucket,
+				region: "us-east-1",
+				endpoint,
+				credentials: TEST_CREDENTIALS,
+				fetch: record,
+			});
+		await of("my.bucket", "https://s3.us-east-1.amazonaws.com").exists(
+			"a/b.txt",
+		);
+		await of("my-bucket", "https://s3.us-east-1.amazonaws.com").exists(
+			"a/b.txt",
+		);
+		await of("my.bucket", "http://localhost:9000").exists("a/b.txt");
+		expect(urls).toEqual([
+			"https://s3.us-east-1.amazonaws.com/my.bucket/a/b.txt",
+			"https://my-bucket.s3.us-east-1.amazonaws.com/a/b.txt",
+			"http://my.bucket.localhost:9000/a/b.txt",
+		]);
+	});
+
 	test("a presigned URL is read by the fake S3 until it expires (#331)", async () => {
 		const s3 = fakeS3();
 		const storage = s3Storage({
