@@ -43,6 +43,7 @@ jobs:
       - run: bun run --cwd packages/cli typecheck
       - run: bun run --cwd packages/payments typecheck
       - run: bun run --cwd packages/mail typecheck
+      - run: bun run --cwd packages/storage typecheck
       - run: bun run --cwd packages/create-afora typecheck
 
   commitlint:
@@ -128,7 +129,7 @@ jobs:
   packages:
     # The rulesets of main, dev and release/** require this check by this exact
     # name, so it stays as it is when a package is added (mvc, cli, payments,
-    # mail and create-afora run here too).
+    # mail, storage and create-afora run here too).
     name: Packages (codegen, mcp, hono, fastify, express, elysia, ws, drizzle, dynamodb, otel)
     runs-on: ubuntu-latest
     services:
@@ -165,6 +166,7 @@ jobs:
       - run: bun run test:cli
       - run: bun run test:payments
       - run: bun run test:mail
+      - run: bun run test:storage
       - run: bun run --cwd packages/codegen build
       - run: bun run --cwd packages/mcp build
       - run: bun run --cwd packages/hono build
@@ -179,6 +181,7 @@ jobs:
       - run: bun run --cwd packages/cli build
       - run: bun run --cwd packages/payments build
       - run: bun run --cwd packages/mail build
+      - run: bun run --cwd packages/storage build
       - run: bun run --cwd packages/create-afora build
       # create-afora makes each template from the tarballs of the builds above,
       # runs its check, generate and tests (DynamoDB Local above), and a smoke on Node 22
@@ -220,14 +223,15 @@ jobs:
     # It runs the contract kits of the adapters against real servers in
     # containers; an adapter is promoted from experimental to stable when its
     # kit passes here. smtpMail of @afora/mail runs against Mailpit, with
-    # STARTTLS required and AUTH. The s3Storage of @afora/storage (#331) joins
-    # this job: a MinIO service under `services`, its variables under `env`
-    # and its own test step after the mail one.
+    # STARTTLS required and AUTH; s3Storage of @afora/storage runs against
+    # MinIO. Each kit has its own step, and one failing does not skip the other.
     name: Integration (adapters against real servers)
     if: github.workflow == 'CI'
     runs-on: ubuntu-latest
     continue-on-error: true
-    timeout-minutes: 15
+    timeout-minutes: 20
+    # The MinIO image is a community build: the job gets only read access to
+    # the repository, no secret, and that container no network out (below).
     permissions:
       contents: read
     services:
@@ -241,7 +245,6 @@ jobs:
           MP_SMTP_REQUIRE_STARTTLS: "true"
           # A test account of this job only: the container is gone when it ends.
           MP_SMTP_AUTH: "afora:integration-only"
-      # minio: the S3 server of s3Storage (#331), next to Mailpit.
     env:
       MAIL_INTEGRATION: "1"
       MAIL_INTEGRATION_HOST: localhost
@@ -249,6 +252,12 @@ jobs:
       MAIL_INTEGRATION_API: http://localhost:8025
       MAIL_INTEGRATION_USER: afora
       MAIL_INTEGRATION_PASS: integration-only
+      STORAGE_INTEGRATION: "1"
+      STORAGE_S3_BUCKET: afora-kit
+      STORAGE_S3_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: afora-kit
+      AWS_SECRET_ACCESS_KEY: afora-kit-secret
+      MINIO_IMAGE: pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -271,6 +280,32 @@ jobs:
           done
           openssl x509 -in "$RUNNER_TEMP/mailpit.pem" -noout -subject
           echo "MAIL_INTEGRATION_CA=$RUNNER_TEMP/mailpit.pem" >> "$GITHUB_ENV"
+      # MinIO needs `server /data` as its command, which `services:` cannot
+      # pass, so it runs here. The official images are no longer published;
+      # this is the community build of MinIO RELEASE.2026-08-04, by digest.
+      # The image is pulled first, then the container runs on an internal
+      # network: the runner reaches it by its address, it reaches nothing
+      # beyond the runner.
+      - name: Start MinIO
+        if: ${{ !cancelled() }}
+        run: |
+          docker pull "$MINIO_IMAGE"
+          docker network create --internal minio
+          docker run -d --name minio --network minio \
+            -e MINIO_ROOT_USER="$AWS_ACCESS_KEY_ID" \
+            -e MINIO_ROOT_PASSWORD="$AWS_SECRET_ACCESS_KEY" \
+            "$MINIO_IMAGE" server /data
+          address="$(docker inspect -f '{{(index .NetworkSettings.Networks "minio").IPAddress}}' minio)"
+          echo "STORAGE_S3_ENDPOINT=http://$address:9000" >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do
+            curl -fsS "http://$address:9000/minio/health/live" && exit 0
+            sleep 1
+          done
+          docker logs minio
+          exit 1
       - name: mailContract against smtpMail and Mailpit
+        if: ${{ !cancelled() }}
         run: bun test --cwd packages/mail tests/smtp-integration.test.ts
-      # - name: storageContract against s3Storage and MinIO (#331)
+      - name: storageContract against s3Storage and MinIO
+        if: ${{ !cancelled() }}
+        run: bun test --cwd packages/storage tests/s3-integration.test.ts

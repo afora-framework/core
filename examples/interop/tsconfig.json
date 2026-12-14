@@ -12,6 +12,8 @@
 			"@afora/codegen": ["../../packages/codegen/src/index.ts"],
 			"@afora/hono": ["../../packages/hono/src/index.ts"],
 			"@afora/express": ["../../packages/express/src/index.ts"],
+			"@afora/storage": ["../../packages/storage/src/index.ts"],
+			"@afora/storage/testing": ["../../packages/storage/src/testing.ts"],
 			"@afora/drizzle": ["../../packages/drizzle/src/index.ts"],
 			"drizzle-orm": ["./node_modules/drizzle-orm"],
 			"drizzle-orm/*": ["./node_modules/drizzle-orm/*"]
