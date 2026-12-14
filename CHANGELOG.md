@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### `@afora/lambda`: run an application on AWS Lambda (#332)
+
+- A new package, `@afora/lambda`, experimental. `lambdaHandler(app, { start?, requestId?, maxBodyBytes? })` takes anything with `fetch(request)` (the Hono app an `@afora/hono` output builds, or any other) and gives a Lambda handler for API Gateway REST (payload 1.0), an HTTP API (payload 2.0), a function URL and an Application Load Balancer. The source is detected from the event; any other event throws `UnsupportedLambdaEvent`.
+- The URL is built from the fields of the event (the domain name, or the `Host` an ALB received, checked to be a host), never from `X-Forwarded-*`. The query string is rebuilt as received, `multiValueHeaders` and `multiValueQueryStringParameters` are read when present, and the cookies of payload 2.0 are joined into one `Cookie` header. A base64 body is decoded to bytes (multipart uploads with `ctx.fileOf` work); invalid base64 is a 400 and a body over `maxBodyBytes` (6 MiB, the payload limit of a synchronous invocation) a 413, without calling the app.
+- `start` (the application) is started before the first request and kept for the execution environment; a failed start fails that invocation and is tried again on the next. A request without a valid request id gets the `awsRequestId` of the invocation in the header the output reads (`x-request-id`, or the one `requestId` names); one the client sent is kept.
+- The app gets `{ event, context, source }` as the second argument of `fetch`; with Hono it is the `env` of the context, and `lambdaOf(scope.native)` reads it in a factory of services. No change to `@afora/core` or `@afora/hono` was needed.
+- Responses are text for text types and base64 otherwise (and whenever a `content-encoding` is set); `Set-Cookie` values go to `cookies` (payload 2.0) or `multiValueHeaders` (REST, ALB).
+- New recipe [Running on AWS Lambda](docs/recipes/lambda.md), with the bundle, the `nodejs24.x` runtime, the variables and the cost of a cold start, and `examples/lambda-deploy`, a SAM template that exposes one function through the four sources, with a `RECORD_EVENTS=1` mode that logs each event to record real ones. [Runtime](docs/runtime.md#deploying) points to it. It becomes stable once CI checks the handler against recorded events of the four sources and the recipe has been deployed by a maintainer.
+- `@afora/lambda` is built, tested, type-checked and published with the other packages, and `bun run smoke` runs its build on Node; `bash scripts/release-setup.sh` has to be run once by hand for it before its first publish.
+
 ## 27.1.0-beta.3 — 2026-12-10
 
 ### Start a project: create-afora (#320)
