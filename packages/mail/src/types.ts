@@ -69,6 +69,8 @@ export interface MailLimits {
 	readonly maxAttachments: number;
 	/** Bytes of all the attachments of one message together; 10 MiB by default. */
 	readonly maxAttachmentBytes: number;
+	/** Bytes of `text` and `html` together, in UTF-8; 10 MiB by default. */
+	readonly maxBodyBytes: number;
 }
 
 /** An address as checked: lowercased, with its display name when it has one. */
@@ -111,6 +113,7 @@ export type MailIssueCode =
 	| "too_many_recipients"
 	| "too_many_attachments"
 	| "attachments_too_large"
+	| "body_too_large"
 	| "invalid_content_type"
 	| "invalid_base64"
 	| "too_long";

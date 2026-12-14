@@ -177,6 +177,10 @@
 								"maxAttachmentBytes": {
 									"type": "integer",
 									"minimum": 1
+								},
+								"maxBodyBytes": {
+									"type": "integer",
+									"minimum": 1
 								}
 							}
 						}

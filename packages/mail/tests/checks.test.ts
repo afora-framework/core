@@ -3,6 +3,7 @@ import { ExceptionLayers } from "@afora/core";
 import {
 	checkedMailOf,
 	checkMail,
+	DEFAULT_MAIL_LIMITS,
 	InvalidMail,
 	type MailIssueCode,
 	type MailMessage,
@@ -222,6 +223,29 @@ describe("checkMail is a pure check of a message", () => {
 				{ limits: { maxAttachments: 20 } },
 			),
 		).toEqual([]);
+	});
+
+	test("text and html together have a limit in bytes, 10 MiB unless the options change it (#330)", () => {
+		const mib = 1024 * 1024;
+		expect(DEFAULT_MAIL_LIMITS.maxBodyBytes).toBe(10 * mib);
+		const half = "a".repeat(5 * mib);
+		expect(codesOf({ ...message, text: half, html: half })).toEqual([]);
+		expect(codesOf({ ...message, text: half, html: `${half}a` })).toEqual([
+			"body_too_large",
+		]);
+		// Counted in UTF-8: "é" is two bytes, an emoji four.
+		expect(
+			codesOf(
+				{ ...message, text: "é".repeat(6) },
+				{ limits: { maxBodyBytes: 11 } },
+			),
+		).toEqual(["body_too_large"]);
+		expect(
+			codesOf({ ...message, text: "😀😀" }, { limits: { maxBodyBytes: 8 } }),
+		).toEqual([]);
+		expect(
+			codesOf({ ...message, text: "😀😀" }, { limits: { maxBodyBytes: 7 } }),
+		).toEqual(["body_too_large"]);
 	});
 
 	test("the sender comes from the message, else the options; neither is missing_sender (#330)", () => {

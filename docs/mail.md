@@ -66,7 +66,7 @@ outbox.outbox[0]?.mail.subject; // "Welcome, Ana"
 | `attachments` | `{ filename, content, encoding?, contentType? }`: `content` as bytes, or a string (UTF-8, or base64 with `encoding: "base64"`). |
 | `headers`     | Other headers, by name.                                                                                                         |
 
-An address is `"ana@example.com"` or `{ name: "Ana", address: "ana@example.com" }`. It is checked with the Std `email` property, so it is trimmed and lowercased.
+An address is `"ana@example.com"` or `{ name: "Ana", address: "ana@example.com" }`. It is checked and normalized by afora's `email` property: trimmed and lowercased, the local part included (`Ana@Example.com` is sent as `ana@example.com`).
 
 `MailMessageBlueprint` and `MailResultBlueprint` are the blueprints of a message and of a result, for a use case that takes a message as input. In the blueprint, every address field is a list and an attachment's `content` is a string; `headers` is left out. `send` still runs every check on what the blueprint gives.
 
@@ -93,7 +93,7 @@ class Forward extends useCaseOf({
 - CR, LF or NUL in the subject, an address, a display name, a header name or value, or an attachment name (`line_break`). These would start another header (`Bcc: ...`). The check runs on the value as given, before the `email` property trims it;
 - an address the `email` property rejects (`invalid_address`), and one it takes with a quoted local part (`"ana b"@example.com`) or a character outside printable ASCII, since an address is written as is in `MAIL FROM`, `RCPT TO` and the headers; no recipient in `to` (`missing_recipient`) or no sender (`missing_sender`);
 - a header name that is not printable ASCII without a colon or space (`invalid_header_name`), a header given twice in any case (`duplicate_header`), and the reserved headers (`reserved_header`): `From`, `To`, `Cc`, `Bcc`, `Reply-To`, `Subject`, `Date`, `Message-ID`, `MIME-Version`, `Sender`, `Return-Path` and any `Content-*`. They have fields, or the service writes them. `RESERVED_HEADERS` lists them;
-- more recipients in `to`, `cc` and `bcc` together than `maxRecipients` (50), more attachments than `maxAttachments` (10), or more attachment bytes than `maxAttachmentBytes` (10 MiB). `DEFAULT_MAIL_LIMITS` has these, and the `limits` of a service lower or raise them;
+- more recipients in `to`, `cc` and `bcc` together than `maxRecipients` (50), more attachments than `maxAttachments` (10), more attachment bytes than `maxAttachmentBytes` (10 MiB) (`attachments_too_large`), or more bytes of `text` and `html` together, in UTF-8, than `maxBodyBytes` (10 MiB) (`body_too_large`). `DEFAULT_MAIL_LIMITS` has these, and the `limits` of a service lower or raise them;
 - a `contentType` that is not `type/subtype`, and content that is not base64 when it says so.
 
 `checkedMailOf(message, options)` gives the checked message or throws `InvalidMail` with `details.issues`.

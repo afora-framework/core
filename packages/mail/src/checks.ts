@@ -16,6 +16,7 @@ export const DEFAULT_MAIL_LIMITS: MailLimits = Object.freeze({
 	maxRecipients: 50,
 	maxAttachments: 10,
 	maxAttachmentBytes: 10 * 1024 * 1024,
+	maxBodyBytes: 10 * 1024 * 1024,
 });
 
 /**
@@ -75,6 +76,24 @@ const encoder = new TextEncoder();
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The bytes of `text` in UTF-8, counted without encoding it. */
+function byteLengthOf(text: string): number {
+	let bytes = 0;
+	for (let i = 0; i < text.length; i++) {
+		const code = text.charCodeAt(i);
+		if (code < 0x80) bytes += 1;
+		else if (code < 0x800) bytes += 2;
+		else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+			const next = text.charCodeAt(i + 1);
+			if (next >= 0xdc00 && next <= 0xdfff) {
+				bytes += 4;
+				i++;
+			} else bytes += 3;
+		} else bytes += 3;
+	}
+	return bytes;
+}
 
 /** The bytes of base64 `text`, or `undefined` when it is not base64. */
 function bytesOfBase64(text: string): Uint8Array | undefined {
@@ -220,6 +239,16 @@ export function checkMail(
 	}
 	if (message.html !== undefined && typeof message.html !== "string") {
 		issue("invalid_type", ["html"], "Expected html to be a string.");
+	}
+	const bodyBytes =
+		(typeof message.text === "string" ? byteLengthOf(message.text) : 0) +
+		(typeof message.html === "string" ? byteLengthOf(message.html) : 0);
+	if (bodyBytes > limits.maxBodyBytes) {
+		issue(
+			"body_too_large",
+			[],
+			`The text and html have ${bodyBytes} bytes; the limit is ${limits.maxBodyBytes}.`,
+		);
 	}
 
 	// Headers.

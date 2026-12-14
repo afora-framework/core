@@ -261,6 +261,7 @@ export const services = [
 						maxRecipients: { type: "integer", minimum: 1 },
 						maxAttachments: { type: "integer", minimum: 1 },
 						maxAttachmentBytes: { type: "integer", minimum: 1 },
+						maxBodyBytes: { type: "integer", minimum: 1 },
 					},
 				},
 			},
