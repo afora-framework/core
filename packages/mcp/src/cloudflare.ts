@@ -137,16 +137,32 @@ function messageOf(error) {
 	}
 }
 
+// What JSON text would drop or change quietly (a function, a symbol, an
+// undefined, NaN or an infinity) is refused, as the host refuses it.
+const NOT_PLAIN = create(null);
+function plainOnly(key, value) {
+	switch (typeof value) {
+		case "function":
+		case "symbol":
+		case "undefined":
+			throw NOT_PLAIN;
+		case "number":
+			if (value - value !== 0) throw NOT_PLAIN;
+	}
+	return value;
+}
+
 // An input crosses to the host as JSON text, written and measured here, so
 // the host never receives more than MAX_INPUT bytes of it.
 function inputTextOf(input) {
+	if (input === undefined) return undefined;
 	let text;
 	try {
-		text = stringify(input);
+		text = stringify(input, plainOnly);
 	} catch (error) {
+		if (error === NOT_PLAIN) throw new ToolError({ title: "InvalidInput", status: 400, detail: "The input is not plain JSON data." });
 		throw new ToolError({ title: "InvalidInput", status: 400, detail: "The input is not JSON: " + messageOf(error) });
 	}
-	if (text === undefined) return undefined;
 	if (typeof text !== "string") throw new ToolError({ title: "InvalidInput", status: 400, detail: "The input is not JSON." });
 	// A string of n characters is at least n bytes in UTF-8.
 	if (text.length > MAX_INPUT || apply(encode, encoder, [text]).byteLength > MAX_INPUT) {
