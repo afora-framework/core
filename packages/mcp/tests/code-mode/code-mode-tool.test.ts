@@ -497,6 +497,26 @@ describe("codeModeTool", () => {
 				}).run({ code: "" }),
 			),
 		).toMatchObject({ detail: "The executor gave no result." });
+		// A kind inherited from Object.prototype is no kind.
+		for (const kind of ["constructor", "toString", "__proto__"]) {
+			const inherited: Executor = {
+				run: async () =>
+					({ ok: false, problem: { kind, message: "m" } }) as never,
+			};
+			expect(
+				parse(
+					await codeMode(build(), {
+						allowAnonymous: true,
+						executor: inherited,
+					}).run({ code: "" }),
+				),
+			).toEqual({
+				type: "urn:afora:code-mode:error",
+				title: "ExecutionFailed",
+				status: 422,
+				detail: "The executor gave no result.",
+			});
+		}
 	});
 
 	test("output keeps masked values masked, and cannot carry a sensitive field (#317)", async () => {

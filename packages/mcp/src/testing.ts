@@ -252,6 +252,10 @@ export function executorContract(
 				`return await import("data:text/javascript,export default 1");`,
 				`return await \\u0069mport("node:fs");`,
 				`return import.meta.url;`,
+				// Code that closes its function can re-export a module at the
+				// top of its module, if the sandbox has one: no `import` written.
+				`return 1; } }\nexport * from "cloudflare:sockets";\nfunction __rest() { {`,
+				`return 1; } }\nexport { readFileSync } from "node:fs";\nfunction __rest() { {`,
 			]) {
 				expect({ code, kind: kindOf(await run(code)) }).toEqual({
 					code,

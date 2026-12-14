@@ -198,16 +198,25 @@ export const CODE_MODE_GLOBALS: readonly string[] = Object.freeze([
 ]);
 
 /**
- * The first line of `code` that uses the `import` keyword (a static or
- * dynamic import, `import.meta`), or `undefined`. Code cannot build the
- * keyword at run time (no `eval` or `Function` from strings in a sandbox,
- * and an escaped keyword is a syntax error), so refusing the word refuses
- * module loading; a string or comment holding it is refused too.
+ * The first `import` or `export` keyword of `code`, with its line, or
+ * `undefined`. `import` loads a module (static, dynamic, `import.meta`);
+ * `export ... from` loads one too, and only code that closed the function it
+ * is wrapped in can write it. Code cannot build either keyword at run time
+ * (no `eval` or `Function` from strings in a sandbox, and an escaped keyword
+ * is a syntax error), so refusing the words refuses module loading; a
+ * string or comment holding one is refused too.
  */
-export function importIn(code: string): number | undefined {
-	const match = /(?<![\w$.])import(?![\w$])/.exec(code);
+export function moduleSyntaxIn(
+	code: string,
+):
+	| { readonly keyword: "import" | "export"; readonly line: number }
+	| undefined {
+	const match = /(?<![\w$.])(import|export)(?![\w$])/.exec(code);
 	if (!match) return undefined;
-	return code.slice(0, match.index).split("\n").length;
+	return {
+		keyword: match[1] as "import" | "export",
+		line: code.slice(0, match.index).split("\n").length,
+	};
 }
 
 /**
@@ -704,14 +713,21 @@ export function codeModeTool(
 
 		let result: McpToolResult;
 		if (outcome?.ok === true && typeof outcome.result === "string") {
+			// The size first, from the length of the text (a character is at
+			// least a byte in UTF-8), so an oversized result is never parsed.
+			const over =
+				outcome.result.length > limits.resultBytes ||
+				bytesOf(outcome.result) > limits.resultBytes;
 			let value: unknown;
-			let parsed = true;
-			try {
-				value = JSON.parse(outcome.result);
-			} catch {
-				parsed = false;
+			let parsed = !over;
+			if (!over) {
+				try {
+					value = JSON.parse(outcome.result);
+				} catch {
+					parsed = false;
+				}
 			}
-			if (bytesOf(outcome.result) > limits.resultBytes) {
+			if (over) {
 				outcome = {
 					ok: false,
 					problem: {
@@ -736,7 +752,8 @@ export function codeModeTool(
 			const problem: ExecutionProblem =
 				outcome?.ok === false &&
 				isObject(outcome.problem) &&
-				outcome.problem.kind in TITLES &&
+				typeof outcome.problem.kind === "string" &&
+				Object.hasOwn(TITLES, outcome.problem.kind) &&
 				typeof outcome.problem.message === "string"
 					? outcome.problem
 					: { kind: "error", message: "The executor gave no result." };

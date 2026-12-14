@@ -89,10 +89,76 @@ function collect(loader: CloudflareWorkerLoader): Case[] {
 	return cases;
 }
 
+/**
+ * Cases of `cloudflareExecutor` itself: what the sandbox Worker sends back
+ * over RPC, seen through a loader that records it before the host checks it.
+ */
+function own(loader: CloudflareWorkerLoader): Case[] {
+	const sent: unknown[] = [];
+	const recording: CloudflareWorkerLoader = {
+		load(code) {
+			const stub = (loader.load as NonNullable<CloudflareWorkerLoader["load"]>)(
+				code,
+			);
+			return {
+				getEntrypoint(name) {
+					const entrypoint = stub.getEntrypoint(name);
+					return {
+						async run(call) {
+							const returned = await entrypoint.run(call);
+							sent.push(returned);
+							return returned;
+						},
+					};
+				},
+			};
+		},
+		get: (id, getCode) => loader.get(id, getCode),
+	};
+	const executor = cloudflareExecutor({ loader: recording });
+	const run = (code: string) =>
+		executor.run({
+			code,
+			bindings: Object.freeze({}),
+			declarations: "",
+			limits: {
+				timeMs: 2_000,
+				memoryBytes: 64 * 1024 * 1024,
+				calls: 5,
+				resultBytes: 4_096,
+				codeBytes: 64 * 1024,
+			},
+			signal: new AbortController().signal,
+		});
+	const size = () => JSON.stringify(sent.pop() ?? null).length;
+	return [
+		{
+			name: "cloudflareExecutor > caps in the sandbox a result or a message the code inflates by patching built-ins (#317)",
+			async body() {
+				for (const code of [
+					`TextEncoder.prototype.encode = () => ({ length: 0 }); return "x".repeat(1_000_000);`,
+					`const big = "y".repeat(1_000_000); String.prototype.slice = function () { return big; }; throw new Error("boom");`,
+					`const big = "z".repeat(1_000_000); globalThis.String = () => big; throw new Error("boom");`,
+					`const big = "w".repeat(1_000_000); globalThis.String = () => big; return { toJSON() { throw new Error("no"); } };`,
+				]) {
+					const outcome = await run(code);
+					if (outcome.ok) throw new Error(`Expected a problem for ${code}`);
+					const length = size();
+					if (length > 8_192) {
+						throw new Error(
+							`The sandbox sent ${length} characters to the host for ${code}`,
+						);
+					}
+				}
+			},
+		},
+	];
+}
+
 export default {
 	async fetch(_request: Request, env: { LOADER: CloudflareWorkerLoader }) {
 		const results: { name: string; ok: boolean; error?: string }[] = [];
-		for (const { name, body } of collect(env.LOADER)) {
+		for (const { name, body } of [...collect(env.LOADER), ...own(env.LOADER)]) {
 			try {
 				await body();
 				results.push({ name, ok: true });

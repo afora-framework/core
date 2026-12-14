@@ -4,7 +4,7 @@ import {
 	type Executor,
 	type ExecutorOutcome,
 	type ExecutorRequest,
-	importIn,
+	moduleSyntaxIn,
 	isPlainData,
 } from "./code-mode";
 
@@ -78,7 +78,12 @@ function sandboxModuleOf(resultBytes: number): string {
 const MAX_RESULT = ${resultBytes};
 const MAX_MESSAGE = ${MAX_MESSAGE};
 const stringify = JSON.stringify;
+const toText = String;
+const slice = String.prototype.slice;
+const apply = Reflect.apply;
+const isError = Error.isError ?? ((value) => value instanceof Error);
 const encoder = new TextEncoder();
+const encode = TextEncoder.prototype.encode;
 const getPrototypeOf = Object.getPrototypeOf;
 const ownKeys = Reflect.ownKeys;
 const defineProperty = Object.defineProperty;
@@ -114,9 +119,14 @@ while (target !== null && target !== objectPrototype) {
 }
 defineProperty(globalThis, "console", { value: console, writable: false, enumerable: false, configurable: false });
 
+// The code runs before these are called and may have replaced any global
+// or method, so they use only what was taken above, and the intrinsic
+// \`length\` of a string: what goes back to the host is capped here.
 function messageOf(error) {
 	try {
-		return String(error instanceof Error ? error.message : error).slice(0, MAX_MESSAGE);
+		const text = toText(isError(error) ? error.message : error);
+		if (typeof text !== "string") return "The code threw a value that has no message.";
+		return apply(slice, text, [0, MAX_MESSAGE]);
 	} catch {
 		return "The code threw a value that has no message.";
 	}
@@ -149,7 +159,8 @@ export async function settle(run) {
 	}
 	if (text === undefined) text = "null";
 	if (typeof text !== "string") return { ok: false, problem: { kind: "error", message: "The result is not JSON." } };
-	if (encoder.encode(text).length > MAX_RESULT) {
+	// A string of n characters is at least n bytes in UTF-8.
+	if (text.length > MAX_RESULT || apply(encode, encoder, [text]).byteLength > MAX_RESULT) {
 		return { ok: false, problem: { kind: "result", message: "The result is over " + MAX_RESULT + " bytes." } };
 	}
 	return { ok: true, result: text };
@@ -203,7 +214,8 @@ const problem = (
  * nor the memory limit: a busy loop or a large allocation there stops the
  * process, so the time and memory cases of the kit run on Cloudflare only.
  *
- * Code that uses the `import` keyword is refused before it is loaded.
+ * Code that uses the `import` or `export` keyword is refused before it is
+ * loaded.
  *
  * Experimental: outside the compatibility policy until it is promoted
  * (see `@afora/mcp/experimental`).
@@ -232,11 +244,11 @@ export function cloudflareExecutor(
 			if (invalid !== undefined) {
 				return problem("error", `"${invalid}" cannot be bound in the sandbox.`);
 			}
-			const line = importIn(code);
-			if (line !== undefined) {
+			const syntax = moduleSyntaxIn(code);
+			if (syntax !== undefined) {
 				return problem(
 					"error",
-					`The code uses \`import\` (line ${line}): modules cannot be loaded in the sandbox.`,
+					`The code uses \`${syntax.keyword}\` (line ${syntax.line}): modules cannot be loaded in the sandbox.`,
 				);
 			}
 			if (signal.aborted) return problem("error", "The execution was ended.");
