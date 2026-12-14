@@ -15,7 +15,7 @@ bun add -d @afora/cli
 ```bash
 afora check [afora.json] [--providers module] [--stages module]                 # validate
 afora generate [afora.json] [--out dir] [--providers module] [--stages module]  # write the code into output.dir
-afora dev [afora.json] [--run "<command>"]                                      # both on each change, and restart the command
+afora dev [afora.json] [--run "<command>"]                                      # check and generate on each change, and restart the command
 afora extract src/app.ts#App [--import key=./file.ts#name] > afora.json
 ```
 
@@ -27,7 +27,7 @@ afora extract src/app.ts#App [--import key=./file.ts#name] > afora.json
 4. Add behavior in files of your own: extend a generated class, or point the spec at a hand-written function or class with `{ "import": "./file.ts#name" }`. Imports are relative to the output directory.
 5. Commit the generated code. A test that generates again and compares it with the committed files catches drift; `examples/blog` does exactly that.
 
-While you work, `afora dev --run "<command>"` does steps 2 and 3 on each change of the spec (or of a spec it extends, or of a catalog) and restarts the command when a file changed. An invalid spec prints its problems and keeps the command running on the code it had; nothing is written ([afora dev](cli.md#afora-dev)).
+While you work, `afora dev --run "<command>"` does steps 2 and 3 on each change of the spec (or of a spec it extends, or of a catalog) and restarts the command when a file changed. On an invalid spec it prints the problems, writes nothing and keeps the command running on the code it had ([afora dev](cli.md#afora-dev)).
 
 `extract` imports the file, so use Bun (or Node >= 22.18, type stripping on by default) for TypeScript files. The CLI runs on Node >= 22 or Bun. The same functions are available from code: `loadSpec`, `validateSpec`, `generate`, `writeGenerated`, `extractSpec`, `normalizeSpec`, `catalog`.
 
