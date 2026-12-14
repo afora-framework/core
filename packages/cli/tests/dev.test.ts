@@ -317,6 +317,99 @@ describe("afora dev (#328)", () => {
 		await stop();
 	}, 30_000);
 
+	test("in a workspace, an extends that names a package hoisted above the project is followed; a relative path out of it is still refused (#328)", async () => {
+		const ws = await temp();
+		await writeFile(
+			join(ws, "package.json"),
+			JSON.stringify({ name: "ws", private: true, workspaces: ["apps/*"] }),
+		);
+		const base = join(ws, "node_modules/@acme/base");
+		await mkdir(base, { recursive: true });
+		await writeFile(
+			join(base, "package.json"),
+			JSON.stringify({
+				name: "@acme/base",
+				exports: { "./afora.json": "./afora.json" },
+			}),
+		);
+		const baseSpec = (fields: object) =>
+			`${JSON.stringify({ version: 1, name: "base", entities: { Tag: { fields } } })}\n`;
+		await writeFile(join(base, "afora.json"), baseSpec({ label: "text" }));
+		const dir = join(ws, "apps/api");
+		await mkdir(dir, { recursive: true });
+		await writeFile(
+			join(dir, "afora.json"),
+			spec({ title: "text" }, { extends: ["@acme/base"] }),
+		);
+		const { io, stop } = await start(dir);
+		expect(io.stderr).not.toContain("refused");
+		expect(io.stdout).toContain("wrote ");
+		expect(io.stdout).toContain("node_modules/@acme/base/afora.json");
+		await writeFile(
+			join(base, "afora.json"),
+			baseSpec({ label: "text", color: "text" }),
+		);
+		await until(() =>
+			/changed \S*node_modules\/@acme\/base\/afora\.json/.test(io.stdout),
+		);
+		await stop();
+
+		await mkdir(join(ws, "shared"));
+		await writeFile(join(ws, "shared/afora.json"), baseSpec({ label: "text" }));
+		await writeFile(
+			join(dir, "afora.json"),
+			spec({ title: "text" }, { extends: ["../../shared/afora.json"] }),
+		);
+		const relative = await start(dir);
+		expect(relative.io.stderr).toContain(
+			"refused extends ../../shared/afora.json",
+		);
+		await relative.stop();
+	}, 30_000);
+
+	test("a command that exits by itself leaves nothing behind: what it started is stopped with its group (#328)", async () => {
+		const dir = await temp();
+		await writeFile(join(dir, "afora.json"), spec({ title: "text" }));
+		await writeFile(join(dir, "child.mjs"), CHILD);
+		// The command starts child.mjs in the background and exits at once.
+		const { stop } = await start(dir, [
+			"--run",
+			`"${process.execPath}" child.mjs & exit 0`,
+		]);
+		await until(async () => (await pidsOf(dir)).length === 1);
+		const [orphan] = (await pidsOf(dir)) as [number];
+		await Bun.sleep(200);
+		expect(alive(orphan)).toBe(true);
+		expect(await stop()).toBe(0);
+		await until(() => !alive(orphan));
+	}, 30_000);
+
+	test.skipIf(process.platform === "win32")(
+		"a closed terminal (SIGHUP) stops the command before afora ends (#328)",
+		async () => {
+			const dir = await temp();
+			await writeFile(join(dir, "afora.json"), spec({ title: "text" }));
+			await writeFile(join(dir, "child.mjs"), CHILD);
+			const afora = Bun.spawn(
+				[
+					process.execPath,
+					join(import.meta.dir, "../src/bin.ts"),
+					"dev",
+					"--plain",
+					"--run",
+					`"${process.execPath}" child.mjs`,
+				],
+				{ cwd: dir, stdout: "pipe", stderr: "pipe" },
+			);
+			await until(async () => (await pidsOf(dir)).length === 1, 15_000);
+			const [pid] = (await pidsOf(dir)) as [number];
+			afora.kill("SIGHUP");
+			expect(await afora.exited).toBe(0);
+			expect(alive(pid)).toBe(false);
+		},
+		30_000,
+	);
+
 	test("without a spec it exits 1; a flag it does not take exits 2 (#328)", async () => {
 		const dir = await temp();
 		const io = memoryIo(dir);

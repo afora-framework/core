@@ -189,11 +189,43 @@ function printerOf(s: Session): (event: DevEvent) => void {
 	};
 }
 
+/**
+ * The root of the workspace `dir` is part of: the nearest directory above
+ * it whose package.json has `workspaces` (npm, Yarn, Bun) or that has a
+ * pnpm-workspace.yaml; `undefined` when there is none.
+ */
+async function workspaceRootOf(dir: string): Promise<string | undefined> {
+	for (let at = dirname(dir); ; at = dirname(at)) {
+		const manifest = await readFile(join(at, "package.json"), "utf8").then(
+			(text) => {
+				try {
+					return JSON.parse(text) as { workspaces?: unknown };
+				} catch {
+					return undefined;
+				}
+			},
+			() => undefined,
+		);
+		if (manifest?.workspaces !== undefined) return at;
+		const pnpm = await readFile(join(at, "pnpm-workspace.yaml"), "utf8").then(
+			() => true,
+			() => false,
+		);
+		if (pnpm) return at;
+		if (dirname(at) === at) return undefined;
+	}
+}
+
 /** The command run by `--run`, in its own process group on POSIX so it is stopped with what it started. */
 class Child {
 	private process: ChildProcess | undefined;
 	private exited: Promise<void> = Promise.resolve();
 	private stopping = false;
+	/**
+	 * The process group of the last command on POSIX, kept after the
+	 * command exits: what it started may still be running in it.
+	 */
+	private group: number | undefined;
 
 	constructor(
 		private readonly command: string,
@@ -214,6 +246,8 @@ class Child {
 			detached: process.platform !== "win32",
 		});
 		this.process = child;
+		if (child.pid !== undefined && process.platform !== "win32")
+			this.group = child.pid;
 		this.stopping = false;
 		this.exited = new Promise((done) => {
 			const end = (code: number | null, signal: NodeJS.Signals | null) => {
@@ -253,16 +287,18 @@ class Child {
 	 */
 	async stop(): Promise<void> {
 		const child = this.process;
-		if (!child || child.pid === undefined) {
+		const pid = child?.pid ?? this.group;
+		if (pid === undefined || (!child && !Child.groupAlive(pid))) {
 			await this.exited;
+			this.group = undefined;
 			return;
 		}
 		this.stopping = true;
-		const pid = child.pid;
+		const exited = () => child === undefined || this.process !== child;
 		const gone = () =>
 			process.platform === "win32"
-				? this.process !== child
-				: this.process !== child && !Child.groupAlive(pid);
+				? exited()
+				: exited() && !Child.groupAlive(pid);
 		this.signal(pid, "SIGTERM");
 		const until = Date.now() + this.graceMs;
 		while (!gone() && Date.now() < until) await sleep(25);
@@ -272,6 +308,21 @@ class Child {
 			while (!gone() && Date.now() < last) await sleep(25);
 		}
 		await this.exited;
+		this.group = undefined;
+	}
+
+	/**
+	 * Kills what is left of the command at once, without waiting: for the
+	 * `exit` of `afora` itself (an error, or a signal it was not stopped
+	 * by), when nothing asynchronous can run any more.
+	 */
+	killNow(): void {
+		if (process.platform === "win32") {
+			this.process?.kill("SIGKILL");
+			return;
+		}
+		if (this.group !== undefined && Child.groupAlive(this.group))
+			this.signal(this.group, "SIGKILL");
 	}
 }
 
@@ -357,10 +408,36 @@ export async function dev(
 		return entries;
 	};
 
+	// The workspace the project is part of, if any: a package an `extends`
+	// names may be installed (hoisted) or linked there, above the project.
+	const workspace = await workspaceRootOf(root);
+	const realWorkspace = workspace && (await real(workspace));
+
+	/**
+	 * Whether `afora dev` reads and watches `target`, reached from `file` by
+	 * `ref`: inside the project; or, when the project is in a workspace, inside
+	 * the workspace when `ref` names a package (or `file` came from one), so a
+	 * package hoisted to the `node_modules` of the workspace, or one of its
+	 * packages linked there, is followed, and a relative path out of the
+	 * project is not.
+	 */
+	const readable = async (
+		target: string,
+		ref: string,
+		fromPackage: boolean,
+	): Promise<boolean> => {
+		const realTarget = await real(target);
+		if (inside(root, target) && inside(realRoot, realTarget)) return true;
+		if (!realWorkspace) return false;
+		const named = !ref.startsWith(".") && !isAbsolute(ref);
+		return (named || fromPackage) && inside(realWorkspace, realTarget);
+	};
+
 	/** The specs `file` extends, at any depth, by path; refused when one is outside the project. */
 	const extendedFiles = async (
 		file: string,
 		seen: Set<string>,
+		fromPackage = false,
 	): Promise<{ files: string[]; refused?: { ref: string; file: string } }> => {
 		const files: string[] = [];
 		let spec: unknown;
@@ -379,12 +456,17 @@ export async function dev(
 			} catch {
 				continue;
 			}
-			if (!inside(root, target) || !inside(realRoot, await real(target)))
+			if (!(await readable(target, ref, fromPackage)))
 				return { files, refused: { ref, file } };
 			if (seen.has(target)) continue;
 			seen.add(target);
 			files.push(target);
-			const deeper = await extendedFiles(target, seen);
+			const named = !ref.startsWith(".") && !isAbsolute(ref);
+			const deeper = await extendedFiles(
+				target,
+				seen,
+				fromPackage || (named && !inside(realRoot, await real(target))),
+			);
 			files.push(...deeper.files);
 			if (deeper.refused) return { files, refused: deeper.refused };
 		}
@@ -591,7 +673,11 @@ export async function dev(
 	);
 	sync();
 	show({ event: "watching", files: [...watched].map(shown) });
+	// The last resort: whatever ends afora (an error that escapes, a signal
+	// it does not handle) kills the command and what it started.
+	const killNow = () => child?.killNow();
 	if (child) {
+		process.on("exit", killNow);
 		child.start();
 		show({ event: "started", command: values.run as string });
 	}
@@ -608,10 +694,10 @@ export async function dev(
 	options.signal?.addEventListener("abort", stop, { once: true });
 	if (options.signal?.aborted) stop();
 	const handle = options.handleSignals !== false;
-	if (handle) {
-		process.on("SIGINT", stop);
-		process.on("SIGTERM", stop);
-	}
+	// SIGHUP too: a closed terminal does not reach the command, which runs
+	// in a session of its own, so afora stops it before it ends.
+	const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+	if (handle) for (const name of SIGNALS) process.on(name, stop);
 	await until;
 	if (timer) clearTimeout(timer);
 	for (const watcher of watchers.values()) watcher.close();
@@ -620,10 +706,8 @@ export async function dev(
 	await child?.stop();
 	// Removed only now: a second Ctrl-C while the command stops does not
 	// end afora before it, which would leave the command behind.
-	if (handle) {
-		process.off("SIGINT", stop);
-		process.off("SIGTERM", stop);
-	}
+	if (handle) for (const name of SIGNALS) process.off(name, stop);
+	if (child) process.off("exit", killNow);
 	show({ event: "stopped" });
 	return 0;
 }
