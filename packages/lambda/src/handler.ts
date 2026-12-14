@@ -11,7 +11,10 @@ import type {
 	LambdaResult,
 	LambdaSource,
 } from "./events";
-import { UnsupportedLambdaEvent } from "./exceptions";
+import {
+	InvalidLambdaHandlerOptions,
+	UnsupportedLambdaEvent,
+} from "./exceptions";
 
 /**
  * What the handler gives the app as the second argument of `fetch`: the
@@ -51,6 +54,8 @@ export interface LambdaHandlerOptions {
 	readonly requestId?: boolean | string;
 	/**
 	 * The largest body, in bytes, that reaches the app; a larger one is a 413.
+	 * An integer greater than 0 (`InvalidLambdaHandlerOptions` otherwise).
+	 * Behind an ALB, which takes request bodies up to 1 MB, `1_000_000`.
 	 *
 	 * @default 6_291_456 (6 MiB, the payload limit of a synchronous invocation)
 	 */
@@ -478,14 +483,25 @@ async function resultOf(
 			isBase64Encoded,
 		} satisfies AlbResult;
 	}
-	// Without multi-value headers, an ALB result holds one value per header.
-	const [first, ...dropped] = cookies;
-	if (first !== undefined) headers["set-cookie"] = first;
-	if (dropped.length > 0) {
-		console.warn(
-			`lambdaHandler: the response sets ${cookies.length} cookies and the target group of the ALB has no multi-value headers, so only the first is sent. Enable lambda.multi_value_headers.enabled on the target group.`,
-		);
+	// Without multi-value headers, an ALB result holds one value per header:
+	// several cookies cannot be sent, and sending one of them would break a
+	// session in silence. Fail loudly, naming the setting.
+	if (cookies.length > 1) {
+		return {
+			statusCode: 500,
+			statusDescription: "500 Internal Server Error",
+			headers: { "content-type": "application/problem+json" },
+			body: JSON.stringify({
+				type: "about:blank",
+				title: "Internal Server Error",
+				status: 500,
+				detail: `The response sets ${cookies.length} cookies and the target group of the ALB has no multi-value headers, so they cannot all be sent. Enable lambda.multi_value_headers.enabled on the target group.`,
+			}),
+			isBase64Encoded: false,
+		} satisfies AlbResult;
 	}
+	const [cookie] = cookies;
+	if (cookie !== undefined) headers["set-cookie"] = cookie;
 	return {
 		statusCode,
 		statusDescription,
@@ -553,6 +569,14 @@ export function lambdaHandler(
 				? options.requestId.toLowerCase()
 				: REQUEST_ID_HEADER;
 	const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+	if (!Number.isSafeInteger(maxBodyBytes) || maxBodyBytes <= 0) {
+		throw new InvalidLambdaHandlerOptions({
+			source: "lambdaHandler",
+			details: {
+				reason: `maxBodyBytes must be an integer greater than 0; got ${String(maxBodyBytes)}.`,
+			},
+		});
+	}
 	const start = options.start;
 	// Kept across the invocations of one execution environment.
 	let starting: Promise<unknown> | undefined;

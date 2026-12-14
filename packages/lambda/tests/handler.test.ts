@@ -4,6 +4,7 @@ import {
 	type AlbResult,
 	type ApiGatewayV1Result,
 	type ApiGatewayV2Result,
+	InvalidLambdaHandlerOptions,
 	type LambdaContext,
 	type LambdaEvent,
 	type LambdaResult,
@@ -368,7 +369,7 @@ describe("lambdaHandler: details (#332)", () => {
 		}
 	});
 
-	test("without multi-value headers on the ALB, only the first cookie is sent, with a warning (#332)", async () => {
+	test("without multi-value headers on the ALB, several cookies are a 500 naming the setting (#332)", async () => {
 		const warn = console.warn;
 		const warnings: unknown[] = [];
 		console.warn = (...args: unknown[]) => warnings.push(args);
@@ -377,12 +378,51 @@ describe("lambdaHandler: details (#332)", () => {
 				await fixture("alb", "session"),
 				contextOf(),
 			)) as AlbResult;
+			expect(result.statusCode).toBe(500);
+			expect(result.statusDescription).toBe("500 Internal Server Error");
 			expect(result.multiValueHeaders).toBeUndefined();
-			expect(result.headers?.["set-cookie"]).toStartWith("sid=s-1");
-			expect(warnings).toHaveLength(1);
+			expect(result.headers?.["set-cookie"]).toBeUndefined();
+			expect(result.headers?.["content-type"]).toBe("application/problem+json");
+			const problem = JSON.parse(result.body) as { detail: string };
+			expect(problem.detail).toContain("lambda.multi_value_headers.enabled");
+			expect(warnings).toHaveLength(0);
 		} finally {
 			console.warn = warn;
 		}
+	});
+
+	test("without multi-value headers on the ALB, one cookie is sent (#332)", async () => {
+		const handler = lambdaHandler({
+			fetch: () =>
+				new Response("{}", {
+					headers: {
+						"content-type": "application/json",
+						"set-cookie": "sid=s-1; Path=/; HttpOnly",
+					},
+				}),
+		});
+		const result = (await handler(
+			await fixture("alb", "session"),
+			contextOf(),
+		)) as AlbResult;
+		expect(result.statusCode).toBe(200);
+		expect(result.headers?.["set-cookie"]).toBe("sid=s-1; Path=/; HttpOnly");
+	});
+
+	test("maxBodyBytes must be an integer greater than 0 (#332)", () => {
+		const app = { fetch: () => new Response("") };
+		for (const maxBodyBytes of [
+			0,
+			-1,
+			1.5,
+			Number.NaN,
+			Number.POSITIVE_INFINITY,
+		]) {
+			expect(() => lambdaHandler(app, { maxBodyBytes })).toThrow(
+				InvalidLambdaHandlerOptions,
+			);
+		}
+		expect(() => lambdaHandler(app, { maxBodyBytes: 1_000_000 })).not.toThrow();
 	});
 
 	test("repeated Cookie headers of REST and ALB events are joined with '; ' (#332)", async () => {

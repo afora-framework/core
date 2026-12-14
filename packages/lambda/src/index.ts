@@ -18,7 +18,10 @@ export type {
 	LambdaResult,
 	LambdaSource,
 } from "./events";
-export { UnsupportedLambdaEvent } from "./exceptions";
+export {
+	InvalidLambdaHandlerOptions,
+	UnsupportedLambdaEvent,
+} from "./exceptions";
 export {
 	type FetchApp,
 	type LambdaBindings,

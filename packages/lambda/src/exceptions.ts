@@ -12,3 +12,11 @@ export const UnsupportedLambdaEvent = exceptionOf({
 	message: ({ reason }: { readonly reason: string }) =>
 		`lambdaHandler serves HTTP requests of API Gateway (REST or HTTP API), a function URL or an Application Load Balancer; ${reason}`,
 });
+
+/** The options of `lambdaHandler` are not valid (a `maxBodyBytes` that is not an integer greater than 0). */
+export const InvalidLambdaHandlerOptions = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "InvalidLambdaHandlerOptions",
+	message: ({ reason }: { readonly reason: string }) =>
+		`lambdaHandler: ${reason}`,
+});
