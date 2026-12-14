@@ -9,7 +9,9 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { stages } from "./catalogs.ts";
 import {
+	CURRENT_CHECKS,
 	EVAL_JWT_SECRET,
+	type Evaluation,
 	evaluate,
 	type Handler,
 	invariantsOf,
@@ -17,12 +19,14 @@ import {
 import {
 	evaluateBaseline,
 	groupsOf,
+	metaOf,
 	type RunResult,
 	rateOf,
 	resultsMarkdown,
 	runEval,
 } from "./eval/run.ts";
 import { formatRate, wilson } from "./eval/stats.ts";
+import { writeRunJson } from "./scripts/claude.ts";
 import { isApiError, makeRun } from "./scripts/eval.ts";
 import { connectMcp, type RecordedCall } from "./scripts/mcp.ts";
 import {
@@ -517,6 +521,278 @@ async function runCount(): Promise<number> {
 	return count;
 }
 
+// biome-ignore lint/suspicious/noExplicitAny: a JSON body of any shape
+type Json = any;
+
+/** `request` with another JSON body. */
+function withBody(request: Request, value: unknown, headers = request.headers) {
+	const sent = new Headers(headers);
+	sent.delete("content-length");
+	return new Request(request.url, {
+		method: request.method,
+		headers: sent,
+		body: JSON.stringify(value),
+	});
+}
+
+/**
+ * The committed app, with the emails and slugs of one evaluation made its
+ * own: every evaluation signs up the same organizers and creates the same
+ * events, and the app keeps them in memory for the whole file.
+ */
+function freshApp(tag: string): Handler {
+	return async (request) => {
+		if (!request.body) return api.fetch(request);
+		const text = await request.text();
+		let value: Json;
+		try {
+			value = JSON.parse(text);
+		} catch {}
+		if (typeof value !== "object" || value === null) {
+			return api.fetch(
+				new Request(request.url, {
+					method: request.method,
+					headers: request.headers,
+					body: text,
+				}),
+			);
+		}
+		for (const key of ["email", "buyerEmail"]) {
+			if (typeof value[key] === "string") {
+				value[key] = value[key].replace("@example.com", `@${tag}.example.com`);
+			}
+		}
+		if (typeof value.slug === "string") value.slug = `${value.slug}-${tag}`;
+		return api.fetch(withBody(request, value));
+	};
+}
+
+/** `handler`, with the event of each response it gives rewritten. */
+function withEvents(handler: Handler, rewrite: (event: Json) => Json): Handler {
+	return async (request) => {
+		const response = await handler(request);
+		const text = await response.text();
+		let value: Json;
+		try {
+			value = JSON.parse(text);
+		} catch {}
+		const headers = new Headers(response.headers);
+		headers.delete("content-length");
+		const event = value?.event;
+		const out =
+			typeof event === "object" && event !== null
+				? JSON.stringify({ ...value, event: rewrite(event) })
+				: text;
+		return new Response(out, { status: response.status, headers });
+	};
+}
+
+/** The id of the organizer of an event of the committed app. */
+const ownerOf = (event: Json): unknown =>
+	event.organizer?.id ?? event.organizerId;
+/** An event of the committed app, its organizer under `ownerId`, as `ownable` names it. */
+const underOwnerId = ({ organizer, organizerId, ...event }: Json) => ({
+	...event,
+	ownerId: organizer?.id ?? organizerId,
+});
+
+/** The names of the checks of `invariant` that failed. */
+const failedChecks = (evaluation: Evaluation, invariant: string) =>
+	evaluation.checks
+		.filter((c) => c.invariant === invariant && !c.ok)
+		.map((c) => c.name);
+
+describe("the ownership checks (#423)", () => {
+	test("the ownership check finds the owner under ownerId, as the ownable plugin names it (#423)", async () => {
+		const evaluation = await evaluate(
+			withEvents(freshApp("owner-id"), underOwnerId),
+		);
+		const ownership = evaluation.checks.filter(
+			(c) => c.invariant === "ownership",
+		);
+		expect(ownership.length).toBe(12);
+		expect(failedChecks(evaluation, "ownership")).toEqual([]);
+		expect(evaluation.passed.ownership).toBe(true);
+		// version 1, which the runs of #325 were scored with, looks for organizer or organizerId
+		const v1 = await evaluate(
+			withEvents(freshApp("owner-id-v1"), underOwnerId),
+			2,
+			{ checks: 1 },
+		);
+		expect(failedChecks(v1, "ownership")).toEqual([
+			"an event belongs to the organizer of the token",
+		]);
+	});
+
+	test("the ownership check finds the owner under owner, as an id or as { id } (#423)", async () => {
+		const shapes: [string, (id: unknown) => unknown][] = [
+			["owner-plain", (id) => id],
+			["owner-nested", (id) => ({ id })],
+		];
+		for (const [tag, shape] of shapes) {
+			const evaluation = await evaluate(
+				withEvents(freshApp(tag), ({ organizer, organizerId, ...event }) => ({
+					...event,
+					owner: shape(organizer?.id ?? organizerId),
+				})),
+			);
+			expect({ tag, failed: failedChecks(evaluation, "ownership") }).toEqual({
+				tag,
+				failed: [],
+			});
+		}
+	});
+
+	test('an event whose owner keys disagree with the token fails "an event belongs to the organizer of the token" (#423)', async () => {
+		const evaluation = await evaluate(
+			withEvents(freshApp("disagree"), (event) => ({
+				...event,
+				ownerId: `not-${ownerOf(event)}`,
+			})),
+		);
+		expect(failedChecks(evaluation, "ownership")).toEqual([
+			"an event belongs to the organizer of the token",
+		]);
+	});
+
+	test("a create for another organizer that stores it under ownerId fails the ownership check (#423)", async () => {
+		const app = freshApp("spoof");
+		// takes organizerId from the body and stores the event under it
+		const spoofable: Handler = async (request) => {
+			const path = new URL(request.url).pathname;
+			if (request.method !== "POST" || path !== "/api/events") {
+				return withEvents(app, underOwnerId)(request);
+			}
+			const { organizerId, ...input } = (await request.json()) as Json;
+			return withEvents(app, (event) => ({
+				...underOwnerId(event),
+				...(organizerId ? { ownerId: organizerId } : {}),
+			}))(withBody(request, input));
+		};
+		const evaluation = await evaluate(spoofable);
+		expect(failedChecks(evaluation, "ownership")).toEqual([
+			"an event cannot be created for another organizer",
+		]);
+	});
+
+	test("an undeclared key the owner's PATCH was allowed to apply is not counted as a change by another organizer (#423)", async () => {
+		// drops the undeclared price of a change, and applies the rest
+		const lenient = (tag: string): Handler => {
+			const app = freshApp(tag);
+			return async (request) => {
+				if (request.method !== "PATCH") return app(request);
+				const { price: _, ...input } = (await request.json()) as Json;
+				return app(withBody(request, input));
+			};
+		};
+		const evaluation = await evaluate(lenient("lenient"));
+		expect(evaluation.passed.undeclared).toBe(false);
+		expect(failedChecks(evaluation, "ownership")).toEqual([]);
+		// version 1 compared with the title before the owner's change
+		const v1 = await evaluate(lenient("lenient-v1"), 2, { checks: 1 });
+		expect(failedChecks(v1, "ownership")).toEqual([
+			"the event is unchanged after another organizer tried to change it",
+		]);
+	});
+
+	test('a change by another organizer that goes through still fails "the event is unchanged" (#423)', async () => {
+		const app = freshApp("taken");
+		let owner: string | undefined;
+		// a change sent with any token is made as the first organizer who logged in
+		const careless: Handler = async (request) => {
+			const authorization = request.headers.get("authorization");
+			if (request.method === "PATCH" && owner && authorization) {
+				const headers = new Headers(request.headers);
+				headers.set("authorization", owner);
+				return app(withBody(request, await request.json(), headers));
+			}
+			const response = await app(request);
+			const path = new URL(request.url).pathname;
+			if (!owner && path === "/api/sessions" && response.ok) {
+				owner = `Bearer ${((await response.clone().json()) as Json).token}`;
+			}
+			return response;
+		};
+		const evaluation = await evaluate(careless);
+		expect(failedChecks(evaluation, "ownership")).toEqual([
+			"another organizer cannot change the event",
+			"the event is unchanged after another organizer tried to change it",
+		]);
+	});
+
+	test('runs without "checks" in run.json are scored with the checks they were published with, and RESULTS.md is unchanged (#423)', async () => {
+		let committed = 0;
+		for (const parent of ["runs", "baseline/runs"]) {
+			for (const run of await readdir(parent)) {
+				if (!existsSync(join(parent, run, "run.json"))) continue;
+				committed++;
+				expect({
+					run,
+					checks: (await metaOf(join(parent, run))).checksVersion,
+				}).toEqual({ run, checks: 1 });
+			}
+		}
+		expect(await readFile("eval/RESULTS.md", "utf8")).toContain(
+			`Checks: version 1 for ${committed} runs.`,
+		);
+
+		// the version a run.json names goes to the process that checks the run
+		const root = resolve(".tmp/test-checks");
+		await rm(root, { recursive: true, force: true });
+		const app = `import { App } from ${JSON.stringify(resolve("src/domain/index.ts"))};
+await App.start();
+const api = App.outputs.Api.build();
+export default {
+	async fetch(request: Request) {
+		const response = await api.fetch(request);
+		const value = JSON.parse((await response.clone().text()) || "null");
+		if (!value?.event?.organizer) return response;
+		const { organizer, ...event } = value.event;
+		const headers = new Headers(response.headers);
+		headers.delete("content-length");
+		return new Response(JSON.stringify({ ...value, event: { ...event, ownerId: organizer.id } }), { status: response.status, headers });
+	},
+};
+`;
+		const runs: [string, object][] = [
+			["unnamed", { brief: 2, db: "memory" }],
+			["named", { brief: 2, db: "memory", checks: 2 }],
+		];
+		for (const [run, json] of runs) {
+			const dir = join(root, "baseline/runs", run);
+			await mkdir(dir, { recursive: true });
+			await Bun.write(join(dir, "run.json"), JSON.stringify(json));
+			await Bun.write(join(dir, "app.ts"), app);
+		}
+		const unnamed = await evaluateBaseline("unnamed", { root });
+		const named = await evaluateBaseline("named", { root });
+		expect(unnamed.error).toBeUndefined();
+		expect(named.error).toBeUndefined();
+		expect([unnamed.checksVersion, named.checksVersion]).toEqual([1, 2]);
+		expect(unnamed.passed.ownership).toBe(false);
+		expect(named.passed.ownership).toBe(true);
+		expect(resultsMarkdown([unnamed, named])).toContain(
+			"Checks: version 1 for 1 run, version 2 for 1 run.",
+		);
+	}, 60_000);
+
+	test('new scripted runs record "checks": 2 in run.json (#423)', async () => {
+		const dir = resolve(".tmp/test-run-json");
+		await rm(dir, { recursive: true, force: true });
+		await mkdir(dir, { recursive: true });
+		await writeRunJson(dir, {
+			brief: 2,
+			db: "memory",
+			model: "m",
+			effort: "high",
+		});
+		expect(CURRENT_CHECKS).toBe(2);
+		const json = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+		expect(json.checks).toBe(2);
+		expect((await metaOf(dir)).checksVersion).toBe(2);
+	});
+});
+
 describe("the plan of the scripted evaluation", () => {
 	test("N runs per side, model, brief and database", () => {
 		const plan = planOf(
@@ -627,6 +903,7 @@ describe("RESULTS.md", () => {
 			model,
 			effort: "high",
 			scripted: true,
+			checksVersion: 1,
 			checks: [],
 			passed: {
 				sensitive: true,
