@@ -8,6 +8,10 @@
 - The guide, the `transaction` description of `afora.schema.json`, [Commands](docs/commands.md), [Repositories](docs/repositories.md), [afora.json](docs/afora-json.md) and the [Drizzle provider](packages/drizzle/README.md#transactions) say that a use case that reads and then writes on what it read (a count against a limit) belongs in a command with `transaction: true`, and what each provider isolates: in memory and on a synchronous SQLite driver calls run one at a time; on Postgres and MySQL they run at the default isolation of the database, so a limit there needs a unique key or code, as on an asynchronous SQLite driver (libsql), whose transactions the provider does not run one at a time; DynamoDB refuses the flag (#425).
 - `afora_docs` with `search` cuts each line it returns between words, around the first match outside a code span when there is one, so a match in prose is shown with its sentence (#425).
 
+### Fixes
+
+- Under `strictSteps`, a `change` step with `ifPresent: true` takes a value that may be `undefined`, such as an optional field of the input, as validation and the run already did: the code generated from such a spec now type-checks. Without `ifPresent`, or with `ifPresent: false`, the value must still be defined (#428).
+
 ## 27.1.0-beta.4 — 2026-12-14
 
 Code mode on the server, experimental: `execute_code` in `@afora/mcp/experimental` runs the code an agent wrote in a sandbox Worker on Cloudflare, with no network, calls each tool as the caller of `execute_code` would, needs an authenticated caller by default and stops at limits of time, memory, calls, input and result, with a contract kit for any executor (#317).
