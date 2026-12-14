@@ -148,7 +148,7 @@ function configOf(options: SmtpMailOptions): SmtpConfig {
  *
  * const mail = smtpMail({
  * 	host: "smtp.example.com",
- * 	from: "Shop <no-reply@shop.example>",
+ * 	from: { name: "Shop", address: "no-reply@shop.example" },
  * 	auth: { user: { env: "SMTP_USER" }, pass: { env: "SMTP_PASS" } },
  * });
  * ```
