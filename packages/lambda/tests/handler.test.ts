@@ -245,9 +245,9 @@ describe("lambdaHandler: details (#332)", () => {
 		const websocket = {
 			requestContext: { routeKey: "$connect", eventType: "CONNECT" },
 		};
-		expect(handler(websocket as never, contextOf())).rejects.toBeInstanceOf(
-			UnsupportedLambdaEvent,
-		);
+		await expect(
+			handler(websocket as never, contextOf()),
+		).rejects.toBeInstanceOf(UnsupportedLambdaEvent);
 	});
 
 	test("a body larger than maxBodyBytes is a 413, without calling the app (#332)", async () => {
@@ -385,6 +385,91 @@ describe("lambdaHandler: details (#332)", () => {
 		}
 	});
 
+	test("repeated Cookie headers of REST and ALB events are joined with '; ' (#332)", async () => {
+		const seen: (string | null)[] = [];
+		const handler = lambdaHandler({
+			fetch: (request) => {
+				seen.push(request.headers.get("cookie"));
+				return new Response("");
+			},
+		});
+		for (const source of ["apigw-v1", "alb"]) {
+			const event = structuredClone(
+				await fixture(source, source === "alb" ? "me-multi" : "me"),
+			) as unknown as { multiValueHeaders: Record<string, string[]> };
+			const name = "Cookie" in event.multiValueHeaders ? "Cookie" : "cookie";
+			// An HTTP/2 client sends one cookie header per cookie.
+			event.multiValueHeaders[name] = ["sid=abc123", "theme=dark"];
+			await handler(event as unknown as LambdaEvent, contextOf());
+		}
+		expect(seen).toEqual(["sid=abc123; theme=dark", "sid=abc123; theme=dark"]);
+	});
+
+	test("a raw # in the query stays in the query, not a fragment (#332)", async () => {
+		let seen = "";
+		const handler = lambdaHandler({
+			fetch: (request) => {
+				seen = request.url;
+				return new Response("");
+			},
+		});
+		const event = structuredClone(await fixture("apigw-v2", "where")) as {
+			rawQueryString: string;
+		};
+		event.rawQueryString = "a=1#b&c=2";
+		await handler(event as unknown as LambdaEvent, contextOf());
+		const url = new URL(seen);
+		expect(url.hash).toBe("");
+		expect(url.searchParams.get("a")).toBe("1#b");
+		expect(url.searchParams.get("c")).toBe("2");
+	});
+
+	test("a body that is not UTF-8 is base64, whatever its type says (#332)", async () => {
+		const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00]);
+		const cases: (Record<string, string> | undefined)[] = [
+			undefined,
+			{ "content-type": "application/json" },
+		];
+		for (const headers of cases) {
+			const handler = lambdaHandler({
+				fetch: () => {
+					const response = new Response(bytes, { headers });
+					// A Uint8Array body gets no content-type of its own.
+					expect(response.headers.get("content-type")).toBe(
+						headers?.["content-type"] ?? null,
+					);
+					return response;
+				},
+			});
+			const result = await handler(
+				await fixture("apigw-v2", "where"),
+				contextOf(),
+			);
+			expect(result.isBase64Encoded, JSON.stringify(headers)).toBe(true);
+			expect(
+				Uint8Array.from(atob(result.body), (c) => c.charCodeAt(0)),
+			).toEqual(bytes);
+		}
+		// Text without a type stays text.
+		const plain = await lambdaHandler({
+			fetch: () => new Response(new TextEncoder().encode("olá")),
+		})(await fixture("apigw-v2", "where"), contextOf());
+		expect(plain.isBase64Encoded).toBe(false);
+		expect(plain.body).toBe("olá");
+	});
+
+	test("the bindings given to the app cannot be changed (#332)", async () => {
+		let bindings: unknown;
+		const handler = lambdaHandler({
+			fetch: (_request, given) => {
+				bindings = given;
+				return new Response("");
+			},
+		});
+		await handler(await fixture("alb", "where"), contextOf());
+		expect(Object.isFrozen(bindings)).toBe(true);
+	});
+
 	test("lambdaOf is undefined outside an invocation (#332)", () => {
 		expect(lambdaOf(undefined)).toBeUndefined();
 		expect(lambdaOf({ env: { event: {}, context: {} } })).toBeUndefined();
@@ -445,8 +530,7 @@ describe("lambdaHandler: start (#332)", () => {
 			},
 		);
 		const event = await fixture("function-url", "where");
-		expect(handler(event, contextOf())).rejects.toThrow("DATABASE_URL");
-		await Bun.sleep(0);
+		await expect(handler(event, contextOf())).rejects.toThrow("DATABASE_URL");
 		expect(called).toBe(0);
 		expect((await handler(event, contextOf())).statusCode).toBe(200);
 		await handler(event, contextOf());

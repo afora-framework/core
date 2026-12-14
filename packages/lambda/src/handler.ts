@@ -294,7 +294,9 @@ function requestOf(
 			"The Host of the request is not a valid host.",
 		);
 	}
-	const query = incoming.query === "" ? "" : `?${incoming.query}`;
+	// A raw `#` would end the query and start a fragment: keep it in the query.
+	const query =
+		incoming.query === "" ? "" : `?${incoming.query.replaceAll("#", "%23")}`;
 	let url: URL;
 	try {
 		url = new URL(`https://${host}${pathOf(incoming.path)}${query}`);
@@ -401,7 +403,12 @@ function isText(contentType: string | null): boolean {
 	);
 }
 
-/** The body of a response: text for text types, base64 for anything else. */
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/**
+ * The body of a response: text for text types (or no type) that are valid
+ * UTF-8, base64 for anything else, so bytes are never decoded lossily.
+ */
 async function bodyOf(
 	response: Response,
 	method: string,
@@ -411,12 +418,17 @@ async function bodyOf(
 	}
 	const bytes = new Uint8Array(await response.arrayBuffer());
 	if (bytes.byteLength === 0) return { body: "", isBase64Encoded: false };
-	const text =
+	if (
 		!response.headers.has("content-encoding") &&
-		isText(response.headers.get("content-type"));
-	return text
-		? { body: new TextDecoder().decode(bytes), isBase64Encoded: false }
-		: { body: encodeBase64(bytes), isBase64Encoded: true };
+		isText(response.headers.get("content-type"))
+	) {
+		try {
+			return { body: UTF8.decode(bytes), isBase64Encoded: false };
+		} catch {
+			// Not UTF-8 (a binary body without a type, or a wrong type): bytes.
+		}
+	}
+	return { body: encodeBase64(bytes), isBase64Encoded: true };
 }
 
 /** The result for `source` of a `Response`. */
@@ -585,7 +597,7 @@ export function lambdaHandler(
 			return resultOf(response, source, event, "POST");
 		}
 		await started();
-		const bindings: LambdaBindings = { event, context, source };
+		const bindings: LambdaBindings = Object.freeze({ event, context, source });
 		made.add(bindings);
 		const response = await app.fetch(request, bindings);
 		return resultOf(response, source, event, request.method);
