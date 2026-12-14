@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Code mode on the server, experimental (#317)
+
+- `@afora/mcp/experimental` has `codeModeTool(mcp, { executor, limits, logger, tracer })`: the tool `execute_code` (input `{ code: string }`) beside the tools of an `mcpTools` output, with `register`, `server` and `fetch` that serve both. An agent sends the body of an async function that calls the tools as functions, typed by `toTypeScript`, and gets back the one value it returns. `mcpTools` does not register it: it exists only when the host builds it.
+- Each tool function calls `mcp.call(name, input, extra)` with the `extra` of the caller of `execute_code`, so validation, `access` and masking apply to each inner call as to an outer one; a problem (the same 401 or 403 as outside) is thrown in the code as a `ToolError`. The code cannot choose another caller.
+- Limits with defaults: time (5 s), memory (64 MiB, as far as the executor can bound it), inner calls (50), result (64 KiB) and code (64 KiB). Exceeding one ends the execution with a 429 problem naming the limit; the host applies the time, call and result limits itself. Each execution and each inner call is logged and traced with the request of the outer call, with no input, result or code.
+- `Executor` is the interface of the sandbox. `cloudflareExecutor({ loader })` runs each execution in a new Worker of Cloudflare's Dynamic Worker Loader, with no network (`globalOutbound: null`), an empty `env`, the globals cut to `CODE_MODE_GLOBALS` and code that names `import` refused.
+- `@afora/mcp/testing` has `executorContract({ describe, it, expect }, create, options)`, the kit of an executor: functional cases, no network, file, module loading or code from strings, the globals against the allow-list, the four limits, hostile results and no call after the end. CI runs it against `cloudflareExecutor` on `workerd` with a Worker Loader binding (`bun run test:mcp:workerd`); `workerd` run locally enforces neither the CPU nor the memory limit, so those two cases run against an executor over Node written for the tests.
+- Experimental, outside the compatibility policy: promoted when the `/rc-hunt` of this surface closes with no open finding and the kit passes for `cloudflareExecutor` in CI. `docs/building-with-an-agent.md` now says where afora runs code an agent wrote, and only there. See [Code mode](packages/mcp/README.md#code-mode-experimental).
+
 ## 27.1.0-beta.3 — 2026-12-10
 
 ### Start a project: create-afora (#320)

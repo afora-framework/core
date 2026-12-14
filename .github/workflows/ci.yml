@@ -149,9 +149,15 @@ jobs:
       - run: bun install --frozen-lockfile
       # the packages build against the declarations of the built core
       - run: bun run build
+      # the code mode tests of mcp run an executor over Node (--permission)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
       - run: bun run test:codegen
       - run: bun run test:roundtrip
       - run: bun run test:mcp
+      # executorContract against cloudflareExecutor on workerd, with a Worker Loader binding (#317)
+      - run: bun run test:mcp:workerd
       - run: bun run test:hono
       - run: bun run test:fastify
       - run: bun run test:express
@@ -179,9 +185,6 @@ jobs:
       - run: bun run --cwd packages/create-afora build
       # create-afora makes each template from the tarballs of the builds above,
       # runs its check, generate and tests (DynamoDB Local above), and a smoke on Node 22
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
       - run: bun run test:create-afora
 
   build:

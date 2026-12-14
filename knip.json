@@ -87,9 +87,13 @@
 				"src/cli.ts",
 				"src/bin.ts",
 				"src/extract-child.ts",
-				"tests/**/*.test.ts"
+				"src/experimental.ts",
+				"src/testing.ts",
+				"tests/**/*.test.ts",
+				"tests/workerd/parent.ts"
 			],
-			"project": ["src/**/*.ts", "tests/**/*.ts"]
+			"project": ["src/**/*.ts", "tests/**/*.ts"],
+			"ignoreDependencies": ["workerd"]
 		},
 		"packages/payments": {
 			"entry": [
