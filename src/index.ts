@@ -541,6 +541,7 @@ export type {
 } from "./core/use-case/steps/types/check.interface";
 export type {
 	StepArgs,
+	StepCompareKind,
 	StepEnsureKind,
 	StepErrorDescription,
 	StepFindTarget,

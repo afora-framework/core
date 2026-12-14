@@ -6,6 +6,7 @@ import {
 	RESERVED_RECORD_KEYS,
 	stageKindOf,
 } from "@afora/core/adapters";
+import { ENSURE_KINDS, type EnsureKindInfo } from "./ensure-kinds";
 
 /** The key a versioned entity adds to its identity. */
 const VERSION_KEY = "version";
@@ -143,6 +144,8 @@ export interface Catalog {
 	readonly idStrategies: readonly IdStrategyInfo[];
 	/** The actions a repository can list, and the rule of each. */
 	readonly repositoryActions: readonly { action: string; rule: string }[];
+	/** The kinds of an `ensure` step: whether each takes `other`, and its rule. */
+	readonly ensureKinds: readonly EnsureKindInfo[];
 	/** The values of `ExceptionLayers`: what an exception's `layer` may be. */
 	readonly exceptionLayers: readonly string[];
 	/** Exceptions `@afora/core` exports: a use case may list them in `errors` and `ensure` them without declaring them. */
@@ -326,6 +329,7 @@ function build(): Catalog {
 				rule: "forEachPage(query, fn, { until? }) runs fn on each page of a findCursor query and gives { done, next?, pages, items }; until (a Date, epoch ms or a function) is checked between pages, and next is the after to resume from. Called from TypeScript, not a step. Needs no key, and a provider that reads by cursor.",
 			},
 		],
+		ensureKinds: ENSURE_KINDS,
 		exceptionLayers: Object.values(core.ExceptionLayers),
 		coreExceptions: exportsOf
 			.filter(

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Ordering checks in `ensure` (#426)
+
+- `ensure` takes four kinds that compare `value` with `other` in order: `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>). Both sides must be finite numbers or both `Date`s (compared by time); any other pair throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. `other` is required, as for `equals` and `notEquals`, in `useCaseOf`, in `afora.json` and under `strictSteps`. A guard on capacity is `find <repo>.count` and `ensure lessThan`, which keeps refusing once the count has passed the limit, where `notEquals` let it through. The check alone does not stop two concurrent calls from reading the same count: see `transaction: true` below (#425).
+- `StepEnsureKind` is wider, and the new `StepCompareKind` names the six kinds that take `other`. An exhaustive `switch` over `StepEnsureKind` in your code needs the four new cases. `afora.schema.json` lists the new kinds, `catalog().ensureKinds` lists every kind with whether it takes `other` and its rule, and the MCP guide, [Use cases](docs/use-cases.md) and [afora.json](docs/afora-json.md#a-count-against-a-limit) show the count guard.
+
 ### Owner keys and transactions in the guide (#424, #425)
 
 - The MCP guide (`afora://spec/guide`) says to name the owner key by the domain (`"organizerId": "id"` with `"owner": { "key": "organizerId", "context": "userId" }`) and that leaving `key` out means `ownerId`, the key `ownable` adds; the plugins line and the `plugins` description of `afora.schema.json` say so too (#424). [Standard use cases](docs/std-use-cases.md) has the same advice, with an example. No runtime changes: the checks of `owner` were already the same for any key.

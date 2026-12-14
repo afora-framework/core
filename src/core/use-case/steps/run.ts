@@ -35,6 +35,37 @@ const FORBIDDEN_METHODS = new Set([
 	"__lookupSetter__",
 ]);
 
+type Ordering = "lessThan" | "atMost" | "atLeast" | "greaterThan";
+
+/** Whether an ordering `ensure` passes, from the sign of `value - other`. */
+const ORDERINGS: { readonly [Kind in Ordering]: (sign: number) => boolean } = {
+	lessThan: (sign) => sign < 0,
+	atMost: (sign) => sign <= 0,
+	atLeast: (sign) => sign >= 0,
+	greaterThan: (sign) => sign > 0,
+};
+
+/** The point in order of an operand: a finite number, or the time of a valid `Date`. */
+function orderOf(operand: unknown): number | undefined {
+	if (typeof operand === "number") {
+		return Number.isFinite(operand) ? operand : undefined;
+	}
+	if (operand instanceof Date) {
+		const time = operand.getTime();
+		return Number.isNaN(time) ? undefined : time;
+	}
+	return undefined;
+}
+
+/** The sign of `value - other`, or `undefined` when they are not two numbers or two `Date`s. */
+function compared(value: unknown, other: unknown): number | undefined {
+	if (value instanceof Date !== other instanceof Date) return undefined;
+	const left = orderOf(value);
+	const right = orderOf(other);
+	if (left === undefined || right === undefined) return undefined;
+	return Math.sign(left - right);
+}
+
 function isRecordInstance(value: unknown): value is Record<string, unknown> {
 	return (
 		typeof value === "object" &&
@@ -136,14 +167,43 @@ export async function executeSteps(
 			bind(await (methods[action] as Method).call(methods, ...list(step.args)));
 		} else if (Object.hasOwn(step, "ensure")) {
 			const subject = value(step.value);
-			const passed = {
-				exists: subject !== undefined && subject !== null,
-				absent: subject === undefined || subject === null,
-				equals: sameValue(subject, value(step.other)),
-				notEquals: !sameValue(subject, value(step.other)),
-				true: subject === true,
-				false: subject === false,
-			}[step.ensure as string];
+			let passed: boolean;
+			switch (step.ensure) {
+				case "exists":
+					passed = subject !== undefined && subject !== null;
+					break;
+				case "absent":
+					passed = subject === undefined || subject === null;
+					break;
+				case "true":
+					passed = subject === true;
+					break;
+				case "false":
+					passed = subject === false;
+					break;
+				case "equals":
+					passed = sameValue(subject, value(step.other));
+					break;
+				case "notEquals":
+					passed = !sameValue(subject, value(step.other));
+					break;
+				case "lessThan":
+				case "atMost":
+				case "atLeast":
+				case "greaterThan": {
+					const order = compared(subject, value(step.other));
+					if (order === undefined) {
+						invalid(
+							`ensure "${String(step.ensure)}" compares two finite numbers or two Dates.`,
+							"invalid_comparison",
+						);
+					}
+					passed = ORDERINGS[step.ensure as Ordering](order as number);
+					break;
+				}
+				default:
+					passed = false;
+			}
 			if (!passed) {
 				const Thrown = step.error as new (init: {
 					source: string;

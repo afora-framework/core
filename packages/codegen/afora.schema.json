@@ -2223,6 +2223,22 @@
 																			},
 																			{
 																				"type": "string",
+																				"const": "lessThan"
+																			},
+																			{
+																				"type": "string",
+																				"const": "atMost"
+																			},
+																			{
+																				"type": "string",
+																				"const": "atLeast"
+																			},
+																			{
+																				"type": "string",
+																				"const": "greaterThan"
+																			},
+																			{
+																				"type": "string",
 																				"const": "true"
 																			},
 																			{
@@ -2230,7 +2246,7 @@
 																				"const": "false"
 																			}
 																		],
-																		"description": "What to check; throws `error` when it fails."
+																		"description": "What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). The comparing kinds require `other`; the others refuse it."
 																	},
 																	"value": {
 																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."

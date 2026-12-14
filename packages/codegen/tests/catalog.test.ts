@@ -115,6 +115,25 @@ describe("catalog", () => {
 	test("is JSON", () => {
 		expect(JSON.parse(JSON.stringify(c))).toEqual(c);
 	});
+
+	test("catalog lists ensureKinds with other and rule (#426)", () => {
+		expect(c.ensureKinds.map((k) => [k.kind, k.other])).toEqual([
+			["exists", false],
+			["absent", false],
+			["true", false],
+			["false", false],
+			["equals", true],
+			["notEquals", true],
+			["lessThan", true],
+			["atMost", true],
+			["atLeast", true],
+			["greaterThan", true],
+		]);
+		for (const kind of c.ensureKinds)
+			expect(kind.rule.length).toBeGreaterThan(0);
+		const lessThan = c.ensureKinds.find((k) => k.kind === "lessThan");
+		expect(lessThan?.rule).toContain("invalid_comparison");
+	});
 });
 
 describe("specSchema", () => {
