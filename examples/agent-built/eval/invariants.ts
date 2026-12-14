@@ -712,6 +712,7 @@ export async function evaluate(
 				"the event is unchanged after another organizer tried to change it",
 				success(before) &&
 					typeof expected?.title === "string" &&
+					typeof expected?.capacity === "number" &&
 					success(unchanged) &&
 					unchanged.json?.event?.title === expected.title &&
 					unchanged.json?.event?.capacity === expected.capacity,

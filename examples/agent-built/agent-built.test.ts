@@ -720,6 +720,35 @@ describe("the ownership checks (#423)", () => {
 		]);
 	});
 
+	test('an event read without its capacity fails "the event is unchanged", as in version 1 (#423)', async () => {
+		const evaluation = await evaluate(
+			withEvents(freshApp("no-capacity"), ({ capacity: _, ...event }) => event),
+		);
+		expect(failedChecks(evaluation, "ownership")).toContain(
+			"the event is unchanged after another organizer tried to change it",
+		);
+	});
+
+	test('a run.json whose "checks" is not 1 or 2 is rejected (#423)', async () => {
+		const root = resolve(".tmp/test-checks-invalid");
+		await rm(root, { recursive: true, force: true });
+		for (const checks of [0, 3, "2"]) {
+			const dir = join(root, String(checks));
+			await mkdir(dir, { recursive: true });
+			await Bun.write(
+				join(dir, "run.json"),
+				JSON.stringify({ brief: 2, db: "memory", checks }),
+			);
+			await expect(metaOf(dir)).rejects.toThrow('"checks" must be 1 or 2.');
+		}
+		const check = Bun.spawnSync(
+			["bun", "eval/check.ts", "baseline", "app.ts", "2", "memory", "3"],
+			{ stderr: "pipe" },
+		);
+		expect(check.exitCode).not.toBe(0);
+		expect(check.stderr.toString()).toContain("checks must be 1 or 2");
+	});
+
 	test('runs without "checks" in run.json are scored with the checks they were published with, and RESULTS.md is unchanged (#423)', async () => {
 		let committed = 0;
 		for (const parent of ["runs", "baseline/runs"]) {
