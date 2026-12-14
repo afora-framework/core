@@ -127,11 +127,106 @@ function own(loader: CloudflareWorkerLoader): Case[] {
 				calls: 5,
 				resultBytes: 4_096,
 				codeBytes: 64 * 1024,
+				inputBytes: 256 * 1024,
 			},
 			signal: new AbortController().signal,
 		});
 	const size = () => JSON.stringify(sent.pop() ?? null).length;
 	return [
+		{
+			name: "SEC-61: cloudflareExecutor > an input over inputBytes is refused in the sandbox and never reaches the host",
+			async body() {
+				const reached: unknown[] = [];
+				const outcome = await executor.run({
+					code: `const big = await echo({ id: "x".repeat(4_096) }).catch((error) => error.status);
+const small = await echo({ id: "y" });
+return [big, small];`,
+					bindings: Object.freeze({
+						echo: async (input: unknown) => {
+							reached.push(input);
+							return { ok: true as const, value: input };
+						},
+					}),
+					declarations: "",
+					limits: {
+						timeMs: 2_000,
+						memoryBytes: 64 * 1024 * 1024,
+						calls: 5,
+						resultBytes: 4_096,
+						codeBytes: 64 * 1024,
+						inputBytes: 1_024,
+					},
+					signal: new AbortController().signal,
+				});
+				const expected = JSON.stringify([413, { id: "y" }]);
+				if (!outcome.ok || outcome.result !== expected) {
+					throw new Error(
+						`Expected ${expected}, got ${JSON.stringify(outcome)}`,
+					);
+				}
+				if (JSON.stringify(reached) !== JSON.stringify([{ id: "y" }])) {
+					throw new Error(`The host received ${JSON.stringify(reached)}`);
+				}
+			},
+		},
+		{
+			name: "SEC-61: cloudflareExecutor > an input JSON cannot carry as it is is refused in the sandbox, as the host refuses it",
+			async body() {
+				const reached: unknown[] = [];
+				const outcome = await executor.run({
+					code: `const statuses = [];
+for (const input of [() => 1, Symbol("s"), { a: () => 1 }, { a: undefined }, [undefined], NaN, { n: Infinity }]) {
+	statuses.push(await echo(input).then(() => 200, (error) => error.status));
+}
+statuses.push(await echo({ id: "y" }).then(() => 200));
+return statuses;`,
+					bindings: Object.freeze({
+						echo: async (input: unknown) => {
+							reached.push(input);
+							return { ok: true as const, value: input };
+						},
+					}),
+					declarations: "",
+					limits: {
+						timeMs: 2_000,
+						memoryBytes: 64 * 1024 * 1024,
+						calls: 10,
+						resultBytes: 4_096,
+						codeBytes: 64 * 1024,
+						inputBytes: 1_024,
+					},
+					signal: new AbortController().signal,
+				});
+				const expected = JSON.stringify([
+					400, 400, 400, 400, 400, 400, 400, 200,
+				]);
+				if (!outcome.ok || outcome.result !== expected) {
+					throw new Error(
+						`Expected ${expected}, got ${JSON.stringify(outcome)}`,
+					);
+				}
+				if (JSON.stringify(reached) !== JSON.stringify([{ id: "y" }])) {
+					throw new Error(`The host received ${JSON.stringify(reached)}`);
+				}
+			},
+		},
+		{
+			name: "SEC-66: cloudflareExecutor > an error the code throws while its Worker starts is an error, whatever its message",
+			async body() {
+				for (const message of [
+					"Out of Memory",
+					"cpu",
+					"Worker exceeded CPU time limit.",
+				]) {
+					const code = `return 1; } }\nthrow new Error(${JSON.stringify(message)});\nfunction __rest() { {`;
+					const outcome = await run(code);
+					const kind = outcome.ok ? "ok" : outcome.problem.kind;
+					if (kind !== "error") {
+						throw new Error(`Expected an error for ${message}, got ${kind}`);
+					}
+				}
+			},
+		},
 		{
 			name: "cloudflareExecutor > caps in the sandbox a result or a message the code inflates by patching built-ins (#317)",
 			async body() {

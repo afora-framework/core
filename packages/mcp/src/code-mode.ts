@@ -5,7 +5,10 @@ import { functionNamesOf, toTypeScript } from "./typescript";
 
 /**
  * The limits of one execution of `execute_code`. Exceeding one ends the
- * execution, and the call answers a problem.
+ * execution, and the call answers a problem. Inner calls already started
+ * are not rolled back: the answer waits for them a short while, and its
+ * problem counts them (`pendingCalls`, and `unsettledCalls` for those still
+ * running when it is sent).
  */
 export interface CodeModeLimits {
 	/** Wall-clock time of the execution, in milliseconds. */
@@ -18,6 +21,11 @@ export interface CodeModeLimits {
 	readonly resultBytes: number;
 	/** The code, in bytes (UTF-8). */
 	readonly codeBytes: number;
+	/**
+	 * The input of one inner call, as JSON text, in bytes (UTF-8). A larger
+	 * input never reaches the tool: the call answers a 413 problem.
+	 */
+	readonly inputBytes: number;
 }
 
 /** The limits a `codeModeTool` uses where none is given. */
@@ -27,6 +35,7 @@ export const DEFAULT_CODE_MODE_LIMITS: CodeModeLimits = Object.freeze({
 	calls: 50,
 	resultBytes: 64 * 1024,
 	codeBytes: 64 * 1024,
+	inputBytes: 256 * 1024,
 });
 
 /** The problem of a tool call, as `mcp.call` answers it (`problemOf`). */
@@ -211,7 +220,9 @@ export function moduleSyntaxIn(
 ):
 	| { readonly keyword: "import" | "export"; readonly line: number }
 	| undefined {
-	const match = /(?<![\w$.])(import|export)(?![\w$])/.exec(code);
+	// A keyword right after a single `.` is a property name (`a.import`);
+	// anywhere else it is refused.
+	const match = /(?<![\w$])(?<!(?<!\.)\.)(import|export)(?![\w$])/.exec(code);
 	if (!match) return undefined;
 	return {
 		keyword: match[1] as "import" | "export",
@@ -260,6 +271,43 @@ export function isPlainData(value: unknown, depth = 64): boolean {
 	}
 	return true;
 }
+
+/**
+ * Whether the JSON text of `value`, plain data (`isPlainData`), is surely
+ * over `max` bytes, from a lower bound of its size that stops as soon as it
+ * passes `max`: a host can refuse a large input before it copies it.
+ */
+function plainDataOver(value: unknown, max: number): boolean {
+	let size = 0;
+	const stack: unknown[] = [value];
+	while (stack.length > 0) {
+		const item = stack.pop();
+		if (typeof item === "string") size += item.length + 2;
+		else if (Array.isArray(item)) {
+			// Measured before its elements are stacked, so a large array is
+			// refused without a copy of it.
+			size += item.length + 1;
+			if (size > max) return true;
+			for (const element of item) stack.push(element);
+		} else if (typeof item === "object" && item !== null) {
+			for (const [key, element] of Object.entries(item)) {
+				size += key.length + 4;
+				if (size > max) return true;
+				stack.push(element);
+			}
+			size += 1;
+		} else size += 1;
+		if (size > max) return true;
+	}
+	return false;
+}
+
+/** The problem of an inner call whose input is over `inputBytes`. */
+export const inputLimitProblem = (inputBytes: number) => ({
+	title: "InputLimitExceeded",
+	status: 413,
+	detail: `The input is over ${inputBytes} bytes.`,
+});
 
 /** The text of the `ToolError` declaration the agent reads. */
 const TOOL_ERROR_DECLARATION = `/**
@@ -366,16 +414,32 @@ const TITLES: Readonly<Record<ExecutionProblemKind, string>> = {
 /** The longest message of a problem that reaches the agent. */
 const MAX_MESSAGE = 1_000;
 
+/**
+ * How long an execution that has ended waits for the inner calls it had
+ * started, before it answers.
+ */
+const SETTLE_GRACE_MS = 1_000;
+
 const errorResult = (problem: Obj): McpToolResult => ({
 	isError: true,
 	content: [{ type: "text", text: JSON.stringify(problem) }],
 });
 
-const problemOfExecution = (problem: ExecutionProblem): Obj => ({
+const problemOfExecution = (
+	problem: ExecutionProblem,
+	inFlight: { readonly pending: number; readonly unsettled: number } = {
+		pending: 0,
+		unsettled: 0,
+	},
+): Obj => ({
 	type: `urn:afora:code-mode:${problem.kind}`,
 	title: TITLES[problem.kind],
 	status: problem.kind === "error" ? 422 : 429,
 	detail: problem.message.slice(0, MAX_MESSAGE),
+	// Inner calls already started when the execution ended: they ran on and
+	// are not rolled back.
+	...(inFlight.pending > 0 ? { pendingCalls: inFlight.pending } : {}),
+	...(inFlight.unsettled > 0 ? { unsettledCalls: inFlight.unsettled } : {}),
 });
 
 const invalid = (detail: string): McpToolResult =>
@@ -593,6 +657,8 @@ export function codeModeTool(
 		let calls = 0;
 		let closed = false;
 		let exceeded: ExecutionProblem | undefined;
+		// The inner calls started and not yet settled.
+		const pending = new Set<Promise<BindingOutcome>>();
 		const bindings: Record<string, CodeModeBinding> = Object.create(null);
 		mcp.tools.forEach((tool, index) => {
 			const functionName = functionNames[index] as string;
@@ -624,6 +690,16 @@ export function codeModeTool(
 						},
 					};
 				}
+				const settled = callTool(call, input);
+				const forget = () => pending.delete(settled);
+				pending.add(settled);
+				settled.then(forget, forget);
+				return settled;
+			};
+			const callTool = async (
+				call: number,
+				input: unknown,
+			): Promise<BindingOutcome> => {
 				const inner = start(
 					tracer,
 					`mcp.call ${tool.name}`,
@@ -635,17 +711,26 @@ export function codeModeTool(
 					span,
 				);
 				let copy: unknown;
+				let over = false;
 				// Plain data only, checked before it is read: what reaches the
-				// tool is what JSON can carry.
+				// tool is what JSON can carry, up to `inputBytes`, measured
+				// before it is copied.
 				if (isPlainData(input ?? {})) {
+					over = plainDataOver(input ?? {}, limits.inputBytes);
 					try {
-						copy = JSON.parse(JSON.stringify(input ?? {}));
+						const text = over ? undefined : JSON.stringify(input ?? {});
+						over ||=
+							text === undefined ||
+							text.length > limits.inputBytes ||
+							bytesOf(text) > limits.inputBytes;
+						if (!over && text !== undefined) copy = JSON.parse(text);
 					} catch {
 						copy = undefined;
 					}
 				}
-				const result: McpToolResult =
-					copy === undefined
+				const result: McpToolResult = over
+					? errorResult(inputLimitProblem(limits.inputBytes))
+					: copy === undefined
 						? errorResult({
 								title: "InvalidInput",
 								status: 400,
@@ -710,6 +795,20 @@ export function codeModeTool(
 			controller.abort();
 		}
 		if (exceeded) outcome = { ok: false, problem: exceeded };
+		// A limit does not undo the inner calls already started: the answer
+		// waits for them (for a short while), so it comes after their effects.
+		const inFlight = { pending: pending.size, unsettled: 0 };
+		if (inFlight.pending > 0) {
+			let grace: ReturnType<typeof setTimeout> | undefined;
+			await Promise.race([
+				Promise.allSettled([...pending]),
+				new Promise((resolve) => {
+					grace = setTimeout(resolve, SETTLE_GRACE_MS);
+				}),
+			]);
+			clearTimeout(grace);
+			inFlight.unsettled = pending.size;
+		}
 
 		let result: McpToolResult;
 		if (outcome?.ok === true && typeof outcome.result === "string") {
@@ -719,10 +818,14 @@ export function codeModeTool(
 				outcome.result.length > limits.resultBytes ||
 				bytesOf(outcome.result) > limits.resultBytes;
 			let value: unknown;
+			let text = "";
 			let parsed = !over;
 			if (!over) {
+				// Parsed, then written again by this engine, which may give up
+				// on a value another engine wrote (too deep): not JSON here.
 				try {
 					value = JSON.parse(outcome.result);
+					text = JSON.stringify(value ?? null);
 				} catch {
 					parsed = false;
 				}
@@ -735,15 +838,14 @@ export function codeModeTool(
 						message: `The result is over ${limits.resultBytes} bytes.`,
 					},
 				};
-				result = errorResult(problemOfExecution(outcome.problem));
+				result = errorResult(problemOfExecution(outcome.problem, inFlight));
 			} else if (!parsed) {
 				outcome = {
 					ok: false,
 					problem: { kind: "error", message: "The result is not JSON." },
 				};
-				result = errorResult(problemOfExecution(outcome.problem));
+				result = errorResult(problemOfExecution(outcome.problem, inFlight));
 			} else {
-				const text = JSON.stringify(value ?? null);
 				result = isObject(value)
 					? { content: [{ type: "text", text }], structuredContent: value }
 					: { content: [{ type: "text", text }] };
@@ -758,7 +860,7 @@ export function codeModeTool(
 					? outcome.problem
 					: { kind: "error", message: "The executor gave no result." };
 			outcome = { ok: false, problem };
-			result = errorResult(problemOfExecution(problem));
+			result = errorResult(problemOfExecution(problem, inFlight));
 		}
 
 		const kind = outcome.ok ? "ok" : outcome.problem.kind;

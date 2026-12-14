@@ -4,8 +4,9 @@ import {
 	type Executor,
 	type ExecutorOutcome,
 	type ExecutorRequest,
-	moduleSyntaxIn,
+	inputLimitProblem,
 	isPlainData,
+	moduleSyntaxIn,
 } from "./code-mode";
 
 /**
@@ -53,6 +54,9 @@ export interface CloudflareExecutorOptions {
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
+const encoder = new TextEncoder();
+const bytesOf = (text: string) => encoder.encode(text).length;
+
 /** The longest message of a problem. */
 const MAX_MESSAGE = 1_000;
 
@@ -73,9 +77,10 @@ const messageOf = (error: unknown) => {
  * imported before the module of the code, so even code that breaks out of
  * its function into the module runs after the globals are gone.
  */
-function sandboxModuleOf(resultBytes: number): string {
+function sandboxModuleOf(resultBytes: number, inputBytes: number): string {
 	return `const ALLOWED = new Set(${JSON.stringify(CODE_MODE_GLOBALS)});
 const MAX_RESULT = ${resultBytes};
+const MAX_INPUT = ${inputBytes};
 const MAX_MESSAGE = ${MAX_MESSAGE};
 const stringify = JSON.stringify;
 const toText = String;
@@ -132,11 +137,45 @@ function messageOf(error) {
 	}
 }
 
+// What JSON text would drop or change quietly (a function, a symbol, an
+// undefined, NaN or an infinity) is refused, as the host refuses it.
+const NOT_PLAIN = create(null);
+function plainOnly(key, value) {
+	switch (typeof value) {
+		case "function":
+		case "symbol":
+		case "undefined":
+			throw NOT_PLAIN;
+		case "number":
+			if (value - value !== 0) throw NOT_PLAIN;
+	}
+	return value;
+}
+
+// An input crosses to the host as JSON text, written and measured here, so
+// the host never receives more than MAX_INPUT bytes of it.
+function inputTextOf(input) {
+	if (input === undefined) return undefined;
+	let text;
+	try {
+		text = stringify(input, plainOnly);
+	} catch (error) {
+		if (error === NOT_PLAIN) throw new ToolError({ title: "InvalidInput", status: 400, detail: "The input is not plain JSON data." });
+		throw new ToolError({ title: "InvalidInput", status: 400, detail: "The input is not JSON: " + messageOf(error) });
+	}
+	if (typeof text !== "string") throw new ToolError({ title: "InvalidInput", status: 400, detail: "The input is not JSON." });
+	// A string of n characters is at least n bytes in UTF-8.
+	if (text.length > MAX_INPUT || apply(encode, encoder, [text]).byteLength > MAX_INPUT) {
+		throw new ToolError({ title: "InputLimitExceeded", status: 413, detail: "The input is over " + MAX_INPUT + " bytes." });
+	}
+	return text;
+}
+
 export function toolsOf(names, call) {
 	const tools = create(null);
 	for (const name of names) {
 		tools[name] = async (input) => {
-			const outcome = await call(name, input);
+			const outcome = await call(name, inputTextOf(input));
 			if (outcome !== null && typeof outcome === "object" && outcome.ok === true) return outcome.value;
 			throw new ToolError(outcome !== null && typeof outcome === "object" && outcome.problem ? outcome.problem : { title: "InternalError", status: 500 });
 		};
@@ -193,6 +232,16 @@ function codeModuleOf(names: readonly string[], code: string): string {
 		names.length > 0 ? `const { ${names.join(", ")} } = __aforaTools;\n` : "";
 	return `export default async function (__aforaTools, ToolError) {\n${destructured}{\n${code}\n}\n}\n`;
 }
+
+/**
+ * The errors the platform itself raises when the sandbox Worker goes over
+ * its memory or CPU limit, matched whole: any other failure, the message of
+ * an error the code threw included, is an `error`.
+ */
+const MEMORY_LIMIT =
+	/^(?:[A-Za-z]*Error: )?(?:Worker (?:has )?exceeded (?:its )?memory limit|Memory limit exceeded)\.?$/i;
+const CPU_LIMIT =
+	/^(?:[A-Za-z]*Error: )?Worker (?:has )?exceeded (?:its )?CPU(?: time)? limit\.?$/i;
 
 const problem = (
 	kind: "time" | "memory" | "calls" | "result" | "error",
@@ -258,7 +307,7 @@ export function cloudflareExecutor(
 			let exceeded = false;
 			const call = async (
 				name: string,
-				input: unknown,
+				text: unknown,
 			): Promise<BindingOutcome> => {
 				if (settled) {
 					return {
@@ -296,16 +345,30 @@ export function cloudflareExecutor(
 						},
 					};
 				}
-				if (input !== undefined && !isPlainData(input)) {
-					return {
-						ok: false,
-						problem: {
-							title: "InvalidInput",
-							status: 400,
-							detail: "The input is not plain JSON data.",
-						},
-					};
+				// The input comes as the JSON text the sandbox wrote: measured
+				// before it is parsed, and plain data once parsed.
+				const notJson = {
+					ok: false,
+					problem: {
+						title: "InvalidInput",
+						status: 400,
+						detail: "The input is not plain JSON data.",
+					},
+				} as const;
+				if (text !== undefined && typeof text !== "string") return notJson;
+				if (
+					text !== undefined &&
+					(text.length > limits.inputBytes || bytesOf(text) > limits.inputBytes)
+				) {
+					return { ok: false, problem: inputLimitProblem(limits.inputBytes) };
 				}
+				let input: unknown;
+				try {
+					input = text === undefined ? undefined : JSON.parse(text);
+				} catch {
+					return notJson;
+				}
+				if (input !== undefined && !isPlainData(input)) return notJson;
 				try {
 					return await (
 						bindings[name] as (input: unknown) => Promise<BindingOutcome>
@@ -323,7 +386,7 @@ export function cloudflareExecutor(
 				mainModule: "index.js",
 				modules: {
 					"index.js": mainModuleOf(names),
-					"sandbox.js": sandboxModuleOf(limits.resultBytes),
+					"sandbox.js": sandboxModuleOf(limits.resultBytes, limits.inputBytes),
 					"code.js": codeModuleOf(names, code),
 				},
 				env: {},
@@ -380,8 +443,8 @@ export function cloudflareExecutor(
 					return problem("error", "The sandbox gave no result.");
 				} catch (error) {
 					const message = messageOf(error);
-					if (/memory/i.test(message)) return problem("memory", message);
-					if (/cpu/i.test(message)) return problem("time", message);
+					if (MEMORY_LIMIT.test(message)) return problem("memory", message);
+					if (CPU_LIMIT.test(message)) return problem("time", message);
 					return problem("error", message);
 				}
 			})();

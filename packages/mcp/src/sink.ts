@@ -371,6 +371,26 @@ interface ServedTool {
 	readonly annotations?: McpToolDefinition["annotations"];
 }
 
+/**
+ * The operation an authenticator is asked about for a call that names no
+ * operation (the HTTP gate, `execute_code`): the first served operation
+ * that requires access, else the first served one. Never an operation
+ * `include` leaves out.
+ */
+function probeOf(
+	operations: readonly OperationDescriptor[],
+	include: readonly string[] | undefined,
+): OperationDescriptor | undefined {
+	const served = include
+		? operations.filter((operation) => include.includes(operation.id))
+		: operations;
+	return (
+		served.find(
+			(operation) => operation.access && operation.access.public !== true,
+		) ?? served[0]
+	);
+}
+
 /** `register`, `server` and `fetch` over `tools` and `call`, as `mcpTools` serves them. */
 function serveOf(
 	{ options, operations, authenticator, requiredScopes }: ServeContext,
@@ -420,13 +440,7 @@ function serveOf(
 			);
 		}
 		if (authenticator) {
-			const probe =
-				operations.find(
-					(operation) =>
-						(!include || include.includes(operation.id)) &&
-						operation.access &&
-						operation.access.public !== true,
-				) ?? operations[0];
+			const probe = probeOf(operations, include);
 			let principal: Principal | null = null;
 			let refused = false;
 			try {
@@ -439,10 +453,7 @@ function serveOf(
 						})
 					: null;
 			} catch (error) {
-				if (
-					error instanceof Error &&
-					(error as { name?: string }).name !== "Unauthenticated"
-				) {
+				if (authenticatorFailed(error)) {
 					return problemResponse(500, "InternalError", "Internal error.");
 				}
 				refused = true;
@@ -514,6 +525,19 @@ export function serveWith(
 
 const served = new WeakMap<McpTools, ServeContext>();
 
+/**
+ * Whether what an authenticator threw is a failure (the 500 `InternalError`
+ * problem) rather than a refusal of the caller (401): anything not named
+ * `Unauthenticated`, whatever it is. The HTTP gate and `callerOf` share it.
+ */
+function authenticatorFailed(error: unknown): boolean {
+	try {
+		return (error as { name?: unknown } | null)?.name !== "Unauthenticated";
+	} catch {
+		return true;
+	}
+}
+
 const isPrincipal = (value: unknown): value is Principal =>
 	isObject(value) &&
 	typeof value.subject === "string" &&
@@ -523,8 +547,8 @@ const isPrincipal = (value: unknown): value is Principal =>
  * Who calls a tool of `mcp` that is not an operation (`execute_code`), asked
  * as an operation with an `access` asks: `extra.principal`, else the
  * authenticator of the sink over `extra.values`. No principal is the 401
- * problem such an operation answers; an authenticator that fails otherwise
- * is a 500. `undefined` for a value `mcpTools` did not build.
+ * problem such an operation answers; an authenticator that fails otherwise,
+ * whatever it throws, is the 500 `InternalError` problem of the HTTP gate. `undefined` for a value `mcpTools` did not build.
  */
 export async function callerOf(
 	mcp: McpTools,
@@ -544,13 +568,7 @@ export async function callerOf(
 		if (extra?.principal !== undefined) {
 			principal = extra.principal;
 		} else if (authenticator) {
-			const probe =
-				operations.find(
-					(operation) =>
-						(!include || include.includes(operation.id)) &&
-						operation.access &&
-						operation.access.public !== true,
-				) ?? operations[0];
+			const probe = probeOf(operations, include);
 			const values = extra?.values ?? {};
 			principal = probe
 				? await authenticator({
@@ -562,9 +580,15 @@ export async function callerOf(
 				: null;
 		}
 	} catch (error) {
-		if ((error as { name?: unknown } | null)?.name !== "Unauthenticated") {
+		if (authenticatorFailed(error)) {
+			// What the HTTP gate answers for the same failure.
 			return {
-				problem: { ...problemOf(error, { status: 500, statuses: {} }) },
+				problem: {
+					type: "about:blank",
+					title: "InternalError",
+					status: 500,
+					detail: "Internal error.",
+				},
 			};
 		}
 		principal = null;
