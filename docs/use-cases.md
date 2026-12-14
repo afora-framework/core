@@ -654,7 +654,7 @@ class HashOnly extends useCaseOf({
 
 ### Strict steps
 
-With `strictSteps: true`, TypeScript checks the steps written inline in `useCaseOf` as it checks a hand-written `execute`. The steps are read in order, each against the values in scope: the input, the context, the environments and the results of the earlier steps, typed (`find` gives what the repository method returns, `build` the instance, `change` the record, `invoke` and `run` what the method or function returns, awaited, `call` the response of the use case). An `ensure: "exists"` on a bound name removes `undefined` from it for the steps after.
+With `strictSteps: true`, TypeScript checks the steps written inline in `useCaseOf` as it checks a hand-written `execute`. The steps are read in order, each against the values in scope: the input, the context, the environments and the results of the earlier steps, typed (`find` gives what the repository method returns, `build` the instance, `change` the record, `invoke` and `run` what the method or function returns, awaited, `call` the response of the use case). An `ensure: "exists"` on a bound name removes `undefined` from it for the steps after. A `change` with `ifPresent: true` takes a value that may be `undefined`, such as an optional field of the input, since the step is skipped when the value is absent; without `ifPresent`, or with `ifPresent: false`, the value must be defined.
 
 <!-- docs:code continue -->
 <!-- docs:code expect-error: Type '"$input.emial"' is not assignable to type '"$input.email" | "$input.plainPassword" | "$input.name"'. Did you mean '"$input.email"'? -->

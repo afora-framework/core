@@ -1206,3 +1206,92 @@ export class Ahoy extends AhoyBase {
 		expect(codes(copy)).toEqual(["file_collision@useCases.GetUrl"]);
 	});
 });
+
+describe("change with ifPresent on an optional input", () => {
+	/** The shape of an update use case an agent wrote in an evaluation run. */
+	const events: Spec = {
+		version: 1,
+		name: "events",
+		output: { dir: "src/domain" },
+		provider: "inMemory",
+		properties: {
+			Capacity: { base: "integer", with: { min: 1 } },
+		},
+		entities: {
+			Event: {
+				fields: { title: "text", capacity: "Capacity" },
+				change: ["title", "capacity"],
+			},
+		},
+		repositories: {
+			Events: { entity: "Event", actions: ["findById", "create", "update"] },
+		},
+		exceptions: {
+			EventNotFound: { layer: "use-case", message: "No such event." },
+		},
+		useCases: {
+			UpdateEvent: {
+				input: {
+					fields: { id: "string", title: "text?", capacity: "Capacity?" },
+				},
+				response: { fields: { event: "Event" } },
+				dependencies: { events: "Events" },
+				errors: ["EventNotFound"],
+				implementation: {
+					steps: [
+						{ find: "events.findById", args: ["$input.id"], as: "event" },
+						{ ensure: "exists", value: "$event", error: "EventNotFound" },
+						{
+							change: "$event",
+							key: "title",
+							value: "$input.title",
+							ifPresent: true,
+						},
+						{
+							change: "$event",
+							key: "capacity",
+							value: "$input.capacity",
+							ifPresent: true,
+						},
+						{ update: "events", value: "$event", as: "saved" },
+						{ return: { event: "$saved" } },
+					],
+				},
+			},
+		},
+	};
+	let built: ReturnType<typeof build> | undefined;
+	const once = () => {
+		built ??= build(events, {});
+		return built;
+	};
+
+	test("a change with ifPresent on an optional input generates code that type-checks (#428)", async () => {
+		const { dir, domain } = await once();
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.output).toBe("");
+		expect(tsc.code).toBe(0);
+
+		const { Event } = domain;
+		const saved = await domain.App.repositories.Events.create(
+			new Event({ title: "Launch", capacity: 10 }),
+		);
+		const { UpdateEvent } = domain.App.useCases;
+		const kept = await new UpdateEvent({ id: saved.id }).execute();
+		expect(kept.event.title).toBe("Launch");
+		expect(kept.event.capacity).toBe(10);
+		const changed = await new UpdateEvent({
+			id: saved.id,
+			title: "Launch day",
+		}).execute();
+		expect(changed.event.title).toBe("Launch day");
+		expect(changed.event.capacity).toBe(10);
+	}, 120_000);
+
+	test("validate and the type check agree on change ifPresent (#428)", async () => {
+		expect(validateSpec(events)).toEqual([]);
+		const { dir } = await once();
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.code).toBe(0);
+	}, 120_000);
+});
