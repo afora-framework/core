@@ -6,6 +6,10 @@
 
 - The checks of `examples/agent-built` now have versions, and each run is scored with the version its `run.json` names (`"checks"`), version 1 when it names none. Version 2 fixes the two faults of the ownership check named in 27.1.0-beta.4: it finds the owner of an event under `organizer`, `organizerId`, `owner` or `ownerId` (an id or `{ id }`), and fails an event whose owner keys disagree; and it compares the event another organizer tried to change with the event its organizer read just before, so an undeclared key the organizer's own change was allowed to apply is counted under undeclared keys, not as a change by the other organizer. Runs made by the scripts from now on record `"checks": 2` (the runs of #415 included). The runs of #325 stay on version 1, so `eval/RESULTS.md` keeps the numbers as measured; it now says which version scored each run.
 
+### Fixes
+
+- Under `strictSteps`, a `change` step with `ifPresent: true` takes a value that may be `undefined`, such as an optional field of the input, as validation and the run already did: the code generated from such a spec now type-checks. Without `ifPresent`, or with `ifPresent: false`, the value must still be defined (#428).
+
 ## 27.1.0-beta.4 — 2026-12-14
 
 Code mode on the server, experimental: `execute_code` in `@afora/mcp/experimental` runs the code an agent wrote in a sandbox Worker on Cloudflare, with no network, calls each tool as the caller of `execute_code` would, needs an authenticated caller by default and stops at limits of time, memory, calls, input and result, with a contract kit for any executor (#317).

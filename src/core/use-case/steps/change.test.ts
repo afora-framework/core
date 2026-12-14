@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { blueprintOf } from "../../../index";
+import { blueprintOf, useCaseOf } from "../../../index";
 import {
+	InvalidCredentials,
 	invalidStep,
 	sample,
 	seedUser,
@@ -100,6 +101,44 @@ describe("change", () => {
 			nickname: "Bia",
 		}).execute()) as { user: User };
 		expect(changed.user.name).toBe("Bia");
+	});
+
+	test("a strict change with ifPresent changes the key only when the input has it (#428)", async () => {
+		const Input = blueprintOf((ctx) => ({
+			email: ctx.email,
+			newName: ctx.optional.string,
+		}));
+		const Users = usersRepository();
+		const seeded = await seedUser(Users);
+		class Rename extends useCaseOf({
+			name: "Rename",
+			blueprint: Input,
+			response: UserResponse,
+			dependencies: { users: Users },
+			errors: [InvalidCredentials],
+			strictSteps: true,
+			steps: [
+				{ find: "users.findByEmail", args: ["$input.email"], as: "found" },
+				{ ensure: "exists", value: "$found", error: InvalidCredentials },
+				{
+					change: "$found",
+					key: "name",
+					value: "$input.newName",
+					ifPresent: true,
+				},
+				{ update: "users", value: "$found", as: "saved" },
+				{ return: { user: "$saved" } },
+			],
+		}) {}
+		const kept = await new Rename({ email: sample.email }).execute();
+		expect(kept.user.name).toBe(seeded.name);
+		expect(kept.user.updatedAt).toEqual(seeded.updatedAt);
+		const changed = await new Rename({
+			email: sample.email,
+			newName: "Bia",
+		}).execute();
+		expect(changed.user.name).toBe("Bia");
+		expect(changed.user.updatedAt).not.toEqual(seeded.updatedAt);
 	});
 
 	test("ifPresent must be a boolean", () => {
