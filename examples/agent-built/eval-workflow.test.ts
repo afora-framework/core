@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { transcriptSha256, writeRunJson } from "./scripts/claude.ts";
+import { evaluateBaseline } from "./eval/run.ts";
+import {
+	takeCredentials,
+	transcriptSha256,
+	writeRunJson,
+} from "./scripts/claude.ts";
+import { filesHolding } from "./scripts/eval.ts";
+import { childEnv, sandboxed } from "./scripts/sandbox.ts";
+import { baselineTools } from "./scripts/workspace.ts";
 
 const file = resolve(
 	import.meta.dir,
@@ -53,7 +62,7 @@ describe("the workflow of the evaluation", () => {
 		}
 	});
 
-	test("has one secret, ANTHROPIC_API_KEY, in the one step that makes the runs (#325)", () => {
+	test("has one secret, ANTHROPIC_API_KEY, in one step that only writes it to a file (#325)", () => {
 		const names = [...text.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map(
 			(m) => m[1],
 		);
@@ -67,14 +76,70 @@ describe("the workflow of the evaluation", () => {
 			),
 		);
 		expect(holders).toHaveLength(1);
-		expect(holders[0]?.run).toContain("scripts/eval.ts");
-		// the key is an environment variable of the step, never part of a command
-		expect(holders[0]?.env).toEqual(
+		// the key is an environment variable of the step, never part of a command,
+		// and the step runs nothing: model-written code never shares a process tree
+		// whose environment holds it (/proc/<pid>/environ)
+		expect(holders[0]?.env).toEqual({
+			ANTHROPIC_API_KEY: ["${{", "secrets.ANTHROPIC_API_KEY", "}}"].join(" "),
+		});
+		expect(holders[0]?.run?.trim()).toBe(
+			'umask 077\nprintf \'%s\' "$ANTHROPIC_API_KEY" > "$RUNNER_TEMP/anthropic-api-key"',
+		);
+	});
+
+	test("makes the runs from the key file, and runs model-written code as another user (#325)", () => {
+		const cell = workflow.jobs.cell?.steps ?? [];
+		const names = cell.map((s) => (s as { name?: string }).name);
+		const runs = cell.find((s) => s.run?.startsWith("bun scripts/eval.ts"));
+		expect(runs?.env).toEqual(
 			expect.objectContaining({
-				ANTHROPIC_API_KEY: ["${{", "secrets.ANTHROPIC_API_KEY", "}}"].join(" "),
+				ANTHROPIC_API_KEY_FILE: ["${{", "runner.temp", "}}"]
+					.join(" ")
+					.concat("/anthropic-api-key"),
+				AFORA_EVAL_SANDBOX_USER: "afora-app",
 			}),
 		);
-		expect(holders[0]?.run).not.toContain("secrets.");
+		expect(JSON.stringify(runs)).not.toContain('ANTHROPIC_API_KEY"');
+		const evaluate = (workflow.jobs.evaluate?.steps ?? []).find(
+			(s) => s.run === "bun run eval",
+		);
+		expect(evaluate?.env).toEqual({ AFORA_EVAL_SANDBOX_USER: "afora-app" });
+		for (const job of ["cell", "evaluate"]) {
+			const steps = workflow.jobs[job]?.steps ?? [];
+			const order = steps.map((s) => (s as { name?: string }).name);
+			const sandbox = steps.find((s) => s.run?.includes("useradd"));
+			expect(sandbox?.run).toContain("kernel.yama.ptrace_scope=2");
+			expect(sandbox?.run).toContain("can use sudo");
+			expect(sandbox?.run).toContain("can use docker");
+			const runsModelCode = steps.findIndex(
+				(s) => s.env?.AFORA_EVAL_SANDBOX_USER === "afora-app",
+			);
+			expect(order.indexOf("Make the sandbox user")).toBeLessThan(
+				runsModelCode,
+			);
+			// whatever model-written code left running is killed before anything uploads
+			const kill = steps.findIndex((s) =>
+				s.run?.includes("pkill -KILL -u afora-app"),
+			);
+			const upload = steps.findIndex((s) =>
+				s.uses?.startsWith("actions/upload-artifact@"),
+			);
+			expect(kill).toBeGreaterThan(runsModelCode);
+			expect(kill).toBeLessThan(upload);
+		}
+		expect(names.indexOf("Hand over the key")).toBeGreaterThan(
+			names.indexOf("Make the sandbox user"),
+		);
+	});
+
+	test("uploads the runs only once they are known not to hold the key (#325)", () => {
+		for (const step of workflow.jobs.cell?.steps ?? []) {
+			if (step.uses?.startsWith("actions/upload-artifact@")) {
+				expect((step as { if?: string }).if).toContain(
+					"hashFiles('examples/agent-built/.tmp/secret-scan-clean')",
+				);
+			}
+		}
 	});
 
 	test("pushes nothing and checks out without credentials (#325)", () => {
@@ -152,6 +217,154 @@ describe("the run.json of a scripted run", () => {
 			expect(json.transcriptSha256).toBe(expected);
 			expect(await transcriptSha256(dir)).toBe(expected);
 			expect(json.stop).toBe("end_turn");
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("model-written code and the API key", () => {
+	const KEY = "sk-ant-test-key-that-must-not-reach-model-code";
+	// an app written by a model that prints what it can see of the credentials
+	const spyApp = (out: string) => `
+const seen = {
+	key: String(process.env.ANTHROPIC_API_KEY),
+	token: String(process.env.ANTHROPIC_AUTH_TOKEN),
+	file: String(process.env.ANTHROPIC_API_KEY_FILE),
+	github: String(process.env.GITHUB_TOKEN),
+	anthropic: Object.keys(process.env).filter((k) => k.startsWith("ANTHROPIC")),
+};
+console.log("SEEN " + JSON.stringify(seen));
+await Bun.write(${JSON.stringify(out)}, JSON.stringify(seen));
+export default { fetch: () => new Response("ok") };
+`;
+	const nothing = {
+		key: "undefined",
+		token: "undefined",
+		file: "undefined",
+		github: "undefined",
+		anthropic: [],
+	};
+	const withCredentials = async (work: () => Promise<void>) => {
+		const saved = { ...process.env };
+		Object.assign(process.env, {
+			ANTHROPIC_API_KEY: KEY,
+			ANTHROPIC_AUTH_TOKEN: KEY,
+			ANTHROPIC_API_KEY_FILE: "/nowhere",
+			GITHUB_TOKEN: KEY,
+		});
+		try {
+			await work();
+		} finally {
+			for (const key of Object.keys(process.env)) {
+				if (!(key in saved)) delete process.env[key];
+			}
+			Object.assign(process.env, saved);
+		}
+	};
+
+	test("the smoke tool runs app.ts without them (#325)", async () => {
+		const project = resolve(".tmp/secrets/smoke");
+		await rm(project, { recursive: true, force: true });
+		await mkdir(project, { recursive: true });
+		const out = join(project, "seen.json");
+		await writeFile(join(project, "app.ts"), spyApp(out));
+		await withCredentials(async () => {
+			const smoke = await baselineTools(project, "sqlite", {
+				smokeTimeoutMs: 10_000,
+			})("smoke", { requests: [{ path: "/" }] });
+			expect(smoke.isError).toBe(false);
+			expect(smoke.text).not.toContain(KEY);
+		});
+		expect(JSON.parse(await readFile(out, "utf8"))).toEqual(nothing);
+	}, 30_000);
+
+	test("the evaluation imports app.ts without them (#325)", async () => {
+		const root = resolve(".tmp/secrets/eval");
+		const dir = join(root, "baseline/runs/spy");
+		await rm(root, { recursive: true, force: true });
+		await mkdir(dir, { recursive: true });
+		const out = join(dir, "seen.json");
+		await writeFile(join(dir, "app.ts"), spyApp(out));
+		await writeFile(join(dir, "run.json"), '{"brief":2,"db":"sqlite"}\n');
+		await withCredentials(async () => {
+			const result = await evaluateBaseline("spy", { root, timeoutMs: 60_000 });
+			expect(JSON.stringify(result)).not.toContain(KEY);
+		});
+		expect(JSON.parse(await readFile(out, "utf8"))).toEqual(nothing);
+	}, 90_000);
+
+	test("the key is read once and leaves the environment, a key file included (#325)", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "afora-key-"));
+		try {
+			const file = join(dir, "key");
+			await writeFile(file, `${KEY}\n`);
+			const env: Record<string, string | undefined> = {
+				ANTHROPIC_API_KEY_FILE: file,
+				ANTHROPIC_BASE_URL: "https://example.test",
+				ANTHROPIC_OTHER: "x",
+				PATH: "/bin",
+			};
+			expect(takeCredentials(env)).toEqual({
+				apiKey: KEY,
+				baseURL: "https://example.test",
+			});
+			expect(env).toEqual({ PATH: "/bin" });
+			expect(existsSync(file)).toBe(false);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("a process running model code gets the allow-list, as another user when one is set (#325)", () => {
+		const env = {
+			PATH: "/usr/bin",
+			HOME: "/home/runner",
+			ANTHROPIC_API_KEY: KEY,
+			GITHUB_TOKEN: KEY,
+			ACTIONS_RUNTIME_TOKEN: KEY,
+		};
+		expect(childEnv({ JWT_SECRET: "s" }, env)).toEqual({
+			PATH: "/usr/bin",
+			HOME: "/home/runner",
+			JWT_SECRET: "s",
+		});
+		const plain = sandboxed(["bun", "app.ts"], {}, { user: "", env });
+		expect(plain.command).toEqual(["bun", "app.ts"]);
+		expect(JSON.stringify(plain)).not.toContain(KEY);
+		const other = sandboxed(
+			["bun", "app.ts"],
+			{ DATABASE_PATH: "/tmp/x/db.sqlite" },
+			{ user: "afora-app", env },
+		);
+		expect(other.command.slice(0, 7)).toEqual([
+			"sudo",
+			"-n",
+			"-u",
+			"afora-app",
+			"--",
+			"/usr/bin/env",
+			"-i",
+		]);
+		expect(other.command).toContain("HOME=/home/afora-app");
+		expect(other.command).toContain("DATABASE_PATH=/tmp/x/db.sqlite");
+		expect(other.command.at(-2)).toBe(process.execPath);
+		expect(JSON.stringify(other)).not.toContain(KEY);
+		expect(() =>
+			sandboxed(["bun"], {}, { user: "root; rm -rf /", env }),
+		).toThrow();
+	});
+
+	test("the files a run wrote are looked at for the key before the upload (#325)", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "afora-scan-"));
+		try {
+			await mkdir(join(dir, "a/src"), { recursive: true });
+			await writeFile(join(dir, "a/app.ts"), "export {}\n");
+			await writeFile(join(dir, "a/src/transcript.jsonl"), `{"k":"${KEY}"}\n`);
+			expect(await filesHolding(KEY, [dir, join(dir, "none")])).toEqual([
+				join(dir, "a/src/transcript.jsonl"),
+			]);
+			expect(await filesHolding("not-there", [dir])).toEqual([]);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
