@@ -73,9 +73,13 @@ const api = App.outputs.Api.build();
 
 /** RESULTS.md with the ids, times and tokens of quoted bodies replaced, cut ones included. */
 function volatileOut(markdown: string): string {
+	// times are full ISO times, so the stamp of a run name (2026-12-14T18-25-07) is kept
 	return markdown
 		.replace(/eyJ[\w.-]*/g, "<token>")
-		.replace(/\d{4}-\d{2}-\d{2}T[\d:.]*Z?/g, "<time>")
+		.replace(
+			/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/g,
+			"<time>",
+		)
 		.replace(
 			/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
 			"<id>",
