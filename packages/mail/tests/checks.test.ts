@@ -130,6 +130,30 @@ describe("checkMail is a pure check of a message", () => {
 		]);
 	});
 
+	test("an address with a quoted local part is invalid_address: it would reach MAIL FROM and RCPT TO as is (#330)", () => {
+		for (const address of [
+			'"ana> NOTIFY=NEVER"@example.com',
+			'"ana b"@example.com',
+			'"ana\u0001"@example.com',
+			'"ana\x7f"@example.com',
+			'"ação"@example.com',
+			'"ana\u2028"@example.com',
+			'"ana,bob"@example.com',
+		]) {
+			expect(codesOf({ ...message, to: address })).toEqual(["invalid_address"]);
+			expect(codesOf({ ...message, from: address })).toEqual([
+				"invalid_address",
+			]);
+			expect(codesOf({ ...message, to: { name: "Ana", address } })).toEqual([
+				"invalid_address",
+			]);
+		}
+		// A domain in IDNA form is still an address.
+		expect(codesOf({ ...message, to: "ana@xn--bcher-kva.example" })).toEqual(
+			[],
+		);
+	});
+
 	test("reserved headers are refused in any case, Content-* by prefix (#330)", () => {
 		for (const name of [
 			"From",

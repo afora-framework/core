@@ -51,6 +51,15 @@ export type MailCheck =
 
 /** CR, LF or NUL: what turns a header into two. */
 const LINE_BREAK = /[\r\n\0]/;
+/**
+ * What an address may carry once the Std `email` property took it:
+ * printable ASCII with no space and no quote. The property also takes a
+ * quoted local part (`"a> b"@example.com`), with spaces, angle brackets,
+ * control characters and non-ASCII inside: written as is in `MAIL FROM:<>`,
+ * `RCPT TO:<>` and the headers, it would end the path early for a server
+ * that reads up to the first `>` and put 8-bit text in a header.
+ */
+const SAFE_ADDRESS = /^[!#-;=?-~]+$/;
 /** A header name of RFC 5322: printable ASCII but the colon, no space. */
 const HEADER_NAME = /^[!-9;-~]+$/;
 /** A media type `type/subtype`, without parameters. */
@@ -153,7 +162,7 @@ export function checkMail(
 		const text = line(raw, path, 254);
 		if (text === undefined) return undefined;
 		const parsed = Email.safeParse(text);
-		if (parsed.issues) {
+		if (parsed.issues || !SAFE_ADDRESS.test(parsed.value as string)) {
 			issue("invalid_address", path, `${where(path)} is not an email address.`);
 			return undefined;
 		}
