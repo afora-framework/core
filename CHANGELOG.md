@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-beta.5 — 2026-12-14
+
+The fixes and additions that came out of the agent-built evaluation. The ownership checks of the evaluation now have versions: version 2 finds the owner under the key the application chose and compares the event with the read just before the other organizer's change, and each run is scored with the version its `run.json` names, so the runs of #325 keep their numbers as measured (#423).
+
+`ensure` compares in order: `lessThan`, `atMost`, `atLeast` and `greaterThan`, on numbers or dates, so a count against a limit keeps refusing once the limit is passed (#426). `@afora/codegen` gives the warnings of a spec beside its issues, with one rule so far: a use case that checks what it read and then writes, in a command without `transaction: true`; `afora check`, `afora generate` and the MCP tools report them, and a warning never makes a spec invalid (#425).
+
+The MCP guide says to name the owner key by the domain, as `organizerId` (#424), and the guide and the docs say what `transaction: true` isolates on each provider, including where it does not hold a limit alone (#425). Under `strictSteps`, a `change` with `ifPresent` takes an optional value, and the code generated from it type-checks (#428).
 
 ### Warnings of a spec (#425)
 
