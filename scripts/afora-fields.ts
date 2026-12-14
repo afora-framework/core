@@ -21,6 +21,7 @@ export const CATALOG_PACKAGES: Readonly<Record<string, string>> = {
 	ws: "src/index.ts",
 	mcp: "src/index.ts",
 	payments: "src/std.ts",
+	mail: "src/smtp.ts",
 };
 
 const KEYS = ["providers", "stages", "policies", "services"] as const;
