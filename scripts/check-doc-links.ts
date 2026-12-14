@@ -14,9 +14,9 @@ const files = [
 	...new Bun.Glob("README.md").scanSync(root),
 	...new Bun.Glob("docs/**/*.md").scanSync(root),
 	...new Bun.Glob("packages/*/README.md").scanSync(root),
-	...new Bun.Glob("examples/**/README.md")
-		.scanSync(root)
-		.filter((file) => !file.includes("node_modules")),
+	...Array.from(new Bun.Glob("examples/**/README.md").scanSync(root)).filter(
+		(file) => !file.includes("node_modules"),
+	),
 ];
 
 /** The anchor GitHub gives a heading. */
