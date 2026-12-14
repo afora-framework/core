@@ -453,10 +453,7 @@ function serveOf(
 						})
 					: null;
 			} catch (error) {
-				if (
-					error instanceof Error &&
-					(error as { name?: string }).name !== "Unauthenticated"
-				) {
+				if (authenticatorFailed(error)) {
 					return problemResponse(500, "InternalError", "Internal error.");
 				}
 				refused = true;
@@ -528,6 +525,19 @@ export function serveWith(
 
 const served = new WeakMap<McpTools, ServeContext>();
 
+/**
+ * Whether what an authenticator threw is a failure (the 500 `InternalError`
+ * problem) rather than a refusal of the caller (401): anything not named
+ * `Unauthenticated`, whatever it is. The HTTP gate and `callerOf` share it.
+ */
+function authenticatorFailed(error: unknown): boolean {
+	try {
+		return (error as { name?: unknown } | null)?.name !== "Unauthenticated";
+	} catch {
+		return true;
+	}
+}
+
 const isPrincipal = (value: unknown): value is Principal =>
 	isObject(value) &&
 	typeof value.subject === "string" &&
@@ -537,8 +547,8 @@ const isPrincipal = (value: unknown): value is Principal =>
  * Who calls a tool of `mcp` that is not an operation (`execute_code`), asked
  * as an operation with an `access` asks: `extra.principal`, else the
  * authenticator of the sink over `extra.values`. No principal is the 401
- * problem such an operation answers; an authenticator that fails otherwise
- * is the 500 `InternalError` problem of the HTTP gate. `undefined` for a value `mcpTools` did not build.
+ * problem such an operation answers; an authenticator that fails otherwise,
+ * whatever it throws, is the 500 `InternalError` problem of the HTTP gate. `undefined` for a value `mcpTools` did not build.
  */
 export async function callerOf(
 	mcp: McpTools,
@@ -570,7 +580,7 @@ export async function callerOf(
 				: null;
 		}
 	} catch (error) {
-		if ((error as { name?: unknown } | null)?.name !== "Unauthenticated") {
+		if (authenticatorFailed(error)) {
 			// What the HTTP gate answers for the same failure.
 			return {
 				problem: {

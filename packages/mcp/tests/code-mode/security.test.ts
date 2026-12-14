@@ -394,6 +394,52 @@ describe("SEC-65: an authenticator that fails in execute_code", () => {
 	});
 });
 
+describe("SEC-65: the HTTP gate and execute_code read a throw the same way", () => {
+	const gateOf = async (code: ReturnType<typeof codeModeTool>) => {
+		const response = await code.fetch(
+			new Request("http://localhost/mcp", {
+				method: "POST",
+				headers: {
+					authorization: "Bearer x",
+					"content-type": "application/json",
+					accept: "application/json, text/event-stream",
+				},
+				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+			}),
+		);
+		return { status: response.status, body: await response.json() };
+	};
+
+	test("SEC-65: a thrown value that is not an Error is the InternalError problem in both", async () => {
+		for (const thrown of ["boom", { message: "no" }, undefined, null]) {
+			const mcp = build({
+				authenticator: () => {
+					throw thrown;
+				},
+			});
+			const code = codeModeTool(mcp, { executor: scripted(async () => 1) });
+			const problem = parse(await code.run({ code: "return 1;" }));
+			const gate = await gateOf(code);
+			expect(gate.status).toBe(500);
+			expect(problem).toEqual(gate.body);
+			expect(problem).toMatchObject({ title: "InternalError", status: 500 });
+		}
+	});
+
+	test("SEC-65: a throw named Unauthenticated is a 401 in both", async () => {
+		const mcp = build({
+			authenticator: () => {
+				throw { name: "Unauthenticated" };
+			},
+		});
+		const code = codeModeTool(mcp, { executor: scripted(async () => 1) });
+		const problem = parse(await code.run({ code: "return 1;" }));
+		const gate = await gateOf(code);
+		expect(gate.status).toBe(401);
+		expect(problem).toMatchObject({ status: 401 });
+	});
+});
+
 describe("SEC-66: how cloudflareExecutor names a failure of the sandbox", () => {
 	const kindOf = async (error: Error) => {
 		const outcome = await runCloudflare(
