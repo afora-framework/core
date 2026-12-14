@@ -361,7 +361,22 @@ function checkCli(file: string, line: number, bin: string, args: string[]) {
 		);
 		return;
 	}
-	for (const option of args.filter((arg) => arg.startsWith("-"))) {
+	// a quoted argument (`--run "bun --hot src/server.ts"`) is a value, not flags
+	const unquoted: string[] = [];
+	let quote: string | undefined;
+	for (const arg of args) {
+		if (quote) {
+			if (arg.endsWith(quote)) quote = undefined;
+			continue;
+		}
+		const open = /^["']/.exec(arg)?.[0];
+		if (open) {
+			if (arg.length === 1 || !arg.endsWith(open)) quote = open;
+			continue;
+		}
+		unquoted.push(arg);
+	}
+	for (const option of unquoted.filter((arg) => arg.startsWith("-"))) {
 		const name = option.split("=")[0] as string;
 		if (name === "--help" || name === "-h") continue;
 		if (!command.flags.has(name))

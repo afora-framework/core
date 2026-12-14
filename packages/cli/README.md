@@ -1,6 +1,6 @@
 # @afora/cli
 
-The command line of afora: one binary, `afora`, for every command. It checks and generates an [`afora.json`](../../docs/afora-json.md), extracts the spec of an application, keeps its schema lock, writes validators, clients and diagrams, sets up an agent, and runs the MCP server. Each command is run by the package that owns it, [`@afora/codegen`](../codegen/README.md) or [`@afora/mcp`](../mcp/README.md); this package parses the arguments, prints the usage and returns the exit code.
+The command line of afora: one binary, `afora`, for every command. It checks and generates an [`afora.json`](../../docs/afora-json.md), extracts the spec of an application, keeps its schema lock, writes validators, clients and diagrams, sets up an agent, writes a package for afora, watches the spec while you work, and runs the MCP server. Each command is run by the package that owns it, [`@afora/codegen`](../codegen/README.md) or [`@afora/mcp`](../mcp/README.md); this package parses the arguments, prints the usage and returns the exit code, and runs `new package` and `dev` itself.
 
 ```bash
 bun add @afora/core typebox
@@ -16,6 +16,7 @@ bun add -d @afora/cli
 afora check                          # validate afora.json
 afora generate                       # write the code into output.dir
 afora generate --check               # fail when the generated files differ from the spec
+afora dev --run "bun src/server.ts"  # check and generate on each change, and restart the server
 afora extract src/app.ts#App         # print the afora.json of an application
 afora schema lock src/app.ts#App     # write afora.lock.json
 afora schema check src/app.ts#App    # in CI: fail on a stale lock
@@ -23,6 +24,7 @@ afora validators --out web/src/validators
 afora client --from https://api.example.com/.afora/contracts
 afora diagram --view operations
 afora init --agent claude
+afora new package afora-provider-audit --kind provider   # a package that passes its contract test
 afora mcp --project .                # the MCP server, on stdio
 afora --version
 afora --help

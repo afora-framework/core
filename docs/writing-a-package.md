@@ -2,6 +2,8 @@
 
 A package for afora is code someone else installs and gives to an application: a repository provider, an HTTP sink, a stage, an event policy, a plugin, a property or a service. This page says which kind you are writing, which builder makes it, which entry to import from, which kit checks it, how an `afora.json` names it and what to call it. It links to the pages that explain each builder instead of repeating them. The rules a package keeps are in [VERSIONING.md](../VERSIONING.md#packages-built-on-afora).
 
+To start one, `afora new package <name> --kind provider|sink|service|property` writes a package that follows this page: the peers and their range, the keywords, the `"afora"` field, a `tsconfig.json` that builds with `tsc`, and a test that runs the kit of its kind and passes before you write any logic ([Command line](cli.md#afora-new-package)).
+
 ## The kinds
 
 | Kind | What it adds | Builder | Imports from | Kit | Catalog key |

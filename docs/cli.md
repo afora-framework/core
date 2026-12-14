@@ -1,6 +1,6 @@
 # Command line
 
-`afora`, from `@afora/cli`, is the command line of afora: one binary for every command. It parses the arguments and hands each command to the package that owns it, `@afora/codegen` for the spec and the code, `@afora/mcp` for the MCP server. It is published as ESM with a `node` shebang and runs on Node >= 22 or Bun >= 1.4.4. `@afora/core` and TypeBox are peer dependencies, so install them in the project:
+`afora`, from `@afora/cli`, is the command line of afora: one binary for every command. It parses the arguments and hands each command to the package that owns it, `@afora/codegen` for the spec and the code, `@afora/mcp` for the MCP server; `new package` and `dev` it runs itself. It is published as ESM with a `node` shebang and runs on Node >= 22 or Bun >= 1.4.4. `@afora/core` and TypeBox are peer dependencies, so install them in the project:
 
 ```bash
 bun add @afora/core typebox
@@ -15,7 +15,7 @@ The two binaries the packages had before, `afora-codegen` and `afora-mcp`, stay:
 
 This page is the reference of what each command takes, prints and returns. For the format of the spec, see [afora.json](afora-json.md), and for each issue code, the [troubleshooting](troubleshooting.md#afora-codegen-and-afora-mcp) table.
 
-**Exit codes.** `0` for success, `1` for a failure (an invalid spec, a refused file, a lock that is stale, a file that cannot be loaded, a package that is not installed), `2` for a command used wrongly: an unknown command, an unknown flag, a flag without its value, a wrong number of arguments (`extract` without its `<file.ts>#App`, `check` with two files), `schema` without `lock` or `check` or with a flag of the other one, and, as the package that runs the command decides, `extract` without `#Export`, `diagram` with an unknown `--view` or `--format`, `client` without `--from`, with a `--max-bytes` or `--timeout` that is not a whole number or a URL that is not `http(s)`, `init` without a known `--agent` or with an `--app` that is not `<path>#Export` (letters, digits and `_ . / @ -` in the path). A misuse prints the message and the usage of the command to standard error. With no command, or `--help`, `-h` or `help`, `afora` prints the usage to standard output and exits `0`; `afora <command> --help` prints the usage of that command.
+**Exit codes.** `0` for success, `1` for a failure (an invalid spec, a refused file, a lock that is stale, a file that cannot be loaded, a package that is not installed), `2` for a command used wrongly: an unknown command, an unknown flag, a flag without its value, a wrong number of arguments (`extract` without its `<file.ts>#App`, `check` with two files), `schema` without `lock` or `check` or with a flag of the other one, and, as the package that runs the command decides, `extract` without `#Export`, `diagram` with an unknown `--view` or `--format`, `client` without `--from`, with a `--max-bytes` or `--timeout` that is not a whole number or a URL that is not `http(s)`, `init` without a known `--agent` or with an `--app` that is not `<path>#Export` (letters, digits and `_ . / @ -` in the path), `dev` with an empty `--run`, and `new` without `package`, or with a `--kind` that is not one of its four (or without one when there is no terminal to ask in). A misuse prints the message and the usage of the command to standard error. With no command, or `--help`, `-h` or `help`, `afora` prints the usage to standard output and exits `0`; `afora <command> --help` prints the usage of that command.
 
 ## In a terminal
 
@@ -97,6 +97,7 @@ The colors follow the terminal: true color with `COLORTERM=truecolor` or `24bit`
 ```text
 afora check [afora.json] [--out dir] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
 afora generate [afora.json] [--out dir] [--check] [--max-bytes n] [--timeout ms] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+afora dev [afora.json] [--out dir] [--run "<command>"] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
 afora extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
 afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
 afora schema check <file.ts>#App [--lock afora.lock.json]
@@ -104,6 +105,7 @@ afora validators [afora.json | <file.ts>#App] [--out dir] [--allow-skipped] [--p
 afora client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
 afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
 afora init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
+afora new package <name> --kind provider|sink|service|property [--dir path] [--license]
 afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
 afora --version
 afora --help
@@ -186,6 +188,25 @@ Validates the spec like `check`, then writes the TypeScript.
 bunx afora generate --stages ./stages.ts
 bunx afora generate afora.json --out src/domain
 ```
+
+### afora dev
+
+Watches the spec and does what `check` and `generate` do on each change, and, with `--run`, restarts the command that serves the code. It is the loop of working from a spec in one terminal: edit `afora.json` (by hand, or through `afora_spec_upsert` of the MCP server), and the code and the server follow.
+
+```bash
+bunx afora dev
+bunx afora dev --run "bun --hot src/server.ts"
+bunx afora dev specs/afora.json --out src/domain --run "node dist/server.js"
+```
+
+- **What it watches.** The spec, every spec it `extends` by a path (at any depth), the modules of the catalog flags, the `package.json` of the project (where the catalogs of the packages come from, [Catalogs](#catalogs)) and, when the spec has `remotes`, their pin. It watches the directory of each file, so an editor that writes a temporary file and renames it over the spec is seen, and it gathers a burst of changes (100 ms) into one.
+- **On a change**, in order: `loadSpec`, `validateSpec`, `generate` and `writeGenerated` of `@afora/codegen`, as `check` and `generate` run them, with the same catalogs. An invalid spec prints its problems as `check` does (`path: [code] message`, then `invalid (3 problems)`), writes nothing and keeps the command running on the code it has. A file `generate` would refuse (one without the generated banner) prints `refused <path>: <reason>`, nothing is written, and the command is not restarted. The documents of `remotes` are read from their pin, never from the network: `afora generate` reads and pins them.
+- **`--run`.** The command is started once at the beginning and restarted after a generate that wrote or removed a file; when nothing changed on disk (`Everything is up to date.`) it keeps running. It is run by the shell of the platform as written: it is your own command line, never built from the spec. It runs in a process group (and session) of its own, and is stopped with SIGTERM to that group, then SIGKILL after 5 seconds, so a process it started does not outlive it, also when the command itself has already exited. Ctrl-C, SIGTERM and a closed terminal (SIGHUP) stop it before `dev` ends, and an error that ends `dev` kills the group. When it exits by itself, `dev` says so and starts it again after the next change that writes a file.
+- **Output.** One line per event: `changed afora.json`, `wrote <path>`, `removed <path>`, `refused <path>: <reason>`, `invalid (N problems)`, `restarted <command>`. In a terminal the lines are marked and colored; with `--json`, each is one JSON object on its own line (`{"event":"wrote","path":"src/domain/entities.ts"}`).
+- **The project.** It reads and watches only the directory of the spec and what is under it: a catalog module outside it exits `1` at the start, and an `extends` that resolves outside it is refused (`refused extends <ref>`) and nothing is generated until the spec changes. In a workspace (a `package.json` above the project with `workspaces`, or a `pnpm-workspace.yaml`), an `extends` that names a package may resolve anywhere inside the workspace, so a package hoisted to its `node_modules` or linked from another of its packages is followed; a relative path out of the project is still refused.
+- **Catalog modules** are imported again when they change, each time as a new module: the runtime keeps every copy until `dev` ends, and a module they import is not imported again. Restart `dev` after many changes to a catalog, or when a file a catalog imports changes.
+
+Exit `0` on Ctrl-C (or SIGTERM), once the command is stopped; `1` when there is no spec to read or a catalog module is outside the project; `2` for a command used wrongly. It runs on Node >= 22 and Bun.
 
 ### afora extract
 
@@ -289,6 +310,37 @@ Sets up an agent for the project in the current directory: the MCP entry of its 
 bunx afora init --agent claude --dry-run
 bunx afora init --agent claude --app src/domain/application.ts#App
 ```
+
+### afora new package
+
+Writes a package for afora: a repository provider, an HTTP sink, a service or a property. The package builds with `tsc`, passes the contract test of its kind with `bun test`, and, for the kinds a spec names, is found by `afora check` once a project installs it, all before you write any logic. It is a starting point that follows the rules of [Writing a package](writing-a-package.md).
+
+```bash
+bunx afora new package afora-provider-audit --kind provider
+bunx afora new package @acme/afora-koa --kind sink --dir packages/koa --license
+```
+
+| Flag        | What it does                                                                           |
+| ----------- | -------------------------------------------------------------------------------------- |
+| `<name>`    | the npm name of the package, `afora-<kind>-<name>` or `@<scope>/afora-<name>`          |
+| `--kind`    | `provider`, `sink`, `service` or `property`; without it, a terminal asks with a select |
+| `--dir`     | where to write it, under the current directory; the last part of the name by default   |
+| `--license` | adds `LICENSE` (MIT) and `"license": "MIT"`                                            |
+
+**What it writes.** For every kind: `package.json`, `tsconfig.json`, `src/index.ts`, `tests/contract.test.ts`, `README.md` (the install line and a usage block) and `.gitignore`, plus `LICENSE` with `--license`. The `package.json` is ESM, with `exports` and their types, `files`, `@afora/core` and `typebox` as `peerDependencies` (the range of [Packages built on afora](../VERSIONING.md#packages-built-on-afora): `>=27.1.0-beta.3 <28` from a prerelease of `afora`, `^27.1.0` from a release) and as `devDependencies` at the version of `afora`, the keywords `afora` and `afora-<kind>` (`afora-plugin` for a property), the scripts `build` and `typecheck` (`tsc`) and `test` (`bun test`), and the `"afora"` field codegen reads ([Catalogs](#catalogs)). The name in the code is the npm name without its scope, `afora-` and the kind, in camel case: `afora-provider-audit-log` gives the catalog name `auditLog` and the export `auditLogProvider`.
+
+| Kind       | `src/index.ts`                                                                                                              | The test                          | `"afora"` field                                          |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------- |
+| `provider` | a factory made with `providerOf` over a `Map`, with the query rules `selectRows` and `matchesQuery`, and its `capabilities` | `providerContract`                | `providers: [{ name, export: "<name>Provider" }]`        |
+| `sink`     | a sink made with `sinkOf` that serves HTTP through `compileRoutes`, with a standard `fetch(request)`                        | `httpProviderContract`            | `stages: [{ name, export: "<name>Sink", kind: "sink" }]` |
+| `service`  | an interface, an implementation in memory, the declaration `serviceOf`, and a builder made with `serviceFactoryOf`          | `serviceContract`, with two cases | `services: [{ name, export: "<name>Service" }]`          |
+| `property` | a property made with `propertyOf`, and a `blueprintPluginOf` that adds it to `ctx`                                          | `propertyContract`                | none: a property is code the application imports         |
+
+`src/` follows the rule of the core: no `node:` import, `Buffer` or Bun API, so the package loads on Node, Bun and Workers; its `tsconfig.json` gives it no Node or Bun types.
+
+**What it refuses**, with exit `1` and nothing written: a name npm does not take for a new package (uppercase, spaces, a name built into Node), a name that gives no valid identifier for the code (`afora-provider-2fa`), takes one afora has built in (`inMemory`, `select`, `openapi`) or would give code that does not compile (`afora-plugin-type` would declare a second `Type`; `afora-plugin-optional` a key every blueprint context has), a `--dir` outside the current directory (also through a symbolic link), and a target that exists and is not empty, or is a file or a symbolic link. No file is overwritten, and there is no `--force`. The files are written into a new directory beside the target and then renamed to it, as `create-afora` does; a write that fails removes that directory and the parents it made for `--dir`. A `--kind` that is not one of the four, or none outside a terminal, exits `2`.
+
+It never runs an install, `git` or anything on the network: it prints the commands to run next (`cd`, `bun install`, `bun test`, `bun run build`). With `--json`, one document with the `kind`, the `dir`, the `files` and the `next` commands. The command and its flags are stable; the content of the templates follows the docs and may change in any minor release. `bun run test:new-package` writes each kind, installs the packed `@afora/core`, runs its test, `tsc` and a scan of `src/`, and runs `afora check` on a spec that names it; CI runs it in the packages job.
 
 ### afora mcp
 

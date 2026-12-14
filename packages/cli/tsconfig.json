@@ -10,6 +10,6 @@
 			"@afora/mcp/cli": ["../mcp/src/cli.ts"]
 		}
 	},
-	"include": ["src", "tests"],
+	"include": ["src", "tests", "tests-packed"],
 	"exclude": ["node_modules", "dist", "tests/.tmp"]
 }

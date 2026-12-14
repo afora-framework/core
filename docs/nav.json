@@ -18,6 +18,16 @@
 					"type": "guide"
 				},
 				{
+					"title": "Coming from NestJS",
+					"path": "docs/coming-from-nestjs.md",
+					"type": "guide"
+				},
+				{
+					"title": "Coming from tRPC or oRPC",
+					"path": "docs/coming-from-rpc.md",
+					"type": "guide"
+				},
+				{
 					"title": "afora.json",
 					"path": "docs/afora-json.md",
 					"type": "guide"

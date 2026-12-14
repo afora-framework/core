@@ -1,0 +1,265 @@
+name: Evaluate agent-built
+
+# The scripted evaluation of examples/agent-built (#325): N runs per side,
+# model, brief and database, made with the Claude API, then evaluated into
+# eval/RESULTS.md. A baseline's app.ts is code written by a model and the
+# evaluation runs it, so this workflow:
+#   - starts only by hand (workflow_dispatch), never on a push or a pull request,
+#   - reads the repository and writes nothing to it (the runs come back as artifacts
+#     and a person opens the pull request that commits them),
+#   - gives ANTHROPIC_API_KEY to one step, which writes it to a file only the
+#     runner user can read and runs nothing else; the step that makes the runs
+#     reads that file and removes it before any model-written code runs, so the
+#     key is in no process environment (/proc/<pid>/environ) and no file,
+#   - runs model-written code (a baseline's app.ts, the check of every run) as
+#     another user, afora-app, with an allow-listed environment
+#     (examples/agent-built/scripts/sandbox.ts): it cannot read the memory, the
+#     environment or the files of the runner user, nor use sudo or docker, and
+#     whatever it leaves running is killed before the next step,
+#   - uploads what the runs wrote only once it is known not to hold the key.
+# examples/agent-built/eval-workflow.test.ts fails if any of this changes.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Runs per side, model, brief and database
+        type: string
+        default: "20"
+      models:
+        description: Models, separated by commas
+        type: string
+        default: claude-opus-5-5,claude-sonnet-5-5
+      briefs:
+        description: Versions of the brief, separated by commas (1, 2 or 3)
+        type: string
+        default: "2,3"
+      db:
+        description: Databases, separated by commas (memory or sqlite)
+        type: string
+        default: memory,sqlite
+      effort:
+        description: Effort of the model
+        type: choice
+        options: [low, medium, high, xhigh, max]
+        default: high
+      max_turns:
+        description: Turns a run may take at most
+        type: string
+        default: "60"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan the cells
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      cells: ${{ steps.cells.outputs.cells }}
+    steps:
+      # the inputs reach the script as environment variables, never as text of it
+      - id: cells
+        env:
+          RUNS: ${{ inputs.runs }}
+          MODELS: ${{ inputs.models }}
+          BRIEFS: ${{ inputs.briefs }}
+          DBS: ${{ inputs.db }}
+          MAX_TURNS: ${{ inputs.max_turns }}
+        run: |
+          python3 - <<'PY'
+          import itertools, json, os, re, sys
+
+          def fail(message):
+              print(f"::error::{message}")
+              sys.exit(1)
+
+          def items(name, pattern):
+              values = [v.strip() for v in os.environ[name].split(",") if v.strip()]
+              if not values:
+                  fail(f"{name} needs at least one value")
+              for v in values:
+                  if not re.fullmatch(pattern, v):
+                      fail(f"{name}: unexpected value")
+              return list(dict.fromkeys(values))
+
+          for name in ("RUNS", "MAX_TURNS"):
+              if not re.fullmatch(r"[1-9][0-9]{0,3}", os.environ[name]):
+                  fail(f"{name} must be a positive integer")
+          models = items("MODELS", r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+          briefs = items("BRIEFS", r"[123]")
+          dbs = items("DBS", r"memory|sqlite")
+          # one cell per model, brief and database, with both sides, so that a
+          # cell stays well inside the 6 hours a job may take
+          cells = [
+              {"model": m, "brief": b, "db": d, "id": f"{m}-b{b}-{d}".replace(".", "_")}
+              for m, b, d in itertools.product(models, briefs, dbs)
+          ]
+          if len(cells) > 64:
+              fail("too many cells")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"cells={json.dumps(cells)}\n")
+          PY
+
+  cell:
+    name: ${{ matrix.cell.id }}
+    needs: plan
+    runs-on: ubuntu-latest
+    # a job may take 6 hours (360 minutes); a cell is 2 sides x runs
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        cell: ${{ fromJSON(needs.plan.outputs.cells) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: examples/agent-built
+      # model-written code runs as afora-app: no sudo, no docker, no access to
+      # what the runner user holds; no process may attach to another
+      - name: Make the sandbox user
+        run: |
+          set -euo pipefail
+          command -v setfacl >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq acl; }
+          sudo useradd --create-home --shell /usr/sbin/nologin afora-app
+          echo "runner ALL=(afora-app) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/afora-app >/dev/null
+          sudo chmod 440 /etc/sudoers.d/afora-app
+          sudo sysctl -w kernel.yama.ptrace_scope=2
+          # afora-app reads the checkout and bun, never writes them
+          dir="$GITHUB_WORKSPACE"
+          while [ "$dir" != "/" ]; do sudo setfacl -m u:afora-app:x "$dir"; dir="$(dirname "$dir")"; done
+          dir="$(dirname "$(command -v bun)")"
+          while [ "$dir" != "/" ]; do sudo setfacl -m u:afora-app:x "$dir"; dir="$(dirname "$dir")"; done
+          run() { sudo -n -u afora-app -- /usr/bin/env -i PATH="$PATH" HOME=/home/afora-app "$@"; }
+          run test -r examples/agent-built/scripts/smoke-app.ts
+          run "$(command -v bun)" --version
+          if run sudo -n true 2>/dev/null; then echo "::error::afora-app can use sudo"; exit 1; fi
+          if run docker info >/dev/null 2>&1; then echo "::error::afora-app can use docker"; exit 1; fi
+          if run test -w examples/agent-built/scripts/eval.ts; then echo "::error::afora-app can write the checkout"; exit 1; fi
+      # the one step with the key: it writes it to a file and runs nothing else
+      - name: Hand over the key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          umask 077
+          printf '%s' "$ANTHROPIC_API_KEY" > "$RUNNER_TEMP/anthropic-api-key"
+      - name: Make the runs
+        working-directory: examples/agent-built
+        env:
+          # read and removed by scripts/claude.ts before any model-written code runs
+          ANTHROPIC_API_KEY_FILE: ${{ runner.temp }}/anthropic-api-key
+          AFORA_EVAL_SANDBOX_USER: afora-app
+          RUNS: ${{ inputs.runs }}
+          EFFORT: ${{ inputs.effort }}
+          MAX_TURNS: ${{ inputs.max_turns }}
+          MODEL: ${{ matrix.cell.model }}
+          BRIEF: ${{ matrix.cell.brief }}
+          DB: ${{ matrix.cell.db }}
+        # --no-eval: the runs are evaluated once, by the last job, which has no key;
+        # the script writes .tmp/secret-scan-clean once what the runs wrote holds no key
+        run: bun scripts/eval.ts --runs "$RUNS" --models "$MODEL" --briefs "$BRIEF" --db "$DB" --effort "$EFFORT" --max-turns "$MAX_TURNS" --no-eval
+      - name: Stop what model-written code left running
+        if: ${{ always() }}
+        run: sudo pkill -KILL -u afora-app || true
+      - name: Remove the key file
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/anthropic-api-key"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('examples/agent-built/.tmp/secret-scan-clean') != '' }}
+        with:
+          name: runs-${{ matrix.cell.id }}
+          path: |
+            examples/agent-built/runs/20*/**
+            examples/agent-built/baseline/runs/20*/**
+            !examples/agent-built/**/transcript.jsonl
+            !examples/agent-built/**/node_modules/**
+          if-no-files-found: error
+          retention-days: 30
+      # the transcripts can be too large for git: they stay here, and each run.json keeps their SHA-256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('examples/agent-built/.tmp/secret-scan-clean') != '' }}
+        with:
+          name: transcripts-${{ matrix.cell.id }}
+          path: |
+            examples/agent-built/runs/20*/transcript.jsonl
+            examples/agent-built/baseline/runs/20*/transcript.jsonl
+          if-no-files-found: warn
+          retention-days: 30
+
+  evaluate:
+    name: Evaluate every run
+    needs: cell
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: examples/agent-built
+      # model-written code runs as afora-app: no sudo, no docker, no access to
+      # what the runner user holds; no process may attach to another
+      - name: Make the sandbox user
+        run: |
+          set -euo pipefail
+          command -v setfacl >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq acl; }
+          sudo useradd --create-home --shell /usr/sbin/nologin afora-app
+          echo "runner ALL=(afora-app) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/afora-app >/dev/null
+          sudo chmod 440 /etc/sudoers.d/afora-app
+          sudo sysctl -w kernel.yama.ptrace_scope=2
+          # afora-app reads the checkout and bun, never writes them
+          dir="$GITHUB_WORKSPACE"
+          while [ "$dir" != "/" ]; do sudo setfacl -m u:afora-app:x "$dir"; dir="$(dirname "$dir")"; done
+          dir="$(dirname "$(command -v bun)")"
+          while [ "$dir" != "/" ]; do sudo setfacl -m u:afora-app:x "$dir"; dir="$(dirname "$dir")"; done
+          run() { sudo -n -u afora-app -- /usr/bin/env -i PATH="$PATH" HOME=/home/afora-app "$@"; }
+          run test -r examples/agent-built/scripts/smoke-app.ts
+          run "$(command -v bun)" --version
+          if run sudo -n true 2>/dev/null; then echo "::error::afora-app can use sudo"; exit 1; fi
+          if run docker info >/dev/null 2>&1; then echo "::error::afora-app can use docker"; exit 1; fi
+          if run test -w examples/agent-built/scripts/eval.ts; then echo "::error::afora-app can write the checkout"; exit 1; fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runs-*
+          merge-multiple: true
+          path: examples/agent-built
+      - name: Evaluate into eval/RESULTS.md
+        working-directory: examples/agent-built
+        env:
+          AFORA_EVAL_SANDBOX_USER: afora-app
+        run: bun run eval
+      - name: Stop what model-written code left running
+        if: ${{ always() }}
+        run: sudo pkill -KILL -u afora-app || true
+      - name: Say what was run
+        env:
+          RUNS: ${{ inputs.runs }}
+          EFFORT: ${{ inputs.effort }}
+          MAX_TURNS: ${{ inputs.max_turns }}
+        run: |
+          {
+            echo "Commit \`$(git rev-parse HEAD)\`, runs $RUNS, effort $EFFORT, max turns $MAX_TURNS."
+            echo "Download the artifact, commit runs/, baseline/runs/ and eval/RESULTS.md together in a pull request."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-built-eval
+          path: |
+            examples/agent-built/runs/20*/**
+            examples/agent-built/baseline/runs/20*/**
+            examples/agent-built/eval/RESULTS.md
+            !examples/agent-built/**/node_modules/**
+          if-no-files-found: error
+          retention-days: 30

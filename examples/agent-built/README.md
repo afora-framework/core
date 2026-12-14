@@ -107,6 +107,15 @@ The flags of [scripts/eval.ts](scripts/eval.ts) (`bun run eval:all -- ...` in th
 
 Each run gets its own directory, `runs/<stamp>-<model>-b<brief>-<db>-<n>` (afora) or `baseline/runs/...`, whose `run.json` records the brief, the database, the model, the effort, how the run stopped and `"scripted": true`. A run that hits an API error (the API answered with one, or could not be reached) is started again from scratch, up to three times, then left out and listed at the end. Any other failure keeps the run, with the error in its `run.json`, and it fails every invariant; so does a run that ends without a working app (cut off, no app.ts, a spec that does not generate), and one whose evaluation takes more than 120 seconds (`AFORA_EVAL_TIMEOUT_MS`).
 
+### Where it runs, and what reaches the code a model wrote
+
+A baseline's `app.ts` is code written by a model, and the evaluation runs it. Two variables keep the key out of its reach:
+
+- `ANTHROPIC_API_KEY_FILE`: a file that holds the key, used in place of `ANTHROPIC_API_KEY`. The scripts read it, delete it, and remove every `ANTHROPIC_*` variable from their environment before they start any process.
+- `AFORA_EVAL_SANDBOX_USER`: a user with no sudo or docker and no write access to the checkout. When it is set, the code a model wrote runs as that user (`sudo -n -u <user> -- env -i ...`), with an allow-listed environment. Without it, the code runs as you, still without the key in its environment.
+
+The [evaluation workflow](../../.github/workflows/eval-agent-built.yml) uses both. It is started only by hand (`workflow_dispatch`), reads the repository and nothing more, holds one secret, and never pushes. Before the runs are uploaded, it looks for the key in every file they wrote. To run the evaluation on your machine, use a container or a sandbox user.
+
 One run at a time, in this directory:
 
 ```bash

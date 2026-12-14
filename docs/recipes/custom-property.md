@@ -54,4 +54,6 @@ propertyContract({ describe, it, expect }, Sku, {
 
 A `preHandle` that changes a value it already stored (one that hashes again, or adds a prefix again) fails the case `the stored value is accepted again and stays equal`, with a message that names the property. See [Testing](../testing.md#properties-and-use-case-plugins).
 
+To publish a property as a package, `afora new package afora-plugin-<name> --kind property` writes one with its blueprint plugin and `propertyContract` already passing ([Command line](../cli.md#afora-new-package)).
+
 More: [Properties](../properties.md), [Blueprints](../blueprints.md) (plugins, builders), [Records](../records.md).
