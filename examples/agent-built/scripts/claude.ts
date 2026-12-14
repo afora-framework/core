@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import { CURRENT_CHECKS } from "../eval/invariants.ts";
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
 export const DEFAULT_EFFORT = "high";
@@ -131,7 +132,10 @@ export async function transcriptSha256(
 		.digest("hex");
 }
 
-/** Writes `run.json` of a scripted run: `"scripted": true` and how it was made. */
+/**
+ * Writes `run.json` of a scripted run: `"scripted": true`, how it was made,
+ * and the version of the checks it is scored with (the current one).
+ */
 export async function writeRunJson(
 	dir: string,
 	run: ScriptedRunJson,
@@ -142,6 +146,6 @@ export async function writeRunJson(
 	const sha = await transcriptSha256(dir);
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, model, effort, scripted: true, ...(stop ? { stop } : {}), ...(sha ? { transcriptSha256: sha } : {}) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(stop ? { stop } : {}), ...(sha ? { transcriptSha256: sha } : {}) })}\n`,
 	);
 }

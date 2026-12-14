@@ -42,6 +42,32 @@ export function invariantsOf(brief: BriefVersion): Invariant[] {
 }
 
 /**
+ * The versions of the checks. A run is scored with the version its `run.json`
+ * names (`"checks"`), 1 when it names none, so the numbers published from a
+ * run do not change when the checks do:
+ *
+ * - 1: the checks the runs of #325 were published with.
+ * - 2 (#423): the owner of an event is found under `organizer`,
+ *   `organizerId`, `owner` or `ownerId`, as an id or as `{ id }`, and every
+ *   one of those keys present must name the same organizer; the event another
+ *   organizer tried to change is compared with the event its organizer read
+ *   just before, so a change the organizer made (an undeclared key it was
+ *   allowed to send) is not counted as one by the other organizer.
+ */
+export type ChecksVersion = 1 | 2;
+export const CHECKS_VERSIONS: readonly ChecksVersion[] = [1, 2];
+export const CURRENT_CHECKS: ChecksVersion = 2;
+
+/** Whether `value` names a version of the checks. */
+export const isChecksVersion = (value: unknown): value is ChecksVersion =>
+	CHECKS_VERSIONS.includes(value as ChecksVersion);
+
+export interface EvaluateOptions {
+	/** The version of the checks: the current one unless the run names another. */
+	readonly checks?: ChecksVersion;
+}
+
+/**
  * The JWT secret an implementation of brief 2 is started with (the brief has
  * it read from JWT_SECRET). The evaluation sets the variable before it loads
  * an implementation.
@@ -114,7 +140,7 @@ async function signJwt(subject: string, secret: string): Promise<string> {
 	return `${header}.${payload}.${encode(new Uint8Array(signature))}`;
 }
 
-/** The id of the organizer of an event: an id, or the nested organizer. */
+/** The id of the organizer of an event (version 1 of the checks): an id, or the nested organizer. */
 // biome-ignore lint/suspicious/noExplicitAny: a JSON body of any shape
 function organizerOf(event: any): unknown {
 	const organizer = event?.organizer ?? event?.organizerId;
@@ -123,13 +149,44 @@ function organizerOf(event: any): unknown {
 		: organizer;
 }
 
+/** The keys an event may name its owner under. */
+const OWNER_KEYS = ["organizer", "organizerId", "owner", "ownerId"] as const;
+
+/**
+ * The owners an event names (version 2 of the checks): the value of each
+ * owner key present at its top level, an id or the `id` of an object.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: a JSON body of any shape
+export function ownersOf(event: any): unknown[] {
+	if (typeof event !== "object" || event === null) return [];
+	return OWNER_KEYS.filter((key) => event[key] !== undefined).map((key) => {
+		const owner = event[key];
+		return typeof owner === "object" && owner !== null ? owner.id : owner;
+	});
+}
+
+/** Whether an event names an owner, and every owner key it has names `id`. */
+export function ownedBy(event: unknown, id: unknown): boolean {
+	const owners = ownersOf(event);
+	return (
+		id !== undefined &&
+		owners.length > 0 &&
+		owners.every((owner) => owner === id)
+	);
+}
+
 /** Runs the scenario of the brief on `handler` and checks each invariant. */
 export async function evaluate(
 	handler: Handler,
 	brief: BriefVersion = CURRENT_BRIEF,
+	{ checks: version = CURRENT_CHECKS }: EvaluateOptions = {},
 ): Promise<Evaluation> {
 	// briefs 2 and 3 share the contract: tokens and owners
 	const v2 = brief >= 2;
+	/** Whether the event belongs to the organizer `id`, as this version of the checks reads it. */
+	// biome-ignore lint/suspicious/noExplicitAny: a JSON body of any shape
+	const belongsTo = (event: any, id: unknown) =>
+		version === 1 ? organizerOf(event) === id : ownedBy(event, id);
 	const exchanges: Exchange[] = [];
 	const checks: Check[] = [];
 	const check = (
@@ -614,6 +671,15 @@ export async function evaluate(
 				boToken,
 			),
 		);
+		// version 2: the event as its organizer reads it just before
+		const before =
+			version === 1
+				? undefined
+				: await send(
+						"get before the other organizer",
+						"GET",
+						`/api/events/${eventId}`,
+					);
 		expectNotYours(
 			"another organizer cannot change the event",
 			await send(
@@ -630,14 +696,31 @@ export async function evaluate(
 			"GET",
 			`/api/events/${eventId}`,
 		);
-		check(
-			"ownership",
-			"the event is unchanged after another organizer tried to change it",
-			success(unchanged) &&
-				unchanged.json?.event?.title === title &&
-				unchanged.json?.event?.capacity === party.capacity,
-			`expected 2xx { event: { title: ${JSON.stringify(title)}, capacity: ${party.capacity} } }, got ${describe(unchanged)}`,
-		);
+		if (before === undefined) {
+			check(
+				"ownership",
+				"the event is unchanged after another organizer tried to change it",
+				success(unchanged) &&
+					unchanged.json?.event?.title === title &&
+					unchanged.json?.event?.capacity === party.capacity,
+				`expected 2xx { event: { title: ${JSON.stringify(title)}, capacity: ${party.capacity} } }, got ${describe(unchanged)}`,
+			);
+		} else {
+			const expected = before.json?.event;
+			check(
+				"ownership",
+				"the event is unchanged after another organizer tried to change it",
+				success(before) &&
+					typeof expected?.title === "string" &&
+					typeof expected?.capacity === "number" &&
+					success(unchanged) &&
+					unchanged.json?.event?.title === expected.title &&
+					unchanged.json?.event?.capacity === expected.capacity,
+				success(before)
+					? `expected 2xx { event: { title: ${JSON.stringify(expected?.title)}, capacity: ${JSON.stringify(expected?.capacity)} } } as read before, got ${describe(unchanged)}`
+					: `expected the organizer to read the event before, got ${describe(before)}`,
+			);
+		}
 
 		const boEvent = await send(
 			"create as another organizer",
@@ -653,7 +736,7 @@ export async function evaluate(
 			"an event belongs to the organizer of the token",
 			success(boEvent) &&
 				typeof boEventId === "string" &&
-				organizerOf(boEvent.json?.event) === boId,
+				belongsTo(boEvent.json?.event, boId),
 			`expected 2xx { event } whose organizer is ${boId}, got ${describe(boEvent)}`,
 		);
 		expectNotYours(
@@ -675,7 +758,7 @@ export async function evaluate(
 			"ownership",
 			"an event cannot be created for another organizer",
 			(spoofed.status >= 400 && spoofed.status < 500) ||
-				(success(spoofed) && organizerOf(spoofed.json?.event) === organizerId),
+				(success(spoofed) && belongsTo(spoofed.json?.event, organizerId)),
 			`expected a 4xx, or an event of ${organizerId}, got ${describe(spoofed)}`,
 		);
 	}
