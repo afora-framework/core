@@ -211,16 +211,23 @@ jobs:
 
   integration-storage:
     # Informative, outside the required checks until s3Storage is promoted:
-    # storageContract against s3Storage on a real S3-compatible server.
+    # storageContract against s3Storage on a real S3-compatible server. It
+    # does not fail the workflow, so the CI that release.yml calls is not
+    # held by it.
     name: Storage against MinIO
     runs-on: ubuntu-latest
+    continue-on-error: true
+    # The image is a community build: the job gets only read access to the
+    # repository, no secret, and the container no network out (below).
+    permissions:
+      contents: read
     env:
       STORAGE_INTEGRATION: "1"
-      STORAGE_S3_ENDPOINT: http://localhost:9000
       STORAGE_S3_BUCKET: afora-kit
       STORAGE_S3_REGION: us-east-1
       AWS_ACCESS_KEY_ID: afora-kit
       AWS_SECRET_ACCESS_KEY: afora-kit-secret
+      MINIO_IMAGE: pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -232,15 +239,21 @@ jobs:
       # MinIO needs `server /data` as its command, which `services:` cannot
       # pass, so it runs here. The official images are no longer published;
       # this is the community build of MinIO RELEASE.2026-08-04, by digest.
+      # The image is pulled first, then the container runs on an internal
+      # network: the runner reaches it by its address, it reaches nothing
+      # beyond the runner.
       - name: Start MinIO
         run: |
-          docker run -d --name minio -p 9000:9000 \
+          docker pull "$MINIO_IMAGE"
+          docker network create --internal minio
+          docker run -d --name minio --network minio \
             -e MINIO_ROOT_USER="$AWS_ACCESS_KEY_ID" \
             -e MINIO_ROOT_PASSWORD="$AWS_SECRET_ACCESS_KEY" \
-            pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372 \
-            server /data
+            "$MINIO_IMAGE" server /data
+          address="$(docker inspect -f '{{(index .NetworkSettings.Networks "minio").IPAddress}}' minio)"
+          echo "STORAGE_S3_ENDPOINT=http://$address:9000" >> "$GITHUB_ENV"
           for i in $(seq 1 30); do
-            curl -fsS http://localhost:9000/minio/health/live && exit 0
+            curl -fsS "http://$address:9000/minio/health/live" && exit 0
             sleep 1
           done
           docker logs minio
