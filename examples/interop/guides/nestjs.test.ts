@@ -1,23 +1,7 @@
 import "reflect-metadata";
 import { expect, test } from "bun:test";
 import { NestFactory } from "@nestjs/core";
-import { RegisterUserDto, UsersController, UsersModule } from "./nestjs";
-
-// tsc and SWC emit `design:paramtypes` for decorated classes and methods
-// (emitDecoratorMetadata), which Nest reads to inject UsersService and to give
-// ValidationPipe the DTO class. Bun does not emit it, so the test defines what
-// the compiler would have.
-Reflect.defineMetadata(
-	"design:paramtypes",
-	[(await import("./nestjs")).UsersService],
-	UsersController,
-);
-Reflect.defineMetadata(
-	"design:paramtypes",
-	[RegisterUserDto],
-	UsersController.prototype,
-	"register",
-);
+import { UsersModule } from "./nestjs";
 
 const headers = { "content-type": "application/json" };
 const post = (url: string, body: unknown) =>

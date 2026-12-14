@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { clientOf, handlerTransport } from "@afora/core/client";
+import type { ContractRouterClient } from "@orpc/contract";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
+import type { contract } from "./orpc";
 import { Api } from "./todos";
 import { AddTodo } from "./todos.contract";
 import { router } from "./trpc";
@@ -100,12 +102,8 @@ test("orpc: a client of the contract calls the implemented router over fetch (#3
 	const { RPCHandler } = await import("@orpc/server/fetch");
 	const { implemented } = await import("./orpc");
 	const handler = new RPCHandler(implemented);
-	const client = createORPCClient<{
-		addTodo: (input: {
-			title: string;
-			slug: string;
-		}) => Promise<{ todo: { slug: string } }>;
-	}>(
+	// typed by the contract, as orpc-client.ts is
+	const client: ContractRouterClient<typeof contract> = createORPCClient(
 		new RPCLink({
 			url: "http://localhost/rpc",
 			fetch: async (request) =>
