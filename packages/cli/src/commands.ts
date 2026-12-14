@@ -57,6 +57,12 @@ export const COMMANDS: readonly Command[] = [
 		args: [0, 1],
 	},
 	{
+		name: "dev",
+		owner: "cli",
+		flags: { ...CATALOG, out: string, run: string },
+		args: [0, 1],
+	},
+	{
 		name: "extract",
 		owner: "codegen",
 		flags: { "output-dir": string, import: repeated },

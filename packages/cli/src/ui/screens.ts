@@ -72,6 +72,7 @@ const HELP_COMMANDS: readonly (readonly [
 ])[] = [
 	["check", "[afora.json]", "check"],
 	["generate", "[afora.json] [--out dir] [--check]", "generate"],
+	["dev", "[afora.json] [--run cmd]", "dev"],
 	["extract", "<file.ts>#App", "extract"],
 	["schema", "lock|check <file.ts>#App", "schema"],
 	["validators", "[afora.json | <file.ts>#App] [--out dir]", "validators"],

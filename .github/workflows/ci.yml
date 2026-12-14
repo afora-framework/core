@@ -182,6 +182,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
+      # afora dev on Node 22: the built binary, a temporary project, Ctrl-C
+      - run: bun run --cwd packages/cli test:dev:node
       - run: bun run test:create-afora
       # afora new package writes each kind, installs the packed core, runs its
       # contract test and tsc, and afora check on a spec that names it
