@@ -106,7 +106,8 @@ Use the `nodejs24.x` runtime. `Password.hash` and `verify` use the native argon2
 
 - **REST API:** binary media types `*/*`, so bodies reach the function as base64 and a base64 result goes out as bytes. Without it, an upload is read as text and breaks.
 - **HTTP API:** the `$default` stage. With a named stage, the path of the event starts with the stage name.
-- **ALB:** multi-value headers on the target group (`lambda.multi_value_headers.enabled`). Without them a result holds one value per header, so only the first of several cookies is sent. An ALB also limits the request body and the response JSON to 1 MB each (6 MiB for the other sources), and it passes the `Host` the client sent: add a `host-header` condition to the listener rule if the app builds links from its URL. A function URL with `AuthType: NONE` is public: anyone with the URL can call it.
+- **REST API:** the path of the event has no stage. Called at `https://…/Prod/notes`, the app sees `https://…/notes`, so a link it builds from its own URL misses `/Prod`. A custom domain with a base path mapping avoids it.
+- **ALB:** multi-value headers on the target group (`lambda.multi_value_headers.enabled`). Without them a result holds one value per header, so a response that sets several cookies is answered with a 500 problem naming that setting. An ALB also limits the request body and the response JSON to 1 MB each (6 MiB for the other sources): give the handler `maxBodyBytes: 1_000_000` behind an ALB, and keep responses under 1 MB, since the handler does not check their size. An ALB passes the `Host` the client sent: add a `host-header` condition to the listener rule if the app builds links from its URL. A function URL with `AuthType: NONE` is public: anyone with the URL can call it.
 
 ## Cold starts
 

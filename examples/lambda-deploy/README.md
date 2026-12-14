@@ -15,25 +15,15 @@ Everything it exposes is public and unauthenticated: the function URL has `AuthT
 
 ## Deploy
 
-From the root of the repository:
+From the root of the repository, once `bun install` has run:
 
 ```bash
-bun install
-cd examples/lambda-deploy
-bun run build
-
-VPC=$(aws ec2 describe-vpcs --filters Name=is-default,Values=true \
-  --query 'Vpcs[0].VpcId' --output text)
-SUBNETS=$(aws ec2 describe-subnets \
-  --filters Name=vpc-id,Values="$VPC" Name=default-for-az,Values=true \
-  --query 'Subnets[].SubnetId' --output text | tr '\t' ',')
-
-sam deploy --template-file template.yaml --stack-name afora-lambda-example \
-  --resolve-s3 --capabilities CAPABILITY_IAM --no-confirm-changeset \
-  --parameter-overrides VpcId="$VPC" SubnetIds="$SUBNETS" RecordEvents=1
+RECORD_EVENTS=1 bun run --cwd examples/lambda-deploy deploy
 ```
 
-`RecordEvents=1` sets `RECORD_EVENTS=1` on the function, which then writes each event to CloudWatch as one line of JSON, with the values of `Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key` and `X-Amz-Security-Token` and the `cookies` of payload 2.0 replaced by `[redacted]` (the body is written as it is: send no secrets in it). Leave it out (or pass `0`) for a deploy that records nothing.
+`bun run deploy` (`scripts/deploy.sh`) builds the function, looks up the default VPC of the region and its default subnets, and runs `sam deploy` for the stack `afora-lambda-example`. Without a default VPC, set `VPC_ID` and `SUBNET_IDS` (comma-separated); `STACK` names another stack, and `ALB_MULTI_VALUE_HEADERS=false` turns off the multi-value headers of the ALB.
+
+`RECORD_EVENTS=1` sets `RECORD_EVENTS=1` on the function, which then writes each event to CloudWatch as one line of JSON, with the values of `Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key` and `X-Amz-Security-Token` and the `cookies` of payload 2.0 replaced by `[redacted]` (the body is written as it is: send no secrets in it). Leave it out for a deploy that records nothing.
 
 ## One request per source
 
@@ -57,9 +47,9 @@ for base in "$REST" "$HTTP" "${FURL%/}" "$ALB"; do
 done
 ```
 
-Each source should answer: a `201` with the note, two separate `set-cookie` lines, `{"name":"ana","bytes":...}`, and from `/where` the `awsRequestId` of the invocation (also in `x-request-id`), the source (`apigw-v1`, `apigw-v2`, `function-url`, `alb`) and `"stage":"example"`.
+Each source should answer: a `201` with the note, two separate `set-cookie` lines (from an ALB without multi-value headers, a `500` problem naming `lambda.multi_value_headers.enabled` instead), `{"name":"ana","bytes":...}`, and from `/where` the `awsRequestId` of the invocation (also in `x-request-id`), the source (`apigw-v1`, `apigw-v2`, `function-url`, `alb`) and `"stage":"example"`.
 
-The ALB sends events in two forms, with and without multi-value headers. To record the second, deploy again with `AlbMultiValueHeaders=false` added to `--parameter-overrides` and repeat the loop for `"$ALB"` only.
+The ALB sends events in two forms, with and without multi-value headers. To record the second, deploy again with `ALB_MULTI_VALUE_HEADERS=false RECORD_EVENTS=1 bun run --cwd examples/lambda-deploy deploy` and repeat the loop for `"$ALB"` only.
 
 ## Collect the events
 
@@ -73,7 +63,7 @@ Each line is `time<TAB>request id<TAB>INFO<TAB>{event}`. Before an event becomes
 ## Destroy
 
 ```bash
-sam delete --stack-name afora-lambda-example --no-prompts
+bun run --cwd examples/lambda-deploy destroy
 ```
 
-This removes every resource of the stack, the ALB and the log group included. `--resolve-s3` keeps its bucket (`aws-sam-cli-managed-default-*`) for later deploys; remove that stack too if you do not use SAM otherwise.
+`bun run destroy` (`scripts/destroy.sh`, `STACK` as for the deploy) runs `sam delete --no-prompts`, which removes every resource of the stack, the ALB and the log group included, then deletes the log group of the function if an invocation during the deletion made it again. `--resolve-s3` keeps its bucket (`aws-sam-cli-managed-default-*`) for later deploys; remove that stack too if you do not use SAM otherwise.
