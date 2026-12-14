@@ -205,11 +205,12 @@ a file of your own.
 - \`commands\`: \`useCases\` maps an operation name (an identifier) to a declared use case; \`context\` is a blueprint name or \`{ "fields": {...} }\`.
   \`transaction: true\` runs each call in a transaction of the repositories' provider: it is checked when the code runs, not by the validator
   (the provider is unknown then). A use case that reads and then writes on what it read (seats sold against a capacity, a count against a
-  limit, a balance) is safe under concurrent calls only when the command that holds it sets \`transaction: true\` (the flag is per command:
-  set it on each command that holds the use case). What that isolates depends on the provider: in memory and synchronous SQLite
+  limit, a balance) is not safe under concurrent calls unless the command that holds it sets \`transaction: true\` (the flag is per command:
+  set it on each command that holds the use case), and even then only as far as the provider isolates: in memory and synchronous SQLite
   (\`bun:sqlite\`, \`better-sqlite3\`) run transactions one at a time, so the read and the write cannot interleave; Postgres and MySQL (Drizzle)
   run them at the database's default isolation, which lets two calls read the same count, so there the race must hit a unique key (one row
-  per seat) or the use case goes in code; DynamoDB has no transactions and refuses the flag. \`events\` is \`"after-commit"\` (default), \`"manual"\`, a policy of the catalog or \`{ "import": "./events.ts#dispatch" }\` (a handler);
+  per seat) or the use case goes in code; an asynchronous SQLite driver (libsql) goes through the driver's \`db.transaction\`, which the
+  provider does not run one at a time, so hold a limit there as on Postgres and MySQL; DynamoDB has no transactions and refuses the flag. \`events\` is \`"after-commit"\` (default), \`"manual"\`, a policy of the catalog or \`{ "import": "./events.ts#dispatch" }\` (a handler);
   \`onEventError\` is an import and only with \`after-commit\`. The built-in policy \`publishEvents\` publishes each event (the entity masked) to a publisher:
   \`{ "policy": "publishEvents", "options": { "publisher": "realtime", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" } }\`;
   \`publisher\` is a key of the top-level \`"publishers": { "realtime": { "import": "./realtime.ts#hub" } }\` (own or of an extended spec), and the topic takes

@@ -207,7 +207,7 @@ export const tickets = sqliteTable("tickets", {
 
 `capabilities.transactions` is true. `provider.transaction(run)` uses `db.transaction`, and a nested one a savepoint. Synchronous SQLite drivers (`bun:sqlite`, `better-sqlite3`) cannot run an asynchronous `db.transaction` callback, so there the provider issues `BEGIN` / `SAVEPOINT` itself and makes the other operations wait for the transaction, since there is one connection. The scoped provider throws once its callback ends. Use it with `commandOf({ transaction: true })`.
 
-The provider sets no isolation level: a transaction runs at the default of the database. On a synchronous SQLite driver transactions run one at a time, so a use case that reads and then writes on what it read (seats sold against a capacity) cannot interleave with another call. On Postgres (read committed) and MySQL (repeatable read) two transactions can read the same count and both write, so a limit there needs a unique key (one row per seat) or a use case written in code.
+The provider sets no isolation level: a transaction runs at the default of the database. On a synchronous SQLite driver transactions run one at a time, so a use case that reads and then writes on what it read (seats sold against a capacity) cannot interleave with another call. On Postgres (read committed) and MySQL (repeatable read) two transactions can read the same count and both write, so a limit there needs a unique key (one row per seat) or a use case written in code. An asynchronous SQLite driver (libsql) goes through `db.transaction`, and the provider does not run its transactions one at a time, so a limit there is held the same way.
 
 ## Schema evolution
 

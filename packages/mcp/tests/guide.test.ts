@@ -58,8 +58,12 @@ describe("transaction: true and what it isolates (#425)", () => {
 		expect(commands).toContain("synchronous SQLite");
 		expect(commands).toContain("one at a time");
 		expect(commands).toContain("Postgres and MySQL");
+		expect(commands).toContain("default isolation");
+		expect(commands).toContain("asynchronous SQLite");
 		expect(commands).toContain("unique key");
-		expect(commands).toContain("DynamoDB");
+		expect(commands).toContain(
+			"DynamoDB has no transactions and refuses the flag",
+		);
 	});
 
 	test("docs/commands.md step 4 states the isolation of concurrent calls per provider (#425)", async () => {
@@ -70,6 +74,7 @@ describe("transaction: true and what it isolates (#425)", () => {
 		);
 		expect(step).toContain("one at a time");
 		expect(step).toContain("Postgres");
+		expect(step).toContain("asynchronous SQLite");
 		expect(step).toContain("DynamoDB");
 		expect(step).toContain("packages/drizzle/README.md#transactions");
 	});
