@@ -252,3 +252,22 @@ describe("SEC-61: a byte limit on the input of an inner call", () => {
 		expect(answered[1]).toMatchObject({ ok: false, problem: { status: 400 } });
 	});
 });
+
+describe("SEC-62: a result too deep to serialize again", () => {
+	test("SEC-62: run answers a problem and never rejects", async () => {
+		// Valid JSON text, deeper than JSON.stringify of this engine handles.
+		const depth = 200_000;
+		const text = "[".repeat(depth) + "]".repeat(depth);
+		const code = codeModeTool(build(), {
+			allowAnonymous: true,
+			limits: { resultBytes: 1024 * 1024 },
+			executor: { run: async () => ({ ok: true, result: text }) },
+		});
+		const result = await code.run({ code: "return 1;" });
+		expect(result.isError).toBe(true);
+		expect(parse(result)).toMatchObject({
+			title: "ExecutionFailed",
+			status: 422,
+		});
+	});
+});

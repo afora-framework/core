@@ -812,10 +812,14 @@ export function codeModeTool(
 				outcome.result.length > limits.resultBytes ||
 				bytesOf(outcome.result) > limits.resultBytes;
 			let value: unknown;
+			let text = "";
 			let parsed = !over;
 			if (!over) {
+				// Parsed, then written again by this engine, which may give up
+				// on a value another engine wrote (too deep): not JSON here.
 				try {
 					value = JSON.parse(outcome.result);
+					text = JSON.stringify(value ?? null);
 				} catch {
 					parsed = false;
 				}
@@ -836,7 +840,6 @@ export function codeModeTool(
 				};
 				result = errorResult(problemOfExecution(outcome.problem, inFlight));
 			} else {
-				const text = JSON.stringify(value ?? null);
 				result = isObject(value)
 					? { content: [{ type: "text", text }], structuredContent: value }
 					: { content: [{ type: "text", text }] };
