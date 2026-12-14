@@ -47,6 +47,13 @@ export interface S3StorageOptions {
 	readonly forcePathStyle?: boolean;
 	/** The `fetch` to call; the global one by default. */
 	readonly fetch?: Fetch;
+	/**
+	 * Dangerous. Accepts an `http:` endpoint on a host other than loopback
+	 * (`localhost`, `127.0.0.0/8`, `::1`), where the body, the session token
+	 * and the presigned URLs travel in the clear. Only for a server on a
+	 * network you control (a test container); never across the internet.
+	 */
+	readonly insecure?: boolean;
 }
 
 // What S3 takes as a bucket name: 3 to 63 lower-case letters, digits, dots and hyphens.
@@ -91,8 +98,14 @@ async function missingOrFailed(response: Response): Promise<undefined> {
 	});
 }
 
+/** Whether `hostname` (as `URL` gives it) is the machine itself. */
+const isLoopback = (hostname: string): boolean =>
+	hostname === "localhost" ||
+	hostname === "[::1]" ||
+	/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname);
+
 /** The origin of `endpoint`, or a declaration error. */
-function originOf(endpoint: string): URL {
+function originOf(endpoint: string, insecure: boolean): URL {
 	if (!URL.canParse(endpoint)) declare("The endpoint of s3Storage is a URL.");
 	const url = new URL(endpoint);
 	if (url.protocol !== "https:" && url.protocol !== "http:") {
@@ -107,6 +120,11 @@ function originOf(endpoint: string): URL {
 	) {
 		declare(
 			"The endpoint of s3Storage is an origin: no path, query or credentials.",
+		);
+	}
+	if (url.protocol === "http:" && !insecure && !isLoopback(url.hostname)) {
+		declare(
+			"The endpoint of s3Storage is https, or http on loopback (localhost, 127.0.0.0/8, ::1); insecure: true accepts http elsewhere, in the clear.",
 		);
 	}
 	return url;
@@ -124,7 +142,8 @@ function originOf(endpoint: string): URL {
  * message. Experimental: see the promotion condition in `docs/storage.md`.
  *
  * @throws {@link InvalidStorageDeclaration} for a bucket name S3 refuses, a
- * region that is not one, or an endpoint that is not an http(s) origin.
+ * region that is not one, an endpoint that is not an http(s) origin, or an
+ * http endpoint off loopback without `insecure: true`.
  */
 export function s3Storage(options: S3StorageOptions): StorageService {
 	const { bucket, region } = options ?? ({} as S3StorageOptions);
@@ -147,8 +166,12 @@ export function s3Storage(options: S3StorageOptions): StorageService {
 			"The credentials of s3Storage have accessKeyId and secretAccessKey.",
 		);
 	}
+	if (options.insecure !== undefined && typeof options.insecure !== "boolean") {
+		declare("The insecure of s3Storage is true or false.");
+	}
 	const origin = originOf(
 		options.endpoint ?? `https://s3.${region}.amazonaws.com`,
+		options.insecure === true,
 	);
 	// A bucket with a dot does not match the certificate of `*.<endpoint host>`
 	// over https, so it goes in the path, as the AWS SDKs do.

@@ -62,6 +62,8 @@ storageContract(
 				region,
 				endpoint,
 				forcePathStyle: true,
+				// CI reaches MinIO by its address on an internal Docker network, not loopback.
+				insecure: true,
 				credentials,
 			}),
 	},
@@ -80,6 +82,7 @@ storageContract(
 			region,
 			endpoint,
 			forcePathStyle: true,
+			insecure: true,
 		}),
 	},
 );

@@ -183,6 +183,39 @@ describe("s3Storage against recorded exchanges", () => {
 });
 
 describe("s3Storage", () => {
+	test("an http endpoint is accepted on loopback, refused elsewhere, and accepted there with insecure: true (#331)", () => {
+		const of = (endpoint: string, insecure?: boolean) => () =>
+			s3Storage({
+				bucket: "uploads",
+				region: "us-east-1",
+				endpoint,
+				credentials: TEST_CREDENTIALS,
+				...(insecure === undefined ? {} : { insecure }),
+			});
+		for (const endpoint of [
+			"http://localhost:9000",
+			"http://127.0.0.1:9000",
+			"http://127.10.0.3",
+			"http://[::1]:9000",
+			"https://minio.internal",
+		]) {
+			expect(of(endpoint)).not.toThrow();
+		}
+		for (const endpoint of [
+			"http://minio.internal:9000",
+			"http://172.18.0.2:9000",
+			"http://localhost.evil.example",
+			"http://128.0.0.1",
+		]) {
+			expect(of(endpoint)).toThrow(InvalidStorageDeclaration);
+			expect(of(endpoint, false)).toThrow(InvalidStorageDeclaration);
+			expect(of(endpoint, true)).not.toThrow();
+		}
+		expect(of("http://localhost:9000", "yes" as unknown as boolean)).toThrow(
+			InvalidStorageDeclaration,
+		);
+	});
+
 	test("a bucket with a dot goes in the path over https, where the host would not match the certificate (#331)", async () => {
 		const urls: string[] = [];
 		const record = async (url: string) => {

@@ -38,6 +38,8 @@ export interface S3StorageServiceOptions {
 	readonly region: string;
 	readonly endpoint?: string;
 	readonly forcePathStyle?: boolean;
+	/** Dangerous: an http endpoint off loopback, in the clear (see `s3Storage`). */
+	readonly insecure?: boolean;
 }
 
 /**
@@ -68,13 +70,14 @@ export function s3StorageService(
 	return serviceFactoryOf({
 		name: "s3Storage",
 		options,
-		create: (scope, { bucket, region, endpoint, forcePathStyle }) => {
+		create: (scope, { bucket, region, endpoint, forcePathStyle, insecure }) => {
 			const env = scope.environment(S3Credentials);
 			return s3Storage({
 				bucket,
 				region,
 				...(endpoint === undefined ? {} : { endpoint }),
 				...(forcePathStyle === undefined ? {} : { forcePathStyle }),
+				...(insecure === undefined ? {} : { insecure }),
 				credentials: {
 					accessKeyId: env.AWS_ACCESS_KEY_ID,
 					secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
@@ -120,6 +123,7 @@ export const services = [
 				region: { type: "string" },
 				endpoint: { type: "string" },
 				forcePathStyle: { type: "boolean" },
+				insecure: { type: "boolean" },
 			},
 		},
 	},
