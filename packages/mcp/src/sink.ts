@@ -538,7 +538,7 @@ const isPrincipal = (value: unknown): value is Principal =>
  * as an operation with an `access` asks: `extra.principal`, else the
  * authenticator of the sink over `extra.values`. No principal is the 401
  * problem such an operation answers; an authenticator that fails otherwise
- * is a 500. `undefined` for a value `mcpTools` did not build.
+ * is the 500 `InternalError` problem of the HTTP gate. `undefined` for a value `mcpTools` did not build.
  */
 export async function callerOf(
 	mcp: McpTools,
@@ -571,8 +571,14 @@ export async function callerOf(
 		}
 	} catch (error) {
 		if ((error as { name?: unknown } | null)?.name !== "Unauthenticated") {
+			// What the HTTP gate answers for the same failure.
 			return {
-				problem: { ...problemOf(error, { status: 500, statuses: {} }) },
+				problem: {
+					type: "about:blank",
+					title: "InternalError",
+					status: 500,
+					detail: "Internal error.",
+				},
 			};
 		}
 		principal = null;

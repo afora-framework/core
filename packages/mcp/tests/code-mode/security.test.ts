@@ -367,3 +367,29 @@ describe("SEC-64: the operation the authentication of execute_code asks about", 
 		expect(asked).not.toContain("Notes.purge");
 	});
 });
+
+describe("SEC-65: an authenticator that fails in execute_code", () => {
+	test("SEC-65: answers the InternalError problem the HTTP gate answers", async () => {
+		const mcp = build({
+			authenticator: () => {
+				throw new Forbidden({ source: "auth", details: { reason: "scope" } });
+			},
+		});
+		const code = codeModeTool(mcp, { executor: scripted(async () => 1) });
+		const problem = parse(await code.run({ code: "return 1;" }));
+		const response = await code.fetch(
+			new Request("http://localhost/mcp", {
+				method: "POST",
+				headers: {
+					authorization: "Bearer x",
+					"content-type": "application/json",
+					accept: "application/json, text/event-stream",
+				},
+				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+			}),
+		);
+		const gate = await response.json();
+		expect(problem).toEqual(gate);
+		expect(problem).toMatchObject({ title: "InternalError", status: 500 });
+	});
+});
