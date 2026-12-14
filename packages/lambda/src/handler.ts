@@ -210,11 +210,10 @@ function incomingOf(event: LambdaEvent, source: LambdaSource): Incoming {
 		for (const [name, value] of Object.entries(v2.headers ?? {})) {
 			if (value !== undefined && value !== null) headers.set(name, value);
 		}
+		// `cookies` holds every cookie of the request. A function URL also sends
+		// them in a `cookie` header: replace it, so that none comes twice.
 		const cookies = v2.cookies ?? [];
-		if (cookies.length > 0) {
-			const sent = headers.get("cookie");
-			headers.set("cookie", [...(sent ? [sent] : []), ...cookies].join("; "));
-		}
+		if (cookies.length > 0) headers.set("cookie", cookies.join("; "));
 		return {
 			method: v2.requestContext.http.method,
 			host: v2.requestContext.domainName,

@@ -1,0 +1,90 @@
+{
+	"resource": "/{proxy+}",
+	"path": "/where",
+	"httpMethod": "GET",
+	"headers": {
+		"Accept": "*/*",
+		"CloudFront-Forwarded-Proto": "https",
+		"CloudFront-Is-Desktop-Viewer": "true",
+		"CloudFront-Is-Mobile-Viewer": "false",
+		"CloudFront-Is-SmartTV-Viewer": "false",
+		"CloudFront-Is-Tablet-Viewer": "false",
+		"CloudFront-Viewer-ASN": "64496",
+		"CloudFront-Viewer-Country": "US",
+		"Cookie": "sid=abc; theme=dark",
+		"Host": "abcdef1234.execute-api.us-east-1.amazonaws.com",
+		"User-Agent": "curl/8.7.1",
+		"Via": "2.0 00000000000000000000000000000004.cloudfront.net (CloudFront)",
+		"X-Amz-Cf-Id": "EXAMPLE000000000000000000000000000000000000000000004==",
+		"X-Amzn-Trace-Id": "Root=1-6955b901-000000000000000000000004",
+		"X-Forwarded-For": "203.0.113.10, 198.51.100.12",
+		"x-forwarded-host": "evil.example",
+		"X-Forwarded-Port": "443",
+		"X-Forwarded-Proto": "https"
+	},
+	"multiValueHeaders": {
+		"Accept": ["*/*"],
+		"CloudFront-Forwarded-Proto": ["https"],
+		"CloudFront-Is-Desktop-Viewer": ["true"],
+		"CloudFront-Is-Mobile-Viewer": ["false"],
+		"CloudFront-Is-SmartTV-Viewer": ["false"],
+		"CloudFront-Is-Tablet-Viewer": ["false"],
+		"CloudFront-Viewer-ASN": ["64496"],
+		"CloudFront-Viewer-Country": ["US"],
+		"Cookie": ["sid=abc; theme=dark"],
+		"Host": ["abcdef1234.execute-api.us-east-1.amazonaws.com"],
+		"User-Agent": ["curl/8.7.1"],
+		"Via": ["2.0 00000000000000000000000000000004.cloudfront.net (CloudFront)"],
+		"X-Amz-Cf-Id": ["EXAMPLE000000000000000000000000000000000000000000004=="],
+		"X-Amzn-Trace-Id": ["Root=1-6955b901-000000000000000000000004"],
+		"X-Forwarded-For": ["203.0.113.10, 198.51.100.12"],
+		"x-forwarded-host": ["evil.example"],
+		"X-Forwarded-Port": ["443"],
+		"X-Forwarded-Proto": ["https"]
+	},
+	"queryStringParameters": {
+		"plus": "1+1 2",
+		"tag": "c&d"
+	},
+	"multiValueQueryStringParameters": {
+		"plus": ["1+1 2"],
+		"tag": ["a b", "c&d"]
+	},
+	"pathParameters": {
+		"proxy": "where"
+	},
+	"stageVariables": null,
+	"requestContext": {
+		"resourceId": "rsrc01",
+		"resourcePath": "/{proxy+}",
+		"httpMethod": "GET",
+		"extendedRequestId": "EXAMPLEreqId008=",
+		"requestTime": "01/Jan/2026:00:00:01 +0000",
+		"path": "/Prod/where",
+		"accountId": "123456789012",
+		"protocol": "HTTP/1.1",
+		"stage": "Prod",
+		"domainPrefix": "abcdef1234",
+		"requestTimeEpoch": 1767225601556,
+		"requestId": "00000000-0000-4000-8000-000000000007",
+		"identity": {
+			"cognitoIdentityPoolId": null,
+			"accountId": null,
+			"cognitoIdentityId": null,
+			"caller": null,
+			"sourceIp": "203.0.113.10",
+			"principalOrgId": null,
+			"accessKey": null,
+			"cognitoAuthenticationType": null,
+			"cognitoAuthenticationProvider": null,
+			"userArn": null,
+			"userAgent": "curl/8.7.1",
+			"user": null
+		},
+		"domainName": "abcdef1234.execute-api.us-east-1.amazonaws.com",
+		"deploymentId": "depl01",
+		"apiId": "abcdef1234"
+	},
+	"body": null,
+	"isBase64Encoded": false
+}

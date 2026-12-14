@@ -1,0 +1,28 @@
+{
+	"requestContext": {
+		"elb": {
+			"targetGroupArn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/afora-AlbTa-EXAMPLE0TG001/0123456789abcdef"
+		}
+	},
+	"httpMethod": "GET",
+	"path": "/where",
+	"multiValueQueryStringParameters": {
+		"plus": ["1%2B1+2"],
+		"tag": ["a%20b", "c%26d"]
+	},
+	"multiValueHeaders": {
+		"accept": ["*/*"],
+		"cookie": ["sid=abc; theme=dark"],
+		"host": [
+			"afora-la-Alb-EXAMPLE0ALB01-1234567890.us-east-1.elb.amazonaws.com"
+		],
+		"user-agent": ["curl/8.7.1"],
+		"x-amzn-trace-id": ["Root=1-6955b905-000000000000000000000013"],
+		"x-forwarded-for": ["198.51.100.16"],
+		"x-forwarded-host": ["evil.example"],
+		"x-forwarded-port": ["80"],
+		"x-forwarded-proto": ["http"]
+	},
+	"body": "",
+	"isBase64Encoded": false
+}
