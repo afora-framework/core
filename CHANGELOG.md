@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Under `strictSteps`, a `change` step with `ifPresent: true` takes a value that may be `undefined`, such as an optional field of the input, as validation and the run already did: the code generated from such a spec now type-checks. Without `ifPresent`, or with `ifPresent: false`, the value must still be defined (#428).
+
 ## 27.1.0-beta.4 — 2026-12-14
 
 Code mode on the server, experimental: `execute_code` in `@afora/mcp/experimental` runs the code an agent wrote in a sandbox Worker on Cloudflare, with no network, calls each tool as the caller of `execute_code` would, needs an authenticated caller by default and stops at limits of time, memory, calls, input and result, with a contract kit for any executor (#317).

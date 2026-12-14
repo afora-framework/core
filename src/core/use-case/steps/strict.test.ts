@@ -336,6 +336,78 @@ describe("strictSteps", () => {
 		>().toEqualTypeOf<"$input.name">();
 	});
 
+	const Rename = blueprintOf((ctx) => ({ nickname: ctx.optional.string }));
+	const built = {
+		build: User,
+		values: { name: "Ana", email: "a@b.co", password: "p" },
+		as: "u",
+	} as const;
+
+	test("a change with ifPresent takes an optional input under strictSteps (#428)", () => {
+		const declared = useCaseOf({
+			name: "RenameIfPresent",
+			blueprint: Rename,
+			response: Empty,
+			strictSteps: true,
+			steps: [
+				built,
+				{
+					change: "$u",
+					key: "name",
+					value: "$input.nickname",
+					ifPresent: true,
+				},
+				{ return: {} },
+			],
+		});
+		expect(typeof declared).toBe("function");
+	});
+
+	test("a change without ifPresent still rejects an optional input with the ensure hint (#428)", () => {
+		const declared = useCaseOf({
+			name: "RenameAlways",
+			blueprint: Rename,
+			response: Empty,
+			strictSteps: true,
+			steps: [
+				built,
+				// @ts-expect-error: nickname may be undefined without ifPresent
+				{ change: "$u", key: "name", value: "$input.nickname" },
+				{ return: {} },
+			],
+		});
+		expect(typeof declared).toBe("function");
+		type Scope = {
+			readonly input: { readonly name: string; readonly nickname?: string };
+		};
+		expectTypeOf<
+			StepValueCheck<"$input.nickname", string, Scope>
+		>().toEqualTypeOf<
+			"$input.name" | "$input.nickname may be undefined: ensure it exists first"
+		>();
+	});
+
+	test("ifPresent: false keeps an optional input rejected (#428)", () => {
+		const declared = useCaseOf({
+			name: "RenameNotIfPresent",
+			blueprint: Rename,
+			response: Empty,
+			strictSteps: true,
+			steps: [
+				built,
+				{
+					change: "$u",
+					key: "name",
+					// @ts-expect-error: ifPresent is false, so the value must be a string
+					value: "$input.nickname",
+					ifPresent: false,
+				},
+				{ return: {} },
+			],
+		});
+		expect(typeof declared).toBe("function");
+	});
+
 	test("without strictSteps, references are checked only at declaration", () => {
 		const declare = () =>
 			useCaseOf({

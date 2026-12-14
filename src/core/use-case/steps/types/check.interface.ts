@@ -402,7 +402,10 @@ type ChangeStep<Step, Record, Scope> = [Record] extends [never]
 			? ValueStep<
 					Step,
 					"value",
-					FirstParameter<ChangeOf<Record>[Name]>,
+					// With `ifPresent: true`, an absent value skips the change.
+					[Step] extends [{ readonly ifPresent: true }]
+						? FirstParameter<ChangeOf<Record>[Name]> | undefined
+						: FirstParameter<ChangeOf<Record>[Name]>,
 					Record,
 					Scope
 				>
