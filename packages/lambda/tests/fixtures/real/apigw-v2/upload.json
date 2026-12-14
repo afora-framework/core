@@ -1,0 +1,37 @@
+{
+	"version": "2.0",
+	"routeKey": "$default",
+	"rawPath": "/avatars/ana",
+	"rawQueryString": "",
+	"headers": {
+		"accept": "*/*",
+		"content-length": "221",
+		"content-type": "multipart/form-data; boundary=------------------------QX0M5gfBLh4N4pPIVQUKGs",
+		"host": "fghij56789.execute-api.us-east-1.amazonaws.com",
+		"user-agent": "curl/8.7.1",
+		"x-amzn-trace-id": "Root=1-6955b902-000000000000000000000008",
+		"x-forwarded-for": "203.0.113.10",
+		"x-forwarded-port": "443",
+		"x-forwarded-proto": "https"
+	},
+	"requestContext": {
+		"accountId": "123456789012",
+		"apiId": "fghij56789",
+		"domainName": "fghij56789.execute-api.us-east-1.amazonaws.com",
+		"domainPrefix": "fghij56789",
+		"http": {
+			"method": "PUT",
+			"path": "/avatars/ana",
+			"protocol": "HTTP/1.1",
+			"sourceIp": "203.0.113.10",
+			"userAgent": "curl/8.7.1"
+		},
+		"requestId": "EXAMPLEreqId013=",
+		"routeKey": "$default",
+		"stage": "$default",
+		"time": "01/Jan/2026:00:00:02 +0000",
+		"timeEpoch": 1767225602618
+	},
+	"body": "LS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS1RWDBNNWdmQkxoNE40cFBJVlFVS0dzDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImF2YXRhciI7IGZpbGVuYW1lPSJhdmF0YXIucG5nIg0KQ29udGVudC1UeXBlOiBpbWFnZS9wbmcNCg0KiVBORw0KGgoAAAANSUhEUgAAAAENCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tUVgwTTVnZkJMaDRONHBQSVZRVUtHcy0tDQo=",
+	"isBase64Encoded": true
+}

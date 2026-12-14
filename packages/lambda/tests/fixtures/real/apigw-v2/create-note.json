@@ -1,0 +1,37 @@
+{
+	"version": "2.0",
+	"routeKey": "$default",
+	"rawPath": "/notes",
+	"rawQueryString": "",
+	"headers": {
+		"accept": "*/*",
+		"content-length": "17",
+		"content-type": "application/json",
+		"host": "fghij56789.execute-api.us-east-1.amazonaws.com",
+		"user-agent": "curl/8.7.1",
+		"x-amzn-trace-id": "Root=1-6955b901-000000000000000000000006",
+		"x-forwarded-for": "203.0.113.10",
+		"x-forwarded-port": "443",
+		"x-forwarded-proto": "https"
+	},
+	"requestContext": {
+		"accountId": "123456789012",
+		"apiId": "fghij56789",
+		"domainName": "fghij56789.execute-api.us-east-1.amazonaws.com",
+		"domainPrefix": "fghij56789",
+		"http": {
+			"method": "POST",
+			"path": "/notes",
+			"protocol": "HTTP/1.1",
+			"sourceIp": "203.0.113.10",
+			"userAgent": "curl/8.7.1"
+		},
+		"requestId": "EXAMPLEreqId011=",
+		"routeKey": "$default",
+		"stage": "$default",
+		"time": "01/Jan/2026:00:00:01 +0000",
+		"timeEpoch": 1767225602145
+	},
+	"body": "{\"title\":\"Hello\"}",
+	"isBase64Encoded": false
+}

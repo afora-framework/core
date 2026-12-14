@@ -1,0 +1,27 @@
+{
+	"requestContext": {
+		"elb": {
+			"targetGroupArn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/afora-AlbTa-EXAMPLE0TG001/0123456789abcdef"
+		}
+	},
+	"httpMethod": "PUT",
+	"path": "/avatars/ana",
+	"multiValueQueryStringParameters": {},
+	"multiValueHeaders": {
+		"accept": ["*/*"],
+		"content-length": ["221"],
+		"content-type": [
+			"multipart/form-data; boundary=------------------------sDs090NxAuR7KZiOchKN32"
+		],
+		"host": [
+			"afora-la-Alb-EXAMPLE0ALB01-1234567890.us-east-1.elb.amazonaws.com"
+		],
+		"user-agent": ["curl/8.7.1"],
+		"x-amzn-trace-id": ["Root=1-6955b905-000000000000000000000012"],
+		"x-forwarded-for": ["198.51.100.15"],
+		"x-forwarded-port": ["80"],
+		"x-forwarded-proto": ["http"]
+	},
+	"body": "LS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS1zRHMwOTBOeEF1UjdLWmlPY2hLTjMyDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImF2YXRhciI7IGZpbGVuYW1lPSJhdmF0YXIucG5nIg0KQ29udGVudC1UeXBlOiBpbWFnZS9wbmcNCg0KiVBORw0KGgoAAAANSUhEUgAAAAENCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tc0RzMDkwTnhBdVI3S1ppT2NoS04zMi0tDQo=",
+	"isBase64Encoded": true
+}
