@@ -34,6 +34,7 @@ export const pointer = (paint: Paint, tick: number): string =>
 export const symbols = (paint: Paint) => ({
 	ok: paint.role("sage", "✓"),
 	bad: paint.role("orange", "✗"),
+	warn: paint.role("amber", "!"),
 	same: paint.role("muted", "="),
 	done: paint.role("sage", "✔"),
 	ask: paint.role("teal", "?"),
@@ -359,6 +360,19 @@ export function issueLines(
 				: []),
 		];
 	});
+}
+
+/** The lines of the warnings of a spec: advice, which leaves it valid. */
+export function warningLines(
+	paint: Paint,
+	m: Messages,
+	warnings: readonly IssueView[],
+): string[] {
+	const s = symbols(paint);
+	return warnings.map(
+		(warning) =>
+			`${s.warn} ${paint.role("amber", m.warning)} ${paint.bold(paint.role("ink", safeText(warning.path.join(".") || "(root)")))}${paint.role("faint", ":")} ${paint.role("muted", `[${safeText(warning.code)}]`)} ${paint.role("ink", safeText(warning.message))}`,
+	);
 }
 
 /** The box that ends `check`: the problems, or that the spec is valid, and the time. */

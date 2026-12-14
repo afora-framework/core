@@ -239,7 +239,11 @@ describe("catalog -> upsert -> validate -> generate", () => {
 		expect(replaced.data.action).toBe("replaced");
 
 		const validation = await client.call("afora_spec_validate");
-		expect(validation.data).toEqual({ valid: true, issues: [] });
+		expect(validation.data).toEqual({
+			valid: true,
+			issues: [],
+			warnings: [],
+		});
 
 		const preview = await client.call("afora_generate", { dryRun: true });
 		expect(preview.data.dryRun).toBe(true);

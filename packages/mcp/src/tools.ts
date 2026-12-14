@@ -97,6 +97,11 @@ function issuesResult(issues: SpecIssue[]) {
 	return { valid: issues.length === 0, issues };
 }
 
+/** The issues and, beside them, the warnings: advice that leaves `valid` as it is. */
+function checkedResult(issues: SpecIssue[], warnings: SpecIssue[]) {
+	return { ...issuesResult(issues), warnings };
+}
+
 /** The spec to work on: the file, else the one extracted from the configured application, else an empty one. */
 async function currentSpec(
 	project: Project,
@@ -146,11 +151,11 @@ async function saveIfValid(
 	spec: Spec,
 	extra: Json = {},
 ) {
-	const { issues } = await validateInProject(project, spec, file);
+	const { issues, warnings } = await validateInProject(project, spec, file);
 	if (issues.length > 0) {
 		return {
 			written: false,
-			...issuesResult(issues),
+			...checkedResult(issues, warnings),
 			hint: "Nothing was written. Fix the issues (declare what a declaration uses first) and retry.",
 			...extra,
 		};
@@ -162,7 +167,7 @@ async function saveIfValid(
 	return {
 		written: true,
 		path: file.path,
-		...issuesResult(broken),
+		...checkedResult(broken, warnings),
 		...(broken.length > 0 ? { note: brokenNote(file) } : {}),
 		...extra,
 	};
@@ -460,7 +465,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_validate",
 		description:
-			"Validates a spec without writing anything and returns the issues ({ path, code, message }). Pass `spec` as an object to check a draft, as a string (the path of afora.json or of a spec it extends, at any depth) to check that file on disk, or omit it to check the afora.json on disk. A spec the root extends is checked in its own chain, and so is every spec that extends it: their issues carry `spec`, the file they are in. Rules covered (use cases: references, dependency kinds, errors registered or core, every step rule with the codes unknown_step, invalid_reference, unbound_reference, unknown_key, unknown_dependency, unknown_action, write_in_find, undeclared_error, missing_return, misplaced_return, invalid_step_name, invalid_class, invalid_change_key, invalid_value, invalid_import; commands: unknown_use_case, invalid_use_cases, invalid_operation, invalid_events, event_error_requires_after_commit, unknown_event_policy, invalid_event_policy_options, unknown_publisher; publishers: invalid_publishers, invalid_import; services: invalid_services, invalid_name, duplicate_name, invalid_import, invalid_service, unknown_service, invalid_service_options, invalid_service_catalog; outputs: unknown_command, invalid_commands, invalid_pipe, invalid_stage, unknown_stage, stage_kind_mismatch, sink_not_last, invalid_stage_options, invalid_statuses, invalid_status, unknown_exception): unknown references, name collisions, cycles, reserved and identity keys, unique/sensitive/change naming missing keys, repository action rules (findBy only for unique keys, findManyBy only for non-unique; findMany, exists, findPage need no key), providers (unknown_provider, invalid_provider, invalid_import), relations covering the entities held, invalid `with` options.",
+			"Validates a spec without writing anything and returns the issues ({ path, code, message }), and beside them `warnings` of the same shape: advice that leaves `valid` true (read_then_write_without_transaction: a use case of steps that checks what a find read and then writes, in a command without transaction: true). Pass `spec` as an object to check a draft, as a string (the path of afora.json or of a spec it extends, at any depth) to check that file on disk, or omit it to check the afora.json on disk. A spec the root extends is checked in its own chain, and so is every spec that extends it: their issues carry `spec`, the file they are in. Rules covered (use cases: references, dependency kinds, errors registered or core, every step rule with the codes unknown_step, invalid_reference, unbound_reference, unknown_key, unknown_dependency, unknown_action, write_in_find, undeclared_error, missing_return, misplaced_return, invalid_step_name, invalid_class, invalid_change_key, invalid_value, invalid_import; commands: unknown_use_case, invalid_use_cases, invalid_operation, invalid_events, event_error_requires_after_commit, unknown_event_policy, invalid_event_policy_options, unknown_publisher; publishers: invalid_publishers, invalid_import; services: invalid_services, invalid_name, duplicate_name, invalid_import, invalid_service, unknown_service, invalid_service_options, invalid_service_catalog; outputs: unknown_command, invalid_commands, invalid_pipe, invalid_stage, unknown_stage, stage_kind_mismatch, sink_not_last, invalid_stage_options, invalid_statuses, invalid_status, unknown_exception): unknown references, name collisions, cycles, reserved and identity keys, unique/sensitive/change naming missing keys, repository action rules (findBy only for unique keys, findManyBy only for non-unique; findMany, exists, findPage need no key), providers (unknown_provider, invalid_provider, invalid_import), relations covering the entities held, invalid `with` options.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -479,8 +484,11 @@ export const tools: readonly ToolDefinition[] = [
 		readOnly: true,
 		async handle(args, project) {
 			if (typeof args.spec === "object" && args.spec !== null) {
-				const { issues } = await validateInProject(project, args.spec);
-				return issuesResult(issues);
+				const { issues, warnings } = await validateInProject(
+					project,
+					args.spec,
+				);
+				return checkedResult(issues, warnings);
 			}
 			const file = await targetSpec(project, args.spec);
 			const spec = await readSpec(project, file);
@@ -489,17 +497,17 @@ export const tools: readonly ToolDefinition[] = [
 					`There is no ${file.path} to validate; pass \`spec\`.`,
 				);
 			}
-			const { issues } = await validateInProject(project, spec, file);
-			return issuesResult([
-				...issues,
-				...(await dependentIssues(project, file)),
-			]);
+			const { issues, warnings } = await validateInProject(project, spec, file);
+			return checkedResult(
+				[...issues, ...(await dependentIssues(project, file))],
+				warnings,
+			);
 		},
 	},
 	{
 		name: "afora_spec_upsert",
 		description:
-			"Adds or replaces ONE declaration in afora.json (creating the file if needed), validates the whole spec and writes only if it is valid. Cheaper than resending the spec. `kind` is property | blueprint | record | entity | environment | repository | exception | useCase | command | output; `declaration` is its JSON (see the schema). Declare what it references first (e.g. a blueprint before the entity that uses it, the entity before its repository). If invalid, nothing is written and the issues are returned.",
+			"Adds or replaces ONE declaration in afora.json (creating the file if needed), validates the whole spec and writes only if it is valid. Cheaper than resending the spec. `kind` is property | blueprint | record | entity | environment | repository | exception | useCase | command | output; `declaration` is its JSON (see the schema). Declare what it references first (e.g. a blueprint before the entity that uses it, the entity before its repository). If invalid, nothing is written and the issues are returned. The `warnings` of the spec come back either way and never stop the write.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -627,7 +635,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_generate",
 		description:
-			"Generates the TypeScript from afora.json. With dryRun: true returns the files (path and contents) and writes nothing. Otherwise writes them under output.dir (overwriting or removing only files that carry the 'Generated by @afora/codegen' banner; anything else makes it refuse and write nothing), then runs `tsc --noEmit -p <project>` of the TypeScript installed in the project (node_modules/typescript) if the project has a tsconfig.json and returns only the diagnostics of the generated files. Fix the spec, not the generated files. The services of `remotes` are generated from the pin beside the spec (afora.remotes.lock.json), which only `afora generate` in a terminal writes: this tool never reads the network.",
+			"Generates the TypeScript from afora.json. With dryRun: true returns the files (path and contents) and writes nothing. Otherwise writes them under output.dir (overwriting or removing only files that carry the 'Generated by @afora/codegen' banner; anything else makes it refuse and write nothing), then runs `tsc --noEmit -p <project>` of the TypeScript installed in the project (node_modules/typescript) if the project has a tsconfig.json and returns only the diagnostics of the generated files. Fix the spec, not the generated files. The `warnings` of the spec come back beside the result and never stop the generation. The services of `remotes` are generated from the pin beside the spec (afora.remotes.lock.json), which only `afora generate` in a terminal writes: this tool never reads the network.",
 		inputSchema: json(
 			Type.Object(
 				{
@@ -657,9 +665,13 @@ export const tools: readonly ToolDefinition[] = [
 					`There is no ${file.path} to generate from. Create it with afora_spec_write or afora_spec_upsert.`,
 				);
 			}
-			const { extended, issues } = await validateInProject(project, spec, file);
+			const { extended, issues, warnings } = await validateInProject(
+				project,
+				spec,
+				file,
+			);
 			if (issues.length > 0)
-				return { generated: false, ...issuesResult(issues) };
+				return { generated: false, ...checkedResult(issues, warnings) };
 			// The output.dir of a spec is relative to its own directory.
 			const home = dirname(file.path);
 			// The remotes from their pin only: no MCP tool reads the network.
@@ -699,6 +711,7 @@ export const tools: readonly ToolDefinition[] = [
 				return {
 					generated: true,
 					dryRun: true,
+					warnings,
 					files,
 					wouldRemove: preview.removed,
 					refused: preview.refused,
@@ -722,6 +735,7 @@ export const tools: readonly ToolDefinition[] = [
 						);
 			return {
 				generated: true,
+				warnings,
 				written: result.written,
 				unchanged: result.unchanged,
 				removed: result.removed,

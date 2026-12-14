@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadSpec, normalizeSpec, SpecLoadError, validateSpec } from "../src";
-import { authSpec, blogSpec, extendsSpec } from "./fixtures";
+import { authSpec, blogSpec, extendsSpec, ticketSalesSpec } from "./fixtures";
 import { run } from "./project";
 
 const CLI = resolve(import.meta.dir, "../src/cli.ts");
@@ -36,6 +36,23 @@ describe("afora-codegen", () => {
 		const bad = await run(dir, "bun", CLI, "check", "bad.json");
 		expect(bad.code).toBe(1);
 		expect(bad.output).toContain("entities.X.fields.a.type: [unknown_type]");
+	});
+
+	test("afora check prints warning lines and exits 0 (#425)", async () => {
+		const dir = await temp();
+		await writeFile(join(dir, "afora.json"), json(ticketSalesSpec));
+		const checked = await run(dir, "bun", CLI, "check");
+		expect(checked.code).toBe(0);
+		expect(checked.output).toContain(
+			"warning commands.Sales.useCases.buy: [read_then_write_without_transaction]",
+		);
+		expect(checked.output).toContain("afora.json is valid.");
+		const generated = await run(dir, "bun", CLI, "generate");
+		expect(generated.code).toBe(0);
+		expect(generated.output).toContain(
+			"warning commands.Sales.useCases.buy: [read_then_write_without_transaction]",
+		);
+		expect(generated.output).toContain("wrote src/domain/");
 	});
 
 	test("--stages supplies the stages an output may name", async () => {
