@@ -83,7 +83,7 @@ jobs:
       # every example with a package.json is a row of examples/README.md
       - run: bun run test:examples-index
       # test:interop also runs vitest and jest (examples/interop/*.vitest.ts, *.jest.ts) on Node
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - run: bun run test:interop
@@ -156,7 +156,7 @@ jobs:
       - run: bun run build
       # Node 22: the code mode tests of mcp run an executor over Node (--permission),
       # and afora dev and create-afora are checked on it below
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - run: bun run test:codegen
@@ -218,7 +218,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
       - run: bun install --frozen-lockfile
