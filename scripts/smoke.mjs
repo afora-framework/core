@@ -355,6 +355,53 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 	);
 }
 
+// @afora/lambda: an API Gateway event through the built handler, on Node,
+// with a binary body in and out (base64 with atob and btoa, no Buffer).
+{
+	const { lambdaHandler, lambdaOf } = await import(
+		"../packages/lambda/dist/index.js"
+	);
+	let starts = 0;
+	const handler = lambdaHandler(
+		{
+			fetch: async (request, bindings) =>
+				new Response(new Uint8Array(await request.arrayBuffer()), {
+					headers: {
+						"content-type": "application/octet-stream",
+						"x-url": request.url,
+						"x-id": lambdaOf(bindings).context.awsRequestId,
+					},
+				}),
+		},
+		{ start: { start: async () => void starts++ } },
+	);
+	const event = {
+		version: "2.0",
+		rawPath: "/echo",
+		rawQueryString: "a=1",
+		headers: { "x-forwarded-host": "evil.example" },
+		body: btoa(String.fromCharCode(0xff, 0x00, 0x89)),
+		isBase64Encoded: true,
+		requestContext: {
+			domainName: "abc.execute-api.us-east-1.amazonaws.com",
+			http: { method: "POST" },
+		},
+	};
+	const result = await handler(event, { awsRequestId: "smoke-1" });
+	await handler(event, { awsRequestId: "smoke-2" });
+	assert.equal(result.isBase64Encoded, true);
+	assert.equal(result.body, event.body);
+	assert.equal(
+		result.headers["x-url"],
+		"https://abc.execute-api.us-east-1.amazonaws.com/echo?a=1",
+	);
+	assert.equal(result.headers["x-id"], "smoke-1");
+	assert.equal(starts, 1);
+	console.log(
+		"lambda: an HTTP API event, base64 both ways, started once on node",
+	);
+}
+
 // Webhooks: a Stripe-style signature, verified with the Web Crypto of Node
 // (no node:crypto, no Buffer), on its own and through a compiled route.
 const webhookSecret = "whsec_smoke_secret";

@@ -209,6 +209,11 @@
 					"type": "recipe"
 				},
 				{
+					"title": "Running on AWS Lambda",
+					"path": "docs/recipes/lambda.md",
+					"type": "recipe"
+				},
+				{
 					"title": "Overriding a repository method in a test",
 					"path": "docs/recipes/override-repository-method.md",
 					"type": "recipe"
@@ -291,6 +296,11 @@
 				{
 					"title": "@afora/storage",
 					"path": "packages/storage/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/lambda",
+					"path": "packages/lambda/README.md",
 					"type": "reference"
 				},
 				{

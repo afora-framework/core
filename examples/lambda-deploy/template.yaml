@@ -1,0 +1,150 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  afora on AWS Lambda (examples/lambda-deploy). One function behind the four
+  sources @afora/lambda serves: an API Gateway REST API, an HTTP API, a
+  function URL and an Application Load Balancer. For a short test: the ALB is
+  billed by the hour, and every source is public and
+  unauthenticated, so delete the stack when done.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: The VPC of the ALB (the default VPC is enough).
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Two or more public subnets of that VPC, in different zones.
+  RecordEvents:
+    Type: String
+    Default: "0"
+    AllowedValues: ["0", "1"]
+    Description: '"1" logs each event as JSON to CloudWatch, to record real events.'
+  AlbMultiValueHeaders:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Multi-value headers on the ALB target group (both forms are worth recording).
+
+Globals:
+  Api:
+    # Every body reaches the function as base64, and a result with
+    # isBase64Encoded is sent as bytes ("*~1*" is "*/*").
+    BinaryMediaTypes: ["*~1*"]
+
+Resources:
+  AppFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: dist/
+      Handler: handler.handler
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 10
+      Environment:
+        Variables:
+          STAGE: example
+          RECORD_EVENTS: !Ref RecordEvents
+          NODE_OPTIONS: --enable-source-maps
+      # Public and unauthenticated: anyone with the URL can call the function.
+      FunctionUrlConfig:
+        AuthType: NONE
+      Events:
+        RestRoot:
+          Type: Api
+          Properties:
+            Path: /
+            Method: ANY
+        Rest:
+          Type: Api
+          Properties:
+            Path: /{proxy+}
+            Method: ANY
+        # No path and method: the $default route of an HTTP API with the
+        # $default stage, so rawPath has no stage in it.
+        Http:
+          Type: HttpApi
+
+  # A function URL with AuthType NONE also needs lambda:InvokeFunction for
+  # everyone, restricted to calls through the URL.
+  AppFunctionUrlInvoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref AppFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+  AppLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AppFunction}
+      RetentionInDays: 1
+
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: afora lambda example, HTTP from anywhere
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+  Alb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Type: application
+      Scheme: internet-facing
+      Subnets: !Ref SubnetIds
+      SecurityGroups: [!Ref AlbSecurityGroup]
+
+  AlbInvoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt AppFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: elasticloadbalancing.amazonaws.com
+      # Only target groups of this account (the ARN of this one is not known
+      # yet: it needs the permission to register the function).
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:elasticloadbalancing:${AWS::Region}:${AWS::AccountId}:targetgroup/*
+
+  AlbTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    DependsOn: AlbInvoke
+    Properties:
+      TargetType: lambda
+      Targets:
+        - Id: !GetAtt AppFunction.Arn
+      TargetGroupAttributes:
+        - Key: lambda.multi_value_headers.enabled
+          Value: !Ref AlbMultiValueHeaders
+
+  AlbListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref Alb
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref AlbTargetGroup
+
+Outputs:
+  RestUrl:
+    Description: API Gateway REST API (payload 1.0), stage Prod
+    Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod
+  HttpUrl:
+    Description: API Gateway HTTP API (payload 2.0), stage $default
+    Value: !Sub https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  FunctionUrl:
+    Description: Lambda function URL (payload 2.0)
+    Value: !GetAtt AppFunctionUrl.FunctionUrl
+  AlbUrl:
+    Description: Application Load Balancer (HTTP on port 80)
+    Value: !Sub http://${Alb.DNSName}
+  LogGroup:
+    Description: Where RECORD_EVENTS=1 writes the events
+    Value: !Ref AppLogGroup

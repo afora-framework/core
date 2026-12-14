@@ -1,0 +1,122 @@
+# Running on AWS Lambda
+
+You want an afora application served by one Lambda function, behind API Gateway, a function URL or an Application Load Balancer, without writing the mapping between the event and a request yourself. [`@afora/lambda`](../../packages/lambda/README.md) does it for any `fetch`-style app; the HTTP output here is built with [`@afora/hono`](../../packages/hono/README.md). The package is experimental (see the end of the page).
+
+```bash
+bun add @afora/core @afora/hono @afora/lambda hono typebox
+```
+
+## The handler
+
+<!-- docs:code file: app.ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	environmentOf,
+	outputOf,
+	serviceOf,
+	useCaseOf,
+} from "@afora/core";
+import { hono } from "@afora/hono";
+import { lambdaOf } from "@afora/lambda";
+
+export const Env = environmentOf(blueprintOf((ctx) => ({ STAGE: ctx.string })));
+const Caller = serviceOf<{ readonly requestId: string | undefined }>("caller");
+
+class Ping extends useCaseOf({
+	name: "Ping",
+	blueprint: blueprintOf(() => ({})),
+	response: blueprintOf((ctx) => ({ requestId: ctx.optional.string })),
+	route: { method: "get", path: "/ping" },
+	dependencies: { caller: Caller },
+}) {
+	override async execute() {
+		return { requestId: this.dependencies.caller.requestId };
+	}
+}
+const Api = commandOf({ name: "Api", useCases: { ping: Ping } });
+const Http = outputOf({ name: "Http", commands: [Api], pipe: [hono({ requestId: true })] });
+
+export const App = applicationOf({
+	name: "app",
+	environments: { Env },
+	useCases: { Ping },
+	commands: { Api },
+	outputs: { Http },
+	services: {
+		caller: (scope) => ({ requestId: lambdaOf(scope.native)?.context.awsRequestId }),
+	},
+});
+-->
+
+`src/handler.ts`, with `App` the application of `./app` and `Http` its HTTP output:
+
+```ts
+import { lambdaHandler } from "@afora/lambda";
+import { App } from "./app";
+
+// Module scope: built once per execution environment, kept between invocations.
+export const handler = lambdaHandler(App.outputs.Http.build(), { start: App });
+```
+
+The handler detects the source from the event: a REST API (payload 1.0), an HTTP API (payload 2.0), a function URL or an ALB target. One function can sit behind all four. Any other event throws `UnsupportedLambdaEvent`.
+
+`start: App` runs `App.start()` before the first request: the environments are validated and the providers made once per cold start, not on every invocation. If it fails (a variable is missing, the database does not answer), that invocation fails and the next one tries again. To start during the init phase instead, leave `start` out and `await App.start()` at the top of the module.
+
+What the handler does with the event and the response, header by header, is in the [package README](../../packages/lambda/README.md#what-it-does). In short: the URL comes from the fields of the event, never from `X-Forwarded-*` headers; a base64 body is decoded to bytes, so uploads read with `ctx.fileOf` work, and invalid base64 is a 400; text responses go out as text and everything else as base64; `Set-Cookie` values stay separate.
+
+## The invocation in a service
+
+The app gets `{ event, context, source }` as the second argument of `fetch`. With Hono it is the `env` of the context, which a factory of services sees as `scope.native`. `lambdaOf` reads it, for the caller's identity an authorizer put in the event, or the id of the invocation:
+
+<!-- docs:code continue -->
+```ts
+import { lambdaOf } from "@afora/lambda";
+import type { ServiceScope } from "@afora/core";
+
+const claimsOf = (scope: ServiceScope) => {
+	const lambda = lambdaOf(scope.native); // undefined outside Lambda, in tests
+	const authorizer = lambda?.event.requestContext.authorizer;
+	return { requestId: lambda?.context.awsRequestId, authorizer };
+};
+```
+
+The request id of the output (`requestId: true`, the `x-request-id` header) is the `awsRequestId` of the invocation unless the client sent one, so a response and its CloudWatch logs share an id. Give `lambdaHandler` the same `requestId` as the output when it names another header.
+
+## Variables
+
+Lambda puts the environment variables of the function in `process.env`, which `environmentOf` reads by default. `start` validates them all before the first request, so a missing one fails the first invocation with `InvalidEnvironment` in the logs rather than a call deep in a use case.
+
+## Bundle and runtime
+
+Bundle the handler into one ES module:
+
+```bash
+bun build src/handler.ts --target node --format esm --minify --sourcemap=linked --outdir dist --entry-naming "[name].mjs"
+```
+
+esbuild works as well (`--bundle --platform=node --format=esm`). The function's handler is then `handler.handler`, from `dist/handler.mjs`. Minifying renames classes: give each entity its `name` (`entityOf(blueprint, { name: "Note" })`), since a repository keys its storage by it ([Deploying](../runtime.md#deploying)).
+
+Use the `nodejs24.x` runtime. `Password.hash` and `verify` use the native argon2 of `node:crypto` from Node 24.7 on ([Password hashing](../runtime.md#password-hashing)); on an older Node, `configure({ hasher })` is needed. Nothing else of afora depends on the version.
+
+## A deploy template
+
+[`examples/lambda-deploy`](../../examples/lambda-deploy/README.md) is a minimal SAM template that exposes one function through a REST API, an HTTP API, a function URL and an ALB, with the commands to deploy it, to send one request per source and to delete it. Three settings matter for any template of your own:
+
+- **REST API:** binary media types `*/*`, so bodies reach the function as base64 and a base64 result goes out as bytes. Without it, an upload is read as text and breaks.
+- **HTTP API:** the `$default` stage. With a named stage, the path of the event starts with the stage name.
+- **REST API:** the path of the event has no stage. Called at `https://…/Prod/notes`, the app sees `https://…/notes`, so a link it builds from its own URL misses `/Prod`. A custom domain with a base path mapping avoids it.
+- **ALB:** multi-value headers on the target group (`lambda.multi_value_headers.enabled`). Without them a result holds one value per header, so a response that sets several cookies is answered with a 500 problem naming that setting. An ALB also limits the request body and the response JSON to 1 MB each (6 MiB for the other sources): give the handler `maxBodyBytes: 1_000_000` behind an ALB, and keep responses under 1 MB, since the handler does not check their size. An ALB passes the `Host` the client sent: add a `host-header` condition to the listener rule if the app builds links from its URL. A function URL with `AuthType: NONE` is public: anyone with the URL can call it.
+
+## Cold starts
+
+A cold start loads the bundle, starts the application and handles the first request. The validators of afora are compiled the first time each blueprint validates, so the first request costs more than the next ones. Measured with the example's bundle (about 0.5 MB minified) on Node 22 on a laptop: about 23 ms to load the module, 19 ms for the first request (the start included) and under 1 ms for a warm one. A Lambda function with less CPU than a laptop takes longer: read the `Init Duration` of the `REPORT` line in CloudWatch. More memory gives a function more CPU, and a smaller bundle loads faster.
+
+## Not covered
+
+Streaming responses, the WebSocket API of API Gateway, and events that are not HTTP requests (queues, schedules), which a handler of their own serves.
+
+`@afora/lambda` is experimental. It becomes stable once CI checks the handler against events recorded from each of the four sources and this recipe has been deployed by a maintainer.
+
+More: [Runtime](../runtime.md#deploying), [Applications](../applications.md) (`start()`), [Services](../use-cases.md#services), [Uploading a file to a storage](file-upload.md).

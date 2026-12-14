@@ -363,6 +363,7 @@ These three files are `examples/interop/from-json`, which `bun run test:interop`
 | [`@afora/mvc`](packages/mvc/README.md)                     | Use-case contracts bound to views, with typed call states.        |
 | [`@afora/payments`](packages/payments/README.md)           | Payments over any gateway, card and Pix, with a test kit.         |
 | [`@afora/storage`](packages/storage/README.md)             | File storage in memory, on a disk or on S3, with a test kit.      |
+| [`@afora/lambda`](packages/lambda/README.md)               | Runs the application on AWS Lambda (experimental).                |
 
 ## Performance
 
