@@ -1,6 +1,6 @@
 import type { ILogger, ITracer, ITraceSpan, LogFields } from "@afora/core";
 import type { McpCallExtra, McpToolResult, McpTools } from "./sink";
-import { serveWith } from "./sink";
+import { callerOf, serveWith } from "./sink";
 import { functionNamesOf, toTypeScript } from "./typescript";
 
 /**
@@ -285,6 +285,17 @@ export interface CodeModeOptions {
 	readonly logger?: ILogger;
 	/** Gets a span for each execution, and one for each inner call inside it. */
 	readonly tracer?: ITracer;
+	/**
+	 * Dangerous: runs code for a caller with no principal. By default
+	 * `execute_code` asks who calls as an operation with an `access` does
+	 * (`extra.principal`, else the authenticator of `mcp`) and answers the
+	 * same 401 problem without one, before the code reaches the executor.
+	 * With `true`, anyone who can reach the server runs code in the sandbox
+	 * and spends its limits; only the inner calls are still checked. For a
+	 * local server whose one caller is trusted (stdio), never for one on a
+	 * network.
+	 */
+	readonly allowAnonymous?: boolean;
 }
 
 /** The `execute_code` tool, as `tools/list` gives it. */
@@ -448,6 +459,10 @@ function outcomeOf(result: McpToolResult): BindingOutcome {
  * sends the body of an async function that calls the tools as functions,
  * and gets back what it returns, as one value.
  *
+ * - Only an authenticated caller runs code: with no principal
+ *   (`extra.principal`, else the authenticator of `mcp`) the tool answers
+ *   the 401 problem of an operation with an `access`, unless the host sets
+ *   `allowAnonymous` (dangerous).
  * - The code runs in the sandbox of `executor`, with no network, no file
  *   system and no environment; it sees the tools and nothing else of the host.
  * - Each tool function calls `mcp.call(name, input, extra)` with the
@@ -525,7 +540,26 @@ export function codeModeTool(
 		}),
 	});
 
+	const allowAnonymous = options.allowAnonymous === true;
+
 	const run: CodeModeTool["run"] = async (args, extra) => {
+		if (!allowAnonymous) {
+			const caller = await callerOf(mcp, name, extra);
+			if (!caller || "problem" in caller) {
+				const problem = caller?.problem ?? {
+					type: "urn:afora:exception:Unauthenticated",
+					title: "Unauthenticated",
+					status: 401,
+					detail: "Authentication is required.",
+				};
+				log(logger, "mcp.code.refused", {
+					tool: name,
+					request: requestOf(extra),
+					status: problem.status as number,
+				});
+				return errorResult(problem);
+			}
+		}
 		if (
 			!isObject(args) ||
 			typeof args.code !== "string" ||

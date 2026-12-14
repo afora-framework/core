@@ -1,4 +1,9 @@
-import { InvalidOutputStage, type Principal, toOpenAPI } from "@afora/core";
+import {
+	InvalidOutputStage,
+	type Principal,
+	toOpenAPI,
+	Unauthenticated,
+} from "@afora/core";
 import {
 	type Authenticator,
 	coerceTextValues,
@@ -508,6 +513,73 @@ export function serveWith(
 }
 
 const served = new WeakMap<McpTools, ServeContext>();
+
+const isPrincipal = (value: unknown): value is Principal =>
+	isObject(value) &&
+	typeof value.subject === "string" &&
+	Array.isArray(value.scopes);
+
+/**
+ * Who calls a tool of `mcp` that is not an operation (`execute_code`), asked
+ * as an operation with an `access` asks: `extra.principal`, else the
+ * authenticator of the sink over `extra.values`. No principal is the 401
+ * problem such an operation answers; an authenticator that fails otherwise
+ * is a 500. `undefined` for a value `mcpTools` did not build.
+ */
+export async function callerOf(
+	mcp: McpTools,
+	name: string,
+	extra: McpCallExtra | undefined,
+): Promise<
+	| { readonly principal: Principal }
+	| { readonly problem: Record<string, unknown> }
+	| undefined
+> {
+	const context = served.get(mcp);
+	if (!context) return undefined;
+	const { options, operations, authenticator } = context;
+	const include = options.include;
+	let principal: unknown = null;
+	try {
+		if (extra?.principal !== undefined) {
+			principal = extra.principal;
+		} else if (authenticator) {
+			const probe =
+				operations.find(
+					(operation) =>
+						(!include || include.includes(operation.id)) &&
+						operation.access &&
+						operation.access.public !== true,
+				) ?? operations[0];
+			const values = extra?.values ?? {};
+			principal = probe
+				? await authenticator({
+						header: (header) => values[header],
+						cookie: () => undefined,
+						operation: probe,
+						native: extra,
+					})
+				: null;
+		}
+	} catch (error) {
+		if ((error as { name?: unknown } | null)?.name !== "Unauthenticated") {
+			return {
+				problem: problemOf(error, { status: 500, statuses: [] }) as Record<
+					string,
+					unknown
+				>,
+			};
+		}
+		principal = null;
+	}
+	if (isPrincipal(principal)) return { principal };
+	return {
+		problem: problemOf(new Unauthenticated({ source: name }), {
+			status: 401,
+			statuses: [],
+		}) as Record<string, unknown>,
+	};
+}
 
 /**
  * MCP tools for the operations, one per operation, named

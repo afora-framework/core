@@ -120,6 +120,7 @@ No tool reads the network. An agent may write a [remote](afora-json.md#deployed-
 
 `codeModeTool(mcp, { executor })` of `@afora/mcp/experimental` adds `execute_code` to the tools of an `mcpTools` output. An agent sends the body of an async function that calls your tools as functions, typed by `toTypeScript`, and gets back the one value it returns. The code runs in a sandbox (`cloudflareExecutor`, on Cloudflare's Dynamic Worker Loader, or another `Executor`). What it guarantees:
 
+- only an authenticated caller runs code: without a principal `execute_code` answers the same 401 as an operation with an `access`, unless you set `allowAnonymous: true`, which is dangerous and meant only for a local server with one trusted caller;
 - each inner call runs with the authority of the caller of `execute_code`, through the same validation, access checks and masking as an outer call, and answers the same 401 or 403; the code cannot choose another caller;
 - no network, no file system, no module loading and no environment: the code sees the tools and an allow-list of globals;
 - time, memory, inner calls, the result and the code have limits with defaults, and exceeding one ends the execution with a problem;

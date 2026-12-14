@@ -139,7 +139,7 @@ describe("codeModeTool", () => {
 		const unknown = await mcp.call("execute_code", { code: "return 1;" });
 		expect(parse(unknown)).toMatchObject({ title: "NotFound", status: 404 });
 
-		const code = codeMode(mcp);
+		const code = codeMode(mcp, { allowAnonymous: true });
 		expect(code.tools.map((tool) => tool.name)).toEqual([
 			"notes_read",
 			"notes_remove",
@@ -196,7 +196,10 @@ describe("codeModeTool", () => {
 	});
 
 	test("a script calls two tools and combines the results into one value (#317)", async () => {
-		const code = codeMode(build(), { executor: nodeExecutor() });
+		const code = codeMode(build(), {
+			allowAnonymous: true,
+			executor: nodeExecutor(),
+		});
 		const result = await code.run({
 			code: `
 				const [a, b] = await Promise.all([notes_read({ id: "a" }), notes_read({ id: "abcd" })]);
@@ -212,7 +215,10 @@ describe("codeModeTool", () => {
 	});
 
 	test("a failing inner call is a ToolError the code can catch (#317)", async () => {
-		const code = codeMode(build(), { executor: nodeExecutor() });
+		const code = codeMode(build(), {
+			allowAnonymous: true,
+			executor: nodeExecutor(),
+		});
 		const result = await code.run({
 			code: `
 				try {
@@ -262,12 +268,90 @@ describe("codeModeTool", () => {
 		).toEqual({ by: "u1" });
 	});
 
+	test("execute_code needs an authenticated caller by default: the 401 of an operation with access (#317)", async () => {
+		let ran = 0;
+		const counting: Executor = {
+			run: async () => {
+				ran += 1;
+				return { ok: true, result: "1" };
+			},
+		};
+		const mcp = build({
+			authenticator: (request) =>
+				request.header("authorization") === "Bearer good" ? writer : null,
+		});
+		const code = codeModeTool(mcp, { executor: counting });
+		const outside = await mcp.call("notes_remove", { id: "n1" }, {});
+		for (const extra of [
+			undefined,
+			{},
+			{ principal: null },
+			{ values: { authorization: "Bearer bad" } },
+			{ principal: { subject: 1, scopes: [] } as never },
+		]) {
+			const refused = await code.run({ code: "return 1;" }, extra);
+			expect(refused.isError).toBe(true);
+			expect(parse(refused)).toEqual(parse(outside));
+			expect(parse(refused)).toMatchObject({
+				title: "Unauthenticated",
+				status: 401,
+			});
+		}
+		// Through `call` and with invalid input too: nothing reaches the executor.
+		expect(parse(await code.call("execute_code", { nope: 1 }))).toMatchObject({
+			status: 401,
+		});
+		expect(ran).toBe(0);
+		expect(
+			parse(
+				await code.run(
+					{ code: "return 1;" },
+					{ values: { authorization: "Bearer good" } },
+				),
+			),
+		).toBe(1);
+		expect(
+			parse(await code.run({ code: "return 1;" }, { principal: reader })),
+		).toBe(1);
+		expect(ran).toBe(2);
+
+		// No authenticator at all (a stdio server): still refused by default.
+		const bare = codeModeTool(build(), { executor: counting });
+		expect(parse(await bare.run({ code: "return 1;" }))).toMatchObject({
+			status: 401,
+		});
+		// An authenticator that fails is a 500 that says nothing of it.
+		const failing = codeModeTool(
+			build({
+				authenticator: () => {
+					throw new Error("secret host detail");
+				},
+			}),
+			{ executor: counting },
+		);
+		const broken = await failing.run({ code: "return 1;" });
+		expect(parse(broken)).toMatchObject({ status: 500 });
+		expect(broken.content[0]?.text).not.toContain("secret host detail");
+		expect(ran).toBe(2);
+	});
+
+	test("allowAnonymous runs code for a caller with no principal, inner calls still checked (#317)", async () => {
+		const code = codeMode(build(), { allowAnonymous: true });
+		const result = await code.run({
+			code: `
+				const read = await notes_read({ id: "abc" });
+				try { await notes_remove({ id: "n1" }); } catch (error) { return [read.words, error.status]; }
+			`,
+		});
+		expect(parse(result)).toEqual([30, 401]);
+	});
+
 	test("the code cannot raise its authority or choose another caller (#317)", async () => {
 		const mcp = build({
 			authenticator: (request) =>
 				request.header("authorization") === "Bearer good" ? writer : null,
 		});
-		const code = codeMode(mcp);
+		const code = codeMode(mcp, { allowAnonymous: true });
 		expect(
 			parse(
 				await mcp.call(
@@ -303,7 +387,10 @@ describe("codeModeTool", () => {
 
 	test("the server bounds the calls even when the executor does not (#317)", async () => {
 		reads = 0;
-		const code = codeMode(build(), { limits: { calls: 3 } });
+		const code = codeMode(build(), {
+			allowAnonymous: true,
+			limits: { calls: 3 },
+		});
 		const result = await code.run({
 			code: `
 				for (let i = 0; i < 20; i++) {
@@ -332,6 +419,7 @@ describe("codeModeTool", () => {
 			},
 		};
 		const code = codeMode(build(), {
+			allowAnonymous: true,
 			executor: hanging,
 			limits: { timeMs: 30 },
 		});
@@ -350,6 +438,7 @@ describe("codeModeTool", () => {
 			run: async () => ({ ok: true, result: JSON.stringify("x".repeat(200)) }),
 		};
 		const result = await codeMode(build(), {
+			allowAnonymous: true,
 			executor: large,
 			limits: { resultBytes: 100 },
 		}).run({ code: "" });
@@ -359,9 +448,17 @@ describe("codeModeTool", () => {
 		});
 		const notJson: Executor = { run: async () => ({ ok: true, result: "{" }) };
 		expect(
-			parse(await codeMode(build(), { executor: notJson }).run({ code: "" })),
+			parse(
+				await codeMode(build(), {
+					allowAnonymous: true,
+					executor: notJson,
+				}).run({ code: "" }),
+			),
 		).toMatchObject({ title: "ExecutionFailed", status: 422 });
-		const code = codeMode(build(), { limits: { codeBytes: 10 } });
+		const code = codeMode(build(), {
+			allowAnonymous: true,
+			limits: { codeBytes: 10 },
+		});
 		expect(
 			parse(await code.run({ code: "return 'more than ten';" })),
 		).toMatchObject({
@@ -379,7 +476,10 @@ describe("codeModeTool", () => {
 				throw new Error("secret host detail");
 			},
 		};
-		const result = await codeMode(build(), { executor: broken }).run({
+		const result = await codeMode(build(), {
+			allowAnonymous: true,
+			executor: broken,
+		}).run({
 			code: "return 1;",
 		});
 		expect(parse(result)).toEqual({
@@ -390,12 +490,20 @@ describe("codeModeTool", () => {
 		});
 		const odd: Executor = { run: async () => ({ weird: true }) as never };
 		expect(
-			parse(await codeMode(build(), { executor: odd }).run({ code: "" })),
+			parse(
+				await codeMode(build(), {
+					allowAnonymous: true,
+					executor: odd,
+				}).run({ code: "" }),
+			),
 		).toMatchObject({ detail: "The executor gave no result." });
 	});
 
 	test("output keeps masked values masked, and cannot carry a sensitive field (#317)", async () => {
-		const code = codeMode(build(), { executor: nodeExecutor() });
+		const code = codeMode(build(), {
+			allowAnonymous: true,
+			executor: nodeExecutor(),
+		});
 		const result = await code.run({
 			code: `
 				const { badge } = await notes_award({ label: "First" });
@@ -420,7 +528,11 @@ describe("codeModeTool", () => {
 			error: (event, fields = {}) => lines.push({ event, fields }),
 		};
 		const tracer = memoryTracer();
-		const code = codeMode(build(), { logger, tracer });
+		const code = codeMode(build(), {
+			allowAnonymous: true,
+			logger,
+			tracer,
+		});
 		await code.run(
 			{
 				code: `
@@ -518,7 +630,10 @@ describe("codeModeTool", () => {
 	});
 
 	test("the code cannot reach execute_code itself (#317)", async () => {
-		const code = codeMode(build(), { executor: nodeExecutor() });
+		const code = codeMode(build(), {
+			allowAnonymous: true,
+			executor: nodeExecutor(),
+		});
 		const result = await code.run({
 			code: "return [typeof execute_code, typeof notes_read];",
 		});

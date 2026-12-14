@@ -135,7 +135,7 @@ A client then connects with `claude mcp add --transport http blog https://exampl
 
 ## Code mode (experimental)
 
-`codeModeTool(mcp, { executor, limits })`, from `@afora/mcp/experimental`, adds one tool to the tools of an `mcpTools` output: `execute_code`, whose input is `{ code: string }`. An agent sends the body of an async function that calls the tools of the server as functions and returns one value; the intermediate values stay out of its context. `mcpTools` never lists the tool by itself: it exists only when the host builds it.
+`codeModeTool(mcp, { executor, limits, allowAnonymous })`, from `@afora/mcp/experimental`, adds one tool to the tools of an `mcpTools` output: `execute_code`, whose input is `{ code: string }`. An agent sends the body of an async function that calls the tools of the server as functions and returns one value; the intermediate values stay out of its context. `mcpTools` never lists the tool by itself: it exists only when the host builds it.
 
 <!-- docs:code context
 import type { McpTools } from "@afora/mcp";
@@ -164,6 +164,7 @@ return { words: a.words + b.words };
 
 What the tool guarantees:
 
+- **An authenticated caller only.** `execute_code` asks who calls as an operation with an `access` does: `extra.principal`, else the authenticator of `mcp` (`auth` or the hook) over the values of the call. With no principal it answers the same 401 problem such an operation answers (an authenticator that fails otherwise is a 500), and the code never reaches the executor. `allowAnonymous: true` lifts this, and it is dangerous: anyone who can reach the server then runs code in your sandbox and spends its limits, and only the inner calls are checked. Use it only for a local server whose one caller is trusted (stdio), never on a network.
 - **The caller's authority, never more.** Each function calls `mcp.call(name, input, extra)` with the `extra` of the caller of `execute_code` (its values, its principal). Validation, `access` and masking apply to every inner call as to an outer one: a call the caller may not make throws a `ToolError` whose `problem` is the same 401 or 403 it would get outside. The code passes only an input; it cannot choose another principal.
 - **No reach outside.** The code has no network, no file system, no module loading, no code from strings, no WebAssembly and no environment. It sees the tools, `ToolError` and the globals of `CODE_MODE_GLOBALS` (the built-ins of the language, `console`, which prints nothing, `setTimeout`, `TextEncoder`, `URL` and a few others), nothing else. Credentials, tokens and the principal stay in the host.
 - **Limits, each with a default.** `timeMs` (5 000), `memoryBytes` (64 MiB), `calls` (50), `resultBytes` (64 KiB) and `codeBytes` (64 KiB). Exceeding one ends the execution, and the tool answers a problem of status 429 whose `type` names the limit (`urn:afora:code-mode:time`, `memory`, `calls`, `result`). The host applies the time, call and result limits itself, whatever the executor does. A failure of the code is a 422 with its message, invalid input a 400. The tool never throws.
