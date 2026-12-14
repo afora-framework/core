@@ -118,7 +118,7 @@ Both answer `POST /users` with a 201 and refuse a second user with the same emai
 - **The handler is not where the rules are.** In Hono the route is the unit and the handler holds everything. In afora the unit is the use case, and the route is one of the things it declares. The same use case is an HTTP endpoint, an MCP tool and a WebSocket operation, and a plain class in a test.
 - **Guarantees are properties of the declarations.** Masking, unique keys, undeclared keys and error statuses are not conventions each handler follows: they hold for every use case, including the one written at 2 a.m., or by an agent.
 - **There are more declarations.** An entity, a repository, a command and an output is more than one file with a route. Each has a reason (rules, storage, the boundary of a call, the way out), and for the common case one line covers the middle: [`resourceOf(Posts, { path: "/posts" })`](tutorial.md#2-a-crud-api-on-one-screen) is a whole CRUD.
-- **A record is not a plain object.** `{ ...user }` is empty and `user.email = "x"` does nothing: read with `user.email`, change with `user.change.email("x")`, and call `user.toJSON()` for the plain object. See [the tutorial](tutorial.md#a-record-is-not-a-plain-object).
+- **A record is not a plain object.** `{ ...user }` is empty and `user.email = "x"` throws, since a key has only a getter: read with `user.email`, change with `user.change.email("x")`, and call `user.toJSON()` for the plain object. See [the tutorial](tutorial.md#a-record-is-not-a-plain-object).
 
 ## What you can keep
 
