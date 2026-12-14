@@ -177,6 +177,17 @@ function functionNameOf(tool: string, taken: Set<string>): string {
 }
 
 /**
+ * The function name `toTypeScript` declares for each tool, in order: what
+ * `codeModeTool` binds each tool to in the sandbox.
+ */
+export function functionNamesOf(
+	tools: readonly { readonly name: string }[],
+): string[] {
+	const taken = new Set<string>();
+	return tools.map((tool) => functionNameOf(tool.name, taken));
+}
+
+/**
  * The text of a `.d.ts` declaring one function per tool, typed from its
  * `inputSchema` and `outputSchema`, its description as a doc comment:
  * `toTypeScript(mcp.tools)`, or the tools a client read with `tools/list`.
@@ -190,9 +201,9 @@ function functionNameOf(tool: string, taken: Set<string>): string {
  * not an identifier gets one (`.` and `-` become `_`), its name in the comment.
  */
 export function toTypeScript(tools: readonly TypeScriptToolInput[]): string {
-	const taken = new Set<string>();
-	const blocks = tools.map((tool) => {
-		const name = functionNameOf(tool.name, taken);
+	const names = functionNamesOf(tools);
+	const blocks = tools.map((tool, index) => {
+		const name = names[index] as string;
 		const doc = [
 			tool.description?.trim(),
 			name === tool.name ? undefined : `Tool \`${tool.name}\`.`,
