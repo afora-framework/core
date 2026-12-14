@@ -187,7 +187,10 @@ export async function executeSteps(
 				case "notEquals":
 					passed = !sameValue(subject, value(step.other));
 					break;
-				default: {
+				case "lessThan":
+				case "atMost":
+				case "atLeast":
+				case "greaterThan": {
 					const order = compared(subject, value(step.other));
 					if (order === undefined) {
 						invalid(
@@ -196,7 +199,10 @@ export async function executeSteps(
 						);
 					}
 					passed = ORDERINGS[step.ensure as Ordering](order as number);
+					break;
 				}
+				default:
+					passed = false;
 			}
 			if (!passed) {
 				const Thrown = step.error as new (init: {

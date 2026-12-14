@@ -456,11 +456,11 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 }
 ```
 
-`lessThan` keeps refusing once the count has passed the limit (5 sold of 3), where `notEquals` would let the sale through. Both sides must be finite numbers or both `Date`s (compared by time); anything else throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. The guard reads and then writes, so two concurrent calls can both read 2 of 3: the command that holds it sets `transaction: true`, and on Postgres or MySQL a unique key or code holds the limit (see [Commands](commands.md)).
+`lessThan` keeps refusing once the count has passed the limit (5 sold of 3), where `notEquals` would let the sale through. Both sides must be finite numbers or both `Date`s (compared by time); anything else throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. The guard reads and then writes, so two concurrent calls can both read 2 of 3: the command that holds it sets `transaction: true`, and on Postgres, MySQL or libsql a unique key or code holds the limit (see [Commands](commands.md)).
 
 ## When steps are not enough
 
-Steps are a sequence with no branching, no loops and no expressions (see [what steps will never have](use-cases.md#what-steps-will-never-have)); ordering checks are not expressions: `ensure` compares two values. When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change.
+Steps are a sequence with no branching, no loops and no expressions (see [what steps will never have](use-cases.md#what-steps-will-never-have)). When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change. Ordering checks are not expressions: `ensure` compares two values.
 
 `Reserve` takes stock away from an item, and fits in steps:
 
