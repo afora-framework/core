@@ -284,6 +284,36 @@ describe("refusals of the server", () => {
 		expect(error.message).toContain("200 ms");
 	});
 
+	test("a server that floods replies or sends one too long is cut off with MailTransportFailed (#330)", async () => {
+		const net = await import("node:net");
+		const floods = [
+			// Replies never asked for: the client would read them as the answers to its next commands.
+			`220 ready\r\n${"250 ok\r\n".repeat(1000)}`,
+			// One reply of many long lines.
+			`220-${"x".repeat(60_000)}\r\n`.repeat(200),
+		];
+		for (const flood of floods) {
+			const server = net.createServer((socket) => {
+				socket.on("error", () => {});
+				socket.write(flood);
+			});
+			await new Promise<void>((resolve) =>
+				server.listen(0, "127.0.0.1", resolve),
+			);
+			const { port } = server.address() as { port: number };
+			const mail = await smtpMail({
+				host: "127.0.0.1",
+				port,
+				insecure: true,
+				timeout: 2000,
+			})(scope);
+			const error = await mail.send(message).catch((caught) => caught);
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+			expect(error).toBeInstanceOf(MailTransportFailed);
+			expect(error.message).toMatch(/not asked for|too long/);
+		}
+	});
+
 	test("a port with nothing listening throws MailTransportFailed (#330)", async () => {
 		const server = await serverOf();
 		const port = server.port;

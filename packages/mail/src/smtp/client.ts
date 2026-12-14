@@ -55,6 +55,13 @@ const SERVICE = "smtp";
 /** A reply line longer than this, or a reply of more lines, is not SMTP. */
 const MAX_BUFFER = 64 * 1024;
 const MAX_LINES = 256;
+/** The characters of one reply, every line together. */
+const MAX_REPLY = 64 * 1024;
+/**
+ * Replies not asked for yet: the client sends one command at a time (no
+ * PIPELINING), so more than this is a server that floods.
+ */
+const MAX_UNREAD = 4;
 /** Whether `host` is an address, which TLS does not take as a server name: IPv4, or IPv6 (a host name has no colon). */
 const isAddress = (host: string) =>
 	/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
@@ -96,6 +103,7 @@ class Session {
 	#socket: SocketLike | undefined;
 	#buffer = "";
 	#lines: string[] = [];
+	#replyLength = 0;
 	#replies: Reply[] = [];
 	#waiting:
 		| { resolve(reply: Reply): void; reject(error: unknown): void }
@@ -164,6 +172,11 @@ class Session {
 				return;
 			}
 			this.#lines.push(line);
+			this.#replyLength += line.length;
+			if (this.#replyLength > MAX_REPLY) {
+				this.#fail(transportFailed("The server sent a reply too long."));
+				return;
+			}
 			if (this.#lines.length > MAX_LINES) {
 				this.#fail(
 					transportFailed("The server sent a reply of too many lines."),
@@ -174,7 +187,14 @@ class Session {
 				const code = Number(match[1]);
 				const lines = this.#lines.map((each) => each.slice(4));
 				this.#lines = [];
+				this.#replyLength = 0;
 				this.#deliver({ code, lines });
+				if (this.#replies.length > MAX_UNREAD) {
+					this.#fail(
+						transportFailed("The server sent replies it was not asked for."),
+					);
+					return;
+				}
 			}
 		}
 		if (this.#buffer.length > MAX_BUFFER) {
@@ -356,7 +376,11 @@ export async function sendOverSmtp(
 					);
 				}
 				const plain = session.detach();
-				const socket = tls.connect({ socket: plain, ...tlsOptions });
+				const socket = tls.connect({
+					socket: plain,
+					host: config.host,
+					...tlsOptions,
+				});
 				const ready = session.secured(socket);
 				session.attach(socket);
 				await ready;
