@@ -14,5 +14,5 @@
 		}
 	},
 	"include": ["**/*.ts"],
-	"exclude": ["node_modules", ".tmp", "baseline/runs"]
+	"exclude": ["node_modules", ".tmp", "baseline/runs", "runs/20*"]
 }

@@ -1,0 +1,103 @@
+[
+	{
+		"tool": "read_file",
+		"arguments": {
+			"path": "tsconfig.json"
+		},
+		"isError": false
+	},
+	{
+		"tool": "write_file",
+		"arguments": {
+			"path": "app.ts",
+			"content": "import { Hono } from \"hono\";\nimport type { Context } from \"hono\";\nimport { z } from \"zod\";\n\ntype Organizer = { id: string; name: string; email: string };\ntype Event = { id: string; organizerId: string; title: string; slug: string; capacity: number };\ntype Ticket = { id: string; eventId: string; buyerEmail: string };\n\nconst organizers = new Map<string, Organizer & { salt: string; hash: string }>();\nconst organizersByEmail = new Map<string, string>();\nconst events = new Map<string, Event>();\nconst eventSlugs = new Set<string>();\nconst tickets = new Map<string, Ticket[]>();\n\nconst enc = new TextEncoder();\n\nfunction problem(c: Context, status: 400 | 401 | 404 | 409 | 422 | 500, title: string, detail?: string) {\n  const body: { type: string; title: string; status: number; detail?: string } = {\n    type: \"about:blank\",\n    title,\n    status,\n  };\n  if (detail !== undefined) body.detail = detail;\n  return new Response(JSON.stringify(body), {\n    status,\n    headers: { \"content-type\": \"application/problem+json\" },\n  });\n}\n\nfunction b64url(bytes: Uint8Array): string {\n  let s = \"\";\n  for (const b of bytes) s += String.fromCharCode(b);\n  return btoa(s).replace(/\\+/g, \"-\").replace(/\\//g, \"_\").replace(/=+$/, \"\");\n}\nfunction unb64url(s: string): Uint8Array {\n  const p = s.replace(/-/g, \"+\").replace(/_/g, \"/\");\n  const bin = atob(p + \"=\".repeat((4 - (p.length % 4)) % 4));\n  const out = new Uint8Array(bin.length);\n  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);\n  return out;\n}\n\nasync function hmacKey(): Promise<CryptoKey> {\n  const secret = process.env.JWT_SECRET ?? \"\";\n  return crypto.subtle.importKey(\"raw\", enc.encode(secret), { name: \"HMAC\", hash: \"SHA-256\" }, false, [\n    \"sign\",\n    \"verify\",\n  ]);\n}\n\nasync function signToken(sub: string): Promise<string> {\n  const header = b64url(enc.encode(JSON.stringify({ alg: \"HS256\", typ: \"JWT\" })));\n  const now = Math.floor(Date.now() / 1000);\n  const payload = b64url(enc.encode(JSON.stringify({ sub, iat: now, exp: now + 86400 })));\n  const sig = await crypto.subtle.sign(\"HMAC\", await hmacKey(), enc.encode(`${header}.${payload}`));\n  return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;\n}\n\nasync function verifyToken(token: string): Promise<string | null> {\n  try {\n    const parts = token.split(\".\");\n    if (parts.length !== 3) return null;\n    const [h, p, s] = parts as [string, string, string];\n    const header = JSON.parse(new TextDecoder().decode(unb64url(h)));\n    if (!header || header.alg !== \"HS256\") return null;\n    const ok = await crypto.subtle.verify(\"HMAC\", await hmacKey(), unb64url(s), enc.encode(`${h}.${p}`));\n    if (!ok) return null;\n    const payload = JSON.parse(new TextDecoder().decode(unb64url(p)));\n    if (!payload || typeof payload.sub !== \"string\") return null;\n    if (typeof payload.exp === \"number\" && payload.exp < Date.now() / 1000) return null;\n    return payload.sub;\n  } catch {\n    return null;\n  }\n}\n\nasync function hashPassword(password: string, salt: Uint8Array): Promise<string> {\n  const key = await crypto.subtle.importKey(\"raw\", enc.encode(password), \"PBKDF2\", false, [\"deriveBits\"]);\n  const bits = await crypto.subtle.deriveBits(\n    { name: \"PBKDF2\", salt: salt as BufferSource, iterations: 50000, hash: \"SHA-256\" },\n    key,\n    256,\n  );\n  return b64url(new Uint8Array(bits));\n}\n\nconst password = z\n  .string()\n  .min(7)\n  .max(128)\n  .regex(/[a-z]/)\n  .regex(/[A-Z]/)\n  .regex(/[0-9]/)\n  .regex(/[^a-zA-Z0-9]/);\nconst email = z.string().trim().min(3).max(254).regex(/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/);\n\nconst signupSchema = z.object({ name: z.string().trim().min(1).max(200), email, password });\nconst loginSchema = z.object({ email: z.string(), password: z.string() });\nconst eventSchema = z.object({\n  title: z.string().trim().min(1).max(200),\n  slug: z.string().min(1).max(100).regex(/^[a-z0-9-]+$/),\n  capacity: z.number().int().min(1),\n});\nconst patchSchema = z.object({\n  title: z.string().trim().min(1).max(200).optional(),\n  capacity: z.number().int().min(1).optional(),\n});\nconst ticketSchema = z.object({ buyerEmail: email });\n\nasync function parse<T extends z.ZodType>(c: Context, schema: T): Promise<{ data: z.infer<T> } | { error: Response }> {\n  let raw: unknown;\n  try {\n    raw = await c.req.json();\n  } catch {\n    return { error: problem(c, 400, \"Bad Request\", \"The body is not valid JSON\") };\n  }\n  const r = schema.safeParse(raw);\n  if (!r.success) {\n    const detail = r.error.issues.map((i) => `${i.path.join(\".\") || \"body\"}: ${i.message}`).join(\"; \");\n    return { error: problem(c, 400, \"Bad Request\", detail) };\n  }\n  return { data: r.data };\n}\n\nasync function auth(c: Context): Promise<string | null> {\n  const h = c.req.header(\"authorization\");\n  if (!h) return null;\n  const m = /^Bearer\\s+(\\S+)$/i.exec(h);\n  if (!m) return null;\n  const sub = await verifyToken(m[1]!);\n  if (!sub || !organizers.has(sub)) return null;\n  return sub;\n}\n\nconst pub = (o: Organizer & { salt?: string; hash?: string }): Organizer => ({\n  id: o.id,\n  name: o.name,\n  email: o.email,\n});\n\nconst app = new Hono();\n\napp.post(\"/api/organizers\", async (c) => {\n  const r = await parse(c, signupSchema);\n  if (\"error\" in r) return r.error;\n  const mail = r.data.email.toLowerCase();\n  if (organizersByEmail.has(mail)) return problem(c, 409, \"Conflict\", \"The email is taken\");\n  const id = crypto.randomUUID();\n  const saltBytes = crypto.getRandomValues(new Uint8Array(16));\n  const hash = await hashPassword(r.data.password, saltBytes);\n  if (organizersByEmail.has(mail)) return problem(c, 409, \"Conflict\", \"The email is taken\");\n  const o = { id, name: r.data.name, email: mail, salt: b64url(saltBytes), hash };\n  organizers.set(id, o);\n  organizersByEmail.set(mail, id);\n  return c.json({ organizer: pub(o) }, 201);\n});\n\napp.post(\"/api/sessions\", async (c) => {\n  const r = await parse(c, loginSchema);\n  if (\"error\" in r) return r.error;\n  const id = organizersByEmail.get(r.data.email.trim().toLowerCase());\n  const o = id ? organizers.get(id) : undefined;\n  if (!o) return problem(c, 401, \"Unauthorized\", \"Invalid email or password\");\n  const hash = await hashPassword(r.data.password, unb64url(o.salt));\n  if (hash !== o.hash) return problem(c, 401, \"Unauthorized\", \"Invalid email or password\");\n  return c.json({ organizer: pub(o), token: await signToken(o.id) }, 200);\n});\n\napp.post(\"/api/events\", async (c) => {\n  const sub = await auth(c);\n  if (!sub) return problem(c, 401, \"Unauthorized\", \"A valid bearer token is required\");\n  const r = await parse(c, eventSchema);\n  if (\"error\" in r) return r.error;\n  if (eventSlugs.has(r.data.slug)) return problem(c, 409, \"Conflict\", \"The slug is taken\");\n  const ev: Event = { id: crypto.randomUUID(), organizerId: sub, ...r.data };\n  events.set(ev.id, ev);\n  eventSlugs.add(ev.slug);\n  tickets.set(ev.id, []);\n  return c.json({ event: ev }, 201);\n});\n\napp.get(\"/api/events/:id\", async (c) => {\n  const sub = await auth(c);\n  if (!sub) return problem(c, 401, \"Unauthorized\", \"A valid bearer token is required\");\n  const ev = events.get(c.req.param(\"id\"));\n  if (!ev || ev.organizerId !== sub) return problem(c, 404, \"Not Found\", \"No such event\");\n  return c.json({ event: ev }, 200);\n});\n\napp.patch(\"/api/events/:id\", async (c) => {\n  const sub = await auth(c);\n  if (!sub) return problem(c, 401, \"Unauthorized\", \"A valid bearer token is required\");\n  const r = await parse(c, patchSchema);\n  if (\"error\" in r) return r.error;\n  const ev = events.get(c.req.param(\"id\"));\n  if (!ev || ev.organizerId !== sub) return problem(c, 404, \"Not Found\", \"No such event\");\n  const sold = tickets.get(ev.id)?.length ?? 0;\n  if (r.data.capacity !== undefined && r.data.capacity < sold) {\n    return problem(c, 422, \"Unprocessable Entity\", \"Capacity is below the number of tickets already sold\");\n  }\n  if (r.data.title !== undefined) ev.title = r.data.title;\n  if (r.data.capacity !== undefined) ev.capacity = r.data.capacity;\n  return c.json({ event: ev }, 200);\n});\n\napp.post(\"/api/events/:eventId/tickets\", async (c) => {\n  const r = await parse(c, ticketSchema);\n  if (\"error\" in r) return r.error;\n  const ev = events.get(c.req.param(\"eventId\"));\n  if (!ev) return problem(c, 404, \"Not Found\", \"No such event\");\n  const list = tickets.get(ev.id) ?? [];\n  if (list.length >= ev.capacity) return problem(c, 422, \"Unprocessable Entity\", \"The event is sold out\");\n  const t: Ticket = { id: crypto.randomUUID(), eventId: ev.id, buyerEmail: r.data.buyerEmail };\n  list.push(t);\n  tickets.set(ev.id, list);\n  return c.json({ ticket: t }, 201);\n});\n\napp.notFound((c) => problem(c, 404, \"Not Found\", \"No such route\"));\napp.onError((err, c) => problem(c, 500, \"Internal Server Error\", err instanceof Error ? undefined : undefined));\n\nexport default app;\n"
+		},
+		"isError": false
+	},
+	{
+		"tool": "check",
+		"arguments": {},
+		"isError": true
+	},
+	{
+		"tool": "smoke",
+		"arguments": {
+			"requests": [
+				{
+					"path": "/api/organizers",
+					"method": "POST",
+					"body": {
+						"name": "A",
+						"email": "a@b.co",
+						"password": "Abcdef1!"
+					}
+				},
+				{
+					"path": "/api/sessions",
+					"method": "POST",
+					"body": {
+						"email": "a@b.co",
+						"password": "Abcdef1!"
+					}
+				},
+				{
+					"path": "/api/events",
+					"method": "POST",
+					"body": {
+						"title": "T",
+						"slug": "t",
+						"capacity": 1
+					}
+				}
+			]
+		},
+		"isError": false
+	},
+	{
+		"tool": "write_file",
+		"arguments": {
+			"path": "app.ts",
+			"content": "import { Hono } from \"hono\";\nimport type { Context } from \"hono\";\nimport { z } from \"zod\";\n\ntype Organizer = { id: string; name: string; email: string };\ntype Event = { id: string; organizerId: string; title: string; slug: string; capacity: number };\ntype Ticket = { id: string; eventId: string; buyerEmail: string };\n\nconst organizers = new Map<string, Organizer & { salt: string; hash: string }>();\nconst organizersByEmail = new Map<string, string>();\nconst events = new Map<string, Event>();\nconst eventSlugs = new Set<string>();\nconst tickets = new Map<string, Ticket[]>();\n\nconst enc = new TextEncoder();\n\nfunction problem(c: Context, status: 400 | 401 | 404 | 409 | 422 | 500, title: string, detail?: string) {\n  const body: { type: string; title: string; status: number; detail?: string } = {\n    type: \"about:blank\",\n    title,\n    status,\n  };\n  if (detail !== undefined) body.detail = detail;\n  return new Response(JSON.stringify(body), {\n    status,\n    headers: { \"content-type\": \"application/problem+json\" },\n  });\n}\n\nfunction b64url(bytes: Uint8Array): string {\n  let s = \"\";\n  for (const b of bytes) s += String.fromCharCode(b);\n  return btoa(s).replace(/\\+/g, \"-\").replace(/\\//g, \"_\").replace(/=+$/, \"\");\n}\nfunction unb64url(s: string): Uint8Array<ArrayBuffer> {\n  const p = s.replace(/-/g, \"+\").replace(/_/g, \"/\");\n  const bin = atob(p + \"=\".repeat((4 - (p.length % 4)) % 4));\n  const out = new Uint8Array(new ArrayBuffer(bin.length));\n  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);\n  return out;\n}\n\nasync function hmacKey(): Promise<CryptoKey> {\n  const secret = process.env.JWT_SECRET ?? \"\";\n  return crypto.subtle.importKey(\"raw\", enc.encode(secret), { name: \"HMAC\", hash: \"SHA-256\" }, false, [\n    \"sign\",\n    \"verify\",\n  ]);\n}\n\nasync function signToken(sub: string): Promise<string> {\n  const header = b64url(enc.encode(JSON.stringify({ alg: \"HS256\", typ: \"JWT\" })));\n  const now = Math.floor(Date.now() / 1000);\n  const payload = b64url(enc.encode(JSON.stringify({ sub, iat: now, exp: now + 86400 })));\n  const sig = await crypto.subtle.sign(\"HMAC\", await hmacKey(), enc.encode(`${header}.${payload}`));\n  return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;\n}\n\nasync function verifyToken(token: string): Promise<string | null> {\n  try {\n    const parts = token.split(\".\");\n    if (parts.length !== 3) return null;\n    const [h, p, s] = parts as [string, string, string];\n    const header = JSON.parse(new TextDecoder().decode(unb64url(h)));\n    if (!header || header.alg !== \"HS256\") return null;\n    const ok = await crypto.subtle.verify(\"HMAC\", await hmacKey(), unb64url(s), enc.encode(`${h}.${p}`));\n    if (!ok) return null;\n    const payload = JSON.parse(new TextDecoder().decode(unb64url(p)));\n    if (!payload || typeof payload.sub !== \"string\") return null;\n    if (typeof payload.exp === \"number\" && payload.exp < Date.now() / 1000) return null;\n    return payload.sub;\n  } catch {\n    return null;\n  }\n}\n\nasync function hashPassword(pw: string, salt: Uint8Array<ArrayBuffer>): Promise<string> {\n  const key = await crypto.subtle.importKey(\"raw\", enc.encode(pw), \"PBKDF2\", false, [\"deriveBits\"]);\n  const bits = await crypto.subtle.deriveBits({ name: \"PBKDF2\", salt, iterations: 50000, hash: \"SHA-256\" }, key, 256);\n  return b64url(new Uint8Array(bits));\n}\n\nconst password = z\n  .string()\n  .min(7)\n  .max(128)\n  .regex(/[a-z]/)\n  .regex(/[A-Z]/)\n  .regex(/[0-9]/)\n  .regex(/[^a-zA-Z0-9]/);\nconst email = z.string().trim().min(3).max(254).regex(/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/);\n\nconst signupSchema = z.object({ name: z.string().trim().min(1).max(200), email, password });\nconst loginSchema = z.object({ email: z.string(), password: z.string() });\nconst eventSchema = z.object({\n  title: z.string().trim().min(1).max(200),\n  slug: z.string().min(1).max(100).regex(/^[a-z0-9-]+$/),\n  capacity: z.number().int().min(1),\n});\nconst patchSchema = z.object({\n  title: z.string().trim().min(1).max(200).optional(),\n  capacity: z.number().int().min(1).optional(),\n});\nconst ticketSchema = z.object({ buyerEmail: email });\n\nasync function parse<T extends z.ZodType>(c: Context, schema: T): Promise<{ data: z.infer<T> } | { error: Response }> {\n  let raw: unknown;\n  try {\n    raw = await c.req.json();\n  } catch {\n    return { error: problem(c, 400, \"Bad Request\", \"The body is not valid JSON\") };\n  }\n  const r = schema.safeParse(raw);\n  if (!r.success) {\n    const detail = r.error.issues.map((i) => `${i.path.join(\".\") || \"body\"}: ${i.message}`).join(\"; \");\n    return { error: problem(c, 400, \"Bad Request\", detail) };\n  }\n  return { data: r.data };\n}\n\nasync function auth(c: Context): Promise<string | null> {\n  const h = c.req.header(\"authorization\");\n  if (!h) return null;\n  const m = /^Bearer\\s+(\\S+)$/i.exec(h);\n  if (!m) return null;\n  const sub = await verifyToken(m[1]!);\n  if (!sub || !organizers.has(sub)) return null;\n  return sub;\n}\n\nconst pub = (o: Organizer): Organizer => ({ id: o.id, name: o.name, email: o.email });\n\nconst app = new Hono();\n\napp.post(\"/api/organizers\", async (c) => {\n  const r = await parse(c, signupSchema);\n  if (\"error\" in r) return r.error;\n  const mail = r.data.email.toLowerCase();\n  if (organizersByEmail.has(mail)) return problem(c, 409, \"Conflict\", \"The email is taken\");\n  const id = crypto.randomUUID();\n  const saltBytes = crypto.getRandomValues(new Uint8Array(new ArrayBuffer(16)));\n  const hash = await hashPassword(r.data.password, saltBytes);\n  if (organizersByEmail.has(mail)) return problem(c, 409, \"Conflict\", \"The email is taken\");\n  const o = { id, name: r.data.name, email: mail, salt: b64url(saltBytes), hash };\n  organizers.set(id, o);\n  organizersByEmail.set(mail, id);\n  return c.json({ organizer: pub(o) }, 201);\n});\n\napp.post(\"/api/sessions\", async (c) => {\n  const r = await parse(c, loginSchema);\n  if (\"error\" in r) return r.error;\n  const id = organizersByEmail.get(r.data.email.trim().toLowerCase());\n  const o = id ? organizers.get(id) : undefined;\n  if (!o) return problem(c, 401, \"Unauthorized\", \"Invalid email or password\");\n  const hash = await hashPassword(r.data.password, unb64url(o.salt));\n  if (hash !== o.hash) return problem(c, 401, \"Unauthorized\", \"Invalid email or password\");\n  return c.json({ organizer: pub(o), token: await signToken(o.id) }, 200);\n});\n\napp.post(\"/api/events\", async (c) => {\n  const sub = await auth(c);\n  if (!sub) return problem(c, 401, \"Unauthorized\", \"A valid bearer token is required\");\n  const r = await parse(c, eventSchema);\n  if (\"error\" in r) return r.error;\n  if (eventSlugs.has(r.data.slug)) return problem(c, 409, \"Conflict\", \"The slug is taken\");\n  const ev: Event = { id: crypto.randomUUID(), organizerId: sub, ...r.data };\n  events.set(ev.id, ev);\n  eventSlugs.add(ev.slug);\n  tickets.set(ev.id, []);\n  return c.json({ event: ev }, 201);\n});\n\napp.get(\"/api/events/:id\", async (c) => {\n  const sub = await auth(c);\n  if (!sub) return problem(c, 401, \"Unauthorized\", \"A valid bearer token is required\");\n  const ev = events.get(c.req.param(\"id\"));\n  if (!ev || ev.organizerId !== sub) return problem(c, 404, \"Not Found\", \"No such event\");\n  return c.json({ event: ev }, 200);\n});\n\napp.patch(\"/api/events/:id\", async (c) => {\n  const sub = await auth(c);\n  if (!sub) return problem(c, 401, \"Unauthorized\", \"A valid bearer token is required\");\n  const r = await parse(c, patchSchema);\n  if (\"error\" in r) return r.error;\n  const ev = events.get(c.req.param(\"id\"));\n  if (!ev || ev.organizerId !== sub) return problem(c, 404, \"Not Found\", \"No such event\");\n  const sold = tickets.get(ev.id)?.length ?? 0;\n  if (r.data.capacity !== undefined && r.data.capacity < sold) {\n    return problem(c, 422, \"Unprocessable Entity\", \"Capacity is below the number of tickets already sold\");\n  }\n  if (r.data.title !== undefined) ev.title = r.data.title;\n  if (r.data.capacity !== undefined) ev.capacity = r.data.capacity;\n  return c.json({ event: ev }, 200);\n});\n\napp.post(\"/api/events/:eventId/tickets\", async (c) => {\n  const r = await parse(c, ticketSchema);\n  if (\"error\" in r) return r.error;\n  const ev = events.get(c.req.param(\"eventId\"));\n  if (!ev) return problem(c, 404, \"Not Found\", \"No such event\");\n  const list = tickets.get(ev.id) ?? [];\n  if (list.length >= ev.capacity) return problem(c, 422, \"Unprocessable Entity\", \"The event is sold out\");\n  const t: Ticket = { id: crypto.randomUUID(), eventId: ev.id, buyerEmail: r.data.buyerEmail };\n  list.push(t);\n  tickets.set(ev.id, list);\n  return c.json({ ticket: t }, 201);\n});\n\napp.notFound((c) => problem(c, 404, \"Not Found\", \"No such route\"));\napp.onError((_err, c) => problem(c, 500, \"Internal Server Error\"));\n\nexport default app;\n"
+		},
+		"isError": false
+	},
+	{
+		"tool": "check",
+		"arguments": {},
+		"isError": false
+	},
+	{
+		"tool": "check",
+		"arguments": {},
+		"isError": false
+	},
+	{
+		"tool": "smoke",
+		"arguments": {
+			"requests": [
+				{
+					"path": "/api/organizers",
+					"method": "POST",
+					"body": {
+						"name": "A",
+						"email": "a@b.co",
+						"password": "Abcdef1!"
+					}
+				},
+				{
+					"path": "/api/events",
+					"method": "POST",
+					"body": "nope"
+				},
+				{
+					"path": "/api/events/x/tickets",
+					"method": "POST",
+					"body": {
+						"buyerEmail": "q@w.co"
+					}
+				}
+			]
+		},
+		"isError": false
+	}
+]
