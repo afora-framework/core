@@ -5,7 +5,10 @@ import { functionNamesOf, toTypeScript } from "./typescript";
 
 /**
  * The limits of one execution of `execute_code`. Exceeding one ends the
- * execution, and the call answers a problem.
+ * execution, and the call answers a problem. Inner calls already started
+ * are not rolled back: the answer waits for them a short while, and its
+ * problem counts them (`pendingCalls`, and `unsettledCalls` for those still
+ * running when it is sent).
  */
 export interface CodeModeLimits {
 	/** Wall-clock time of the execution, in milliseconds. */
@@ -366,16 +369,32 @@ const TITLES: Readonly<Record<ExecutionProblemKind, string>> = {
 /** The longest message of a problem that reaches the agent. */
 const MAX_MESSAGE = 1_000;
 
+/**
+ * How long an execution that has ended waits for the inner calls it had
+ * started, before it answers.
+ */
+const SETTLE_GRACE_MS = 1_000;
+
 const errorResult = (problem: Obj): McpToolResult => ({
 	isError: true,
 	content: [{ type: "text", text: JSON.stringify(problem) }],
 });
 
-const problemOfExecution = (problem: ExecutionProblem): Obj => ({
+const problemOfExecution = (
+	problem: ExecutionProblem,
+	inFlight: { readonly pending: number; readonly unsettled: number } = {
+		pending: 0,
+		unsettled: 0,
+	},
+): Obj => ({
 	type: `urn:afora:code-mode:${problem.kind}`,
 	title: TITLES[problem.kind],
 	status: problem.kind === "error" ? 422 : 429,
 	detail: problem.message.slice(0, MAX_MESSAGE),
+	// Inner calls already started when the execution ended: they ran on and
+	// are not rolled back.
+	...(inFlight.pending > 0 ? { pendingCalls: inFlight.pending } : {}),
+	...(inFlight.unsettled > 0 ? { unsettledCalls: inFlight.unsettled } : {}),
 });
 
 const invalid = (detail: string): McpToolResult =>
@@ -593,6 +612,8 @@ export function codeModeTool(
 		let calls = 0;
 		let closed = false;
 		let exceeded: ExecutionProblem | undefined;
+		// The inner calls started and not yet settled.
+		const pending = new Set<Promise<BindingOutcome>>();
 		const bindings: Record<string, CodeModeBinding> = Object.create(null);
 		mcp.tools.forEach((tool, index) => {
 			const functionName = functionNames[index] as string;
@@ -624,6 +645,16 @@ export function codeModeTool(
 						},
 					};
 				}
+				const settled = callTool(call, input);
+				const forget = () => pending.delete(settled);
+				pending.add(settled);
+				settled.then(forget, forget);
+				return settled;
+			};
+			const callTool = async (
+				call: number,
+				input: unknown,
+			): Promise<BindingOutcome> => {
 				const inner = start(
 					tracer,
 					`mcp.call ${tool.name}`,
@@ -710,6 +741,20 @@ export function codeModeTool(
 			controller.abort();
 		}
 		if (exceeded) outcome = { ok: false, problem: exceeded };
+		// A limit does not undo the inner calls already started: the answer
+		// waits for them (for a short while), so it comes after their effects.
+		const inFlight = { pending: pending.size, unsettled: 0 };
+		if (inFlight.pending > 0) {
+			let grace: ReturnType<typeof setTimeout> | undefined;
+			await Promise.race([
+				Promise.allSettled([...pending]),
+				new Promise((resolve) => {
+					grace = setTimeout(resolve, SETTLE_GRACE_MS);
+				}),
+			]);
+			clearTimeout(grace);
+			inFlight.unsettled = pending.size;
+		}
 
 		let result: McpToolResult;
 		if (outcome?.ok === true && typeof outcome.result === "string") {
@@ -735,13 +780,13 @@ export function codeModeTool(
 						message: `The result is over ${limits.resultBytes} bytes.`,
 					},
 				};
-				result = errorResult(problemOfExecution(outcome.problem));
+				result = errorResult(problemOfExecution(outcome.problem, inFlight));
 			} else if (!parsed) {
 				outcome = {
 					ok: false,
 					problem: { kind: "error", message: "The result is not JSON." },
 				};
-				result = errorResult(problemOfExecution(outcome.problem));
+				result = errorResult(problemOfExecution(outcome.problem, inFlight));
 			} else {
 				const text = JSON.stringify(value ?? null);
 				result = isObject(value)
@@ -758,7 +803,7 @@ export function codeModeTool(
 					? outcome.problem
 					: { kind: "error", message: "The executor gave no result." };
 			outcome = { ok: false, problem };
-			result = errorResult(problemOfExecution(problem));
+			result = errorResult(problemOfExecution(problem, inFlight));
 		}
 
 		const kind = outcome.ok ? "ok" : outcome.problem.kind;

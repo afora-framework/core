@@ -1,0 +1,192 @@
+import { describe, expect, test } from "bun:test";
+import {
+	blueprintOf,
+	commandOf,
+	Forbidden,
+	outputOf,
+	useCaseOf,
+} from "@afora/core";
+import {
+	type BindingOutcome,
+	type CloudflareWorkerLoader,
+	type CodeModeLimits,
+	cloudflareExecutor,
+	codeModeTool,
+	DEFAULT_CODE_MODE_LIMITS,
+	type Executor,
+} from "../../src/experimental";
+import { moduleSyntaxIn } from "../../src/code-mode";
+import { type McpTools, type McpToolsHooks, mcpTools } from "../../src/index";
+
+const parse = (result: { content: readonly { text: string }[] }) =>
+	JSON.parse(result.content[0]?.text ?? "null");
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Effects the `Write` use case committed, in order. */
+const committed: string[] = [];
+let writeDelay = 0;
+let writeForever = false;
+class Write extends useCaseOf({
+	name: "Write",
+	blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+	response: blueprintOf((ctx) => ({ id: ctx.string })),
+}) {
+	override async execute() {
+		if (writeForever) await new Promise(() => {});
+		await sleep(writeDelay);
+		committed.push(this.input.id);
+		return { id: this.input.id };
+	}
+}
+class Purge extends useCaseOf({
+	name: "Purge",
+	blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+	response: blueprintOf((ctx) => ({ ok: ctx.boolean })),
+	access: { scopes: ["admin"] },
+}) {
+	override async execute() {
+		return { ok: true };
+	}
+}
+class Ping extends useCaseOf({
+	name: "Ping",
+	blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+	response: blueprintOf((ctx) => ({ id: ctx.string })),
+	access: { public: true },
+}) {
+	override async execute() {
+		return { id: this.input.id };
+	}
+}
+const Notes = commandOf({
+	name: "Notes",
+	useCases: { purge: Purge, ping: Ping, write: Write },
+});
+
+const build = (hooks?: McpToolsHooks, include?: readonly string[]) =>
+	outputOf({
+		name: "Notes",
+		commands: [Notes],
+		pipe: [
+			mcpTools(
+				{ name: "notes", version: "1.0.0", ...(include ? { include } : {}) },
+				hooks,
+			),
+		],
+	}).build() as McpTools;
+
+/** An executor that hands the bindings to `body` and returns what it gives. */
+const scripted = (
+	body: (
+		bindings: Readonly<
+			Record<string, (input: unknown) => Promise<BindingOutcome>>
+		>,
+	) => Promise<unknown>,
+): Executor => ({
+	async run({ bindings }) {
+		const value = await body(bindings);
+		return { ok: true, result: JSON.stringify(value) ?? "null" };
+	},
+});
+
+const LIMITS: CodeModeLimits = {
+	...DEFAULT_CODE_MODE_LIMITS,
+	timeMs: 2_000,
+	calls: 5,
+};
+
+/** A loader whose sandbox runs `body` with the `call` of the host. */
+const fakeLoader = (
+	body: (
+		call: (name: string, input: unknown) => Promise<BindingOutcome>,
+	) => Promise<unknown>,
+): CloudflareWorkerLoader => {
+	const stub = {
+		getEntrypoint: () => ({ run: body }),
+	};
+	return { load: () => stub, get: () => stub };
+};
+
+const runCloudflare = (
+	loader: CloudflareWorkerLoader,
+	bindings: Record<string, (input: unknown) => Promise<BindingOutcome>>,
+	limits: Partial<CodeModeLimits> = {},
+) =>
+	cloudflareExecutor({ loader }).run({
+		code: "return 1;",
+		bindings: Object.freeze(bindings),
+		declarations: "",
+		limits: { ...LIMITS, ...limits },
+		signal: new AbortController().signal,
+	});
+
+describe("SEC-60: inner calls in flight when a limit ends the execution", () => {
+	test("SEC-60: a time limit is answered after the calls already started have settled, with their count", async () => {
+		committed.length = 0;
+		writeDelay = 150;
+		const code = codeModeTool(build(), {
+			allowAnonymous: true,
+			limits: { timeMs: 30 },
+			executor: scripted(async (bindings) => {
+				for (const id of ["a", "b", "c"]) void bindings.notes_write?.({ id });
+				await new Promise(() => {});
+			}),
+		});
+		const result = await code.run({ code: "return 1;" });
+		expect(parse(result)).toMatchObject({
+			title: "TimeLimitExceeded",
+			status: 429,
+			pendingCalls: 3,
+		});
+		expect(committed.sort()).toEqual(["a", "b", "c"]);
+		writeDelay = 0;
+	});
+
+	test("SEC-60: a call limit is answered after the calls already started have settled", async () => {
+		committed.length = 0;
+		writeDelay = 100;
+		const code = codeModeTool(build(), {
+			allowAnonymous: true,
+			limits: { calls: 3 },
+			executor: scripted(async (bindings) => {
+				const started = ["t1", "t2", "t3", "t4"].map((id) =>
+					bindings.notes_write?.({ id }),
+				);
+				// The code stops at the refused call, the others still running.
+				return (await started[3])?.ok;
+			}),
+		});
+		const result = await code.run({ code: "return 1;" });
+		expect(parse(result)).toMatchObject({
+			title: "CallLimitExceeded",
+			status: 429,
+		});
+		expect(committed.sort()).toEqual(["t1", "t2", "t3"]);
+		writeDelay = 0;
+	});
+
+	test("SEC-60: the wait for calls in flight is bounded, and the problem says how many never settled", async () => {
+		writeForever = true;
+		try {
+			const code = codeModeTool(build(), {
+				allowAnonymous: true,
+				limits: { timeMs: 30 },
+				executor: scripted(async (bindings) => {
+					void bindings.notes_write?.({ id: "x" });
+					await new Promise(() => {});
+				}),
+			});
+			const started = Date.now();
+			const result = await code.run({ code: "return 1;" });
+			expect(Date.now() - started).toBeLessThan(3_000);
+			expect(parse(result)).toMatchObject({
+				title: "TimeLimitExceeded",
+				pendingCalls: 1,
+				unsettledCalls: 1,
+			});
+		} finally {
+			writeForever = false;
+		}
+	});
+});
