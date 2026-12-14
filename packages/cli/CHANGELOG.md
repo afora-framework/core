@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `afora new package <name> --kind provider|sink|service|property` (#324): writes a package for afora from the templates of this package (`templates/`), with its contract test passing and the `"afora"` field codegen reads. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-beta.3 — 2026-12-10
 
 ### Added

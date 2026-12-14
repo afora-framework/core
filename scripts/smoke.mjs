@@ -276,6 +276,28 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 		const document = JSON.parse(json.stdout);
 		assert.equal(document.exitCode, 1);
 		assert.equal(document.issues[0].code, "unknown_type");
+		// new package: its usage, and a package written from the templates on Node.
+		const newHelp = execFileSync(
+			process.execPath,
+			[bin, "new", "package", "--help"],
+			{
+				encoding: "utf8",
+			},
+		);
+		assert.match(newHelp, /afora new package <name> --kind/);
+		const made = spawnSync(
+			process.execPath,
+			[bin, "new", "package", "afora-provider-smoke", "--kind", "provider"],
+			{ cwd: project, encoding: "utf8" },
+		);
+		assert.equal(made.status, 0, made.stderr);
+		assert.match(made.stdout, /wrote afora-provider-smoke\/src\/index\.ts/);
+		const again = spawnSync(
+			process.execPath,
+			[bin, "new", "package", "afora-provider-smoke", "--kind", "provider"],
+			{ cwd: project, encoding: "utf8" },
+		);
+		assert.equal(again.status, 1);
 	} finally {
 		rmSync(project, { recursive: true, force: true });
 	}
@@ -287,7 +309,9 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 		.join("\n");
 	assert.match(banner, /Simple to write\. Built to hold\./);
 	assert.match(banner, /\u283f/);
-	console.log("afora: --help, check, --json and the ui entry ran on node");
+	console.log(
+		"afora: --help, check, --json, new package and the ui entry ran on node",
+	);
 }
 
 // the create-afora binary (built by `bun run smoke`), on this Node: it makes a

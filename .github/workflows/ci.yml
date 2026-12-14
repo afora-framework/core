@@ -183,6 +183,9 @@ jobs:
         with:
           node-version: 22
       - run: bun run test:create-afora
+      # afora new package writes each kind, installs the packed core, runs its
+      # contract test and tsc, and afora check on a spec that names it
+      - run: bun run test:new-package
 
   build:
     name: Build and smoke (Node ${{ matrix.node }})
