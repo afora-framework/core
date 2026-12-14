@@ -23,6 +23,7 @@ import {
 	PACKAGE_KINDS,
 	PACKAGE_TEMPLATES_DIR,
 	packageNameProblem,
+	writePackage,
 } from "../src/scaffold";
 
 const dirs: string[] = [];
@@ -214,6 +215,7 @@ describe("afora new package (#324)", () => {
 			/leaves no name/,
 		],
 		["a built-in catalog name", ["afora-provider-in-memory"], /built in/],
+		["a name with ~", ["afora-provider-a~b"], /not a valid npm name/],
 	];
 	test.each(refused)(
 		"refuses %s: exit 1, nothing written (#324)",
@@ -313,6 +315,44 @@ describe("afora new package (#324)", () => {
 		expect(await readdir(cwd)).toEqual([]);
 	});
 
+	const clashes: readonly (readonly [string, string, RegExp])[] = [
+		["afora-plugin-type", "property", /would declare Type/],
+		["afora-service-map", "service", /would declare Map/],
+		["afora-service-exception-layers", "service", /ExceptionLayers/],
+		["afora-plugin-std", "property", /would declare Std/],
+		["afora-plugin-optional", "property", /a key every blueprint context has/],
+	];
+	test.each(clashes)(
+		"refuses %s (%s), whose code would not compile: exit 1, nothing written (#324)",
+		async (name, kind, message) => {
+			const cwd = await temp();
+			const io = memoryIo(cwd);
+			const code = await run(["new", "package", name, "--kind", kind], io);
+			expect(code).toBe(1);
+			expect(io.stderr).toMatch(message);
+			expect(await readdir(cwd)).toEqual([]);
+		},
+	);
+
+	test("a write that fails leaves no directory behind, parents included (#324)", async () => {
+		const cwd = await temp();
+		// `a` as a file and as a directory: the second write fails.
+		const files = [
+			{ path: "a", text: "file" },
+			{ path: "a/b", text: "file" },
+		];
+		await expect(
+			writePackage(join(cwd, "x", "y", "pkg"), files, false),
+		).rejects.toThrow();
+		expect(await readdir(cwd)).toEqual([]);
+		await mkdir(join(cwd, "kept"));
+		await expect(
+			writePackage(join(cwd, "kept", "new", "pkg"), files, false),
+		).rejects.toThrow();
+		expect(await readdir(cwd)).toEqual(["kept"]);
+		expect(await readdir(join(cwd, "kept"))).toEqual([]);
+	});
+
 	test("afora new package --help prints its usage (#324)", async () => {
 		const io = memoryIo(process.cwd());
 		expect(await run(["new", "--help"], io)).toBe(0);
@@ -343,6 +383,8 @@ describe("the names and ranges of a new package (#324)", () => {
 		expect(packageNameProblem("a/b")).toBeDefined();
 		expect(packageNameProblem("node_modules")).toBeDefined();
 		expect(packageNameProblem("x".repeat(215))).toBeDefined();
+		expect(packageNameProblem("a~b")).toBeDefined();
+		expect(packageNameProblem("@a~b/c")).toBeUndefined();
 	});
 
 	test("the peer range follows VERSIONING.md: ^x.y.z for a release, bounded for a prerelease (#324)", () => {

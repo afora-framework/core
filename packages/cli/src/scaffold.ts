@@ -80,6 +80,16 @@ const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
 	services: [],
 };
 
+/** The keys of a blueprint context that are not fields (`RESERVED_KEYS` of the core): no plugin may add them. */
+const RESERVED_CTX_KEYS: readonly string[] = [
+	"optional",
+	"list",
+	"listOf",
+	"optionalOf",
+	"propertyOf",
+	"variantOf",
+];
+
 /** The versions of the tools a package develops with. */
 const DEV_TOOLS = {
 	typebox: "^1.4.7",
@@ -119,6 +129,8 @@ export function packageNameProblem(name: string): string | undefined {
 			return "it may hold only lowercase letters, digits, -, ., _ and ~, and not start with . or _";
 	}
 	const last = parts.at(-1) as string;
+	// npm takes ~ in a scope, but no longer in the name of a new package.
+	if (last.includes("~")) return "a new package name may not hold ~";
 	if (
 		!name.startsWith("@") &&
 		(RESERVED_NAMES.has(last) || NODE_BUILTINS.has(last))
@@ -158,6 +170,11 @@ export function namesOf(name: string, kind: PackageKind): PackageNames {
 	if (!/^[a-z][A-Za-z0-9]*$/.test(camel)) {
 		throw new ScaffoldRefusal(
 			`"${name}" leaves no name for the code: after the scope, "afora-" and "${kind}-" it must start with a letter (afora-${kind}-<name>, or @scope/afora-<name>).`,
+		);
+	}
+	if (kind === "property" && RESERVED_CTX_KEYS.includes(camel)) {
+		throw new ScaffoldRefusal(
+			`"${camel}" is a key every blueprint context has: give the property another name.`,
 		);
 	}
 	const key = CATALOG[kind];
@@ -284,6 +301,44 @@ function render(text: string, names: PackageNames): string {
 		.join(names.camel);
 }
 
+/** The identifiers of a template's code, without its comments and strings. */
+function identifiersOf(code: string): string[] {
+	const bare = code
+		.replace(/\/\*[\s\S]*?\*\//g, " ")
+		.replace(/\/\/[^\n]*/g, " ")
+		.replace(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, '""');
+	return bare.match(/[A-Za-z_$][\w$]*/g) ?? [];
+}
+
+/**
+ * Throws `ScaffoldRefusal` when a name the templates of a kind declare from
+ * the package name (`AforaTemplate`, `aforaTemplatePlugin`...) would be one
+ * the same code already uses (an import such as `Type`, a global such as
+ * `Map`), which would give code that does not compile. The bare camel-case
+ * name is left out: the templates use it only as a key or in a string.
+ */
+function assertNoCollision(
+	sources: readonly string[],
+	names: PackageNames,
+): void {
+	const own = (word: string) =>
+		word.includes(TOKENS.pascal) || word.includes(TOKENS.camel);
+	const used = new Set<string>();
+	const declared = new Set<string>();
+	for (const source of sources) {
+		for (const word of identifiersOf(source)) {
+			if (!own(word)) used.add(word);
+			else if (word !== TOKENS.camel) declared.add(render(word, names));
+		}
+	}
+	const clash = [...declared].find((word) => used.has(word));
+	if (clash !== undefined) {
+		throw new ScaffoldRefusal(
+			`"${names.name}" would declare ${clash}, a name the code of the template already uses: give the package another name.`,
+		);
+	}
+}
+
 /** Template files whose name changes in the package (npm drops a .gitignore from a tarball). */
 const RENAMED: Readonly<Record<string, string>> = { _gitignore: ".gitignore" };
 
@@ -317,18 +372,22 @@ export async function packageFiles(
 			text: `${JSON.stringify(manifestOf(kind, names, options.version, options), null, "\t")}\n`,
 		},
 	];
+	const code: string[] = [];
 	for (const dir of ["_shared", kind]) {
 		for (const path of await filesOf(join(root, dir))) {
 			const name = basename(path);
 			const target = RENAMED[name]
 				? join(dirname(path), RENAMED[name]).split(sep).join("/")
 				: path;
+			const text = await readFile(join(root, dir, path), "utf8");
+			if (path.endsWith(".ts")) code.push(text);
 			files.push({
 				path: target.startsWith("./") ? target.slice(2) : target,
-				text: render(await readFile(join(root, dir, path), "utf8"), names),
+				text: render(text, names),
 			});
 		}
 	}
+	assertNoCollision(code, names);
 	if (options.license) {
 		files.push({
 			path: "LICENSE",
@@ -412,17 +471,37 @@ export async function checkPackageTarget(
  * new directory beside it first, each file with the `wx` flag (never
  * overwriting, never following a link), then renamed to `target`, so a
  * failure leaves nothing behind and a target that changed meanwhile gets
- * nothing. The parents of `target` are made when missing.
+ * nothing. The parents of `target` are made when missing, and removed
+ * again when the write fails.
  */
 export async function writePackage(
 	target: string,
 	files: readonly { readonly path: string; readonly text: string }[],
 	exists: boolean,
 ): Promise<void> {
-	await mkdir(dirname(target), { recursive: true });
-	const staging = await mkdtemp(
-		join(dirname(target), `.${basename(target)}-afora-new-`),
-	);
+	// The first directory made for the parents, removed again on a failure.
+	const made = await mkdir(dirname(target), { recursive: true });
+	// Only empty directories, from the parent of `target` up to `made`.
+	const removeMade = async () => {
+		if (made === undefined) return;
+		for (let dir = dirname(target); inside(made, dir); dir = dirname(dir)) {
+			try {
+				await rmdir(dir);
+			} catch {
+				return;
+			}
+			if (dir === made) return;
+		}
+	};
+	let staging: string;
+	try {
+		staging = await mkdtemp(
+			join(dirname(target), `.${basename(target)}-afora-new-`),
+		);
+	} catch (error) {
+		await removeMade();
+		throw error;
+	}
 	try {
 		await chmod(staging, 0o777 & ~process.umask());
 		for (const file of files) {
@@ -440,6 +519,7 @@ export async function writePackage(
 		}
 	} catch (error) {
 		await rm(staging, { recursive: true, force: true }).catch(() => {});
+		await removeMade();
 		throw error;
 	}
 }
