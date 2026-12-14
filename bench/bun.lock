@@ -13,11 +13,11 @@
         "joi": "^18.3.2",
         "mitata": "^1.0.34",
         "tinybench": "^6.2.5",
-        "ttsc": "^0.38.1",
-        "typebox": "^1.4.7",
+        "ttsc": "^0.39.3",
+        "typebox": "^1.4.8",
         "typescript": "7.0.2",
         "typia": "^15.5.0",
-        "valibot": "^1.5.0",
+        "valibot": "^1.6.0",
         "yup": "^1.7.1",
         "zod": "^4.6.7",
       },
@@ -46,19 +46,19 @@
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
-    "@ttsc/darwin-arm64": ["@ttsc/darwin-arm64@0.38.5", "", { "os": "darwin", "cpu": "arm64" }, "sha512-MKljZ24OlBL455Mdljt+xssLujhCNir2xAm/KRmApzuKL0tMqyjk1oVYlpCm8lAbBr46RDiBBW6Og7+GUr2nuQ=="],
+    "@ttsc/darwin-arm64": ["@ttsc/darwin-arm64@0.39.9", "", { "os": "darwin", "cpu": "arm64" }, "sha512-+SD3kKQ+tR3snv9jgGN8IOSGoN4GIoxcQstWdcgjmOOW96+7aKfzBPiKNoQsNmcviMXYbNRKICcuhCsghSoiGA=="],
 
-    "@ttsc/darwin-x64": ["@ttsc/darwin-x64@0.38.5", "", { "os": "darwin", "cpu": "x64" }, "sha512-KeTTQMvfPq4YJVvkRLf0JQre3ciY7n1VkQtZGJ1Rm3q/UTlt6SLU48zWve4/kHaB+AUiiNnHzYtzdOTLe7K3Qg=="],
+    "@ttsc/darwin-x64": ["@ttsc/darwin-x64@0.39.9", "", { "os": "darwin", "cpu": "x64" }, "sha512-q/GXNZt8c0+2N8okcEvPLbjLZpqWRVLzoKj4Gery9Z3JLlHV0ayrrmLCzuBCXdn/16YN41hn8fB7IgmaqteKPg=="],
 
-    "@ttsc/linux-arm": ["@ttsc/linux-arm@0.38.5", "", { "os": "linux", "cpu": "arm" }, "sha512-2ZZj90R3GJMJbKq3MG0lMg1Airl2FAqIHldJYatkODcuC4axyNITU+b7umHHeaUEDLFMs1ahW7STSvSZSs/veA=="],
+    "@ttsc/linux-arm": ["@ttsc/linux-arm@0.39.9", "", { "os": "linux", "cpu": "arm" }, "sha512-+uEzkgJ3f5Xw32nA7m6OMYe360udzMKsPmHD+UDkYuhouGmP5LADRJDYHgQiRUrWvtb6LTdlHY7O2skfm7m8MQ=="],
 
-    "@ttsc/linux-arm64": ["@ttsc/linux-arm64@0.38.5", "", { "os": "linux", "cpu": "arm64" }, "sha512-5SpSYwkXQz4GBenrX9ndFqziY6l/VqAtiI1iYVufYKllOdI9CbpD1pdOvea/3i+ILQmxX0CHfLV76um64KZqdQ=="],
+    "@ttsc/linux-arm64": ["@ttsc/linux-arm64@0.39.9", "", { "os": "linux", "cpu": "arm64" }, "sha512-JZSg5cETL65yOImjn2erOCoAnPaFFhxE5d47fZrR6lUf95AYgL5ESL5Z3hGs3oP/jRldxUGE9FUrfziP5f8vbw=="],
 
-    "@ttsc/linux-x64": ["@ttsc/linux-x64@0.38.5", "", { "os": "linux", "cpu": "x64" }, "sha512-S+3DqwCmeyojr4Z8vWSGuKyxf1N7q/1uIUSnr95A9PiB0JB3t4i8INjlnlUYc/aVSJ1XydleD7i410cPsyVn3Q=="],
+    "@ttsc/linux-x64": ["@ttsc/linux-x64@0.39.9", "", { "os": "linux", "cpu": "x64" }, "sha512-uMIVulL0T3Mcl+yEuEgoRoRuBjS1+xs9GZHhV5+U7Wdp9dNlRpEyEzW4o42UEL3KiTGtvmIbdaxYA18L6k+GgA=="],
 
-    "@ttsc/win32-arm64": ["@ttsc/win32-arm64@0.38.5", "", { "os": "win32", "cpu": "arm64" }, "sha512-vkutAben3/+c03WgOnR2R1pakbs+BtpMPkCvI2BjEc4jyc2OmuWB+AFIoRX8F4A+GqiEskQbLI3GTXVS5YcxnA=="],
+    "@ttsc/win32-arm64": ["@ttsc/win32-arm64@0.39.9", "", { "os": "win32", "cpu": "arm64" }, "sha512-jylng9dooFspwSiBcFjVC8HHVbRjruNWS3Gerrx+CyRnQ7TNyqpmM5D9exAOCELthi6C2JSDoWajAwt+6x50rg=="],
 
-    "@ttsc/win32-x64": ["@ttsc/win32-x64@0.38.5", "", { "os": "win32", "cpu": "x64" }, "sha512-uSdMFILGZvuoSbDrz8mPvMjqGMQMtY9dm2aA8OReeBo5cGKOVwvDV2M9lJI2oCJf0QaRsZMn/AV9SnLByngCQg=="],
+    "@ttsc/win32-x64": ["@ttsc/win32-x64@0.39.9", "", { "os": "win32", "cpu": "x64" }, "sha512-phT9ylfBLG2tSCYTNIiM43Xl7PNMgD5Lk6Ck/K8IPnkR4UV6RTeVthJ/sDHzeOhVbRmw2MimKMMno3UFq1Muiw=="],
 
     "@typescript/typescript-aix-ppc64": ["@typescript/typescript-aix-ppc64@7.0.2", "", { "os": "aix", "cpu": "ppc64" }, "sha512-MTKKkWB7p/0E9xi1d1tHtZ5PiLkGEMIq88pK2CubZjOsLtYTLqhgIgi6zepFa+9GHZ6h05NMCkQxGKiPXMxXtQ=="],
 
@@ -204,17 +204,17 @@
 
     "toposort": ["toposort@2.0.2", "", {}, "sha512-0a5EOkAUp8D4moMi2W8ZF8jcga7BgZd91O/yabJCFY8az+XSzeGyTKs0Aoo897iV1Nj6guFq8orWDS96z91oGg=="],
 
-    "ttsc": ["ttsc@0.38.5", "", { "dependencies": { "acorn": "8.16.0", "cjs-module-lexer": "2.2.1" }, "optionalDependencies": { "@ttsc/darwin-arm64": "0.38.5", "@ttsc/darwin-x64": "0.38.5", "@ttsc/linux-arm": "0.38.5", "@ttsc/linux-arm64": "0.38.5", "@ttsc/linux-x64": "0.38.5", "@ttsc/win32-arm64": "0.38.5", "@ttsc/win32-x64": "0.38.5", "fsevents": "^2.3.3" }, "peerDependencies": { "typescript": ">=6.0.0 || >=7.1.0-0" }, "bin": { "ttsc": "lib/launcher/ttsc.js", "ttsx": "lib/launcher/ttsx.js", "ttscserver": "lib/launcher/ttscserver.js" } }, "sha512-YipGZ9NrT4+9X51ly8dwz50kJjmpMDicczWwGtuc1qzyaZSTPLb23ThBbwPmmcIQhPljMtKtgmyLR7YGvsckDg=="],
+    "ttsc": ["ttsc@0.39.9", "", { "dependencies": { "acorn": "8.16.0", "cjs-module-lexer": "2.2.1" }, "optionalDependencies": { "@ttsc/darwin-arm64": "0.39.9", "@ttsc/darwin-x64": "0.39.9", "@ttsc/linux-arm": "0.39.9", "@ttsc/linux-arm64": "0.39.9", "@ttsc/linux-x64": "0.39.9", "@ttsc/win32-arm64": "0.39.9", "@ttsc/win32-x64": "0.39.9", "fsevents": "^2.3.3" }, "peerDependencies": { "typescript": ">=6.0.0 || >=7.1.0-0" }, "bin": { "ttsc": "lib/launcher/ttsc.js", "ttsx": "lib/launcher/ttsx.js", "ttscserver": "lib/launcher/ttscserver.js" } }, "sha512-wzuDTULj7dS8+1zPUEldFp/6xwA08j44rhQjqELUFizsHMIPaWjFKS5c0P3kx0hjqOUzUgKMmlNjPsuzxFlKQg=="],
 
     "type-fest": ["type-fest@2.19.0", "", {}, "sha512-RAH822pAdBgcNMAfWnCBU3CFZcfZ/i1eZjwFU/dsLKumyuuP3niueg2UAukXYF0E2AAoc82ZSSf9J0WQBinzHA=="],
 
-    "typebox": ["typebox@1.4.7", "", {}, "sha512-KonYdBj3gOgG/rH96TlUs/f+eaEDqiKRW7KU4/LE/tEjEnRCcfpYLofBfHfNMBAiBosmY55e4YeCPuE+NXmJtg=="],
+    "typebox": ["typebox@1.4.9", "", {}, "sha512-ZGAzjd4RT7qn4w1XmZ/J9tp8xM3rhBUcdJICsFcDhuGIaptSNJ8wbkvWDmi/1Q5Tt7ci41J2Zo4TWibq5F+tsw=="],
 
     "typescript": ["typescript@7.0.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.0.2", "@typescript/typescript-darwin-arm64": "7.0.2", "@typescript/typescript-darwin-x64": "7.0.2", "@typescript/typescript-freebsd-arm64": "7.0.2", "@typescript/typescript-freebsd-x64": "7.0.2", "@typescript/typescript-linux-arm": "7.0.2", "@typescript/typescript-linux-arm64": "7.0.2", "@typescript/typescript-linux-loong64": "7.0.2", "@typescript/typescript-linux-mips64el": "7.0.2", "@typescript/typescript-linux-ppc64": "7.0.2", "@typescript/typescript-linux-riscv64": "7.0.2", "@typescript/typescript-linux-s390x": "7.0.2", "@typescript/typescript-linux-x64": "7.0.2", "@typescript/typescript-netbsd-arm64": "7.0.2", "@typescript/typescript-netbsd-x64": "7.0.2", "@typescript/typescript-openbsd-arm64": "7.0.2", "@typescript/typescript-openbsd-x64": "7.0.2", "@typescript/typescript-sunos-x64": "7.0.2", "@typescript/typescript-win32-arm64": "7.0.2", "@typescript/typescript-win32-x64": "7.0.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="],
 
     "typia": ["typia@15.5.0", "", { "dependencies": { "@typia/interface": "^15.5.0", "@typia/utils": "^15.5.0", "randexp": "^0.5.3" }, "peerDependencies": { "ttsc": ">=0.38.0" }, "optionalPeers": ["ttsc"] }, "sha512-ZiwOS2p6kDpS3LjEXmx4Kj5o17ly12MWmvkHPC1/8wXQCEYP8nxBXYToL/OC5ZNaD8+iWxcLVmhVv/a5WDRM3g=="],
 
-    "valibot": ["valibot@1.5.0", "", { "peerDependencies": { "typescript": ">=5" }, "optionalPeers": ["typescript"] }, "sha512-nil6AkP2TChWL43Z5uJ6GTxX01CUA+g8LWUM+N/rB9NBbkUMaUsi9PUNzlUPgoKASgmx9f7eGOYpJ04/fSa6FQ=="],
+    "valibot": ["valibot@1.6.0", "", { "peerDependencies": { "typescript": ">=5" }, "optionalPeers": ["typescript"] }, "sha512-r8Cpu38zehdfONp8KbtWDDAFR3S3sklmSm0hAn61yC5WUKJvMr4LTds+c3kQqkjw4bKliHlo29doqZk0mbiTXQ=="],
 
     "yup": ["yup@1.7.1", "", { "dependencies": { "property-expr": "^2.0.5", "tiny-case": "^1.0.3", "toposort": "^2.0.2", "type-fest": "^2.19.0" } }, "sha512-GKHFX2nXul2/4Dtfxhozv701jLQHdf6J34YDh2cEkpqoo8le5Mg6/LrdseVLrFarmFygZTlfIhHx/QKfb/QWXw=="],
 
