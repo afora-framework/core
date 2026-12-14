@@ -1,0 +1,205 @@
+{
+	"name": "@afora/mail",
+	"version": "27.1.0-beta.3",
+	"description": "Mail for afora: the contract of a mail service with its checks before sending, an in-memory service and a contract test kit, and an experimental SMTP adapter.",
+	"keywords": [
+		"afora",
+		"afora-service",
+		"mail",
+		"email",
+		"smtp",
+		"mime"
+	],
+	"author": "Alan Reis <alanreisanjo@gmail.com> (https://github.com/Hoyasumii)",
+	"license": "MIT",
+	"homepage": "https://github.com/afora-framework/core/tree/main/packages/mail#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/afora-framework/core.git",
+		"directory": "packages/mail"
+	},
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js",
+			"default": "./dist/testing.js"
+		},
+		"./smtp": {
+			"types": "./dist/smtp.d.ts",
+			"import": "./dist/smtp.js",
+			"default": "./dist/smtp.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"LICENSE"
+	],
+	"engines": {
+		"bun": ">=1.4.4",
+		"node": ">=22"
+	},
+	"afora": {
+		"services": [
+			{
+				"name": "smtpMail",
+				"module": "@afora/mail/smtp",
+				"export": "smtpMail",
+				"description": "A mail service over SMTP with TLS required, implicit or by STARTTLS (experimental). The user and password are read from the process variables auth names.",
+				"options": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"host"
+					],
+					"properties": {
+						"host": {
+							"type": "string"
+						},
+						"port": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 65535
+						},
+						"secure": {
+							"type": "boolean"
+						},
+						"auth": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"user",
+								"pass"
+							],
+							"properties": {
+								"user": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"env"
+									],
+									"properties": {
+										"env": {
+											"type": "string"
+										}
+									}
+								},
+								"pass": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"env"
+									],
+									"properties": {
+										"env": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						},
+						"from": {
+							"anyOf": [
+								{
+									"type": "string"
+								},
+								{
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"address"
+									],
+									"properties": {
+										"name": {
+											"type": "string"
+										},
+										"address": {
+											"type": "string"
+										}
+									}
+								}
+							]
+						},
+						"insecure": {
+							"type": "boolean"
+						},
+						"tls": {
+							"type": "object",
+							"additionalProperties": false,
+							"properties": {
+								"ca": {
+									"anyOf": [
+										{
+											"type": "string"
+										},
+										{
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										}
+									]
+								},
+								"servername": {
+									"type": "string"
+								}
+							}
+						},
+						"name": {
+							"type": "string"
+						},
+						"timeout": {
+							"type": "integer",
+							"minimum": 1
+						},
+						"limits": {
+							"type": "object",
+							"additionalProperties": false,
+							"properties": {
+								"maxRecipients": {
+									"type": "integer",
+									"minimum": 1
+								},
+								"maxAttachments": {
+									"type": "integer",
+									"minimum": 1
+								},
+								"maxAttachmentBytes": {
+									"type": "integer",
+									"minimum": 1
+								}
+							}
+						}
+					}
+				}
+			}
+		]
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"typecheck": "bun check",
+		"build": "rm -rf dist && bun build ./src/index.ts ./src/testing.ts ./src/smtp.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"test": "bun test"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.4",
+		"typebox": "^1.4.3"
+	},
+	"peerDependencies": {
+		"@afora/core": ">=27.1.0-beta.3",
+		"typebox": "^1"
+	}
+}

@@ -75,6 +75,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [Real time](real-time.md)                           | Serving operations and pushing domain events over a WebSocket.                   |
 | [Views over contracts](views.md)                    | Showing each call of a use-case contract in a view, with `@afora/mvc`.           |
 | [Payments](payments.md)                             | Taking payments over any gateway, card and Pix, with `@afora/payments`.          |
+| [Mail](mail.md)                                     | Sending mail through one contract, in memory or over SMTP, with `@afora/mail`.   |
 | [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database. |
 
 ## Concepts
@@ -122,7 +123,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 
 ## Packages
 
-Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [create-afora](../packages/create-afora/README.md) (`bun create afora`, a project from a template), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, the [payments](../packages/payments/README.md) contract and its gateways, and the storage providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
+Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [create-afora](../packages/create-afora/README.md) (`bun create afora`, a project from a template), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, the [payments](../packages/payments/README.md) contract and its gateways, the [mail](../packages/mail/README.md) contract and its SMTP service, and the storage providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
 
 ## Runtime and deployment
 

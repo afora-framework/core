@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### `@afora/mail`: a mail service with its contract, in memory and over SMTP (#330)
+
+- A new package, `@afora/mail`, the contract of a mail service independent of the way a message is sent: `MailService` (`send(message)` gives `{ id }`), `MailMessage` (`from`, `to`, `cc`, `bcc`, `replyTo`, `subject`, `text`, `html`, `attachments`, `headers`; an address is a string or `{ name, address }`) and `Mail`, the service `serviceOf<MailService>("mail")`. `MailMessageBlueprint` and `MailResultBlueprint` let a use case take a message as input. See [Mail](docs/mail.md).
+- Checks before sending, in a pure function, `checkMail(message, { from?, limits? })`, which gives the checked message or every issue: CR, LF or NUL in the subject, an address, a display name, a header or an attachment name; an address the Std `email` property rejects; the reserved headers (`From`, `To`, `Cc`, `Bcc`, `Reply-To`, `Subject`, `Date`, `Message-ID`, `MIME-Version`, `Sender`, `Return-Path`, `Content-*`); more recipients (50) or attachments (10, 10 MiB) than the limits, which a service lowers or raises. `mailServiceOf({ name, from?, limits?, deliver })` makes a service that runs them before its own code, so an invalid message throws `InvalidMail` and reaches no server. `bcc` is never written as a header.
+- `renderMail` writes the message as RFC 5322 text with MIME, only ASCII: RFC 2047 headers, quoted-printable bodies, `html` as an alternative, attachments in base64.
+- `@afora/mail/testing` has `memoryMail()`, which keeps each message in an `outbox` a test reads (and `clear()`s), and `mailContract({ describe, it, expect }, settings)`, the contract test kit, built on `serviceContract`. The memory service, `smtpMail` against a scripted server and a fictitious provider pass it; a service that skips the checks fails it.
+- `@afora/mail/smtp`, experimental, has `smtpMail({ host, port?, secure?, auth?, from?, insecure?, tls?, name?, timeout?, limits? })`. It speaks SMTP over `node:net` and `node:tls`, looked up when a message is sent (a runtime without them, as Workers, gets `MailTransportFailed` that says so): EHLO, STARTTLS, AUTH PLAIN or LOGIN, MAIL FROM, RCPT TO (`bcc` included), DATA with dot-stuffing, QUIT. TLS is required, implicit or by STARTTLS, unless `insecure: true`, and the certificate is always verified. The credentials come from an environment of the process variables `auth` names, never from the options. It is named in the package's `"afora".services` field, so an `afora.json` uses it as `{ "use": "smtpMail" }`. It is promoted to stable when the kit also passes against a real SMTP server in CI: the new `integration` job of the CI runs it against Mailpit over STARTTLS with AUTH, outside the required checks.
+- Exceptions of the layer `service`: `InvalidMail`, `MailRejected` (with the SMTP code), `MailTransportFailed` (with the cause) and `InvalidMailOptions`.
+- `@afora/mail` is built, tested and published with the other packages; `bash scripts/release-setup.sh` has to be run once by hand for it before its first publish.
+
 ## 27.1.0-beta.3 — 2026-12-10
 
 ### Start a project: create-afora (#320)
