@@ -5,7 +5,7 @@ import { AddTodo as AddTodoContract } from "./todos.contract";
 
 const t = initTRPC.create();
 
-// An exception declared in afora crosses tRPC with the status afora gives it.
+// An exception of afora crosses tRPC with the status afora gives it.
 const codeByStatus = {
 	400: "BAD_REQUEST",
 	401: "UNAUTHORIZED",

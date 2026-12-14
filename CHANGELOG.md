@@ -4,8 +4,8 @@
 
 ### Docs
 
-- Coming from NestJS (#326) and Coming from tRPC or oRPC (#327): two guides in the structure of Coming from Hono + Zod. `docs/coming-from-nestjs.md` writes the registration endpoint in NestJS 12.6.3 and in afora, maps DTOs, serializers, providers, modules, guards, filters, interceptors, swagger, CQRS and testing modules to their afora counterparts, says what NestJS does well (each point linked to its documentation) and when to stay. `docs/coming-from-rpc.md` shows one operation in tRPC 11.28.0, oRPC 1.17.3 and afora with `contractOf` and `clientOf`. What you can keep is tested in `examples/interop/guides`: an `@afora/express` output on the Express app Nest runs on, an afora blueprint in Nest's `StandardSchemaValidationPipe`, a tRPC procedure that calls a use case with a declared exception arriving as a 409 `CONFLICT`, and an oRPC procedure and contract with an afora input.
-- `examples/interop` pins NestJS, `@trpc/client`, oRPC, `class-validator`, `class-transformer` and Express; its `tsconfig.json` is now standalone (Bun does not apply `experimentalDecorators` through `extends`) and enables `experimentalDecorators` for the NestJS files. `biome.json` accepts parameter decorators.
+- Coming from NestJS (#326) and Coming from tRPC or oRPC (#327): two guides in the structure of Coming from Hono + Zod. `docs/coming-from-nestjs.md` writes the registration endpoint in NestJS 12.6.3 and in afora, maps DTOs, serializers, providers, modules, guards, filters, interceptors, swagger, CQRS and testing modules to their afora counterparts, says what NestJS does well (each point linked to its documentation) and when to stay. `docs/coming-from-rpc.md` shows one operation in tRPC 11.28.0, oRPC 1.17.3 and afora with `contractOf` and `clientOf`. What you can keep is tested in `examples/interop/guides`: an `@afora/express` output on the Express app Nest runs on, an afora blueprint in Nest's `StandardSchemaValidationPipe`, a tRPC procedure that calls a use case, with a taken slug arriving as a 409 `CONFLICT`, and an oRPC procedure and contract with an afora input.
+- `examples/interop` pins NestJS, `@trpc/client`, oRPC, `class-validator`, `class-transformer` and Express. Its `tsconfig.json` still extends the root one and adds `experimentalDecorators` and `emitDecoratorMetadata` for the NestJS files (Bun applies the first through `extends` only with the second), and `bun run test:interop` type-checks `examples/interop/guides` with `bun check` before it runs the tests. `biome.json` accepts parameter decorators.
 
 ## 27.1.0-beta.3 — 2026-12-10
 
@@ -138,10 +138,7 @@ The experimental entry now says, for each export, what would promote it. It is o
 **The promoted helpers.** Before:
 
 ```ts
-import {
-	propertyLineageOf,
-	stageDescriptionOf,
-} from "@afora/core/experimental";
+import { propertyLineageOf, stageDescriptionOf } from "@afora/core/experimental";
 ```
 
 After:

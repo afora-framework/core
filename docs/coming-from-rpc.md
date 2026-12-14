@@ -8,7 +8,7 @@ The tRPC code was written against `@trpc/server` and `@trpc/client` 11.28.0, the
 
 Adding a todo with a unique slug, and calling it from a typed client. The domain is the same entity on every side: a `Todo` with a unique `slug`.
 
-**tRPC**: a router, and a client typed by the router. This is the router after the domain moved to afora: the procedure calls the use case, and the middleware at the top gives a declared exception the `TRPCError` code of its status (see [What you can keep](#what-you-can-keep)). A router that holds the handler itself differs only in the body of the mutation.
+**tRPC**: a router, and a client typed by the router. This is the router after the domain moved to afora: the procedure calls the use case, and the middleware at the top gives an exception of afora the `TRPCError` code of its status (see [What you can keep](#what-you-can-keep)). A router that holds the handler itself differs only in the body of the mutation.
 
 <!-- docs:code tested: examples/interop/guides/trpc.ts -->
 ```ts
@@ -19,7 +19,7 @@ import { AddTodo as AddTodoContract } from "./todos.contract";
 
 const t = initTRPC.create();
 
-// An exception declared in afora crosses tRPC with the status afora gives it.
+// An exception of afora crosses tRPC with the status afora gives it.
 const codeByStatus = {
 	400: "BAD_REQUEST",
 	401: "UNAUTHORIZED",
@@ -203,7 +203,7 @@ In the tRPC and oRPC versions the procedure holds the handler. In afora it is th
 
 - **Types flow from the server to the client with no code generation.** tRPC says it lets you build and consume typesafe APIs "without schemas or code generation", with static typesafety and autocompletion on the client for inputs, outputs and errors ([trpc.io/docs](https://trpc.io/docs)). There is no schema file and no step to run. For a TypeScript codebase whose server serves its own front end, that is most of what you need.
 - **A client for the front end you use.** It has an integration with TanStack React Query ([setup](https://trpc.io/docs/client/tanstack-react-query/setup)), a Next.js integration and a vanilla client that works anywhere JavaScript runs ([documentation](https://trpc.io/docs)), and adapters for many server frameworks ([adapters](https://trpc.io/docs/server/adapters)). afora has no TanStack Query integration of its own: [`@afora/mvc`](views.md) shows each call of a contract in a view.
-- **Errors with a status.** Each `TRPCError` code maps to an HTTP status, and a thrown error that is not a `TRPCError` becomes `INTERNAL_SERVER_ERROR` with the original as its `cause` ([error handling](https://trpc.io/docs/server/error-handling)).
+- **Errors with a status.** Each `TRPCError` code maps to an HTTP status, and a thrown error that is not a `TRPCError` becomes `INTERNAL_SERVER_ERROR`, keeping its message ([error handling](https://trpc.io/docs/server/error-handling)).
 
 ## What oRPC does well
 
@@ -220,7 +220,7 @@ What it lacks against them:
 
 - **A smaller ecosystem.** There is no TanStack Query integration, and few packages outside [its own](README.md#packages).
 - **No track record.** 27.0.0 is its first stable release, in December 2026 ([FAQ](faq.md#choosing-afora)).
-- **A bigger bundle.** A blueprint takes about 54 kB gzipped to a validator's 25 kB for Zod 4 ([Performance](performance.md)), which matters in a browser. `@afora/core/client` is the entry for interfaces, and is not smaller today.
+- **A bigger bundle.** Validating one object with a blueprint bundles to about 54 kB gzipped, where Zod 4 takes 25 kB ([Performance](performance.md)), which matters in a browser. `@afora/core/client`, the entry for interfaces, is not smaller today.
 
 **When to stay.** If your server only serves your own TypeScript front end and holds little domain logic, tRPC or oRPC is the smaller choice, and the types you get are already end to end.
 
@@ -232,7 +232,7 @@ You can move the domain and keep the router. Each of these is tested in [`exampl
 
 **A procedure that calls a use case.** `UseCase.run(input, { context })` builds and executes it, and `app.run` does the same on an application ([Run and replace](use-cases.md#run-and-replace)). The `AddTodo.run(input)` in the router above is that. A use case that declares a `context` takes it in the options of `run`.
 
-**A declared exception that crosses tRPC with its status.** tRPC turns what it does not know into `INTERNAL_SERVER_ERROR`, so the router above has a middleware that asks `statusOf` for the status of the error and throws a `TRPCError` with the matching code. A taken slug is a `RepositoryUniqueViolation` in the repository, which afora maps to 409; the call arrives as `CONFLICT`, status 409, in the HTTP answer and in the `TRPCClientError` of the client. `statusOf` is a helper for sinks ([API tiers](api-tiers.md)): here the middleware is the sink.
+**An exception of afora that crosses tRPC with its status.** tRPC turns what it does not know into `INTERNAL_SERVER_ERROR`, so the router above has a middleware that asks `statusOf` for the status of the error and throws a `TRPCError` with the matching code. A taken slug is a `RepositoryUniqueViolation` in the repository, which afora maps to 409; the call arrives as `CONFLICT`, status 409, in the HTTP answer and in the `TRPCClientError` of the client. `statusOf` is a helper for sinks ([API tiers](api-tiers.md)): here the middleware is the sink. Called with the error alone, it knows afora's own exceptions; an exception the use case lists in its `errors` is a 422 only when `statusOf` is also given the operation (`statusOf(error, { errors })`, see [Outputs](outputs.md)), which the middleware above does not do, so such an exception stays `INTERNAL_SERVER_ERROR`.
 
 **oRPC with an afora input.** The blueprint of the contract is the `.input` of an oRPC procedure and of a contract, and a handler that calls the use case runs through `call`, `createRouterClient` and an `RPCLink` over `fetch`, as the files above are. An invalid input is a `BAD_REQUEST`.
 
