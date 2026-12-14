@@ -71,6 +71,18 @@ process.env.JWT_SECRET = EVAL_JWT_SECRET;
 await App.start();
 const api = App.outputs.Api.build();
 
+/** RESULTS.md with the ids, times and tokens of quoted bodies replaced, cut ones included. */
+function volatileOut(markdown: string): string {
+	return markdown
+		.replace(/eyJ[\w.-]*/g, "<token>")
+		.replace(/\d{4}-\d{2}-\d{2}T[\d:.]*Z?/g, "<time>")
+		.replace(
+			/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
+			"<id>",
+		)
+		.replace(/"[0-9a-f][0-9a-f-]{0,34}$/gm, '"<id>');
+}
+
 async function sameFiles(dir: string) {
 	expect(await readFile(join(dir, "afora.json"), "utf8")).toBe(
 		await readFile("afora.json", "utf8"),
@@ -418,8 +430,10 @@ describe("the evaluation", () => {
 			}
 		}
 		// baseline failures are results, reported in RESULTS.md, not test failures
-		expect(resultsMarkdown(results)).toBe(
-			await readFile("eval/RESULTS.md", "utf8"),
+		// the failed checks of scripted runs quote response bodies, whose ids,
+		// times and tokens change on every evaluation
+		expect(volatileOut(resultsMarkdown(results))).toBe(
+			volatileOut(await readFile("eval/RESULTS.md", "utf8")),
 		);
 	}, 180_000);
 

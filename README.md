@@ -41,7 +41,7 @@ An HTTP backend written by an agent (or in a hurry) tends to break the same few 
 | A duplicate email is written twice             | `unique` keys are enforced by the repository, and a violation is a 409 ([repositories](docs/repositories.md)).          |
 | One user reads or changes another user's data  | A use case declares its `access` (scopes, owner), and every output enforces it before it runs ([access](docs/auth.md)). |
 
-[`examples/agent-built`](examples/agent-built/README.md) (one of the [examples](examples/README.md)) checks these five on the running API of a ticketing backend an agent built through the MCP server, next to a Hono + Zod baseline written from the same brief. Both hold them; the afora one wrote no code for any of them.
+[`examples/agent-built`](examples/agent-built/README.md) (one of the [examples](examples/README.md)) checks these five on the running API of a ticketing backend an agent built through the MCP server, next to a Hono + Zod baseline written from the same brief. In its first scripted evaluation (Claude Sonnet 5.5, 15 runs per side and brief, in memory), the first four held in all 30 afora runs, with no code written for them. The baseline held all five when the brief listed them; when it did not, no baseline run rejected undeclared keys or checked ownership. On the afora side, ownership and a sold-out check under concurrent purchases, both declared by the agent in the spec, failed in part of the runs: the [results](examples/agent-built/README.md#results) give how often and why, including a fault in the ownership check itself.
 
 ## For you and your agent
 

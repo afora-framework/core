@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The agent-built evaluation, run by a workflow (#325)
+
+- `.github/workflows/eval-agent-built.yml`, started only by hand (`workflow_dispatch`), makes the scripted runs of `examples/agent-built` per model, brief and database, then evaluates them into `eval/RESULTS.md`. The key reaches one step, which writes it to a file the run script reads and removes; the code a model wrote runs as a separate user with an allow-listed environment; the runs are uploaded only after a scan finds no key in them. Transcripts are kept out of git, with their SHA-256 in each `run.json`.
+- The first scripted results are committed: 60 runs by Claude Sonnet 5.5 in memory (15 per side and brief, on `fd8fe85`, plan fixed in #325 before the run), in which the hand-written baseline held every invariant in 15/15 runs on brief 2 and 0/15 on brief 3, and afora in 2/15 and 8/15, with the four runtime invariants holding in every afora run and ownership and concurrent capacity failing; `examples/agent-built/README.md` gives the causes, including a fault in the ownership check. The test that compares `eval/RESULTS.md` with the runs now ignores the ids, times and tokens quoted from response bodies.
+
 ### Watch the spec: afora dev (#328)
 
 - `afora dev [afora.json] [--out dir] [--run "<command>"]` watches the spec, every spec it `extends` by a path, the modules of the catalog flags, the `package.json` of the project and the pin of its `remotes`, and on each change runs `loadSpec`, `validateSpec`, `generate` and `writeGenerated` of `@afora/codegen`, with no generation logic of its own. A burst of changes is gathered into one, and an editor that renames a temporary file over the spec is seen as a change of the spec.
