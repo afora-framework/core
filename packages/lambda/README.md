@@ -1,0 +1,40 @@
+# @afora/lambda
+
+Runs an afora application on AWS Lambda. `lambdaHandler` turns the event of API Gateway (REST or HTTP API), a function URL or an Application Load Balancer into a `Request`, gives it to anything with a `fetch` (the Hono app an [`@afora/hono`](../hono/README.md) output builds, or any other), and turns the `Response` into the result that source expects. It starts the application once per cold start. The whole recipe, with the bundle, the runtime and a deploy template, is in [Running on AWS Lambda](../../docs/recipes/lambda.md).
+
+```bash
+bun add @afora/core @afora/hono @afora/lambda hono typebox
+# or: npm install @afora/core @afora/hono @afora/lambda hono typebox
+```
+
+`@afora/core` and `typebox` are peer dependencies. The package imports no runtime module (no `node:*`, no `Buffer`).
+
+Experimental: it becomes stable once CI checks the handler against events recorded from each of the four sources and the recipe has been deployed by a maintainer.
+
+## Example
+
+<!-- docs:code context
+import { applicationOf, commandOf, outputOf } from "@afora/core";
+import { hono } from "@afora/hono";
+const Api = commandOf({ name: "Api", useCases: {} });
+const Http = outputOf({ name: "Http", commands: [Api], pipe: [hono({ requestId: true })] });
+const App = applicationOf({ name: "app", commands: { Api }, outputs: { Http } });
+-->
+```ts
+import { lambdaHandler } from "@afora/lambda";
+
+// Module scope: built once per execution environment.
+export const handler = lambdaHandler(App.outputs.Http.build(), { start: App });
+```
+
+## What it does
+
+- **Detects the source.** A REST API event (payload 1.0), an HTTP API event (payload 2.0), a function URL event (payload 2.0 at a `*.lambda-url.*.on.aws` domain) or an ALB event (`requestContext.elb`). Any other event, an SQS batch or a WebSocket API event, throws `UnsupportedLambdaEvent`: there is no HTTP response to give.
+- **Builds the URL from the event.** The domain name API Gateway or the function URL was called at, or the `Host` the ALB received (checked to be a host), and the path of the event; never `X-Forwarded-*`, which a client can send. The scheme is always `https`. The query string is rebuilt as received: the raw one of payload 2.0, the values of REST encoded again (API Gateway decoded them), those of the ALB as they are (it does not decode them). `multiValueHeaders` and `multiValueQueryStringParameters` are read when the event has them.
+- **Reads the body.** A body marked `isBase64Encoded` is decoded to bytes, so a multipart upload read with `ctx.fileOf` arrives byte for byte; one that is not valid base64 is a 400 problem, and the app is not called. A body larger than `maxBodyBytes` (6 MiB by default, the payload limit of a synchronous invocation, which Lambda enforces itself) is a 413. The `cookies` of payload 2.0 are joined into one `Cookie` header.
+- **Starts once.** With `start` (the application), `start.start()` runs before the first request and its promise is kept for the life of the execution environment, so warm invocations do not start again. When it fails, that invocation fails and the next one tries again.
+- **Gives the invocation to the app.** The second argument of `fetch` is `{ event, context, source }`. With Hono it is the `env` of the context, and `lambdaOf(scope.native)` reads it in the factory of a service, for the caller's identity from an authorizer or `context.awsRequestId`.
+- **Gives a request id.** A request without a valid `x-request-id` (or the header `requestId` names, as the output's option; `false` to turn it off) gets the `awsRequestId` of the invocation, so the output answers with it. One the client sent is kept, since the output trusts it.
+- **Answers.** Text types (`text/*`, JSON, XML, JavaScript, forms, YAML, in UTF-8) as text, everything else and any body with a `content-encoding` as base64 with `isBase64Encoded`; a binary body is never decoded as UTF-8. `Set-Cookie` values stay separate: `cookies` for payload 2.0, `multiValueHeaders` for REST and for an ALB with multi-value headers. An ALB target group without them holds one value per header, so only the first cookie is sent and a warning is logged.
+
+Streaming responses and the WebSocket API of API Gateway are not covered.

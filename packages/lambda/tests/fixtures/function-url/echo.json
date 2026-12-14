@@ -1,0 +1,40 @@
+{
+	"version": "2.0",
+	"routeKey": "$default",
+	"rawPath": "/raw/echo",
+	"rawQueryString": "tag=a%20b&tag=c%26d&q=x",
+	"headers": {
+		"accept": "*/*",
+		"host": "abcdefghijklmnopqrstuvwxyz012345.lambda-url.us-east-1.on.aws",
+		"user-agent": "curl/8.7.1",
+		"x-amzn-trace-id": "Root=1-675d7a00-0123456789abcdef01234567",
+		"x-forwarded-for": "203.0.113.10",
+		"x-forwarded-port": "8080",
+		"x-forwarded-proto": "http",
+		"x-forwarded-host": "evil.example"
+	},
+	"queryStringParameters": {
+		"tag": "a b,c&d",
+		"q": "x"
+	},
+	"requestContext": {
+		"accountId": "anonymous",
+		"apiId": "abcdefghijklmnopqrstuvwxyz012345",
+		"domainName": "abcdefghijklmnopqrstuvwxyz012345.lambda-url.us-east-1.on.aws",
+		"domainPrefix": "abcdefghijklmnopqrstuvwxyz012345",
+		"http": {
+			"method": "GET",
+			"path": "/raw/echo",
+			"protocol": "HTTP/1.1",
+			"sourceIp": "203.0.113.10",
+			"userAgent": "curl/8.7.1"
+		},
+		"requestId": "8d3a6b2e-1f0c-4d5e-9a7b-6c5d4e3f2a1b",
+		"routeKey": "$default",
+		"stage": "$default",
+		"time": "14/Dec/2026:12:00:00 +0000",
+		"timeEpoch": 1797249600000,
+		"authentication": null
+	},
+	"isBase64Encoded": false
+}
