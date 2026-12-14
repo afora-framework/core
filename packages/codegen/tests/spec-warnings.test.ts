@@ -88,6 +88,26 @@ describe("specWarnings", () => {
 		);
 	});
 
+	test("specWarnings flags a count against a limit from the context before create (#425)", () => {
+		const spec = draft((spec) => {
+			spec.useCases.BuyTicket.context = { fields: { quota: "integer" } };
+			spec.useCases.BuyTicket.implementation.steps[3] = {
+				ensure: "lessThan",
+				value: "$sold",
+				other: "$context.quota",
+				error: "EventSoldOut",
+			};
+		});
+		expect(validateSpec(spec)).toEqual([]);
+		const warnings = specWarnings(spec);
+		expect(
+			warnings.map((issue) => `${issue.code}@${issue.path.join(".")}`),
+		).toEqual([
+			"read_then_write_without_transaction@commands.Sales.useCases.buy",
+		]);
+		expect(warnings[0]?.message).toContain("ensure lessThan");
+	});
+
 	test("specWarnings flags a check on the state of what was read before a write (#425)", () => {
 		const spec = draft((spec) => {
 			spec.entities.Event.fields.open = "boolean";

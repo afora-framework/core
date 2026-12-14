@@ -215,7 +215,7 @@ a file of your own.
   per seat) or the use case goes in code; an asynchronous SQLite driver (libsql) goes through the driver's \`db.transaction\`, which the
   provider does not run one at a time, so hold a limit there as on Postgres and MySQL; DynamoDB has no transactions and refuses the flag.
   The validator warns about it: a use case of steps that checks a value a \`find\` read (an \`ensure\` other than \`exists\` or \`absent\`,
-  not against \`$context\`) and then writes, held by a command without \`transaction: true\`, comes back in \`warnings\` beside \`issues\`
+  and not an \`equals\`/\`notEquals\` owner check against \`$context\`; a limit from \`$context\` counts) and then writes, held by a command without \`transaction: true\`, comes back in \`warnings\` beside \`issues\`
   (\`read_then_write_without_transaction\`, path \`commands.<Name>.useCases.<op>\`); \`valid\` stays true and the spec is written. \`events\` is \`"after-commit"\` (default), \`"manual"\`, a policy of the catalog or \`{ "import": "./events.ts#dispatch" }\` (a handler);
   \`onEventError\` is an import and only with \`after-commit\`. The built-in policy \`publishEvents\` publishes each event (the entity masked) to a publisher:
   \`{ "policy": "publishEvents", "options": { "publisher": "realtime", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" } }\`;

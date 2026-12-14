@@ -22,6 +22,13 @@ const CHECK_KINDS: ReadonlySet<string> = new Set(
 	),
 );
 
+/**
+ * The kinds that, against `$context`, check who calls (an owner) and not a
+ * value a concurrent call changes. A limit from `$context` (`lessThan`,
+ * `atMost`, ...) is still checked against what was read.
+ */
+const OWNER_KINDS: ReadonlySet<string> = new Set(["equals", "notEquals"]);
+
 /** The steps that write through a repository. */
 const WRITE_STEPS = ["create", "update", "delete", "restore"] as const;
 
@@ -90,7 +97,7 @@ function readThenWrite(
 				check === undefined &&
 				CHECK_KINDS.has(step.ensure) &&
 				// A check against the caller (an owner) is not one a concurrent call changes.
-				!roots.has("context") &&
+				!(OWNER_KINDS.has(step.ensure) && roots.has("context")) &&
 				[...roots].some((root) => read.has(root))
 			) {
 				check = step.ensure;
@@ -117,8 +124,10 @@ function readThenWrite(
  * The warnings of `input`, never throwing. One rule so far,
  * `read_then_write_without_transaction`: a use case of steps that checks a
  * value a `find` read (with an `ensure` other than `exists` or `absent`,
- * not against `$context`) and then writes, held by a command without `transaction: true`, where two
- * concurrent calls can both pass the check. Its path is the operation of
+ * and not an `equals` or `notEquals` against `$context`, an owner check)
+ * and then writes, held by a command without `transaction: true`, where two
+ * concurrent calls can both pass the check. It looks only at the steps of
+ * the use case itself, not into a `call`ed use case or a `run` function. Its path is the operation of
  * the command: `commands.<Name>.useCases.<operation>`.
  */
 export function specWarnings(
