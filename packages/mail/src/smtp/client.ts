@@ -55,7 +55,9 @@ const SERVICE = "smtp";
 /** A reply line longer than this, or a reply of more lines, is not SMTP. */
 const MAX_BUFFER = 64 * 1024;
 const MAX_LINES = 256;
-const IP = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*)$/;
+/** Whether `host` is an address, which TLS does not take as a server name: IPv4, or IPv6 (a host name has no colon). */
+const isAddress = (host: string) =>
+	/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
 
 const transportFailed = (reason: string, cause?: unknown) =>
 	new MailTransportFailed({
@@ -319,7 +321,7 @@ export async function sendOverSmtp(
 ): Promise<void> {
 	const { net, tls } = builtins();
 	const servername =
-		config.servername ?? (IP.test(config.host) ? undefined : config.host);
+		config.servername ?? (isAddress(config.host) ? undefined : config.host);
 	const tlsOptions = {
 		...(servername === undefined ? {} : { servername }),
 		...(config.ca === undefined ? {} : { ca: config.ca }),
