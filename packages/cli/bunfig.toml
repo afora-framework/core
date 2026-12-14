@@ -1,0 +1,3 @@
+[test]
+# templates/ holds the tests of the packages `afora new package` writes, run by tests-packed/ in a package of their own
+root = "tests"

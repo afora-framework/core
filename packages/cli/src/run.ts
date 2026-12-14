@@ -31,9 +31,9 @@ export interface PackageCli {
 }
 
 /** How `afora` loads the package that runs a command; a test replaces it. */
-export type LoadCli = (owner: Owner) => Promise<PackageCli>;
+export type LoadCli = (owner: Exclude<Owner, "cli">) => Promise<PackageCli>;
 
-const PACKAGES: Readonly<Record<Owner, string>> = {
+const PACKAGES: Readonly<Record<Exclude<Owner, "cli">, string>> = {
 	codegen: "@afora/codegen",
 	mcp: "@afora/mcp",
 };
@@ -230,10 +230,12 @@ export async function run(
 		} else showMisuse(s, parsed);
 		return 2;
 	}
-	const pkg = PACKAGES[parsed.command.owner];
+	const owner = parsed.command.owner;
+	if (owner === "cli") return runOwn(s, parsed.command.name, parsed.forward);
+	const pkg = PACKAGES[owner];
 	let cli: PackageCli;
 	try {
-		cli = await load(parsed.command.owner);
+		cli = await load(owner);
 	} catch (error) {
 		const missing = missingPackageOf(error, pkg);
 		if (missing === undefined) throw error;
@@ -264,6 +266,19 @@ export async function run(
 	}
 	if (parsed.command.owner !== "codegen") return cli.main([...parsed.forward]);
 	return runCodegen(s, parsed.command.name, [...parsed.forward], cli);
+}
+
+/** Runs a command `afora` owns itself: `new package`. */
+async function runOwn(
+	s: Session,
+	command: string,
+	forward: readonly string[],
+): Promise<number> {
+	if (command === "new") {
+		const { newPackage } = await import("./new-package");
+		return newPackage(s, forward);
+	}
+	throw new Error(`afora has no command ${command} of its own.`);
 }
 
 /** The console methods that print to standard output. */

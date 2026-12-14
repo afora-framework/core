@@ -1,6 +1,6 @@
 # @afora/cli
 
-The command line of afora: one binary, `afora`, for every command. It checks and generates an [`afora.json`](../../docs/afora-json.md), extracts the spec of an application, keeps its schema lock, writes validators, clients and diagrams, sets up an agent, and runs the MCP server. Each command is run by the package that owns it, [`@afora/codegen`](../codegen/README.md) or [`@afora/mcp`](../mcp/README.md); this package parses the arguments, prints the usage and returns the exit code.
+The command line of afora: one binary, `afora`, for every command. It checks and generates an [`afora.json`](../../docs/afora-json.md), extracts the spec of an application, keeps its schema lock, writes validators, clients and diagrams, sets up an agent, writes a package for afora, and runs the MCP server. Each command is run by the package that owns it, [`@afora/codegen`](../codegen/README.md) or [`@afora/mcp`](../mcp/README.md); this package parses the arguments, prints the usage and returns the exit code, and runs `new package` itself.
 
 ```bash
 bun add @afora/core typebox
@@ -23,6 +23,7 @@ afora validators --out web/src/validators
 afora client --from https://api.example.com/.afora/contracts
 afora diagram --view operations
 afora init --agent claude
+afora new package afora-provider-audit --kind provider   # a package that passes its contract test
 afora mcp --project .                # the MCP server, on stdio
 afora --version
 afora --help

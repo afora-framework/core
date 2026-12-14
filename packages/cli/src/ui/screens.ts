@@ -78,6 +78,7 @@ const HELP_COMMANDS: readonly (readonly [
 	["client", "--from <url | afora.json> [--out dir]", "client"],
 	["diagram", "[afora.json] [--view v] [--format f]", "diagram"],
 	["init", "[--agent claude|agents|cursor] [--dry-run]", "init"],
+	["new", "package <name> --kind k [--dir path]", "new"],
 	["mcp", "[--project dir] [--app <file.ts>#App]", "mcp"],
 ];
 

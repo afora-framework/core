@@ -24,6 +24,8 @@ interface CommandWords {
 	readonly diagram: string;
 	readonly init: string;
 	readonly mcp: string;
+	readonly new: string;
+	readonly dev: string;
 }
 
 /** Every word of the interface. */
@@ -73,6 +75,27 @@ export interface Messages {
 	readonly seeHelp: string;
 	readonly nextSteps: string;
 	readonly ready: (name: string) => string;
+	readonly newPackage: {
+		readonly whichKind: string;
+		readonly kinds: {
+			readonly provider: string;
+			readonly sink: string;
+			readonly service: string;
+			readonly property: string;
+		};
+		readonly write: (kind: string) => string;
+		readonly created: (name: string, dir: string, files: number) => string;
+	};
+	readonly dev: {
+		readonly watching: (files: number) => string;
+		readonly changed: string;
+		readonly started: string;
+		readonly restarted: string;
+		readonly exited: (code: string) => string;
+		readonly invalid: (n: number) => string;
+		readonly upToDate: string;
+		readonly stopped: string;
+	};
 }
 
 const plural = (n: number, one: string, many: string) =>
@@ -94,6 +117,8 @@ export const en: Messages = {
 		diagram: "print a diagram of the application",
 		init: "set up an agent for the project",
 		mcp: "serve the project to agents over MCP",
+		new: "write a package: provider, sink, service or property",
+		dev: "watch the spec: check, generate and restart",
 	},
 	flag: {
 		plain: "no color, no symbols, one fact per line",
@@ -134,6 +159,27 @@ export const en: Messages = {
 	seeHelp: "afora --help lists the commands",
 	nextSteps: "Next steps",
 	ready: (name) => `${name} is ready`,
+	newPackage: {
+		whichKind: "Which kind of package?",
+		kinds: {
+			provider: "a store for repositories",
+			sink: "serves an output over HTTP",
+			service: "a client of a system outside the application",
+			property: "a value with its own rules",
+		},
+		write: (kind) => `write the ${kind} template`,
+		created: (name, dir, files) => `Created ${name} in ${dir}: ${files} files.`,
+	},
+	dev: {
+		watching: (files) => `watching ${plural(files, "file", "files")}`,
+		changed: "changed",
+		started: "started",
+		restarted: "restarted",
+		exited: (code) => `the command exited (${code})`,
+		invalid: (n) => `invalid (${plural(n, "problem", "problems")})`,
+		upToDate: "Everything is up to date.",
+		stopped: "stopped",
+	},
 };
 
 export const pt: Messages = {
@@ -152,6 +198,8 @@ export const pt: Messages = {
 		diagram: "imprime um diagrama da aplicação",
 		init: "configura um agente para o projeto",
 		mcp: "serve o projeto a agentes via MCP",
+		new: "escreve um pacote: provider, sink, service ou property",
+		dev: "vigia a especificação: valida, gera e reinicia",
 	},
 	flag: {
 		plain: "sem cor, sem símbolos, um fato por linha",
@@ -192,6 +240,28 @@ export const pt: Messages = {
 	seeHelp: "afora --help lista os comandos",
 	nextSteps: "Próximos passos",
 	ready: (name) => `${name}: tudo pronto`,
+	newPackage: {
+		whichKind: "Que tipo de pacote?",
+		kinds: {
+			provider: "um armazenamento para repositórios",
+			sink: "serve uma saída por HTTP",
+			service: "um cliente de um sistema fora da aplicação",
+			property: "um valor com regras próprias",
+		},
+		write: (kind) => `escrever o template ${kind}`,
+		created: (name, dir, files) =>
+			`${name} criado em ${dir}: ${files} arquivos.`,
+	},
+	dev: {
+		watching: (files) => `vigiando ${plural(files, "arquivo", "arquivos")}`,
+		changed: "alterado",
+		started: "iniciado",
+		restarted: "reiniciado",
+		exited: (code) => `o comando terminou (${code})`,
+		invalid: (n) => `inválida (${plural(n, "problema", "problemas")})`,
+		upToDate: "Tudo está em dia.",
+		stopped: "parado",
+	},
 };
 
 /** The words of a language. */
