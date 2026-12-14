@@ -170,6 +170,23 @@ return [big, small];`,
 			},
 		},
 		{
+			name: "SEC-66: cloudflareExecutor > an error the code throws while its Worker starts is an error, whatever its message",
+			async body() {
+				for (const message of [
+					"Out of Memory",
+					"cpu",
+					"Worker exceeded CPU time limit.",
+				]) {
+					const code = `return 1; } }\nthrow new Error(${JSON.stringify(message)});\nfunction __rest() { {`;
+					const outcome = await run(code);
+					const kind = outcome.ok ? "ok" : outcome.problem.kind;
+					if (kind !== "error") {
+						throw new Error(`Expected an error for ${message}, got ${kind}`);
+					}
+				}
+			},
+		},
+		{
 			name: "cloudflareExecutor > caps in the sandbox a result or a message the code inflates by patching built-ins (#317)",
 			async body() {
 				for (const code of [

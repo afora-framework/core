@@ -217,6 +217,16 @@ function codeModuleOf(names: readonly string[], code: string): string {
 	return `export default async function (__aforaTools, ToolError) {\n${destructured}{\n${code}\n}\n}\n`;
 }
 
+/**
+ * The errors the platform itself raises when the sandbox Worker goes over
+ * its memory or CPU limit, matched whole: any other failure, the message of
+ * an error the code threw included, is an `error`.
+ */
+const MEMORY_LIMIT =
+	/^(?:[A-Za-z]*Error: )?(?:Worker (?:has )?exceeded (?:its )?memory limit|Memory limit exceeded)\.?$/i;
+const CPU_LIMIT =
+	/^(?:[A-Za-z]*Error: )?Worker (?:has )?exceeded (?:its )?CPU(?: time)? limit\.?$/i;
+
 const problem = (
 	kind: "time" | "memory" | "calls" | "result" | "error",
 	message: string,
@@ -417,8 +427,8 @@ export function cloudflareExecutor(
 					return problem("error", "The sandbox gave no result.");
 				} catch (error) {
 					const message = messageOf(error);
-					if (/memory/i.test(message)) return problem("memory", message);
-					if (/cpu/i.test(message)) return problem("time", message);
+					if (MEMORY_LIMIT.test(message)) return problem("memory", message);
+					if (CPU_LIMIT.test(message)) return problem("time", message);
 					return problem("error", message);
 				}
 			})();

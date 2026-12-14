@@ -393,3 +393,39 @@ describe("SEC-65: an authenticator that fails in execute_code", () => {
 		expect(problem).toMatchObject({ title: "InternalError", status: 500 });
 	});
 });
+
+describe("SEC-66: how cloudflareExecutor names a failure of the sandbox", () => {
+	const kindOf = async (error: Error) => {
+		const outcome = await runCloudflare(
+			fakeLoader(async () => {
+				throw error;
+			}),
+			{},
+		);
+		return outcome.ok ? "ok" : outcome.problem.kind;
+	};
+
+	test("SEC-66: an error of the code while the Worker starts is an error, whatever its message", async () => {
+		for (const message of [
+			"Failed to start Worker:\nUncaught Error: Out of Memory\n  at code.js:5:7",
+			"Failed to start Worker:\nUncaught Error: cpu\n  at code.js:5:7",
+			"Failed to start Worker:\nUncaught Error: Worker exceeded CPU time limit.",
+			"Out of memory",
+			"cpu",
+		]) {
+			expect({ message, kind: await kindOf(new Error(message)) }).toEqual({
+				message,
+				kind: "error",
+			});
+		}
+	});
+
+	test("SEC-66: the platform's own limit errors are still limits", async () => {
+		expect(await kindOf(new Error("Worker exceeded CPU time limit."))).toBe(
+			"time",
+		);
+		expect(await kindOf(new Error("Worker exceeded memory limit."))).toBe(
+			"memory",
+		);
+	});
+});
