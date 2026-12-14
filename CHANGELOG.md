@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### `@afora/storage`: file storage, joined to uploads (#331)
+
+- A new package, `@afora/storage`, the contract of a file storage independent of any backend: `StorageService` with `put(key, blob, { contentType? })` (gives `{ key, bytes, contentType }`), `get(key)` (a `Blob` with its content type, or `undefined`), `delete(key)`, `exists(key)` and `url(key, { expiresIn? })` (a signed or public URL, or `undefined`). `Storage` is the service `serviceOf<StorageService>("storage")`. See [File storage](docs/storage.md).
+- A key is a relative path of safe segments, and the contract checks it before any backend runs: a key with `..`, an absolute path, a backslash, a colon, NUL or another control character, an empty segment, a segment that starts with a dot, or more than 1024 bytes is refused with `InvalidStorageKey`. `storageOf(backend)` makes a storage from what a backend implements and holds every backend to that rule; it also refuses a body that is not a `Blob`, a content type that is not a media type and an `expiresIn` out of 1..604800 (`InvalidStorageRequest`), and turns an error of the backend into `StorageTransportFailed` with its code, never its message. `getOrThrow(storage, key)` throws `StorageObjectNotFound`. The exceptions are of the layer `service`.
+- `keyOf(prefix, mediaType?)` makes `<prefix>/<id>.<extension>`: the id from the id generator of the runtime (a UUID v7 by default, or the one of `configure({ idGenerator })` and `withRuntime`), the extension from the media type the input already checked, never from the client's file name.
+- `@afora/storage/testing` has `memoryStorage()` and `storageContract({ describe, it, expect }, settings)`, the contract test kit, built on `serviceContract`. A backend written for the tests from the public entries alone passes it too.
+- `@afora/storage/std`, experimental, has `localStorage({ directory })` (over `node:fs`, reached through `process.getBuiltinModule` on first use; every key resolves inside the directory, a symbolic link that leads outside is refused, and a write goes through a temporary file, synced and renamed) and `s3Storage({ bucket, region, credentials, endpoint?, forcePathStyle? })` (S3, R2, MinIO and other compatible services over `fetch`, signed with SigV4 through Web Crypto, with presigned URLs). Their catalog builders, `localStorageService` and `s3StorageService`, are named in the package's `"afora".services` field; the S3 credentials come from `S3Credentials`, an environment of `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`. `localStorage` is promoted to stable when the kit passes on Linux, macOS and Windows paths in CI, and `s3Storage` when it passes against a real S3-compatible server in a required CI job.
+- The signer is checked against the public SigV4 test vectors of AWS, and `s3Storage` against exchanges written from the S3 API reference. A new CI job, `integration-storage`, runs the kit against MinIO; it is informative, outside the required checks.
+- The recipe [Uploading a file to a storage](docs/recipes/file-upload.md) uses the package: the use case stores the file under a key of `keyOf` with the type `ctx.fileOf` checked, and a test uploads through a Hono output and reads the file back.
+- `@afora/storage` is built, tested and published with the other packages; `bash scripts/release-setup.sh` has to be run once by hand for it before its first publish.
+
 ## 27.1.0-beta.3 — 2026-12-10
 
 ### Start a project: create-afora (#320)
@@ -131,7 +144,10 @@ The experimental entry now says, for each export, what would promote it. It is o
 **The promoted helpers.** Before:
 
 ```ts
-import { propertyLineageOf, stageDescriptionOf } from "@afora/core/experimental";
+import {
+	propertyLineageOf,
+	stageDescriptionOf,
+} from "@afora/core/experimental";
 ```
 
 After:

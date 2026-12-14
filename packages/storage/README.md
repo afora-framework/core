@@ -1,0 +1,53 @@
+# @afora/storage
+
+The contract of a file storage for [`@afora/core`](../../README.md), independent of any backend. A use case puts, gets, deletes and links files through one interface, `StorageService`; the backend behind it (memory in tests, a disk in development, S3, R2 or MinIO in production) can change without touching the use case. Every key is checked by the contract before a backend sees it, and `keyOf` makes keys from an id and the media type the input already checked, never from the name the client sent. The whole guide is in [File storage](../../docs/storage.md).
+
+```bash
+bun add @afora/core @afora/storage
+# or: npm install @afora/core @afora/storage
+```
+
+`@afora/core` and `typebox` are peer dependencies. No module of the package imports a module of a given runtime when it loads, so it runs on Bun, Node >= 22, browsers and Workers.
+
+## Example
+
+```ts
+import { blueprintOf, useCaseOf } from "@afora/core";
+import { keyOf, Storage } from "@afora/storage";
+import { memoryStorage } from "@afora/storage/testing";
+
+class UploadAvatar extends useCaseOf({
+	name: "UploadAvatar",
+	blueprint: blueprintOf((ctx) => ({
+		avatar: ctx.fileOf({
+			types: ["image/png", "image/jpeg"],
+			maxBytes: 1_000_000,
+		}),
+	})),
+	response: blueprintOf((ctx) => ({ key: ctx.string })),
+	dependencies: { storage: Storage },
+}) {
+	override async execute({ storage = this.dependencies.storage } = {}) {
+		const { avatar } = this.input;
+		// "avatars/<uuid v7>.png": the client's file name never reaches the key.
+		const { key } = await storage.put(keyOf("avatars", avatar.type), avatar, {
+			contentType: avatar.type,
+		});
+		return { key };
+	}
+}
+
+// A test runs it with no disk and no network.
+const avatar = new File([new Uint8Array([0x89, 0x50])], "me.png", {
+	type: "image/png",
+});
+await new UploadAvatar({ avatar }).execute({ storage: memoryStorage() });
+```
+
+## What it has
+
+- **`@afora/storage`**: the contract (`StorageService`: `put`, `get`, `delete`, `exists`, `url`), the service `Storage`, `storageOf` (a storage from what a backend implements, with every key checked first), `keyOf`, `storageKeyIssue`, `getOrThrow`, and the exceptions of the layer `service`. A key with `..`, an absolute path, a backslash or NUL is refused with `InvalidStorageKey` by every backend.
+- **`@afora/storage/testing`**: `memoryStorage()` and `storageContract`, the contract test kit every backend runs.
+- **`@afora/storage/std`** (experimental): `localStorage({ directory })`, files in a directory: every key resolves inside it, a symbolic link that leaves it is refused, and a write goes through a temporary file and a rename. And `s3Storage({ bucket, region, credentials, endpoint?, forcePathStyle? })`, S3 and compatible services over `fetch`, signed with SigV4 through Web Crypto, with presigned URLs. `localStorageService` and `s3StorageService` are their catalog builders, named in the package's `"afora".services` field. `localStorage` is promoted to stable when the kit passes on Linux, macOS and Windows paths in CI, and `s3Storage` when it passes against a real S3-compatible server (MinIO) in a required CI job.
+
+The upload of a file from a multipart body to the storage is the recipe [Uploading a file to a storage](../../docs/recipes/file-upload.md).
