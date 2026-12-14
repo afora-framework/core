@@ -1,0 +1,7 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- First release (#331): the contract of a file storage, independent of any backend. `StorageService` (`put`, `get`, `delete`, `exists`, `url`) under the service `Storage`; `storageOf` makes a storage from a backend and checks every key, body, content type and `expiresIn` before the backend runs; `keyOf` makes a key from the id generator of the runtime and the checked media type. `@afora/storage/testing` has `memoryStorage()` and the contract test kit `storageContract`, and `@afora/storage/std` the experimental `localStorage` and `s3Storage` backends with their catalog builders. See [File storage](../../docs/storage.md) and the [root CHANGELOG](../../CHANGELOG.md).

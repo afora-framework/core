@@ -18,6 +18,16 @@
 					"type": "guide"
 				},
 				{
+					"title": "Coming from NestJS",
+					"path": "docs/coming-from-nestjs.md",
+					"type": "guide"
+				},
+				{
+					"title": "Coming from tRPC or oRPC",
+					"path": "docs/coming-from-rpc.md",
+					"type": "guide"
+				},
+				{
 					"title": "afora.json",
 					"path": "docs/afora-json.md",
 					"type": "guide"
@@ -50,6 +60,16 @@
 				{
 					"title": "Payments",
 					"path": "docs/payments.md",
+					"type": "guide"
+				},
+				{
+					"title": "Mail",
+					"path": "docs/mail.md",
+					"type": "guide"
+				},
+				{
+					"title": "File storage",
+					"path": "docs/storage.md",
 					"type": "guide"
 				},
 				{
@@ -266,6 +286,16 @@
 				{
 					"title": "@afora/payments",
 					"path": "packages/payments/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/mail",
+					"path": "packages/mail/README.md",
+					"type": "reference"
+				},
+				{
+					"title": "@afora/storage",
+					"path": "packages/storage/README.md",
 					"type": "reference"
 				},
 				{

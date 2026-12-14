@@ -1,13 +1,19 @@
 {
 	"extends": "../../tsconfig.json",
 	"compilerOptions": {
+		"experimentalDecorators": true,
+		"emitDecoratorMetadata": true,
 		"paths": {
 			"@afora/core": ["../../src/index.ts"],
 			"@afora/core/adapters": ["../../src/adapters.ts"],
 			"@afora/core/experimental": ["../../src/experimental.ts"],
 			"@afora/core/testing": ["../../src/testing/index.ts"],
+			"@afora/core/client": ["../../src/client.ts"],
 			"@afora/codegen": ["../../packages/codegen/src/index.ts"],
 			"@afora/hono": ["../../packages/hono/src/index.ts"],
+			"@afora/express": ["../../packages/express/src/index.ts"],
+			"@afora/storage": ["../../packages/storage/src/index.ts"],
+			"@afora/storage/testing": ["../../packages/storage/src/testing.ts"],
 			"@afora/drizzle": ["../../packages/drizzle/src/index.ts"],
 			"drizzle-orm": ["./node_modules/drizzle-orm"],
 			"drizzle-orm/*": ["./node_modules/drizzle-orm/*"]

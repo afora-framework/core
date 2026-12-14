@@ -454,7 +454,7 @@ Cached.describe().services;
 
 The options are what the spec gives, exactly: `describe()` reports them and extraction writes them back, so a builder applies its defaults inside `create` and passes `options` as it got them (a key whose value is `undefined` is dropped, as `JSON.stringify` drops it). They are also public, readable in `describe()` and in the extracted `afora.json`: a password, a token or an API key does not go in them, but in an environment that `create` reads with `scope.environment(Env)`.
 
-`serviceFactoryOf` throws `InvalidUseCaseDeclaration` when `name` is not an identifier, `options` is not a JSON object or `create` is not a function. To check an implementation against what its kind of service must do, run `serviceContract` of `@afora/core/testing` (see [Testing](testing.md#services)).
+`serviceFactoryOf` throws `InvalidUseCaseDeclaration` when `name` is not an identifier, `options` is not a JSON object or `create` is not a function. To check an implementation against what its kind of service must do, run `serviceContract` of `@afora/core/testing` (see [Testing](testing.md#services)). [`@afora/mail`](mail.md) is one such package: a contract, a service in memory, a kit and `smtpMail` in the catalog.
 
 ### Another application as a service
 
