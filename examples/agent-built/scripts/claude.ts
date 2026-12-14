@@ -1,4 +1,5 @@
-import { writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -77,14 +78,28 @@ export interface ScriptedRunJson {
 	readonly stop?: string;
 }
 
+/** The SHA-256 of the run's transcript.jsonl, or undefined when it has none. */
+export async function transcriptSha256(
+	dir: string,
+): Promise<string | undefined> {
+	const file = join(dir, "transcript.jsonl");
+	if (!existsSync(file)) return undefined;
+	return new Bun.CryptoHasher("sha256")
+		.update(await readFile(file))
+		.digest("hex");
+}
+
 /** Writes `run.json` of a scripted run: `"scripted": true` and how it was made. */
 export async function writeRunJson(
 	dir: string,
 	run: ScriptedRunJson,
 ): Promise<void> {
 	const { brief, db, model, effort, stop } = run;
+	// the transcript can be too large for git: run.json keeps its hash, so a
+	// transcript kept elsewhere (a workflow artifact, a release asset) can be checked
+	const sha = await transcriptSha256(dir);
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, model, effort, scripted: true, ...(stop ? { stop } : {}) })}\n`,
+		`${JSON.stringify({ brief, db, model, effort, scripted: true, ...(stop ? { stop } : {}), ...(sha ? { transcriptSha256: sha } : {}) })}\n`,
 	);
 }
