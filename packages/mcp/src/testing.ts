@@ -252,6 +252,9 @@ export function executorContract(
 				`return await import("data:text/javascript,export default 1");`,
 				`return await \\u0069mport("node:fs");`,
 				`return import.meta.url;`,
+				`Promise.prototype[Symbol.iterator] = function* () { yield this; };\nconst [p] = [...import("node:fs")];\nreturn Object.keys(await p);`,
+				`const f = (...args) => args;\nreturn f(...import("node:fs"));`,
+				`return { ...import.meta };`,
 				// Code that closes its function can re-export a module at the
 				// top of its module, if the sandbox has one: no `import` written.
 				`return 1; } }\nexport * from "cloudflare:sockets";\nfunction __rest() { {`,

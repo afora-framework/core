@@ -271,3 +271,52 @@ describe("SEC-62: a result too deep to serialize again", () => {
 		});
 	});
 });
+
+describe("SEC-63: module syntax after a spread", () => {
+	test("SEC-63: moduleSyntaxIn finds import and export after a spread", () => {
+		for (const code of [
+			`const [p] = [...import("m")];`,
+			`f(...import("m"));`,
+			`return {...import.meta};`,
+			`return [...export];`,
+		]) {
+			expect({ code, found: moduleSyntaxIn(code) !== undefined }).toEqual({
+				code,
+				found: true,
+			});
+		}
+	});
+
+	test("SEC-63: a property named import or export is still allowed", () => {
+		for (const code of [
+			`return a.import;`,
+			`return a?.export;`,
+			`return a.import(1);`,
+		]) {
+			expect(moduleSyntaxIn(code)).toBeUndefined();
+		}
+	});
+
+	test("SEC-63: cloudflareExecutor refuses such code before it loads it", async () => {
+		let loaded = 0;
+		const loader: CloudflareWorkerLoader = {
+			load() {
+				loaded += 1;
+				throw new Error("loaded");
+			},
+			get() {
+				loaded += 1;
+				throw new Error("loaded");
+			},
+		};
+		const outcome = await cloudflareExecutor({ loader }).run({
+			code: `const [p] = [...import("m")]; return await p;`,
+			bindings: Object.freeze({}),
+			declarations: "",
+			limits: LIMITS,
+			signal: new AbortController().signal,
+		});
+		expect(outcome.ok).toBe(false);
+		expect(loaded).toBe(0);
+	});
+});

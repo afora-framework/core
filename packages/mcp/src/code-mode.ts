@@ -220,7 +220,9 @@ export function moduleSyntaxIn(
 ):
 	| { readonly keyword: "import" | "export"; readonly line: number }
 	| undefined {
-	const match = /(?<![\w$.])(import|export)(?![\w$])/.exec(code);
+	// A keyword right after one `.` is a property name (`a.import`); after
+	// a spread (`...import(...)`) it is an expression, and refused.
+	const match = /(?<![\w$])(?<!(?<!\.)\.)(import|export)(?![\w$])/.exec(code);
 	if (!match) return undefined;
 	return {
 		keyword: match[1] as "import" | "export",
