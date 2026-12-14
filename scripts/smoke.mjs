@@ -285,6 +285,10 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 			},
 		);
 		assert.match(newHelp, /afora new package <name> --kind/);
+		const devHelp = execFileSync(process.execPath, [bin, "dev", "--help"], {
+			encoding: "utf8",
+		});
+		assert.match(devHelp, /afora dev \[afora\.json\]/);
 		const made = spawnSync(
 			process.execPath,
 			[bin, "new", "package", "afora-provider-smoke", "--kind", "provider"],
@@ -310,7 +314,7 @@ assert.equal(JSON.parse(disguised.body).title, "InvalidFileContent");
 	assert.match(banner, /Simple to write\. Built to hold\./);
 	assert.match(banner, /\u283f/);
 	console.log(
-		"afora: --help, check, --json, new package and the ui entry ran on node",
+		"afora: --help, check, --json, new package, dev --help and the ui entry ran on node",
 	);
 }
 
