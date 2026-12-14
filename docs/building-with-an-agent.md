@@ -106,10 +106,24 @@ Without an `afora.json`, start the server with `--app src/app.ts#App`. `afora_pr
 
 ## 7. What the server will not do
 
-The input of the server comes from an agent and is treated as untrusted. Every write stays inside `--project`; an `import` or `extends` that leaves the project, or names a module built into the runtime, is refused with `outside_project`, and a package named by `extends` is read only from the project's own `node_modules`; nothing an agent sends is executed, it can only name files of the project to import. The full trust model is in the [package README](../packages/mcp/README.md#safety).
+The input of the server comes from an agent and is treated as untrusted. Every write stays inside `--project`; an `import` or `extends` that leaves the project, or names a module built into the runtime, is refused with `outside_project`, and a package named by `extends` is read only from the project's own `node_modules`; nothing an agent sends to this server is executed, it can only name files of the project to import. The full trust model is in the [package README](../packages/mcp/README.md#safety).
+
+afora runs code an agent wrote in one place only, and only when you build it: `execute_code`, the tool of [code mode](#code-mode-opt-in) on the MCP server of your own application. Nothing registers it by default.
 
 No tool reads the network. An agent may write a [remote](afora-json.md#deployed-applications-as-services), a deployed afora application referenced by the URL of its contracts, but only `afora generate` (or `afora client --from <url>` for a client), run by a person in a terminal, fetches that document; `afora_spec_validate` checks the reference without reading it, and `afora_generate` writes the service from the pin `afora generate` left beside the spec (`remote_unpinned` without one). What a remote gives is contracts, never code: a document with an `import`, a `run` or a step is refused with `remote_code`, nothing is written, and nothing of it is passed to `import()`, `eval` or `new Function`. Credentials are named in the spec as environment variables (`{ "env": "PAYMENTS_TOKEN" }`) and stay in the environment of the caller.
 
 ## The other direction
 
 `@afora/mcp` also turns an application into MCP tools: the `mcpTools` sink serves the operations of an output to an agent, with the same validation, access checks and masked responses as HTTP. See [Expose an output as MCP tools](../packages/mcp/README.md#expose-an-output-as-mcp-tools).
+
+### Code mode, opt-in
+
+`codeModeTool(mcp, { executor })` of `@afora/mcp/experimental` adds `execute_code` to the tools of an `mcpTools` output. An agent sends the body of an async function that calls your tools as functions, typed by `toTypeScript`, and gets back the one value it returns. The code runs in a sandbox (`cloudflareExecutor`, on Cloudflare's Dynamic Worker Loader, or another `Executor`). What it guarantees:
+
+- only an authenticated caller runs code: without a principal `execute_code` answers the same 401 as an operation with an `access`, unless you set `allowAnonymous: true`, which is dangerous and meant only for a local server with one trusted caller;
+- each inner call runs with the authority of the caller of `execute_code`, through the same validation, access checks and masking as an outer call, and answers the same 401 or 403; the code cannot choose another caller;
+- no network, no file system, no module loading and no environment: the code sees the tools and an allow-list of globals;
+- time, memory, inner calls, the result and the code have limits with defaults, and exceeding one ends the execution with a problem;
+- masked values stay masked, in the result and in the logs, and each inner call is logged and traced with the request of the outer call.
+
+It is experimental and outside the compatibility policy until the security hunt of this surface closes with no open finding and its test kit passes for the Cloudflare executor in CI. See [Code mode](../packages/mcp/README.md#code-mode-experimental).
