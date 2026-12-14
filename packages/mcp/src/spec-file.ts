@@ -30,6 +30,7 @@ import {
 	type SpecIssue,
 	SpecLoadError,
 	type StageCatalogEntry,
+	specWarnings,
 	validateSpec,
 } from "@afora/codegen";
 import { ToolError } from "./extract";
@@ -455,7 +456,12 @@ export async function validateInProject(
 	project: Project,
 	spec: unknown,
 	file: SpecFile = rootSpecFile(project),
-): Promise<{ issues: SpecIssue[]; extended: Record<string, ResolvedSpec> }> {
+): Promise<{
+	issues: SpecIssue[];
+	/** What `specWarnings` finds: advice, which never makes the spec invalid. */
+	warnings: SpecIssue[];
+	extended: Record<string, ResolvedSpec>;
+}> {
 	// The spec comes from an agent: nothing it names may leave the project. A
 	// spec the root extends is held to the rules of one, from its directory.
 	const boundary = file.isRoot
@@ -487,6 +493,7 @@ export async function validateInProject(
 	);
 	return {
 		extended: loaded.extended,
+		warnings: specWarnings(spec, loaded.extended, catalogs.options),
 		issues: [
 			...issues,
 			...loaded.issues.filter(

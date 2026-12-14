@@ -1,0 +1,154 @@
+/**
+ * Warnings of a spec: what is valid, runs and type-checks, but most likely
+ * does not do what its author meant. They never make a spec invalid:
+ * `validateSpec` and its exit codes ignore them.
+ */
+import { ENSURE_KINDS } from "./ensure-kinds";
+import type { CodegenOptions, ResolvedSpec, SpecIssue } from "./spec/types";
+
+type Json = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Json =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The `ensure` kinds that check what a value is against something else, as
+ * a limit or a state: `exists` and `absent` are left out, since a unique key
+ * or the identity of an entity already holds what they check.
+ */
+const CHECK_KINDS: ReadonlySet<string> = new Set(
+	ENSURE_KINDS.map((info) => info.kind).filter(
+		(kind) => kind !== "exists" && kind !== "absent",
+	),
+);
+
+/** The steps that write through a repository. */
+const WRITE_STEPS = ["create", "update", "delete", "restore"] as const;
+
+/** The roots of the references in `value` (`$sold.total` gives `sold`). */
+function rootsOf(value: unknown, roots: Set<string> = new Set()): Set<string> {
+	if (typeof value === "string") {
+		if (value.startsWith("$")) {
+			const root = value.slice(1).split(".")[0];
+			if (root) roots.add(root);
+		}
+		return roots;
+	}
+	if (Array.isArray(value)) {
+		for (const item of value) rootsOf(item, roots);
+		return roots;
+	}
+	if (isObject(value)) {
+		// `{ "literal": x }` is a value as it is, never a reference.
+		if (Object.keys(value).length === 1 && Object.hasOwn(value, "literal")) {
+			return roots;
+		}
+		for (const item of Object.values(value)) rootsOf(item, roots);
+	}
+	return roots;
+}
+
+/** The use case `name`, in the spec or in a spec it extends. */
+function useCaseOf(
+	spec: Json,
+	extended: Readonly<Record<string, ResolvedSpec>>,
+	name: string,
+): Json | undefined {
+	const own = isObject(spec.useCases) ? spec.useCases[name] : undefined;
+	if (isObject(own)) return own;
+	for (const resolved of Object.values(extended)) {
+		if (!isObject(resolved) || !isObject(resolved.spec)) continue;
+		const found = useCaseOf(
+			resolved.spec as unknown as Json,
+			isObject(resolved.extends) ? resolved.extends : {},
+			name,
+		);
+		if (found) return found;
+	}
+	return undefined;
+}
+
+/**
+ * The first check on a value a `find` read that a write follows, in the
+ * steps of a use case: `undefined` when there is none.
+ */
+function readThenWrite(
+	steps: readonly unknown[],
+): { readonly ensure: string; readonly write: string } | undefined {
+	// The names bound to what a find read, or to a value made from it.
+	const read = new Set<string>();
+	let check: string | undefined;
+	for (const step of steps) {
+		if (!isObject(step)) continue;
+		if (typeof step.find === "string") {
+			if (typeof step.as === "string") read.add(step.as);
+			continue;
+		}
+		if (typeof step.ensure === "string") {
+			const roots = rootsOf([step.value, step.other]);
+			if (
+				check === undefined &&
+				CHECK_KINDS.has(step.ensure) &&
+				// A check against the caller (an owner) is not one a concurrent call changes.
+				!roots.has("context") &&
+				[...roots].some((root) => read.has(root))
+			) {
+				check = step.ensure;
+			}
+			continue;
+		}
+		const write = WRITE_STEPS.find((kind) => Object.hasOwn(step, kind));
+		if (write !== undefined) {
+			if (check !== undefined) return { ensure: check, write };
+			continue;
+		}
+		// A value made from what was read is still what was read.
+		if (typeof step.as === "string") {
+			const { as: _as, ...rest } = step;
+			if ([...rootsOf(rest)].some((root) => read.has(root))) {
+				read.add(step.as);
+			}
+		}
+	}
+	return undefined;
+}
+
+/**
+ * The warnings of `input`, never throwing. One rule so far,
+ * `read_then_write_without_transaction`: a use case of steps that checks a
+ * value a `find` read (with an `ensure` other than `exists` or `absent`,
+ * not against `$context`) and then writes, held by a command without `transaction: true`, where two
+ * concurrent calls can both pass the check. Its path is the operation of
+ * the command: `commands.<Name>.useCases.<operation>`.
+ */
+export function specWarnings(
+	input: unknown,
+	extended: Readonly<Record<string, ResolvedSpec>> = {},
+	_options: CodegenOptions = {},
+): SpecIssue[] {
+	const warnings: SpecIssue[] = [];
+	try {
+		if (!isObject(input) || !isObject(input.commands)) return warnings;
+		for (const [command, spec] of Object.entries(input.commands)) {
+			if (!isObject(spec) || spec.transaction === true) continue;
+			if (!isObject(spec.useCases)) continue;
+			for (const [operation, name] of Object.entries(spec.useCases)) {
+				if (typeof name !== "string") continue;
+				const useCase = useCaseOf(input, extended, name);
+				const implementation = useCase?.implementation;
+				if (!isObject(implementation)) continue;
+				if (!Array.isArray(implementation.steps)) continue;
+				const found = readThenWrite(implementation.steps);
+				if (found === undefined) continue;
+				warnings.push({
+					path: ["commands", command, "useCases", operation],
+					code: "read_then_write_without_transaction",
+					message: `"${name}" checks a value it read (ensure ${found.ensure}) and then writes (${found.write}), and the command "${command}" does not set "transaction": true, so two concurrent calls can both pass the check. Set "transaction": true on "${command}": in memory and on a synchronous SQLite driver its calls then run one at a time. On Postgres and MySQL a limit needs a unique key, or a use case written in code.`,
+				});
+			}
+		}
+	} catch {
+		// A warning is advice: a spec it cannot read gets none.
+	}
+	return warnings;
+}

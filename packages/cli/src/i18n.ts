@@ -47,6 +47,8 @@ export interface Messages {
 	readonly fields: (n: number) => string;
 	readonly uses: (name: string) => string;
 	readonly didYouMean: string;
+	/** The word before a warning of the spec. */
+	readonly warning: string;
 	readonly problems: (n: number) => string;
 	readonly valid: string;
 	readonly took: (ms: number) => string;
@@ -131,6 +133,7 @@ export const en: Messages = {
 	fields: (n) => plural(n, "field", "fields"),
 	uses: (name) => `uses ${name}`,
 	didYouMean: "did you mean",
+	warning: "warning",
 	problems: (n) => plural(n, "problem", "problems"),
 	valid: "valid",
 	took: (ms) => `took ${ms}ms`,
@@ -212,6 +215,7 @@ export const pt: Messages = {
 	fields: (n) => plural(n, "campo", "campos"),
 	uses: (name) => `usa ${name}`,
 	didYouMean: "você quis dizer",
+	warning: "aviso",
 	problems: (n) => plural(n, "problema", "problemas"),
 	valid: "válida",
 	took: (ms) => `levou ${ms}ms`,

@@ -32,6 +32,7 @@ describe("an extends of a workspace package", () => {
 		expect(result.data, JSON.stringify(result.data)).toEqual({
 			valid: true,
 			issues: [],
+			warnings: [],
 		});
 	});
 
@@ -98,6 +99,7 @@ describe("an extends of a workspace package", () => {
 		expect(validated.data, JSON.stringify(validated.data)).toEqual({
 			valid: true,
 			issues: [],
+			warnings: [],
 		});
 		const generated = await client.call("afora_generate", { dryRun: true });
 		expect(generated.data.generated, JSON.stringify(generated.data)).toBe(true);

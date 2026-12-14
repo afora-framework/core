@@ -163,6 +163,7 @@ Validates the spec and writes nothing.
 - **Argument.** The spec file; `afora.json` in the current directory when left out. A spec that `extends` others is resolved first.
 - **Flags.** The four catalog flags and `--no-discover` ([Catalogs](#catalogs)).
 - **Output.** `<absolute path> is valid.` and exit `0`; or the issues and exit `1`. A file that cannot be read or parsed prints `Cannot read <path>: ...` and exits `1`.
+- **Warnings.** What [`specWarnings`](../packages/codegen/README.md#api) finds is printed to standard error before the rest, one line each, `warning <path>: [code] message`, and never changes the exit code: a valid spec with warnings exits `0`. `--json` lists them in `warnings`, beside `issues`. One rule so far, `read_then_write_without_transaction` ([afora.json](afora-json.md#a-count-against-a-limit)).
 - **`--out dir`.** Where `generate --out dir` wrote the code: the files of the remotes are compared there.
 - **Remotes.** When the spec has [`remotes`](afora-json.md#deployed-applications-as-services), it also reads the pin beside it (`afora.remotes.lock.json`) and never the network: a missing or stale pin, or one edited by hand (its sha256 no longer matches its document), is an issue (`remote_unpinned`, `remote_pin`), and each file of a remote that differs from what the pinned document gives is printed as a diff (`--- <path> (on disk)`, `+++ <path> (from the pin)`). Either exits `1`.
 
@@ -173,7 +174,7 @@ bunx afora check specs/blog.afora.json --stages ./stages.ts
 
 ### afora generate
 
-Validates the spec like `check`, then writes the TypeScript.
+Validates the spec like `check`, then writes the TypeScript. Its warnings are printed as `check` prints them and do not stop it.
 
 - **Argument.** The spec file, `afora.json` by default.
 - **`--out dir`.** Where to write, replacing `output.dir` of the spec. Both are relative to the directory of the spec file.

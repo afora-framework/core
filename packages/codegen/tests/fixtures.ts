@@ -229,3 +229,101 @@ export const kitchenSpec: Spec = {
 		},
 	},
 };
+
+/**
+ * Ticket sales: buying a ticket counts the tickets sold, checks the count
+ * against the capacity and then creates one, in a command without
+ * `transaction` (the one warning of `specWarnings`).
+ */
+export const ticketSalesSpec: Spec = {
+	version: 1,
+	output: { dir: "src/domain" },
+	provider: "inMemory",
+	entities: {
+		Event: { fields: { title: "text", capacity: "integer" } },
+		Ticket: { fields: { event: "string", holder: "text" } },
+		User: { fields: { email: "email" }, unique: ["email"] },
+	},
+	repositories: {
+		Events: { entity: "Event", actions: ["findById", "create", "update"] },
+		Tickets: { entity: "Ticket", actions: ["count", "create"] },
+		Users: { entity: "User", actions: ["findByEmail", "create"] },
+	},
+	exceptions: {
+		EventNotFound: { layer: "use-case", message: "No such event." },
+		EventSoldOut: { layer: "use-case", message: "The event is sold out." },
+		EmailTaken: { layer: "use-case", message: "The email is taken." },
+	},
+	useCases: {
+		BuyTicket: {
+			input: { fields: { eventId: "string", holder: "text" } },
+			response: { fields: { ticket: "Ticket" } },
+			dependencies: { events: "Events", tickets: "Tickets" },
+			errors: ["EventNotFound", "EventSoldOut"],
+			implementation: {
+				steps: [
+					{ find: "events.findById", args: ["$input.eventId"], as: "event" },
+					{ ensure: "exists", value: "$event", error: "EventNotFound" },
+					{
+						find: "tickets.count",
+						args: [{ where: { event: "$input.eventId" } }],
+						as: "sold",
+					},
+					{
+						ensure: "notEquals",
+						value: "$sold",
+						other: "$event.capacity",
+						error: "EventSoldOut",
+					},
+					{
+						build: "Ticket",
+						values: { event: "$input.eventId", holder: "$input.holder" },
+						as: "ticket",
+					},
+					{ create: "tickets", value: "$ticket", as: "saved" },
+					{ return: { ticket: "$saved" } },
+				],
+			},
+		},
+		Register: {
+			input: { fields: { email: "email" } },
+			response: { fields: { user: "User" } },
+			dependencies: { users: "Users" },
+			errors: ["EmailTaken"],
+			implementation: {
+				steps: [
+					{ find: "users.findByEmail", args: ["$input.email"], as: "taken" },
+					{ ensure: "absent", value: "$taken", error: "EmailTaken" },
+					{ build: "User", values: { email: "$input.email" }, as: "user" },
+					{ create: "users", value: "$user", as: "saved" },
+					{ return: { user: "$saved" } },
+				],
+			},
+		},
+		Rename: {
+			input: { fields: { id: "string", title: "text" } },
+			response: { fields: { event: "Event" } },
+			dependencies: { events: "Events" },
+			errors: ["EventNotFound"],
+			implementation: {
+				steps: [
+					{ find: "events.findById", args: ["$input.id"], as: "event" },
+					{ ensure: "exists", value: "$event", error: "EventNotFound" },
+					{
+						change: "$event",
+						key: "title",
+						value: "$input.title",
+						as: "changed",
+					},
+					{ update: "events", value: "$changed", as: "saved" },
+					{ return: { event: "$saved" } },
+				],
+			},
+		},
+	},
+	commands: {
+		Sales: { useCases: { buy: "BuyTicket" } },
+		Accounts: { useCases: { register: "Register" }, transaction: true },
+		Agenda: { useCases: { rename: "Rename" } },
+	},
+} as unknown as Spec;

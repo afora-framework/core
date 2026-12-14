@@ -66,6 +66,14 @@ describe("transaction: true and what it isolates (#425)", () => {
 		);
 	});
 
+	test("guide says the validator warns about a read-then-write use case without transaction (#425)", () => {
+		const commands = paragraph(GUIDE, "- `commands`: `useCases` maps");
+		expect(commands).toContain("The validator warns");
+		expect(commands).toContain("`read_then_write_without_transaction`");
+		expect(commands).toContain("`warnings` beside `issues`");
+		expect(commands).toContain("`valid` stays true");
+	});
+
 	test("docs/commands.md step 4 states the isolation of concurrent calls per provider (#425)", async () => {
 		const page = await doc("docs/commands.md");
 		const step = page.slice(

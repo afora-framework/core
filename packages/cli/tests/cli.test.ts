@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { blogSpec } from "../../codegen/tests/fixtures";
+import { blogSpec, ticketSalesSpec } from "../../codegen/tests/fixtures";
 import { type Io, parse, run, satisfies, versionReport } from "../src";
 
 const AFORA = resolve(import.meta.dir, "../src/bin.ts");
@@ -202,6 +202,36 @@ describe("afora runs the commands of afora-codegen (#319)", () => {
 		expect(io.stderr).toContain("afora mcp needs @afora/mcp");
 		expect(io.stderr).toMatch(/bun add -d @afora\/mcp@\S+/);
 		expect(io.stdout).toBe("");
+	});
+
+	test("afora check prints the warnings of the spec and exits 0, as text and in --json (#425)", async () => {
+		const dir = await temp();
+		await writeFile(join(dir, "afora.json"), json(ticketSalesSpec));
+		const plain = await exec(dir, "bun", AFORA, "check", "--plain");
+		expect(plain.code).toBe(0);
+		expect(plain.stderr).toContain(
+			"warning commands.Sales.useCases.buy: [read_then_write_without_transaction]",
+		);
+		const document = await exec(dir, "bun", AFORA, "check", "--json");
+		expect(document.code).toBe(0);
+		const parsed = JSON.parse(document.stdout);
+		expect(parsed.ok).toBe(true);
+		expect(parsed.valid).toBe(true);
+		expect(parsed.issues).toEqual([]);
+		expect(
+			parsed.warnings.map(
+				(warning: { code: string; path: string[] }) =>
+					`${warning.code}@${warning.path.join(".")}`,
+			),
+		).toEqual([
+			"read_then_write_without_transaction@commands.Sales.useCases.buy",
+		]);
+		const clean = await temp();
+		await writeFile(join(clean, "afora.json"), json(blogSpec));
+		const none = JSON.parse(
+			(await exec(clean, "bun", AFORA, "check", "--json")).stdout,
+		);
+		expect(none.warnings).toEqual([]);
 	});
 
 	test("the hints of a command name afora, not afora-codegen, which an isolated install lacks (#319)", async () => {
