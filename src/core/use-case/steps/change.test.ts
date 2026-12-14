@@ -106,7 +106,7 @@ describe("change", () => {
 	test("a strict change with ifPresent changes the key only when the input has it (#428)", async () => {
 		const Input = blueprintOf((ctx) => ({
 			email: ctx.email,
-			title: ctx.optional.string,
+			newName: ctx.optional.string,
 		}));
 		const Users = usersRepository();
 		const seeded = await seedUser(Users);
@@ -123,7 +123,7 @@ describe("change", () => {
 				{
 					change: "$found",
 					key: "name",
-					value: "$input.title",
+					value: "$input.newName",
 					ifPresent: true,
 				},
 				{ update: "users", value: "$found", as: "saved" },
@@ -135,7 +135,7 @@ describe("change", () => {
 		expect(kept.user.updatedAt).toEqual(seeded.updatedAt);
 		const changed = await new Rename({
 			email: sample.email,
-			title: "Bia",
+			newName: "Bia",
 		}).execute();
 		expect(changed.user.name).toBe("Bia");
 		expect(changed.user.updatedAt).not.toEqual(seeded.updatedAt);

@@ -363,7 +363,7 @@ describe("strictSteps", () => {
 		expect(typeof declared).toBe("function");
 	});
 
-	test("a change without ifPresent still rejects an optional input with the ensure hint (#428)", () => {
+	test("a change without ifPresent still rejects an optional input (#428)", () => {
 		const declared = useCaseOf({
 			name: "RenameAlways",
 			blueprint: Rename,
