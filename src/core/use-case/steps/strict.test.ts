@@ -408,6 +408,34 @@ describe("strictSteps", () => {
 		expect(typeof declared).toBe("function");
 	});
 
+	test("strictSteps accepts ensure lessThan with references in value and other (#426)", () => {
+		const declared = useCaseOf({
+			name: "Guard",
+			blueprint: SignUp,
+			response: Empty,
+			dependencies: { users: Users },
+			errors: [UserAlreadyExists],
+			strictSteps: true,
+			steps: [
+				{ find: "users.count", as: "total" },
+				{
+					ensure: "lessThan",
+					value: "$total",
+					other: "$input.age",
+					error: UserAlreadyExists,
+				},
+				{
+					ensure: "atLeast",
+					value: "$input.age",
+					other: 18,
+					error: UserAlreadyExists,
+				},
+				{ return: {} },
+			],
+		});
+		expect(typeof declared).toBe("function");
+	});
+
 	test("without strictSteps, references are checked only at declaration", () => {
 		const declare = () =>
 			useCaseOf({

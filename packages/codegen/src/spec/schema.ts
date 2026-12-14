@@ -780,10 +780,17 @@ const Step = Type.Union(
 						Type.Literal("absent"),
 						Type.Literal("equals"),
 						Type.Literal("notEquals"),
+						Type.Literal("lessThan"),
+						Type.Literal("atMost"),
+						Type.Literal("atLeast"),
+						Type.Literal("greaterThan"),
 						Type.Literal("true"),
 						Type.Literal("false"),
 					],
-					{ description: "What to check; throws `error` when it fails." },
+					{
+						description:
+							"What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). The comparing kinds require `other`; the others refuse it.",
+					},
 				),
 				value: StepValue,
 				other: Type.Optional(StepValue),

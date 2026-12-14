@@ -147,8 +147,11 @@ a file of your own.
   write \`class Name extends <Name>Base\` with \`execute\` at that path, importing the base from that file. Any use case can list an imported one
   as a dependency; two hand-written classes in one module that depend on each other are an \`import_cycle\` (give each a module), and an import of
   a file the generator writes in output.dir (\`./greet.use-case\`, \`./use-cases\`) is a \`generated_file\` (keep handlers outside, e.g. ../handlers).
-- Steps run in order and \`return\` is last, exactly once: \`find\` ("<repo>.<read action>"), \`ensure\` (exists | absent | equals | notEquals | true | false;
-  \`other\` for the comparisons, \`error\` a declared exception name or a core one, listed in \`errors\`; optional \`details\`), \`build\` (a record or
+- Steps run in order and \`return\` is last, exactly once: \`find\` ("<repo>.<read action>"), \`ensure\` (exists | absent | true | false |
+  equals | notEquals | lessThan | atMost | atLeast | greaterThan; \`other\` for the comparisons, required by them and refused by the rest;
+  lessThan (<), atMost (<=), atLeast (>=) and greaterThan (>) take two finite numbers or two Dates, else InvalidUseCaseStep \`invalid_comparison\`;
+  a count guard is \`find <repo>.count\` + \`ensure lessThan\` the capacity, which keeps refusing past it where notEquals would not;
+  \`error\` a declared exception name or a core one, listed in \`errors\`; optional \`details\`), \`build\` (a record or
   entity name, \`values\`, \`as\`), \`change\` ($ref, \`key\` in the class's change keys, \`value\`), \`invoke\` ($ref, \`method\`, \`args\`),
   \`create\` / \`update\` / \`delete\` / \`restore\` (repository key, \`value\`), \`call\` (use case key, \`input\`) and \`run\` (a unique name, \`fn\` is
   \`{ "import": "../x.ts#fn" }\`, \`args\`; the function gets (...args, { context })). \`as\` binds the result.

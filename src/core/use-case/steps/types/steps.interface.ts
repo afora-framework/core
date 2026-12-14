@@ -73,14 +73,26 @@ export type StepRepositoryWith<Dependencies, Action extends string> = {
 		: never;
 }[RepositoryKeys<Dependencies>];
 
+/**
+ * The `ensure` kinds that compare `value` with `other`: structural equality
+ * (`equals`, `notEquals`) or order (`lessThan` <, `atMost` <=, `atLeast` >=,
+ * `greaterThan` >, between two finite numbers or two `Date`s).
+ */
+export type StepCompareKind =
+	| "equals"
+	| "notEquals"
+	| "lessThan"
+	| "atMost"
+	| "atLeast"
+	| "greaterThan";
+
 /** What an `ensure` checks. */
 export type StepEnsureKind =
 	| "exists"
 	| "absent"
-	| "equals"
-	| "notEquals"
 	| "true"
-	| "false";
+	| "false"
+	| StepCompareKind;
 
 /**
  * One step of `useCaseOf({ steps })`: plain data, the same in TypeScript and
@@ -105,7 +117,7 @@ export type UseCaseStep<
 			readonly details?: StepValue;
 	  }
 	| {
-			readonly ensure: "equals" | "notEquals";
+			readonly ensure: StepCompareKind;
 			readonly value: StepValue;
 			readonly other: StepValue;
 			readonly error: AnyExceptionClass;

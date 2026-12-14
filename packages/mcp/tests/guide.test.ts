@@ -125,3 +125,16 @@ describe("afora_docs search (#425)", () => {
 		).toBe(true);
 	});
 });
+
+describe("ensure with an ordering kind (#426)", () => {
+	test("guide lists the ordering ensure kinds and the count guard pattern (#426)", () => {
+		const steps = paragraph(GUIDE, "- Steps run in order");
+		for (const kind of ["lessThan", "atMost", "atLeast", "greaterThan"]) {
+			expect(steps).toContain(kind);
+		}
+		expect(steps).toContain("invalid_comparison");
+		expect(steps).toContain(
+			"a count guard is `find <repo>.count` + `ensure lessThan`",
+		);
+	});
+});

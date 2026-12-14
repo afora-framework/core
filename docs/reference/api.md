@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 616 exports.
+Tier: stable. 617 exports.
 
 ### Access
 
@@ -3069,6 +3069,14 @@ for the authenticatable ones, and `refresh` and `logout` for the tokens of `logi
 
 The arguments of a `find`, `invoke` or `run`: a list of values, or one
 reference to a list, which is spread (`args: "$input.tags"`).
+
+### StepCompareKind
+
+*type* · tier: stable · `import type { StepCompareKind } from "@afora/core"`
+
+The `ensure` kinds that compare `value` with `other`: structural equality
+(`equals`, `notEquals`) or order (`lessThan` <, `atMost` <=, `atLeast` >=,
+`greaterThan` >, between two finite numbers or two `Date`s).
 
 ### StepEnsureKind
 

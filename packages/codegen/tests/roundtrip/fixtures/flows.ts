@@ -155,6 +155,13 @@ export const flowsSpec: Spec = {
 						other: "nobody@example.com",
 						error: "InvalidCredentials",
 					},
+					{ find: "users.count", as: "total" },
+					{
+						ensure: "atLeast",
+						value: "$total",
+						other: 1,
+						error: "InvalidCredentials",
+					},
 					{
 						run: "verify",
 						fn: { import: "../support/hash#verify" },

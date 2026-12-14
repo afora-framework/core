@@ -432,9 +432,35 @@ An entity (not a record) declares when its records expire with `expires`, genera
 
 `after` is a non-empty duration (`days`, `hours`, `minutes`, `seconds`, each a positive number) from `createdAt`, kept in an `expiresAt` identity key, so no field may be named `expiresAt` (`identity_key`). `at` names a `dateTime` or `date` field of the entity (optional or not); a record without a value never expires. Anything else is an `invalid_expires` issue. Repositories of the entity leave expired records out of every read unless `withExpired: true` (see [Repositories](repositories.md#records-that-expire)), and need a provider with `capabilities.expiry` (`"inMemory"` and `drizzle` have it).
 
+## A count against a limit
+
+An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>). A guard on capacity counts with a `find` of `count` and compares the count with the limit:
+
+```json afora:useCases
+"BuyTicket": {
+	"input": { "fields": { "eventId": "string", "holder": "text" } },
+	"response": { "fields": { "ticket": "Ticket" } },
+	"dependencies": { "events": "Events", "tickets": "Tickets" },
+	"errors": ["EventNotFound", "EventSoldOut"],
+	"implementation": {
+		"steps": [
+			{ "find": "events.findById", "args": ["$input.eventId"], "as": "event" },
+			{ "ensure": "exists", "value": "$event", "error": "EventNotFound" },
+			{ "find": "tickets.count", "args": [{ "where": { "event": "$input.eventId" } }], "as": "sold" },
+			{ "ensure": "lessThan", "value": "$sold", "other": "$event.capacity", "error": "EventSoldOut" },
+			{ "build": "Ticket", "values": { "event": "$input.eventId", "holder": "$input.holder" }, "as": "ticket" },
+			{ "create": "tickets", "value": "$ticket", "as": "saved" },
+			{ "return": { "ticket": "$saved" } }
+		]
+	}
+}
+```
+
+`lessThan` keeps refusing once the count has passed the limit (5 sold of 3), where `notEquals` would let the sale through. Both sides must be finite numbers or both `Date`s (compared by time); anything else throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. The guard reads and then writes, so two concurrent calls can both read 2 of 3: the command that holds it sets `transaction: true`, and on Postgres or MySQL a unique key or code holds the limit (see [Commands](commands.md)).
+
 ## When steps are not enough
 
-Steps are a sequence with no branching, no loops and no expressions (see [what steps will never have](use-cases.md#what-steps-will-never-have)). When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change.
+Steps are a sequence with no branching, no loops and no expressions (see [what steps will never have](use-cases.md#what-steps-will-never-have)); ordering checks are not expressions: `ensure` compares two values. When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change.
 
 `Reserve` takes stock away from an item, and fits in steps:
 
