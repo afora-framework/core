@@ -64,19 +64,22 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 
 ## Tutorial and guides
 
-| Page                                                | For                                                                              |
-| --------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [Tutorial](tutorial.md)                             | Building an API step by step, on Bun or Node.                                    |
-| [Coming from Hono + Zod](coming-from-hono-zod.md)   | The same endpoint before and after, what moves where, and what you can keep.     |
-| [afora.json](afora-json.md)                         | Writing the application as data, by hand or with an agent.                       |
-| [Building with an agent](building-with-an-agent.md) | An agent that writes the application through `@afora/mcp`, and what you review.  |
-| [Storing data](storing-data.md)                     | Moving from memory to SQL with Drizzle, or to DynamoDB, and what each can do.    |
-| [Writing a package](writing-a-package.md)           | A provider, sink, stage, plugin or service as a package: kinds, kits, naming.    |
-| [Real time](real-time.md)                           | Serving operations and pushing domain events over a WebSocket.                   |
-| [Views over contracts](views.md)                    | Showing each call of a use-case contract in a view, with `@afora/mvc`.           |
-| [Payments](payments.md)                             | Taking payments over any gateway, card and Pix, with `@afora/payments`.          |
-| [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.     |
-| [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database. |
+| Page                                                | For                                                                                |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [Tutorial](tutorial.md)                             | Building an API step by step, on Bun or Node.                                      |
+| [Coming from Hono + Zod](coming-from-hono-zod.md)   | The same endpoint before and after, what moves where, and what you can keep.       |
+| [Coming from NestJS](coming-from-nestjs.md)         | The same endpoint in Nest and in afora, what moves where, and what Nest does well. |
+| [Coming from tRPC or oRPC](coming-from-rpc.md)      | The same operation three ways, the typed client, and what you can keep.            |
+| [afora.json](afora-json.md)                         | Writing the application as data, by hand or with an agent.                         |
+| [Building with an agent](building-with-an-agent.md) | An agent that writes the application through `@afora/mcp`, and what you review.    |
+| [Storing data](storing-data.md)                     | Moving from memory to SQL with Drizzle, or to DynamoDB, and what each can do.      |
+| [Writing a package](writing-a-package.md)           | A provider, sink, stage, plugin or service as a package: kinds, kits, naming.      |
+| [Real time](real-time.md)                           | Serving operations and pushing domain events over a WebSocket.                     |
+| [Views over contracts](views.md)                    | Showing each call of a use-case contract in a view, with `@afora/mvc`.             |
+| [Payments](payments.md)                             | Taking payments over any gateway, card and Pix, with `@afora/payments`.            |
+| [Mail](mail.md)                                     | Sending mail through one contract, in memory or over SMTP, with `@afora/mail`.     |
+| [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.       |
+| [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database.   |
 
 ## Concepts
 
@@ -123,7 +126,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 
 ## Packages
 
-Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [create-afora](../packages/create-afora/README.md) (`bun create afora`, a project from a template), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, the [payments](../packages/payments/README.md) contract and its gateways, the [storage](../packages/storage/README.md) contract for files and its backends, and the database providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
+Each package has its own README: [cli](../packages/cli/README.md) (the `afora` command line, with its [reference](cli.md)), [create-afora](../packages/create-afora/README.md) (`bun create afora`, a project from a template), [codegen](../packages/codegen/README.md) and [mcp](../packages/mcp/README.md), the HTTP providers [hono](../packages/hono/README.md), [fastify](../packages/fastify/README.md), [express](../packages/express/README.md) and [elysia](../packages/elysia/README.md), the [ws](../packages/ws/README.md) sink, the [otel](../packages/otel/README.md) tracer, the [mvc](../packages/mvc/README.md) controller for views, the [payments](../packages/payments/README.md) contract and its gateways, the [mail](../packages/mail/README.md) contract and its SMTP service, the [storage](../packages/storage/README.md) contract for files and its backends, and the database providers [drizzle](../packages/drizzle/README.md) and [dynamodb](../packages/dynamodb/README.md).
 
 ## Runtime and deployment
 

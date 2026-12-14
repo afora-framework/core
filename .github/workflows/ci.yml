@@ -42,6 +42,7 @@ jobs:
       - run: bun run --cwd packages/mvc typecheck
       - run: bun run --cwd packages/cli typecheck
       - run: bun run --cwd packages/payments typecheck
+      - run: bun run --cwd packages/mail typecheck
       - run: bun run --cwd packages/storage typecheck
       - run: bun run --cwd packages/create-afora typecheck
 
@@ -128,7 +129,7 @@ jobs:
   packages:
     # The rulesets of main, dev and release/** require this check by this exact
     # name, so it stays as it is when a package is added (mvc, cli, payments,
-    # storage and create-afora run here too).
+    # mail, storage and create-afora run here too).
     name: Packages (codegen, mcp, hono, fastify, express, elysia, ws, drizzle, dynamodb, otel)
     runs-on: ubuntu-latest
     services:
@@ -164,6 +165,7 @@ jobs:
       - run: bun run test:mvc
       - run: bun run test:cli
       - run: bun run test:payments
+      - run: bun run test:mail
       - run: bun run test:storage
       - run: bun run --cwd packages/codegen build
       - run: bun run --cwd packages/mcp build
@@ -178,6 +180,7 @@ jobs:
       - run: bun run --cwd packages/mvc build
       - run: bun run --cwd packages/cli build
       - run: bun run --cwd packages/payments build
+      - run: bun run --cwd packages/mail build
       - run: bun run --cwd packages/storage build
       - run: bun run --cwd packages/create-afora build
       # create-afora makes each template from the tarballs of the builds above,
@@ -185,7 +188,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
+      # afora dev on Node 22: the built binary, a temporary project, Ctrl-C
+      - run: bun run --cwd packages/cli test:dev:node
       - run: bun run test:create-afora
+      # afora new package writes each kind, installs the packed core, runs its
+      # contract test and tsc, and afora check on a spec that names it
+      - run: bun run test:new-package
 
   build:
     name: Build and smoke (Node ${{ matrix.node }})
@@ -209,19 +217,41 @@ jobs:
       - run: bun run test:types
         if: matrix.node == 24
 
-  integration-storage:
-    # Informative, outside the required checks until s3Storage is promoted:
-    # storageContract against s3Storage on a real S3-compatible server. It
-    # does not fail the workflow, so the CI that release.yml calls is not
-    # held by it.
-    name: Storage against MinIO
+  integration:
+    # Informative: outside the required checks of dev, main and release/**, and
+    # not run when release.yml calls this workflow, so it never holds a release.
+    # It runs the contract kits of the adapters against real servers in
+    # containers; an adapter is promoted from experimental to stable when its
+    # kit passes here. smtpMail of @afora/mail runs against Mailpit, with
+    # STARTTLS required and AUTH; s3Storage of @afora/storage runs against
+    # MinIO. Each kit has its own step, and one failing does not skip the other.
+    name: Integration (adapters against real servers)
+    if: github.workflow == 'CI'
     runs-on: ubuntu-latest
     continue-on-error: true
-    # The image is a community build: the job gets only read access to the
-    # repository, no secret, and the container no network out (below).
+    timeout-minutes: 20
+    # The MinIO image is a community build: the job gets only read access to
+    # the repository, no secret, and that container no network out (below).
     permissions:
       contents: read
+    services:
+      mailpit:
+        image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+        ports: ["1025:1025", "8025:8025"]
+        env:
+          # A certificate for localhost, made by Mailpit when it starts.
+          MP_SMTP_TLS_CERT: sans:localhost
+          MP_SMTP_TLS_KEY: sans:localhost
+          MP_SMTP_REQUIRE_STARTTLS: "true"
+          # A test account of this job only: the container is gone when it ends.
+          MP_SMTP_AUTH: "afora:integration-only"
     env:
+      MAIL_INTEGRATION: "1"
+      MAIL_INTEGRATION_HOST: localhost
+      MAIL_INTEGRATION_PORT: "1025"
+      MAIL_INTEGRATION_API: http://localhost:8025
+      MAIL_INTEGRATION_USER: afora
+      MAIL_INTEGRATION_PASS: integration-only
       STORAGE_INTEGRATION: "1"
       STORAGE_S3_BUCKET: afora-kit
       STORAGE_S3_REGION: us-east-1
@@ -236,6 +266,20 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
+      # The certificate changes each time Mailpit starts: read it from the server
+      # over STARTTLS and give it to the kit as the one CA to trust. The kit also
+      # checks that the same server is refused without it.
+      - name: Trust the certificate of Mailpit
+        run: |
+          for attempt in $(seq 1 30); do
+            if openssl s_client -starttls smtp -connect localhost:1025 -servername localhost </dev/null 2>/dev/null \
+              | openssl x509 > "$RUNNER_TEMP/mailpit.pem" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          openssl x509 -in "$RUNNER_TEMP/mailpit.pem" -noout -subject
+          echo "MAIL_INTEGRATION_CA=$RUNNER_TEMP/mailpit.pem" >> "$GITHUB_ENV"
       # MinIO needs `server /data` as its command, which `services:` cannot
       # pass, so it runs here. The official images are no longer published;
       # this is the community build of MinIO RELEASE.2026-08-04, by digest.
@@ -243,6 +287,7 @@ jobs:
       # network: the runner reaches it by its address, it reaches nothing
       # beyond the runner.
       - name: Start MinIO
+        if: ${{ !cancelled() }}
         run: |
           docker pull "$MINIO_IMAGE"
           docker network create --internal minio
@@ -258,4 +303,9 @@ jobs:
           done
           docker logs minio
           exit 1
-      - run: bun test --cwd packages/storage tests/s3-integration.test.ts
+      - name: mailContract against smtpMail and Mailpit
+        if: ${{ !cancelled() }}
+        run: bun test --cwd packages/mail tests/smtp-integration.test.ts
+      - name: storageContract against s3Storage and MinIO
+        if: ${{ !cancelled() }}
+        run: bun test --cwd packages/storage tests/s3-integration.test.ts

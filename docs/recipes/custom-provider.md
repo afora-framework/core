@@ -77,4 +77,6 @@ export const rules = {
 
 A provider that can ask its store for less (an index, a key range) narrows the rows first and hands what is left to `selectRows`, as `@afora/dynamodb` does. The four functions are stable, from `@afora/core/adapters` ([API tiers](../api-tiers.md)).
 
+To publish a provider as a package, `afora new package afora-provider-<name> --kind provider` writes one around these rules, over a `Map`, with `providerContract` already passing and the `"afora"` field that lets a spec name it ([Command line](../cli.md#afora-new-package)).
+
 More: [Repositories](../repositories.md) (the provider interface, testing a provider), [Testing](../testing.md), [API tiers](../api-tiers.md).

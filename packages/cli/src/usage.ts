@@ -9,6 +9,10 @@ Usage:
                                                     write the code (to output.dir, or --out) and
                                                     read and pin the contracts of the remotes; with
                                                     --check, write nothing and fail when it would
+  afora dev [afora.json] [--out dir] [--run "<command>"] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+                                                    watch the spec, what it extends and its
+                                                    catalogs: check and generate on each change,
+                                                    and restart --run when a file changed
   afora extract <file.ts>#App [--output-dir dir] [--import key=./file.ts#name]...
                                                     print the afora.json of an application
   afora schema lock <file.ts>#App [--out afora.lock.json] [--force]
@@ -27,6 +31,10 @@ Usage:
   afora init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
                                                     set up an agent for the project: its MCP
                                                     entry, its instructions and a check script
+  afora new package <name> --kind provider|sink|service|property [--dir path] [--license]
+                                                    write a package for afora that builds, passes
+                                                    the contract test of its kind and is found by
+                                                    afora check (no network, nothing overwritten)
   afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
                                                     run the MCP server of the project on stdio
                                                     (needs @afora/mcp)

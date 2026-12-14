@@ -57,4 +57,6 @@ An output turns commands into operations and runs them through a pipe. A transfo
 
 A sink that serves requests should not parse them itself: `compileRoutes` gives the route table, and `statusOf`, `problemOf` and `outputValueOf` give the status, the problem body and the masked values.
 
+To publish a sink as a package, `afora new package afora-sink-<name> --kind sink` writes one that serves HTTP through `compileRoutes` with a standard `fetch`, with `httpProviderContract` already passing and the `"afora"` field that lets a pipe name it ([Command line](../cli.md#afora-new-package)).
+
 More: [Outputs](../outputs.md), [HTTP providers](../providers.md) (writing one), [Commands](../commands.md).

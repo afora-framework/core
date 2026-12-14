@@ -1,6 +1,6 @@
 /**
  * The kit against a real S3-compatible server (MinIO in the CI job
- * `integration-storage`). Skipped unless STORAGE_INTEGRATION=1. Reads
+ * `integration`). Skipped unless STORAGE_INTEGRATION=1. Reads
  * STORAGE_S3_ENDPOINT (http://localhost:9000), STORAGE_S3_BUCKET
  * (afora-kit), STORAGE_S3_REGION (us-east-1), AWS_ACCESS_KEY_ID and
  * AWS_SECRET_ACCESS_KEY; the bucket is made when missing.

@@ -9,9 +9,17 @@
  *   bun eval/run.ts --check    # also exits 1 when an afora run fails an invariant
  */
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+	chmod,
+	mkdir,
+	readdir,
+	readFile,
+	rm,
+	writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { readCalls, replay } from "../scripts/replay.ts";
+import { collect, sandboxed, sandboxUser } from "../scripts/sandbox.ts";
 import { type Db, isDb } from "../scripts/storage.ts";
 import {
 	type BriefVersion,
@@ -102,6 +110,8 @@ async function runDirs(parent: string): Promise<string[]> {
 async function databaseFor(kind: Implementation, run: string): Promise<string> {
 	const dir = join(ROOT, ".tmp/eval-db");
 	await mkdir(dir, { recursive: true });
+	// the sandbox user writes the database of the run here
+	if (sandboxUser()) await chmod(dir, 0o1777);
 	const file = join(dir, `${kind}-${run}.sqlite`);
 	for (const suffix of ["", "-wal", "-shm"]) {
 		await rm(`${file}${suffix}`, { force: true });
@@ -134,7 +144,11 @@ async function within<T>(
 	}
 }
 
-/** Runs eval/check.ts in its own process: runs never share module state. */
+/**
+ * Runs eval/check.ts in its own process: runs never share module state, and
+ * the code of the run gets the allow-listed environment, never a copy of ours
+ * (scripts/sandbox.ts).
+ */
 async function checkInProcess(
 	kind: Implementation,
 	target: string,
@@ -142,24 +156,19 @@ async function checkInProcess(
 	run: string,
 	timeoutMs: number,
 ): Promise<Evaluation> {
-	const env: Record<string, string | undefined> = { ...process.env };
-	delete env.DATABASE_PATH;
+	const env: Record<string, string | undefined> = {};
 	if (meta.db === "sqlite") env.DATABASE_PATH = await databaseFor(kind, run);
-	const child = Bun.spawn(
+	const spawn = sandboxed(
 		["bun", "eval/check.ts", kind, target, String(meta.brief), meta.db],
-		{ cwd: ROOT, env, stdout: "pipe", stderr: "pipe" },
+		env,
 	);
-	let timedOut = false;
-	const timer = setTimeout(() => {
-		timedOut = true;
-		child.kill("SIGKILL");
-	}, timeoutMs);
-	const [stdout, stderr, code] = await Promise.all([
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-		child.exited,
-	]);
-	clearTimeout(timer);
+	const child = Bun.spawn(spawn.command, {
+		cwd: ROOT,
+		env: spawn.env,
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	const { code, stdout, stderr, timedOut } = await collect(child, timeoutMs);
 	if (timedOut) {
 		throw new Error(
 			`The evaluation timed out after ${timeoutMs / 1000} seconds.`,

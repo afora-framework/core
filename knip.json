@@ -101,6 +101,16 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/mail": {
+			"entry": [
+				"src/index.ts",
+				"src/testing.ts",
+				"src/smtp.ts",
+				"tests/**/*.test.ts",
+				"tests/fixtures/**/*.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
 		"packages/storage": {
 			"entry": [
 				"src/index.ts",
