@@ -220,8 +220,8 @@ export function moduleSyntaxIn(
 ):
 	| { readonly keyword: "import" | "export"; readonly line: number }
 	| undefined {
-	// A keyword right after one `.` is a property name (`a.import`); after
-	// a spread (`...import(...)`) it is an expression, and refused.
+	// A keyword right after a single `.` is a property name (`a.import`);
+	// anywhere else it is refused.
 	const match = /(?<![\w$])(?<!(?<!\.)\.)(import|export)(?![\w$])/.exec(code);
 	if (!match) return undefined;
 	return {
@@ -277,18 +277,22 @@ export function isPlainData(value: unknown, depth = 64): boolean {
  * over `max` bytes, from a lower bound of its size that stops as soon as it
  * passes `max`: a host can refuse a large input before it copies it.
  */
-export function plainDataOver(value: unknown, max: number): boolean {
+function plainDataOver(value: unknown, max: number): boolean {
 	let size = 0;
 	const stack: unknown[] = [value];
 	while (stack.length > 0) {
 		const item = stack.pop();
 		if (typeof item === "string") size += item.length + 2;
 		else if (Array.isArray(item)) {
+			// Measured before its elements are stacked, so a large array is
+			// refused without a copy of it.
 			size += item.length + 1;
+			if (size > max) return true;
 			for (const element of item) stack.push(element);
 		} else if (typeof item === "object" && item !== null) {
 			for (const [key, element] of Object.entries(item)) {
 				size += key.length + 4;
+				if (size > max) return true;
 				stack.push(element);
 			}
 			size += 1;
