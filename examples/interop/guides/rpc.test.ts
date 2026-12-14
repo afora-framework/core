@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
+import { ExceptionLayers, exceptionOf } from "@afora/core";
 import { clientOf, handlerTransport } from "@afora/core/client";
 import type { ContractRouterClient } from "@orpc/contract";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import type { contract } from "./orpc";
 import { Api } from "./todos";
-import { AddTodo } from "./todos.contract";
-import { router } from "./trpc";
+import { AddTodo, TodoAlreadyExists } from "./todos.contract";
+import { procedure, router, t } from "./trpc";
 
-const trpc = (path: string, body: unknown) =>
+const trpc = (path: string, body: unknown, on: typeof router = router) =>
 	fetchRequestHandler({
 		endpoint: "/trpc",
 		req: new Request(`http://localhost/trpc/${path}`, {
@@ -15,11 +16,11 @@ const trpc = (path: string, body: unknown) =>
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify(body),
 		}),
-		router,
+		router: on,
 		createContext: () => ({}),
 	});
 
-test("trpc: a procedure calls a use case, and a declared exception arrives as 409 (#327)", async () => {
+test("trpc: a procedure calls a use case, and the declared TodoAlreadyExists arrives with the status of statuses, 409 (#327)", async () => {
 	const first = await trpc("addTodo", { title: "Buy milk", slug: "Buy Milk" });
 	expect(first.status).toBe(200);
 	const { result } = (await first.json()) as {
@@ -30,9 +31,33 @@ test("trpc: a procedure calls a use case, and a declared exception arrives as 40
 	const second = await trpc("addTodo", { title: "Buy milk", slug: "buy-milk" });
 	expect(second.status).toBe(409);
 	const { error } = (await second.json()) as {
-		error: { data: { code: string; httpStatus: number } };
+		error: { message: string; data: { code: string; httpStatus: number } };
 	};
-	expect(error.data.code).toBe("CONFLICT");
+	expect(error.data).toMatchObject({ code: "CONFLICT", httpStatus: 409 });
+	expect(error.message).toBe("A todo with this slug exists.");
+});
+
+test("trpc: an exception the procedure declares and statuses does not name is a 422; an undeclared one stays a 500 (#327)", async () => {
+	const Rejected = exceptionOf({
+		layer: ExceptionLayers.UseCase,
+		name: "Rejected",
+		message: "Rejected.",
+	});
+	const local = t.router({
+		declared: procedure.meta({ errors: [Rejected] }).mutation(() => {
+			throw new Rejected({ source: "test" });
+		}),
+		undeclared: procedure.mutation(() => {
+			throw new Rejected({ source: "test" });
+		}),
+	});
+	const declared = await trpc("declared", {}, local as never);
+	expect(declared.status).toBe(422);
+	expect(
+		((await declared.json()) as { error: { data: { code: string } } }).error
+			.data.code,
+	).toBe("UNPROCESSABLE_CONTENT");
+	expect((await trpc("undeclared", {}, local as never)).status).toBe(500);
 });
 
 test("trpc: invalid input is a 400 from the blueprint (#327)", async () => {
@@ -46,6 +71,10 @@ test("afora: the contract is served and called with a typed client (#327)", asyn
 	);
 	const { todo } = await api.AddTodo({ title: "Walk", slug: "walk" });
 	expect(todo.slug).toBe("walk");
+	// the declared exception is raised again as its class
+	await expect(
+		api.AddTodo({ title: "Walk", slug: "walk" }),
+	).rejects.toBeInstanceOf(TodoAlreadyExists);
 });
 
 test("orpc: a procedure takes an afora blueprint as its input and calls a use case (#327)", async () => {

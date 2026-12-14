@@ -8,7 +8,7 @@ The tRPC code was written against `@trpc/server` and `@trpc/client` 11.28.0, the
 
 Adding a todo with a unique slug, and calling it from a typed client. The domain is the same entity on every side: a `Todo` with a unique `slug`.
 
-**tRPC**: a router, and a client typed by the router. This is the router after the domain moved to afora: the procedure calls the use case, and the middleware at the top gives an exception of afora the `TRPCError` code of its status (see [What you can keep](#what-you-can-keep)). A router that holds the handler itself differs only in the body of the mutation.
+**tRPC**: a router, and a client typed by the router. This is the router after the domain moved to afora: the procedure calls the use case, and the middleware at the top gives an exception the `TRPCError` code of the status afora gives it, reading the exceptions the procedure declares from its `meta` (see [What you can keep](#what-you-can-keep)). A router that holds the handler itself differs only in the body of the mutation.
 
 <!-- docs:code tested: examples/interop/guides/trpc.ts -->
 ```ts
@@ -17,9 +17,14 @@ import { initTRPC, TRPCError } from "@trpc/server";
 import { AddTodo } from "./todos";
 import { AddTodo as AddTodoContract } from "./todos.contract";
 
-const t = initTRPC.create();
+// Each procedure names the exceptions it declares, as its meta.
+type Declared = NonNullable<Parameters<typeof statusOf>[1]>["errors"];
+export const t = initTRPC.meta<{ errors?: Declared }>().create();
 
-// An exception of afora crosses tRPC with the status afora gives it.
+// A status for an exception by name, as the `statuses` of an output.
+const statuses = { TodoAlreadyExists: 409 };
+
+// An exception crosses tRPC with the status afora gives it.
 const codeByStatus = {
 	400: "BAD_REQUEST",
 	401: "UNAUTHORIZED",
@@ -29,10 +34,14 @@ const codeByStatus = {
 	422: "UNPROCESSABLE_CONTENT",
 } as const;
 
-const withStatus = t.middleware(async ({ next }) => {
+const withStatus = t.middleware(async ({ meta, next }) => {
 	const result = await next();
 	if (result.ok) return result;
-	const status = statusOf(result.error.cause);
+	const status = statusOf(
+		result.error.cause,
+		{ errors: meta?.errors ?? [] },
+		statuses,
+	);
 	const code = codeByStatus[status as keyof typeof codeByStatus];
 	if (!code) return result;
 	throw new TRPCError({
@@ -42,10 +51,11 @@ const withStatus = t.middleware(async ({ next }) => {
 	});
 });
 
-const procedure = t.procedure.use(withStatus);
+export const procedure = t.procedure.use(withStatus);
 
 export const router = t.router({
 	addTodo: procedure
+		.meta({ errors: AddTodoContract.errors })
 		.input(AddTodoContract.blueprint) // the blueprint is a Standard Schema
 		.mutation(({ input }) => AddTodo.run(input)), // the domain is the use case
 });
@@ -112,16 +122,29 @@ export const client: ContractRouterClient<typeof contract> = createORPCClient(
 <!-- docs:code tested: examples/interop/guides/todos.contract.ts -->
 ```ts
 // todos.contract.ts: imported by the server and by the client
-import { blueprintOf, contractOf, recordJsonOf } from "@afora/core";
+import {
+	blueprintOf,
+	contractOf,
+	ExceptionLayers,
+	exceptionOf,
+	recordJsonOf,
+} from "@afora/core";
 import { Todo } from "./todo";
 
 const TodoJson = recordJsonOf(Todo);
+
+export const TodoAlreadyExists = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "TodoAlreadyExists",
+	message: "A todo with this slug exists.",
+});
 
 export const AddTodo = contractOf({
 	name: "AddTodo",
 	route: { method: "post", path: "/todos", status: 201 },
 	blueprint: blueprintOf((ctx) => ({ title: ctx.text, slug: ctx.slug })),
 	response: blueprintOf(() => ({ todo: TodoJson })),
+	errors: [TodoAlreadyExists], // what a caller should expect
 });
 ```
 
@@ -148,11 +171,14 @@ import {
 } from "@afora/core";
 import { hono } from "@afora/hono";
 import { Todo } from "./todo";
-import { AddTodo as AddTodoContract } from "./todos.contract";
+import {
+	AddTodo as AddTodoContract,
+	TodoAlreadyExists,
+} from "./todos.contract";
 
 export const Todos = repositoryOf({
 	entity: Todo,
-	actions: ["create"],
+	actions: ["findBySlug", "create"],
 	provider: inMemoryProvider(),
 });
 
@@ -160,6 +186,9 @@ export class AddTodo extends implementationOf(AddTodoContract, {
 	dependencies: { Todos },
 }) {
 	override async execute() {
+		if (await this.dependencies.Todos.findBySlug(this.input.slug)) {
+			throw new TodoAlreadyExists({ source: "AddTodo" });
+		}
 		const todo = await this.dependencies.Todos.create(new Todo(this.input));
 		return { todo: todo.toJSON() };
 	}
@@ -168,6 +197,7 @@ export class AddTodo extends implementationOf(AddTodoContract, {
 export const Api = outputOf({
 	name: "Api",
 	commands: [commandOf({ name: "Todos", useCases: { addTodo: AddTodo } })],
+	statuses: { TodoAlreadyExists: 409 },
 	pipe: [hono()],
 });
 ```
@@ -232,7 +262,7 @@ You can move the domain and keep the router. Each of these is tested in [`exampl
 
 **A procedure that calls a use case.** `UseCase.run(input, { context })` builds and executes it, and `app.run` does the same on an application ([Run and replace](use-cases.md#run-and-replace)). The `AddTodo.run(input)` in the router above is that. A use case that declares a `context` takes it in the options of `run`.
 
-**An exception of afora that crosses tRPC with its status.** tRPC turns what it does not know into `INTERNAL_SERVER_ERROR`, so the router above has a middleware that asks `statusOf` for the status of the error and throws a `TRPCError` with the matching code. A taken slug is a `RepositoryUniqueViolation` in the repository, which afora maps to 409; the call arrives as `CONFLICT`, status 409, in the HTTP answer and in the `TRPCClientError` of the client. `statusOf` is a helper for sinks ([API tiers](api-tiers.md)): here the middleware is the sink. Called with the error alone, it knows afora's own exceptions; an exception the use case lists in its `errors` is a 422 only when `statusOf` is also given the operation (`statusOf(error, { errors })`, see [Outputs](outputs.md)), which the middleware above does not do, so such an exception stays `INTERNAL_SERVER_ERROR`.
+**A declared exception that crosses tRPC with its status.** tRPC turns what it does not know into `INTERNAL_SERVER_ERROR`, so the router above has a middleware that asks `statusOf` for the status of the error and throws a `TRPCError` with the matching code. `statusOf(error, { errors }, statuses)` decides as an output does ([Outputs](outputs.md)): a status the `statuses` give by name first, then afora's own exceptions (a `RepositoryUniqueViolation` is a 409), then 422 for an exception in `errors`, and 500 for anything else. Each procedure gives its `errors` through `.meta(...)`, here those of the contract. A taken slug is `TodoAlreadyExists`, which the contract declares and `statuses` sets to 409: the call arrives as `CONFLICT`, status 409, in the HTTP answer and in the `TRPCClientError` of the client, and `clientOf` raises it as `TodoAlreadyExists` over the afora output, whose `statuses` say the same. An exception a procedure declares and `statuses` does not name arrives as `UNPROCESSABLE_CONTENT` (422), and one it does not declare stays `INTERNAL_SERVER_ERROR`. `statusOf` is a helper for sinks ([API tiers](api-tiers.md)): here the middleware is the sink.
 
 **oRPC with an afora input.** The blueprint of the contract is the `.input` of an oRPC procedure and of a contract, and a handler that calls the use case runs through `call`, `createRouterClient` and an `RPCLink` over `fetch`, as the files above are. An invalid input is a `BAD_REQUEST`.
 
