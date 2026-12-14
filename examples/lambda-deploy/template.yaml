@@ -4,7 +4,8 @@ Description: >
   afora on AWS Lambda (examples/lambda-deploy). One function behind the four
   sources @afora/lambda serves: an API Gateway REST API, an HTTP API, a
   function URL and an Application Load Balancer. For a short test: the ALB is
-  billed by the hour, so delete the stack when done.
+  billed by the hour, and every source is public and
+  unauthenticated, so delete the stack when done.
 
 Parameters:
   VpcId:
@@ -45,6 +46,7 @@ Resources:
           STAGE: example
           RECORD_EVENTS: !Ref RecordEvents
           NODE_OPTIONS: --enable-source-maps
+      # Public and unauthenticated: anyone with the URL can call the function.
       FunctionUrlConfig:
         AuthType: NONE
       Events:
@@ -104,6 +106,10 @@ Resources:
       FunctionName: !GetAtt AppFunction.Arn
       Action: lambda:InvokeFunction
       Principal: elasticloadbalancing.amazonaws.com
+      # Only target groups of this account (the ARN of this one is not known
+      # yet: it needs the permission to register the function).
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:elasticloadbalancing:${AWS::Region}:${AWS::AccountId}:targetgroup/*
 
   AlbTargetGroup:
     Type: AWS::ElasticLoadBalancingV2::TargetGroup

@@ -45,3 +45,34 @@ test("RECORD_EVENTS=1 logs the event as one line of JSON (#332)", async () => {
 		delete process.env.RECORD_EVENTS;
 	}
 });
+
+test("RECORD_EVENTS=1 redacts credentials and cookies in the log (#332)", async () => {
+	const log = console.log;
+	const lines: string[] = [];
+	console.log = (line: string) => lines.push(line);
+	process.env.RECORD_EVENTS = "1";
+	try {
+		for (const path of ["apigw-v1/me", "function-url/me", "alb/me-multi"]) {
+			const event = structuredClone(await fixture(path)) as Record<
+				string,
+				unknown
+			>;
+			const headers = event.headers as Record<string, string> | undefined;
+			if (headers) headers.Authorization = "Bearer secret-token";
+			const multi = event.multiValueHeaders as
+				| Record<string, string[]>
+				| undefined;
+			if (multi) multi.Authorization = ["Bearer secret-token"];
+			lines.length = 0;
+			await handler(event as LambdaEvent, { awsRequestId: "id" });
+			expect(lines).toHaveLength(1);
+			const logged = lines[0] as string;
+			expect(logged, path).not.toContain("secret-token");
+			expect(logged, path).not.toContain("abc123");
+			expect(logged, path).toContain("[redacted]");
+		}
+	} finally {
+		console.log = log;
+		delete process.env.RECORD_EVENTS;
+	}
+});

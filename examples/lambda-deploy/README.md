@@ -6,6 +6,8 @@ The function is `src/handler.ts` over the small application of `src/app.ts` (a J
 
 What it creates: the function (Node.js 24, arm64, 512 MB) with a function URL, a REST API (stage `Prod`), an HTTP API (stage `$default`), an internet-facing ALB on HTTP port 80 in the VPC you give (with its security group, target group and listener), and a log group kept one day. The ALB is billed by the hour while it exists: delete the stack once the events are recorded.
 
+Everything it exposes is public and unauthenticated: the function URL has `AuthType: NONE` (anyone with the URL can call it, and each call is billed to the account), and the REST API, the HTTP API and the ALB have no authorizer either. That is what recording real events needs; keep the stack up only while you use it, and do not put this example in front of data that matters.
+
 ## Needs
 
 - [Bun](https://bun.sh) 1.4.4, the [AWS CLI](https://aws.amazon.com/cli/) and the [SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html), signed in to the account and region to use (`aws sts get-caller-identity`).
@@ -31,7 +33,7 @@ sam deploy --template-file template.yaml --stack-name afora-lambda-example \
   --parameter-overrides VpcId="$VPC" SubnetIds="$SUBNETS" RecordEvents=1
 ```
 
-`RecordEvents=1` sets `RECORD_EVENTS=1` on the function, which then writes each event to CloudWatch as one line of JSON. Leave it out (or pass `0`) for a deploy that records nothing.
+`RecordEvents=1` sets `RECORD_EVENTS=1` on the function, which then writes each event to CloudWatch as one line of JSON, with the values of `Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key` and `X-Amz-Security-Token` and the `cookies` of payload 2.0 replaced by `[redacted]` (the body is written as it is: send no secrets in it). Leave it out (or pass `0`) for a deploy that records nothing.
 
 ## One request per source
 
