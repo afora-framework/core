@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
@@ -30,18 +30,60 @@ export function modelOptions(values: {
 }
 
 /**
+ * The credentials of the Claude API, read once: ANTHROPIC_API_KEY, or the
+ * file ANTHROPIC_API_KEY_FILE names (removed once read, as the workflow
+ * gives it), or ANTHROPIC_AUTH_TOKEN; ANTHROPIC_BASE_URL when set. Every
+ * ANTHROPIC_* variable is then taken out of process.env, so that no process
+ * started afterwards (the tools of a run, the MCP server's tsc and extract,
+ * the evaluation) inherits one: they run code written by a model.
+ */
+export function takeCredentials(
+	env: Record<string, string | undefined> = process.env,
+): { apiKey?: string; authToken?: string; baseURL?: string } {
+	let apiKey = env.ANTHROPIC_API_KEY || undefined;
+	const file = env.ANTHROPIC_API_KEY_FILE;
+	if (!apiKey && file) {
+		try {
+			apiKey = readFileSync(file, "utf8").trim() || undefined;
+		} finally {
+			rmSync(file, { force: true });
+		}
+	}
+	const authToken = env.ANTHROPIC_AUTH_TOKEN || undefined;
+	const baseURL = env.ANTHROPIC_BASE_URL || undefined;
+	for (const key of Object.keys(env)) {
+		if (key.startsWith("ANTHROPIC_")) delete env[key];
+	}
+	return {
+		...(apiKey ? { apiKey } : {}),
+		...(authToken ? { authToken } : {}),
+		...(baseURL ? { baseURL } : {}),
+	};
+}
+
+/** The secret the client was made with, to look for in what a run wrote (scripts/eval.ts). */
+let secretInUse: string | undefined;
+export const usedSecret = (): string | undefined => secretInUse;
+
+/**
  * A client, or a clear exit when there is no key: the scripts never pretend
- * to have run a model.
+ * to have run a model. The credentials leave process.env (takeCredentials).
  */
 export function clientOrExit(script: string): Anthropic {
-	if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+	const credentials = takeCredentials();
+	if (!credentials.apiKey && !credentials.authToken) {
 		console.error(
 			`${script}: ANTHROPIC_API_KEY is not set, so no model can be called and nothing was run.\n` +
-				"Set it (or ANTHROPIC_AUTH_TOKEN) and run again. The committed runs are listed in README.md.",
+				"Set it (or ANTHROPIC_API_KEY_FILE, or ANTHROPIC_AUTH_TOKEN) and run again. The committed runs are listed in README.md.",
 		);
 		process.exit(1);
 	}
-	return new Anthropic();
+	secretInUse = credentials.apiKey ?? credentials.authToken;
+	return new Anthropic({
+		apiKey: credentials.apiKey ?? null,
+		authToken: credentials.authToken ?? null,
+		...(credentials.baseURL ? { baseURL: credentials.baseURL } : {}),
+	});
 }
 
 /** The parameters every request of the scripts shares. */
