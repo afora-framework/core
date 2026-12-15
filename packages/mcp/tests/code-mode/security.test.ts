@@ -269,7 +269,9 @@ describe("SEC-62: a result too deep to serialize again", () => {
 			title: "ExecutionFailed",
 			status: 422,
 		});
-	});
+		// Parsing 200,000 levels takes seconds (3.5 s alone, past 5 s under the
+		// load of the whole suite): the default timeout made it flaky.
+	}, 20_000);
 });
 
 describe("SEC-63: module syntax after a spread", () => {
