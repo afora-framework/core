@@ -49,9 +49,23 @@ describe("the workflow of the evaluation", () => {
 		expect(inputs.models?.default).toBe("claude-opus-5-5,claude-sonnet-5-5");
 		expect(inputs.briefs?.default).toBe("2,3");
 		expect(inputs.db?.default).toBe("memory,sqlite");
+		expect(inputs.sides?.default).toBe("afora,baseline");
 		expect(Object.keys(inputs).sort()).toEqual(
-			["briefs", "db", "effort", "max_turns", "models", "runs"].sort(),
+			["briefs", "db", "effort", "max_turns", "models", "runs", "sides"].sort(),
 		);
+	});
+
+	test("makes the runs of the sides asked for, validated by the plan (#325)", () => {
+		const plan = (workflow.jobs.plan?.steps ?? [])[0];
+		expect(plan?.env?.SIDES).toBe(["${{", "inputs.sides", "}}"].join(" "));
+		expect(plan?.run).toContain('items("SIDES", r"afora|baseline")');
+		const runs = (workflow.jobs.cell?.steps ?? []).find((s) =>
+			s.run?.startsWith("bun scripts/eval.ts"),
+		);
+		expect(runs?.env?.SIDES).toBe(
+			["${{", "needs.plan.outputs.sides", "}}"].join(" "),
+		);
+		expect(runs?.run).toContain('--sides "$SIDES"');
 	});
 
 	test("reads the contents of the repository and nothing else (#325)", () => {

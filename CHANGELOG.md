@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### The agent-built evaluation, one side at a time
+
+- The [evaluation workflow](.github/workflows/eval-agent-built.yml) takes a `sides` input (`afora,baseline` by default), passed to `scripts/eval.ts --sides`, so the afora side can be run again against the baseline runs already committed. `eval/RESULTS.md` groups the rates by the version of the checks too, with a `Checks` column in its tables, so runs scored with version 1 and version 2 never share a row. The numbers of the committed runs do not change.
+
 ## 27.1.0-beta.5 — 2026-12-14
 
 The fixes and additions that came out of the agent-built evaluation. The ownership checks of the evaluation now have versions: version 2 finds the owner under the key the application chose and compares the event with the read just before the other organizer's change, and each run is scored with the version its `run.json` names, so the runs of #325 keep their numbers as measured (#423).

@@ -918,7 +918,7 @@ describe("RESULTS.md", () => {
 		expect(() => wilson(3, 2)).toThrow();
 	});
 
-	test("pass rates per invariant, grouped by model, brief, database and side, scripted runs apart", () => {
+	test("pass rates per invariant, grouped by model, effort, checks, brief, database and side, scripted runs apart", () => {
 		const run = (
 			implementation: "afora" | "baseline",
 			index: number,
@@ -951,18 +951,23 @@ describe("RESULTS.md", () => {
 			run("baseline", 2, "m-a", {}),
 			run("baseline", 1, "m-b", { concurrency: false }),
 			{ ...run("baseline", 3, "m-b", {}), effort: "max" },
+			// scored with other checks: never in the row of the version 1 runs
+			{ ...run("afora", 3, "m-a", {}), checksVersion: 2 },
 		];
 		const groups = groupsOf(results);
 		expect(
 			groups.map(
-				(g) => `${g.model}/${g.effort}/${g.brief}/${g.db}/${g.implementation}`,
+				(g) =>
+					`${g.model}/${g.effort}/v${g.checksVersion}/${g.brief}/${g.db}/${g.implementation}`,
 			),
 		).toEqual([
-			"m-a/high/3/sqlite/afora",
-			"m-a/high/3/sqlite/baseline",
-			"m-b/high/3/sqlite/baseline",
-			"m-b/max/3/sqlite/baseline",
+			"m-a/high/v1/3/sqlite/afora",
+			"m-a/high/v1/3/sqlite/baseline",
+			"m-a/high/v2/3/sqlite/afora",
+			"m-b/high/v1/3/sqlite/baseline",
+			"m-b/max/v1/3/sqlite/baseline",
 		]);
+		expect(groups[0]?.runs).toHaveLength(2);
 		const baseline = groups[1]?.runs ?? [];
 		expect(rateOf(baseline, "undeclared")).toMatchObject({
 			passed: 1,
@@ -972,7 +977,10 @@ describe("RESULTS.md", () => {
 		const markdown = resultsMarkdown(results);
 		expect(markdown).toContain("## Scripted runs");
 		expect(markdown).toContain(
-			"| m-a | high | 3 | sqlite | baseline | 2 | 2/2 (100%; 34%–100%) | 1/2 (50%; 9%–91%) |",
+			"| m-a | high | 1 | 3 | sqlite | baseline | 2 | 2/2 (100%; 34%–100%) | 1/2 (50%; 9%–91%) |",
+		);
+		expect(markdown).toContain(
+			"| m-a | high | 2 | 3 | sqlite | afora | 1 | 1/1 (100%; 21%–100%) |",
 		);
 		expect(markdown).not.toContain("None yet");
 	});
