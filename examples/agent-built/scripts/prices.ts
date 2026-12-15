@@ -32,6 +32,16 @@ export const PRICES: Readonly<Record<string, Price>> = {
 	},
 };
 
-/** The price of a model, or undefined for a model the table does not have. */
-export const priceOf = (model: string | undefined): Price | undefined =>
-	model === undefined ? undefined : PRICES[model];
+/**
+ * The price of a model, or undefined for a model the table does not have. A
+ * model id with a snapshot date (`claude-sonnet-5-5-20261101`) is priced as
+ * the model it dates; any other id (a fallback model, say) is not priced, and
+ * the run's usage.json names it in `unpricedModels`.
+ */
+export const priceOf = (model: string | undefined): Price | undefined => {
+	if (model === undefined) return undefined;
+	const price = PRICES[model];
+	if (price) return price;
+	const dated = /^(.+)-\d{8}$/.exec(model)?.[1];
+	return dated === undefined ? undefined : PRICES[dated];
+};

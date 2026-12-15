@@ -23,6 +23,7 @@ import {
 	type TranscriptEntry,
 	usageOfResponse,
 	usageReport,
+	writeUsageJson,
 } from "./scripts/usage.ts";
 
 const SONNET = "claude-sonnet-5-5";
@@ -205,6 +206,49 @@ describe("usage.json", () => {
 		expect(unknown).not.toHaveProperty("costUsd");
 		expect(unknown.usage.requests).toBe(3);
 		expect(unknown.calls[0]).not.toHaveProperty("costUsd");
+		expect(unknown.unpricedModels).toEqual(["no-such-model"]);
+		expect(usageReport(transcript, { model: SONNET })).not.toHaveProperty(
+			"unpricedModels",
+		);
+	});
+
+	test("a dated model id is priced as the model it dates, and a run without a price says so when usage.json is written", async () => {
+		expect(priceOf(`${SONNET}-20261101`)).toEqual(PRICES[SONNET]);
+		expect(priceOf("claude-opus-5-5-20260401")).toEqual(
+			PRICES["claude-opus-5-5"],
+		);
+		expect(priceOf("claude-sonnet-5")).toBe(undefined);
+		expect(priceOf(`${SONNET}-2026`)).toBe(undefined);
+		const dated = transcript.map((entry) =>
+			entry.role === "assistant"
+				? { ...entry, model: `${SONNET}-20261101` }
+				: entry,
+		);
+		expect(usageReport(dated, { model: SONNET }).costUsd).toBe(
+			usageReport(transcript, { model: SONNET }).costUsd as number,
+		);
+		// a fallback model the table does not have: no cost, and a warning
+		const fallback = transcript.map((entry, index) =>
+			index === 5 ? { ...entry, model: "claude-sonnet-5" } : entry,
+		);
+		const report = usageReport(fallback, { model: SONNET });
+		expect(report).not.toHaveProperty("costUsd");
+		expect(report.unpricedModels).toEqual(["claude-sonnet-5"]);
+		const dir = await mkdtemp(join(tmpdir(), "afora-usage-"));
+		try {
+			const warnings: string[] = [];
+			await writeUsageJson(dir, report, (message) => warnings.push(message));
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toContain("claude-sonnet-5");
+			await writeUsageJson(
+				dir,
+				usageReport(transcript, { model: SONNET }),
+				(message) => warnings.push(message),
+			);
+			expect(warnings).toHaveLength(1);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });
 

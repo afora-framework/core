@@ -145,6 +145,8 @@ export interface UsageReport {
 	readonly usage: Usage;
 	/** Absent when a model of the run is not in the price table. */
 	readonly costUsd?: number;
+	/** The models of the run's requests the price table does not have: why `costUsd` is absent. */
+	readonly unpricedModels?: readonly string[];
 	readonly calls: readonly ToolCallUsage[];
 	/** In a code mode run: the tool calls the code of every `execute_code` made. */
 	readonly innerCalls?: number;
@@ -237,8 +239,10 @@ export function usageReport(
 	});
 	const usage = requests.reduce((sum, r) => addUsage(sum, r.usage), NO_USAGE);
 	let cost: number | undefined = 0;
+	const unpriced = new Set<string>();
 	for (const request of requests) {
 		const price = priceOf(request.model);
+		if (!price) unpriced.add(request.model);
 		cost =
 			price && cost !== undefined
 				? cost + costOf(request.usage, price)
@@ -322,6 +326,7 @@ export function usageReport(
 		model,
 		usage,
 		...(cost !== undefined ? { costUsd: roundUsd(cost) } : {}),
+		...(unpriced.size > 0 ? { unpricedModels: [...unpriced].sort() } : {}),
 		calls,
 		...(innerCalls
 			? {
@@ -344,7 +349,13 @@ export const USAGE_FILE = "usage.json";
 export async function writeUsageJson(
 	dir: string,
 	report: UsageReport,
+	warn: (message: string) => void = console.warn,
 ): Promise<void> {
+	if (report.unpricedModels) {
+		warn(
+			`${dir}: no price for ${report.unpricedModels.join(", ")} in scripts/prices.ts (as of ${report.pricesAsOf}): the run has no cost`,
+		);
+	}
 	await writeFile(
 		join(dir, USAGE_FILE),
 		`${JSON.stringify(report, null, "\t")}\n`,
