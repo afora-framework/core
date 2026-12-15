@@ -4,7 +4,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
 
 ## Shape
 
-```json
+```json afora
 {
   "version": 1,
   "name": "blog",
@@ -218,6 +218,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
 
 A use case says where it is served and who may call it, next to its input (not in the options of a sink):
 
+<!-- docs:code skip: one use case, its steps elided -->
 ```json
 "GetPost": {
   "route": { "method": "get", "path": "/posts/{slug}" },
@@ -270,6 +271,7 @@ Do not bend a rule into steps with flags and `ensure` tricks to avoid code: an `
 With `import`, `afora_generate` writes `export abstract class <Name>Base extends useCaseOf({...})` in `<kebab-name>.use-case.ts`
 and you write the class once, in the file named:
 
+<!-- docs:code skip: extends the base class afora_generate writes for a spec the page does not hold -->
 ```ts
 import { ReserveBase } from "../domain/reserve.use-case";
 
@@ -304,6 +306,7 @@ A project may have no afora.json at all: its declarations are TypeScript. The se
 - When the project has an afora.json too, `afora_project` adds `drift`: where the code and the spec differ. Read it before generating: `afora_generate` writes what the spec says, so a spec that is behind the code would take the code back.
 - To add to such a project, write TypeScript, in its style, not a spec. A use case with its route and access:
 
+<!-- docs:code skip: uses the entity, repository and exception of the project it is added to -->
 ```ts
 import { Access, blueprintOf, Route, useCaseOf } from "@afora/core";
 
