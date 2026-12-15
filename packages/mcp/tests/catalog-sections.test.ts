@@ -97,4 +97,54 @@ describe("afora_catalog by section and name", () => {
 		expect(name.isError).toBe(true);
 		expect(name.data).toContain('No entry is named "Email" in properties');
 	});
+
+	test('section "index" with a name is refused, not answered as if the name were not there', async () => {
+		const c = await client();
+		const result = await c.call("afora_catalog", {
+			section: "index",
+			name: "email",
+		});
+		expect(result.isError).toBe(true);
+		expect(result.data).toContain('`name` does not go with section "index"');
+	});
+});
+
+describe("afora_catalog keeps what is wrong with the catalog in every answer", () => {
+	test("catalogIssues comes with the index, a section and a name, and is not a section", async () => {
+		// The project's own package.json has an "afora" field that is not an object.
+		const dir = await makeProject({
+			"package.json": JSON.stringify({ name: "app", afora: "providers" }),
+		});
+		const c = await connect({ project: dir });
+		try {
+			const whole = await c.call("afora_catalog");
+			expect(whole.data.catalogIssues).toEqual([
+				expect.objectContaining({ code: "invalid_afora_field" }),
+			]);
+			const answers = [
+				await c.call("afora_catalog", { section: "index" }),
+				await c.call("afora_catalog", { section: "providers" }),
+				await c.call("afora_catalog", { name: "email" }),
+				await c.call("afora_catalog", {
+					section: "properties",
+					name: "email",
+				}),
+			];
+			for (const { isError, data } of answers) {
+				expect(isError).toBe(false);
+				expect(data.catalogIssues).toEqual(whole.data.catalogIssues);
+			}
+			const sections = answers[0]?.data.sections.map(
+				(entry: { section: string }) => entry.section,
+			);
+			expect(sections).not.toContain("catalogIssues");
+			const asSection = await c.call("afora_catalog", {
+				section: "catalogIssues",
+			});
+			expect(asSection.isError).toBe(true);
+		} finally {
+			await c.close();
+			await removeProject(dir);
+		}
+	});
 });
