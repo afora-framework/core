@@ -81,6 +81,8 @@ const MOVED = {
 	afora_catalog: [
 		"catalogIssues",
 		"`replaced`",
+		"They are not sections: when there is one, it comes with every answer",
+		'and so is `name` with `section: "index"`',
 		"--providers",
 		"--stages",
 		"--policies",
