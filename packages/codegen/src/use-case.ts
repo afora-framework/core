@@ -79,6 +79,28 @@ function parseReference(
 	return undefined;
 }
 
+/**
+ * For a reference whose segment right after `prefix` names nothing: the whole
+ * reference with that segment replaced by the one name of `among` it was most
+ * likely meant to be, as `issue` takes it.
+ */
+function referenceMeant(
+	text: string,
+	prefix: string,
+	segment: string,
+	among: readonly string[],
+): { name: string; among: string[] } | undefined {
+	const meant = suggestionOf(segment, among);
+	return meant === undefined
+		? undefined
+		: {
+				name: text,
+				among: [
+					`${prefix}${meant}${text.slice(prefix.length + segment.length)}`,
+				],
+			};
+}
+
 const isLiteralEscape = (value: unknown): boolean =>
 	isObject(value) &&
 	Object.keys(value).length === 1 &&
@@ -218,6 +240,7 @@ export function checkException(decl: Decl, issues: SpecIssue[]): void {
 				[...path, "layer"],
 				"invalid_layer",
 				`"layer" must be one of: ${layers.join(", ")}.`,
+				{ name: spec.layer, among: layers },
 			),
 		);
 	}
@@ -256,6 +279,22 @@ function isKnownException(name: string, scope: Scope): boolean {
 		scope.decls.get(name)?.kind === "exception" ||
 		catalog().coreExceptions.includes(name)
 	);
+}
+
+const DEPENDENCY_KINDS: ReadonlySet<string> = new Set([
+	"useCase",
+	"repository",
+	"environment",
+]);
+
+/** The exceptions `errors` and `ensure.error` can name: the declared ones, then the core ones. */
+function exceptionNames(scope: Scope): string[] {
+	return [
+		...[...scope.decls.values()]
+			.filter((decl) => decl.kind === "exception")
+			.map((decl) => decl.name),
+		...catalog().coreExceptions,
+	];
 }
 
 /** The change keys of a record or entity declaration: its own and its plugins'. */
@@ -889,6 +928,18 @@ function checkDependencies(
 					target
 						? `"${name}" is a ${target.kind}; a dependency is a use case, a repository, an environment, a service or "Logger".`
 						: `"${String(name)}" is not a declared use case, repository or environment, a key of "services", nor "Logger".`,
+					target
+						? undefined
+						: {
+								name,
+								among: [
+									...[...scope.decls.values()]
+										.filter((decl) => DEPENDENCY_KINDS.has(decl.kind))
+										.map((decl) => decl.name),
+									...scope.serviceNames.keys(),
+									"Logger",
+								],
+							},
 				),
 			);
 			continue;
@@ -1079,6 +1130,7 @@ export function checkUseCase(
 							here,
 							"unknown_exception",
 							`"${name}" is not a declared exception nor one exported by @afora/core (see afora_catalog coreExceptions).`,
+							{ name, among: exceptionNames(scope) },
 						),
 					);
 				} else if (errors.includes(name)) {
@@ -1331,6 +1383,16 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 						"unknown_dependency",
 						`"${text}" must name an environment dependency.`,
 						key,
+						first === undefined
+							? undefined
+							: referenceMeant(
+									text,
+									"$env.",
+									first,
+									[...ctx.dependencies]
+										.filter(([, decl]) => decl?.kind === "environment")
+										.map(([name]) => name),
+								),
 					);
 				}
 				return;
@@ -1344,6 +1406,12 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 					"unbound_reference",
 					`"${text}" uses "${root}", which no earlier step binds.`,
 					key,
+					referenceMeant(text, "$", root, [
+						...bound.keys(),
+						"input",
+						...(ctx.hasContext ? ["context"] : []),
+						"env",
+					]),
 				);
 			}
 		};
@@ -1513,6 +1581,7 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 						"unknown_exception",
 						'ensure.error must name a declared exception or a core one (a string, or { "core": "Name" }).',
 						"error",
+						{ name, among: exceptionNames(scope) },
 					);
 				} else if (!ctx.errors.includes(name)) {
 					fail(
