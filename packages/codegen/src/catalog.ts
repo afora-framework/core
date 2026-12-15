@@ -316,10 +316,6 @@ function build(): Catalog {
 	};
 }
 
-/**
- * The options of the standard use cases that write: functions run before and
- * after the write (imports), the dependencies they get, the exceptions they throw.
- */
 /** The repository actions, with the rule of each: what `afora_catalog` serves and the validator checks against. */
 const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 	{ action: "findById", rule: "Always available: `id` is unique." },
@@ -387,6 +383,10 @@ export const KEYLESS_REPOSITORY_ACTIONS: readonly string[] =
 		(action) => action !== "findById" && !action.includes("<"),
 	);
 
+/**
+ * The options of the standard use cases that write: functions run before and
+ * after the write (imports), the dependencies they get, the exceptions they throw.
+ */
 const GENERIC_HOOKS = ["before", "after", "dependencies", "throws"];
 
 /** The paths of a standard use case that hold the id of its entity. */
