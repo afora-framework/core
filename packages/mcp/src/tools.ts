@@ -367,6 +367,16 @@ async function generateSpecFile(project: Project, args: Json) {
 }
 
 /**
+ * Refuses a `generate` that is not a boolean. The tools that write call it
+ * before they write, so a bad `generate` leaves the spec on disk as it was.
+ */
+function checkGenerate(generate: unknown): void {
+	if (generate !== undefined && typeof generate !== "boolean") {
+		throw new ToolError("`generate` must be a boolean.");
+	}
+}
+
+/**
  * The result of a write, with `generation` beside it when `generate: true`:
  * the files generated from the spec just written, as afora_generate gives
  * them, so one call writes and generates.
@@ -377,8 +387,7 @@ async function withGeneration(
 	saved: Json,
 	generate: unknown,
 ): Promise<Json> {
-	if (generate === undefined || generate === false) return saved;
-	if (generate !== true) throw new ToolError("`generate` must be a boolean.");
+	if (generate !== true) return saved;
 	if (saved.written !== true) {
 		return {
 			...saved,
@@ -769,6 +778,7 @@ export const tools: readonly ToolDefinition[] = [
 		},
 		readOnly: false,
 		async handle(args, project) {
+			checkGenerate(args.generate);
 			const kind = kindOf(args.kind);
 			const name = nameOf(args.name);
 			const declaration = args.declaration;
@@ -860,6 +870,7 @@ export const tools: readonly ToolDefinition[] = [
 		},
 		readOnly: false,
 		async handle(args, project) {
+			checkGenerate(args.generate);
 			const file = await targetSpec(project, args.path, "path");
 			const saved = await saveIfValid(project, file, asSpec(args.spec), {
 				action: "replaced",
