@@ -67,6 +67,30 @@ describe("an issue carries the fix when it is one name", () => {
 		]);
 	});
 
+	test("unknown_type: a name in the other family is matched only by case", () => {
+		expect(
+			suggestions({
+				...base,
+				entities: {
+					User: {
+						fields: {
+							name: "Text",
+							email: "Email",
+							home: "address",
+							work: "Emial",
+							other: "adress",
+						},
+						unique: ["name"],
+					},
+				},
+			}),
+		).toEqual([
+			"unknown_type @ entities.User.fields.email.type -> email",
+			"unknown_type @ entities.User.fields.home.type -> Address",
+			"unknown_type @ entities.User.fields.name.type -> text",
+		]);
+	});
+
 	test("the message ends with the fix, and the code and path stay", () => {
 		const [found] = validateSpec({
 			...base,

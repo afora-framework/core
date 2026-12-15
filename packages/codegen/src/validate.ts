@@ -1460,7 +1460,7 @@ function checkRepository(
 					issue(
 						[...path, "relations"],
 						"missing_relation",
-						`"${target.name}" holds the entity "${entity}" (directly or deeper); list the repository of "${entity}" in relations.`,
+						`"${target.name}" holds the entity "${entity}" (at any depth, not through another entity); list the repository of "${entity}" in relations.`,
 					),
 				);
 			}
