@@ -155,7 +155,9 @@ describe("afora_schema", () => {
 			expect(isError).toBe(false);
 			const text = JSON.stringify(data);
 			const refs = new Set(
-				[...text.matchAll(/"#\/\$defs\/(\w+)"/g)].map((match) => String(match[1])),
+				[...text.matchAll(/"#\/\$defs\/(\w+)"/g)].map((match) =>
+					String(match[1]),
+				),
 			);
 			expect(Object.keys(data.$defs ?? {}).sort()).toEqual([...refs].sort());
 			// $defs only at the root: nothing is repeated inside.

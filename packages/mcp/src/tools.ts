@@ -230,9 +230,16 @@ function entryName(entry: unknown): string | undefined {
 /**
  * What `afora_catalog` answers: the whole catalog with no arguments (as it
  * always did), the list of its sections, one section, or the entries of a name.
+ * `notes` (`catalogIssues`, `replaced`) say what is wrong with the catalog or
+ * what a flag replaced: they are not a section, and come with every answer.
  */
-function catalogPart(full: Json, section: unknown, name: unknown): unknown {
-	if (section === undefined && name === undefined) return full;
+function catalogPart(
+	full: Json,
+	notes: Json,
+	section: unknown,
+	name: unknown,
+): unknown {
+	if (section === undefined && name === undefined) return { ...full, ...notes };
 	if (section !== undefined && typeof section !== "string") {
 		throw new ToolError("`section` must be a string.");
 	}
@@ -241,6 +248,11 @@ function catalogPart(full: Json, section: unknown, name: unknown): unknown {
 	}
 	const sections = Object.keys(full).filter((key) => Array.isArray(full[key]));
 	if (section === "index") {
+		if (name !== undefined) {
+			throw new ToolError(
+				'`name` does not go with section "index": call afora_catalog({ name }) alone, or with a section to search.',
+			);
+		}
 		return {
 			sections: sections.map((key) => ({
 				section: key,
@@ -248,6 +260,7 @@ function catalogPart(full: Json, section: unknown, name: unknown): unknown {
 				chars: JSON.stringify(full[key]).length,
 			})),
 			note: "Read one with afora_catalog({ section }), or the entries of a name with afora_catalog({ name }).",
+			...notes,
 		};
 	}
 	if (section !== undefined && !sections.includes(section)) {
@@ -257,7 +270,7 @@ function catalogPart(full: Json, section: unknown, name: unknown): unknown {
 	}
 	const searched = section === undefined ? sections : [section];
 	if (name === undefined) {
-		return { section, entries: full[section as string] };
+		return { section, entries: full[section as string], ...notes };
 	}
 	const found = searched.flatMap((key) =>
 		(full[key] as unknown[])
@@ -270,8 +283,8 @@ function catalogPart(full: Json, section: unknown, name: unknown): unknown {
 		);
 	}
 	return section === undefined
-		? { name, entries: found }
-		: { section, name, entries: found.map(({ entry }) => entry) };
+		? { name, entries: found, ...notes }
+		: { section, name, entries: found.map(({ entry }) => entry), ...notes };
 }
 
 /**
@@ -367,6 +380,16 @@ async function generateSpecFile(project: Project, args: Json) {
 }
 
 /**
+ * Refuses a `generate` that is not a boolean. The tools that write call it
+ * before they write, so a bad `generate` leaves the spec on disk as it was.
+ */
+function checkGenerate(generate: unknown): void {
+	if (generate !== undefined && typeof generate !== "boolean") {
+		throw new ToolError("`generate` must be a boolean.");
+	}
+}
+
+/**
  * The result of a write, with `generation` beside it when `generate: true`:
  * the files generated from the spec just written, as afora_generate gives
  * them, so one call writes and generates.
@@ -377,8 +400,7 @@ async function withGeneration(
 	saved: Json,
 	generate: unknown,
 ): Promise<Json> {
-	if (generate === undefined || generate === false) return saved;
-	if (generate !== true) throw new ToolError("`generate` must be a boolean.");
+	if (generate !== true) return saved;
 	if (saved.written !== true) {
 		return {
 			...saved,
@@ -463,12 +485,14 @@ export const tools: readonly ToolDefinition[] = [
 					})),
 				],
 				services: [...(options.services ?? [])],
+			};
+			const notes: Json = {
 				...(issues.length > 0 ? { catalogIssues: issues } : {}),
 				...(replaced.length > 0
 					? { replaced: replaced.map(replacedLine) }
 					: {}),
 			};
-			return catalogPart(full, args.section, args.name);
+			return catalogPart(full, notes, args.section, args.name);
 		},
 	},
 	{
@@ -701,7 +725,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_validate",
 		description:
-			"Validates a spec without writing: `spec` as an object (a draft), as a string (the path of a spec file), or omitted (afora.json on disk). Returns { valid, issues, warnings }, each { path, code, message }; warnings never make it invalid. Every code: afora_docs reference/spec-issue-codes.",
+			"Validates a spec without writing: `spec` as an object (a draft), as a string (the path of a spec file), or omitted (afora.json on disk). Returns { valid, issues, warnings }, each { path, code, message, suggestion? }; warnings never make it invalid. Every code: afora_docs reference/spec-issue-codes.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -769,6 +793,7 @@ export const tools: readonly ToolDefinition[] = [
 		},
 		readOnly: false,
 		async handle(args, project) {
+			checkGenerate(args.generate);
 			const kind = kindOf(args.kind);
 			const name = nameOf(args.name);
 			const declaration = args.declaration;
@@ -860,6 +885,7 @@ export const tools: readonly ToolDefinition[] = [
 		},
 		readOnly: false,
 		async handle(args, project) {
+			checkGenerate(args.generate);
 			const file = await targetSpec(project, args.path, "path");
 			const saved = await saveIfValid(project, file, asSpec(args.spec), {
 				action: "replaced",

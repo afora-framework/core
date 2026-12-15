@@ -11,6 +11,8 @@ export type RecordedCall =
 			readonly tool: string;
 			readonly arguments: Record<string, unknown>;
 			readonly isError: boolean;
+			/** `execute_code` for a call made by the code of a code mode run (scripts/code-mode.ts). */
+			readonly via?: "execute_code";
 	  }
 	| { readonly resource: string };
 

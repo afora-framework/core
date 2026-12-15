@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Connected, connect, makeProject, removeProject } from "./project";
 
@@ -94,14 +94,32 @@ describe("generate: true on the tools that write a spec", () => {
 		expect(existsSync(join(dir, "src/domain"))).toBe(false);
 	});
 
-	test("generate must be a boolean", async () => {
-		const { client } = await setup();
+	test("generate must be a boolean, and afora_spec_write writes nothing when it is not", async () => {
+		const { dir, client } = await setup();
 		const result = await client.call("afora_spec_write", {
 			spec,
 			generate: "yes",
 		});
 		expect(result.isError).toBe(true);
 		expect(result.data).toContain("`generate` must be a boolean");
+		expect(existsSync(join(dir, "afora.json"))).toBe(false);
+	});
+
+	test("a generate that is not a boolean leaves afora.json as it was on afora_spec_upsert", async () => {
+		const { dir, client } = await setup();
+		await client.call("afora_spec_write", { spec });
+		const before = readFileSync(join(dir, "afora.json"), "utf8");
+		for (const generate of [1, "true"]) {
+			const result = await client.call("afora_spec_upsert", {
+				kind: "blueprint",
+				name: "Address",
+				declaration: { fields: { street: "string" } },
+				generate,
+			});
+			expect(result.isError).toBe(true);
+			expect(result.data).toContain("`generate` must be a boolean");
+		}
+		expect(readFileSync(join(dir, "afora.json"), "utf8")).toBe(before);
 	});
 });
 

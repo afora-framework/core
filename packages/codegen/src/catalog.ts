@@ -273,62 +273,7 @@ function build(): Catalog {
 		reservedEntityKeys: [...RESERVED_ENTITY_KEYS],
 		identityKeys: [...ENTITY_IDENTITY_KEYS],
 		idStrategies: ID_STRATEGIES,
-		repositoryActions: [
-			{ action: "findById", rule: "Always available: `id` is unique." },
-			{
-				action: "findBy<Key>",
-				rule: "Only for a unique key: `id`, a key in the entity's `unique`, a field of a unique property (`slug`) or a unique key of a plugin (`email` of `authenticatable`). Gives the entity or undefined.",
-			},
-			{
-				action: "findManyBy<Key>",
-				rule: "Only for a key that is not unique. Gives a list. For a key holding an entity, takes the entity or its id.",
-			},
-			{
-				action: "create",
-				rule: "Takes an entity or the input that builds one.",
-			},
-			{
-				action: "update",
-				rule: 'Saves a changed entity. For a "versioned" entity, only when the stored version is still the one it read (else RepositoryConcurrencyConflict, 409), and the version goes up by one.',
-			},
-			{ action: "delete", rule: "Destroys an entity (soft delete)." },
-			{
-				action: "restore",
-				rule: 'Brings back a soft-deleted entity, by entity or id. Needs deletion "soft".',
-			},
-			{
-				action: "increment",
-				rule: 'Adds numbers to keys of the entity in one atomic write: increment(id, { views: 1 }, { create? }). Only number keys in its "change"; create gives the input of the entity to create when the id holds none. Bumps the version of a versioned entity. Needs a provider with atomic increment (inMemory and drizzle).',
-			},
-			{
-				action: "count",
-				rule: "Counts the entities; takes an optional query to count only the matching ones.",
-			},
-			{
-				action: "findMany",
-				rule: "Queries with { where?, orderBy?, limit?, offset? }. Needs no key.",
-			},
-			{
-				action: "exists",
-				rule: "Tells whether some entity matches a query (true or false). Needs no key.",
-			},
-			{
-				action: "findPage",
-				rule: "Gives { items, total, limit, offset } for a query (limit 20 by default). Needs no key.",
-			},
-			{
-				action: "findCursor",
-				rule: "Gives { items, limit, next } for { where?, orderBy?, limit?, after? }: pages by position, `after` being the `next` of the page before. No offset and no total. Needs no key, and a provider that reads by cursor (inMemory and drizzle do).",
-			},
-			{
-				action: "explain",
-				rule: 'Gives how a query would be read, { access: "id" | "unique" | "index" | "scan", index? }, without reading. Needs no key.',
-			},
-			{
-				action: "forEachPage",
-				rule: "forEachPage(query, fn, { until? }) runs fn on each page of a findCursor query and gives { done, next?, pages, items }; until (a Date, epoch ms or a function) is checked between pages, and next is the after to resume from. Called from TypeScript, not a step. Needs no key, and a provider that reads by cursor.",
-			},
-		],
+		repositoryActions: REPOSITORY_ACTIONS,
 		ensureKinds: ENSURE_KINDS,
 		exceptionLayers: Object.values(core.ExceptionLayers),
 		coreExceptions: exportsOf
@@ -370,6 +315,73 @@ function build(): Catalog {
 		}),
 	};
 }
+
+/** The repository actions, with the rule of each: what `afora_catalog` serves and the validator checks against. */
+const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
+	{ action: "findById", rule: "Always available: `id` is unique." },
+	{
+		action: "findBy<Key>",
+		rule: "Only for a unique key: `id`, a key in the entity's `unique`, a field of a unique property (`slug`) or a unique key of a plugin (`email` of `authenticatable`). Gives the entity or undefined.",
+	},
+	{
+		action: "findManyBy<Key>",
+		rule: "Only for a key that is not unique. Gives a list. For a key holding an entity, takes the entity or its id.",
+	},
+	{
+		action: "create",
+		rule: "Takes an entity or the input that builds one.",
+	},
+	{
+		action: "update",
+		rule: 'Saves a changed entity. For a "versioned" entity, only when the stored version is still the one it read (else RepositoryConcurrencyConflict, 409), and the version goes up by one.',
+	},
+	{ action: "delete", rule: "Destroys an entity (soft delete)." },
+	{
+		action: "restore",
+		rule: 'Brings back a soft-deleted entity, by entity or id. Needs deletion "soft".',
+	},
+	{
+		action: "increment",
+		rule: 'Adds numbers to keys of the entity in one atomic write: increment(id, { views: 1 }, { create? }). Only number keys in its "change"; create gives the input of the entity to create when the id holds none. Bumps the version of a versioned entity. Needs a provider with atomic increment (inMemory and drizzle).',
+	},
+	{
+		action: "count",
+		rule: "Counts the entities; takes an optional query to count only the matching ones.",
+	},
+	{
+		action: "findMany",
+		rule: "Queries with { where?, orderBy?, limit?, offset? }. Needs no key.",
+	},
+	{
+		action: "exists",
+		rule: "Tells whether some entity matches a query (true or false). Needs no key.",
+	},
+	{
+		action: "findPage",
+		rule: "Gives { items, total, limit, offset } for a query (limit 20 by default). Needs no key.",
+	},
+	{
+		action: "findCursor",
+		rule: "Gives { items, limit, next } for { where?, orderBy?, limit?, after? }: pages by position, `after` being the `next` of the page before. No offset and no total. Needs no key, and a provider that reads by cursor (inMemory and drizzle do).",
+	},
+	{
+		action: "explain",
+		rule: 'Gives how a query would be read, { access: "id" | "unique" | "index" | "scan", index? }, without reading. Needs no key.',
+	},
+	{
+		action: "forEachPage",
+		rule: "forEachPage(query, fn, { until? }) runs fn on each page of a findCursor query and gives { done, next?, pages, items }; until (a Date, epoch ms or a function) is checked between pages, and next is the after to resume from. Called from TypeScript, not a step. Needs no key, and a provider that reads by cursor.",
+	},
+];
+
+/**
+ * The repository actions that name no key (`findById`, `findBy<Key>` and
+ * `findManyBy<Key>` aside), in the order of the catalog.
+ */
+export const KEYLESS_REPOSITORY_ACTIONS: readonly string[] =
+	REPOSITORY_ACTIONS.map(({ action }) => action).filter(
+		(action) => action !== "findById" && !action.includes("<"),
+	);
 
 /**
  * The options of the standard use cases that write: functions run before and

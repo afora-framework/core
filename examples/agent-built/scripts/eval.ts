@@ -27,11 +27,19 @@ import Anthropic from "@anthropic-ai/sdk";
 import { holdsAll, writeResults } from "../eval/run.ts";
 import { buildBaselineRun } from "./build-baseline.ts";
 import { buildAgentRun, systemPrompt, toolsOf } from "./build-with-agent.ts";
-import { clientOrExit, stampOf, usedSecret } from "./claude.ts";
+import {
+	aforaVersion,
+	clientOrExit,
+	stampOf,
+	usageFields,
+	usedSecret,
+} from "./claude.ts";
+import { codeModeOf } from "./code-mode.ts";
 import { connectMcp } from "./mcp.ts";
 import {
 	baselineAnswerChars,
 	baselineTurns,
+	codeTurns,
 	estimateRun,
 	type Job,
 	jobName,
@@ -51,6 +59,14 @@ import { BASELINE_TOOL_DEFINITIONS } from "./workspace.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const ATTEMPTS = 3;
+
+/** An executor that runs nothing: the estimate reads the definition of execute_code, never calls it. */
+const NO_EXECUTOR = {
+	run: async () => ({
+		ok: false as const,
+		problem: { kind: "error" as const, message: "Not run." },
+	}),
+};
 
 /** The shape of each run of the plan, measured without calling a model. */
 async function rowsOf(plan: Plan): Promise<PlanRow[]> {
@@ -78,7 +94,12 @@ async function rowsOf(plan: Plan): Promise<PlanRow[]> {
 		try {
 			// brief 2 instructions: brief 3 ones are a sentence shorter
 			const system = await systemPrompt(mcp, db, undefined, plan.context);
-			const tools = JSON.stringify(await toolsOf(mcp));
+			// in code mode the one tool is execute_code, its description the declarations of the tools
+			const tools = JSON.stringify(
+				plan.context === "code"
+					? (await codeModeOf(mcp, NO_EXECUTOR, () => {})).definition
+					: await toolsOf(mcp),
+			);
 			fixedAfora.set(db, system.length + tools.length);
 		} finally {
 			await mcp.close();
@@ -92,7 +113,10 @@ async function rowsOf(plan: Plan): Promise<PlanRow[]> {
 			for (const side of plan.sides) {
 				const shape: RunShape =
 					side === "afora"
-						? { fixed: (fixedAfora.get(db) ?? 0) + text.length, turns }
+						? {
+								fixed: (fixedAfora.get(db) ?? 0) + text.length,
+								turns: plan.context === "code" ? codeTurns(turns) : turns,
+							}
 						: {
 								fixed:
 									baselineInstructions(db, brief).length +
@@ -123,7 +147,10 @@ export interface MakeRunSettings {
 export const isApiError = (error: unknown): boolean =>
 	error instanceof Anthropic.APIError;
 
-/** Adds `"error"` to the run.json of a run that failed for another reason than the API. */
+/**
+ * Adds `"error"` to the run.json of a run that failed for another reason than
+ * the API, with the usage and cost of the requests it recorded before it did.
+ */
 async function markFailed(dir: string, reason: string): Promise<void> {
 	const file = join(dir, "run.json");
 	let json: Record<string, unknown> = {};
@@ -131,7 +158,10 @@ async function markFailed(dir: string, reason: string): Promise<void> {
 		json = JSON.parse(await readFile(file, "utf8"));
 	} catch {}
 	await mkdir(dir, { recursive: true });
-	await writeFile(file, `${JSON.stringify({ ...json, error: reason })}\n`);
+	await writeFile(
+		file,
+		`${JSON.stringify({ ...json, ...(await usageFields(dir)), error: reason })}\n`,
+	);
 }
 
 /**
@@ -218,6 +248,8 @@ async function main(): Promise<void> {
 	let plan: Plan;
 	try {
 		plan = planOf(Bun.argv.slice(2));
+		// a wrong AFORA_EVAL_VERSION stops the eval before any model is called
+		aforaVersion();
 	} catch (error) {
 		console.error(
 			`${error instanceof Error ? error.message : error}\n${USAGE}`,

@@ -16,11 +16,16 @@ export function editDistance(a: string, b: string): number {
 	return previous[b.length] as number;
 }
 
+/** A name shorter than this is matched only by case. */
+const SHORT_NAME = 3;
+
 /**
  * The one name of `among` that `name` was most likely meant to be, or
  * `undefined` when there is no single one: a name that differs only in case,
  * else the only name within two edits (one for a name of three characters or
- * fewer). Two candidates as close as each other suggest nothing.
+ * fewer). A name of one or two characters gets only a name that differs in
+ * case: so short a name says too little to guess from. Two candidates as close
+ * as each other suggest nothing.
  */
 export function suggestionOf(
 	name: string,
@@ -35,6 +40,7 @@ export function suggestionOf(
 	);
 	if (sameCase.length === 1) return sameCase[0];
 	if (sameCase.length > 1) return undefined;
+	if (name.length < SHORT_NAME) return undefined;
 	const limit = name.length <= 3 ? 1 : 2;
 	let best: string | undefined;
 	let bestDistance = Number.POSITIVE_INFINITY;

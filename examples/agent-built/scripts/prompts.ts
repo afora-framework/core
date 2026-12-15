@@ -37,12 +37,28 @@ const MEMORY_PROVIDER =
 const SQLITE_PROVIDER =
 	'- Use the provider "drizzle" of the catalog, over the database the project already has: set it with afora_spec_write as { "use": "drizzle", "options": { "db": { "import": "../db.ts#db" }, "tables": { "import": "../db.ts#tables" } } }. src/db.ts exists and is not yours to write: it opens the SQLite database of the brief and creates a table for each entity of the application when the app starts.';
 
-/** The instructions of an afora run of `brief` on `db`. */
+/** How an afora run reaches the tools, as AGENT_INSTRUCTIONS says it. */
+const TOOLS_LEAD = "only through the afora MCP tools you are given (";
+/** How a code mode run reaches them: one tool whose code calls them as functions. */
+const CODE_TOOLS_LEAD =
+	"only through the one tool you are given, execute_code: the code you send runs in a sandbox and calls the afora MCP tools as async functions of the same names, declared in its description (";
+
+/**
+ * The instructions of an afora run of `brief` on `db`. With `code`, the run
+ * reaches the tools through execute_code (scripts/code-mode.ts); the rest is
+ * the same text.
+ */
 export function agentInstructions(
 	db: Db = "memory",
 	brief: BriefVersion = 2,
+	{ code = false }: { code?: boolean } = {},
 ): string {
-	for (const part of [SINK_GUARANTEES, MEMORY_PROVIDER, CONTRACT_LINE]) {
+	for (const part of [
+		SINK_GUARANTEES,
+		MEMORY_PROVIDER,
+		CONTRACT_LINE,
+		TOOLS_LEAD,
+	]) {
 		if (!AGENT_INSTRUCTIONS.includes(part)) {
 			throw new Error(`AGENT_INSTRUCTIONS lost: ${part.slice(0, 60)}`);
 		}
@@ -50,6 +66,7 @@ export function agentInstructions(
 	let text = AGENT_INSTRUCTIONS;
 	if (db === "sqlite") text = text.replace(MEMORY_PROVIDER, SQLITE_PROVIDER);
 	if (brief === 3) text = text.replace(SINK_GUARANTEES, SINK_NEUTRAL);
+	if (code) text = text.replace(TOOLS_LEAD, CODE_TOOLS_LEAD);
 	return text;
 }
 

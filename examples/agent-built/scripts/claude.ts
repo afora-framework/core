@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { CURRENT_CHECKS } from "../eval/invariants.ts";
+import { USAGE_FILE, type Usage, type UsageReport } from "./usage.ts";
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
 export const DEFAULT_EFFORT = "high";
@@ -119,11 +120,74 @@ export interface ScriptedRunJson {
 	readonly effort: string;
 	/** Why the model stopped (afora runs), or why no app was written (baselines). */
 	readonly stop?: string;
-	/** What an afora run was given in its prompt: the guide and the catalog (`full`) or the guide (`lean`). */
-	readonly context?: "full" | "lean";
+	/** What an afora run was given in its prompt: the guide and the catalog (`full`), the guide (`lean`), or the guide in code mode (`code`). */
+	readonly context?: "full" | "lean" | "code";
 	/** When the making of the run started and finished, as ISO times. */
 	readonly startedAt?: string;
 	readonly finishedAt?: string;
+	/** A code mode run: its executions, the calls their code made, and the code mode problems by type. */
+	readonly codeMode?: {
+		readonly executions: number;
+		readonly innerCalls: number;
+		readonly problems: Readonly<Record<string, number>>;
+	};
+	/** Why the run failed while it was made: it fails every invariant (eval/run.ts). */
+	readonly error?: string;
+}
+
+/**
+ * The version of afora the runs are made with: the version of `@afora/core`
+ * in the package.json of the checkout. Between two releases, on `dev`, it is
+ * the last one released; AFORA_EVAL_VERSION names the release the runs are
+ * made for instead (the release candidate measured on `dev` before its
+ * version bump), and must be a version (`27.1.0-rc.1`).
+ */
+export function aforaVersion(
+	file = resolve(import.meta.dir, "../../../package.json"),
+	label = process.env.AFORA_EVAL_VERSION,
+): string | undefined {
+	if (label) {
+		if (!VERSION.test(label)) {
+			throw new Error(
+				`AFORA_EVAL_VERSION is not a version (like 27.1.0-rc.1): ${JSON.stringify(label)}`,
+			);
+		}
+		return label;
+	}
+	return packageVersion(file);
+}
+
+const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/;
+
+/** The version of `@afora/core` in `file`, or undefined. */
+export function packageVersion(file: string): string | undefined {
+	try {
+		const json = JSON.parse(readFileSync(file, "utf8")) as {
+			name?: unknown;
+			version?: unknown;
+		};
+		return json.name === "@afora/core" && typeof json.version === "string"
+			? json.version
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * `{ usage, costUsd }` from the usage.json of a run (scripts/usage.ts), or
+ * nothing when it has none: what goes into its run.json.
+ */
+export async function usageFields(
+	dir: string,
+): Promise<{ usage?: Usage; costUsd?: number }> {
+	const file = join(dir, USAGE_FILE);
+	if (!existsSync(file)) return {};
+	const report = JSON.parse(await readFile(file, "utf8")) as UsageReport;
+	return {
+		usage: report.usage,
+		...(report.costUsd !== undefined ? { costUsd: report.costUsd } : {}),
+	};
 }
 
 /** The SHA-256 of the run's transcript.jsonl, or undefined when it has none. */
@@ -139,19 +203,40 @@ export async function transcriptSha256(
 
 /**
  * Writes `run.json` of a scripted run: `"scripted": true`, how it was made,
- * and the version of the checks it is scored with (the current one).
+ * the version of the checks it is scored with (the current one) and of afora
+ * it was made with, and, once the run has a usage.json, the usage summed over
+ * its requests and its estimated cost (`costUsd`).
  */
 export async function writeRunJson(
 	dir: string,
 	run: ScriptedRunJson,
 ): Promise<void> {
-	const { brief, db, model, effort, stop, context, startedAt, finishedAt } =
-		run;
+	const {
+		brief,
+		db,
+		model,
+		effort,
+		stop,
+		context,
+		startedAt,
+		finishedAt,
+		codeMode,
+		error,
+	} = run;
 	// the transcript can be too large for git: run.json keeps its hash, so a
 	// transcript kept elsewhere (a workflow artifact, a release asset) can be checked
 	const sha = await transcriptSha256(dir);
+	const version = aforaVersion();
+	// a run labelled with AFORA_EVAL_VERSION keeps the version of its checkout too
+	const checkout = packageVersion(
+		resolve(import.meta.dir, "../../../package.json"),
+	);
+	const labelled =
+		version && checkout && version !== checkout
+			? { checkoutVersion: checkout }
+			: {};
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(sha ? { transcriptSha256: sha } : {}) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
 	);
 }

@@ -96,6 +96,20 @@ describe("afora-mcp: catalogs found in the packages of the project (#318)", () =
 				(entry: { name: string }) => entry.name === "drizzle",
 			),
 		).toEqual([{ name: "drizzle", module: "./db", export: "db" }]);
+		// `replaced` is a note on the catalog: every filtered answer keeps it.
+		for (const args of [
+			{ section: "index" },
+			{ section: "providers" },
+			{ name: "drizzle" },
+			{ section: "providers", name: "drizzle" },
+		]) {
+			const { data } = await flagged.call("afora_catalog", args);
+			expect(data.replaced).toEqual(replaced.data.replaced);
+		}
+		const index = await flagged.call("afora_catalog", { section: "index" });
+		expect(
+			index.data.sections.map((entry: { section: string }) => entry.section),
+		).not.toContain("replaced");
 	});
 
 	test("afora-mcp --no-discover turns discovery off (#318)", async () => {

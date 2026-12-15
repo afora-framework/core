@@ -1,0 +1,71 @@
+{
+	"pricesAsOf": "2026-11-03",
+	"model": "claude-sonnet-5-5",
+	"usage": {
+		"requests": 6,
+		"inputTokens": 14,
+		"outputTokens": 10034,
+		"cacheWrite5mTokens": 10997,
+		"cacheWrite1hTokens": 0,
+		"cacheReadTokens": 36907
+	},
+	"costUsd": 0.131551,
+	"calls": [
+		{
+			"tool": "read_file",
+			"request": 1,
+			"outputTokens": 146,
+			"resultTokens": 65,
+			"resultFrom": "delta",
+			"costUsd": 0.001649
+		},
+		{
+			"tool": "write_file",
+			"request": 2,
+			"outputTokens": 4780,
+			"resultTokens": 20,
+			"resultFrom": "delta",
+			"costUsd": 0.047856
+		},
+		{
+			"tool": "check",
+			"request": 3,
+			"outputTokens": 24,
+			"resultTokens": 312,
+			"resultFrom": "delta",
+			"costUsd": 0.001082
+		},
+		{
+			"tool": "write_file",
+			"request": 4,
+			"outputTokens": 4544,
+			"resultTokens": 51,
+			"resultFrom": "delta",
+			"costUsd": 0.045574
+		},
+		{
+			"tool": "check",
+			"request": 4,
+			"outputTokens": 1,
+			"resultTokens": 25,
+			"resultFrom": "delta",
+			"costUsd": 0.000073
+		},
+		{
+			"tool": "check",
+			"request": 5,
+			"outputTokens": 1,
+			"resultTokens": 10,
+			"resultFrom": "delta",
+			"costUsd": 0.000038
+		},
+		{
+			"tool": "smoke",
+			"request": 5,
+			"outputTokens": 284,
+			"resultTokens": 732,
+			"resultFrom": "delta",
+			"costUsd": 0.004667
+		}
+	]
+}

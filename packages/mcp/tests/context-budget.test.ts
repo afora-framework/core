@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import {
 	type ContextItem,
 	type ContextMeasure,
 	measureContext,
+	SAMPLE_PROJECT,
 } from "../scripts/context-budget";
 
 /**
@@ -32,17 +35,29 @@ const BUDGET = {
 		afora_docs: 165,
 	} as Record<string, number>,
 	instructions: 110,
+	/**
+	 * The instructions of a server started with `--app`: one sentence more,
+	 * telling an agent to write TypeScript and not an afora.json.
+	 */
+	instructionsWithApp: 150,
 	resources: {
 		"afora://spec/schema": 40_000,
 		"afora://catalog": 8_800,
-		"afora://spec/guide": 1_650,
+		// Raised from 1_650 on purpose: one sentence tells an agent on a project
+		// written in code (`--app`) to write TypeScript and not an afora.json,
+		// which beta 6 had left out and beta 5 said. The guide is the same for
+		// every project, so a spec project pays these tokens too.
+		"afora://spec/guide": 1_680,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	totalTools: 2_680,
 	/** The tools, the instructions, the guide and the catalog. */
 	firstCall: 13_300,
 	/** The tools, the instructions and the guide: the catalog read by section. */
-	leanCall: 4_420,
+	// Raised from 4_420 with the guide, for the same sentence.
+	leanCall: 4_450,
+	/** The lean call of a server started with `--app`. */
+	leanCallWithApp: 4_500,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -99,5 +114,150 @@ describe("the context the server costs an agent", async () => {
 		).toBe(
 			`first call: ${Math.min(measure.firstCall.tokens, BUDGET.firstCall)} tokens, budget ${BUDGET.firstCall}`,
 		);
+	});
+});
+
+describe("the context the server costs an agent on a project written in code (--app)", async () => {
+	const plain: ContextMeasure = await measureContext();
+	const measure: ContextMeasure = await measureContext(undefined, {
+		app: "src/app.ts#App",
+	});
+	const instructions = (of: ContextMeasure) =>
+		of.items.find((item) => item.kind === "instructions");
+
+	test("the instructions say to stay in code, within their budget", () => {
+		const text = measure.texts["instructions:instructions"] ?? "";
+		expect(text).toContain("written in code (--app)");
+		expect(text).toContain("do not create an afora.json");
+		const tokens = instructions(measure)?.tokens ?? 0;
+		expect(
+			`instructions with --app: ${tokens} tokens, budget ${BUDGET.instructionsWithApp}`,
+		).toBe(
+			`instructions with --app: ${Math.min(tokens, BUDGET.instructionsWithApp)} tokens, budget ${BUDGET.instructionsWithApp}`,
+		);
+	});
+
+	test("a spec project does not get the --app sentence in its instructions", () => {
+		expect(plain.texts["instructions:instructions"]).not.toContain("--app");
+		expect(instructions(plain)?.tokens ?? 0).toBeLessThan(
+			instructions(measure)?.tokens ?? 0,
+		);
+	});
+
+	test("the rest keeps the budgets of a spec project", () => {
+		const over = measure.items.flatMap((item) => {
+			if (item.kind === "instructions") return [];
+			const limit = limitOf(item);
+			return limit !== undefined && item.tokens > limit
+				? [`${item.kind} ${item.name}: ${item.tokens} tokens, budget ${limit}`]
+				: [];
+		});
+		expect(over).toEqual([]);
+		// The lean call pays the instructions with --app, not those of a spec project.
+		expect(
+			`lean call with --app: ${measure.leanCall.tokens} tokens, budget ${BUDGET.leanCallWithApp}`,
+		).toBe(
+			`lean call with --app: ${Math.min(measure.leanCall.tokens, BUDGET.leanCallWithApp)} tokens, budget ${BUDGET.leanCallWithApp}`,
+		);
+	});
+});
+
+/**
+ * The same, on SAMPLE_PROJECT: a spec, and the packages a real project adds
+ * to the catalog (@afora/drizzle, @afora/hono, @afora/ws, @afora/mail), found
+ * by discovery. The tool definitions, the instructions and the resources do
+ * not depend on the project and keep the budgets above; what an agent reads
+ * first through the tools grows with it and has its own.
+ */
+// The packages of the sample are the live package.json of packages/drizzle,
+// hono, ws and mail (see writeSample): a change to their `afora` catalog field
+// changes these measures, and afora_catalog has about 1% of headroom.
+const SAMPLE_BUDGET = {
+	calls: {
+		afora_catalog: 9_850,
+		'afora_catalog {"section":"index"}': 420,
+		'afora_catalog {"section":"providers"}': 100,
+		'afora_catalog {"section":"services"}': 950,
+		afora_spec_read: 230,
+	} as Record<string, number>,
+	/** The lean call, then the whole catalog read through afora_catalog. */
+	leanCallWithCatalog: 14_300,
+};
+
+describe("the context the server costs an agent on a project that is not empty", async () => {
+	const measure: ContextMeasure = await measureContext(SAMPLE_PROJECT);
+	const calls = measure.items.filter((item) => item.kind === "call");
+
+	test("every measured call has a budget, and every budget a call", () => {
+		expect(calls.map((item) => item.name).sort()).toEqual(
+			Object.keys(SAMPLE_BUDGET.calls).sort(),
+		);
+	});
+
+	test("the discovered packages are in what is measured", () => {
+		const text = measure.texts['call:afora_catalog {"section":"index"}'] ?? "";
+		const sections = JSON.parse(text).sections as {
+			section: string;
+			entries: number;
+		}[];
+		const entries = (name: string) =>
+			sections.find((entry) => entry.section === name)?.entries;
+		// inMemory and drizzle; smtpMail.
+		expect(entries("providers")).toBe(2);
+		expect(entries("services")).toBe(1);
+	});
+
+	test("each call stays within its budget", () => {
+		const over = calls.flatMap((item) => {
+			const limit = SAMPLE_BUDGET.calls[item.name] ?? 0;
+			return item.tokens > limit
+				? [
+						`${item.name}: ${item.tokens} tokens (${item.chars} chars), budget ${limit}`,
+					]
+				: [];
+		});
+		expect(over).toEqual([]);
+	});
+
+	test("what does not depend on the project keeps the budgets of an empty one", () => {
+		const over = measure.items.flatMap((item) => {
+			if (item.kind === "call") return [];
+			const limit = limitOf(item);
+			return limit !== undefined && item.tokens > limit
+				? [`${item.kind} ${item.name}: ${item.tokens} tokens, budget ${limit}`]
+				: [];
+		});
+		expect(over).toEqual([]);
+		expect(measure.leanCall.tokens).toBeLessThanOrEqual(BUDGET.leanCall);
+		expect(measure.firstCall.tokens).toBeLessThanOrEqual(BUDGET.firstCall);
+	});
+
+	test("the lean call with the catalog read through the tool stays within its budget", () => {
+		const catalog = calls.find((item) => item.name === "afora_catalog");
+		const tokens = Math.ceil(
+			(measure.leanCall.chars + (catalog?.chars ?? 0)) / 4,
+		);
+		expect(
+			`lean call with the catalog: ${tokens} tokens, budget ${SAMPLE_BUDGET.leanCallWithCatalog}`,
+		).toBe(
+			`lean call with the catalog: ${Math.min(tokens, SAMPLE_BUDGET.leanCallWithCatalog)} tokens, budget ${SAMPLE_BUDGET.leanCallWithCatalog}`,
+		);
+	});
+});
+
+describe("the budget runs once in CI", () => {
+	test("test:mcp runs this file, and CI does not run it again", async () => {
+		const root = resolve(import.meta.dir, "../../..");
+		const { scripts } = JSON.parse(
+			await readFile(join(root, "package.json"), "utf8"),
+		) as { scripts: Record<string, string> };
+		expect(scripts["test:mcp"]).not.toContain("context-budget");
+		const ci = await readFile(join(root, ".github/workflows/ci.yml"), "utf8");
+		const runs = (script: string) =>
+			ci
+				.split("\n")
+				.filter((line) => line.trim() === `- run: bun run ${script}`).length;
+		expect(runs("test:mcp")).toBe(1);
+		expect(runs("test:mcp:budget")).toBe(0);
 	});
 });
