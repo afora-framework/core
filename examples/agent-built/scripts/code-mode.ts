@@ -386,7 +386,8 @@ type McpResult = Awaited<ReturnType<CodeModeTool["run"]>>;
 /**
  * The result of a call to the afora MCP server as `codeModeTool` reads it: a
  * failure the server answers as plain text becomes a 400 problem carrying
- * the text, so the code (and the agent) sees why the call failed.
+ * the text, so the code (and the agent) sees why the call failed. Until
+ * code mode reads such failures itself (#451).
  */
 export function asMcpResult(result: ToolResult): McpResult {
 	const content = [{ type: "text" as const, text: result.text }];
@@ -418,7 +419,8 @@ export function asMcpResult(result: ToolResult): McpResult {
  * `execute_code` over the tools of `mcp`. `codeModeTool` takes the tools an
  * `mcpTools` stage built, and the afora MCP server is not one: the stage is
  * built with no operation and given the tools of the server, called through
- * `mcp`. Each inner call that reaches the server goes to `record`.
+ * `mcp`. Each inner call that reaches the server goes to `record`. Until
+ * `codeModeTool` takes the server's tools itself (#450).
  */
 export async function codeModeOf(
 	mcp: McpSession,
