@@ -485,7 +485,7 @@ describe("spec-issue-codes agrees with the validator", () => {
 		expect(result.issues).toEqual([]);
 	});
 
-	test("errors while the steps run: the codes InvalidUseCaseStep carries, none of them a spec issue", async () => {
+	test("errors while the steps run: the codes InvalidUseCaseStep carries, and which of them the validator also gives", async () => {
 		const runtime = section(await CODES, "Errors while the steps run");
 		const listed = [...runtime.matchAll(/^\| `([a-z_]+)`/gm)].map(
 			(match) => match[1],
@@ -498,6 +498,21 @@ describe("spec-issue-codes agrees with the validator", () => {
 		expect(runtime).toContain("`InvalidUseCaseStep`");
 		const run = await doc("src/core/use-case/steps/run.ts");
 		for (const code of listed) expect(run).toContain(`"${code}"`);
+		// invalid_args is also a spec issue (a run whose args and params differ
+		// in count): the page says so, and only the other two are runtime only.
+		const never = runtime
+			.split(/(?<=\.)\s/)
+			.find((sentence) => sentence.includes("never come back"));
+		expect(never).toBe(
+			"`invalid_comparison` and `invalid_target` never come back from `afora_spec_validate`.",
+		);
+		const validator = await doc("packages/codegen/src/use-case.ts");
+		expect(validator).toContain('"invalid_args"');
+		expect(validator).not.toContain('"invalid_comparison"');
+		expect(validator).not.toContain('"invalid_target"');
+		const issues = section(await CODES, "Steps");
+		expect(issues).toMatch(/^\| `invalid_args` /m);
+		expect(runtime).toContain("`invalid_args` does, as an issue (above)");
 		// The short guide sends every code to this page.
 		expect(section(GUIDE, "Where the rest is")).toContain(
 			"`reference/spec-issue-codes`",

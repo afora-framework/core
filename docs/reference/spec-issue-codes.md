@@ -239,7 +239,7 @@ These come from generating the validators or the client of a spec, not from chec
 
 ## Errors while the steps run
 
-The validator checks the steps, not the values they will get. A few things can only fail when a use case of steps runs: it then throws `InvalidUseCaseStep` (the `use-case` layer) with `details: { index, reason, code }`, `index` being the step. These codes never come back from `afora_spec_validate`.
+The validator checks the steps, not the values they will get. A few things can only fail when a use case of steps runs: it then throws `InvalidUseCaseStep` (the `use-case` layer) with `details: { index, reason, code }`, `index` being the step. `invalid_comparison` and `invalid_target` never come back from `afora_spec_validate`. `invalid_args` does, as an issue (above), when the `args` of a `run` are a list of another length than its `params`; here it is what the validator cannot see: `args` that resolve to a list only when the step runs, and values a parameter rejects.
 
 | Code                 | When                                                                                                                                       |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
