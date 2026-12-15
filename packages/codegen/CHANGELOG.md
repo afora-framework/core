@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-rc.1 — 2026-12-15
 
 - More issues carry `suggestion`: a field named in `unique`, `sensitive` or `change`, the `entity` of a repository, an exception in `errors` or `ensure.error`, a dependency, a `layer`, and a `$reference` whose first name binds nothing. Codes, paths and the order of issues do not change. See the [root CHANGELOG](../../CHANGELOG.md).
 - A suggestion names only what would pass (an `ensure.error` the use case lists, `findBy<Key>` only for a unique key); a field type in the wrong case gets one across Std properties and declared types; a name of one or two characters gets one only when it differs in case. See the [root CHANGELOG](../../CHANGELOG.md).
