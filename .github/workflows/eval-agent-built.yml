@@ -14,8 +14,8 @@ name: Evaluate agent-built
 #     runner user can read and runs nothing else; the step that makes the runs
 #     reads that file and removes it before any model-written code runs, so the
 #     key is in no process environment (/proc/<pid>/environ) and no file,
-#   - runs model-written code (a baseline's app.ts, the check of every run) as
-#     another user, afora-app, with an allow-listed environment
+#   - runs model-written code (a baseline's app.ts, the check of every run, and
+#     workerd, which runs the code of a code mode run) as another user, afora-app, with an allow-listed environment
 #     (examples/agent-built/scripts/sandbox.ts): it cannot read the memory, the
 #     environment or the files of the runner user, nor use sudo or docker, and
 #     whatever it leaves running is killed before the next step,
@@ -54,9 +54,9 @@ on:
         type: string
         default: "60"
       context:
-        description: What an afora run gets in its prompt besides the instructions (full is the guide and the catalog, lean the guide)
+        description: What an afora run gets in its prompt besides the instructions (full is the guide and the catalog, lean the guide, code the guide with execute_code as the one tool)
         type: choice
-        options: [full, lean]
+        options: [full, lean, code]
         default: full
 
 permissions:
@@ -156,6 +156,8 @@ jobs:
           run() { sudo -n -u afora-app -- /usr/bin/env -i PATH="$PATH" HOME=/home/afora-app "$@"; }
           run test -r examples/agent-built/scripts/smoke-app.ts
           run "$(command -v bun)" --version
+          # workerd runs the code of a code mode run (examples/agent-built/scripts/code-mode.ts)
+          run "$(bun examples/agent-built/scripts/code-mode.ts)" --version
           if run sudo -n true 2>/dev/null; then echo "::error::afora-app can use sudo"; exit 1; fi
           if run docker info >/dev/null 2>&1; then echo "::error::afora-app can use docker"; exit 1; fi
           if run test -w examples/agent-built/scripts/eval.ts; then echo "::error::afora-app can write the checkout"; exit 1; fi

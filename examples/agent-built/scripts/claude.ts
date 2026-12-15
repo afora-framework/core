@@ -120,11 +120,19 @@ export interface ScriptedRunJson {
 	readonly effort: string;
 	/** Why the model stopped (afora runs), or why no app was written (baselines). */
 	readonly stop?: string;
-	/** What an afora run was given in its prompt: the guide and the catalog (`full`) or the guide (`lean`). */
-	readonly context?: "full" | "lean";
+	/** What an afora run was given in its prompt: the guide and the catalog (`full`), the guide (`lean`), or the guide in code mode (`code`). */
+	readonly context?: "full" | "lean" | "code";
 	/** When the making of the run started and finished, as ISO times. */
 	readonly startedAt?: string;
 	readonly finishedAt?: string;
+	/** A code mode run: its executions, the calls their code made, and the code mode problems by type. */
+	readonly codeMode?: {
+		readonly executions: number;
+		readonly innerCalls: number;
+		readonly problems: Readonly<Record<string, number>>;
+	};
+	/** Why the run failed while it was made: it fails every invariant (eval/run.ts). */
+	readonly error?: string;
 }
 
 /**
@@ -185,14 +193,24 @@ export async function writeRunJson(
 	dir: string,
 	run: ScriptedRunJson,
 ): Promise<void> {
-	const { brief, db, model, effort, stop, context, startedAt, finishedAt } =
-		run;
+	const {
+		brief,
+		db,
+		model,
+		effort,
+		stop,
+		context,
+		startedAt,
+		finishedAt,
+		codeMode,
+		error,
+	} = run;
 	// the transcript can be too large for git: run.json keeps its hash, so a
 	// transcript kept elsewhere (a workflow artifact, a release asset) can be checked
 	const sha = await transcriptSha256(dir);
 	const version = aforaVersion();
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
 	);
 }

@@ -9,11 +9,14 @@
  *   run.json           the brief, model, effort, database and context of the run, and when it started and finished
  *   afora.json, src/domain/   the spec and the generated code
  *
- *   bun scripts/build-with-agent.ts [--runs 5] [--brief 2] [--db memory|sqlite] [--context full|lean] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
+ *   bun scripts/build-with-agent.ts [--runs 5] [--brief 2] [--db memory|sqlite] [--context full|lean|code] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
  *
  * --context is what the system prompt carries besides the instructions: `full`
  * (the default, as every run before it) the guide and the whole catalog, `lean`
  * the guide alone, the agent reading the catalog by section through the tools.
+ * `code` is `lean` in code mode: the agent gets one tool, execute_code, whose
+ * code calls the tools as functions in a sandbox (scripts/code-mode.ts), and
+ * tool-calls.json holds the calls the code made.
  *
  * scripts/eval.ts runs it for N runs per model, brief and database.
  */
@@ -33,16 +36,27 @@ import {
 	runNames,
 	writeRunJson,
 } from "./claude.ts";
-import { toolLoop } from "./loop.ts";
-import { connectMcp, type McpSession } from "./mcp.ts";
+import {
+	CODE_TOOL,
+	type CodeModeCause,
+	causeOf,
+	codeModeOf,
+	codeModeProblemOf,
+	startWorkerd,
+} from "./code-mode.ts";
+import { type LoopToolResult, toolLoop } from "./loop.ts";
+import { connectMcp, type McpSession, type RecordedCall } from "./mcp.ts";
 import { agentInstructions } from "./prompts.ts";
 import { briefText, type Db, isDb, writeDbModule } from "./storage.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 
-/** What the system prompt carries besides the instructions: the guide and the catalog, or the guide alone. */
-export type Context = "full" | "lean";
-export const CONTEXTS: readonly Context[] = ["full", "lean"];
+/**
+ * What the system prompt carries besides the instructions: the guide and the
+ * catalog, or the guide alone; `code` is the guide alone, in code mode.
+ */
+export type Context = "full" | "lean" | "code";
+export const CONTEXTS: readonly Context[] = ["full", "lean", "code"];
 export const isContext = (value: unknown): value is Context =>
 	CONTEXTS.includes(value as Context);
 
@@ -57,8 +71,11 @@ export async function systemPrompt(
 	context: Context = "full",
 ): Promise<string> {
 	const guide = await mcp.readResource("afora://spec/guide");
-	const prompt = `${agentInstructions(db, brief)}\n\n<resource uri="afora://spec/guide">\n${guide}\n</resource>`;
-	if (context === "lean") return prompt;
+	const instructions = agentInstructions(db, brief, {
+		code: context === "code",
+	});
+	const prompt = `${instructions}\n\n<resource uri="afora://spec/guide">\n${guide}\n</resource>`;
+	if (context !== "full") return prompt;
 	const catalog = await mcp.readResource("afora://catalog");
 	return `${prompt}\n\n<resource uri="afora://catalog">\n${catalog}\n</resource>`;
 }
@@ -87,10 +104,131 @@ export interface AgentRun {
 	readonly context?: Context;
 }
 
+/** What a code mode run did with execute_code, for its run.json. */
+export interface CodeModeStats {
+	/** The execute_code calls. */
+	readonly executions: number;
+	/** The tool calls their code made that reached a tool. */
+	readonly innerCalls: number;
+	/** The `urn:afora:code-mode:*` problems the executions answered, by type. */
+	readonly problems: Readonly<Record<string, number>>;
+}
+
+/** The tools of a run and how a call reaches them, for its context. */
+interface Toolset {
+	readonly tools: Anthropic.Beta.BetaTool[];
+	readonly call: (
+		name: string,
+		args: Record<string, unknown>,
+	) => Promise<LoopToolResult>;
+	/** The text prompts.md adds after the prompts: the description of execute_code. */
+	readonly note: string;
+	/** For a code mode run: what it did, and why it wrote no valid spec. */
+	readonly finish: () => Promise<{
+		codeMode?: CodeModeStats;
+		error?: string;
+	}>;
+	readonly close: () => Promise<void>;
+}
+
+/** The tools of the server, called directly. */
+async function directTools(mcp: McpSession): Promise<Toolset> {
+	return {
+		tools: await toolsOf(mcp),
+		call: (name, args) => mcp.callTool(name, args),
+		note: "",
+		finish: async () => ({}),
+		close: async () => {},
+	};
+}
+
+/** Whether the project holds a spec afora_spec_validate finds valid. */
+async function hasValidSpec(mcp: McpSession): Promise<boolean> {
+	const result = await mcp.callTool("afora_spec_validate", {});
+	if (result.isError) return false;
+	try {
+		return (JSON.parse(result.text) as { valid?: unknown }).valid === true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * execute_code over the tools of the server, its code run in workerd (as
+ * the sandbox user when one is set). Each execution's inner calls replace
+ * it in tool-calls.json; a run that ends with no valid spec says why.
+ */
+export async function codeTools(
+	mcp: McpSession,
+	start: typeof startWorkerd = startWorkerd,
+): Promise<Toolset> {
+	const workerd = await start();
+	try {
+		let current: RecordedCall[] = [];
+		const code = await codeModeOf(mcp, workerd.executor, (call) =>
+			current.push(call),
+		);
+		let executions = 0;
+		let innerCalls = 0;
+		const problems: Record<string, number> = {};
+		let last: { type: string; detail?: string } | undefined;
+		return {
+			tools: [
+				{
+					name: code.definition.name,
+					description: code.definition.description,
+					input_schema: code.definition
+						.inputSchema as Anthropic.Beta.BetaTool.InputSchema,
+				},
+			],
+			async call(name, args) {
+				if (name !== code.definition.name) {
+					return {
+						isError: true,
+						text: `Unknown tool "${name}".`,
+						recorded: [],
+					};
+				}
+				current = [];
+				executions += 1;
+				const result = await code.run(args);
+				const text = result.content.map((block) => block.text).join("\n");
+				const recorded = current;
+				innerCalls += recorded.length;
+				const type = result.isError ? codeModeProblemOf(text) : undefined;
+				if (type) {
+					problems[type] = (problems[type] ?? 0) + 1;
+					let detail: string | undefined;
+					try {
+						detail = (JSON.parse(text) as { detail?: string }).detail;
+					} catch {}
+					last = { type, ...(detail ? { detail } : {}) };
+				}
+				return { isError: result.isError === true, text, recorded };
+			},
+			note: `\n## Tool ${CODE_TOOL}\n\n${code.definition.description}\n`,
+			async finish() {
+				const codeMode = { executions, innerCalls, problems };
+				if (await hasValidSpec(mcp)) return { codeMode };
+				const cause: CodeModeCause = causeOf(last);
+				return {
+					codeMode,
+					error: `The code mode run wrote no valid spec (cause: ${cause}${last?.detail ? `: ${last.detail}` : ""}).`,
+				};
+			},
+			close: () => workerd.close(),
+		};
+	} catch (error) {
+		await workerd.close();
+		throw error;
+	}
+}
+
 export async function buildAgentRun(
 	client: Anthropic,
 	{ options, brief: version, db, maxTurns, context = "full" }: AgentRun,
 	dir: string,
+	{ start = startWorkerd }: { start?: typeof startWorkerd } = {},
 ): Promise<{ turns: number; calls: number; stop: string }> {
 	await mkdir(dir, { recursive: true });
 	// afora_generate type-checks the project with this tsconfig
@@ -109,23 +247,26 @@ export async function buildAgentRun(
 	});
 	if (db === "sqlite") await writeDbModule(dir);
 	const mcp = await connectMcp(dir, db);
+	let toolset: Toolset | undefined;
 	try {
 		const system = await systemPrompt(mcp, db, version, context);
-		const tools = await toolsOf(mcp);
+		toolset =
+			context === "code" ? await codeTools(mcp, start) : await directTools(mcp);
 		await writeFile(
 			join(dir, "prompts.md"),
-			`# Prompts\n\nModel \`${options.model}\`, effort \`${options.effort}\`, context \`${context}\`, run by \`scripts/build-with-agent.ts\`.\n\n## System\n\n${system}\n\n## User\n\n${brief}\n`,
+			`# Prompts\n\nModel \`${options.model}\`, effort \`${options.effort}\`, context \`${context}\`, run by \`scripts/build-with-agent.ts\`.\n\n## System\n\n${system}\n\n## User\n\n${brief}\n${toolset.note}`,
 		);
 		const result = await toolLoop({
 			client,
 			options,
 			system,
-			tools,
+			tools: toolset.tools,
 			brief,
 			maxTurns,
 			dir,
-			call: (name, args) => mcp.callTool(name, args),
+			call: toolset.call,
 		});
+		const { codeMode, error } = await toolset.finish();
 		await writeRunJson(dir, {
 			brief: version,
 			db,
@@ -134,9 +275,12 @@ export async function buildAgentRun(
 			startedAt,
 			finishedAt: new Date().toISOString(),
 			stop: result.stop,
+			...(codeMode ? { codeMode } : {}),
+			...(error ? { error } : {}),
 		});
 		return result;
 	} finally {
+		await toolset?.close();
 		await mcp.close();
 	}
 }
@@ -165,7 +309,7 @@ if (import.meta.main) {
 	if (!isDb(values.db)) throw new Error("--db must be memory or sqlite.");
 	const db = values.db;
 	if (!isContext(values.context))
-		throw new Error("--context must be full or lean.");
+		throw new Error("--context must be full, lean or code.");
 	const context = values.context;
 
 	for (const name of runNames(count)) {

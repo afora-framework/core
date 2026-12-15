@@ -132,6 +132,27 @@ function descendants(pid: number): string[] {
 	return found;
 }
 
+/**
+ * Kills a process started from `sandboxed`, and, as the sandbox user, what
+ * it runs: `sudo` is ours but what it runs is not, so that user kills it.
+ */
+export function kill(
+	child: Pick<Bun.Subprocess, "pid" | "kill">,
+	{
+		signal = "SIGKILL",
+		user = sandboxUser(),
+	}: { signal?: NodeJS.Signals; user?: string } = {},
+): void {
+	const below = user ? descendants(child.pid) : [];
+	if (user && below.length > 0) {
+		Bun.spawnSync(
+			["sudo", "-n", "-u", user, "--", "/bin/kill", "-KILL", ...below],
+			{ env: childEnv(), stdout: "ignore", stderr: "ignore" },
+		);
+	}
+	child.kill(signal);
+}
+
 /** What a process gave: its code, its output, and whether it was stopped for taking too long. */
 export interface Collected {
 	readonly code: number | null;
@@ -162,15 +183,7 @@ export async function collect(
 	let grace: Timer | undefined;
 	const timer = setTimeout(() => {
 		timedOut = true;
-		// as another user, `sudo` is ours but what it runs is not: that user kills it
-		const below = user ? descendants(child.pid) : [];
-		if (user && below.length > 0) {
-			Bun.spawnSync(
-				["sudo", "-n", "-u", user, "--", "/bin/kill", "-KILL", ...below],
-				{ env: childEnv(), stdout: "ignore", stderr: "ignore" },
-			);
-		}
-		child.kill(signal);
+		kill(child, { signal, user });
 		grace = setTimeout(giveUp, 2_000);
 	}, timeoutMs);
 	const done = Promise.all([

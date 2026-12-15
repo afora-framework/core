@@ -10,6 +10,7 @@ import {
 	transcriptSha256,
 	writeRunJson,
 } from "./scripts/claude.ts";
+import { workerdBinary, workerdCommand } from "./scripts/code-mode.ts";
 import { filesHolding } from "./scripts/eval.ts";
 import { childEnv, sandboxed } from "./scripts/sandbox.ts";
 import { baselineTools } from "./scripts/workspace.ts";
@@ -73,7 +74,7 @@ describe("the workflow of the evaluation", () => {
 			}
 		).inputs.context;
 		expect(context?.type).toBe("choice");
-		expect(context?.options).toEqual(["full", "lean"]);
+		expect(context?.options).toEqual(["full", "lean", "code"]);
 		const runs = (workflow.jobs.cell?.steps ?? []).find((s) =>
 			s.run?.startsWith("bun scripts/eval.ts"),
 		);
@@ -512,6 +513,54 @@ export default { fetch: () => new Response("ok") };
 		expect(() =>
 			sandboxed(["bun"], {}, { user: "root; rm -rf /", env }),
 		).toThrow();
+	});
+
+	test("workerd, which runs the code of a code mode run, runs as the sandbox user with the allow-list", () => {
+		const env = {
+			PATH: "/usr/bin",
+			HOME: "/home/runner",
+			ANTHROPIC_API_KEY: KEY,
+			GITHUB_TOKEN: KEY,
+			AFORA_EVAL_SANDBOX_USER: "afora-app",
+		};
+		// the user comes from AFORA_EVAL_SANDBOX_USER, as the workflow sets it
+		const saved = process.env.AFORA_EVAL_SANDBOX_USER;
+		process.env.AFORA_EVAL_SANDBOX_USER = "afora-app";
+		let sandboxedRun: ReturnType<typeof workerdCommand>;
+		try {
+			sandboxedRun = workerdCommand("/tmp/x/config.capnp", { env });
+		} finally {
+			if (saved === undefined) delete process.env.AFORA_EVAL_SANDBOX_USER;
+			else process.env.AFORA_EVAL_SANDBOX_USER = saved;
+		}
+		expect(sandboxedRun.command.slice(0, 7)).toEqual([
+			"sudo",
+			"-n",
+			"-u",
+			"afora-app",
+			"--",
+			"/usr/bin/env",
+			"-i",
+		]);
+		expect(sandboxedRun.command).toContain("HOME=/home/afora-app");
+		expect(sandboxedRun.command.slice(-4)).toEqual([
+			workerdBinary(),
+			"serve",
+			"--experimental",
+			"/tmp/x/config.capnp",
+		]);
+		expect(JSON.stringify(sandboxedRun)).not.toContain(KEY);
+		const plain = workerdCommand("/tmp/x/config.capnp", { user: "", env });
+		expect(plain.command[0]).toBe(workerdBinary());
+		expect(JSON.stringify(plain)).not.toContain(KEY);
+		// the workflow checks that afora-app can run workerd before any run
+		const sandbox = (workflow.jobs.cell?.steps ?? []).find((s) =>
+			s.run?.includes("useradd"),
+		);
+		expect(sandbox?.run).toContain(
+			'run "$(bun examples/agent-built/scripts/code-mode.ts)" --version',
+		);
+		expect(text.slice(0, text.indexOf("\non:"))).toContain("workerd");
 	});
 
 	test("the files a run wrote are looked at for the key before the upload (#325)", async () => {

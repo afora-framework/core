@@ -23,11 +23,20 @@ export interface LoopInput {
 	readonly call: (
 		name: string,
 		args: Record<string, unknown>,
-	) => Promise<ToolResult>;
+	) => Promise<LoopToolResult>;
+}
+
+/**
+ * What a tool answered. `recorded` replaces the call in tool-calls.json:
+ * the calls an `execute_code` made, in place of the code (scripts/code-mode.ts).
+ */
+export interface LoopToolResult extends ToolResult {
+	readonly recorded?: readonly RecordedCall[];
 }
 
 export interface LoopResult {
 	readonly turns: number;
+	/** The calls in tool-calls.json: for a code mode run, the calls its code made. */
 	readonly calls: number;
 	/** end_turn, max-turns, max_tokens, refusal... */
 	readonly stop: string;
@@ -37,6 +46,8 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 	const { client, options, system, tools, brief, maxTurns, dir, call } = input;
 	const calls: RecordedCall[] = [];
 	const entries: TranscriptEntry[] = [];
+	// the calls each execute_code made, by tool_use id (usage.json)
+	const innerCalls = new Map<string, number>();
 	const transcript = join(dir, "transcript.jsonl");
 	const log = (entry: TranscriptEntry) => {
 		entries.push(entry);
@@ -108,11 +119,16 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 			for (const use of uses) {
 				const args = (use.input ?? {}) as Record<string, unknown>;
 				const result = await call(use.name, args);
-				calls.push({
-					tool: use.name,
-					arguments: args,
-					isError: result.isError,
-				});
+				if (result.recorded) {
+					calls.push(...result.recorded);
+					innerCalls.set(use.id, result.recorded.length);
+				} else {
+					calls.push({
+						tool: use.name,
+						arguments: args,
+						isError: result.isError,
+					});
+				}
 				results.push({
 					type: "tool_result",
 					tool_use_id: use.id,
@@ -134,7 +150,11 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 		);
 		await writeUsageJson(
 			dir,
-			usageReport(entries, { model: options.model, failed }),
+			usageReport(entries, {
+				model: options.model,
+				failed,
+				...(innerCalls.size > 0 ? { innerCalls } : {}),
+			}),
 		);
 	}
 }

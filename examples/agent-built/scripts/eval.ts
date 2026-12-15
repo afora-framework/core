@@ -28,10 +28,12 @@ import { holdsAll, writeResults } from "../eval/run.ts";
 import { buildBaselineRun } from "./build-baseline.ts";
 import { buildAgentRun, systemPrompt, toolsOf } from "./build-with-agent.ts";
 import { clientOrExit, stampOf, usageFields, usedSecret } from "./claude.ts";
+import { codeModeOf } from "./code-mode.ts";
 import { connectMcp } from "./mcp.ts";
 import {
 	baselineAnswerChars,
 	baselineTurns,
+	codeTurns,
 	estimateRun,
 	type Job,
 	jobName,
@@ -51,6 +53,14 @@ import { BASELINE_TOOL_DEFINITIONS } from "./workspace.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const ATTEMPTS = 3;
+
+/** An executor that runs nothing: the estimate reads the definition of execute_code, never calls it. */
+const NO_EXECUTOR = {
+	run: async () => ({
+		ok: false as const,
+		problem: { kind: "error" as const, message: "Not run." },
+	}),
+};
 
 /** The shape of each run of the plan, measured without calling a model. */
 async function rowsOf(plan: Plan): Promise<PlanRow[]> {
@@ -78,7 +88,12 @@ async function rowsOf(plan: Plan): Promise<PlanRow[]> {
 		try {
 			// brief 2 instructions: brief 3 ones are a sentence shorter
 			const system = await systemPrompt(mcp, db, undefined, plan.context);
-			const tools = JSON.stringify(await toolsOf(mcp));
+			// in code mode the one tool is execute_code, its description the declarations of the tools
+			const tools = JSON.stringify(
+				plan.context === "code"
+					? (await codeModeOf(mcp, NO_EXECUTOR, () => {})).definition
+					: await toolsOf(mcp),
+			);
 			fixedAfora.set(db, system.length + tools.length);
 		} finally {
 			await mcp.close();
@@ -92,7 +107,10 @@ async function rowsOf(plan: Plan): Promise<PlanRow[]> {
 			for (const side of plan.sides) {
 				const shape: RunShape =
 					side === "afora"
-						? { fixed: (fixedAfora.get(db) ?? 0) + text.length, turns }
+						? {
+								fixed: (fixedAfora.get(db) ?? 0) + text.length,
+								turns: plan.context === "code" ? codeTurns(turns) : turns,
+							}
 						: {
 								fixed:
 									baselineInstructions(db, brief).length +

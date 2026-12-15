@@ -18,6 +18,10 @@
  *   - priced as the output tokens at the output price, and the result tokens
  *     at the 5-minute cache-write price once, then the cache-read price for
  *     every later request of the run, which reads them again.
+ * An `execute_code` call (a code mode run) is priced as any other: the code
+ * it sends is its output, what the code returns its result; the tool calls
+ * the code made cost no tokens of their own and are counted apart
+ * (`innerCalls`, from the loop).
  * The tokens of the system prompt, the tool definitions and the brief, and the
  * responses that call no tool, belong to no call: the calls add up to less
  * than the run.
@@ -130,6 +134,8 @@ export interface ToolCallUsage {
 	/** How the result tokens were found: the growth of the next request, an estimate from the length, or never sent. */
 	readonly resultFrom: "delta" | "estimate" | "not sent";
 	readonly costUsd?: number;
+	/** For an `execute_code` call: the tool calls its code made, counted apart (their cost is in the result). */
+	readonly innerCalls?: number;
 }
 
 /** usage.json: the usage and cost of a run, and of each of its tool calls. */
@@ -140,6 +146,8 @@ export interface UsageReport {
 	/** Absent when a model of the run is not in the price table. */
 	readonly costUsd?: number;
 	readonly calls: readonly ToolCallUsage[];
+	/** In a code mode run: the tool calls the code of every `execute_code` made. */
+	readonly innerCalls?: number;
 }
 
 /** Characters per token when a run has no isolated result to measure it: what the runs of 2026-12-15 give. */
@@ -205,7 +213,16 @@ interface Request {
  */
 export function usageReport(
 	entries: readonly TranscriptEntry[],
-	{ model, failed = false }: { model: string; failed?: boolean },
+	{
+		model,
+		failed = false,
+		innerCalls,
+	}: {
+		model: string;
+		failed?: boolean;
+		/** The tool calls the code of each `execute_code` made, by tool_use id. */
+		innerCalls?: ReadonlyMap<string, number>;
+	},
 ): UsageReport {
 	const requests: Request[] = [];
 	entries.forEach((entry, index) => {
@@ -284,6 +301,9 @@ export function usageReport(
 				outputTokens: Math.round(output),
 				resultTokens: Math.round(result),
 				resultFrom,
+				...(innerCalls?.has(use.id)
+					? { innerCalls: innerCalls.get(use.id) as number }
+					: {}),
 				...(price
 					? {
 							costUsd: roundUsd(
@@ -303,6 +323,11 @@ export function usageReport(
 		usage,
 		...(cost !== undefined ? { costUsd: roundUsd(cost) } : {}),
 		calls,
+		...(innerCalls
+			? {
+					innerCalls: [...innerCalls.values()].reduce((a, b) => a + b, 0),
+				}
+			: {}),
 	};
 }
 
