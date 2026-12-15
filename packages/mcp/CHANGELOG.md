@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-rc.1 — 2026-12-15
 
 - `afora_spec_write` and `afora_spec_upsert` refuse a `generate` that is not a boolean before they write, so the spec on disk stays as it was. See the [root CHANGELOG](../../CHANGELOG.md).
 - `afora_catalog` returns `catalogIssues` and `replaced` with every answer and no longer lists them as sections; `section: "index"` with a `name` is an error. See the [root CHANGELOG](../../CHANGELOG.md).
