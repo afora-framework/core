@@ -3,8 +3,10 @@ name: Evaluate agent-built
 # The scripted evaluation of examples/agent-built (#325): N runs per side,
 # model, brief and database, made with the Claude API, then evaluated into
 # eval/RESULTS.md. Both sides by default; `sides` can name one (afora, say, to
-# compare a new release with the baseline runs already committed). A baseline's app.ts is code written by a model and the
-# evaluation runs it, so this workflow:
+# measure a new release of afora alone). Runs of one side are not a comparison:
+# eval/RESULTS.md puts runs of other checks, contexts or releases in other rows.
+# A baseline's app.ts is code written by a model and the evaluation runs it, so
+# this workflow:
 #   - starts only by hand (workflow_dispatch), never on a push or a pull request,
 #   - reads the repository and writes nothing to it (the runs come back as artifacts
 #     and a person opens the pull request that commits them),
@@ -266,9 +268,10 @@ jobs:
           SIDES: ${{ needs.plan.outputs.sides }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max_turns }}
+          CONTEXT: ${{ inputs.context }}
         run: |
           {
-            echo "Commit \`$(git rev-parse HEAD)\`, sides $SIDES, runs $RUNS, effort $EFFORT, max turns $MAX_TURNS."
+            echo "Commit \`$(git rev-parse HEAD)\`, sides $SIDES, runs $RUNS, effort $EFFORT, max turns $MAX_TURNS, context $CONTEXT."
             echo "Download the artifact, commit runs/, baseline/runs/ and eval/RESULTS.md together in a pull request."
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

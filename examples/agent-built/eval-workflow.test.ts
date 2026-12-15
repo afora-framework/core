@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { evaluateBaseline, metaOf } from "./eval/run.ts";
 import {
+	aforaVersion,
 	takeCredentials,
 	transcriptSha256,
 	writeRunJson,
@@ -217,6 +218,21 @@ describe("the workflow of the evaluation", () => {
 		expect(text).toContain("!examples/agent-built/**/transcript.jsonl");
 	});
 
+	test("says in the summary of the job what was run, the context included", () => {
+		const say = (workflow.jobs.evaluate?.steps ?? []).find(
+			(s) => (s as { name?: string }).name === "Say what was run",
+		);
+		expect(say?.env?.CONTEXT).toBe(["${{", "inputs.context", "}}"].join(" "));
+		expect(say?.run).toContain("context $CONTEXT");
+		expect(say?.run).toContain("GITHUB_STEP_SUMMARY");
+	});
+
+	test("does not present the runs of one side as a comparison with the baseline", () => {
+		const header = text.slice(0, text.indexOf("\non:"));
+		expect(header).not.toMatch(/compare[^\n]*\n?[^\n]*baseline/);
+		expect(header).toContain("Runs of one side are not a comparison");
+	});
+
 	test("splits the work by cell, inside the 6 hours of a job (#325)", () => {
 		const cell = workflow.jobs.cell as unknown as {
 			"timeout-minutes": number;
@@ -294,6 +310,72 @@ describe("the run.json of a scripted run", () => {
 			const meta = await metaOf(dir);
 			expect(meta.context).toBe("lean");
 			expect(meta.durationMs).toBe(270_000);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("the usage and cost of a run", () => {
+	test("run.json records the version of afora of the checkout, and the usage and cost once usage.json exists", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "afora-run-"));
+		try {
+			const base = {
+				brief: 2,
+				db: "memory",
+				model: "claude-sonnet-5-5",
+				effort: "high",
+			} as const;
+			const root = JSON.parse(
+				await readFile(resolve(import.meta.dir, "../../package.json"), "utf8"),
+			) as { version: string };
+			expect(aforaVersion()).toBe(root.version);
+			await writeRunJson(dir, base);
+			const before = JSON.parse(await Bun.file(join(dir, "run.json")).text());
+			expect(before.aforaVersion).toBe(root.version);
+			expect(before).not.toHaveProperty("usage");
+			expect(before).not.toHaveProperty("costUsd");
+			const usage = {
+				requests: 2,
+				inputTokens: 10,
+				outputTokens: 1000,
+				cacheWrite5mTokens: 100_000,
+				cacheWrite1hTokens: 0,
+				cacheReadTokens: 1_000_000,
+			};
+			await writeFile(
+				join(dir, "usage.json"),
+				JSON.stringify({
+					pricesAsOf: "x",
+					model: base.model,
+					usage,
+					costUsd: 0.36,
+					calls: [],
+				}),
+			);
+			await writeRunJson(dir, { ...base, stop: "end_turn" });
+			const json = JSON.parse(await Bun.file(join(dir, "run.json")).text());
+			expect(json).toMatchObject({ usage, costUsd: 0.36 });
+			const meta = await metaOf(dir);
+			expect(meta).toMatchObject({ aforaVersion: root.version, costUsd: 0.36 });
+			expect(meta.toolCosts).toEqual([]);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("an older run.json gives no version and no cost", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "afora-run-"));
+		try {
+			await writeFile(
+				join(dir, "run.json"),
+				JSON.stringify({ brief: 2, db: "memory", scripted: true }),
+			);
+			const meta = await metaOf(dir);
+			expect(meta).not.toHaveProperty("aforaVersion");
+			expect(meta).not.toHaveProperty("costUsd");
+			expect(meta).not.toHaveProperty("toolCosts");
+			expect(aforaVersion(join(dir, "run.json"))).toBe(undefined);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
