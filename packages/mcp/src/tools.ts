@@ -725,7 +725,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_validate",
 		description:
-			"Validates a spec without writing: `spec` as an object (a draft), as a string (the path of a spec file), or omitted (afora.json on disk). Returns { valid, issues, warnings }, each { path, code, message }; warnings never make it invalid. Every code: afora_docs reference/spec-issue-codes.",
+			"Validates a spec without writing: `spec` as an object (a draft), as a string (the path of a spec file), or omitted (afora.json on disk). Returns { valid, issues, warnings }, each { path, code, message, suggestion? }; warnings never make it invalid. Every code: afora_docs reference/spec-issue-codes.",
 		inputSchema: {
 			type: "object",
 			properties: {

@@ -145,6 +145,13 @@ describe("the short tool descriptions", () => {
 		}
 	});
 
+	test("afora_spec_validate names `suggestion` among the fields of an issue", () => {
+		const validate = tools.find((tool) => tool.name === "afora_spec_validate");
+		expect(validate?.description).toContain(
+			"each { path, code, message, suggestion? }",
+		);
+	});
+
 	test("what was cut from them is in the documentation afora_docs serves", async () => {
 		const docs = await docsText();
 		const missing = Object.entries(MOVED).flatMap(([tool, facts]) =>
