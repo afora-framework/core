@@ -21,6 +21,8 @@ interface Env {
 	readonly HOST: {
 		fetch(input: string, init?: RequestInit): Promise<Response>;
 	};
+	/** A random value the host wrote in the configuration: /health answers it, so the host knows it reached its own workerd. */
+	readonly NONCE: string;
 }
 
 /** What the host sends to start an execution. */
@@ -44,7 +46,7 @@ const unreachable: BindingOutcome = {
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
 		const url = new URL(request.url);
-		if (url.pathname === "/health") return new Response("ok");
+		if (url.pathname === "/health") return new Response(env.NONCE);
 		if (request.method !== "POST" || url.pathname !== "/run") {
 			return new Response("Not found", { status: 404 });
 		}

@@ -107,8 +107,18 @@ const freePort = (): number => {
 	return port;
 };
 
-/** The workerd configuration: the Worker, its Worker Loader, and the host as a service. */
-export function workerdConfig(port: number, hostPort: number): string {
+/**
+ * The workerd configuration: the Worker, its Worker Loader, the host as a
+ * service, and `nonce`, which /health answers so the host knows the workerd
+ * it reached on `port` is the one it started (the port is free when it is
+ * picked, and another run's workerd can take it before this one binds it).
+ */
+export function workerdConfig(
+	port: number,
+	hostPort: number,
+	nonce: string,
+): string {
+	if (!/^[0-9a-f-]+$/.test(nonce)) throw new Error("the nonce is a UUID");
 	return `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
@@ -120,7 +130,7 @@ const config :Workerd.Config = (
 const parent :Workerd.Worker = (
   modules = [ (name = "parent.js", esModule = embed "parent.js") ],
   compatibilityDate = "2026-11-01",
-  bindings = [ (name = "LOADER", workerLoader = ()), (name = "HOST", service = "host") ],
+  bindings = [ (name = "LOADER", workerLoader = ()), (name = "HOST", service = "host"), (name = "NONCE", text = "${nonce}") ],
 );
 `;
 }
@@ -160,17 +170,44 @@ const failure = (message: string): ExecutorOutcome => ({
 	problem: { kind: "error", message: `The executor failed: ${message}` },
 });
 
+/** What starts a process: `Bun.spawn` by default, a fake in a test. */
+export type Spawn = (
+	command: string[],
+	options: { env: Record<string, string> },
+) => Pick<Bun.Subprocess, "pid" | "kill" | "exitCode" | "exited"> & {
+	readonly stderr: ReadableStream<Uint8Array>;
+};
+
+const spawnWorkerd: Spawn = (command, { env }) =>
+	Bun.spawn(command, {
+		env,
+		stdin: "ignore",
+		stdout: "ignore",
+		stderr: "pipe",
+	});
+
 /**
  * Starts workerd with the Worker of scripts/code-mode-worker.ts, as `user`
  * (AFORA_EVAL_SANDBOX_USER by default), and gives an `Executor` that runs
  * code in it. Close it when the run ends.
+ *
+ * Run locally, workerd does not stop code that never yields (`while (true)
+ * {}`): when an execution is aborted (its time limit), the workerd that runs
+ * it is killed and the next execution starts a new one, so one execution
+ * that loops does not stall the ones after it.
  */
 export async function startWorkerd({
 	user = sandboxUser(),
 	startTimeoutMs = 20_000,
+	spawn = spawnWorkerd,
+	port: fixedPort,
 }: {
 	user?: string;
 	startTimeoutMs?: number;
+	/** How workerd is spawned (a test passes a fake). */
+	spawn?: Spawn;
+	/** The port workerd listens on; a free one by default (a test sets it). */
+	port?: number;
 } = {}): Promise<Workerd> {
 	const executions = new Map<string, ExecutorRequestBindings>();
 	const host = Bun.serve({
@@ -202,56 +239,101 @@ export async function startWorkerd({
 	const dir = await mkdtemp(join(tmpdir(), "afora-code-mode-"));
 	// the sandbox user reads the Worker and the configuration, never writes them
 	await chmod(dir, 0o755);
-	const port = freePort();
-	for (const [name, text] of [
-		["parent.js", await workerModule()],
-		["config.capnp", workerdConfig(port, host.port as number)],
-	] as const) {
-		await writeFile(join(dir, name), text);
-		await chmod(join(dir, name), 0o644);
+	const worker = await workerModule();
+	let command: readonly string[] = [];
+
+	interface Instance {
+		readonly child: ReturnType<Spawn>;
+		readonly base: string;
 	}
-	const spawn = workerdCommand(join(dir, "config.capnp"), { user });
-	const child = Bun.spawn(spawn.command, {
-		env: spawn.env,
-		stdin: "ignore",
-		stdout: "ignore",
-		stderr: "pipe",
-	});
-	let stderr = "";
-	void (async () => {
-		for await (const chunk of child.stderr) {
-			stderr = (stderr + new TextDecoder().decode(chunk)).slice(-4_000);
-		}
-	})().catch(() => {});
-	const close = async () => {
+	const stop = async (child: ReturnType<Spawn>) => {
 		kill(child, { user });
 		await Promise.race([child.exited, Bun.sleep(2_000)]);
+	};
+	const boot = async (): Promise<Instance> => {
+		const port = fixedPort ?? freePort();
+		const nonce = crypto.randomUUID();
+		for (const [name, text] of [
+			["parent.js", worker],
+			["config.capnp", workerdConfig(port, host.port as number, nonce)],
+		] as const) {
+			await writeFile(join(dir, name), text);
+			await chmod(join(dir, name), 0o644);
+		}
+		const started = workerdCommand(join(dir, "config.capnp"), { user });
+		command = started.command;
+		const child = spawn(started.command, { env: started.env });
+		let stderr = "";
+		void (async () => {
+			for await (const chunk of child.stderr) {
+				stderr = (stderr + new TextDecoder().decode(chunk)).slice(-4_000);
+			}
+		})().catch(() => {});
+		const base = `http://127.0.0.1:${port}`;
+		const deadline = Date.now() + startTimeoutMs;
+		for (;;) {
+			try {
+				const response = await fetch(`${base}/health`, {
+					signal: AbortSignal.timeout(2_000),
+				});
+				// another workerd on the port answers another nonce: not this one
+				if (response.ok && (await response.text()) === nonce) break;
+			} catch {}
+			if (child.exitCode !== null || Date.now() > deadline) {
+				await stop(child);
+				throw new Error(`workerd did not start: ${stderr.trim()}`);
+			}
+			await Bun.sleep(100);
+		}
+		return { child, base };
+	};
+
+	let current: Promise<Instance>;
+	try {
+		current = Promise.resolve(await boot());
+	} catch (error) {
+		host.stop(true);
+		await rm(dir, { recursive: true, force: true });
+		throw error;
+	}
+	const close = async () => {
+		await current.then(({ child }) => stop(child)).catch(() => {});
 		host.stop(true);
 		await rm(dir, { recursive: true, force: true });
 	};
 
-	const base = `http://127.0.0.1:${port}`;
-	const deadline = Date.now() + startTimeoutMs;
-	for (;;) {
-		try {
-			const response = await fetch(`${base}/health`, {
-				signal: AbortSignal.timeout(2_000),
-			});
-			if (response.ok) break;
-		} catch {}
-		if (child.exitCode !== null || Date.now() > deadline) {
-			await close();
-			throw new Error(`workerd did not start: ${stderr.trim()}`);
-		}
-		await Bun.sleep(100);
-	}
-
 	const executor: Executor = {
 		async run(request) {
+			let instance: Instance;
+			try {
+				instance = await current;
+			} catch (error) {
+				// the last restart failed: try once more
+				current = boot();
+				try {
+					instance = await current;
+				} catch {
+					return failure(
+						`workerd did not start again: ${(error as Error).message}`,
+					);
+				}
+			}
 			const id = crypto.randomUUID();
 			executions.set(id, request.bindings);
+			// an execution aborted while it runs (its time limit) may still be
+			// running, as a loop workerd does not stop: the workerd is replaced at
+			// once, before the next execution can be sent to it
+			let running = true;
+			const replace = () => {
+				if (!running) return;
+				running = false;
+				current = stop(instance.child).then(boot);
+				// a failed restart is reported by the next execution, not as unhandled
+				current.catch(() => {});
+			};
+			request.signal.addEventListener("abort", replace, { once: true });
 			try {
-				const response = await fetch(`${base}/run`, {
+				const response = await fetch(`${instance.base}/run`, {
 					method: "POST",
 					headers: { "content-type": "application/json" },
 					body: JSON.stringify({
@@ -268,16 +350,24 @@ export async function startWorkerd({
 				return (await response.json()) as ExecutorOutcome;
 			} catch {
 				return failure(
-					child.exitCode !== null
-						? `workerd exited (${child.exitCode}).`
+					instance.child.exitCode !== null
+						? `workerd exited (${instance.child.exitCode}).`
 						: "workerd did not answer.",
 				);
 			} finally {
+				running = false;
+				request.signal.removeEventListener("abort", replace);
 				executions.delete(id);
 			}
 		},
 	};
-	return { executor, command: spawn.command, close };
+	return {
+		executor,
+		get command() {
+			return command;
+		},
+		close,
+	};
 }
 
 type ExecutorRequestBindings = Parameters<Executor["run"]>[0]["bindings"];

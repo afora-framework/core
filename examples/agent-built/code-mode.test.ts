@@ -301,6 +301,55 @@ describe("execute_code over the afora MCP server", () => {
 		}
 	}, 60_000);
 
+	test("an execution that never ends does not stall the next one: its workerd is replaced", async () => {
+		const dir = join(ROOT, "loop");
+		await mkdir(dir, { recursive: true });
+		const mcp = await connectMcp(dir, "memory");
+		const own = await startWorkerd({ user: "" });
+		try {
+			const code = await codeModeOf(mcp, own.executor, () => {}, {
+				timeMs: 1_000,
+			});
+			const looped = await code.run({ code: "while (true) {}" });
+			expect(JSON.parse(looped.content[0]?.text ?? "{}").type).toBe(
+				"urn:afora:code-mode:time",
+			);
+			const next = await code.run({ code: "return 1 + 1;" });
+			expect(next.isError).toBeFalsy();
+			expect(next.content[0]?.text).toContain("2");
+		} finally {
+			await own.close();
+			await mcp.close();
+		}
+	}, 60_000);
+
+	test("does not take another workerd on its port for its own", async () => {
+		const dir = join(ROOT, "port");
+		await mkdir(dir, { recursive: true });
+		const mcp = await connectMcp(dir, "memory");
+		const first = await startWorkerd({ user: "" });
+		try {
+			const config = await readFile(first.command.at(-1) ?? "", "utf8");
+			const port = Number(
+				/address = "127\.0\.0\.1:(\d+)", http = \(\), service/.exec(
+					config,
+				)?.[1],
+			);
+			expect(port).toBeGreaterThan(0);
+			// a second workerd given the same port cannot bind it, and the first
+			// one answers /health with its own nonce: the second does not start
+			await expect(
+				startWorkerd({ user: "", port, startTimeoutMs: 5_000 }),
+			).rejects.toThrow("workerd did not start");
+			const code = await codeModeOf(mcp, first.executor, () => {});
+			const result = await code.run({ code: "return 40 + 2;" });
+			expect(result.content[0]?.text).toContain("42");
+		} finally {
+			await first.close();
+			await mcp.close();
+		}
+	}, 60_000);
+
 	test("gives the code the message of a tool that fails as plain text", async () => {
 		expect(asMcpResult({ isError: false, text: '{"ok":1}' })).toEqual({
 			content: [{ type: "text", text: '{"ok":1}' }],

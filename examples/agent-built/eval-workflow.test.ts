@@ -10,7 +10,12 @@ import {
 	transcriptSha256,
 	writeRunJson,
 } from "./scripts/claude.ts";
-import { workerdBinary, workerdCommand } from "./scripts/code-mode.ts";
+import {
+	type Spawn,
+	startWorkerd,
+	workerdBinary,
+	workerdCommand,
+} from "./scripts/code-mode.ts";
 import { filesHolding } from "./scripts/eval.ts";
 import { childEnv, sandboxed } from "./scripts/sandbox.ts";
 import { baselineTools } from "./scripts/workspace.ts";
@@ -561,6 +566,54 @@ export default { fetch: () => new Response("ok") };
 			'run "$(bun examples/agent-built/scripts/code-mode.ts)" --version',
 		);
 		expect(text.slice(0, text.indexOf("\non:"))).toContain("workerd");
+	});
+
+	test("startWorkerd spawns workerd as the sandbox user, with the allow-listed environment, by default", async () => {
+		const saved = {
+			user: process.env.AFORA_EVAL_SANDBOX_USER,
+			key: process.env.ANTHROPIC_API_KEY,
+		};
+		process.env.AFORA_EVAL_SANDBOX_USER = "afora-app";
+		process.env.ANTHROPIC_API_KEY = KEY;
+		const spawned: { command: string[]; env: Record<string, string> }[] = [];
+		// a workerd that exits at once: startWorkerd gives up, after spawning it
+		const spawn: Spawn = (command, { env }) => {
+			spawned.push({ command, env });
+			return {
+				pid: 2 ** 22 + 1,
+				kill() {},
+				exitCode: 1,
+				exited: Promise.resolve(1),
+				stderr: new Response("").body as ReadableStream<Uint8Array>,
+			} as unknown as ReturnType<Spawn>;
+		};
+		try {
+			await expect(
+				startWorkerd({ spawn, startTimeoutMs: 1_000 }),
+			).rejects.toThrow("workerd did not start");
+		} finally {
+			for (const [name, value] of [
+				["AFORA_EVAL_SANDBOX_USER", saved.user],
+				["ANTHROPIC_API_KEY", saved.key],
+			] as const) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		}
+		expect(spawned).toHaveLength(1);
+		const [run] = spawned;
+		expect(run?.command.slice(0, 7)).toEqual([
+			"sudo",
+			"-n",
+			"-u",
+			"afora-app",
+			"--",
+			"/usr/bin/env",
+			"-i",
+		]);
+		expect(run?.command.slice(-3, -1)).toEqual(["serve", "--experimental"]);
+		expect(run?.command.at(-4)).toBe(workerdBinary());
+		expect(JSON.stringify(run)).not.toContain(KEY);
 	});
 
 	test("the files a run wrote are looked at for the key before the upload (#325)", async () => {
