@@ -35,12 +35,18 @@ const BUDGET = {
 		afora_docs: 165,
 	} as Record<string, number>,
 	instructions: 110,
+	/**
+	 * The instructions of a server started with `--app`: one sentence more,
+	 * telling an agent to write TypeScript and not an afora.json.
+	 */
+	instructionsWithApp: 150,
 	resources: {
 		"afora://spec/schema": 40_000,
 		"afora://catalog": 8_800,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
-		// which beta 6 had left out and beta 5 said.
+		// which beta 6 had left out and beta 5 said. The guide is the same for
+		// every project, so a spec project pays these tokens too.
 		"afora://spec/guide": 1_680,
 	} as Record<string, number>,
 	/** Every tool definition together. */
@@ -50,6 +56,8 @@ const BUDGET = {
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	leanCall: 4_450,
+	/** The lean call of a server started with `--app`. */
+	leanCallWithApp: 4_500,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -109,6 +117,51 @@ describe("the context the server costs an agent", async () => {
 	});
 });
 
+describe("the context the server costs an agent on a project written in code (--app)", async () => {
+	const plain: ContextMeasure = await measureContext();
+	const measure: ContextMeasure = await measureContext(undefined, {
+		app: "src/app.ts#App",
+	});
+	const instructions = (of: ContextMeasure) =>
+		of.items.find((item) => item.kind === "instructions");
+
+	test("the instructions say to stay in code, within their budget", () => {
+		const text = measure.texts["instructions:instructions"] ?? "";
+		expect(text).toContain("written in code (--app)");
+		expect(text).toContain("do not create an afora.json");
+		const tokens = instructions(measure)?.tokens ?? 0;
+		expect(
+			`instructions with --app: ${tokens} tokens, budget ${BUDGET.instructionsWithApp}`,
+		).toBe(
+			`instructions with --app: ${Math.min(tokens, BUDGET.instructionsWithApp)} tokens, budget ${BUDGET.instructionsWithApp}`,
+		);
+	});
+
+	test("a spec project does not get the --app sentence in its instructions", () => {
+		expect(plain.texts["instructions:instructions"]).not.toContain("--app");
+		expect(instructions(plain)?.tokens ?? 0).toBeLessThan(
+			instructions(measure)?.tokens ?? 0,
+		);
+	});
+
+	test("the rest keeps the budgets of a spec project", () => {
+		const over = measure.items.flatMap((item) => {
+			if (item.kind === "instructions") return [];
+			const limit = limitOf(item);
+			return limit !== undefined && item.tokens > limit
+				? [`${item.kind} ${item.name}: ${item.tokens} tokens, budget ${limit}`]
+				: [];
+		});
+		expect(over).toEqual([]);
+		// The lean call pays the instructions with --app, not those of a spec project.
+		expect(
+			`lean call with --app: ${measure.leanCall.tokens} tokens, budget ${BUDGET.leanCallWithApp}`,
+		).toBe(
+			`lean call with --app: ${Math.min(measure.leanCall.tokens, BUDGET.leanCallWithApp)} tokens, budget ${BUDGET.leanCallWithApp}`,
+		);
+	});
+});
+
 /**
  * The same, on SAMPLE_PROJECT: a spec, and the packages a real project adds
  * to the catalog (@afora/drizzle, @afora/hono, @afora/ws, @afora/mail), found
@@ -116,6 +169,9 @@ describe("the context the server costs an agent", async () => {
  * not depend on the project and keep the budgets above; what an agent reads
  * first through the tools grows with it and has its own.
  */
+// The packages of the sample are the live package.json of packages/drizzle,
+// hono, ws and mail (see writeSample): a change to their `afora` catalog field
+// changes these measures, and afora_catalog has about 1% of headroom.
 const SAMPLE_BUDGET = {
 	calls: {
 		afora_catalog: 9_850,

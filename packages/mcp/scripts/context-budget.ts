@@ -120,7 +120,13 @@ const SAMPLE_CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
 const callName = (name: string, args: Record<string, unknown>) =>
 	Object.keys(args).length === 0 ? name : `${name} ${JSON.stringify(args)}`;
 
-/** Writes `sample` into `dir`: its files, and its packages' package.json under node_modules. */
+/**
+ * Writes `sample` into `dir`: its files, and its packages' package.json under
+ * node_modules. Those manifests are the live ones of this repository, so a
+ * change to the `afora` catalog field of packages/drizzle, hono, ws or mail
+ * changes what the sample measures, and can cross the budgets of
+ * tests/context-budget.test.ts (SAMPLE_BUDGET): raise them on purpose then.
+ */
 async function writeSample(dir: string, sample: SampleProject): Promise<void> {
 	for (const [path, text] of Object.entries(sample.files)) {
 		await mkdir(dirname(join(dir, path)), { recursive: true });
@@ -147,10 +153,12 @@ async function writeSample(dir: string, sample: SampleProject): Promise<void> {
 
 /**
  * What a client of a server receives, measured: on an empty project, or on
- * `sample` (with discovery on, as an agent's server runs).
+ * `sample` (with discovery on, as an agent's server runs). `app` starts the
+ * server as `--app` does, which adds to its instructions.
  */
 export async function measureContext(
 	sample?: SampleProject,
+	options: { readonly app?: string } = {},
 ): Promise<ContextMeasure> {
 	const dir = await mkdtemp(join(tmpdir(), "afora-context-"));
 	try {
@@ -158,6 +166,7 @@ export async function measureContext(
 		const server = await createServer({
 			project: dir,
 			discover: sample !== undefined,
+			...(options.app === undefined ? {} : { app: options.app }),
 		});
 		const [clientTransport, serverTransport] =
 			InMemoryTransport.createLinkedPair();
