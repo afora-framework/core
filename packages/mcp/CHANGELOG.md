@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `afora_spec_write` and `afora_spec_upsert` refuse a `generate` that is not a boolean before they write, so the spec on disk stays as it was. See the [root CHANGELOG](../../CHANGELOG.md).
+- `afora_catalog` returns `catalogIssues` and `replaced` with every answer and no longer lists them as sections; `section: "index"` with a `name` is an error. See the [root CHANGELOG](../../CHANGELOG.md).
+- The guide says again that a project written in code (`--app`) gets TypeScript and no `afora.json`, and the instructions of a server started with `--app` say so; it also says that `"key": "id"` in `owner` is not for `create` or `register`, and that `invalid_comparison` is thrown while the steps run. See the [root CHANGELOG](../../CHANGELOG.md).
+- The context budget also measures a project that is not empty (`scripts/context-budget.ts --sample`) and a server started with `--app`. See the [root CHANGELOG](../../CHANGELOG.md).
+- The notes of 27.1.0-beta.6 in the root CHANGELOG are corrected: the size of the tool definitions that shipped and the comparison of the context, like with like.
+
 ## 27.1.0-beta.6 — 2026-12-15
 
 - `afora_schema` (new, read-only): the JSON Schema of `afora.json`, or of one kind of declaration. `afora_spec_validate`, `afora_spec_write` and `afora_spec_upsert` take `spec` and `declaration` as any JSON object instead of inlining that schema, and validate them as before. See the [root CHANGELOG](../../CHANGELOG.md).
