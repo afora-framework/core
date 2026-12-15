@@ -6,10 +6,14 @@
  *   transcript.jsonl   every message of the conversation, one per line
  *   tool-calls.json    the tool calls, in order (what scripts/replay.ts replays)
  *   prompts.md         the system prompt and the first message, as sent
- *   run.json           the brief, model, effort and database of the run
+ *   run.json           the brief, model, effort, database and context of the run, and when it started and finished
  *   afora.json, src/domain/   the spec and the generated code
  *
- *   bun scripts/build-with-agent.ts [--runs 5] [--brief 2] [--db memory|sqlite] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
+ *   bun scripts/build-with-agent.ts [--runs 5] [--brief 2] [--db memory|sqlite] [--context full|lean] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
+ *
+ * --context is what the system prompt carries besides the instructions: `full`
+ * (the default, as every run before it) the guide and the whole catalog, `lean`
+ * the guide alone, the agent reading the catalog by section through the tools.
  *
  * scripts/eval.ts runs it for N runs per model, brief and database.
  */
@@ -36,15 +40,27 @@ import { briefText, type Db, isDb, writeDbModule } from "./storage.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 
-/** The system prompt: the instructions, then the guide and the catalog of the server. */
+/** What the system prompt carries besides the instructions: the guide and the catalog, or the guide alone. */
+export type Context = "full" | "lean";
+export const CONTEXTS: readonly Context[] = ["full", "lean"];
+export const isContext = (value: unknown): value is Context =>
+	CONTEXTS.includes(value as Context);
+
+/**
+ * The system prompt: the instructions, then the guide and, with `full` (the
+ * default), the catalog of the server.
+ */
 export async function systemPrompt(
 	mcp: McpSession,
 	db: Db = "memory",
 	brief: BriefVersion = CURRENT_BRIEF,
+	context: Context = "full",
 ): Promise<string> {
 	const guide = await mcp.readResource("afora://spec/guide");
+	const prompt = `${agentInstructions(db, brief)}\n\n<resource uri="afora://spec/guide">\n${guide}\n</resource>`;
+	if (context === "lean") return prompt;
 	const catalog = await mcp.readResource("afora://catalog");
-	return `${agentInstructions(db, brief)}\n\n<resource uri="afora://spec/guide">\n${guide}\n</resource>\n\n<resource uri="afora://catalog">\n${catalog}\n</resource>`;
+	return `${prompt}\n\n<resource uri="afora://catalog">\n${catalog}\n</resource>`;
 }
 
 export async function toolsOf(
@@ -67,11 +83,13 @@ export interface AgentRun {
 	readonly brief: BriefVersion;
 	readonly db: Db;
 	readonly maxTurns: number;
+	/** `full` by default. */
+	readonly context?: Context;
 }
 
 export async function buildAgentRun(
 	client: Anthropic,
-	{ options, brief: version, db, maxTurns }: AgentRun,
+	{ options, brief: version, db, maxTurns, context = "full" }: AgentRun,
 	dir: string,
 ): Promise<{ turns: number; calls: number; stop: string }> {
 	await mkdir(dir, { recursive: true });
@@ -81,15 +99,22 @@ export async function buildAgentRun(
 		`${JSON.stringify({ extends: "../../tsconfig.json", include: ["src"] }, null, "\t")}\n`,
 	);
 	const brief = await briefText(version, db);
-	await writeRunJson(dir, { brief: version, db, ...options });
+	const startedAt = new Date().toISOString();
+	await writeRunJson(dir, {
+		brief: version,
+		db,
+		...options,
+		context,
+		startedAt,
+	});
 	if (db === "sqlite") await writeDbModule(dir);
 	const mcp = await connectMcp(dir, db);
 	try {
-		const system = await systemPrompt(mcp, db, version);
+		const system = await systemPrompt(mcp, db, version, context);
 		const tools = await toolsOf(mcp);
 		await writeFile(
 			join(dir, "prompts.md"),
-			`# Prompts\n\nModel \`${options.model}\`, effort \`${options.effort}\`, run by \`scripts/build-with-agent.ts\`.\n\n## System\n\n${system}\n\n## User\n\n${brief}\n`,
+			`# Prompts\n\nModel \`${options.model}\`, effort \`${options.effort}\`, context \`${context}\`, run by \`scripts/build-with-agent.ts\`.\n\n## System\n\n${system}\n\n## User\n\n${brief}\n`,
 		);
 		const result = await toolLoop({
 			client,
@@ -105,6 +130,9 @@ export async function buildAgentRun(
 			brief: version,
 			db,
 			...options,
+			context,
+			startedAt,
+			finishedAt: new Date().toISOString(),
 			stop: result.stop,
 		});
 		return result;
@@ -120,6 +148,7 @@ if (import.meta.main) {
 			runs: { type: "string", default: "5" },
 			brief: { type: "string", default: String(CURRENT_BRIEF) },
 			db: { type: "string", default: "memory" },
+			context: { type: "string", default: "full" },
 			model: { type: "string" },
 			effort: { type: "string" },
 			"max-turns": { type: "string", default: "60" },
@@ -135,16 +164,19 @@ if (import.meta.main) {
 	if (!isBriefVersion(brief)) throw new Error("--brief must be 1, 2 or 3.");
 	if (!isDb(values.db)) throw new Error("--db must be memory or sqlite.");
 	const db = values.db;
+	if (!isContext(values.context))
+		throw new Error("--context must be full or lean.");
+	const context = values.context;
 
 	for (const name of runNames(count)) {
 		const dir = join(ROOT, "runs", name);
 		console.log(
-			`runs/${name}: building brief ${brief} (${db}) with ${options.model} (${options.effort})...`,
+			`runs/${name}: building brief ${brief} (${db}, ${context} context) with ${options.model} (${options.effort})...`,
 		);
 		try {
 			const { turns, calls, stop } = await buildAgentRun(
 				client,
-				{ options, brief, db, maxTurns },
+				{ options, brief, db, maxTurns, context },
 				dir,
 			);
 			console.log(

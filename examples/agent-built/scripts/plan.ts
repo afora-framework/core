@@ -11,6 +11,7 @@ import {
 	CURRENT_BRIEF,
 	isBriefVersion,
 } from "../eval/invariants.ts";
+import { type Context, isContext } from "./build-with-agent.ts";
 import { DEFAULT_EFFORT, DEFAULT_MODEL, type ModelOptions } from "./claude.ts";
 import type { Db } from "./storage.ts";
 import { isDb } from "./storage.ts";
@@ -27,6 +28,8 @@ export interface Plan {
 	readonly dbs: readonly Db[];
 	readonly sides: readonly Side[];
 	readonly effort: ModelOptions["effort"];
+	/** What the system prompt of an afora run carries besides the instructions: `full` (guide and catalog) or `lean` (guide). */
+	readonly context: Context;
 	readonly maxTurns: number;
 	/** How many runs are made at the same time. */
 	readonly parallel: number;
@@ -61,7 +64,7 @@ function positive(name: string, value: string): number {
 	return number;
 }
 
-export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--max-turns 60] [--parallel 4] [--dry-run] [--no-eval]`;
+export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--context full|lean] [--max-turns 60] [--parallel 4] [--dry-run] [--no-eval]`;
 
 /**
  * The plan of `args` (the arguments after the script). Defaults: 20 runs,
@@ -82,6 +85,7 @@ export function planOf(
 			db: { type: "string", default: "memory" },
 			sides: { type: "string", default: SIDES.join(",") },
 			effort: { type: "string" },
+			context: { type: "string", default: "full" },
 			"max-turns": { type: "string", default: "60" },
 			parallel: { type: "string", default: "4" },
 			"dry-run": { type: "boolean", default: false },
@@ -116,6 +120,9 @@ export function planOf(
 	if (!EFFORTS.includes(effort as ModelOptions["effort"])) {
 		throw new Error(`Unknown effort "${effort}".`);
 	}
+	if (!isContext(values.context)) {
+		throw new Error(`--context takes full or lean, not "${values.context}".`);
+	}
 	if (models.length === 0 || briefs.length === 0 || dbs.length === 0) {
 		throw new Error("--models, --briefs and --db need at least one value.");
 	}
@@ -128,6 +135,7 @@ export function planOf(
 		dbs: unique(dbs as Db[]),
 		sides: unique(sides as Side[]),
 		effort: effort as ModelOptions["effort"],
+		context: values.context,
 		maxTurns: positive("max-turns", values["max-turns"]),
 		parallel: positive("parallel", values.parallel),
 		dryRun: values["dry-run"],
@@ -294,6 +302,7 @@ export function planText(plan: Plan, rows: readonly PlanRow[]): string {
 		`  db       ${plan.dbs.join(", ")}`,
 		`  sides    ${plan.sides.join(", ")}`,
 		`  effort   ${plan.effort}, at most ${plan.maxTurns} turns per afora run, ${plan.parallel} runs at a time`,
+		`  context  ${plan.context} (afora runs: ${plan.context === "full" ? "the guide and the catalog" : "the guide"} in the system prompt)`,
 		"",
 		"By side, brief and database, over every model:",
 		...lines.map((line) => `  ${line}`),

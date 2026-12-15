@@ -60,7 +60,8 @@ export async function buildBaselineRun(
 	);
 	const brief = await briefText(version, db);
 	const system = baselineInstructions(db, version);
-	await writeRunJson(dir, { brief: version, db, ...options });
+	const startedAt = new Date().toISOString();
+	await writeRunJson(dir, { brief: version, db, ...options, startedAt });
 	await writeFile(
 		join(dir, "prompts.md"),
 		`# Prompts\n\nModel \`${options.model}\`, effort \`${options.effort}\`, run by \`scripts/build-baseline.ts\`.\n\n## System\n\n${system}\n\n## Tools\n\n${BASELINE_TOOL_DEFINITIONS.map((tool) => `- \`${tool.name}\`: ${tool.description}`).join("\n")}\n\n## User\n\n${brief}\n`,
@@ -80,6 +81,8 @@ export async function buildBaselineRun(
 		brief: version,
 		db,
 		...options,
+		startedAt,
+		finishedAt: new Date().toISOString(),
 		stop: wrote ? result.stop : `${result.stop}, no app.ts`,
 	});
 	return { ...result, wrote };

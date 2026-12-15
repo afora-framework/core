@@ -157,12 +157,13 @@ The flags of [scripts/eval.ts](scripts/eval.ts) (`bun run eval:all -- ...` in th
 | `--db`        | `memory`                                   | `memory`, `sqlite`, or both                               |
 | `--sides`     | `afora,baseline`                           | which sides to run                                        |
 | `--effort`    | `AFORA_EVAL_EFFORT`, else `high`           | the effort of adaptive thinking                           |
+| `--context`   | `full`                                     | an afora run's prompt: `full` (guide and catalog) or `lean` (guide) |
 | `--max-turns` | `60`                                       | the turns an afora run may take                           |
 | `--parallel`  | `4`                                        | runs made at the same time                                |
 | `--dry-run`   |                                            | print the plan and the estimate, call nothing             |
 | `--no-eval`   |                                            | make the runs, do not evaluate them (then `bun run eval`) |
 
-Each run gets its own directory, `runs/<stamp>-<model>-b<brief>-<db>-<n>` (afora) or `baseline/runs/...`, whose `run.json` records the brief, the database, the model, the effort, how the run stopped and `"scripted": true`. A run that hits an API error (the API answered with one, or could not be reached) is started again from scratch, up to three times, then left out and listed at the end. Any other failure keeps the run, with the error in its `run.json`, and it fails every invariant; so does a run that ends without a working app (cut off, no app.ts, a spec that does not generate), and one whose evaluation takes more than 120 seconds (`AFORA_EVAL_TIMEOUT_MS`).
+Each run gets its own directory, `runs/<stamp>-<model>-b<brief>-<db>-<n>` (afora) or `baseline/runs/...`, whose `run.json` records the brief, the database, the model, the effort, the context of an afora run (`"context"`: `full` or `lean`; a run made before it names none and counts as `full`), when the run started and finished (`"startedAt"`, `"finishedAt"`, ISO times, on both sides), how the run stopped and `"scripted": true`. [eval/RESULTS.md](eval/RESULTS.md) groups the runs by context too, and gives the duration of each run and the median of each group (`—` for the runs made before these fields). A run that hits an API error (the API answered with one, or could not be reached) is started again from scratch, up to three times, then left out and listed at the end. Any other failure keeps the run, with the error in its `run.json`, and it fails every invariant; so does a run that ends without a working app (cut off, no app.ts, a spec that does not generate), and one whose evaluation takes more than 120 seconds (`AFORA_EVAL_TIMEOUT_MS`).
 
 ### Where it runs, and what reaches the code a model wrote
 
@@ -178,6 +179,7 @@ One run at a time, in this directory:
 ```bash
 bun run build:agent -- --runs 5 --brief 3 --db sqlite      # runs/<timestamp>-<n>/: transcript.jsonl, tool-calls.json, prompts.md, run.json, afora.json, src/
 bun run build:baseline -- --runs 5 --brief 3 --db sqlite   # baseline/runs/<timestamp>-<n>/: transcript.jsonl, tool-calls.json, prompts.md, run.json, app.ts
+bun run build:agent -- --runs 5 --context lean            # the guide alone in the prompt, the catalog read through the tools
 bun run eval                                               # writes eval/RESULTS.md
 ```
 

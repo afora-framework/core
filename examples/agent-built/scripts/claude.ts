@@ -119,6 +119,11 @@ export interface ScriptedRunJson {
 	readonly effort: string;
 	/** Why the model stopped (afora runs), or why no app was written (baselines). */
 	readonly stop?: string;
+	/** What an afora run was given in its prompt: the guide and the catalog (`full`) or the guide (`lean`). */
+	readonly context?: "full" | "lean";
+	/** When the making of the run started and finished, as ISO times. */
+	readonly startedAt?: string;
+	readonly finishedAt?: string;
 }
 
 /** The SHA-256 of the run's transcript.jsonl, or undefined when it has none. */
@@ -140,12 +145,13 @@ export async function writeRunJson(
 	dir: string,
 	run: ScriptedRunJson,
 ): Promise<void> {
-	const { brief, db, model, effort, stop } = run;
+	const { brief, db, model, effort, stop, context, startedAt, finishedAt } =
+		run;
 	// the transcript can be too large for git: run.json keeps its hash, so a
 	// transcript kept elsewhere (a workflow artifact, a release asset) can be checked
 	const sha = await transcriptSha256(dir);
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(stop ? { stop } : {}), ...(sha ? { transcriptSha256: sha } : {}) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(sha ? { transcriptSha256: sha } : {}) })}\n`,
 	);
 }

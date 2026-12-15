@@ -51,6 +51,11 @@ on:
         description: Turns a run may take at most
         type: string
         default: "60"
+      context:
+        description: What an afora run gets in its prompt besides the instructions (full is the guide and the catalog, lean the guide)
+        type: choice
+        options: [full, lean]
+        default: full
 
 permissions:
   contents: read
@@ -168,6 +173,7 @@ jobs:
           RUNS: ${{ inputs.runs }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max_turns }}
+          CONTEXT: ${{ inputs.context }}
           MODEL: ${{ matrix.cell.model }}
           BRIEF: ${{ matrix.cell.brief }}
           DB: ${{ matrix.cell.db }}
@@ -175,7 +181,7 @@ jobs:
           SIDES: ${{ needs.plan.outputs.sides }}
         # --no-eval: the runs are evaluated once, by the last job, which has no key;
         # the script writes .tmp/secret-scan-clean once what the runs wrote holds no key
-        run: bun scripts/eval.ts --runs "$RUNS" --models "$MODEL" --briefs "$BRIEF" --db "$DB" --sides "$SIDES" --effort "$EFFORT" --max-turns "$MAX_TURNS" --no-eval
+        run: bun scripts/eval.ts --runs "$RUNS" --models "$MODEL" --briefs "$BRIEF" --db "$DB" --sides "$SIDES" --effort "$EFFORT" --context "$CONTEXT" --max-turns "$MAX_TURNS" --no-eval
       - name: Stop what model-written code left running
         if: ${{ always() }}
         run: sudo pkill -KILL -u afora-app || true
