@@ -58,8 +58,8 @@ export interface RunMeta {
 	readonly scripted: boolean;
 	/** Why the making of the run failed, other than an API error (the run fails every invariant). */
 	readonly failure?: string;
-	/** What an afora run was given in its prompt (`"context"`): `full` (guide and catalog) when it names none. */
-	readonly context?: "full" | "lean";
+	/** What an afora run was given in its prompt (`"context"`): `full` (guide and catalog) when it names none; `code` is the guide in code mode. */
+	readonly context?: "full" | "lean" | "code";
 	/** How long the making of the run took, from `startedAt` to `finishedAt`, when it records both. */
 	readonly durationMs?: number;
 	/** The version of afora the run was made with (`"aforaVersion"`), when it says. */
@@ -68,6 +68,12 @@ export interface RunMeta {
 	readonly costUsd?: number;
 	/** The cost of each tool call, from the run's usage.json, when it has one. */
 	readonly toolCosts?: readonly ToolCost[];
+	/** The requests to the model (`usage.requests` of its run.json), when it records its usage. */
+	readonly modelCalls?: number;
+	/** The tool calls of its tool-calls.json (for a code mode run, the calls its code made), when it has one. */
+	readonly toolCalls?: number;
+	/** The `urn:afora:code-mode:*` problems of a code mode run (`codeMode.problems` of its run.json). */
+	readonly codeModeProblems?: number;
 }
 
 /** One tool call of a run and what it cost (scripts/usage.ts). */
@@ -115,7 +121,9 @@ export async function metaOf(dir: string): Promise<RunMeta> {
 		...(typeof json.effort === "string" ? { effort: json.effort } : {}),
 		scripted: json.scripted === true,
 		...(typeof json.error === "string" ? { failure: json.error } : {}),
-		...(json.context === "full" || json.context === "lean"
+		...(json.context === "full" ||
+		json.context === "lean" ||
+		json.context === "code"
 			? { context: json.context }
 			: {}),
 		...durationOf(json.startedAt, json.finishedAt),
@@ -124,8 +132,57 @@ export async function metaOf(dir: string): Promise<RunMeta> {
 			: {}),
 		...(typeof json.costUsd === "number" ? { costUsd: json.costUsd } : {}),
 		...(await toolCostsOf(dir)),
+		...modelCallsOf(json.usage),
+		...(await toolCallsOf(dir)),
+		...codeModeProblemsOf(json.codeMode),
 	};
 }
+
+/** `{ modelCalls }` from the `usage` of a run.json, or nothing. */
+function modelCallsOf(usage: unknown): { modelCalls?: number } {
+	const requests = (usage as { requests?: unknown } | undefined)?.requests;
+	return typeof requests === "number" ? { modelCalls: requests } : {};
+}
+
+/** `{ toolCalls }`: the tool calls of a run's tool-calls.json (a resource read is none), or nothing. */
+async function toolCallsOf(dir: string): Promise<{ toolCalls?: number }> {
+	const file = join(dir, "tool-calls.json");
+	if (!existsSync(file)) return {};
+	try {
+		const calls = JSON.parse(await readFile(file, "utf8")) as unknown[];
+		return {
+			toolCalls: calls.filter(
+				(call) => typeof call === "object" && call !== null && "tool" in call,
+			).length,
+		};
+	} catch {
+		return {};
+	}
+}
+
+/** `{ codeModeProblems }` from the `codeMode` of a run.json, or nothing. */
+function codeModeProblemsOf(codeMode: unknown): { codeModeProblems?: number } {
+	const problems = (codeMode as { problems?: unknown } | undefined)?.problems;
+	if (typeof problems !== "object" || problems === null) return {};
+	return {
+		codeModeProblems: Object.values(problems).reduce<number>(
+			(sum, count) => sum + (typeof count === "number" ? count : 0),
+			0,
+		),
+	};
+}
+
+/** The median of a count the runs record, or undefined when none does. */
+export function medianOf(
+	runs: readonly RunResult[],
+	pick: (run: RunResult) => number | undefined,
+): number | undefined {
+	return median(runs.map(pick).filter((n): n is number => n !== undefined));
+}
+
+/** A count, or `—` when there is none. */
+export const formatCount = (n: number | undefined): string =>
+	n === undefined ? "—" : String(Math.round(n * 10) / 10);
 
 /** `{ toolCosts }` from the usage.json of a run, or nothing when it has none. */
 async function toolCostsOf(
@@ -446,7 +503,7 @@ export interface Group {
 	readonly brief: BriefVersion;
 	readonly db: Db;
 	readonly implementation: Implementation;
-	/** `full` or `lean` for afora, `—` for a baseline: runs given different prompts never share a group. */
+	/** `full`, `lean` or `code` for afora, `—` for a baseline: runs given different prompts never share a group. */
 	readonly context: string;
 	/** The version of afora for afora runs, `—` for a baseline: runs of different releases never share a group. */
 	readonly aforaVersion: string;
@@ -562,12 +619,12 @@ function toolCostTable(groups: readonly Group[]): string[] {
 
 function rateTable(groups: readonly Group[]): string[] {
 	const lines = [
-		`| Model | Effort | Checks | Brief | DB | Side | Context | afora | Runs | Median duration | Median cost | Total cost | ${INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} | Every invariant |`,
-		`| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ${INVARIANT_IDS.map(() => "---").join(" | ")} | --- |`,
+		`| Model | Effort | Checks | Brief | DB | Side | Context | afora | Runs | Median duration | Median cost | Total cost | ${INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} | Every invariant | Median model calls | Median tool calls |`,
+		`| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ${INVARIANT_IDS.map(() => "---").join(" | ")} | --- | --- | --- |`,
 	];
 	for (const group of groups) {
 		lines.push(
-			`| ${groupCells(group)} | ${group.runs.length} | ${formatDuration(medianDuration(group.runs))} | ${formatCost(medianCost(group.runs))} | ${formatCost(totalCost(group.runs))} | ${INVARIANT_IDS.map((id) => formatRate(rateOf(group.runs, id))).join(" | ")} | ${formatRate(rateOf(group.runs, "all"))} |`,
+			`| ${groupCells(group)} | ${group.runs.length} | ${formatDuration(medianDuration(group.runs))} | ${formatCost(medianCost(group.runs))} | ${formatCost(totalCost(group.runs))} | ${INVARIANT_IDS.map((id) => formatRate(rateOf(group.runs, id))).join(" | ")} | ${formatRate(rateOf(group.runs, "all"))} | ${formatCount(medianOf(group.runs, (run) => run.modelCalls))} | ${formatCount(medianOf(group.runs, (run) => run.toolCalls))} |`,
 		);
 	}
 	return lines;
@@ -606,7 +663,7 @@ export function resultsMarkdown(results: readonly RunResult[]): string {
 		"",
 		"Generated by `bun run eval` (`eval/run.ts`) from the runs committed under `runs/` and `baseline/runs/`. Do not edit: run the evaluation again.",
 		"",
-		"A run is checked against the version of the brief it was built from ([1](../BRIEF.v1.md), [2](../BRIEF.md), [3](../BRIEF.v3.md)) and on the database it was built for (`memory` or `sqlite`); version 1 has no owners, so its runs are not checked for ownership. The checks are in [invariants.ts](invariants.ts). A pass rate is the runs in which every check of the invariant passed over the runs checked for it, with its 95% Wilson interval; a run that could not be evaluated (it failed while it was made, has no app, its replay or start failed, or its evaluation passed the timeout, 120 seconds by default) fails every invariant of its brief. Rates are grouped by model, effort, version of the checks, brief, database, side, context (what an afora run was given in its prompt: `full`, the guide and the catalog, or `lean`, the guide alone; `full` when its `run.json` names none) and version of afora (`aforaVersion`, `unknown` when its `run.json` names none), so runs scored with different checks, given different prompts or made with different releases never share a row. A duration is the time the making of a run took, from the `startedAt` and `finishedAt` of its `run.json` (`—` for a run that does not record them). A cost is the estimate its `run.json` records (`costUsd`), from the usage of its requests and the prices of [scripts/prices.ts](../scripts/prices.ts); a median or total counts the runs that record one, `—` when none does.",
+		"A run is checked against the version of the brief it was built from ([1](../BRIEF.v1.md), [2](../BRIEF.md), [3](../BRIEF.v3.md)) and on the database it was built for (`memory` or `sqlite`); version 1 has no owners, so its runs are not checked for ownership. The checks are in [invariants.ts](invariants.ts). A pass rate is the runs in which every check of the invariant passed over the runs checked for it, with its 95% Wilson interval; a run that could not be evaluated (it failed while it was made, has no app, its replay or start failed, or its evaluation passed the timeout, 120 seconds by default) fails every invariant of its brief. Rates are grouped by model, effort, version of the checks, brief, database, side, context (what an afora run was given in its prompt: `full`, the guide and the catalog, `lean`, the guide alone, or `code`, the guide alone with one tool, `execute_code`, whose code calls the tools in a sandbox; `full` when its `run.json` names none) and version of afora (`aforaVersion`, `unknown` when its `run.json` names none), so runs scored with different checks, given different prompts or made with different releases never share a row. A duration is the time the making of a run took, from the `startedAt` and `finishedAt` of its `run.json` (`—` for a run that does not record them). A cost is the estimate its `run.json` records (`costUsd`), from the usage of its requests and the prices of [scripts/prices.ts](../scripts/prices.ts); a median or total counts the runs that record one, `—` when none does. Model calls are the requests a run made to the model (from the usage its `run.json` records), tool calls the calls of its `tool-calls.json`: for a code mode run, the calls its code made, each `execute_code` being one model call; code mode problems are the `urn:afora:code-mode:*` problems its executions answered (a limit reached, an error of the code or of the executor). A code mode run that ends with no valid spec failed while it was made, with the cause.",
 		"",
 		checksLine(results),
 		"",
@@ -648,12 +705,12 @@ export function resultsMarkdown(results: readonly RunResult[]): string {
 		"",
 		"Each cell is whether every check of the invariant passed, with the checks passed over the checks run.",
 		"",
-		`| Implementation | Run | Scripted | Model | Effort | Checks | Brief | DB | Context | afora | Duration | Cost | ${INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} |`,
-		`| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ${INVARIANT_IDS.map(() => "---").join(" | ")} |`,
+		`| Implementation | Run | Scripted | Model | Effort | Checks | Brief | DB | Context | afora | Duration | Cost | ${INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} | Model calls | Tool calls | Code mode problems |`,
+		`| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ${INVARIANT_IDS.map(() => "---").join(" | ")} | --- | --- | --- |`,
 	);
 	for (const result of results) {
 		lines.push(
-			`| ${result.implementation} | ${result.run} | ${result.scripted ? "yes" : "no"} | ${result.model ?? "unknown"} | ${result.effort ?? "unknown"} | ${result.checksVersion} | ${result.brief} | ${result.db} | ${contextOf(result)} | ${versionOf(result)} | ${formatDuration(result.durationMs)} | ${formatCost(result.costUsd)} | ${INVARIANT_IDS.map((id) => cell(result, id)).join(" | ")} |`,
+			`| ${result.implementation} | ${result.run} | ${result.scripted ? "yes" : "no"} | ${result.model ?? "unknown"} | ${result.effort ?? "unknown"} | ${result.checksVersion} | ${result.brief} | ${result.db} | ${contextOf(result)} | ${versionOf(result)} | ${formatDuration(result.durationMs)} | ${formatCost(result.costUsd)} | ${INVARIANT_IDS.map((id) => cell(result, id)).join(" | ")} | ${formatCount(result.modelCalls)} | ${formatCount(result.toolCalls)} | ${formatCount(result.codeModeProblems)} |`,
 		);
 	}
 	const problems = results.filter(
