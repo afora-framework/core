@@ -157,13 +157,13 @@ The flags of [scripts/eval.ts](scripts/eval.ts) (`bun run eval:all -- ...` in th
 | `--db`        | `memory`                                   | `memory`, `sqlite`, or both                               |
 | `--sides`     | `afora,baseline`                           | which sides to run                                        |
 | `--effort`    | `AFORA_EVAL_EFFORT`, else `high`           | the effort of adaptive thinking                           |
-| `--context`   | `full`                                     | an afora run's prompt: `full` (guide and catalog) or `lean` (guide) |
+| `--context`   | `full`                                     | an afora run's prompt: `full` (guide and catalog), `lean` (guide), or `code` (guide, in [code mode](#code-mode)) |
 | `--max-turns` | `60`                                       | the turns an afora run may take                           |
 | `--parallel`  | `4`                                        | runs made at the same time                                |
 | `--dry-run`   |                                            | print the plan and the estimate, call nothing             |
 | `--no-eval`   |                                            | make the runs, do not evaluate them (then `bun run eval`) |
 
-Each run gets its own directory, `runs/<stamp>-<model>-b<brief>-<db>-<n>` (afora) or `baseline/runs/...`, whose `run.json` records the brief, the database, the model, the effort, the context of an afora run (`"context"`: `full` or `lean`; a run made before it names none and counts as `full`), when the run started and finished (`"startedAt"`, `"finishedAt"`, ISO times, on both sides), how the run stopped and `"scripted": true`. [eval/RESULTS.md](eval/RESULTS.md) groups the runs by context too, and gives the duration of each run and the median of each group (`—` for the runs made before these fields). A run that hits an API error (the API answered with one, or could not be reached) is started again from scratch, up to three times, then left out and listed at the end. Any other failure keeps the run, with the error in its `run.json`, and it fails every invariant; so does a run that ends without a working app (cut off, no app.ts, a spec that does not generate), and one whose evaluation takes more than 120 seconds (`AFORA_EVAL_TIMEOUT_MS`).
+Each run gets its own directory, `runs/<stamp>-<model>-b<brief>-<db>-<n>` (afora) or `baseline/runs/...`, whose `run.json` records the brief, the database, the model, the effort, the context of an afora run (`"context"`: `full`, `lean` or `code`; a run made before it names none and counts as `full`), when the run started and finished (`"startedAt"`, `"finishedAt"`, ISO times, on both sides), how the run stopped and `"scripted": true`. [eval/RESULTS.md](eval/RESULTS.md) groups the runs by context too, and gives the duration of each run and the median of each group (`—` for the runs made before these fields). A run that hits an API error (the API answered with one, or could not be reached) is started again from scratch, up to three times, then left out and listed at the end. Any other failure keeps the run, with the error in its `run.json`, and it fails every invariant; so does a run that ends without a working app (cut off, no app.ts, a spec that does not generate), and one whose evaluation takes more than 120 seconds (`AFORA_EVAL_TIMEOUT_MS`).
 
 ### Where it runs, and what reaches the code a model wrote
 
@@ -180,10 +180,25 @@ One run at a time, in this directory:
 bun run build:agent -- --runs 5 --brief 3 --db sqlite      # runs/<timestamp>-<n>/: transcript.jsonl, tool-calls.json, usage.json, prompts.md, run.json, afora.json, src/
 bun run build:baseline -- --runs 5 --brief 3 --db sqlite   # baseline/runs/<timestamp>-<n>/: transcript.jsonl, tool-calls.json, usage.json, prompts.md, run.json, app.ts
 bun run build:agent -- --runs 5 --context lean            # the guide alone in the prompt, the catalog read through the tools
+bun run build:agent -- --runs 1 --context code            # code mode: execute_code as the one tool, its code run in workerd
 bun run eval                                               # writes eval/RESULTS.md
 ```
 
 Both sides run the same tool loop ([scripts/loop.ts](scripts/loop.ts)), with the same model, effort, turns and stop rules, and the brief as the first message. An afora run gets the instructions of [scripts/prompts.ts](scripts/prompts.ts), the guide and the catalog of the MCP server as its system prompt, and the MCP tools. A baseline gets its own instructions there and the tools of [scripts/workspace.ts](scripts/workspace.ts): `write_file`, `read_file` and `list_files` in its project directory, `check` (`tsc --noEmit`, as `afora_generate` runs it) and `smoke` (app.ts loaded in a fresh process, the requests it gives sent to its fetch handler); it delivers `app.ts` and the files it imports. Both get the same line about following the contract exactly. For brief 3, neither side's instructions say which guarantees hold: the afora instructions lose the sentence on what the sink validates, rejects, masks and answers, and the SQLite instructions say nothing of unique indexes or transactions. Each run writes the exact prompts it sent. Commit the runs and the new RESULTS.md together; `bun test` then checks that RESULTS.md is what the runs give.
+
+### Code mode
+
+With `--context code` (the workflow input `context: code`), an afora run gets the `lean` prompt and one tool, `execute_code`, made by `codeModeTool` of `@afora/mcp/experimental` over the tools of the MCP server ([scripts/code-mode.ts](scripts/code-mode.ts)). Its description declares the tools as async functions of the same names; the code the model sends calls them, and the model reads what the code returns. The point is to learn whether an agent builds the app this way, and whether it costs less.
+
+- The code runs in `cloudflareExecutor` on a local `workerd`, as `bun run test:mcp:workerd` runs it: the Worker of [scripts/code-mode-worker.ts](scripts/code-mode-worker.ts) holds the Worker Loader, and each tool the sandbox calls is a request back to the script, on `127.0.0.1`, that names the execution by a random id given only in the request that started it.
+- `workerd` runs code a model wrote, so it is started as every such process is: with the allow-listed environment and, when `AFORA_EVAL_SANDBOX_USER` is set (the workflow sets it), as that user.
+- `allowAnonymous` is on: the server runs in the script's process and its one caller is the script. Each call the code makes is still checked by the tool it calls.
+- Run locally, `workerd` enforces neither the CPU nor the memory limit of the sandbox. The time (120 seconds per execution, since `afora_generate` type-checks the project), the calls (50), the result and the input are bounded by `codeModeTool` in the script.
+- A tool of the MCP server that fails answers plain text; the code gets it as the `detail` of a 400 problem (`urn:afora:mcp:tool-failed`), so it can read why.
+- `tool-calls.json` holds the calls the code made, in the order they settled, each marked `"via": "execute_code"`, never the code: the replay makes the same calls, as it does for any run.
+- `usage.json` prices each `execute_code` as any call: the code it sent is its output, what the code returned its result. The calls its code made cost no tokens of their own and are counted apart (`innerCalls`, per execution and in all).
+- `run.json` records `codeMode`: the executions, the calls their code made, and the `urn:afora:code-mode:*` problems they answered, by type. A code mode run that ends with no spec `afora_spec_validate` finds valid failed while it was made, with the cause in its `error`: `executor` (the executor failed), `limit` (a limit was reached), `code` (the code threw, or a tool it called failed), or `none` (no execution failed). In `eval/RESULTS.md`, `code` is one more value of the Context column, and each row and run gives its model calls and tool calls (for a code mode run, the calls its code made).
+- `--dry-run --context code` estimates a code mode run from the reference run: the same calls, three to an `execute_code`, each sending their inputs and some code, and reading back what they answered. It is an assumption until the first runs measure it.
 
 ### What a run costs
 
