@@ -4,6 +4,7 @@
 
 - `afora_schema` (new, read-only): the JSON Schema of `afora.json`, or of one kind of declaration. `afora_spec_validate`, `afora_spec_write` and `afora_spec_upsert` take `spec` and `declaration` as any JSON object instead of inlining that schema, and validate them as before. See the [root CHANGELOG](../../CHANGELOG.md).
 - Short tool descriptions and server instructions; the detail moved to "Tools in detail" in this README and to `reference/spec-issue-codes` (served by `afora_docs`). See the [root CHANGELOG](../../CHANGELOG.md).
+- `afora_catalog` takes `section` and `name` (optional; no arguments still give the whole catalog). The guide is short and indexes `agent-guide`, the full reference, in `afora_docs`. See the [root CHANGELOG](../../CHANGELOG.md).
 - `scripts/context-budget.ts` and `tests/context-budget.test.ts` (`bun run test:mcp:budget` at the root): the context the server costs an agent, item by item, under a budget. See the [root CHANGELOG](../../CHANGELOG.md).
 
 ## 27.1.0-beta.5 — 2026-12-14

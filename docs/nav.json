@@ -43,6 +43,11 @@
 					"type": "guide"
 				},
 				{
+					"title": "afora.json for an agent",
+					"path": "docs/agent-guide.md",
+					"type": "reference"
+				},
+				{
 					"title": "Storing data: Drizzle and DynamoDB",
 					"path": "docs/storing-data.md",
 					"type": "guide"

@@ -44,7 +44,7 @@ The server runs on Node (`npx @afora/mcp`) as well. Importing your TypeScript ne
 
 ## 2. Ask for a change
 
-Ask in domain terms: "a blog with users who sign up with an email and a password, posts with a unique slug, only the author may publish a post, served over HTTP with an OpenAPI document". The server's guide (the resource `afora://spec/guide`) tells the agent the workflow, and the tools keep it on that path:
+Ask in domain terms: "a blog with users who sign up with an email and a password, posts with a unique slug, only the author may publish a post, served over HTTP with an OpenAPI document". The server's guide (the resource `afora://spec/guide`) tells the agent the workflow and the rules that keep an application correct, and points to [afora.json for an agent](agent-guide.md) for the rest; the tools keep it on that path:
 
 | Step | Tool                                     | What the agent gets                                                                                                       |
 | ---- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |

@@ -218,6 +218,62 @@ export function around(line: string, term: string): string {
 	return `${start > 0 ? "..." : ""}${slice}${end < text.length ? "..." : ""}`;
 }
 
+/** The name an entry of the catalog goes by: the string itself, else its `name`, `action` or `kind`. */
+function entryName(entry: unknown): string | undefined {
+	if (typeof entry === "string") return entry;
+	if (typeof entry !== "object" || entry === null) return undefined;
+	const { name, action, kind } = entry as Json;
+	const named = name ?? action ?? kind;
+	return typeof named === "string" ? named : undefined;
+}
+
+/**
+ * What `afora_catalog` answers: the whole catalog with no arguments (as it
+ * always did), the list of its sections, one section, or the entries of a name.
+ */
+function catalogPart(full: Json, section: unknown, name: unknown): unknown {
+	if (section === undefined && name === undefined) return full;
+	if (section !== undefined && typeof section !== "string") {
+		throw new ToolError("`section` must be a string.");
+	}
+	if (name !== undefined && (typeof name !== "string" || name === "")) {
+		throw new ToolError("`name` must be a non-empty string.");
+	}
+	const sections = Object.keys(full).filter((key) => Array.isArray(full[key]));
+	if (section === "index") {
+		return {
+			sections: sections.map((key) => ({
+				section: key,
+				entries: (full[key] as unknown[]).length,
+				chars: JSON.stringify(full[key]).length,
+			})),
+			note: "Read one with afora_catalog({ section }), or the entries of a name with afora_catalog({ name }).",
+		};
+	}
+	if (section !== undefined && !sections.includes(section)) {
+		throw new ToolError(
+			`There is no section "${section}". The sections: index, ${sections.join(", ")}.`,
+		);
+	}
+	const searched = section === undefined ? sections : [section];
+	if (name === undefined) {
+		return { section, entries: full[section as string] };
+	}
+	const found = searched.flatMap((key) =>
+		(full[key] as unknown[])
+			.filter((entry) => entryName(entry) === name)
+			.map((entry) => ({ section: key, entry })),
+	);
+	if (found.length === 0) {
+		throw new ToolError(
+			`No entry is named "${name}"${section === undefined ? "" : ` in ${section}`}. Names are case-sensitive; afora_catalog({ section }) lists a section.`,
+		);
+	}
+	return section === undefined
+		? { name, entries: found }
+		: { section, name, entries: found.map(({ entry }) => entry) };
+}
+
 /** The `spec` argument of the tools that work on one spec file. */
 const SPEC_PATH_DESCRIPTION =
 	"The spec to work on: the path, from the project directory, of afora.json (the default) or of a spec it extends, at any depth (e.g. packages/lib/afora.json). A spec it does not extend is refused.";
@@ -226,17 +282,28 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_catalog",
 		description:
-			"What an afora.json can use, read from @afora/core and the packages of the project: Std properties and their `with` options, record plugins, repository action rules, exception layers, core exceptions, providers, stages, policies and services. Call it before writing a declaration; do not guess names.",
+			'What an afora.json can use (properties, record plugins, repository actions, ensure kinds, exceptions, providers, stages, policies, services, standard use cases), read from @afora/core and the project\'s packages. `section: "index"` lists the sections, `section` gives one and `name` the entries of a name; no arguments give everything. Call it before writing a declaration; do not guess names.',
 		inputSchema: {
 			type: "object",
-			properties: {},
+			properties: {
+				section: {
+					type: "string",
+					description:
+						'"index" for the list of sections, or one of them: properties, recordPlugins, repositoryActions, ensureKinds, useCases, coreExceptions, providers, stages...',
+				},
+				name: {
+					type: "string",
+					description:
+						"Only the entries of this name (a property, plugin, action, ensure kind, use case, exception...), in `section` or in every section.",
+				},
+			},
 			additionalProperties: false,
 		},
 		readOnly: true,
-		handle: async (_args, project) => {
+		handle: async (args, project) => {
 			// Read again on each call: a package installed since the last one is listed.
 			const { options, issues, replaced } = await catalogsOf(project);
-			return {
+			const full: Json = {
 				...catalog(),
 				providers: [
 					{
@@ -266,6 +333,7 @@ export const tools: readonly ToolDefinition[] = [
 					? { replaced: replaced.map(replacedLine) }
 					: {}),
 			};
+			return catalogPart(full, args.section, args.name);
 		},
 	},
 	{

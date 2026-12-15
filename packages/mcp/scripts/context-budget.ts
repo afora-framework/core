@@ -38,6 +38,11 @@ export interface ContextMeasure {
 	 * prompt: the tools, the instructions, the guide and the catalog.
 	 */
 	readonly firstCall: { readonly chars: number; readonly tokens: number };
+	/**
+	 * The first call of an agent given only the guide (the catalog read on
+	 * demand, by section): the tools, the instructions and the guide.
+	 */
+	readonly leanCall: { readonly chars: number; readonly tokens: number };
 	/** The text of each item, for an exact count. */
 	readonly texts: Readonly<Record<string, string>>;
 }
@@ -109,6 +114,11 @@ export async function measureContext(): Promise<ContextMeasure> {
 							item.kind !== "resource" ||
 							item.name === GUIDE_URI ||
 							item.name === CATALOG_URI,
+					),
+				),
+				leanCall: sum(
+					items.filter(
+						(item) => item.kind !== "resource" || item.name === GUIDE_URI,
 					),
 				),
 				texts,
@@ -197,6 +207,13 @@ if (import.meta.main) {
 				String(measure.tools.chars),
 				String(measure.tools.tokens),
 				...(counts ? [String(counts["total:tools"] ?? "")] : []),
+			],
+			[
+				"total",
+				"lean first call (tools + instructions + guide)",
+				String(measure.leanCall.chars),
+				String(measure.leanCall.tokens),
+				...(counts ? [""] : []),
 			],
 			[
 				"total",

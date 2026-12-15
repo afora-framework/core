@@ -14,7 +14,9 @@ import {
  */
 const BUDGET = {
 	tools: {
-		afora_catalog: 110,
+		// Raised from 110 on purpose: `section` and `name` (phase 3) let an agent
+		// read the catalog by section instead of whole, which saves far more.
+		afora_catalog: 230,
 		afora_schema: 140,
 		afora_spec_read: 140,
 		afora_project: 275,
@@ -31,12 +33,14 @@ const BUDGET = {
 	resources: {
 		"afora://spec/schema": 40_000,
 		"afora://catalog": 8_800,
-		"afora://spec/guide": 7_300,
+		"afora://spec/guide": 1_650,
 	} as Record<string, number>,
 	/** Every tool definition together. */
-	totalTools: 2_515,
+	totalTools: 2_635,
 	/** The tools, the instructions, the guide and the catalog. */
-	firstCall: 18_900,
+	firstCall: 13_300,
+	/** The tools, the instructions and the guide: the catalog read by section. */
+	leanCall: 4_400,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -82,6 +86,11 @@ describe("the context the server costs an agent", async () => {
 			`tools: ${measure.tools.tokens} tokens, budget ${BUDGET.totalTools}`,
 		).toBe(
 			`tools: ${Math.min(measure.tools.tokens, BUDGET.totalTools)} tokens, budget ${BUDGET.totalTools}`,
+		);
+		expect(
+			`lean call: ${measure.leanCall.tokens} tokens, budget ${BUDGET.leanCall}`,
+		).toBe(
+			`lean call: ${Math.min(measure.leanCall.tokens, BUDGET.leanCall)} tokens, budget ${BUDGET.leanCall}`,
 		);
 		expect(
 			`first call: ${measure.firstCall.tokens} tokens, budget ${BUDGET.firstCall}`,

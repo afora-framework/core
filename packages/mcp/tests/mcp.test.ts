@@ -341,10 +341,9 @@ describe("catalog -> upsert -> validate -> generate", () => {
 			kind: "entity",
 		});
 		expect(JSON.stringify(field)).toContain('"variant"');
-		const guide = (
-			await client.client.readResource({ uri: "afora://spec/guide" })
-		).contents[0] as { text: string };
-		expect(guide.text).toContain('{ "variant": { "key": "type"');
+		// The short guide indexes the fields; the full reference is a page of afora_docs.
+		const guide = await client.call("afora_docs", { name: "agent-guide" });
+		expect(guide.data.text).toContain('{ "variant": { "key": "type"');
 
 		await client.call("afora_spec_write", {
 			spec: {
