@@ -1,0 +1,167 @@
+{
+	"pricesAsOf": "2026-11-03",
+	"model": "claude-sonnet-5-5",
+	"usage": {
+		"requests": 15,
+		"inputTokens": 32,
+		"outputTokens": 15535,
+		"cacheWrite5mTokens": 126647,
+		"cacheWrite1hTokens": 0,
+		"cacheReadTokens": 2822893
+	},
+	"costUsd": 0.754321,
+	"calls": [
+		{
+			"tool": "afora_catalog",
+			"request": 1,
+			"outputTokens": 20,
+			"resultTokens": 13360,
+			"resultFrom": "delta",
+			"costUsd": 0.050969
+		},
+		{
+			"tool": "afora_spec_read",
+			"request": 1,
+			"outputTokens": 20,
+			"resultTokens": 70,
+			"resultFrom": "delta",
+			"costUsd": 0.000469
+		},
+		{
+			"tool": "afora_docs",
+			"request": 1,
+			"outputTokens": 172,
+			"resultTokens": 3265,
+			"resultFrom": "delta",
+			"costUsd": 0.014132
+		},
+		{
+			"tool": "afora_docs",
+			"request": 2,
+			"outputTokens": 86,
+			"resultTokens": 7759,
+			"resultFrom": "delta",
+			"costUsd": 0.029562
+		},
+		{
+			"tool": "afora_docs",
+			"request": 2,
+			"outputTokens": 53,
+			"resultTokens": 12232,
+			"resultFrom": "delta",
+			"costUsd": 0.045795
+		},
+		{
+			"tool": "afora_docs",
+			"request": 3,
+			"outputTokens": 125,
+			"resultTokens": 3069,
+			"resultFrom": "delta",
+			"costUsd": 0.012295
+		},
+		{
+			"tool": "afora_docs",
+			"request": 3,
+			"outputTokens": 157,
+			"resultTokens": 12116,
+			"resultFrom": "delta",
+			"costUsd": 0.045191
+		},
+		{
+			"tool": "afora_docs",
+			"request": 4,
+			"outputTokens": 199,
+			"resultTokens": 866,
+			"resultFrom": "delta",
+			"costUsd": 0.005021
+		},
+		{
+			"tool": "afora_docs",
+			"request": 5,
+			"outputTokens": 50,
+			"resultTokens": 4870,
+			"resultFrom": "delta",
+			"costUsd": 0.017058
+		},
+		{
+			"tool": "afora_docs",
+			"request": 6,
+			"outputTokens": 76,
+			"resultTokens": 1669,
+			"resultFrom": "delta",
+			"costUsd": 0.006268
+		},
+		{
+			"tool": "afora_docs",
+			"request": 7,
+			"outputTokens": 52,
+			"resultTokens": 9657,
+			"resultFrom": "delta",
+			"costUsd": 0.031422
+		},
+		{
+			"tool": "afora_docs",
+			"request": 8,
+			"outputTokens": 2422,
+			"resultTokens": 8708,
+			"resultFrom": "delta",
+			"costUsd": 0.051215
+		},
+		{
+			"tool": "afora_docs",
+			"request": 9,
+			"outputTokens": 2006,
+			"resultTokens": 500,
+			"resultFrom": "delta",
+			"costUsd": 0.021557
+		},
+		{
+			"tool": "afora_docs",
+			"request": 9,
+			"outputTokens": 1383,
+			"resultTokens": 26181,
+			"resultFrom": "delta",
+			"costUsd": 0.092376
+		},
+		{
+			"tool": "afora_spec_write",
+			"request": 10,
+			"outputTokens": 5763,
+			"resultTokens": 338,
+			"resultFrom": "delta",
+			"costUsd": 0.05861
+		},
+		{
+			"tool": "afora_spec_write",
+			"request": 11,
+			"outputTokens": 1896,
+			"resultTokens": 52,
+			"resultFrom": "delta",
+			"costUsd": 0.019106
+		},
+		{
+			"tool": "afora_generate",
+			"request": 12,
+			"outputTokens": 28,
+			"resultTokens": 224,
+			"resultFrom": "delta",
+			"costUsd": 0.000885
+		},
+		{
+			"tool": "afora_project",
+			"request": 13,
+			"outputTokens": 51,
+			"resultTokens": 2485,
+			"resultFrom": "delta",
+			"costUsd": 0.006971
+		},
+		{
+			"tool": "afora_generate",
+			"request": 14,
+			"outputTokens": 120,
+			"resultTokens": 4544,
+			"resultFrom": "delta",
+			"costUsd": 0.01256
+		}
+	]
+}

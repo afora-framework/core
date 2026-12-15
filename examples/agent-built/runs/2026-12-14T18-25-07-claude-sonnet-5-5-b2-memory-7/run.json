@@ -1,1 +1,1 @@
-{"brief":2,"db":"memory","model":"claude-sonnet-5-5","effort":"high","scripted":true,"stop":"end_turn","transcriptSha256":"84827ee6adbbb119203c1cb8be01e485d2f7e2d294b6f1bf2e67b5cdb058d8a4"}
+{"brief":2,"db":"memory","model":"claude-sonnet-5-5","effort":"high","scripted":true,"stop":"end_turn","transcriptSha256":"84827ee6adbbb119203c1cb8be01e485d2f7e2d294b6f1bf2e67b5cdb058d8a4","aforaVersion":"27.1.0-beta.4","usage":{"requests":13,"inputTokens":28,"outputTokens":9747,"cacheWrite5mTokens":83860,"cacheWrite1hTokens":0,"cacheReadTokens":2220220},"costUsd":0.529198}
