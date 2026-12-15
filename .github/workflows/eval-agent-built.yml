@@ -206,7 +206,7 @@ jobs:
 
   evaluate:
     name: Evaluate every run
-    needs: cell
+    needs: [plan, cell]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -257,7 +257,7 @@ jobs:
       - name: Say what was run
         env:
           RUNS: ${{ inputs.runs }}
-          SIDES: ${{ inputs.sides }}
+          SIDES: ${{ needs.plan.outputs.sides }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max_turns }}
         run: |

@@ -4,7 +4,7 @@
 
 ### The agent-built evaluation, one side at a time
 
-- The [evaluation workflow](.github/workflows/eval-agent-built.yml) takes a `sides` input (`afora,baseline` by default), passed to `scripts/eval.ts --sides`, so the afora side can be run again against the baseline runs already committed. `eval/RESULTS.md` groups the rates by the version of the checks too, with a `Checks` column in its tables, so runs scored with version 1 and version 2 never share a row. The numbers of the committed runs do not change.
+- The [evaluation workflow](.github/workflows/eval-agent-built.yml) takes a `sides` input (`afora,baseline` by default), passed to `scripts/eval.ts --sides`, so the afora side can be run again against the baseline runs already committed (those were scored with version 1 of the checks, new runs with version 2: run both sides to compare on the same checks). `eval/RESULTS.md` groups the rates by the version of the checks too, with a `Checks` column in its tables, so runs scored with version 1 and version 2 never share a row. The numbers of the committed runs do not change.
 
 ## 27.1.0-beta.5 — 2026-12-14
 

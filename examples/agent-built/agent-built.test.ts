@@ -952,7 +952,7 @@ describe("RESULTS.md", () => {
 			run("baseline", 1, "m-b", { concurrency: false }),
 			{ ...run("baseline", 3, "m-b", {}), effort: "max" },
 			// scored with other checks: never in the row of the version 1 runs
-			{ ...run("afora", 3, "m-a", {}), checksVersion: 2 },
+			{ ...run("afora", 3, "m-a", {}), checksVersion: 2 as const },
 		];
 		const groups = groupsOf(results);
 		expect(

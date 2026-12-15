@@ -171,8 +171,10 @@ describe("the workflow of the evaluation", () => {
 		for (const job of Object.values(workflow.jobs)) {
 			for (const step of job.steps ?? []) {
 				if (step.uses) expect(step.uses).toMatch(/@[0-9a-f]{40}$/);
-				// an input or a matrix value in a script is an injection: they go through env
-				expect(step.run ?? "").not.toMatch(/\$\{\{\s*(inputs|matrix)\./);
+				// an input, a matrix value or an output in a script is an injection: they go through env
+				expect(step.run ?? "").not.toMatch(
+					/\$\{\{\s*(inputs|matrix|needs|steps)\./,
+				);
 			}
 		}
 	});
