@@ -211,6 +211,24 @@ export async function backfill(
  * Downloads the asset (unless one is given), checks its SHA-256 and extracts
  * it into a fresh directory under `into`; gives that directory.
  */
+/**
+ * The first member of an archive that is not safe to extract, from its
+ * listing (`tar -tzf`) and its long listing (`tar -tvzf`, GNU or bsdtar): an
+ * absolute name, a name with `..`, or a member that is neither a regular file
+ * nor a directory (a symbolic or hard link, a device...).
+ */
+export function unsafeMember(names: string, long: string): string | undefined {
+	const members = names.split("\n").filter(Boolean);
+	const kinds = long.split("\n").filter(Boolean);
+	if (members.length !== kinds.length) return "(the listings disagree)";
+	return members.find(
+		(member, i) =>
+			member.startsWith("/") ||
+			member.split("/").includes("..") ||
+			!["-", "d"].includes(kinds[i]?.[0] ?? ""),
+	);
+}
+
 export async function fetchTranscripts(
 	date: string,
 	evaluation: Evaluation,
@@ -247,12 +265,11 @@ export async function fetchTranscripts(
 			`${file}: SHA-256 ${digest}, not the published ${evaluation.sha256}.`,
 		);
 	}
-	// the archive is data: refuse a member that would land outside its directory
-	const members = (await run(["tar", "-tzf", file]))
-		.split("\n")
-		.filter(Boolean);
-	const unsafe = members.find(
-		(member) => member.startsWith("/") || member.split("/").includes(".."),
+	// the archive is data: refuse a member that would land outside its directory,
+	// and any member that is not a file or a directory (a link could point out)
+	const unsafe = unsafeMember(
+		await run(["tar", "-tzf", file]),
+		await run(["tar", "-tvzf", file]),
 	);
 	if (unsafe) throw new Error(`${file}: unsafe member ${unsafe}.`);
 	const target = join(into, `extracted-${date}`);

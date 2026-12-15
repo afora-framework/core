@@ -13,6 +13,7 @@ import {
 	backfill,
 	EVALUATIONS,
 	fetchTranscripts,
+	unsafeMember,
 } from "./scripts/backfill-usage.ts";
 import { makeRun } from "./scripts/eval.ts";
 import { PRICES, PRICES_AS_OF, priceOf } from "./scripts/prices.ts";
@@ -436,6 +437,62 @@ describe("the backfill of the published runs", () => {
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
+	});
+
+	test("extracts an archive of files and directories only: a link member is refused", async () => {
+		const { dir, evaluation } = await fixture();
+		try {
+			const src = join(dir, "src");
+			await mkdir(join(src, "runs"), { recursive: true });
+			await writeFile(join(src, "runs/transcript.jsonl"), "{}\n");
+			const archive = async (name: string) => {
+				const file = join(dir, name);
+				await Bun.$`tar -czf ${file} -C ${src} runs`.quiet();
+				const sha256 = new Bun.CryptoHasher("sha256")
+					.update(await readFile(file))
+					.digest("hex");
+				return { file, evaluation: { ...evaluation, sha256 } };
+			};
+			const safe = await archive("safe.tar.gz");
+			const target = await fetchTranscripts(
+				"2030-01-01",
+				safe.evaluation,
+				join(dir, "safe"),
+				safe.file,
+			);
+			expect(
+				await readFile(join(target, "runs/transcript.jsonl"), "utf8"),
+			).toBe("{}\n");
+			// a symbolic link, then a file written through it, would land outside
+			await Bun.$`ln -s /tmp ${join(src, "runs/out")}`.quiet();
+			const linked = await archive("linked.tar.gz");
+			await expect(
+				fetchTranscripts(
+					"2030-01-01",
+					linked.evaluation,
+					join(dir, "linked"),
+					linked.file,
+				),
+			).rejects.toThrow("unsafe member runs/out");
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+		// the long listing of GNU tar and of bsdtar start with the kind of the member
+		expect(
+			unsafeMember(
+				"a/\na/b\n",
+				"drwxr-xr-x u/g 0 2026-12-15 10:00 a/\n-rw-r--r-- u/g 3 2026-12-15 10:00 a/b\n",
+			),
+		).toBe(undefined);
+		expect(
+			unsafeMember(
+				"a\nb\n",
+				"hrw-r--r--  0 u g 0 Dec 15 10:00 a link to b\n-rw-r--r--  0 u g 3 Dec 15 10:00 b\n",
+			),
+		).toBe("a");
+		expect(unsafeMember("../a\n", "-rw-r--r-- u/g 3 x ../a\n")).toBe("../a");
+		expect(unsafeMember("/a\n", "-rw-r--r-- u/g 3 x /a\n")).toBe("/a");
+		expect(unsafeMember("a\nb\n", "-rw a\n")).toBe("(the listings disagree)");
 	});
 
 	test("the committed runs give the measured cost of each evaluation, and name their version of afora", async () => {
