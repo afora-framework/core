@@ -124,6 +124,7 @@ function checkKeys(
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not a valid key here. Valid keys: ${allowed.join(", ")}.`,
+					{ name: key, among: allowed },
 				),
 			);
 		}

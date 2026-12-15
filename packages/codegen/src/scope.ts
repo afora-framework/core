@@ -7,6 +7,7 @@ import {
 	type ResolvedSpec,
 	type SpecIssue,
 } from "./spec/types";
+import { suggestionOf } from "./suggest";
 
 /** A declaration of the spec, or of one it extends. */
 export interface Decl {
@@ -95,8 +96,25 @@ export function issue(
 	path: readonly (string | number)[],
 	code: string,
 	message: string,
+	/**
+	 * The name that was given and the names it could have meant: when one of
+	 * them is the only close one, the issue carries it as `suggestion` and the
+	 * message ends with it.
+	 */
+	meant?: { readonly name: unknown; readonly among: Iterable<string> },
 ): SpecIssue {
-	return { path, code, message };
+	const suggestion =
+		meant && typeof meant.name === "string"
+			? suggestionOf(meant.name, meant.among)
+			: undefined;
+	return suggestion === undefined
+		? { path, code, message }
+		: {
+				path,
+				code,
+				message: `${message} Did you mean "${suggestion}"?`,
+				suggestion,
+			};
 }
 
 function labelOf(resolved: ResolvedSpec, ref: string): string {

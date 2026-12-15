@@ -55,6 +55,7 @@ export function checkCommand(
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not valid here. Valid keys: ${COMMAND_KEYS.join(", ")}.`,
+					{ name: key, among: COMMAND_KEYS },
 				),
 			);
 		}

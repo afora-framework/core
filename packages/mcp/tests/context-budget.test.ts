@@ -22,9 +22,11 @@ const BUDGET = {
 		afora_project: 275,
 		afora_extract: 220,
 		afora_spec_validate: 240,
-		afora_spec_upsert: 300,
+		// Raised from 300 and 210 on purpose: `generate` (phase 4) writes and
+		// generates in one call, which saves a turn of every tool definition.
+		afora_spec_upsert: 340,
 		afora_spec_remove: 265,
-		afora_spec_write: 210,
+		afora_spec_write: 250,
 		afora_generate: 215,
 		afora_diagram: 270,
 		afora_docs: 165,
@@ -36,11 +38,11 @@ const BUDGET = {
 		"afora://spec/guide": 1_650,
 	} as Record<string, number>,
 	/** Every tool definition together. */
-	totalTools: 2_635,
+	totalTools: 2_680,
 	/** The tools, the instructions, the guide and the catalog. */
 	firstCall: 13_300,
 	/** The tools, the instructions and the guide: the catalog read by section. */
-	leanCall: 4_400,
+	leanCall: 4_420,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>

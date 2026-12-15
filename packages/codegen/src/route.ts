@@ -74,6 +74,7 @@ export function checkRoute(
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not valid in a route. Valid keys: ${ROUTE_KEYS.join(", ")}.`,
+					{ name: key, among: ROUTE_KEYS },
 				),
 			);
 		}
@@ -227,6 +228,7 @@ export function checkRoute(
 							[...at, option],
 							"unknown_key",
 							`"${option}" is not valid in a cookie. Valid keys: ${COOKIE_KEYS.join(", ")}.`,
+							{ name: option, among: COOKIE_KEYS },
 						),
 					);
 				}
@@ -285,6 +287,7 @@ export function checkAccess(
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not valid in an access. Valid keys: public, scopes, owner, context.`,
+					{ name: key, among: ["public", "scopes", "owner", "context"] },
 				),
 			);
 		}

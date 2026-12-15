@@ -274,6 +274,141 @@ function catalogPart(full: Json, section: unknown, name: unknown): unknown {
 		: { section, name, entries: found.map(({ entry }) => entry) };
 }
 
+/**
+ * What afora_generate does for the spec file `args.spec` names (afora.json
+ * by default): validate it, generate its files and, unless `dryRun`, write
+ * them and type-check them.
+ */
+async function generateSpecFile(project: Project, args: Json) {
+	const file = await targetSpec(project, args.spec);
+	const spec = await readSpec(project, file);
+	if (!spec) {
+		throw new ToolError(
+			`There is no ${file.path} to generate from. Create it with afora_spec_write or afora_spec_upsert.`,
+		);
+	}
+	const { extended, issues, warnings } = await validateInProject(
+		project,
+		spec,
+		file,
+	);
+	if (issues.length > 0)
+		return { generated: false, ...checkedResult(issues, warnings) };
+	// The output.dir of a spec is relative to its own directory.
+	const home = dirname(file.path);
+	// The remotes from their pin only: no MCP tool reads the network.
+	const pinned = await remoteDocumentsOf(project, file, spec);
+	if (pinned.issues.length > 0) {
+		return {
+			generated: false,
+			...issuesResult(pinned.issues),
+			hint: "The remotes are read and pinned by `afora generate` in a terminal (the only command that reads the network); this tool generates from the pin.",
+		};
+	}
+	// What a client cannot call is left out of the services: said, as afora client says it.
+	const skipped = remoteSkippedIssues(
+		(spec as { remotes?: NonNullable<Spec["remotes"]> }).remotes ?? {},
+		pinned.documents,
+	);
+	let files: ReturnType<typeof generate>;
+	try {
+		files = generate(spec, extended, {
+			...(await codegenOptionsOf(project)),
+			remotes: pinned.documents,
+		}).map((generated) =>
+			home === "."
+				? generated
+				: { ...generated, path: `${home}/${generated.path}` },
+		);
+	} catch (error) {
+		if (error instanceof InvalidSpecError) {
+			return { generated: false, ...issuesResult([...error.issues]) };
+		}
+		throw error;
+	}
+	if (args.dryRun === true) {
+		const preview = await writeGenerated(project.root, files, {
+			dryRun: true,
+		});
+		return {
+			generated: true,
+			dryRun: true,
+			warnings,
+			files,
+			wouldRemove: preview.removed,
+			refused: preview.refused,
+			...(skipped.length > 0 ? { skipped } : {}),
+		};
+	}
+	const result = await writeGenerated(project.root, files);
+	if (result.refused.length > 0) {
+		return {
+			generated: false,
+			refused: result.refused,
+			hint: "Nothing was written. These files exist and are not generated ones (no banner), or are outside the project. Change output.dir or move them.",
+		};
+	}
+	const check =
+		args.typecheck === false
+			? { ran: false as const, reason: "Skipped (typecheck: false)." }
+			: await typecheck(
+					project.root,
+					files.map((file) => file.path),
+				);
+	return {
+		generated: true,
+		warnings,
+		written: result.written,
+		unchanged: result.unchanged,
+		removed: result.removed,
+		typecheck: check,
+		...(skipped.length > 0 ? { skipped } : {}),
+	};
+}
+
+/**
+ * The result of a write, with `generation` beside it when `generate: true`:
+ * the files generated from the spec just written, as afora_generate gives
+ * them, so one call writes and generates.
+ */
+async function withGeneration(
+	project: Project,
+	file: SpecFile,
+	saved: Json,
+	generate: unknown,
+): Promise<Json> {
+	if (generate === undefined || generate === false) return saved;
+	if (generate !== true) throw new ToolError("`generate` must be a boolean.");
+	if (saved.written !== true) {
+		return {
+			...saved,
+			generation: { skipped: "Nothing was written, so nothing was generated." },
+		};
+	}
+	try {
+		return {
+			...saved,
+			generation: await generateSpecFile(project, { spec: file.path }),
+		};
+	} catch (error) {
+		// The spec was written: say why the generation failed, keep the write.
+		return {
+			...saved,
+			generation: {
+				generated: false,
+				error: error instanceof Error ? error.message : String(error),
+			},
+		};
+	}
+}
+
+/** The `generate` argument of the tools that write a spec. */
+const GENERATE_INPUT = {
+	type: "boolean",
+	description:
+		"Also generate the code when the spec is written, as afora_generate does; its result comes back as `generation`. Default false.",
+} as const;
+
 /** The `spec` argument of the tools that work on one spec file. */
 const SPEC_PATH_DESCRIPTION =
 	"The spec to work on: the path, from the project directory, of afora.json (the default) or of a spec it extends, at any depth (e.g. packages/lib/afora.json). A spec it does not extend is refused.";
@@ -627,6 +762,7 @@ export const tools: readonly ToolDefinition[] = [
 					type: "object",
 				},
 				spec: { type: "string", description: SPEC_PATH_DESCRIPTION },
+				generate: GENERATE_INPUT,
 			},
 			required: ["kind", "name", "declaration"],
 			additionalProperties: false,
@@ -653,7 +789,7 @@ export const tools: readonly ToolDefinition[] = [
 				...spec,
 				[collection]: { ...(existing ?? {}), [name]: declaration },
 			} as unknown as Spec;
-			return saveIfValid(project, file, next, {
+			const saved = await saveIfValid(project, file, next, {
 				action: existing && name in existing ? "replaced" : "added",
 				kind,
 				name,
@@ -663,6 +799,7 @@ export const tools: readonly ToolDefinition[] = [
 						}
 					: {}),
 			});
+			return withGeneration(project, file, saved, args.generate);
 		},
 	},
 	{
@@ -716,6 +853,7 @@ export const tools: readonly ToolDefinition[] = [
 			properties: {
 				spec: { ...SPEC_OBJECT_INPUT },
 				path: { type: "string", description: SPEC_PATH_DESCRIPTION },
+				generate: GENERATE_INPUT,
 			},
 			required: ["spec"],
 			additionalProperties: false,
@@ -723,9 +861,10 @@ export const tools: readonly ToolDefinition[] = [
 		readOnly: false,
 		async handle(args, project) {
 			const file = await targetSpec(project, args.path, "path");
-			return saveIfValid(project, file, asSpec(args.spec), {
+			const saved = await saveIfValid(project, file, asSpec(args.spec), {
 				action: "replaced",
 			});
+			return withGeneration(project, file, saved, args.generate);
 		},
 	},
 	{
@@ -753,92 +892,7 @@ export const tools: readonly ToolDefinition[] = [
 			),
 		),
 		readOnly: false,
-		async handle(args, project) {
-			const file = await targetSpec(project, args.spec);
-			const spec = await readSpec(project, file);
-			if (!spec) {
-				throw new ToolError(
-					`There is no ${file.path} to generate from. Create it with afora_spec_write or afora_spec_upsert.`,
-				);
-			}
-			const { extended, issues, warnings } = await validateInProject(
-				project,
-				spec,
-				file,
-			);
-			if (issues.length > 0)
-				return { generated: false, ...checkedResult(issues, warnings) };
-			// The output.dir of a spec is relative to its own directory.
-			const home = dirname(file.path);
-			// The remotes from their pin only: no MCP tool reads the network.
-			const pinned = await remoteDocumentsOf(project, file, spec);
-			if (pinned.issues.length > 0) {
-				return {
-					generated: false,
-					...issuesResult(pinned.issues),
-					hint: "The remotes are read and pinned by `afora generate` in a terminal (the only command that reads the network); this tool generates from the pin.",
-				};
-			}
-			// What a client cannot call is left out of the services: said, as afora client says it.
-			const skipped = remoteSkippedIssues(
-				(spec as { remotes?: NonNullable<Spec["remotes"]> }).remotes ?? {},
-				pinned.documents,
-			);
-			let files: ReturnType<typeof generate>;
-			try {
-				files = generate(spec, extended, {
-					...(await codegenOptionsOf(project)),
-					remotes: pinned.documents,
-				}).map((generated) =>
-					home === "."
-						? generated
-						: { ...generated, path: `${home}/${generated.path}` },
-				);
-			} catch (error) {
-				if (error instanceof InvalidSpecError) {
-					return { generated: false, ...issuesResult([...error.issues]) };
-				}
-				throw error;
-			}
-			if (args.dryRun === true) {
-				const preview = await writeGenerated(project.root, files, {
-					dryRun: true,
-				});
-				return {
-					generated: true,
-					dryRun: true,
-					warnings,
-					files,
-					wouldRemove: preview.removed,
-					refused: preview.refused,
-					...(skipped.length > 0 ? { skipped } : {}),
-				};
-			}
-			const result = await writeGenerated(project.root, files);
-			if (result.refused.length > 0) {
-				return {
-					generated: false,
-					refused: result.refused,
-					hint: "Nothing was written. These files exist and are not generated ones (no banner), or are outside the project. Change output.dir or move them.",
-				};
-			}
-			const check =
-				args.typecheck === false
-					? { ran: false as const, reason: "Skipped (typecheck: false)." }
-					: await typecheck(
-							project.root,
-							files.map((file) => file.path),
-						);
-			return {
-				generated: true,
-				warnings,
-				written: result.written,
-				unchanged: result.unchanged,
-				removed: result.removed,
-				typecheck: check,
-				...(skipped.length > 0 ? { skipped } : {}),
-			};
-		},
+		handle: (args, project) => generateSpecFile(project, args),
 	},
 	{
 		name: "afora_diagram",

@@ -2,8 +2,8 @@ import * as core from "@afora/core";
 import { BANNER, type GeneratedFile, InvalidSpecError } from "../generate";
 import { parseField, parseFields } from "../model";
 import { normalizeSpec } from "../normalize";
-import { isObject } from "../spec/field";
 import { scopeOf } from "../scope";
+import { isObject } from "../spec/field";
 import {
 	type CodegenOptions,
 	DEFAULT_OUTPUT_DIR,

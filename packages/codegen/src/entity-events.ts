@@ -89,6 +89,7 @@ export function checkEntityEvents(
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not a cycle or "emits". Valid keys: ${EVENT_KEYS.join(", ")}.`,
+					{ name: key, among: EVENT_KEYS },
 				),
 			);
 		}

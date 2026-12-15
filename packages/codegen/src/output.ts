@@ -110,6 +110,7 @@ export function checkOutput(
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not valid here. Valid keys: ${OUTPUT_KEYS.join(", ")}.`,
+					{ name: key, among: OUTPUT_KEYS },
 				),
 			);
 		}
@@ -225,6 +226,7 @@ export function checkOutput(
 						[...here, key],
 						"unknown_key",
 						`"${key}" is not valid here. Valid keys: ${kind}, options.`,
+						{ name: key, among: [kind, "options"] },
 					),
 				);
 			}
@@ -237,6 +239,7 @@ export function checkOutput(
 					[...here, kind],
 					"unknown_stage",
 					`${typeof name === "string" ? `"${name}"` : `"${kind}"`} is not a stage of the catalog. Available: ${[...stages.keys()].join(", ")}. External stages are supplied to codegen as the \`stages\` option.`,
+					{ name, among: stages.keys() },
 				),
 			);
 		} else if (known.kind !== undefined && known.kind !== kind) {

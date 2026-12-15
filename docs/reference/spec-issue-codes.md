@@ -2,7 +2,7 @@
 
 `afora_spec_validate`, `afora check` and the other MCP tools that read an `afora.json` return what is wrong with it as issues: `{ path, code, message }`, and `spec`, the file, for an issue in a spec the root extends. `path` says where in the spec, `message` says what is wrong in words, and `code` says which rule it breaks. `warnings` have the same shape and never make a spec invalid: `valid` stays `true`.
 
-The `code` values are part of the contract ([VERSIONING.md](../../VERSIONING.md)): a new code is an additive change, so match on a code with a fallback for one you do not know. The text of `message` is not part of the contract. The format of the file is in [afora.json](../afora-json.md); the issue codes of a value parsed at runtime are in [Issue codes](issue-codes.md).
+The `code` values are part of the contract ([VERSIONING.md](../../VERSIONING.md)): a new code is an additive change, so match on a code with a fallback for one you do not know. The text of `message` is not part of the contract. When the name given was most likely meant to be one name, the issue also has `suggestion`, that name (`"email"` for a field typed `"emial"`), and its message ends with `Did you mean "email"?`. The format of the file is in [afora.json](../afora-json.md); the issue codes of a value parsed at runtime are in [Issue codes](issue-codes.md).
 
 ## Spec and files
 

@@ -15,7 +15,8 @@ that keep an application correct; the rest is in the pages of \`afora_docs\` (in
    command, the command before the output). The whole spec is validated on each write and an invalid one is not written:
    fix what \`issues\` says and retry. \`afora_schema\` with a \`kind\` gives the JSON Schema of a declaration;
    \`afora_spec_write\` sets the top-level keys (\`provider\`, \`providers\`, \`services\`, \`log\`, \`publishers\`).
-4. \`afora_generate\`, and fix the spec until the TypeScript diagnostics are gone. Read \`warnings\` too.
+4. \`afora_generate\` (or \`generate: true\` on the last write, which saves a call), and fix the spec until the
+   TypeScript diagnostics are gone. Read \`warnings\` too; an issue may carry \`suggestion\`, the name you meant.
 
 ## Rules that keep an application correct
 
