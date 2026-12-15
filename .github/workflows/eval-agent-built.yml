@@ -2,7 +2,8 @@ name: Evaluate agent-built
 
 # The scripted evaluation of examples/agent-built (#325): N runs per side,
 # model, brief and database, made with the Claude API, then evaluated into
-# eval/RESULTS.md. A baseline's app.ts is code written by a model and the
+# eval/RESULTS.md. Both sides by default; `sides` can name one (afora, say, to
+# compare a new release with the baseline runs already committed). A baseline's app.ts is code written by a model and the
 # evaluation runs it, so this workflow:
 #   - starts only by hand (workflow_dispatch), never on a push or a pull request,
 #   - reads the repository and writes nothing to it (the runs come back as artifacts
@@ -37,6 +38,10 @@ on:
         description: Databases, separated by commas (memory or sqlite)
         type: string
         default: memory,sqlite
+      sides:
+        description: Sides, separated by commas (afora, baseline)
+        type: string
+        default: afora,baseline
       effort:
         description: Effort of the model
         type: choice
@@ -57,6 +62,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       cells: ${{ steps.cells.outputs.cells }}
+      sides: ${{ steps.cells.outputs.sides }}
     steps:
       # the inputs reach the script as environment variables, never as text of it
       - id: cells
@@ -65,6 +71,7 @@ jobs:
           MODELS: ${{ inputs.models }}
           BRIEFS: ${{ inputs.briefs }}
           DBS: ${{ inputs.db }}
+          SIDES: ${{ inputs.sides }}
           MAX_TURNS: ${{ inputs.max_turns }}
         run: |
           python3 - <<'PY'
@@ -89,8 +96,9 @@ jobs:
           models = items("MODELS", r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
           briefs = items("BRIEFS", r"[123]")
           dbs = items("DBS", r"memory|sqlite")
-          # one cell per model, brief and database, with both sides, so that a
-          # cell stays well inside the 6 hours a job may take
+          sides = items("SIDES", r"afora|baseline")
+          # one cell per model, brief and database, with the chosen sides, so
+          # that a cell stays well inside the 6 hours a job may take
           cells = [
               {"model": m, "brief": b, "db": d, "id": f"{m}-b{b}-{d}".replace(".", "_")}
               for m, b, d in itertools.product(models, briefs, dbs)
@@ -99,13 +107,14 @@ jobs:
               fail("too many cells")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"cells={json.dumps(cells)}\n")
+              out.write(f"sides={','.join(sides)}\n")
           PY
 
   cell:
     name: ${{ matrix.cell.id }}
     needs: plan
     runs-on: ubuntu-latest
-    # a job may take 6 hours (360 minutes); a cell is 2 sides x runs
+    # a job may take 6 hours (360 minutes); a cell is at most 2 sides x runs
     timeout-minutes: 350
     strategy:
       fail-fast: false
@@ -162,9 +171,11 @@ jobs:
           MODEL: ${{ matrix.cell.model }}
           BRIEF: ${{ matrix.cell.brief }}
           DB: ${{ matrix.cell.db }}
+          # validated by the plan job
+          SIDES: ${{ needs.plan.outputs.sides }}
         # --no-eval: the runs are evaluated once, by the last job, which has no key;
         # the script writes .tmp/secret-scan-clean once what the runs wrote holds no key
-        run: bun scripts/eval.ts --runs "$RUNS" --models "$MODEL" --briefs "$BRIEF" --db "$DB" --effort "$EFFORT" --max-turns "$MAX_TURNS" --no-eval
+        run: bun scripts/eval.ts --runs "$RUNS" --models "$MODEL" --briefs "$BRIEF" --db "$DB" --sides "$SIDES" --effort "$EFFORT" --max-turns "$MAX_TURNS" --no-eval
       - name: Stop what model-written code left running
         if: ${{ always() }}
         run: sudo pkill -KILL -u afora-app || true
@@ -195,7 +206,7 @@ jobs:
 
   evaluate:
     name: Evaluate every run
-    needs: cell
+    needs: [plan, cell]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -246,11 +257,12 @@ jobs:
       - name: Say what was run
         env:
           RUNS: ${{ inputs.runs }}
+          SIDES: ${{ needs.plan.outputs.sides }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max_turns }}
         run: |
           {
-            echo "Commit \`$(git rev-parse HEAD)\`, runs $RUNS, effort $EFFORT, max turns $MAX_TURNS."
+            echo "Commit \`$(git rev-parse HEAD)\`, sides $SIDES, runs $RUNS, effort $EFFORT, max turns $MAX_TURNS."
             echo "Download the artifact, commit runs/, baseline/runs/ and eval/RESULTS.md together in a pull request."
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
