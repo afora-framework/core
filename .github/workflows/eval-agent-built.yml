@@ -58,6 +58,10 @@ on:
         type: choice
         options: [full, lean, code]
         default: full
+      afora_version:
+        description: The version of afora the runs are labelled with in eval/RESULTS.md (a release candidate measured on dev before its version bump, like 27.1.0-rc.1); empty for the version of the checkout
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -178,6 +182,8 @@ jobs:
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max_turns }}
           CONTEXT: ${{ inputs.context }}
+          # checked by scripts/eval.ts before any model is called
+          AFORA_EVAL_VERSION: ${{ inputs.afora_version }}
           MODEL: ${{ matrix.cell.model }}
           BRIEF: ${{ matrix.cell.brief }}
           DB: ${{ matrix.cell.db }}

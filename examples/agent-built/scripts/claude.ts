@@ -138,11 +138,29 @@ export interface ScriptedRunJson {
 /**
  * The version of afora the runs are made with: the version of `@afora/core`
  * in the package.json of the checkout. Between two releases, on `dev`, it is
- * the last one released.
+ * the last one released; AFORA_EVAL_VERSION names the release the runs are
+ * made for instead (the release candidate measured on `dev` before its
+ * version bump), and must be a version (`27.1.0-rc.1`).
  */
 export function aforaVersion(
 	file = resolve(import.meta.dir, "../../../package.json"),
+	label = process.env.AFORA_EVAL_VERSION,
 ): string | undefined {
+	if (label) {
+		if (!VERSION.test(label)) {
+			throw new Error(
+				`AFORA_EVAL_VERSION is not a version (like 27.1.0-rc.1): ${JSON.stringify(label)}`,
+			);
+		}
+		return label;
+	}
+	return packageVersion(file);
+}
+
+const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/;
+
+/** The version of `@afora/core` in `file`, or undefined. */
+export function packageVersion(file: string): string | undefined {
 	try {
 		const json = JSON.parse(readFileSync(file, "utf8")) as {
 			name?: unknown;
@@ -209,8 +227,16 @@ export async function writeRunJson(
 	// transcript kept elsewhere (a workflow artifact, a release asset) can be checked
 	const sha = await transcriptSha256(dir);
 	const version = aforaVersion();
+	// a run labelled with AFORA_EVAL_VERSION keeps the version of its checkout too
+	const checkout = packageVersion(
+		resolve(import.meta.dir, "../../../package.json"),
+	);
+	const labelled =
+		version && checkout && version !== checkout
+			? { checkoutVersion: checkout }
+			: {};
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
 	);
 }

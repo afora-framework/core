@@ -63,6 +63,7 @@ describe("the workflow of the evaluation", () => {
 				"briefs",
 				"context",
 				"db",
+				"afora_version",
 				"effort",
 				"max_turns",
 				"models",
@@ -323,6 +324,50 @@ describe("the run.json of a scripted run", () => {
 });
 
 describe("the usage and cost of a run", () => {
+	test("AFORA_EVAL_VERSION labels the runs with the release they are made for, and run.json keeps the checkout's version", async () => {
+		const root = JSON.parse(
+			await readFile(resolve(import.meta.dir, "../../package.json"), "utf8"),
+		) as { version: string };
+		const file = resolve(import.meta.dir, "../../package.json");
+		expect(aforaVersion(file, "27.1.0-rc.1")).toBe("27.1.0-rc.1");
+		expect(aforaVersion(file, "")).toBe(root.version);
+		for (const wrong of ["rc.1", "27.1", "27.1.0-rc.1; echo", " 27.1.0"]) {
+			expect(() => aforaVersion(file, wrong)).toThrow("AFORA_EVAL_VERSION");
+		}
+		const dir = await mkdtemp(join(tmpdir(), "afora-run-"));
+		const saved = process.env.AFORA_EVAL_VERSION;
+		process.env.AFORA_EVAL_VERSION = "99.0.0-rc.1";
+		try {
+			await writeRunJson(dir, {
+				brief: 2,
+				db: "memory",
+				model: "claude-sonnet-5-5",
+				effort: "high",
+			});
+			const json = JSON.parse(await Bun.file(join(dir, "run.json")).text());
+			expect(json.aforaVersion).toBe("99.0.0-rc.1");
+			expect(json.checkoutVersion).toBe(root.version);
+			expect((await metaOf(dir)).aforaVersion).toBe("99.0.0-rc.1");
+		} finally {
+			if (saved === undefined) delete process.env.AFORA_EVAL_VERSION;
+			else process.env.AFORA_EVAL_VERSION = saved;
+			await rm(dir, { recursive: true, force: true });
+		}
+		// the workflow takes it as an input and hands it to the step that makes the runs
+		const input = (
+			workflow.on.workflow_dispatch as {
+				inputs: Record<string, { default?: string }>;
+			}
+		).inputs.afora_version;
+		expect(input?.default).toBe("");
+		const make = (workflow.jobs.cell?.steps ?? []).find((s) =>
+			s.run?.startsWith("bun scripts/eval.ts"),
+		);
+		expect(make?.env?.AFORA_EVAL_VERSION).toBe(
+			["${{", "inputs.afora_version", "}}"].join(" "),
+		);
+	});
+
 	test("run.json records the version of afora of the checkout, and the usage and cost once usage.json exists", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "afora-run-"));
 		try {

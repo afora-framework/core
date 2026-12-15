@@ -27,7 +27,13 @@ import Anthropic from "@anthropic-ai/sdk";
 import { holdsAll, writeResults } from "../eval/run.ts";
 import { buildBaselineRun } from "./build-baseline.ts";
 import { buildAgentRun, systemPrompt, toolsOf } from "./build-with-agent.ts";
-import { clientOrExit, stampOf, usageFields, usedSecret } from "./claude.ts";
+import {
+	aforaVersion,
+	clientOrExit,
+	stampOf,
+	usageFields,
+	usedSecret,
+} from "./claude.ts";
 import { codeModeOf } from "./code-mode.ts";
 import { connectMcp } from "./mcp.ts";
 import {
@@ -242,6 +248,8 @@ async function main(): Promise<void> {
 	let plan: Plan;
 	try {
 		plan = planOf(Bun.argv.slice(2));
+		// a wrong AFORA_EVAL_VERSION stops the eval before any model is called
+		aforaVersion();
 	} catch (error) {
 		console.error(
 			`${error instanceof Error ? error.message : error}\n${USAGE}`,
