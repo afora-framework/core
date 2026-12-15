@@ -7,14 +7,20 @@ import { connect, makeProject, removeProject } from "./project";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 
-/** Every page `afora_docs` serves, read from the repository, as one text. */
-async function docsText(): Promise<string> {
+/** The text of a page `afora_docs` serves, by its name, read from the repository. */
+async function pageText(name: string): Promise<string> {
 	const nav = JSON.parse(await readFile(join(ROOT, "docs/nav.json"), "utf8"));
-	const pages = pagesOfNav(nav);
-	const texts = await Promise.all(
-		pages.map((page) => readFile(join(ROOT, page.source), "utf8")),
-	);
-	return texts.join("\n");
+	const page = pagesOfNav(nav).find((entry) => entry.name === name);
+	expect(page).toBeDefined();
+	return readFile(join(ROOT, (page as { source: string }).source), "utf8");
+}
+
+/** The `## heading` section of a page, up to the next one. */
+function section(text: string, heading: string): string {
+	const from = text.indexOf(`\n## ${heading}\n`);
+	expect(from).toBeGreaterThanOrEqual(0);
+	const next = text.indexOf("\n## ", from + heading.length + 4);
+	return text.slice(from, next < 0 ? undefined : next);
 }
 
 /**
@@ -152,10 +158,21 @@ describe("the short tool descriptions", () => {
 		);
 	});
 
-	test("what was cut from them is in the documentation afora_docs serves", async () => {
-		const docs = await docsText();
+	test("what was cut from them is on the page their descriptions point to", async () => {
+		// afora_spec_validate points to reference/spec-issue-codes: each code is a row of its tables.
+		const codes = await pageText("reference/spec-issue-codes");
+		// The other tools point to packages/mcp: each fact is in its Tools section.
+		const mcpTools = section(await pageText("packages/mcp"), "Tools");
 		const missing = Object.entries(MOVED).flatMap(([tool, facts]) =>
-			facts.filter((fact) => !docs.includes(fact)).map((f) => `${tool}: ${f}`),
+			facts
+				.filter((fact) =>
+					tool !== "afora_spec_validate"
+						? !mcpTools.includes(fact)
+						: /^[a-z]+(_[a-z]+)+$/.test(fact)
+							? !new RegExp(`^\\| \`${fact}\` +\\|`, "m").test(codes)
+							: !codes.includes(fact),
+				)
+				.map((fact) => `${tool}: ${fact}`),
 		);
 		expect(missing).toEqual([]);
 	});
