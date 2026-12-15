@@ -50,7 +50,7 @@ Ask in domain terms: "a blog with users who sign up with an email and a password
 | ---- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | 1    | `afora_catalog`                          | What a spec can use: the std properties and record plugins, reserved keys, repository rules, the providers and stages.    |
 | 2    | `afora_spec_read`, `afora_project`       | The spec as it is, with its issues, and the project as a map: entities, operations, their routes and who may call them.   |
-| 3    | `afora_spec_upsert`, `afora_spec_remove` | One declaration at a time. The whole spec is validated on each write, and an invalid one is not written.                  |
+| 3    | `afora_spec_upsert`, `afora_spec_remove` | One declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the JSON Schema of a kind of declaration when the agent needs it. |
 | 4    | `afora_spec_validate`                    | Every issue, each with a path and a stable `code`.                                                                        |
 | 5    | `afora_generate`                         | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
 | 6    | `afora_diagram`                          | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did.                 |

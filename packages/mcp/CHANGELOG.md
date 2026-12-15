@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `afora_schema` (new, read-only): the JSON Schema of `afora.json`, or of one kind of declaration. `afora_spec_validate`, `afora_spec_write` and `afora_spec_upsert` take `spec` and `declaration` as any JSON object instead of inlining that schema, and validate them as before. See the [root CHANGELOG](../../CHANGELOG.md).
 - `scripts/context-budget.ts` and `tests/context-budget.test.ts` (`bun run test:mcp:budget` at the root): the context the server costs an agent, item by item, under a budget. See the [root CHANGELOG](../../CHANGELOG.md).
 
 ## 27.1.0-beta.5 — 2026-12-14

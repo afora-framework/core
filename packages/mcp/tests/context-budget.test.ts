@@ -15,13 +15,14 @@ import {
 const BUDGET = {
 	tools: {
 		afora_catalog: 390,
+		afora_schema: 140,
 		afora_spec_read: 155,
 		afora_project: 730,
 		afora_extract: 400,
-		afora_spec_validate: 19_000,
-		afora_spec_upsert: 16_500,
+		afora_spec_validate: 670,
+		afora_spec_upsert: 765,
 		afora_spec_remove: 325,
-		afora_spec_write: 18_600,
+		afora_spec_write: 225,
 		afora_generate: 350,
 		afora_diagram: 440,
 		afora_docs: 240,
@@ -33,9 +34,9 @@ const BUDGET = {
 		"afora://spec/guide": 7_300,
 	} as Record<string, number>,
 	/** Every tool definition together. */
-	totalTools: 57_000,
+	totalTools: 4_830,
 	/** The tools, the instructions, the guide and the catalog. */
-	firstCall: 73_000,
+	firstCall: 21_300,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>

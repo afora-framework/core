@@ -90,6 +90,7 @@ describe("the server", () => {
 			"afora_extract",
 			"afora_generate",
 			"afora_project",
+			"afora_schema",
 			"afora_spec_read",
 			"afora_spec_remove",
 			"afora_spec_upsert",
@@ -106,10 +107,14 @@ describe("the server", () => {
 			"name",
 			"declaration",
 		]);
-		expect(JSON.stringify(upsert?.inputSchema)).toContain("#/$defs/Field");
-		expect(upsert).toBeDefined();
-		const schema = (upsert as { inputSchema: { $defs?: object } }).inputSchema;
-		expect(schema.$defs).toHaveProperty("Field");
+		// The JSON Schema of a declaration is served by afora_schema, not inlined
+		// in the input schema that goes with every request.
+		expect(JSON.stringify(upsert?.inputSchema)).not.toContain("$defs");
+		const { data: entity } = await client.call("afora_schema", {
+			kind: "entity",
+		});
+		expect(JSON.stringify(entity)).toContain("#/$defs/Field");
+		expect(entity.$defs).toHaveProperty("Field");
 		expect(
 			tools.find((tool) => tool.name === "afora_catalog")?.annotations
 				?.readOnlyHint,
@@ -331,8 +336,11 @@ describe("catalog -> upsert -> validate -> generate", () => {
 	test("authors a variant field, refuses an invalid one and generates code that type-checks", async () => {
 		const { dir, client } = await setup();
 		const { tools } = await client.client.listTools();
-		const upsert = tools.find((tool) => tool.name === "afora_spec_upsert");
-		expect(JSON.stringify(upsert?.inputSchema)).toContain('"variant"');
+		expect(tools.some((tool) => tool.name === "afora_schema")).toBe(true);
+		const { data: field } = await client.call("afora_schema", {
+			kind: "entity",
+		});
+		expect(JSON.stringify(field)).toContain('"variant"');
 		const guide = (
 			await client.client.readResource({ uri: "afora://spec/guide" })
 		).contents[0] as { text: string };

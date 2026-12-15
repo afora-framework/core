@@ -86,12 +86,25 @@ export interface ToolDefinition {
 	handle(args: Json, project: Project): Promise<unknown>;
 }
 
-/** The schema of a whole spec as a property; its `$defs` go to the root of the tool's schema. */
-const specInput = (): Json => {
-	const { $defs: _defs, ...schema } = json<Json>(specSchema);
-	return schema;
-};
-const FIELD_DEFS = { Field: json(fieldDefinition) };
+/**
+ * The `spec` of the tools that take a whole afora.json. Its JSON Schema is
+ * not inlined: it would go with every request an agent makes, and the server
+ * validates what it receives anyway. `afora_schema` gives it on demand.
+ */
+const SPEC_OBJECT_INPUT = {
+	type: "object",
+	description:
+		"The contents of afora.json. Its JSON Schema: afora_schema, or the resource afora://spec/schema.",
+} as const;
+
+/** The JSON Schema of a whole spec, or of one kind of declaration with the `$defs` it uses. */
+function schemaOf(kind?: Kind): Json {
+	if (kind === undefined) return json<Json>(specSchema);
+	const schema = json<Json>(declarationSchemas[kind]);
+	return JSON.stringify(schema).includes('"#/$defs/Field"')
+		? { ...schema, $defs: { Field: json(fieldDefinition) } }
+		: schema;
+}
 
 function issuesResult(issues: SpecIssue[]) {
 	return { valid: issues.length === 0, issues };
@@ -253,6 +266,26 @@ export const tools: readonly ToolDefinition[] = [
 					? { replaced: replaced.map(replacedLine) }
 					: {}),
 			};
+		},
+	},
+	{
+		name: "afora_schema",
+		description:
+			"The JSON Schema of afora.json, or with `kind` the JSON Schema of one kind of declaration (what afora_spec_upsert takes as `declaration`), with the `$defs` it uses. Read it when unsure of a declaration's shape.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				kind: {
+					type: "string",
+					enum: [...KINDS],
+					description: "A kind of declaration. Omit for the whole afora.json.",
+				},
+			},
+			additionalProperties: false,
+		},
+		readOnly: true,
+		async handle(args) {
+			return args.kind === undefined ? schemaOf() : schemaOf(kindOf(args.kind));
 		},
 	},
 	{
@@ -471,7 +504,7 @@ export const tools: readonly ToolDefinition[] = [
 			properties: {
 				spec: {
 					anyOf: [
-						{ ...specInput(), description: "A draft spec." },
+						{ ...SPEC_OBJECT_INPUT },
 						{ type: "string", description: SPEC_PATH_DESCRIPTION },
 					],
 					description:
@@ -479,7 +512,6 @@ export const tools: readonly ToolDefinition[] = [
 				},
 			},
 			additionalProperties: false,
-			$defs: FIELD_DEFS,
 		},
 		readOnly: true,
 		async handle(args, project) {
@@ -523,16 +555,13 @@ export const tools: readonly ToolDefinition[] = [
 				},
 				declaration: {
 					description:
-						'The declaration. property: { base, with? } | { enum } | { file } | { money } | { opaque, import }. blueprint/environment: { fields }. record/entity: { fields, unique?, sensitive?, change?, plugins?, implementation?: { import } }; an entity also takes events?: { onCreate?, onUpdate?, onDelete?, emits? }, each "name" | { name, handler?: { import } } or a list of them. repository: { entity, actions, provider?, deletion?: hard | soft, relations?, environments? }. exception: { layer, message? }. useCase: { description?, tags?, deprecated?, input, response, context?, dependencies?, errors?, implementation: { steps: [...] } | { import: "../handlers/x.ts#Name" } } (see the guide for steps). command: { description?, tags?, context?, useCases: { op: "UseCaseName" }, transaction?, events?: "after-commit" | "manual" | { policy, options? } | { import }, onEventError?: { import } }. output: { commands: [names], statuses?: { ExceptionName: 400-599 }, pipe: [{ transform, options? } | { sink, options? } | { import }] }. provider: "inMemory" | { use, options? } | { import: "./file.ts#name" } | "<key>" of the top-level `providers` (the application provider and the named `providers` are top-level keys of the spec: afora_spec_write). A use case dependency can also be "Logger" or a key of the top-level `services` ({ name: { import } }, the factory of each service, run once per call); the top-level `log` is { level?, providers: ["json" | "console" | { import }] }; the top-level `publishers` is { key: { import } }, where event policies such as publishEvents publish.',
-					anyOf: Object.values(declarationSchemas).map((schema) =>
-						json(schema),
-					),
+						'The declaration. property: { base, with? } | { enum } | { file } | { money } | { opaque, import }. blueprint/environment: { fields }. record/entity: { fields, unique?, sensitive?, change?, plugins?, implementation?: { import } }; an entity also takes events?: { onCreate?, onUpdate?, onDelete?, emits? }, each "name" | { name, handler?: { import } } or a list of them. repository: { entity, actions, provider?, deletion?: hard | soft, relations?, environments? }. exception: { layer, message? }. useCase: { description?, tags?, deprecated?, input, response, context?, dependencies?, errors?, implementation: { steps: [...] } | { import: "../handlers/x.ts#Name" } } (see the guide for steps). command: { description?, tags?, context?, useCases: { op: "UseCaseName" }, transaction?, events?: "after-commit" | "manual" | { policy, options? } | { import }, onEventError?: { import } }. output: { commands: [names], statuses?: { ExceptionName: 400-599 }, pipe: [{ transform, options? } | { sink, options? } | { import }] }. provider: "inMemory" | { use, options? } | { import: "./file.ts#name" } | "<key>" of the top-level `providers` (the application provider and the named `providers` are top-level keys of the spec: afora_spec_write). A use case dependency can also be "Logger" or a key of the top-level `services` ({ name: { import } }, the factory of each service, run once per call); the top-level `log` is { level?, providers: ["json" | "console" | { import }] }; the top-level `publishers` is { key: { import } }, where event policies such as publishEvents publish. Its JSON Schema: afora_schema with this `kind`.',
+					type: "object",
 				},
 				spec: { type: "string", description: SPEC_PATH_DESCRIPTION },
 			},
 			required: ["kind", "name", "declaration"],
 			additionalProperties: false,
-			$defs: FIELD_DEFS,
 		},
 		readOnly: false,
 		async handle(args, project) {
@@ -617,12 +646,11 @@ export const tools: readonly ToolDefinition[] = [
 		inputSchema: {
 			type: "object",
 			properties: {
-				spec: specInput(),
+				spec: { ...SPEC_OBJECT_INPUT },
 				path: { type: "string", description: SPEC_PATH_DESCRIPTION },
 			},
 			required: ["spec"],
 			additionalProperties: false,
-			$defs: FIELD_DEFS,
 		},
 		readOnly: false,
 		async handle(args, project) {

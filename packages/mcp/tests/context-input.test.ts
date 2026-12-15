@@ -121,3 +121,72 @@ describe("an invalid spec is refused with the same codes as before", () => {
 		expect(notObject.data).toContain("`declaration` must be a JSON object");
 	});
 });
+
+describe("afora_schema", () => {
+	const KINDS = [
+		"property",
+		"blueprint",
+		"record",
+		"entity",
+		"environment",
+		"repository",
+		"exception",
+		"useCase",
+		"command",
+		"output",
+	];
+
+	test("without kind, the JSON Schema of afora.json, as the resource gives it", async () => {
+		const client = await setup();
+		const { isError, data } = await client.call("afora_schema");
+		expect(isError).toBe(false);
+		const resource = (
+			await client.client.readResource({ uri: "afora://spec/schema" })
+		).contents[0] as { text: string };
+		expect(data).toEqual(JSON.parse(resource.text));
+		expect(data.title).toBe("afora.json");
+		expect(Object.keys(data.$defs)).toEqual(["Field"]);
+	});
+
+	test("with kind, the schema of one declaration, with each $defs it references once", async () => {
+		const client = await setup();
+		for (const kind of KINDS) {
+			const { isError, data } = await client.call("afora_schema", { kind });
+			expect(isError).toBe(false);
+			const text = JSON.stringify(data);
+			const refs = new Set(
+				[...text.matchAll(/"#\/\$defs\/(\w+)"/g)].map((match) => match[1]),
+			);
+			expect(Object.keys(data.$defs ?? {}).sort()).toEqual([...refs].sort());
+			// $defs only at the root: nothing is repeated inside.
+			const { $defs: _defs, ...rest } = data;
+			expect(JSON.stringify(rest)).not.toContain('"$defs"');
+		}
+		const entity = await client.call("afora_schema", { kind: "entity" });
+		expect(JSON.stringify(entity.data)).toContain('"variant"');
+	});
+
+	test("an unknown kind is refused, naming the kinds", async () => {
+		const client = await setup();
+		const { isError, data } = await client.call("afora_schema", {
+			kind: "table",
+		});
+		expect(isError).toBe(true);
+		expect(data).toContain("`kind` must be one of: property");
+	});
+
+	test("the tools that take a spec or a declaration do not inline its schema", async () => {
+		const client = await setup();
+		const { tools } = await client.client.listTools();
+		for (const name of [
+			"afora_spec_validate",
+			"afora_spec_write",
+			"afora_spec_upsert",
+		]) {
+			const tool = tools.find((candidate) => candidate.name === name);
+			const text = JSON.stringify(tool?.inputSchema);
+			expect(text).not.toContain("$defs");
+			expect(text).toContain("afora_schema");
+		}
+	});
+});
