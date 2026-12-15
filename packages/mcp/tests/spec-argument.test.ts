@@ -133,6 +133,7 @@ describe("the spec argument: reading and the default", () => {
 		expect(ok.data, JSON.stringify(ok.data)).toEqual({
 			valid: true,
 			issues: [],
+			warnings: [],
 		});
 	});
 

@@ -1,5 +1,38 @@
 # Changelog
 
+## 27.1.0-beta.5 — 2026-12-14
+
+The fixes and additions that came out of the agent-built evaluation. The ownership checks of the evaluation now have versions: version 2 finds the owner under the key the application chose and compares the event with the read just before the other organizer's change, and each run is scored with the version its `run.json` names, so the runs of #325 keep their numbers as measured (#423).
+
+`ensure` compares in order: `lessThan`, `atMost`, `atLeast` and `greaterThan`, on numbers or dates, so a count against a limit keeps refusing once the limit is passed (#426). `@afora/codegen` gives the warnings of a spec beside its issues, with one rule so far: a use case that checks what it read and then writes, in a command without `transaction: true`; `afora check`, `afora generate` and the MCP tools report them, and a warning never makes a spec invalid (#425).
+
+The MCP guide says to name the owner key by the domain, as `organizerId` (#424), and the guide and the docs say what `transaction: true` isolates on each provider, including where it does not hold a limit alone (#425). Under `strictSteps`, a `change` with `ifPresent` takes an optional value, and the code generated from it type-checks (#428).
+
+### Warnings of a spec (#425)
+
+- `@afora/codegen` exports `specWarnings(spec, extended?, options?)`, which gives the warnings of a spec in the shape of its issues (`{ path, code, message }`) and never throws. A warning never makes a spec invalid: `validateSpec`, `generate` and the exit codes do not change. One rule so far, `read_then_write_without_transaction`, at `commands.<Name>.useCases.<operation>`: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`) and then writes, held by a command without `"transaction": true`, where two concurrent calls can both pass the check. An `equals` or `notEquals` against `$context` (an owner check) is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. The rule looks only at the steps of the use case itself, not into a `call`ed use case or a `run` function. `ensure absent` before a `create` and `ensure exists` before an `update` are left alone.
+- `afora check` and `afora generate` (and `afora-codegen`) print each warning as `warning <path>: [code] message` on standard error and still exit `0` on a valid spec; `--json` lists them in `warnings`, beside `issues` (always for `check`, for `generate` only when there are any). The reporter of `main` takes a new event, `{ kind: "warnings", warnings }`, so an exhaustive `switch` over `CodegenEvent` needs the new case; `Messages` of `@afora/cli` has a new required `warning`, which a `Messages` object written by hand must add.
+- `afora_spec_validate`, `afora_spec_upsert`, `afora_spec_remove`, `afora_spec_write` and `afora_generate` return `warnings` beside `issues`; `valid` stays true, and a spec with only warnings is written and generated. The MCP guide says so in its `commands` item. See [afora.json](docs/afora-json.md#a-count-against-a-limit) and the [command line](docs/cli.md#afora-check).
+
+### Ordering checks in `ensure` (#426)
+
+- `ensure` takes four kinds that compare `value` with `other` in order: `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>). Both sides must be finite numbers or both `Date`s (compared by time); any other pair throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. `other` is required, as for `equals` and `notEquals`, in `useCaseOf`, in `afora.json` and under `strictSteps`. A guard on capacity is `find <repo>.count` and `ensure lessThan`, which keeps refusing once the count has passed the limit, where `notEquals` let it through. The check alone does not stop two concurrent calls from reading the same count: see `transaction: true` below (#425).
+- `StepEnsureKind` is wider, and the new `StepCompareKind` names the six kinds that take `other`. An exhaustive `switch` over `StepEnsureKind` in your code needs the four new cases. `afora.schema.json` lists the new kinds, `catalog().ensureKinds` lists every kind with whether it takes `other` and its rule, and the MCP guide, [Use cases](docs/use-cases.md) and [afora.json](docs/afora-json.md#a-count-against-a-limit) show the count guard.
+
+### Owner keys and transactions in the guide (#424, #425)
+
+- The MCP guide (`afora://spec/guide`) says to name the owner key by the domain (`"organizerId": "id"` with `"owner": { "key": "organizerId", "context": "userId" }`) and that leaving `key` out means `ownerId`, the key `ownable` adds; the plugins line and the `plugins` description of `afora.schema.json` say so too (#424). [Standard use cases](docs/std-use-cases.md) has the same advice, with an example. No runtime changes: the checks of `owner` were already the same for any key.
+- The guide, the `transaction` description of `afora.schema.json`, [Commands](docs/commands.md), [Repositories](docs/repositories.md), [afora.json](docs/afora-json.md) and the [Drizzle provider](packages/drizzle/README.md#transactions) say that a use case that reads and then writes on what it read (a count against a limit) belongs in a command with `transaction: true`, and what each provider isolates: in memory and on a synchronous SQLite driver calls run one at a time; on Postgres and MySQL they run at the default isolation of the database, so a limit there needs a unique key or code, as on an asynchronous SQLite driver (libsql), whose transactions the provider does not run one at a time; DynamoDB refuses the flag (#425).
+- `afora_docs` with `search` cuts each line it returns between words, around the first match outside a code span when there is one, so a match in prose is shown with its sentence (#425).
+
+### The ownership checks of the agent-built evaluation, versioned (#423)
+
+- The checks of `examples/agent-built` now have versions, and each run is scored with the version its `run.json` names (`"checks"`), version 1 when it names none. Version 2 fixes the two faults of the ownership check named in 27.1.0-beta.4: it finds the owner of an event under `organizer`, `organizerId`, `owner` or `ownerId` (an id or `{ id }`), and fails an event whose owner keys disagree; and it compares the event another organizer tried to change with the event its organizer read just before, so an undeclared key the organizer's own change was allowed to apply is counted under undeclared keys, not as a change by the other organizer. Runs made by the scripts from now on record `"checks": 2` (the runs of #415 included). The runs of #325 stay on version 1, so `eval/RESULTS.md` keeps the numbers as measured; it now says which version scored each run.
+
+### Fixes
+
+- Under `strictSteps`, a `change` step with `ifPresent: true` takes a value that may be `undefined`, such as an optional field of the input, as validation and the run already did: the code generated from such a spec now type-checks. Without `ifPresent`, or with `ifPresent: false`, the value must still be defined (#428).
+
 ## 27.1.0-beta.4 — 2026-12-14
 
 Code mode on the server, experimental: `execute_code` in `@afora/mcp/experimental` runs the code an agent wrote in a sandbox Worker on Cloudflare, with no network, calls each tool as the caller of `execute_code` would, needs an authenticated caller by default and stops at limits of time, memory, calls, input and result, with a contract kit for any executor (#317).

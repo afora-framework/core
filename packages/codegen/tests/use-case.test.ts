@@ -1206,3 +1206,190 @@ export class Ahoy extends AhoyBase {
 		expect(codes(copy)).toEqual(["file_collision@useCases.GetUrl"]);
 	});
 });
+
+describe("change with ifPresent on an optional input", () => {
+	/** The shape of an update use case an agent wrote in an evaluation run. */
+	const events: Spec = {
+		version: 1,
+		name: "events",
+		output: { dir: "src/domain" },
+		provider: "inMemory",
+		properties: {
+			Capacity: { base: "integer", with: { min: 1 } },
+		},
+		entities: {
+			Event: {
+				fields: { title: "text", capacity: "Capacity" },
+				change: ["title", "capacity"],
+			},
+		},
+		repositories: {
+			Events: { entity: "Event", actions: ["findById", "create", "update"] },
+		},
+		exceptions: {
+			EventNotFound: { layer: "use-case", message: "No such event." },
+		},
+		useCases: {
+			UpdateEvent: {
+				input: {
+					fields: { id: "string", title: "text?", capacity: "Capacity?" },
+				},
+				response: { fields: { event: "Event" } },
+				dependencies: { events: "Events" },
+				errors: ["EventNotFound"],
+				implementation: {
+					steps: [
+						{ find: "events.findById", args: ["$input.id"], as: "event" },
+						{ ensure: "exists", value: "$event", error: "EventNotFound" },
+						{
+							change: "$event",
+							key: "title",
+							value: "$input.title",
+							ifPresent: true,
+						},
+						{
+							change: "$event",
+							key: "capacity",
+							value: "$input.capacity",
+							ifPresent: true,
+						},
+						{ update: "events", value: "$event", as: "saved" },
+						{ return: { event: "$saved" } },
+					],
+				},
+			},
+		},
+	};
+	let built: ReturnType<typeof build> | undefined;
+	const once = () => {
+		built ??= build(events, {});
+		return built;
+	};
+
+	test("a change with ifPresent on an optional input generates code that type-checks (#428)", async () => {
+		const { dir, domain } = await once();
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.output).toBe("");
+		expect(tsc.code).toBe(0);
+
+		const { Event } = domain;
+		const saved = await domain.App.repositories.Events.create(
+			new Event({ title: "Launch", capacity: 10 }),
+		);
+		const { UpdateEvent } = domain.App.useCases;
+		const kept = await new UpdateEvent({ id: saved.id }).execute();
+		expect(kept.event.title).toBe("Launch");
+		expect(kept.event.capacity).toBe(10);
+		const changed = await new UpdateEvent({
+			id: saved.id,
+			title: "Launch day",
+		}).execute();
+		expect(changed.event.title).toBe("Launch day");
+		expect(changed.event.capacity).toBe(10);
+	}, 120_000);
+
+	test("validate and the type check agree on change ifPresent (#428)", async () => {
+		expect(validateSpec(events)).toEqual([]);
+		const { dir } = await once();
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.code).toBe(0);
+	}, 120_000);
+});
+
+describe("ensure with an ordering kind", () => {
+	/** A ticket sale guarded by a count: the shape of the capacity check (#426). */
+	const tickets: Spec = {
+		version: 1,
+		name: "tickets",
+		output: { dir: "src/domain" },
+		provider: "inMemory",
+		entities: {
+			Event: { fields: { title: "text", capacity: "integer" } },
+			Ticket: { fields: { event: "string", holder: "text" } },
+		},
+		repositories: {
+			Events: { entity: "Event", actions: ["findById", "create"] },
+			Tickets: { entity: "Ticket", actions: ["count", "create"] },
+		},
+		exceptions: {
+			EventNotFound: { layer: "use-case", message: "No such event." },
+			EventSoldOut: { layer: "use-case", message: "The event is sold out." },
+		},
+		useCases: {
+			BuyTicket: {
+				input: { fields: { eventId: "string", holder: "text" } },
+				response: { fields: { ticket: "Ticket" } },
+				dependencies: { events: "Events", tickets: "Tickets" },
+				errors: ["EventNotFound", "EventSoldOut"],
+				implementation: {
+					steps: [
+						{ find: "events.findById", args: ["$input.eventId"], as: "event" },
+						{ ensure: "exists", value: "$event", error: "EventNotFound" },
+						{
+							find: "tickets.count",
+							args: [{ where: { event: "$input.eventId" } }],
+							as: "sold",
+						},
+						{
+							ensure: "lessThan",
+							value: "$sold",
+							other: "$event.capacity",
+							error: "EventSoldOut",
+						},
+						{
+							build: "Ticket",
+							values: { event: "$input.eventId", holder: "$input.holder" },
+							as: "ticket",
+						},
+						{ create: "tickets", value: "$ticket", as: "saved" },
+						{ return: { ticket: "$saved" } },
+					],
+				},
+			},
+		},
+	};
+	const guard = (spec: Draft) =>
+		spec.useCases.BuyTicket.implementation.steps[3];
+
+	test("afora.json ensure accepts lessThan, atMost, atLeast, greaterThan (#426)", () => {
+		for (const kind of ["lessThan", "atMost", "atLeast", "greaterThan"]) {
+			const copy: Draft = structuredClone(tickets);
+			guard(copy).ensure = kind;
+			expect(validateSpec(copy)).toEqual([]);
+			expect(Value.Check(specSchema, copy)).toBe(true);
+		}
+	});
+
+	test("afora.json ordering ensure without other fails with invalid_step (#426)", () => {
+		for (const kind of ["lessThan", "atMost", "atLeast", "greaterThan"]) {
+			const copy: Draft = structuredClone(tickets);
+			guard(copy).ensure = kind;
+			delete guard(copy).other;
+			expect(codes(copy)).toEqual([
+				"invalid_step@useCases.BuyTicket.implementation.steps.3",
+			]);
+		}
+	});
+
+	test("generated steps use case with ensure lessThan runs and refuses at capacity (#426)", async () => {
+		const { dir, domain } = await build(tickets, {});
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.output).toBe("");
+		expect(tsc.code).toBe(0);
+
+		const { App, Event } = domain;
+		const event = await App.repositories.Events.create(
+			new Event({ title: "Launch", capacity: 2 }),
+		);
+		const { BuyTicket } = App.useCases;
+		const buy = (holder: string) =>
+			new BuyTicket({ eventId: event.id, holder }).execute();
+		await buy("Ana");
+		await buy("Bia");
+		const refused = await buy("Caio").catch((error: { name: string }) => error);
+		expect(refused.name).toBe("EventSoldOut");
+		expect(
+			await App.repositories.Tickets.count({ where: { event: event.id } }),
+		).toBe(2);
+	}, 120_000);
+});

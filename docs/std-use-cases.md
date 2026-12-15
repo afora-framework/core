@@ -240,6 +240,33 @@ const Blog = commandOf({
 await Blog.run("create", { title: "Mine" }, { context: { userId } });
 ```
 
+Name the owner key by the domain. `ownable` adds a key named `ownerId`, and `owner` without `key` reads that one; when what the entity calls its owner has a name of its own (the organizer of an event, the author of a post), declare it as a plain field and give it as `key`. The checks are the same as with `ownable`:
+
+```ts
+import { blueprintOf, commandOf, entityOf, repositoryOf } from "@afora/core";
+
+class Event extends entityOf(
+	blueprintOf((ctx) => ({ name: ctx.text, organizerId: ctx.id })),
+	{ change: ["name"] },
+) {}
+const Events = repositoryOf({
+	entity: Event,
+	actions: ["findById", "findPage", "create", "update", "delete"],
+});
+
+const organizer = { key: "organizerId", context: "userId" } as const;
+commandOf({
+	name: "Organizing",
+	useCases: (ctx) => ({
+		create: ctx.create(Events, { owner: organizer }),
+		update: ctx.update(Events, { owner: organizer }),
+		list: ctx.list(Events, { owner: organizer }),
+	}),
+});
+```
+
+`create` stores the caller in `organizerId`, and the others find only the events of the caller. In an afora.json it is `"organizerId": "id"` among the fields and `"owner": { "key": "organizerId", "context": "userId" }` in the options. Use `ownable` when a generic `ownerId` is what the API should show.
+
 `restore` with `owner` checks the owner before the entity is back: `findById` does not see a deleted entity, so it reads it with `exists` (`{ where: { id, <key>: caller }, withDeleted: true }`), and the repository must declare the `exists` action (not for `key: "id"`, which compares the input with the context). A deleted entity of another owner throws `notFound` and stays deleted.
 
 ### List by a key

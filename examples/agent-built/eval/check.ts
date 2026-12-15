@@ -2,11 +2,12 @@
  * Evaluates one implementation in its own process and prints the evaluation
  * as JSON, so runs never share module state:
  *
- *   bun eval/check.ts afora <project dir> [brief] [db]   # imports <dir>/src/domain, starts App, builds its Hono output
- *   bun eval/check.ts baseline <app.ts> [brief] [db]     # imports the app (default export or `app`)
+ *   bun eval/check.ts afora <project dir> [brief] [db] [checks]   # imports <dir>/src/domain, starts App, builds its Hono output
+ *   bun eval/check.ts baseline <app.ts> [brief] [db] [checks]     # imports the app (default export or `app`)
  *
  * `brief` is the version of the brief the run is checked against (2 by
- * default), `db` where it keeps its data (`memory` by default). JWT_SECRET is
+ * default), `db` where it keeps its data (`memory` by default), `checks` the
+ * version of the checks (the current one by default). JWT_SECRET is
  * set before the implementation loads, as the brief asks for; on `sqlite`,
  * DATABASE_PATH is the file the caller gives (`:memory:` when unset), and an
  * afora run gets its tables from db/sqlite.ts before it starts.
@@ -15,10 +16,12 @@ import { join, resolve } from "node:path";
 import {
 	type BriefVersion,
 	CURRENT_BRIEF,
+	CURRENT_CHECKS,
 	EVAL_JWT_SECRET,
 	evaluate,
 	type Handler,
 	isBriefVersion,
+	isChecksVersion,
 } from "./invariants.ts";
 
 process.env.JWT_SECRET = EVAL_JWT_SECRET;
@@ -57,10 +60,10 @@ async function baselineHandler(file: string): Promise<Handler> {
 	throw new Error(`${file} exports no app with a fetch method.`);
 }
 
-const [kind, target, version, db = "memory"] = Bun.argv.slice(2);
+const [kind, target, version, db = "memory", checksArg] = Bun.argv.slice(2);
 if ((kind !== "afora" && kind !== "baseline") || !target) {
 	throw new Error(
-		"Usage: bun eval/check.ts afora|baseline <path> [brief] [memory|sqlite]",
+		"Usage: bun eval/check.ts afora|baseline <path> [brief] [memory|sqlite] [checks]",
 	);
 }
 const brief = (version ? Number(version) : CURRENT_BRIEF) as BriefVersion;
@@ -68,10 +71,12 @@ if (!isBriefVersion(brief)) throw new Error("brief must be 1, 2 or 3");
 if (db !== "memory" && db !== "sqlite") {
 	throw new Error("db must be memory or sqlite");
 }
+const checks = checksArg ? Number(checksArg) : CURRENT_CHECKS;
+if (!isChecksVersion(checks)) throw new Error("checks must be 1 or 2");
 const handler =
 	kind === "afora"
 		? await aforaHandler(target, db)
 		: await baselineHandler(target);
-console.log(JSON.stringify(await evaluate(handler, brief)));
+console.log(JSON.stringify(await evaluate(handler, brief, { checks })));
 // an app may keep timers or handles open
 process.exit(0);

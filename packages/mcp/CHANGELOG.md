@@ -1,5 +1,9 @@
 # Changelog
 
+## 27.1.0-beta.5 — 2026-12-14
+
+- The guide says to name the owner key by the domain (`owner.key`) and that `ownable` adds `ownerId` (#424), and that a use case that reads and then writes on what it read belongs in a command with `transaction: true`, with what each provider isolates (#425). `afora_docs` with `search` cuts lines between words, around a match outside a code span when there is one (#425). See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-beta.4 — 2026-12-14
 
 - Code mode, experimental (#317): `codeModeTool` and `cloudflareExecutor` in `@afora/mcp/experimental`, `executorContract` in `@afora/mcp/testing`. `mcpTools` does not register `execute_code`. See [Code mode](README.md#code-mode-experimental) and the [root CHANGELOG](../../CHANGELOG.md).

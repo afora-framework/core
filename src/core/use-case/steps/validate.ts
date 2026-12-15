@@ -61,8 +61,21 @@ const ENSURE_KINDS = new Set([
 	"absent",
 	"equals",
 	"notEquals",
+	"lessThan",
+	"atMost",
+	"atLeast",
+	"greaterThan",
 	"true",
 	"false",
+]);
+/** The `ensure` kinds that compare `value` with an `other`. */
+const COMPARE_KINDS = new Set([
+	"equals",
+	"notEquals",
+	"lessThan",
+	"atMost",
+	"atLeast",
+	"greaterThan",
 ]);
 const READ_ACTION =
 	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|count)$/;
@@ -380,8 +393,7 @@ export function validateSteps(
 						`ensure must be one of ${[...ENSURE_KINDS].join(", ")}.`,
 					);
 				}
-				const compares =
-					record.ensure === "equals" || record.ensure === "notEquals";
+				const compares = COMPARE_KINDS.has(record.ensure as string);
 				if (compares && record.other === undefined) {
 					fail(index, "invalid_step", `ensure "${record.ensure}" needs other.`);
 				}

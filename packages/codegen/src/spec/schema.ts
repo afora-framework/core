@@ -576,7 +576,7 @@ const RecordDeclaration = Type.Object(
 		),
 		plugins: Type.Optional(
 			StringList(
-				"Std record plugins: publishable, archivable, taggable, ownable, authenticatable, session.",
+				"Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session.",
 			),
 		),
 		events: Type.Optional(EntityEvents),
@@ -780,10 +780,17 @@ const Step = Type.Union(
 						Type.Literal("absent"),
 						Type.Literal("equals"),
 						Type.Literal("notEquals"),
+						Type.Literal("lessThan"),
+						Type.Literal("atMost"),
+						Type.Literal("atLeast"),
+						Type.Literal("greaterThan"),
 						Type.Literal("true"),
 						Type.Literal("false"),
 					],
-					{ description: "What to check; throws `error` when it fails." },
+					{
+						description:
+							"What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). The comparing kinds require `other`; the others refuse it.",
+					},
 				),
 				value: StepValue,
 				other: Type.Optional(StepValue),
@@ -1145,7 +1152,7 @@ const CommandDeclaration = Type.Object(
 			Type.Boolean({
 				default: false,
 				description:
-					"Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it).",
+					"Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it). Set it on a command whose use cases read and then write on what they read: in memory and synchronous SQLite run the calls one at a time; Postgres and MySQL use their default isolation (hold a limit with a unique key there); DynamoDB refuses it.",
 			}),
 		),
 		environments: Type.Optional(

@@ -79,7 +79,7 @@ a file of your own.
   which needs a provider that assigns ids (in memory, Drizzle; not DynamoDB).
 - \`unique\`, \`sensitive\`, \`change\` must name fields (or keys of its plugins); \`change\` cannot name an identity key.
   \`password\` is always sensitive and \`slug\` always unique; \`id\` is always unique.
-- \`plugins\`: Std record plugins (publishable, archivable, taggable, ownable, authenticatable, session); their keys cannot be declared again.
+- \`plugins\`: Std record plugins (publishable, archivable, taggable, ownable (adds \`ownerId\`), authenticatable, session); their keys cannot be declared again.
 - Repository actions: \`findById\`; \`findBy<Key>\` only for unique keys (id, \`unique\`, slug fields, unique plugin keys such as
   \`email\` of authenticatable); \`findManyBy<Key>\` only for keys that are not unique; \`create\`, \`update\`, \`delete\`, \`restore\` (only with \`"deletion": "soft"\`),
   \`increment\` (atomic \`increment(id, { views: 1 }, { create? })\`, for the number keys of the entity's \`change\`; not a step), \`count\`, and the
@@ -147,8 +147,11 @@ a file of your own.
   write \`class Name extends <Name>Base\` with \`execute\` at that path, importing the base from that file. Any use case can list an imported one
   as a dependency; two hand-written classes in one module that depend on each other are an \`import_cycle\` (give each a module), and an import of
   a file the generator writes in output.dir (\`./greet.use-case\`, \`./use-cases\`) is a \`generated_file\` (keep handlers outside, e.g. ../handlers).
-- Steps run in order and \`return\` is last, exactly once: \`find\` ("<repo>.<read action>"), \`ensure\` (exists | absent | equals | notEquals | true | false;
-  \`other\` for the comparisons, \`error\` a declared exception name or a core one, listed in \`errors\`; optional \`details\`), \`build\` (a record or
+- Steps run in order and \`return\` is last, exactly once: \`find\` ("<repo>.<read action>"), \`ensure\` (exists | absent | true | false |
+  equals | notEquals | lessThan | atMost | atLeast | greaterThan; \`other\` for the comparisons, required by them and refused by the rest;
+  lessThan (<), atMost (<=), atLeast (>=) and greaterThan (>) take two finite numbers or two Dates, else InvalidUseCaseStep \`invalid_comparison\`;
+  a count guard is \`find <repo>.count\` + \`ensure lessThan\` the capacity, which keeps refusing past it where notEquals would not;
+  \`error\` a declared exception name or a core one, listed in \`errors\`; optional \`details\`), \`build\` (a record or
   entity name, \`values\`, \`as\`), \`change\` ($ref, \`key\` in the class's change keys, \`value\`), \`invoke\` ($ref, \`method\`, \`args\`),
   \`create\` / \`update\` / \`delete\` / \`restore\` (repository key, \`value\`), \`call\` (use case key, \`input\`) and \`run\` (a unique name, \`fn\` is
   \`{ "import": "../x.ts#fn" }\`, \`args\`; the function gets (...args, { context })). \`as\` binds the result.
@@ -166,6 +169,9 @@ a file of your own.
   \`owner\` needs the action \`exists\`), \`errors\` (\`{ "notFound" | "conflict" | "invalid" | "owner": an exception name }\`), and \`omit\`,
   \`values\`, \`relations\` (create, register: \`{ "<key>": { "shared": true } }\` lets the input name an entity of another owner),
   \`computed\` (create: keys the input does not take, which \`before\`, required with it, gives back; may be required keys of the entity), \`set\` (publish, archive...), \`where\` (list: keys of the entity that become required input keys, matched by equality), \`orderBy\` and \`maxLimit\` (list: the largest \`limit\`, 100 by default). \`description\`, \`tags\` and \`deprecated\` go beside \`generic\`.
+  Name the owner key by the domain: a field \`"organizerId": "id"\` on the entity and \`"owner": { "key": "organizerId", "context": "userId" }\`,
+  which create, get, update, delete, list and the rest enforce. Leaving \`key\` out means \`ownerId\`, the key of the \`ownable\` plugin:
+  use \`ownable\` only when a generic \`ownerId\` on the wire is acceptable.
   The ones that write (all but get, list, login) also take \`before\` and \`after\` (\`{ "import": "./file.ts#fn" }\`, run before and
   after the write; \`before\` may give back the input to write), \`dependencies\` (key -> declared name, for them) and \`throws\`
   (the exceptions they throw). Write steps only for what no standard use case does, nor its \`before\`/\`after\`.
@@ -201,7 +207,16 @@ a file of your own.
 
 - \`commands\`: \`useCases\` maps an operation name (an identifier) to a declared use case; \`context\` is a blueprint name or \`{ "fields": {...} }\`.
   \`transaction: true\` runs each call in a transaction of the repositories' provider: it is checked when the code runs, not by the validator
-  (the provider is unknown then). \`events\` is \`"after-commit"\` (default), \`"manual"\`, a policy of the catalog or \`{ "import": "./events.ts#dispatch" }\` (a handler);
+  (the provider is unknown then). A use case that reads and then writes on what it read (seats sold against a capacity, a count against a
+  limit, a balance) is not safe under concurrent calls unless the command that holds it sets \`transaction: true\` (the flag is per command:
+  set it on each command that holds the use case), and even then only as far as the provider isolates: in memory and synchronous SQLite
+  (\`bun:sqlite\`, \`better-sqlite3\`) run transactions one at a time, so the read and the write cannot interleave; Postgres and MySQL (Drizzle)
+  run them at the database's default isolation, which lets two calls read the same count, so there the race must hit a unique key (one row
+  per seat) or the use case goes in code; an asynchronous SQLite driver (libsql) goes through the driver's \`db.transaction\`, which the
+  provider does not run one at a time, so hold a limit there as on Postgres and MySQL; DynamoDB has no transactions and refuses the flag.
+  The validator warns about it: a use case of steps that checks a value a \`find\` read (an \`ensure\` other than \`exists\` or \`absent\`,
+  and not an \`equals\`/\`notEquals\` owner check against \`$context\`; a limit from \`$context\` counts) and then writes, held by a command without \`transaction: true\`, comes back in \`warnings\` beside \`issues\`
+  (\`read_then_write_without_transaction\`, path \`commands.<Name>.useCases.<op>\`); \`valid\` stays true and the spec is written. \`events\` is \`"after-commit"\` (default), \`"manual"\`, a policy of the catalog or \`{ "import": "./events.ts#dispatch" }\` (a handler);
   \`onEventError\` is an import and only with \`after-commit\`. The built-in policy \`publishEvents\` publishes each event (the entity masked) to a publisher:
   \`{ "policy": "publishEvents", "options": { "publisher": "realtime", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" } }\`;
   \`publisher\` is a key of the top-level \`"publishers": { "realtime": { "import": "./realtime.ts#hub" } }\` (own or of an extended spec), and the topic takes
@@ -261,6 +276,9 @@ reference, and the rule round-trips as data. Use steps when the rule reads as "f
   in a row, or reads better as five lines of code than as fifteen steps: write it in code,
   \`"implementation": { "import": "../handlers/reserve#Reserve" }\`. The spec still declares its input, response, context, dependencies,
   errors, route and access; only \`execute\` is hand-written.
+
+- A rule that **reads and then writes** on what it read (a count against a limit, stock against an order): steps or code, the command that
+  holds it sets \`transaction: true\`, and on Postgres or MySQL a unique key or code holds the limit (see \`commands\` above).
 
 Do not bend a rule into steps with flags and \`ensure\` tricks to avoid code: an \`import\` use case is the supported way out, not a failure.
 With \`import\`, \`afora_generate\` writes \`export abstract class <Name>Base extends useCaseOf({...})\` in \`<kebab-name>.use-case.ts\`

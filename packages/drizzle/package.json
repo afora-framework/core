@@ -1,6 +1,6 @@
 {
 	"name": "@afora/drizzle",
-	"version": "27.1.0-beta.4",
+	"version": "27.1.0-beta.5",
 	"description": "A repository provider for @afora/core on Drizzle ORM (SQLite and Postgres).",
 	"keywords": [
 		"afora",
@@ -59,13 +59,13 @@
 		"test": "bun test"
 	},
 	"devDependencies": {
-		"@electric-sql/pglite": "0.6.0",
+		"@electric-sql/pglite": "0.6.2",
 		"@types/bun": "^1.4.5",
 		"drizzle-orm": "0.45.4",
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-beta.4",
+		"@afora/core": ">=27.1.0-beta.5",
 		"drizzle-orm": "^0.45.4"
 	}
 }

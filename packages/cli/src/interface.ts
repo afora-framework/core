@@ -24,6 +24,7 @@ import {
 	symbols,
 	treeLines,
 	treeOf,
+	warningLines,
 } from "./ui/screens";
 import { animate, loadRich, print, type Session } from "./ui/session";
 import { safeText } from "./ui/theme";
@@ -140,6 +141,7 @@ export function statusReporter(s: Session, linesOf?: LinesOf): Reporter {
 interface Report {
 	readonly loaded?: Extract<CodegenEvent, { kind: "loaded" }>;
 	readonly issues: readonly IssueView[];
+	readonly warnings: readonly IssueView[];
 	readonly files: readonly FileView[];
 	readonly lines: readonly Extract<CodegenEvent, { kind: "line" }>[];
 	readonly valid: boolean;
@@ -154,6 +156,9 @@ function reportOf(events: readonly CodegenEvent[]): Report {
 		...(loaded ? { loaded } : {}),
 		issues: events.flatMap((event) =>
 			event.kind === "issues" ? event.issues : [],
+		),
+		warnings: events.flatMap((event) =>
+			event.kind === "warnings" ? event.warnings : [],
 		),
 		files: events.flatMap((event) =>
 			event.kind === "file"
@@ -217,6 +222,9 @@ export async function showCheck(
 	const count = tree.reduce((n, [, nodes]) => n + nodes.length, 0);
 	const per = stepMs(count, 60, 600);
 	const rest = [
+		...(report.warnings.length > 0
+			? ["", ...warningLines(s.paint, s.m, report.warnings)]
+			: []),
 		...(report.issues.length > 0
 			? ["", ...issueLines(s.paint, s.m, report.issues, spec)]
 			: []),
@@ -271,6 +279,7 @@ export async function showGenerate(
 		print(s, [
 			"",
 			...indent([
+				...warningLines(s.paint, s.m, report.warnings),
 				...issueLines(s.paint, s.m, report.issues, spec),
 				...otherLines(s, report.lines, TOLD),
 			]),
@@ -283,7 +292,10 @@ export async function showGenerate(
 		return;
 	}
 	const files = report.files;
-	const other = otherLines(s, report.lines, TOLD);
+	const other = [
+		...warningLines(s.paint, s.m, report.warnings),
+		...otherLines(s, report.lines, TOLD),
+	];
 	if (files.length === 0) {
 		print(s, ["", ...indent(other), ""]);
 		return;
@@ -354,8 +366,8 @@ export async function chooseAgent(
 /**
  * The one JSON document of `--json` for a command of a package: its exit
  * code, what plain mode would have printed (`out`, `err`), and, for
- * `check` and `generate`, the file, the problems (with `didYouMean`) and
- * the files.
+ * `check` and `generate`, the file, the problems (with `didYouMean`), the
+ * warnings and the files.
  */
 export function jsonOf(
 	command: string,
@@ -387,6 +399,9 @@ export function jsonOf(
 						return { ...issue, ...(guess ? { didYouMean: guess } : {}) };
 					}),
 				}
+			: {}),
+		...(report.warnings.length > 0 || command === "check"
+			? { warnings: report.warnings }
 			: {}),
 		...(report.files.length > 0 ? { files: report.files } : {}),
 		out,

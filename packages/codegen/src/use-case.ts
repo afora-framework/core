@@ -5,6 +5,7 @@ import {
 	recordPlugin,
 	stdProperty,
 } from "./catalog";
+import { ENSURE_KINDS } from "./ensure-kinds";
 import { fieldsOfDecl, flagOf } from "./graph";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
@@ -40,14 +41,10 @@ const STEP_SHAPES = {
 type StepKind = keyof typeof STEP_SHAPES;
 const STEP_KINDS = Object.keys(STEP_SHAPES) as StepKind[];
 
-const ENSURE_KINDS = [
-	"exists",
-	"absent",
-	"equals",
-	"notEquals",
-	"true",
-	"false",
-];
+const ENSURE_KIND_NAMES = ENSURE_KINDS.map((info) => info.kind);
+const COMPARE_KINDS = new Set(
+	ENSURE_KINDS.filter((info) => info.other).map((info) => info.kind),
+);
 const READ_ACTION =
 	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count)$/;
 const WRITE_ACTIONS = new Set([
@@ -1466,15 +1463,14 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				break;
 			}
 			case "ensure": {
-				if (!ENSURE_KINDS.includes(step.ensure as string)) {
+				if (!ENSURE_KIND_NAMES.includes(step.ensure as string)) {
 					fail(
 						"invalid_step",
-						`ensure must be one of ${ENSURE_KINDS.join(", ")}.`,
+						`ensure must be one of ${ENSURE_KIND_NAMES.join(", ")}.`,
 						"ensure",
 					);
 				}
-				const compares =
-					step.ensure === "equals" || step.ensure === "notEquals";
+				const compares = COMPARE_KINDS.has(step.ensure as string);
 				if (compares && step.other === undefined) {
 					fail("invalid_step", `ensure "${step.ensure}" needs other.`);
 				}

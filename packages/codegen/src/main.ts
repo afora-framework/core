@@ -56,6 +56,7 @@ import type {
 	SpecIssue,
 	StageCatalogEntry,
 } from "./spec/types";
+import { specWarnings } from "./spec-warnings";
 import { validateSpec } from "./validate";
 import {
 	generateValidators,
@@ -182,6 +183,8 @@ export type CodegenEvent =
 	  }
 	/** The problems of a spec: nothing is written. */
 	| { readonly kind: "issues"; readonly issues: readonly SpecIssue[] }
+	/** What `specWarnings` found in a spec: advice, which never fails the command. */
+	| { readonly kind: "warnings"; readonly warnings: readonly SpecIssue[] }
 	/** `check` found the spec valid. */
 	| { readonly kind: "valid"; readonly file: string }
 	/** A generated file and what was done with it. */
@@ -221,6 +224,11 @@ export function linesOf(event: CodegenEvent): readonly PrintedLine[] {
 					text: `${event.issues.length} problem${event.issues.length === 1 ? "" : "s"}.`,
 				},
 			];
+		case "warnings":
+			return event.warnings.map((item) => ({
+				stream: "err" as const,
+				text: `warning ${item.path.join(".") || "(root)"}: [${item.code}] ${item.message}`,
+			}));
 		case "valid":
 			return [{ stream: "out", text: `${event.file} is valid.` }];
 		case "file":
@@ -795,9 +803,7 @@ function reportSkipped(
 ): void {
 	const skipped = remoteSkippedIssues(remotesOf(spec), documents);
 	for (const item of skipped) {
-		warn(
-			`skipped ${item.path.join(".")}: [${item.code}] ${item.message}`,
-		);
+		warn(`skipped ${item.path.join(".")}: [${item.code}] ${item.message}`);
 	}
 	if (skipped.length > 0) {
 		warn(
@@ -970,6 +976,9 @@ export async function main(
 				...catalogs.issues,
 				...validateSpec(spec, extended, options),
 			];
+			// Told before the problems, and never a reason to fail.
+			const warnings = specWarnings(spec, extended, options);
+			if (warnings.length > 0) reporter({ kind: "warnings", warnings });
 			if (issues.length > 0) {
 				report(issues);
 				return 1;
