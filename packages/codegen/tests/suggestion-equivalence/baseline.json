@@ -1,0 +1,265 @@
+{
+	"type: a Std property misspelled": [
+		{
+			"code": "unknown_type",
+			"path": ["entities", "User", "fields", "email", "type"],
+			"message": "\"emial\" is not a Std property. Available: id, slug, email, phone, url, ip, password, string, text, number, integer, boolean, date, dateTime, createdAt, updatedAt, deletedAt, json, file."
+		}
+	],
+	"type: a Std property in the wrong case": [
+		{
+			"code": "unknown_type",
+			"path": ["entities", "User", "fields", "email", "type"],
+			"message": "\"Email\" is not declared in this spec (or the specs it extends). Declare it under properties, blueprints, records or entities."
+		},
+		{
+			"code": "unknown_type",
+			"path": ["entities", "User", "fields", "name", "type"],
+			"message": "\"Text\" is not declared in this spec (or the specs it extends). Declare it under properties, blueprints, records or entities."
+		}
+	],
+	"type: a declared type in the wrong case": [
+		{
+			"code": "unknown_type",
+			"path": ["entities", "User", "fields", "home", "type"],
+			"message": "\"address\" is not a Std property. Available: id, slug, email, phone, url, ip, password, string, text, number, integer, boolean, date, dateTime, createdAt, updatedAt, deletedAt, json, file."
+		}
+	],
+	"type: a declared type misspelled": [
+		{
+			"code": "unknown_type",
+			"path": ["entities", "User", "fields", "home", "type"],
+			"message": "\"Adress\" is not declared in this spec (or the specs it extends). Declare it under properties, blueprints, records or entities."
+		}
+	],
+	"type: one- and two-character names": [
+		{
+			"code": "unknown_type",
+			"path": ["entities", "User", "fields", "b", "type"],
+			"message": "\"d\" is not a Std property. Available: id, slug, email, phone, url, ip, password, string, text, number, integer, boolean, date, dateTime, createdAt, updatedAt, deletedAt, json, file."
+		},
+		{
+			"code": "unknown_type",
+			"path": ["entities", "User", "fields", "c", "type"],
+			"message": "\"ur\" is not a Std property. Available: id, slug, email, phone, url, ip, password, string, text, number, integer, boolean, date, dateTime, createdAt, updatedAt, deletedAt, json, file."
+		}
+	],
+	"type: nothing close": [
+		{
+			"code": "unknown_type",
+			"path": ["entities", "User", "fields", "email", "type"],
+			"message": "\"zzzzzz\" is not a Std property. Available: id, slug, email, phone, url, ip, password, string, text, number, integer, boolean, date, dateTime, createdAt, updatedAt, deletedAt, json, file."
+		}
+	],
+	"key: misspelled entity key": [
+		{
+			"code": "unknown_key",
+			"path": ["entities", "User", "uniqe"],
+			"message": "\"uniqe\" is not valid here. Valid keys: fields, sensitive, unique, change, plugins, events, id, versioned, expires, schemaVersion, upgrade, previousNames, implementation."
+		}
+	],
+	"unique: a field misspelled": [
+		{
+			"code": "unknown_field",
+			"path": ["entities", "User", "unique", 0],
+			"message": "\"emial\" in unique is not a field of \"User\". Fields: name, email."
+		}
+	],
+	"sensitive: a field misspelled": [
+		{
+			"code": "unknown_field",
+			"path": ["entities", "User", "sensitive", 0],
+			"message": "\"nmae\" in sensitive is not a field of \"User\". Fields: name, email."
+		}
+	],
+	"change: a field misspelled": [
+		{
+			"code": "unknown_field",
+			"path": ["entities", "User", "change", 0],
+			"message": "\"nmae\" in change is not a field of \"User\". Fields: name, email."
+		}
+	],
+	"repository: entity misspelled": [
+		{
+			"code": "unknown_entity",
+			"path": ["repositories", "Users", "entity"],
+			"message": "\"entity\" must name a declared entity (\"Usr\" is not)."
+		}
+	],
+	"repository: entity in the wrong case": [
+		{
+			"code": "unknown_entity",
+			"path": ["repositories", "Users", "entity"],
+			"message": "\"entity\" must name a declared entity (\"user\" is not)."
+		}
+	],
+	"actions: a key and an action misspelled": [
+		{
+			"code": "action_unknown_key",
+			"path": ["repositories", "Users", "actions", 0],
+			"message": "\"findByEmial\" names \"Emial\", which is not a key of \"User\". Keys: id, createdAt, updatedAt, deletedAt, name, email."
+		},
+		{
+			"code": "unknown_action",
+			"path": ["repositories", "Users", "actions", 1],
+			"message": "\"craete\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+		}
+	],
+	"actions: findBy of a key that is not unique": [
+		{
+			"code": "unknown_action",
+			"path": ["repositories", "Users", "actions", 0],
+			"message": "\"fndByName\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+		},
+		{
+			"code": "action_unknown_key",
+			"path": ["repositories", "Users", "actions", 1],
+			"message": "\"findByNmae\" names \"Nmae\", which is not a key of \"User\". Keys: id, createdAt, updatedAt, deletedAt, name, email."
+		}
+	],
+	"actions: findManyBy of a key misspelled": [
+		{
+			"code": "action_unknown_key",
+			"path": ["repositories", "Users", "actions", 0],
+			"message": "\"findManyByNmae\" names \"Nmae\", which is not a key of \"User\". Keys: id, createdAt, updatedAt, deletedAt, name, email."
+		},
+		{
+			"code": "action_unknown_key",
+			"path": ["repositories", "Users", "actions", 1],
+			"message": "\"findManyByEmial\" names \"Emial\", which is not a key of \"User\". Keys: id, createdAt, updatedAt, deletedAt, name, email."
+		}
+	],
+	"actions: a bare prefix": [
+		{
+			"code": "unknown_action",
+			"path": ["repositories", "Users", "actions", 0],
+			"message": "\"findBy\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+		},
+		{
+			"code": "unknown_action",
+			"path": ["repositories", "Users", "actions", 1],
+			"message": "\"findManyBy\" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>."
+		}
+	],
+	"errors: an exception misspelled": [
+		{
+			"code": "unknown_exception",
+			"path": ["useCases", "Get", "errors", 0],
+			"message": "\"UserMising\" is not a declared exception nor one exported by @afora/core (see afora_catalog coreExceptions)."
+		},
+		{
+			"code": "unknown_exception",
+			"path": ["useCases", "Get", "errors", 1],
+			"message": "\"RepositoryUniqueViolaton\" is not a declared exception nor one exported by @afora/core (see afora_catalog coreExceptions)."
+		},
+		{
+			"code": "undeclared_error",
+			"path": ["useCases", "Get", "implementation", "steps", 1, "error"],
+			"message": "ensure.error \"UserMissing\" must be listed in the use case's errors."
+		}
+	],
+	"dependencies: a repository misspelled": [
+		{
+			"code": "unknown_dependency",
+			"path": ["useCases", "Get", "dependencies", "users"],
+			"message": "\"Userss\" is not a declared use case, repository or environment, a key of \"services\", nor \"Logger\"."
+		},
+		{
+			"code": "unknown_dependency",
+			"path": ["useCases", "Get", "implementation", "steps", 0, "find"],
+			"message": "\"users\" is not a repository dependency."
+		}
+	],
+	"dependencies: an environment in the wrong case": [
+		{
+			"code": "unknown_dependency",
+			"path": ["useCases", "Get", "dependencies", "mail"],
+			"message": "\"mail\" is not a declared use case, repository or environment, a key of \"services\", nor \"Logger\"."
+		}
+	],
+	"step: kind misspelled": [
+		{
+			"code": "unknown_step",
+			"path": ["useCases", "Get", "implementation", "steps", 0],
+			"message": "Unknown step; expected one of find, ensure, build, change, invoke, create, update, delete, restore, call, run, return."
+		},
+		{
+			"code": "unbound_reference",
+			"path": ["useCases", "Get", "implementation", "steps", 1, "return"],
+			"message": "\"$user\" uses \"user\", which no earlier step binds."
+		}
+	],
+	"step: ensure kind misspelled": [
+		{
+			"code": "invalid_step",
+			"path": ["useCases", "Get", "implementation", "steps", 1, "ensure"],
+			"message": "ensure must be one of exists, absent, true, false, equals, notEquals, lessThan, atMost, atLeast, greaterThan."
+		}
+	],
+	"step: action of a dependency misspelled": [
+		{
+			"code": "unknown_action",
+			"path": ["useCases", "Get", "implementation", "steps", 0, "find"],
+			"message": "The repository \"users\" (Users) has no \"findByld\" action."
+		}
+	],
+	"step: error misspelled": [
+		{
+			"code": "unknown_exception",
+			"path": ["useCases", "Get", "implementation", "steps", 1, "error"],
+			"message": "ensure.error must name a declared exception or a core one (a string, or { \"core\": \"Name\" })."
+		}
+	],
+	"$reference: a binding misspelled": [
+		{
+			"code": "unbound_reference",
+			"path": ["useCases", "Get", "implementation", "steps", 1, "return"],
+			"message": "\"$usr\" uses \"usr\", which no earlier step binds."
+		}
+	],
+	"$reference: input misspelled": [
+		{
+			"code": "unbound_reference",
+			"path": ["useCases", "Get", "implementation", "steps", 0, "args"],
+			"message": "\"$inptu.id\" uses \"inptu\", which no earlier step binds."
+		}
+	],
+	"$reference: an environment misspelled": [
+		{
+			"code": "unknown_dependency",
+			"path": ["useCases", "Get", "implementation", "steps", 1, "return"],
+			"message": "\"$env.mial.URL\" must name an environment dependency."
+		}
+	],
+	"layer: misspelled": [
+		{
+			"code": "invalid_layer",
+			"path": ["exceptions", "UserMissing", "layer"],
+			"message": "\"layer\" must be one of: schema, property, blueprint, record, entity, use-case, repository, environment, event, command, application, output, interface, service."
+		}
+	],
+	"layer: wrong case": [
+		{
+			"code": "invalid_layer",
+			"path": ["exceptions", "UserMissing", "layer"],
+			"message": "\"layer\" must be one of: schema, property, blueprint, record, entity, use-case, repository, environment, event, command, application, output, interface, service."
+		}
+	],
+	"provider and stage misspelled": [
+		{
+			"code": "invalid_use_cases",
+			"path": ["commands", "Accounts", "useCases"],
+			"message": "\"useCases\" is required: a non-empty object of operation name -> use case name, e.g. { \"register\": \"Register\" }."
+		},
+		{
+			"code": "unknown_stage",
+			"path": ["outputs", "Api", "pipe", 0, "sink"],
+			"message": "\"openap\" is not a stage of the catalog. Available: openapi, select. External stages are supplied to codegen as the `stages` option."
+		},
+		{
+			"code": "unknown_provider",
+			"path": ["provider"],
+			"message": "\"inMemroy\" is not a provider. A bare string is only \"inMemory\" or a key of the top-level \"providers\"; for a catalog provider use { \"use\": \"inMemroy\" }. Available: inMemory."
+		}
+	]
+}
