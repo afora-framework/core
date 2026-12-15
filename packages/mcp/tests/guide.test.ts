@@ -210,6 +210,16 @@ describe("the short guide keeps the rules that kept applications correct", () =>
 		);
 	});
 
+	test("a project written in code gets TypeScript in its style, not an afora.json", () => {
+		const intro = GUIDE.slice(0, GUIDE.indexOf("## Workflow")).replace(
+			/\s+/g,
+			" ",
+		);
+		expect(intro).toContain(
+			"In a project written in code (`--app`), write TypeScript, in its style, not a spec, and do not create an afora.json.",
+		);
+	});
+
 	test("every page the index names is served by afora_docs, with the sections it names", async () => {
 		const index = GUIDE.slice(GUIDE.indexOf("## Where the rest is"));
 		for (const name of [

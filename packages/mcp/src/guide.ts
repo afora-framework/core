@@ -3,7 +3,8 @@ export const GUIDE = `# afora.json guide
 
 \`afora.json\` describes a domain; \`afora_generate\` turns it into TypeScript on \`@afora/core\` under \`output.dir\`
 (default \`src/domain\`). Never edit the generated files: change the spec. This guide is the workflow and the rules
-that keep an application correct; the rest is in the pages of \`afora_docs\` (index at the end).
+that keep an application correct; the rest is in the pages of \`afora_docs\` (index at the end). In a project written in
+code (\`--app\`), write TypeScript, in its style, not a spec, and do not create an afora.json.
 
 ## Workflow
 

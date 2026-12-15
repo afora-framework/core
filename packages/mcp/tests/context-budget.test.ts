@@ -35,14 +35,18 @@ const BUDGET = {
 	resources: {
 		"afora://spec/schema": 40_000,
 		"afora://catalog": 8_800,
-		"afora://spec/guide": 1_650,
+		// Raised from 1_650 on purpose: one sentence tells an agent on a project
+		// written in code (`--app`) to write TypeScript and not an afora.json,
+		// which beta 6 had left out and beta 5 said.
+		"afora://spec/guide": 1_680,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	totalTools: 2_680,
 	/** The tools, the instructions, the guide and the catalog. */
 	firstCall: 13_300,
 	/** The tools, the instructions and the guide: the catalog read by section. */
-	leanCall: 4_420,
+	// Raised from 4_420 with the guide, for the same sentence.
+	leanCall: 4_450,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>

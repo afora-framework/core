@@ -102,7 +102,7 @@ Pass the same flags to `afora-codegen check` and `generate` in CI. `afora_catalo
 
 ## 6. A project written in code
 
-Without an `afora.json`, start the server with `--app src/app.ts#App`. `afora_project` then reads the application directly, hand-written use cases, `@Route` and `@Access` included, and the guide tells the agent to add to such a project in TypeScript, in the style it finds there. The declarations hold the same guarantees in both forms. When a project has both, `afora_project` lists where they differ.
+Without an `afora.json`, start the server with `--app src/app.ts#App`. `afora_project` then reads the application directly, hand-written use cases, `@Route` and `@Access` included, and the server instructions and the guide tell the agent to add to such a project in TypeScript, in the style it finds there, and not to create an `afora.json`. The declarations hold the same guarantees in both forms. When a project has both, `afora_project` lists where they differ.
 
 ## 7. What the server will not do
 
