@@ -97,7 +97,7 @@ What the rules cannot see is left out: `describe()` does not give the capabiliti
 
 ### Context budget
 
-The tool definitions go with every request an agent makes, so what they cost is paid on every turn. `bun scripts/context-budget.ts` (in this package) prints what a client receives before writing anything: each tool definition, the server instructions and each resource, in characters and estimated tokens (characters / 4, or an exact count from the Anthropic token counting API when `ANTHROPIC_API_KEY` is set). `bun run test:mcp:budget` at the root fails when an item goes over its budget, in `tests/context-budget.test.ts`.
+The tool definitions go with every request an agent makes, so what they cost is paid on every turn. `bun scripts/context-budget.ts` (in this package) prints what a client receives before writing anything: each tool definition, the server instructions and each resource, in characters and estimated tokens (characters / 4, or an exact count from the Anthropic token counting API when `ANTHROPIC_API_KEY` is set). With `--sample` it measures a project that is not empty (a spec, and the catalogs of `@afora/drizzle`, `@afora/hono`, `@afora/ws` and `@afora/mail`), with the results of the calls an agent makes first, `afora_catalog` and `afora_spec_read`, which grow with the project. `tests/context-budget.test.ts` fails when an item goes over its budget, on both projects; it runs with the other tests of the package (`bun run test:mcp`), or alone with `bun run test:mcp:budget`.
 
 ## Expose an output as MCP tools
 

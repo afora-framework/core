@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import {
 	type ContextItem,
 	type ContextMeasure,
 	measureContext,
+	SAMPLE_PROJECT,
 } from "../scripts/context-budget";
 
 /**
@@ -103,5 +106,102 @@ describe("the context the server costs an agent", async () => {
 		).toBe(
 			`first call: ${Math.min(measure.firstCall.tokens, BUDGET.firstCall)} tokens, budget ${BUDGET.firstCall}`,
 		);
+	});
+});
+
+/**
+ * The same, on SAMPLE_PROJECT: a spec, and the packages a real project adds
+ * to the catalog (@afora/drizzle, @afora/hono, @afora/ws, @afora/mail), found
+ * by discovery. The tool definitions, the instructions and the resources do
+ * not depend on the project and keep the budgets above; what an agent reads
+ * first through the tools grows with it and has its own.
+ */
+const SAMPLE_BUDGET = {
+	calls: {
+		afora_catalog: 9_850,
+		'afora_catalog {"section":"index"}': 420,
+		'afora_catalog {"section":"providers"}': 100,
+		'afora_catalog {"section":"services"}': 950,
+		afora_spec_read: 230,
+	} as Record<string, number>,
+	/** The lean call, then the whole catalog read through afora_catalog. */
+	leanCallWithCatalog: 14_300,
+};
+
+describe("the context the server costs an agent on a project that is not empty", async () => {
+	const measure: ContextMeasure = await measureContext(SAMPLE_PROJECT);
+	const calls = measure.items.filter((item) => item.kind === "call");
+
+	test("every measured call has a budget, and every budget a call", () => {
+		expect(calls.map((item) => item.name).sort()).toEqual(
+			Object.keys(SAMPLE_BUDGET.calls).sort(),
+		);
+	});
+
+	test("the discovered packages are in what is measured", () => {
+		const text = measure.texts['call:afora_catalog {"section":"index"}'] ?? "";
+		const sections = JSON.parse(text).sections as {
+			section: string;
+			entries: number;
+		}[];
+		const entries = (name: string) =>
+			sections.find((entry) => entry.section === name)?.entries;
+		// inMemory and drizzle; smtpMail.
+		expect(entries("providers")).toBe(2);
+		expect(entries("services")).toBe(1);
+	});
+
+	test("each call stays within its budget", () => {
+		const over = calls.flatMap((item) => {
+			const limit = SAMPLE_BUDGET.calls[item.name] ?? 0;
+			return item.tokens > limit
+				? [
+						`${item.name}: ${item.tokens} tokens (${item.chars} chars), budget ${limit}`,
+					]
+				: [];
+		});
+		expect(over).toEqual([]);
+	});
+
+	test("what does not depend on the project keeps the budgets of an empty one", () => {
+		const over = measure.items.flatMap((item) => {
+			if (item.kind === "call") return [];
+			const limit = limitOf(item);
+			return limit !== undefined && item.tokens > limit
+				? [`${item.kind} ${item.name}: ${item.tokens} tokens, budget ${limit}`]
+				: [];
+		});
+		expect(over).toEqual([]);
+		expect(measure.leanCall.tokens).toBeLessThanOrEqual(BUDGET.leanCall);
+		expect(measure.firstCall.tokens).toBeLessThanOrEqual(BUDGET.firstCall);
+	});
+
+	test("the lean call with the catalog read through the tool stays within its budget", () => {
+		const catalog = calls.find((item) => item.name === "afora_catalog");
+		const tokens = Math.ceil(
+			(measure.leanCall.chars + (catalog?.chars ?? 0)) / 4,
+		);
+		expect(
+			`lean call with the catalog: ${tokens} tokens, budget ${SAMPLE_BUDGET.leanCallWithCatalog}`,
+		).toBe(
+			`lean call with the catalog: ${Math.min(tokens, SAMPLE_BUDGET.leanCallWithCatalog)} tokens, budget ${SAMPLE_BUDGET.leanCallWithCatalog}`,
+		);
+	});
+});
+
+describe("the budget runs once in CI", () => {
+	test("test:mcp runs this file, and CI does not run it again", async () => {
+		const root = resolve(import.meta.dir, "../../..");
+		const { scripts } = JSON.parse(
+			await readFile(join(root, "package.json"), "utf8"),
+		) as { scripts: Record<string, string> };
+		expect(scripts["test:mcp"]).not.toContain("context-budget");
+		const ci = await readFile(join(root, ".github/workflows/ci.yml"), "utf8");
+		const runs = (script: string) =>
+			ci
+				.split("\n")
+				.filter((line) => line.trim() === `- run: bun run ${script}`).length;
+		expect(runs("test:mcp")).toBe(1);
+		expect(runs("test:mcp:budget")).toBe(0);
 	});
 });

@@ -6,6 +6,7 @@
  *
  *   bun scripts/context-budget.ts           # a table
  *   bun scripts/context-budget.ts --json    # the measures as JSON
+ *   bun scripts/context-budget.ts --sample  # on SAMPLE_PROJECT, not an empty one
  *
  * Tokens are estimated as characters / 4. With ANTHROPIC_API_KEY set, each
  * item is also counted by the token counting API of Anthropic (JSON Schema
@@ -13,16 +14,20 @@
  * the budgets of tests/context-budget.test.ts use the estimate, which needs
  * no key.
  */
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../src";
 
-/** One measured item: a tool definition, a resource or the instructions. */
+/**
+ * One measured item: a tool definition, a resource, the instructions, or
+ * (on a sample project) the result of a call an agent makes first, which
+ * grows with the project where the rest does not.
+ */
 export interface ContextItem {
-	readonly kind: "tool" | "resource" | "instructions";
+	readonly kind: "tool" | "resource" | "instructions" | "call";
 	readonly name: string;
 	readonly chars: number;
 	/** characters / 4, rounded up. */
@@ -54,11 +59,106 @@ const estimate = (chars: number) => Math.ceil(chars / 4);
 const keyOf = (item: Pick<ContextItem, "kind" | "name">) =>
 	`${item.kind}:${item.name}`;
 
-/** What a client of a server on an empty project receives, measured. */
-export async function measureContext(): Promise<ContextMeasure> {
+/** A project to measure: its files, and the packages of this repository it depends on. */
+export interface SampleProject {
+	readonly files: Readonly<Record<string, string>>;
+	/** Package name to its directory under `packages/`: its package.json is installed. */
+	readonly packages: Readonly<Record<string, string>>;
+}
+
+/**
+ * A project that is not empty: a spec, and the packages a real one adds to
+ * the catalog (a provider, two sinks, a service with its options schema),
+ * found by discovery as an agent's server finds them.
+ */
+export const SAMPLE_PROJECT: SampleProject = {
+	files: {
+		"afora.json": JSON.stringify({
+			version: 1,
+			provider: { use: "drizzle", options: {} },
+			entities: {
+				User: {
+					fields: { name: "text", email: "email" },
+					unique: ["email"],
+				},
+				Post: {
+					fields: { title: "text", slug: "slug", authorId: "id" },
+				},
+			},
+			repositories: {
+				Users: {
+					entity: "User",
+					actions: ["findById", "findByEmail", "create"],
+				},
+				Posts: {
+					entity: "Post",
+					actions: ["findById", "findBySlug", "findManyByAuthorId", "create"],
+				},
+			},
+		}),
+	},
+	packages: {
+		"@afora/drizzle": "drizzle",
+		"@afora/hono": "hono",
+		"@afora/ws": "ws",
+		"@afora/mail": "mail",
+	},
+};
+
+const PACKAGES = resolve(import.meta.dir, "../..");
+
+/** The calls measured on a sample project: what an agent reads before it writes. */
+const SAMPLE_CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
+	["afora_catalog", {}],
+	["afora_catalog", { section: "index" }],
+	["afora_catalog", { section: "providers" }],
+	["afora_catalog", { section: "services" }],
+	["afora_spec_read", {}],
+];
+
+/** The name of a measured call: the tool and its arguments. */
+const callName = (name: string, args: Record<string, unknown>) =>
+	Object.keys(args).length === 0 ? name : `${name} ${JSON.stringify(args)}`;
+
+/** Writes `sample` into `dir`: its files, and its packages' package.json under node_modules. */
+async function writeSample(dir: string, sample: SampleProject): Promise<void> {
+	for (const [path, text] of Object.entries(sample.files)) {
+		await mkdir(dirname(join(dir, path)), { recursive: true });
+		await writeFile(join(dir, path), text);
+	}
+	for (const [name, folder] of Object.entries(sample.packages)) {
+		const manifest = await readFile(
+			join(PACKAGES, folder, "package.json"),
+			"utf8",
+		);
+		await mkdir(join(dir, "node_modules", name), { recursive: true });
+		await writeFile(join(dir, "node_modules", name, "package.json"), manifest);
+	}
+	await writeFile(
+		join(dir, "package.json"),
+		JSON.stringify({
+			name: "sample",
+			dependencies: Object.fromEntries(
+				Object.keys(sample.packages).map((name) => [name, "*"]),
+			),
+		}),
+	);
+}
+
+/**
+ * What a client of a server receives, measured: on an empty project, or on
+ * `sample` (with discovery on, as an agent's server runs).
+ */
+export async function measureContext(
+	sample?: SampleProject,
+): Promise<ContextMeasure> {
 	const dir = await mkdtemp(join(tmpdir(), "afora-context-"));
 	try {
-		const server = await createServer({ project: dir, discover: false });
+		if (sample) await writeSample(dir, sample);
+		const server = await createServer({
+			project: dir,
+			discover: sample !== undefined,
+		});
 		const [clientTransport, serverTransport] =
 			InMemoryTransport.createLinkedPair();
 		const client = new Client({ name: "context-budget", version: "1.0.0" });
@@ -100,16 +200,29 @@ export async function measureContext(): Promise<ContextMeasure> {
 					.join("");
 				add("resource", resource.uri, text);
 			}
+			if (sample) {
+				for (const [name, args] of SAMPLE_CALLS) {
+					const result = await client.callTool({ name, arguments: args });
+					if (result.isError) {
+						throw new Error(`${name} failed on the sample project.`);
+					}
+					const text = (result.content as { type: string; text?: string }[])
+						.map((content) => content.text ?? "")
+						.join("");
+					add("call", callName(name, args), text);
+				}
+			}
 			const sum = (selected: readonly ContextItem[]) => {
 				const chars = selected.reduce((total, item) => total + item.chars, 0);
 				return { chars, tokens: estimate(chars) };
 			};
 			const toolItems = items.filter((item) => item.kind === "tool");
+			const fixed = items.filter((item) => item.kind !== "call");
 			return {
 				items,
 				tools: sum(toolItems),
 				firstCall: sum(
-					items.filter(
+					fixed.filter(
 						(item) =>
 							item.kind !== "resource" ||
 							item.name === GUIDE_URI ||
@@ -117,7 +230,7 @@ export async function measureContext(): Promise<ContextMeasure> {
 					),
 				),
 				leanCall: sum(
-					items.filter(
+					fixed.filter(
 						(item) => item.kind !== "resource" || item.name === GUIDE_URI,
 					),
 				),
@@ -184,7 +297,9 @@ async function countedByApi(
 }
 
 if (import.meta.main) {
-	const measure = await measureContext();
+	const measure = await measureContext(
+		process.argv.includes("--sample") ? SAMPLE_PROJECT : undefined,
+	);
 	if (process.argv.includes("--json")) {
 		const { texts: _texts, ...rest } = measure;
 		console.log(JSON.stringify(rest, null, 2));

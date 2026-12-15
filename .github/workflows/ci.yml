@@ -161,9 +161,9 @@ jobs:
           node-version: 22
       - run: bun run test:codegen
       - run: bun run test:roundtrip
+      # with tests/context-budget.test.ts: the context the MCP server costs an
+      # agent, under a budget per item (test:mcp:budget runs it alone, locally)
       - run: bun run test:mcp
-      # the context the MCP server costs an agent, under a budget per item
-      - run: bun run test:mcp:budget
       # executorContract against cloudflareExecutor on workerd, with a Worker Loader binding (#317)
       - run: bun run test:mcp:workerd
       - run: bun run test:hono
