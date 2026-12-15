@@ -254,6 +254,7 @@ function checkServiceUse(
 				[...path, "use"],
 				"unknown_service",
 				`${typeof use === "string" ? `"${use}"` : "The service"} is not a service of the catalog. ${names.length > 0 ? `Known: ${names.join(", ")}; others` : "Services"} are given to codegen (--services).`,
+				{ name: use, among: names },
 			),
 		);
 		return;

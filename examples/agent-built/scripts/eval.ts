@@ -77,7 +77,7 @@ async function rowsOf(plan: Plan): Promise<PlanRow[]> {
 		const mcp = await connectMcp(dir, db);
 		try {
 			// brief 2 instructions: brief 3 ones are a sentence shorter
-			const system = await systemPrompt(mcp, db);
+			const system = await systemPrompt(mcp, db, undefined, plan.context);
 			const tools = JSON.stringify(await toolsOf(mcp));
 			fixedAfora.set(db, system.length + tools.length);
 		} finally {
@@ -143,7 +143,7 @@ async function markFailed(dir: string, reason: string): Promise<void> {
  */
 export async function makeRun(
 	client: Anthropic,
-	plan: Pick<Plan, "effort" | "maxTurns">,
+	plan: Pick<Plan, "effort" | "maxTurns"> & Partial<Pick<Plan, "context">>,
 	job: Job,
 	name: string,
 	{ root = ROOT, backoffMs = 5_000 }: MakeRunSettings = {},
@@ -156,6 +156,7 @@ export async function makeRun(
 		brief: job.brief,
 		db: job.db,
 		maxTurns: plan.maxTurns,
+		context: plan.context ?? "full",
 	};
 	for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
 		try {

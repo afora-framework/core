@@ -109,6 +109,7 @@
 		"test:codegen": "bun run --cwd packages/codegen test",
 		"test:roundtrip": "bun run --cwd packages/codegen test:roundtrip",
 		"test:mcp": "bun test --cwd packages/mcp --path-ignore-patterns=tests/workerd/**",
+		"test:mcp:budget": "bun test --cwd packages/mcp tests/context-budget.test.ts",
 		"test:mcp:workerd": "bun test --cwd packages/mcp tests/workerd",
 		"test:hono": "bun test --cwd packages/hono",
 		"test:fastify": "bun test --cwd packages/fastify",

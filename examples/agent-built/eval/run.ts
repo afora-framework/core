@@ -57,6 +57,10 @@ export interface RunMeta {
 	readonly scripted: boolean;
 	/** Why the making of the run failed, other than an API error (the run fails every invariant). */
 	readonly failure?: string;
+	/** What an afora run was given in its prompt (`"context"`): `full` (guide and catalog) when it names none. */
+	readonly context?: "full" | "lean";
+	/** How long the making of the run took, from `startedAt` to `finishedAt`, when it records both. */
+	readonly durationMs?: number;
 }
 
 export interface RunResult extends RunMeta {
@@ -98,7 +102,52 @@ export async function metaOf(dir: string): Promise<RunMeta> {
 		...(typeof json.effort === "string" ? { effort: json.effort } : {}),
 		scripted: json.scripted === true,
 		...(typeof json.error === "string" ? { failure: json.error } : {}),
+		...(json.context === "full" || json.context === "lean"
+			? { context: json.context }
+			: {}),
+		...durationOf(json.startedAt, json.finishedAt),
 	};
+}
+
+/** `{ durationMs }` from two ISO times, or nothing when either is missing or invalid. */
+function durationOf(
+	startedAt: unknown,
+	finishedAt: unknown,
+): { durationMs?: number } {
+	if (typeof startedAt !== "string" || typeof finishedAt !== "string")
+		return {};
+	const ms = Date.parse(finishedAt) - Date.parse(startedAt);
+	return Number.isFinite(ms) && ms >= 0 ? { durationMs: ms } : {};
+}
+
+/** A duration as `1m 05s`, or `—` when there is none. */
+export function formatDuration(ms: number | undefined): string {
+	if (ms === undefined) return "—";
+	const seconds = Math.round(ms / 1000);
+	const minutes = Math.floor(seconds / 60);
+	return minutes > 0
+		? `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`
+		: `${seconds}s`;
+}
+
+/** The median of the durations the runs record, or undefined when none does. */
+export function medianDuration(runs: readonly RunResult[]): number | undefined {
+	const times = runs
+		.map((run) => run.durationMs)
+		.filter((ms): ms is number => ms !== undefined)
+		.sort((a, b) => a - b);
+	if (times.length === 0) return undefined;
+	const middle = Math.floor(times.length / 2);
+	return times.length % 2 === 1
+		? times[middle]
+		: ((times[middle - 1] as number) + (times[middle] as number)) / 2;
+}
+
+/** The context column: what an afora run was given (`full` when it names none); `—` for a baseline. */
+function contextOf(
+	result: Pick<RunResult, "implementation" | "context">,
+): string {
+	return result.implementation === "afora" ? (result.context ?? "full") : "—";
 }
 
 /** The version of the brief a run names in its `run.json`. */
@@ -327,6 +376,8 @@ export interface Group {
 	readonly brief: BriefVersion;
 	readonly db: Db;
 	readonly implementation: Implementation;
+	/** `full` or `lean` for afora, `—` for a baseline: runs given different prompts never share a group. */
+	readonly context: string;
 	readonly runs: readonly RunResult[];
 }
 
@@ -349,6 +400,7 @@ export function groupsOf(results: readonly RunResult[]): Group[] {
 			result.brief,
 			result.db,
 			result.implementation,
+			contextOf(result),
 		]);
 		const group = groups.get(key) ?? {
 			scripted: result.scripted,
@@ -358,6 +410,7 @@ export function groupsOf(results: readonly RunResult[]): Group[] {
 			brief: result.brief,
 			db: result.db,
 			implementation: result.implementation,
+			context: contextOf(result),
 			runs: [],
 		};
 		group.runs.push(result);
@@ -371,7 +424,8 @@ export function groupsOf(results: readonly RunResult[]): Group[] {
 			a.brief - b.brief ||
 			a.db.localeCompare(b.db) ||
 			IMPLEMENTATIONS.indexOf(a.implementation) -
-				IMPLEMENTATIONS.indexOf(b.implementation),
+				IMPLEMENTATIONS.indexOf(b.implementation) ||
+			a.context.localeCompare(b.context),
 	);
 }
 
@@ -392,12 +446,12 @@ export function rateOf(
 
 function rateTable(groups: readonly Group[]): string[] {
 	const lines = [
-		`| Model | Effort | Checks | Brief | DB | Side | Runs | ${INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} | Every invariant |`,
-		`| --- | --- | --- | --- | --- | --- | --- | ${INVARIANT_IDS.map(() => "---").join(" | ")} | --- |`,
+		`| Model | Effort | Checks | Brief | DB | Side | Context | Runs | Median duration | ${INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} | Every invariant |`,
+		`| --- | --- | --- | --- | --- | --- | --- | --- | --- | ${INVARIANT_IDS.map(() => "---").join(" | ")} | --- |`,
 	];
 	for (const group of groups) {
 		lines.push(
-			`| ${group.model} | ${group.effort} | ${group.checksVersion} | ${group.brief} | ${group.db} | ${group.implementation} | ${group.runs.length} | ${INVARIANT_IDS.map((id) => formatRate(rateOf(group.runs, id))).join(" | ")} | ${formatRate(rateOf(group.runs, "all"))} |`,
+			`| ${group.model} | ${group.effort} | ${group.checksVersion} | ${group.brief} | ${group.db} | ${group.implementation} | ${group.context} | ${group.runs.length} | ${formatDuration(medianDuration(group.runs))} | ${INVARIANT_IDS.map((id) => formatRate(rateOf(group.runs, id))).join(" | ")} | ${formatRate(rateOf(group.runs, "all"))} |`,
 		);
 	}
 	return lines;
@@ -436,7 +490,7 @@ export function resultsMarkdown(results: readonly RunResult[]): string {
 		"",
 		"Generated by `bun run eval` (`eval/run.ts`) from the runs committed under `runs/` and `baseline/runs/`. Do not edit: run the evaluation again.",
 		"",
-		"A run is checked against the version of the brief it was built from ([1](../BRIEF.v1.md), [2](../BRIEF.md), [3](../BRIEF.v3.md)) and on the database it was built for (`memory` or `sqlite`); version 1 has no owners, so its runs are not checked for ownership. The checks are in [invariants.ts](invariants.ts). A pass rate is the runs in which every check of the invariant passed over the runs checked for it, with its 95% Wilson interval; a run that could not be evaluated (it failed while it was made, has no app, its replay or start failed, or its evaluation passed the timeout, 120 seconds by default) fails every invariant of its brief. Rates are grouped by model, effort, version of the checks, brief, database and side, so runs scored with different checks never share a row.",
+		"A run is checked against the version of the brief it was built from ([1](../BRIEF.v1.md), [2](../BRIEF.md), [3](../BRIEF.v3.md)) and on the database it was built for (`memory` or `sqlite`); version 1 has no owners, so its runs are not checked for ownership. The checks are in [invariants.ts](invariants.ts). A pass rate is the runs in which every check of the invariant passed over the runs checked for it, with its 95% Wilson interval; a run that could not be evaluated (it failed while it was made, has no app, its replay or start failed, or its evaluation passed the timeout, 120 seconds by default) fails every invariant of its brief. Rates are grouped by model, effort, version of the checks, brief, database, side and context (what an afora run was given in its prompt: `full`, the guide and the catalog, or `lean`, the guide alone; `full` when its `run.json` names none), so runs scored with different checks or given different prompts never share a row. A duration is the time the making of a run took, from the `startedAt` and `finishedAt` of its `run.json` (`—` for a run that does not record them).",
 		"",
 		checksLine(results),
 		"",
@@ -466,12 +520,12 @@ export function resultsMarkdown(results: readonly RunResult[]): string {
 		"",
 		"Each cell is whether every check of the invariant passed, with the checks passed over the checks run.",
 		"",
-		`| Implementation | Run | Scripted | Model | Effort | Checks | Brief | DB | ${INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} |`,
-		`| --- | --- | --- | --- | --- | --- | --- | --- | ${INVARIANT_IDS.map(() => "---").join(" | ")} |`,
+		`| Implementation | Run | Scripted | Model | Effort | Checks | Brief | DB | Context | Duration | ${INVARIANT_IDS.map((id) => INVARIANTS[id]).join(" | ")} |`,
+		`| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ${INVARIANT_IDS.map(() => "---").join(" | ")} |`,
 	);
 	for (const result of results) {
 		lines.push(
-			`| ${result.implementation} | ${result.run} | ${result.scripted ? "yes" : "no"} | ${result.model ?? "unknown"} | ${result.effort ?? "unknown"} | ${result.checksVersion} | ${result.brief} | ${result.db} | ${INVARIANT_IDS.map((id) => cell(result, id)).join(" | ")} |`,
+			`| ${result.implementation} | ${result.run} | ${result.scripted ? "yes" : "no"} | ${result.model ?? "unknown"} | ${result.effort ?? "unknown"} | ${result.checksVersion} | ${result.brief} | ${result.db} | ${contextOf(result)} | ${formatDuration(result.durationMs)} | ${INVARIANT_IDS.map((id) => cell(result, id)).join(" | ")} |`,
 		);
 	}
 	const problems = results.filter(

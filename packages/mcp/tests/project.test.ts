@@ -574,9 +574,16 @@ export const App`,
 		const guide = (
 			await client.client.readResource({ uri: "afora://spec/guide" })
 		).contents[0] as { text: string };
-		expect(guide.text).toContain("## Steps or code");
-		expect(guide.text).toContain("## A project written in code");
-		expect(guide.text).toContain("## Routes and access");
+		// The guide indexes these sections of the page afora_docs serves as agent-guide.
+		const page = await client.call("afora_docs", { name: "agent-guide" });
+		for (const section of [
+			"Steps or code",
+			"A project written in code",
+			"Routes and access",
+		]) {
+			expect(guide.text).toContain(section);
+			expect(page.data.text).toContain(`## ${section}`);
+		}
 	});
 });
 

@@ -23,6 +23,7 @@ bun run test:interop                     # examples/interop: real Hono, tRPC, Ta
 bun run docs:links                       # every relative link and #anchor in README.md, docs/ and the package READMEs resolves
 bun run test:types                       # packs the package and type-checks tests/types-compat on TS 5.5, latest 5.x and 7, bundler + nodenext
 bun run test:type-perf                   # tests/type-perf: per-edit type instantiations of README code (budgeted) + snapshot of hovers/completions/diagnostics, src and dist
+bun run test:mcp:budget                  # packages/mcp: what a client of the MCP server receives (tool definitions, instructions, resources) under a budget per item; bun packages/mcp/scripts/context-budget.ts prints the table
 bun run smoke                            # build, then run scripts/smoke.mjs on plain Node
 bun run bench                            # bench/: 7 scenarios vs TypeBox, Ajv, Typia, Zod, Valibot, ArkType, Effect, Yup, Joi; writes bench/results/latest.json and bench/RESULTS.md (-- --only <ids> writes nothing)
 bun run bench:guard                      # blueprint.safeParse vs Zod 4 on the 14 cases, limits in bench/guard.limits.ts (what CI runs)

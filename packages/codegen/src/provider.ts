@@ -106,6 +106,7 @@ export function checkProvider(
 					keys.length > 0
 						? `"${value}" is not a provider. A bare string is "${BUILTIN_PROVIDER}" or a key of "providers": ${keys.join(", ")}.`
 						: `"${value}" is not a provider. A bare string is only "${BUILTIN_PROVIDER}" or a key of the top-level "providers"; for a catalog provider use { "use": "${value}" }. Available: ${names.join(", ")}.`,
+					{ name: value, among: [BUILTIN_PROVIDER, ...keys] },
 				),
 			);
 		}
@@ -142,6 +143,7 @@ export function checkProvider(
 					[...path, key],
 					"invalid_provider",
 					`"${key}" is not valid here. Valid keys: use, options.`,
+					{ name: key, among: ["use", "options"] },
 				),
 			);
 		}
@@ -153,6 +155,7 @@ export function checkProvider(
 				[...path, "use"],
 				"unknown_provider",
 				`${typeof use === "string" ? `"${use}"` : '"use"'} is not a provider of the catalog. Available: ${names.join(", ")}. External providers are supplied to codegen as the \`providers\` option.`,
+				{ name: use, among: names },
 			),
 		);
 	}
@@ -359,6 +362,7 @@ export function checkLog(
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not valid here. Valid keys: level, providers.`,
+					{ name: key, among: ["level", "providers"] },
 				),
 			);
 		}

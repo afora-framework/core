@@ -18,7 +18,9 @@ import {
 } from "./eval/invariants.ts";
 import {
 	evaluateBaseline,
+	formatDuration,
 	groupsOf,
+	medianDuration,
 	metaOf,
 	type RunResult,
 	rateOf,
@@ -26,6 +28,7 @@ import {
 	runEval,
 } from "./eval/run.ts";
 import { formatRate, wilson } from "./eval/stats.ts";
+import { systemPrompt } from "./scripts/build-with-agent.ts";
 import { writeRunJson } from "./scripts/claude.ts";
 import { isApiError, makeRun } from "./scripts/eval.ts";
 import { connectMcp, type RecordedCall } from "./scripts/mcp.ts";
@@ -878,9 +881,12 @@ describe("the plan of the scripted evaluation", () => {
 			dbs: ["memory"],
 			sides: ["afora", "baseline"],
 			effort: "high",
+			context: "full",
 			dryRun: false,
 			evaluate: true,
 		});
+		expect(planOf(["--context", "lean"], {}).context).toBe("lean");
+		expect(() => planOf(["--context", "tiny"], {})).toThrow("--context");
 		expect(planOf([], { AFORA_EVAL_MODEL: "claude-x" }).models).toEqual([
 			"claude-x",
 		]);
@@ -988,12 +994,60 @@ describe("RESULTS.md", () => {
 		const markdown = resultsMarkdown(results);
 		expect(markdown).toContain("## Scripted runs");
 		expect(markdown).toContain(
-			"| m-a | high | 1 | 3 | sqlite | baseline | 2 | 2/2 (100%; 34%–100%) | 1/2 (50%; 9%–91%) |",
+			"| m-a | high | 1 | 3 | sqlite | baseline | — | 2 | — | 2/2 (100%; 34%–100%) | 1/2 (50%; 9%–91%) |",
 		);
 		expect(markdown).toContain(
-			"| m-a | high | 2 | 3 | sqlite | afora | 1 | 1/1 (100%; 21%–100%) |",
+			"| m-a | high | 2 | 3 | sqlite | afora | full | 1 | — | 1/1 (100%; 21%–100%) |",
 		);
 		expect(markdown).not.toContain("None yet");
+	});
+
+	test("lean and full afora runs never share a row, and each row gives its median duration", () => {
+		const run = (
+			index: number,
+			context: "full" | "lean" | undefined,
+			durationMs?: number,
+		): RunResult => ({
+			implementation: "afora",
+			run: `d-${index}`,
+			brief: 2,
+			db: "memory",
+			model: "m",
+			effort: "high",
+			scripted: true,
+			checksVersion: 2,
+			checks: [],
+			passed: {},
+			...(context ? { context } : {}),
+			...(durationMs === undefined ? {} : { durationMs }),
+		});
+		const results = [
+			run(1, undefined, 60_000),
+			run(2, "full", 120_000),
+			run(3, "lean", 30_000),
+			run(4, "lean", 50_000),
+			run(5, "lean"),
+		];
+		const groups = groupsOf(results);
+		expect(groups.map((g) => `${g.context}:${g.runs.length}`)).toEqual([
+			"full:2",
+			"lean:3",
+		]);
+		expect(medianDuration(groups[0]?.runs ?? [])).toBe(90_000);
+		expect(medianDuration(groups[1]?.runs ?? [])).toBe(40_000);
+		expect(formatDuration(90_000)).toBe("1m 30s");
+		expect(formatDuration(40_000)).toBe("40s");
+		expect(formatDuration(undefined)).toBe("—");
+		const markdown = resultsMarkdown(results);
+		expect(markdown).toContain(
+			"| m | high | 2 | 2 | memory | afora | full | 2 | 1m 30s |",
+		);
+		expect(markdown).toContain(
+			"| m | high | 2 | 2 | memory | afora | lean | 3 | 40s |",
+		);
+		expect(markdown).toContain(
+			"| afora | d-5 | yes | m | high | 2 | 2 | memory | lean | — |",
+		);
 	});
 });
 
@@ -1062,6 +1116,23 @@ describe("on SQLite", () => {
 		expect(BASELINE_TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual([
 			...BASELINE_TOOLS,
 		]);
+	});
+
+	test("a lean prompt carries the guide and not the catalog; full, the default, carries both", async () => {
+		const dir = ".tmp/test-context";
+		await mkdir(dir, { recursive: true });
+		const mcp = await connectMcp(dir, "memory");
+		try {
+			const full = await systemPrompt(mcp);
+			const lean = await systemPrompt(mcp, "memory", undefined, "lean");
+			expect(full).toContain('<resource uri="afora://spec/guide">');
+			expect(full).toContain('<resource uri="afora://catalog">');
+			expect(lean).toContain('<resource uri="afora://spec/guide">');
+			expect(lean).not.toContain('<resource uri="afora://catalog">');
+			expect(full.startsWith(lean)).toBe(true);
+		} finally {
+			await mcp.close();
+		}
 	});
 
 	test("the MCP server offers the drizzle provider to a run on SQLite, and only to it", async () => {

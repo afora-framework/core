@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### The context `@afora/mcp` costs an agent
+
+- The input schemas of `afora_spec_validate`, `afora_spec_write` and `afora_spec_upsert` no longer inline the JSON Schema of `afora.json`: `spec` and `declaration` are any JSON object, and the server validates them as before, answering an invalid one with the same `issues` and codes. The tool definitions a client sends with every request go from ~227,000 to ~19,000 characters. New read-only tool `afora_schema`: the JSON Schema of `afora.json`, or with `kind` that of one kind of declaration, with the `$defs` it uses.
+- The tool descriptions of `@afora/mcp` and the server instructions say in one to three sentences what each tool does, when to use it and what it returns, since a client sends them with every request (~9,900 characters for all tools, from ~19,000). What they no longer say is in the documentation `afora_docs` serves: "Tools in detail" in the `@afora/mcp` README, and a new page, [Spec issue codes](docs/reference/spec-issue-codes.md), with every `code` the spec validator gives and when (`afora_docs` `reference/spec-issue-codes`).
+- `afora_catalog` takes `section` and `name`, both optional: `section: "index"` lists the sections with their sizes, `section` gives one, and `name` gives the entries of a name, in a section or across them. With no arguments it still gives the whole catalog.
+- The guide of the MCP server (`afora://spec/guide`) is short: the workflow, the rules that keep an application correct (the owner key named by the domain, `transaction: true` on a use case that reads and then writes, the ordering comparisons of `ensure`, one declaration at a time, the access of every operation, the repository action rules), a shape that validates and type-checks, and an index (~6,400 characters, from ~29,000). The full reference it indexes is a new page, [afora.json for an agent](docs/agent-guide.md), served by `afora_docs` as `agent-guide`.
+- `afora_spec_upsert` and `afora_spec_write` take `generate`, optional: with `true`, a spec that is written is also generated in the same call, and the result of the generation comes back as `generation`.
+- `@afora/codegen`: an issue carries `suggestion` when the name given was most likely meant to be one name (a Std property or declared type, a key, a repository action, a step, an `ensure` kind, a stage, a provider or a service), and its message ends with `Did you mean "<name>"?`. `SpecIssue` gets the optional field; codes and paths do not change.
+- `bun run test:mcp:budget` measures what a client of `@afora/mcp` receives before writing anything (each tool definition, the server instructions, each resource) and fails when an item goes over its budget. `bun packages/mcp/scripts/context-budget.ts` prints the table, with an exact count from the Anthropic token counting API when `ANTHROPIC_API_KEY` is set.
+
 ## 27.1.0-beta.5 — 2026-12-14
 
 The fixes and additions that came out of the agent-built evaluation. The ownership checks of the evaluation now have versions: version 2 finds the owner under the key the application chose and compares the event with the read just before the other organizer's change, and each run is scored with the version its `run.json` names, so the runs of #325 keep their numbers as measured (#423).

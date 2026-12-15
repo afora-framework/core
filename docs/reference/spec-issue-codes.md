@@ -1,0 +1,248 @@
+# Spec issue codes
+
+`afora_spec_validate`, `afora check` and the other MCP tools that read an `afora.json` return what is wrong with it as issues: `{ path, code, message }`, and `spec`, the file, for an issue in a spec the root extends. `path` says where in the spec, `message` says what is wrong in words, and `code` says which rule it breaks. `warnings` have the same shape and never make a spec invalid: `valid` stays `true`.
+
+The `code` values are part of the contract ([VERSIONING.md](../../VERSIONING.md)): a new code is an additive change, so match on a code with a fallback for one you do not know. The text of `message` is not part of the contract. When the name given was most likely meant to be one name, the issue also has `suggestion`, that name (`"email"` for a field typed `"emial"`), and its message ends with `Did you mean "email"?`. The format of the file is in [afora.json](../afora-json.md); the issue codes of a value parsed at runtime are in [Issue codes](issue-codes.md).
+
+## Spec and files
+
+| Code                  | When                                                                                                                                                              |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `extends_conflict`    | Two specs joined by `extends` declare different things under one name, or the same declaration under two names.                                                  |
+| `file_collision`      | Two declarations would be generated into the same file (names that differ only in case or separators) and each needs a file of its own for a hand-written class. |
+| `generated_file`      | A hand-written `import` points at a file inside the output directory, which the generator writes and overwrites.                                                  |
+| `import_cycle`        | The generated files would import each other in a loop, because a hand-written module holds several classes or functions.                                         |
+| `internal_error`      | The validator itself failed on the spec; the message carries the error.                                                                                            |
+| `invalid_extends`     | `extends` is not an array of references (relative paths or package names), lists one twice, names a file the project cannot read, or is used in a spec read from a URL. |
+| `invalid_output`      | `output.dir` is not a relative directory inside the project (no `..`).                                                                                             |
+| `invalid_spec`        | The spec (or the document of a remote) is not a JSON object.                                                                                                       |
+| `outside_project`     | A path of the spec (an `import`, an `extends` entry or `output.dir`) is absolute, goes through `..` or a symbolic link out of the project, or points into `node_modules` or `.git`. |
+| `unresolved_extends`  | A spec named in `extends` was not loaded; give a relative path to its `afora.json` or a package that ships one.                                                   |
+| `unsupported_version` | `version` is not `1`.                                                                                                                                              |
+
+## Declarations and names
+
+| Code                    | When                                                                                                            |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `duplicate_environment` | An environment is listed twice in the `environments` of a repository or a use case.                             |
+| `invalid_collection`    | A collection (`blueprints`, `records`, `entities`, `useCases`...) is not an object of declarations by name.     |
+| `invalid_declaration`   | A declaration is not an object.                                                                                 |
+| `invalid_option`        | A key of a declaration holds a value of the wrong kind (a `description` that is not a string, `tags` that are not distinct strings, an unknown `id` strategy...); the message says what is expected. |
+| `name_collision`        | A name is already taken: by another declaration (names are shared by every kind), by one of an extended spec, by the generated `<Name>Base` of a declaration or by the holder of its events. |
+| `reserved_name`         | A declaration is named like an export of `@afora/core`, or `App` or `Providers`, which the generated code imports or exports. |
+| `unknown_environment`   | A name in `environments` is not a declared environment.                                                         |
+
+## Fields and properties
+
+| Code                        | When                                                                                                                              |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `identity_key`              | A field uses a key every entity already has (`id`, `createdAt`, `updatedAt`, `deletedAt`, or the `expires` key); remove it from the fields. |
+| `invalid_enum`              | An `enum` is not a non-empty array of unique strings or numbers, has no valid `name`, or its `default` or `fill` is not one of its values. |
+| `invalid_environment_field` | A variable of an environment is a list, a file, an object or one of several objects: an environment holds properties only.        |
+| `invalid_field`             | A field is not a type name (with optional `[]` and `?`) or an object with exactly one of `type`, `enum`, `file`, `money`, `fields` or `variant`; also a bad `optional`, `fill` or `renamedFrom`. |
+| `invalid_fields`            | `fields` is not an object of fields by key.                                                                                       |
+| `invalid_file`              | A `file` field is malformed (`types`, `maxBytes` or `name`), or a file is used where it cannot be (for example as a unique key).  |
+| `invalid_key`               | A field key is not an identifier (letters, digits, `_` or `$`, not starting with a digit).                                        |
+| `invalid_list`              | `list` is not `true` or an object of `minItems` and `maxItems`, an option is not a non-negative integer, or `minItems` is above `maxItems`. |
+| `invalid_money`             | A `money` field is malformed: its `currency` is not an ISO 4217 code (or a list of them), `nonNegative` is not a boolean, or no amount is accepted. |
+| `invalid_property`          | A declared property does not have exactly one of `base`, `enum`, `file`, `money` or `opaque`, or its `optional`, `opaque`, `import`, `ref` or `base` is malformed. |
+| `invalid_variant`           | A `variant` is malformed (`key` or `of`), names something that is not a declaration, names a record or entity as two variants, or a variant declares the key the variant is told apart by. |
+| `invalid_with`              | `with` is not an object, refines an opaque property, names an option the property does not have, or gives an option the wrong kind of value (`pattern`, `multipleOf`, `min` above `max`...); also `with` on something that is not a property. |
+| `reserved_key`              | A field key is a member of every object (such as `constructor`) or of every record or entity; rename the field.                   |
+| `unknown_type`              | A field names a type that is neither a Std property nor a declaration of the spec (or the specs it extends).                      |
+| `unusable_type`             | A field names a Std property that needs a TypeBox schema, which JSON cannot carry; declare an opaque property that imports it.    |
+| `wrong_kind`                | A name is a declaration of another kind than the place accepts (a use case where a blueprint is expected, an entity in an environment, a blueprint as the base of a property...). |
+
+## Records and entities
+
+| Code                | When                                                                                                                   |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `change_identity`   | `change` lists an identity key of an entity, which cannot be changed.                                                  |
+| `duplicate_plugin`  | A record plugin is listed twice.                                                                                       |
+| `entity_file`       | An entity has a field that holds a file; store where the file went (a URL, a storage key) instead.                     |
+| `event_conflict`    | An event name is used again with another handler; one name is one event.                                               |
+| `invalid_event`     | An event is not an identifier or `{ "name", "handler"? }`.                                                             |
+| `invalid_expires`   | `expires` is not `{ "after": { "days": ... } }` or `{ "at": "<a date field>" }`, or `at` does not name a date field.  |
+| `invalid_implementation` | `implementation` is not `{ "import": "./file.ts#Class" }` (or, for a use case, `{ "steps": [...] }`).            |
+| `plugin_conflict`   | A plugin adds a key the fields already declare, or one that an identity key or another plugin already takes.           |
+| `unknown_field`     | A key named in an option (`unique`, `sensitive`, `change`...) is not a field of the declaration or of its plugins.     |
+| `unknown_plugin`    | A plugin is not one of the Std record plugins.                                                                         |
+
+## Repositories and providers
+
+A repository gets only the methods listed in `actions`. `findBy<Key>` is for unique keys only (the key is a `unique` key of the entity), `findManyBy<Key>` is for keys that are not unique, and `findMany`, `exists` and `findPage` need no key. `relations` must cover the entities the repository's entity holds, directly or deeper: one repository per entity, and none for an entity it does not hold.
+
+| Code                       | When                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `action_not_unique`        | `findBy<Key>` names a key that is not unique; use `findManyBy<Key>` or add the key to the entity's `unique`.                           |
+| `action_unique`            | `findManyBy<Key>` names a unique key; use `findBy<Key>`.                                                                               |
+| `action_unknown_key`       | `findBy<Key>` or `findManyBy<Key>` names a key the entity does not have.                                                               |
+| `duplicate_action`         | An action is listed twice.                                                                                                             |
+| `extra_relation`           | `relations` lists a repository of an entity the repository's entity does not hold.                                                     |
+| `increment_needs_number`   | `increment` is listed but the entity has no number key in its `change` list.                                                           |
+| `invalid_deletion`         | `deletion` is not `"hard"` or `"soft"`.                                                                                                |
+| `invalid_index`            | `indexes` is not an object of `{ "where": [keys], "orderBy"?: key }` by identifier, a key is listed twice, an `orderBy` is sensitive or not scalar, or two indexes are the same. |
+| `invalid_log`              | `log` is not `{ level?, providers? }` or an import, or its `providers` is not a list of `"console"`, `"json"` or imports.             |
+| `invalid_log_level`        | The log `level` is not one of the levels listed in the message.                                                                        |
+| `invalid_parents`          | `parents` is not an object of `{ "repository", "onDelete": "cascade" or "restrict" }` by the key that holds the parent's id, or the key is an identity key or not a single value. |
+| `invalid_provider`         | A provider is not `"inMemory"`, `{ "use", "options"? }` or `{ "import" }`; or has other keys, bad `options`, or a non-finite number. |
+| `invalid_provider_key`     | A key of `providers` is not camelCase, or is `inMemory`, the built-in provider.                                                        |
+| `invalid_relations`        | Two repositories listed in `relations` are of the same entity; list one per entity.                                                    |
+| `invalid_trace`            | `trace` is not an import of a tracer.                                                                                                  |
+| `missing_provider_tables`  | A provider with several dialects needs `tables`, because codegen writes one schema per dialect and cannot choose.                      |
+| `missing_relation`         | The repository's entity holds an entity (directly or deeper) whose repository is not listed in `relations`.                            |
+| `parent_cycle`             | `parents` make a loop of repositories; a delete walks parents to children, so they cannot loop.                                        |
+| `provider_conflict`        | Two specs joined by `extends` declare a provider of the same key that is not the same provider.                                        |
+| `restore_needs_soft`       | `restore` is listed but the repository does not have `"deletion": "soft"`.                                                             |
+| `unknown_entity`           | The `entity` of a repository is not a declared entity.                                                                                 |
+| `unknown_index_key`        | An index names a key the entity does not have.                                                                                         |
+| `unknown_log_provider`     | A log provider is not `"console"`, `"json"` or an import.                                                                              |
+| `unknown_provider`         | A provider name is not `"inMemory"` or a key of `providers`, or `use` is not a provider of the catalog.                                |
+| `unknown_relation`         | A name in `relations` is not a declared repository.                                                                                    |
+| `unknown_repository`       | A name is not a declared repository (a parent of `parents`, or the repository of a standard use case).                                 |
+
+## Exceptions
+
+| Code                | When                                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `duplicate_error`   | An exception is listed twice in the `errors` of a use case.                                           |
+| `invalid_layer`     | The `layer` of an exception is not one of the layers listed in the message.                           |
+| `invalid_message`   | The `message` of an exception is not a non-empty string.                                              |
+| `unknown_exception` | A name in `errors`, `statuses` or `ensure.error` is neither a declared exception nor a core one (see `coreExceptions` in `afora_catalog`). |
+
+## Use cases
+
+| Code                       | When                                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `contract_only`            | A use case without `implementation` (a contract) is called by a command or a dependency, or has keys only an implementation takes. |
+| `generic_requires_action`  | A standard use case needs an action the repository does not list.                                                             |
+| `generic_requires_plugin`  | A standard use case needs a plugin the entity does not have.                                                                  |
+| `generic_unavailable`      | A standard use case cannot be built for this entity or repository; the message says why.                                      |
+| `invalid_access`           | The `access` of a route is not `{ public?, scopes?, owner?, context? }`, or one of them is malformed.                         |
+| `invalid_blueprint`        | An `input`, a `response` or a similar key is not the name of a blueprint or `{ "fields": {...} }`.                            |
+| `invalid_dependencies`     | `dependencies` is not an object of key to declaration name.                                                                   |
+| `invalid_generic_option`   | An option of a standard use case is not valid for it; the message says which.                                                 |
+| `invalid_route`            | A `route` is not `{ method, path?, status?, statuses?, query?, headers?, cookie?, setCookie?, body? }` or one of its values is malformed. |
+| `unknown_blueprint`        | A name given as a blueprint is not a declared blueprint.                                                                      |
+| `unknown_generic`          | `generic` is not a standard use case.                                                                                         |
+
+## Steps
+
+These are raised on the `implementation.steps` of a use case. The `path` ends at the step, and at the key of the step when one is at fault.
+
+| Code                   | When                                                                                                                             |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_args`         | The `args` of a `run` step are not as many as the `params` it declares.                                                          |
+| `invalid_change_key`   | A `change` step names a key that is not a change key of the record or entity it changes.                                         |
+| `invalid_class`        | A `build` step does not name a declared record or entity.                                                                        |
+| `invalid_import`       | An `import` is not `{ "import": "./file.ts#name" }` (module, `#`, exported name), for example the `fn` of a `run` step, an event handler, a service, a publisher or a schema upgrade. |
+| `invalid_reference`    | A string starting with `$` is not a valid reference, `$context` is used by a use case with no context, or the root is reserved.  |
+| `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`. |
+| `invalid_step_name`    | The name a step binds (`as`, or the name of a `run`) is not an identifier, is reserved, or is bound twice.                       |
+| `invalid_value`        | A value of a step holds something other than JSON values and references.                                                         |
+| `misplaced_return`     | `return` is not the last step, or appears more than once.                                                                        |
+| `missing_return`       | `steps` is empty or does not end with `return`.                                                                                  |
+| `run_without_params`   | A `run` step gives `args` without `params`, the blueprint that names them.                                                       |
+| `unbound_reference`    | A reference uses a name that no earlier step binds.                                                                              |
+| `undeclared_error`     | `ensure.error` names an exception that is not listed in the `errors` of the use case.                                            |
+| `unknown_action`       | A step calls an action the repository does not have, or `find` names an action that is not a read (including `forEachPage`, which cannot be a step); also an unknown action in `actions` of a repository. |
+| `unknown_dependency`   | A step names a repository, use case or environment that is not a dependency of the use case.                                     |
+| `unknown_key`          | A key is not valid where it stands (the message lists the valid ones), for any object of the spec; in a reference, the name is not declared by the input or the context. |
+| `unknown_step`         | A step is not an object or is of no known kind.                                                                                  |
+| `write_in_find`        | A `find` step calls a write action (such as `create` or `update`); `find` only reads.                                            |
+
+## Commands and events
+
+| Code                                  | When                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `event_error_requires_after_commit`   | `onEventError` is set on a command whose `events` is not the `"after-commit"` policy.                                     |
+| `invalid_event_policy_options`        | The `options` of an event policy are not a JSON object, or the policy refuses them; the message carries the reason.       |
+| `invalid_events`                      | The `events` of a command are not `"after-commit"`, `"manual"`, `{ "policy", "options"? }` or an import; the `events` of an entity are not `{ onCreate?, onUpdate?, onDelete?, emits? }` of event names, or a cycle lists none. |
+| `invalid_operation`                   | An operation name in `useCases` is not an identifier.                                                                     |
+| `invalid_use_cases`                   | `useCases` is missing or is not a non-empty object of operation name to use case name.                                    |
+| `unknown_event_policy`                | The policy of `events` is not an event policy of the catalog.                                                             |
+| `unknown_use_case`                    | A use case named in `useCases` is not a declared use case (`wrong_kind` when the name is another kind of declaration).    |
+
+## Publishers and services
+
+| Code                      | When                                                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `duplicate_name`          | A service or a remote has the name of a declaration, or a remote has the name of a service.                                    |
+| `invalid_name`            | A name is not valid: the spec `name` is not a non-empty string, a publisher or service key is not an identifier, a service is named `Logger`, or a remote name is not lower camel case or is reserved. |
+| `invalid_publishers`      | `publishers` is not an object of imports by key.                                                                               |
+| `invalid_service`         | A service is both written by hand (`import`) and built by the catalog (`use`).                                                 |
+| `invalid_service_options` | The `options` of a service are not a JSON object, or the catalog's builder refuses them.                                       |
+| `invalid_services`        | `services` is not an object of services by name.                                                                               |
+| `unknown_publisher`       | An event policy names a publisher that is not a key of `publishers`.                                                           |
+| `unknown_service`         | `use` is not a service of the catalog.                                                                                         |
+
+## Outputs and stages
+
+| Code                  | When                                                                                                        |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `duplicate_command`   | A command is listed twice in the `commands` of an output.                                                   |
+| `invalid_commands`    | The `commands` of an output are missing or are not a non-empty list of command names.                       |
+| `invalid_pipe`        | `pipe` is missing or is not a list of stages (it may be empty).                                             |
+| `invalid_stage`       | A stage is not `{ "transform" }`, `{ "sink" }` or `{ "import" }` with `options?`.                           |
+| `invalid_stage_options` | The `options` of a stage are not a JSON object (no functions or imports).                                 |
+| `invalid_status`      | The status of an exception in `statuses` is not an integer from 400 to 599.                                 |
+| `invalid_statuses`    | `statuses` is not a map of exception name to status.                                                        |
+| `sink_not_last`       | A sink is not the last stage of the pipe.                                                                   |
+| `stage_kind_mismatch` | A stage is written as a `transform` but is a `sink`, or the other way round.                                |
+| `unknown_command`     | A command named in an output is not a declared command.                                                     |
+| `unknown_stage`       | A stage is not a stage of the catalog.                                                                      |
+
+## Remotes
+
+A remote is read as contracts, never as code. Spec files read by the MCP tools also check the pin of the remotes (`afora generate` writes it).
+
+| Code                | When                                                                                                                                     |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_remote`    | A remote is malformed: `remotes` is not an object, or a remote has a bad `spec`, `baseUrl`, `description` or `headers`, an unusable header name, or an `env` that is not a variable name. |
+| `invalid_remote_url`| The `spec` or `baseUrl` of a remote is not an acceptable URL; the message says why.                                                      |
+| `remote_code`       | A remote's document, or the remote itself, holds code (`import`, `extends`, a hook), which a remote never brings into the project; or it is nested too deep to read. |
+| `remote_credential` | A header value is written in the spec; name the environment variable that holds it, `{ "env": "NAME" }`.                                 |
+| `remote_pin`        | The pin of the remotes is not valid: wrong format, a different `spec`, a document that does not match its `sha256`, a remote the spec no longer names, or a pin file refused by the MCP tools. |
+| `remote_unpinned`   | The pin file does not exist or lacks a remote, or its contracts were not given: run `afora generate`, which reads the remotes and pins them. |
+
+## Catalogs
+
+Catalogs are the lists of providers, stages, policies and services that packages and the `afora` field of a `package.json` give to codegen.
+
+| Code                       | When                                                                                          |
+| -------------------------- | --------------------------------------------------------------------------------------------- |
+| `invalid_afora_field`      | The `afora` field of a `package.json` is not an object, or the `package.json` is not a JSON object. |
+| `invalid_policy_catalog`   | An entry of `policies` of a catalog is malformed (`policies[index]: ...`).                    |
+| `invalid_provider_catalog` | An entry of `providers` of a catalog is malformed.                                            |
+| `invalid_service_catalog`  | An entry of `services` of a catalog is malformed.                                             |
+| `invalid_stage_catalog`    | An entry of `stages` of a catalog is malformed.                                               |
+
+## Validators and clients
+
+These come from generating the validators or the client of a spec, not from checking the spec itself.
+
+| Code                | When                                                                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `build_failed`      | `@afora/core` refused to build the type a validator is written for.                                                  |
+| `client_generic`    | A client was asked for a standard use case, whose input and response follow its repository; generate the application. |
+| `client_list_response` | A response is a list of values other than objects, which the client does not write; answer a list of a blueprint, a record or an entity.                                |
+| `client_no_route`   | A client was asked for a use case with no `route`.                                                                   |
+| `client_plugins`    | A record or entity has plugins, whose keys the client does not write (it rejects a response that holds them).                                                        |
+| `custom_property`   | A property parses with code of its own (a `preHandle` or `afterHandle`), which no validator can be written for.      |
+| `name_conflict`     | The name or file of a validator is taken by a declaration, the runtime, or another validator.                        |
+| `not_a_type`        | A declaration is not a type a field can hold.                                                                        |
+| `opaque_property`   | A property is opaque: what it does is code the spec does not hold.                                                   |
+| `record_field`      | A field holds a record or an entity, whose parsing builds an instance of its class.                                  |
+| `record_variant`    | A variant is a record or an entity, whose parsing builds an instance of its class.                                   |
+| `schema_property`   | A property holds a JSON Schema checked against the draft 2020-12 meta-schema, which a validator without TypeBox does not carry. |
+| `unsupported_schema`| The schema of a property uses something the validators do not check.                                                 |
+
+## Warnings
+
+A warning has the same shape as an issue and never makes a spec invalid: `valid` stays `true`.
+
+| Code                                  | When                                                                                                                                                  |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
+
+`afora_project` also gives advice, as `{ path, code, message }` apart from the warnings: `scans_allowed` (a repository that lists, with `scans: "allow"` and no `indexes`), `update_not_versioned` (a repository with `update` whose entity is not `versioned`) and `use_case_wraps_client` (a hand-written use case that only wraps a client, which a `serviceOf` fits better).
