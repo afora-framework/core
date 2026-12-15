@@ -22,9 +22,9 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
 ## Rules that keep an application correct
 
 - **Name the owner key by the domain.** The standard use cases take an \`owner\` option. Options: \`as\` (the response key), \`owner\` and the others
-  (\`agent-guide\`, Exceptions and use cases). Name the owner key by the domain: a field \`"organizerId": "id"\` on the entity
+  (\`agent-guide\`, Exceptions and use cases). So: a field \`"organizerId": "id"\` on the entity
   and \`"owner": { "key": "organizerId", "context": "userId" }\`, which create, get, update, delete, list and the rest enforce
-  (\`"key": "id"\` when the entity is the caller). Leaving \`key\` out means \`ownerId\`, the key of the \`ownable\` plugin:
+  (\`"key": "id"\` when the entity is the caller, not on create or register). Leaving \`key\` out means \`ownerId\`, the key of the \`ownable\` plugin:
   use \`ownable\` only when a generic \`ownerId\` on the wire is acceptable.
 - **A use case that reads and then writes on what it read runs in a transaction.** Seats sold against a capacity, a count
   against a limit, a balance: the command that holds it sets \`transaction: true\` (per command: set it on each command that holds
@@ -36,7 +36,7 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
   beside \`issues\`, and \`valid\` stays true, so read the warnings.
 - **Compare in order with \`ensure\`.** \`ensure\` takes exists | absent | true | false | equals | notEquals | lessThan | atMost |
   atLeast | greaterThan; the comparisons take \`other\`, and the last four (<, <=, >=, >) two finite numbers or two Dates,
-  else \`invalid_comparison\`.
+  else \`InvalidUseCaseStep\` \`invalid_comparison\` at run time.
   A count guard is \`find <repo>.count\` + \`ensure lessThan\` the capacity, which keeps refusing past it where \`notEquals\` would not.
 - **Decide the access of every operation.** No \`access\` on a use case means nothing is checked: say \`{ "public": true }\` where
   anyone may call, else \`{ "scopes": [...] }\`, \`{ "owner": { "input": "userId" } }\` or \`{}\` for any authenticated caller.
