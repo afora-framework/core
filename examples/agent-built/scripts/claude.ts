@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { CURRENT_CHECKS } from "../eval/invariants.ts";
+import { USAGE_FILE, type Usage, type UsageReport } from "./usage.ts";
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
 export const DEFAULT_EFFORT = "high";
@@ -126,6 +127,43 @@ export interface ScriptedRunJson {
 	readonly finishedAt?: string;
 }
 
+/**
+ * The version of afora the runs are made with: the version of `@afora/core`
+ * in the package.json of the checkout. Between two releases, on `dev`, it is
+ * the last one released.
+ */
+export function aforaVersion(
+	file = resolve(import.meta.dir, "../../../package.json"),
+): string | undefined {
+	try {
+		const json = JSON.parse(readFileSync(file, "utf8")) as {
+			name?: unknown;
+			version?: unknown;
+		};
+		return json.name === "@afora/core" && typeof json.version === "string"
+			? json.version
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * `{ usage, costUsd }` from the usage.json of a run (scripts/usage.ts), or
+ * nothing when it has none: what goes into its run.json.
+ */
+export async function usageFields(
+	dir: string,
+): Promise<{ usage?: Usage; costUsd?: number }> {
+	const file = join(dir, USAGE_FILE);
+	if (!existsSync(file)) return {};
+	const report = JSON.parse(await readFile(file, "utf8")) as UsageReport;
+	return {
+		usage: report.usage,
+		...(report.costUsd !== undefined ? { costUsd: report.costUsd } : {}),
+	};
+}
+
 /** The SHA-256 of the run's transcript.jsonl, or undefined when it has none. */
 export async function transcriptSha256(
 	dir: string,
@@ -139,7 +177,9 @@ export async function transcriptSha256(
 
 /**
  * Writes `run.json` of a scripted run: `"scripted": true`, how it was made,
- * and the version of the checks it is scored with (the current one).
+ * the version of the checks it is scored with (the current one) and of afora
+ * it was made with, and, once the run has a usage.json, the usage summed over
+ * its requests and its estimated cost (`costUsd`).
  */
 export async function writeRunJson(
 	dir: string,
@@ -150,8 +190,9 @@ export async function writeRunJson(
 	// the transcript can be too large for git: run.json keeps its hash, so a
 	// transcript kept elsewhere (a workflow artifact, a release asset) can be checked
 	const sha = await transcriptSha256(dir);
+	const version = aforaVersion();
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(sha ? { transcriptSha256: sha } : {}) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
 	);
 }

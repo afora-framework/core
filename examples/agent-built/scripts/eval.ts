@@ -27,7 +27,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { holdsAll, writeResults } from "../eval/run.ts";
 import { buildBaselineRun } from "./build-baseline.ts";
 import { buildAgentRun, systemPrompt, toolsOf } from "./build-with-agent.ts";
-import { clientOrExit, stampOf, usedSecret } from "./claude.ts";
+import { clientOrExit, stampOf, usageFields, usedSecret } from "./claude.ts";
 import { connectMcp } from "./mcp.ts";
 import {
 	baselineAnswerChars,
@@ -123,7 +123,10 @@ export interface MakeRunSettings {
 export const isApiError = (error: unknown): boolean =>
 	error instanceof Anthropic.APIError;
 
-/** Adds `"error"` to the run.json of a run that failed for another reason than the API. */
+/**
+ * Adds `"error"` to the run.json of a run that failed for another reason than
+ * the API, with the usage and cost of the requests it recorded before it did.
+ */
 async function markFailed(dir: string, reason: string): Promise<void> {
 	const file = join(dir, "run.json");
 	let json: Record<string, unknown> = {};
@@ -131,7 +134,10 @@ async function markFailed(dir: string, reason: string): Promise<void> {
 		json = JSON.parse(await readFile(file, "utf8"));
 	} catch {}
 	await mkdir(dir, { recursive: true });
-	await writeFile(file, `${JSON.stringify({ ...json, error: reason })}\n`);
+	await writeFile(
+		file,
+		`${JSON.stringify({ ...json, ...(await usageFields(dir)), error: reason })}\n`,
+	);
 }
 
 /**
