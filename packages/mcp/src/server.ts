@@ -65,6 +65,14 @@ const RESOURCES = [
 	},
 ] as const;
 
+/** What every client is told on connecting. */
+const INSTRUCTIONS =
+	"Works on one afora project. Read afora://spec/guide first: the workflow and the rules. To build: afora_catalog, afora_spec_read, afora_spec_upsert one declaration at a time (or afora_spec_write), afora_spec_validate, afora_generate; afora_schema gives the JSON Schema of a declaration. afora_project maps what exists and afora_docs serves the documentation of this version. Never edit the generated files; change the spec.";
+
+/** Added when the server reads an application (`--app`): stay in code. */
+const CODE_PROJECT =
+	" This project is written in code (--app): to add to it, write TypeScript, in its style, not a spec, and do not create an afora.json; afora_project shows what it has.";
+
 /**
  * An MCP server for the project: tools to read, edit, validate and generate
  * its afora.json, and resources with the schema, the catalog and a guide.
@@ -87,7 +95,7 @@ export async function createServer(
 		{
 			capabilities: { tools: {}, resources: {} },
 			instructions:
-				"Works on one afora project. Read afora://spec/guide first: the workflow and the rules. To build: afora_catalog, afora_spec_read, afora_spec_upsert one declaration at a time (or afora_spec_write), afora_spec_validate, afora_generate; afora_schema gives the JSON Schema of a declaration. afora_project maps what exists and afora_docs serves the documentation of this version. Never edit the generated files; change the spec.",
+				INSTRUCTIONS + (project.app === undefined ? "" : CODE_PROJECT),
 		},
 	);
 

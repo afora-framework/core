@@ -114,6 +114,24 @@ export const App = applicationOf({
 });
 `;
 
+describe("the instructions of the server", () => {
+	const CODE =
+		"This project is written in code (--app): to add to it, write TypeScript, in its style, not a spec, and do not create an afora.json";
+
+	test("a project started with --app is told to stay in code", async () => {
+		const { client } = await setup(
+			{ "src/app.ts": APP_TS },
+			{ app: "src/app.ts#App" },
+		);
+		expect(client.client.getInstructions()).toContain(CODE);
+	});
+
+	test("a project without --app is not", async () => {
+		const { client } = await setup();
+		expect(client.client.getInstructions()).not.toContain(CODE);
+	});
+});
+
 describe("afora_project", () => {
 	test("maps a project written in code, with no afora.json", async () => {
 		const { client } = await setup(

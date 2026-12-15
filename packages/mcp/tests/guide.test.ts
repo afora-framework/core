@@ -18,6 +18,51 @@ function paragraph(text: string, start: string): string {
 	return text.slice(from, next < 0 ? undefined : next);
 }
 
+/** The `## heading` section of a page, up to the next one. */
+function section(text: string, heading: string): string {
+	const from = text.indexOf(`\n## ${heading}\n`);
+	expect(from).toBeGreaterThanOrEqual(0);
+	const next = text.indexOf("\n## ", from + heading.length + 4);
+	return text.slice(from, next < 0 ? undefined : next);
+}
+
+/** The ```json fences of a page: their info string, the line before them and their body. */
+function jsonBlocks(
+	text: string,
+): { info: string; before: string; body: string }[] {
+	const blocks: { info: string; before: string; body: string }[] = [];
+	const lines = text.split("\n");
+	for (let i = 0; i < lines.length; i++) {
+		const open = /^```(json\S*(?: \S+)?)$/.exec(lines[i] as string);
+		if (!open) continue;
+		const end = lines.indexOf("```", i + 1);
+		blocks.push({
+			info: open[1] as string,
+			before: lines[i - 1] ?? "",
+			body: lines.slice(i + 1, end).join("\n"),
+		});
+		i = end;
+	}
+	return blocks;
+}
+
+/** Validates `spec` with afora_spec_validate in a fresh project. */
+async function validated(spec: unknown): Promise<{
+	valid: boolean;
+	issues: { code: string; path: unknown[]; message: string }[];
+}> {
+	const dir = await makeProject();
+	const client = await connect({ project: dir, discover: false });
+	try {
+		const result = await client.call("afora_spec_validate", { spec });
+		expect(result.isError).toBe(false);
+		return result.data;
+	} finally {
+		await client.close();
+		await removeProject(dir);
+	}
+}
+
 describe("owner keys named by the domain (#424)", () => {
 	test("agent guide: the owner paragraph suggests a domain-named owner key with owner.key (#424)", () => {
 		const options = paragraph(AGENT, "Options: `as`");
@@ -50,8 +95,9 @@ describe("transaction: true and what it isolates (#425)", () => {
 		expect(commands).toContain(
 			"the command that holds it sets `transaction: true`",
 		);
-		const steps = AGENT.slice(AGENT.indexOf("## Steps or code"));
-		expect(steps).toContain("`transaction: true`");
+		expect(section(AGENT, "Steps or code")).toContain(
+			"the command that\n  holds it sets `transaction: true`",
+		);
 	});
 
 	test("agent guide states which providers serialize transactions: in memory and SQLite yes, Postgres/MySQL no, DynamoDB refuses (#425)", () => {
@@ -142,7 +188,7 @@ describe("ensure with an ordering kind (#426)", () => {
 		for (const kind of ["lessThan", "atMost", "atLeast", "greaterThan"]) {
 			expect(steps).toContain(kind);
 		}
-		expect(steps).toContain("invalid_comparison");
+		expect(steps).toContain("else InvalidUseCaseStep `invalid_comparison`");
 		expect(steps).toContain(
 			"a count guard is `find <repo>.count` + `ensure lessThan`",
 		);
@@ -168,11 +214,54 @@ describe("the short guide keeps the rules that kept applications correct", () =>
 	});
 
 	test("the owner key named by the domain (#424)", () => {
-		expect(GUIDE).toContain('"organizerId": "id"');
-		expect(GUIDE).toContain(
+		const rule = paragraph(GUIDE, "- **Name the owner key by the domain.**");
+		expect(rule).toContain('"organizerId": "id"');
+		expect(rule).toContain(
 			'"owner": { "key": "organizerId", "context": "userId" }',
 		);
-		expect(GUIDE).toContain("`ownerId`, the key of the `ownable` plugin");
+		expect(rule).toContain("`ownerId`, the key of the `ownable` plugin");
+	});
+
+	test('`"key": "id"` is not for create or register, as the validator says', async () => {
+		const rule = paragraph(GUIDE, "- **Name the owner key by the domain.**");
+		expect(rule).toContain(
+			'(`"key": "id"` when the entity is the caller, not on create or register)',
+		);
+		const spec = (generic: string) => ({
+			version: 1,
+			entities: {
+				User: {
+					fields: { name: "text" },
+					change: ["name"],
+					plugins: ["authenticatable"],
+				},
+			},
+			repositories: {
+				Users: {
+					entity: "User",
+					actions: ["findById", "findByEmail", "create", "update"],
+				},
+			},
+			useCases: {
+				Op: {
+					generic,
+					repository: "Users",
+					options: { owner: { key: "id", context: "userId" } },
+				},
+			},
+		});
+		for (const generic of ["create", "register"]) {
+			const result = await validated(spec(generic));
+			expect(result.issues).toEqual([
+				expect.objectContaining({
+					code: "invalid_generic_option",
+					message: expect.stringContaining(
+						'owner.key "id" compares an entity with the caller',
+					),
+				}),
+			]);
+		}
+		expect((await validated(spec("update"))).issues).toEqual([]);
 	});
 
 	test("transaction: true on a read-then-write use case, and what each provider isolates (#425)", () => {
@@ -194,46 +283,72 @@ describe("the short guide keeps the rules that kept applications correct", () =>
 		for (const kind of ["lessThan", "atMost", "atLeast", "greaterThan"]) {
 			expect(rule).toContain(kind);
 		}
-		expect(rule).toContain("invalid_comparison");
+		// A runtime error of the steps, not an issue of the validator.
+		expect(rule.replace(/\s+/g, " ")).toContain(
+			"else `InvalidUseCaseStep` `invalid_comparison` at run time.",
+		);
 		expect(rule).toContain(
 			"A count guard is `find <repo>.count` + `ensure lessThan`",
 		);
 	});
 
 	test("the access of every operation and the repository action rules", () => {
-		expect(GUIDE).toContain(
-			"No `access` on a use case means nothing is checked",
+		expect(
+			paragraph(GUIDE, "- **Decide the access of every operation.**"),
+		).toContain("No `access` on a use case means nothing is checked");
+		const actions = paragraph(
+			GUIDE,
+			"- **Repository actions follow the keys.**",
 		);
-		expect(GUIDE).toContain("`findBy<Key>` only for unique keys");
-		expect(GUIDE).toContain(
+		expect(actions).toContain(
+			"`findBy<Key>` only for unique keys (id, `unique`, slug fields, unique plugin keys)",
+		);
+		expect(actions).toContain(
 			"`findManyBy<Key>` only for keys that are not unique",
 		);
 	});
 
+	test("a project written in code gets TypeScript in its style, not an afora.json", () => {
+		const intro = GUIDE.slice(0, GUIDE.indexOf("## Workflow")).replace(
+			/\s+/g,
+			" ",
+		);
+		expect(intro).toContain(
+			"In a project written in code (`--app`), write TypeScript, in its style, not a spec, and do not create an afora.json.",
+		);
+	});
+
 	test("every page the index names is served by afora_docs, with the sections it names", async () => {
-		const index = GUIDE.slice(GUIDE.indexOf("## Where the rest is"));
-		for (const name of [
-			"agent-guide",
-			"reference/spec-issue-codes",
-			"afora-json",
-			"std-use-cases",
-		]) {
-			expect(index).toContain(`\`${name}\``);
-			const path =
-				name === "agent-guide" ? "docs/agent-guide.md" : `docs/${name}.md`;
-			expect((await doc(path)).length).toBeGreaterThan(0);
-		}
-		for (const section of [
-			"Fields",
-			"Rules the validator enforces",
-			"Exceptions and use cases",
-			"Commands and outputs",
-			"Routes and access",
-			"Steps or code",
-			"A project written in code",
-		]) {
-			expect(index).toContain(section);
-			expect(AGENT).toContain(`## ${section}`);
+		const index = section(GUIDE, "Where the rest is");
+		const rows = index
+			.split("\n")
+			.filter(
+				(line) =>
+					line.startsWith("| ") &&
+					!line.startsWith("| Topic") &&
+					!line.startsWith("| ---"),
+			)
+			.map((line) => (line.split(" | ")[1] as string).replace(/ \|$/, ""));
+		expect(rows.length).toBe(10);
+		const dir = await makeProject();
+		const client = await connect({ project: dir, discover: false });
+		try {
+			for (const row of rows) {
+				// `<page>`, then the sections of that page, if any.
+				const [, name, sections = ""] =
+					/^`([^`]+)`(?:, (?:sections? )?(.+))?$/.exec(row) ?? [];
+				expect(name).toBeDefined();
+				const page = await client.call("afora_docs", { name });
+				expect(page.isError).toBe(false);
+				for (const heading of sections
+					.split(/ and (?=[A-Z])/)
+					.filter(Boolean)) {
+					expect(page.data.text).toContain(`\n## ${heading}\n`);
+				}
+			}
+		} finally {
+			await client.close();
+			await removeProject(dir);
 		}
 	});
 
@@ -253,5 +368,154 @@ describe("the short guide keeps the rules that kept applications correct", () =>
 			await client.close();
 			await removeProject(dir);
 		}
+	});
+});
+
+describe("the examples of the agent guide", () => {
+	test("each JSON block is checked as afora.json, or skipped because it is not a whole spec", () => {
+		const blocks = jsonBlocks(AGENT);
+		expect(blocks.map((block) => block.info)).toEqual([
+			"json afora",
+			"json afora:partial",
+			"json afora:partial",
+			"json",
+		]);
+		const skipped = blocks.filter((block) => block.info === "json");
+		for (const block of skipped) {
+			expect(block.before).toMatch(/^<!-- docs:code skip: .+ -->$/);
+			expect(() => JSON.parse(block.body)).toThrow();
+		}
+	});
+
+	test("Shape, Exceptions and use cases, and Commands and outputs are one valid spec", async () => {
+		const [shape, useCases, commands] = jsonBlocks(AGENT).map((block) =>
+			block.info.startsWith("json afora") ? JSON.parse(block.body) : undefined,
+		);
+		const spec = { ...shape, ...useCases, ...commands };
+		expect(Object.keys(spec)).toContain("outputs");
+		const result = await validated(spec);
+		expect(result.issues).toEqual([]);
+		expect(result.valid).toBe(true);
+	});
+});
+
+describe("spec-issue-codes agrees with the validator", () => {
+	const CODES = doc("docs/reference/spec-issue-codes.md");
+
+	test("repositories: relations stop at an entity, as extra_relation says", async () => {
+		const repos = section(await CODES, "Repositories and providers");
+		expect(repos).not.toContain("directly or deeper");
+		expect(repos).toContain("listing `Orgs` there is `extra_relation`");
+		const spec = (relations: string[]) => ({
+			version: 1,
+			entities: {
+				Org: { fields: { name: "text" } },
+				User: { fields: { name: "text", org: "Org" } },
+				Post: { fields: { title: "text", author: "User" } },
+			},
+			repositories: {
+				Orgs: { entity: "Org", actions: ["findById"] },
+				Users: { entity: "User", actions: ["findById"], relations: ["Orgs"] },
+				Posts: { entity: "Post", actions: ["findById"], relations },
+			},
+		});
+		expect((await validated(spec(["Users"]))).issues).toEqual([]);
+		expect(
+			(await validated(spec(["Users", "Orgs"]))).issues.map(
+				(issue) => issue.code,
+			),
+		).toEqual(["extra_relation"]);
+	});
+
+	test("repositories: findBy<Key> takes the keys the guide names, and the keyless actions need none", async () => {
+		const repos = section(await CODES, "Repositories and providers");
+		expect(repos).toContain(
+			"`id`, the keys in the entity's `unique`, fields whose property is always unique (`slug`) and the unique keys of its plugins (`email` of `authenticatable`)",
+		);
+		const keyless = [
+			"create",
+			"update",
+			"delete",
+			"restore",
+			"increment",
+			"count",
+			"findMany",
+			"exists",
+			"findPage",
+			"findCursor",
+			"explain",
+			"forEachPage",
+		];
+		expect(repos).toContain(
+			`${keyless
+				.map((action) => `\`${action}\``)
+				.slice(0, -1)
+				.join(", ")} and \`forEachPage\` need no key`,
+		);
+		const result = await validated({
+			version: 1,
+			entities: {
+				Member: {
+					fields: {
+						name: "text",
+						slug: "slug",
+						code: "string",
+						views: "integer",
+					},
+					unique: ["code"],
+					change: ["views"],
+					plugins: ["authenticatable"],
+				},
+			},
+			repositories: {
+				Members: {
+					entity: "Member",
+					deletion: "soft",
+					actions: [
+						"findById",
+						"findBySlug",
+						"findByCode",
+						"findByEmail",
+						"findManyByName",
+						...keyless,
+					],
+				},
+			},
+		});
+		expect(result.issues).toEqual([]);
+	});
+
+	test("errors while the steps run: the codes InvalidUseCaseStep carries, and which of them the validator also gives", async () => {
+		const runtime = section(await CODES, "Errors while the steps run");
+		const listed = [...runtime.matchAll(/^\| `([a-z_]+)`/gm)].map(
+			(match) => match[1],
+		);
+		expect(listed).toEqual([
+			"invalid_args",
+			"invalid_comparison",
+			"invalid_target",
+		]);
+		expect(runtime).toContain("`InvalidUseCaseStep`");
+		const run = await doc("src/core/use-case/steps/run.ts");
+		for (const code of listed) expect(run).toContain(`"${code}"`);
+		// invalid_args is also a spec issue (a run whose args and params differ
+		// in count): the page says so, and only the other two are runtime only.
+		const never = runtime
+			.split(/(?<=\.)\s/)
+			.find((sentence) => sentence.includes("never come back"));
+		expect(never).toBe(
+			"`invalid_comparison` and `invalid_target` never come back from `afora_spec_validate`.",
+		);
+		const validator = await doc("packages/codegen/src/use-case.ts");
+		expect(validator).toContain('"invalid_args"');
+		expect(validator).not.toContain('"invalid_comparison"');
+		expect(validator).not.toContain('"invalid_target"');
+		const issues = section(await CODES, "Steps");
+		expect(issues).toMatch(/^\| `invalid_args` /m);
+		expect(runtime).toContain("`invalid_args` does, as an issue (above)");
+		// The short guide sends every code to this page.
+		expect(section(GUIDE, "Where the rest is")).toContain(
+			"`reference/spec-issue-codes`",
+		);
 	});
 });

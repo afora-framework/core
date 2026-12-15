@@ -70,7 +70,7 @@ The `code` values are part of the contract ([VERSIONING.md](../../VERSIONING.md)
 
 ## Repositories and providers
 
-A repository gets only the methods listed in `actions`. `findBy<Key>` is for unique keys only (the key is a `unique` key of the entity), `findManyBy<Key>` is for keys that are not unique, and `findMany`, `exists` and `findPage` need no key. `relations` must cover the entities the repository's entity holds, directly or deeper: one repository per entity, and none for an entity it does not hold.
+A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById` too) is for unique keys only: `id`, the keys in the entity's `unique`, fields whose property is always unique (`slug`) and the unique keys of its plugins (`email` of `authenticatable`). `findManyBy<Key>` is for keys that are not unique. `create`, `update`, `delete`, `restore`, `increment`, `count`, `findMany`, `exists`, `findPage`, `findCursor`, `explain` and `forEachPage` need no key. `relations` lists exactly one repository for each entity the repository's entity holds: in its fields, or inside the records, blueprints, nested objects and variants they hold. It stops at an entity: when `Post` holds `User` and `User` holds `Org`, the relations of `Posts` are `["Users"]`, and listing `Orgs` there is `extra_relation`.
 
 | Code                       | When                                                                                                                                  |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -78,7 +78,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` is for uni
 | `action_unique`            | `findManyBy<Key>` names a unique key; use `findBy<Key>`.                                                                               |
 | `action_unknown_key`       | `findBy<Key>` or `findManyBy<Key>` names a key the entity does not have.                                                               |
 | `duplicate_action`         | An action is listed twice.                                                                                                             |
-| `extra_relation`           | `relations` lists a repository of an entity the repository's entity does not hold.                                                     |
+| `extra_relation`           | `relations` lists a repository of an entity the repository's entity does not hold itself; an entity held only through another entity is not held. |
 | `increment_needs_number`   | `increment` is listed but the entity has no number key in its `change` list.                                                           |
 | `invalid_deletion`         | `deletion` is not `"hard"` or `"soft"`.                                                                                                |
 | `invalid_index`            | `indexes` is not an object of `{ "where": [keys], "orderBy"?: key }` by identifier, a key is listed twice, an `orderBy` is sensitive or not scalar, or two indexes are the same. |
@@ -90,7 +90,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` is for uni
 | `invalid_relations`        | Two repositories listed in `relations` are of the same entity; list one per entity.                                                    |
 | `invalid_trace`            | `trace` is not an import of a tracer.                                                                                                  |
 | `missing_provider_tables`  | A provider with several dialects needs `tables`, because codegen writes one schema per dialect and cannot choose.                      |
-| `missing_relation`         | The repository's entity holds an entity (directly or deeper) whose repository is not listed in `relations`.                            |
+| `missing_relation`         | The repository's entity holds an entity (in its fields, or inside the records, blueprints, nested objects and variants they hold) whose repository is not listed in `relations`. |
 | `parent_cycle`             | `parents` make a loop of repositories; a delete walks parents to children, so they cannot loop.                                        |
 | `provider_conflict`        | Two specs joined by `extends` declare a provider of the same key that is not the same provider.                                        |
 | `restore_needs_soft`       | `restore` is listed but the repository does not have `"deletion": "soft"`.                                                             |
@@ -236,6 +236,16 @@ These come from generating the validators or the client of a spec, not from chec
 | `record_variant`    | A variant is a record or an entity, whose parsing builds an instance of its class.                                   |
 | `schema_property`   | A property holds a JSON Schema checked against the draft 2020-12 meta-schema, which a validator without TypeBox does not carry. |
 | `unsupported_schema`| The schema of a property uses something the validators do not check.                                                 |
+
+## Errors while the steps run
+
+The validator checks the steps, not the values they will get. A few things can only fail when a use case of steps runs: it then throws `InvalidUseCaseStep` (the `use-case` layer) with `details: { index, reason, code }`, `index` being the step. `invalid_comparison` and `invalid_target` never come back from `afora_spec_validate`. `invalid_args` does, as an issue (above), when the `args` of a `run` are a list of another length than its `params`; here it is what the validator cannot see: `args` that resolve to a list only when the step runs, and values a parameter rejects.
+
+| Code                 | When                                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `invalid_args`       | The args of a `run` do not match its `params`: another number of values, or a value a parameter rejects (its issues are in `details.issues`). |
+| `invalid_comparison` | An ordering `ensure` (`lessThan`, `atMost`, `atLeast`, `greaterThan`) got values that are not two finite numbers or two Dates.              |
+| `invalid_target`     | `args` did not resolve to a list, or the target of a `change` or `invoke` is not a record, or lacks the change key or public method named. |
 
 ## Warnings
 
