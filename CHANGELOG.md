@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### The context `@afora/mcp` costs an agent
+
+- `bun run test:mcp:budget` measures what a client of `@afora/mcp` receives before writing anything (each tool definition, the server instructions, each resource) and fails when an item goes over its budget. `bun packages/mcp/scripts/context-budget.ts` prints the table, with an exact count from the Anthropic token counting API when `ANTHROPIC_API_KEY` is set.
+
 ## 27.1.0-beta.5 — 2026-12-14
 
 The fixes and additions that came out of the agent-built evaluation. The ownership checks of the evaluation now have versions: version 2 finds the owner under the key the application chose and compares the event with the read just before the other organizer's change, and each run is scored with the version its `run.json` names, so the runs of #325 keep their numbers as measured (#423).

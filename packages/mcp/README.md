@@ -54,6 +54,10 @@ What the rules cannot see is left out: `describe()` does not give the capabiliti
 
 `afora_spec_validate`, `afora_spec_upsert`, `afora_spec_remove`, `afora_spec_write` and `afora_generate` return `warnings` beside `issues`: what `specWarnings` of `@afora/codegen` finds in the spec, in the shape of an issue (`{ path, code, message }`). A warning leaves `valid` true, and a spec with only warnings is written and generated. One rule so far: `read_then_write_without_transaction`, at `commands.<Name>.useCases.<operation>`, for a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`, and not an `equals` or `notEquals` against `$context`, which checks the caller) and then writes, held by a command without `"transaction": true` ([a count against a limit](../../docs/afora-json.md#a-count-against-a-limit)).
 
+### Context budget
+
+The tool definitions go with every request an agent makes, so what they cost is paid on every turn. `bun scripts/context-budget.ts` (in this package) prints what a client receives before writing anything: each tool definition, the server instructions and each resource, in characters and estimated tokens (characters / 4, or an exact count from the Anthropic token counting API when `ANTHROPIC_API_KEY` is set). `bun run test:mcp:budget` at the root fails when an item goes over its budget, in `tests/context-budget.test.ts`.
+
 ## Expose an output as MCP tools
 
 `mcpTools` is a sink stage of an afora output: it turns the operations of the output into MCP tools, so an agent can call your domain directly (the same operations `@afora/hono` serves over HTTP).
