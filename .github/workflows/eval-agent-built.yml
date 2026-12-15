@@ -3,8 +3,10 @@ name: Evaluate agent-built
 # The scripted evaluation of examples/agent-built (#325): N runs per side,
 # model, brief and database, made with the Claude API, then evaluated into
 # eval/RESULTS.md. Both sides by default; `sides` can name one (afora, say, to
-# compare a new release with the baseline runs already committed). A baseline's app.ts is code written by a model and the
-# evaluation runs it, so this workflow:
+# measure a new release of afora alone). Runs of one side are not a comparison:
+# eval/RESULTS.md puts runs of other checks, contexts or releases in other rows.
+# A baseline's app.ts is code written by a model and the evaluation runs it, so
+# this workflow:
 #   - starts only by hand (workflow_dispatch), never on a push or a pull request,
 #   - reads the repository and writes nothing to it (the runs come back as artifacts
 #     and a person opens the pull request that commits them),
@@ -12,8 +14,8 @@ name: Evaluate agent-built
 #     runner user can read and runs nothing else; the step that makes the runs
 #     reads that file and removes it before any model-written code runs, so the
 #     key is in no process environment (/proc/<pid>/environ) and no file,
-#   - runs model-written code (a baseline's app.ts, the check of every run) as
-#     another user, afora-app, with an allow-listed environment
+#   - runs model-written code (a baseline's app.ts, the check of every run, and
+#     workerd, which runs the code of a code mode run) as another user, afora-app, with an allow-listed environment
 #     (examples/agent-built/scripts/sandbox.ts): it cannot read the memory, the
 #     environment or the files of the runner user, nor use sudo or docker, and
 #     whatever it leaves running is killed before the next step,
@@ -52,10 +54,14 @@ on:
         type: string
         default: "60"
       context:
-        description: What an afora run gets in its prompt besides the instructions (full is the guide and the catalog, lean the guide)
+        description: What an afora run gets in its prompt besides the instructions (full is the guide and the catalog, lean the guide, code the guide with execute_code as the one tool)
         type: choice
-        options: [full, lean]
+        options: [full, lean, code]
         default: full
+      afora_version:
+        description: The version of afora the runs are labelled with in eval/RESULTS.md (a release candidate measured on dev before its version bump, like 27.1.0-rc.1); empty for the version of the checkout
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -154,6 +160,8 @@ jobs:
           run() { sudo -n -u afora-app -- /usr/bin/env -i PATH="$PATH" HOME=/home/afora-app "$@"; }
           run test -r examples/agent-built/scripts/smoke-app.ts
           run "$(command -v bun)" --version
+          # workerd runs the code of a code mode run (examples/agent-built/scripts/code-mode.ts)
+          run "$(bun examples/agent-built/scripts/code-mode.ts)" --version
           if run sudo -n true 2>/dev/null; then echo "::error::afora-app can use sudo"; exit 1; fi
           if run docker info >/dev/null 2>&1; then echo "::error::afora-app can use docker"; exit 1; fi
           if run test -w examples/agent-built/scripts/eval.ts; then echo "::error::afora-app can write the checkout"; exit 1; fi
@@ -174,6 +182,8 @@ jobs:
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max_turns }}
           CONTEXT: ${{ inputs.context }}
+          # checked by scripts/eval.ts before any model is called
+          AFORA_EVAL_VERSION: ${{ inputs.afora_version }}
           MODEL: ${{ matrix.cell.model }}
           BRIEF: ${{ matrix.cell.brief }}
           DB: ${{ matrix.cell.db }}
@@ -266,9 +276,10 @@ jobs:
           SIDES: ${{ needs.plan.outputs.sides }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max_turns }}
+          CONTEXT: ${{ inputs.context }}
         run: |
           {
-            echo "Commit \`$(git rev-parse HEAD)\`, sides $SIDES, runs $RUNS, effort $EFFORT, max turns $MAX_TURNS."
+            echo "Commit \`$(git rev-parse HEAD)\`, sides $SIDES, runs $RUNS, effort $EFFORT, max turns $MAX_TURNS, context $CONTEXT."
             echo "Download the artifact, commit runs/, baseline/runs/ and eval/RESULTS.md together in a pull request."
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

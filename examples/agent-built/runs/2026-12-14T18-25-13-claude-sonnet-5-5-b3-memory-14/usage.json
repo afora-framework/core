@@ -1,0 +1,127 @@
+{
+	"pricesAsOf": "2026-11-03",
+	"model": "claude-sonnet-5-5",
+	"usage": {
+		"requests": 10,
+		"inputTokens": 22,
+		"outputTokens": 10108,
+		"cacheWrite5mTokens": 73521,
+		"cacheWrite1hTokens": 0,
+		"cacheReadTokens": 1621171
+	},
+	"costUsd": 0.447044,
+	"calls": [
+		{
+			"tool": "afora_catalog",
+			"request": 1,
+			"outputTokens": 20,
+			"resultTokens": 13360,
+			"resultFrom": "delta",
+			"costUsd": 0.044285
+		},
+		{
+			"tool": "afora_spec_read",
+			"request": 1,
+			"outputTokens": 20,
+			"resultTokens": 70,
+			"resultFrom": "delta",
+			"costUsd": 0.000429
+		},
+		{
+			"tool": "afora_docs",
+			"request": 1,
+			"outputTokens": 168,
+			"resultTokens": 3265,
+			"resultFrom": "delta",
+			"costUsd": 0.012459
+		},
+		{
+			"tool": "afora_docs",
+			"request": 2,
+			"outputTokens": 89,
+			"resultTokens": 7759,
+			"resultFrom": "delta",
+			"costUsd": 0.025713
+		},
+		{
+			"tool": "afora_docs",
+			"request": 2,
+			"outputTokens": 55,
+			"resultTokens": 12232,
+			"resultFrom": "delta",
+			"costUsd": 0.039698
+		},
+		{
+			"tool": "afora_docs",
+			"request": 3,
+			"outputTokens": 122,
+			"resultTokens": 3069,
+			"resultFrom": "delta",
+			"costUsd": 0.010734
+		},
+		{
+			"tool": "afora_docs",
+			"request": 3,
+			"outputTokens": 154,
+			"resultTokens": 12116,
+			"resultFrom": "delta",
+			"costUsd": 0.0391
+		},
+		{
+			"tool": "afora_docs",
+			"request": 4,
+			"outputTokens": 159,
+			"resultTokens": 883,
+			"resultFrom": "delta",
+			"costUsd": 0.004239
+		},
+		{
+			"tool": "afora_docs",
+			"request": 5,
+			"outputTokens": 2333,
+			"resultTokens": 3491,
+			"resultFrom": "delta",
+			"costUsd": 0.033454
+		},
+		{
+			"tool": "afora_spec_write",
+			"request": 6,
+			"outputTokens": 4398,
+			"resultTokens": 361,
+			"resultFrom": "delta",
+			"costUsd": 0.044991
+		},
+		{
+			"tool": "afora_spec_write",
+			"request": 7,
+			"outputTokens": 1966,
+			"resultTokens": 52,
+			"resultFrom": "delta",
+			"costUsd": 0.0198
+		},
+		{
+			"tool": "afora_generate",
+			"request": 8,
+			"outputTokens": 26,
+			"resultTokens": 183,
+			"resultFrom": "delta",
+			"costUsd": 0.000736
+		},
+		{
+			"tool": "afora_project",
+			"request": 8,
+			"outputTokens": 26,
+			"resultTokens": 2436,
+			"resultFrom": "delta",
+			"costUsd": 0.006593
+		},
+		{
+			"tool": "afora_generate",
+			"request": 9,
+			"outputTokens": 95,
+			"resultTokens": 4611,
+			"resultFrom": "delta",
+			"costUsd": 0.012478
+		}
+	]
+}

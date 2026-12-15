@@ -18,14 +18,18 @@ import {
 } from "./eval/invariants.ts";
 import {
 	evaluateBaseline,
+	formatCost,
 	formatDuration,
 	groupsOf,
+	medianCost,
 	medianDuration,
 	metaOf,
 	type RunResult,
 	rateOf,
 	resultsMarkdown,
 	runEval,
+	toolCostsOfGroup,
+	totalCost,
 } from "./eval/run.ts";
 import { formatRate, wilson } from "./eval/stats.ts";
 import { systemPrompt } from "./scripts/build-with-agent.ts";
@@ -994,10 +998,10 @@ describe("RESULTS.md", () => {
 		const markdown = resultsMarkdown(results);
 		expect(markdown).toContain("## Scripted runs");
 		expect(markdown).toContain(
-			"| m-a | high | 1 | 3 | sqlite | baseline | — | 2 | — | 2/2 (100%; 34%–100%) | 1/2 (50%; 9%–91%) |",
+			"| m-a | high | 1 | 3 | sqlite | baseline | — | — | 2 | — | — | — | 2/2 (100%; 34%–100%) | 1/2 (50%; 9%–91%) |",
 		);
 		expect(markdown).toContain(
-			"| m-a | high | 2 | 3 | sqlite | afora | full | 1 | — | 1/1 (100%; 21%–100%) |",
+			"| m-a | high | 2 | 3 | sqlite | afora | full | unknown | 1 | — | — | — | 1/1 (100%; 21%–100%) |",
 		);
 		expect(markdown).not.toContain("None yet");
 	});
@@ -1040,13 +1044,82 @@ describe("RESULTS.md", () => {
 		expect(formatDuration(undefined)).toBe("—");
 		const markdown = resultsMarkdown(results);
 		expect(markdown).toContain(
-			"| m | high | 2 | 2 | memory | afora | full | 2 | 1m 30s |",
+			"| m | high | 2 | 2 | memory | afora | full | unknown | 2 | 1m 30s |",
 		);
 		expect(markdown).toContain(
-			"| m | high | 2 | 2 | memory | afora | lean | 3 | 40s |",
+			"| m | high | 2 | 2 | memory | afora | lean | unknown | 3 | 40s |",
 		);
 		expect(markdown).toContain(
-			"| afora | d-5 | yes | m | high | 2 | 2 | memory | lean | — |",
+			"| afora | d-5 | yes | m | high | 2 | 2 | memory | lean | unknown | — | — |",
+		);
+	});
+
+	test("runs of different releases of afora never share a row, and each row gives its median and total cost", () => {
+		const run = (
+			index: number,
+			aforaVersion: string | undefined,
+			costUsd?: number,
+			toolCosts?: { tool: string; costUsd: number }[],
+		): RunResult => ({
+			implementation: "afora",
+			run: `v-${index}`,
+			brief: 2,
+			db: "memory",
+			model: "m",
+			effort: "high",
+			scripted: true,
+			checksVersion: 2,
+			checks: [],
+			passed: {},
+			...(aforaVersion ? { aforaVersion } : {}),
+			...(costUsd === undefined ? {} : { costUsd }),
+			...(toolCosts ? { toolCosts } : {}),
+		});
+		const results = [
+			run(1, "27.1.0-beta.5", 0.4, [
+				{ tool: "afora_docs", costUsd: 0.02 },
+				{ tool: "afora_docs", costUsd: 0.04 },
+				{ tool: "afora_generate", costUsd: 0.001 },
+			]),
+			run(2, "27.1.0-beta.5", 0.3, [{ tool: "afora_docs", costUsd: 0.03 }]),
+			run(3, "27.1.0-beta.5"),
+			run(4, "27.1.0-rc.1", 0.2),
+			// a baseline runs no afora: its version never splits its rows
+			{ ...run(5, "27.1.0-rc.1", 0.1), implementation: "baseline" as const },
+			{ ...run(6, "27.1.0-beta.5", 0.3), implementation: "baseline" as const },
+		];
+		const groups = groupsOf(results);
+		expect(
+			groups.map(
+				(g) => `${g.implementation}:${g.aforaVersion}:${g.runs.length}`,
+			),
+		).toEqual(["afora:27.1.0-beta.5:3", "afora:27.1.0-rc.1:1", "baseline:—:2"]);
+		expect(medianCost(groups[0]?.runs ?? [])).toBeCloseTo(0.35, 9);
+		expect(totalCost(groups[0]?.runs ?? [])).toBeCloseTo(0.7, 9);
+		expect(totalCost([run(9, "x")])).toBe(undefined);
+		expect(formatCost(0.35)).toBe("$0.350");
+		expect(formatCost(0.0012)).toBe("$0.0012");
+		expect(formatCost(undefined)).toBe("—");
+		expect(toolCostsOfGroup(groups[0]?.runs ?? [])).toEqual([
+			{ tool: "afora_docs", calls: 3, median: 0.03, total: 0.09 },
+			{ tool: "afora_generate", calls: 1, median: 0.001, total: 0.001 },
+		]);
+		const markdown = resultsMarkdown(results);
+		expect(markdown).toContain(
+			"| m | high | 2 | 2 | memory | afora | full | 27.1.0-beta.5 | 3 | — | $0.350 | $0.700 |",
+		);
+		expect(markdown).toContain(
+			"| m | high | 2 | 2 | memory | afora | full | 27.1.0-rc.1 | 1 | — | $0.200 | $0.200 |",
+		);
+		expect(markdown).toContain("## Cost by tool");
+		expect(markdown).toContain(
+			"| m | high | 2 | 2 | memory | afora | full | 27.1.0-beta.5 | afora_docs | 3 | $0.030 | $0.090 |",
+		);
+		expect(markdown).toContain(
+			"| afora | v-3 | yes | m | high | 2 | 2 | memory | full | 27.1.0-beta.5 | — | — |",
+		);
+		expect(resultsMarkdown([run(7, undefined)])).toContain(
+			"None: no scripted run records its usage.",
 		);
 	});
 });

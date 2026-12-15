@@ -28,7 +28,7 @@ export interface Plan {
 	readonly dbs: readonly Db[];
 	readonly sides: readonly Side[];
 	readonly effort: ModelOptions["effort"];
-	/** What the system prompt of an afora run carries besides the instructions: `full` (guide and catalog) or `lean` (guide). */
+	/** What the system prompt of an afora run carries besides the instructions: `full` (guide and catalog), `lean` (guide), or `code` (guide, in code mode). */
 	readonly context: Context;
 	readonly maxTurns: number;
 	/** How many runs are made at the same time. */
@@ -64,7 +64,7 @@ function positive(name: string, value: string): number {
 	return number;
 }
 
-export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--context full|lean] [--max-turns 60] [--parallel 4] [--dry-run] [--no-eval]`;
+export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--context full|lean|code] [--max-turns 60] [--parallel 4] [--dry-run] [--no-eval]`;
 
 /**
  * The plan of `args` (the arguments after the script). Defaults: 20 runs,
@@ -121,7 +121,9 @@ export function planOf(
 		throw new Error(`Unknown effort "${effort}".`);
 	}
 	if (!isContext(values.context)) {
-		throw new Error(`--context takes full or lean, not "${values.context}".`);
+		throw new Error(
+			`--context takes full, lean or code, not "${values.context}".`,
+		);
 	}
 	if (models.length === 0 || briefs.length === 0 || dbs.length === 0) {
 		throw new Error("--models, --briefs and --db need at least one value.");
@@ -225,6 +227,40 @@ export function baselineTurns(
 	return [...round, ...round];
 }
 
+/** Assumed, not measured: the tool calls the code of one execute_code makes. */
+export const CALLS_PER_EXECUTION = 3;
+
+/** Assumed: the code around the calls of one execution, in characters. */
+export const CODE_OVERHEAD = 300;
+
+/**
+ * The turns of a code mode run, from those of a direct run: the same calls,
+ * `CALLS_PER_EXECUTION` to an execute_code, whose code is their inputs and
+ * some code around them, and whose result is what they answered (code that
+ * returns what its calls gave, the most it can return without reading less).
+ */
+export function codeTurns(
+	turns: readonly { call: number; result: number }[],
+	perExecution = CALLS_PER_EXECUTION,
+): { call: number; result: number }[] {
+	const out: { call: number; result: number }[] = [];
+	for (let i = 0; i < turns.length; i += perExecution) {
+		const group = turns.slice(i, i + perExecution);
+		out.push({
+			call: CODE_OVERHEAD + group.reduce((sum, turn) => sum + turn.call, 0),
+			result: group.reduce((sum, turn) => sum + turn.result, 0),
+		});
+	}
+	return out;
+}
+
+/** What the context line of the plan says an afora run gets. */
+const CONTEXT_TEXT: Readonly<Record<Context, string>> = {
+	full: "the guide and the catalog in the system prompt",
+	lean: "the guide in the system prompt",
+	code: "the guide in the system prompt, and execute_code as the one tool",
+};
+
 /** The reference runs the shape of a run is measured on. */
 export const REFERENCE = {
 	afora: join(ROOT, "runs/claude-code-2/tool-calls.json"),
@@ -302,11 +338,11 @@ export function planText(plan: Plan, rows: readonly PlanRow[]): string {
 		`  db       ${plan.dbs.join(", ")}`,
 		`  sides    ${plan.sides.join(", ")}`,
 		`  effort   ${plan.effort}, at most ${plan.maxTurns} turns per afora run, ${plan.parallel} runs at a time`,
-		`  context  ${plan.context} (afora runs: ${plan.context === "full" ? "the guide and the catalog" : "the guide"} in the system prompt)`,
+		`  context  ${plan.context} (afora runs: ${CONTEXT_TEXT[plan.context]})`,
 		"",
 		"By side, brief and database, over every model:",
 		...lines.map((line) => `  ${line}`),
 		"",
-		`Rough: ~4 characters a token, prompts measured on this checkout, an afora run shaped like runs/claude-code-2 (its tool calls and results, replayed), a baseline run assumed to write a file like baseline/runs/claude-code-2/app.ts, check it and smoke it twice (6 tool calls), and assumed thinking (${format(THINKING_PER_TURN)} tokens per turn). Most input tokens are cache reads of the system prompt and the conversation so far.`,
+		`Rough: ~4 characters a token, prompts measured on this checkout, an afora run shaped like runs/claude-code-2 (its tool calls and results, replayed), a baseline run assumed to write a file like baseline/runs/claude-code-2/app.ts, check it and smoke it twice (6 tool calls), and assumed thinking (${format(THINKING_PER_TURN)} tokens per turn).${plan.context === "code" ? ` In code mode, an afora run is assumed to make the same calls, ${CALLS_PER_EXECUTION} to an execute_code, sending their inputs and ${format(CODE_OVERHEAD)} characters of code and reading back what they answered.` : ""} Most input tokens are cache reads of the system prompt and the conversation so far.`,
 	].join("\n");
 }

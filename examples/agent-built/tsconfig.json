@@ -8,6 +8,7 @@
 			"@afora/codegen": ["../../packages/codegen/src/index.ts"],
 			"@afora/hono": ["../../packages/hono/src/index.ts"],
 			"@afora/mcp": ["../../packages/mcp/src/index.ts"],
+			"@afora/mcp/experimental": ["../../packages/mcp/src/experimental.ts"],
 			"@afora/drizzle": ["../../packages/drizzle/src/index.ts"],
 			"drizzle-orm": ["./node_modules/drizzle-orm"],
 			"drizzle-orm/*": ["./node_modules/drizzle-orm/*"]
