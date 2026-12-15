@@ -1,6 +1,6 @@
 {
 	"name": "@afora/core",
-	"version": "27.1.0-beta.5",
+	"version": "27.1.0-beta.6",
 	"description": "Simple to write, built to hold: domain-first TypeScript backends whose guarantees live in the runtime, for people and AI agents alike.",
 	"keywords": [
 		"domain-driven-design",
@@ -109,6 +109,7 @@
 		"test:codegen": "bun run --cwd packages/codegen test",
 		"test:roundtrip": "bun run --cwd packages/codegen test:roundtrip",
 		"test:mcp": "bun test --cwd packages/mcp --path-ignore-patterns=tests/workerd/**",
+		"test:mcp:budget": "bun test --cwd packages/mcp tests/context-budget.test.ts",
 		"test:mcp:workerd": "bun test --cwd packages/mcp tests/workerd",
 		"test:hono": "bun test --cwd packages/hono",
 		"test:fastify": "bun test --cwd packages/fastify",

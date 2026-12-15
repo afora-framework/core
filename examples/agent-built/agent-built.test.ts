@@ -18,7 +18,9 @@ import {
 } from "./eval/invariants.ts";
 import {
 	evaluateBaseline,
+	formatDuration,
 	groupsOf,
+	medianDuration,
 	metaOf,
 	type RunResult,
 	rateOf,
@@ -26,6 +28,7 @@ import {
 	runEval,
 } from "./eval/run.ts";
 import { formatRate, wilson } from "./eval/stats.ts";
+import { systemPrompt } from "./scripts/build-with-agent.ts";
 import { writeRunJson } from "./scripts/claude.ts";
 import { isApiError, makeRun } from "./scripts/eval.ts";
 import { connectMcp, type RecordedCall } from "./scripts/mcp.ts";
@@ -750,19 +753,30 @@ describe("the ownership checks (#423)", () => {
 	});
 
 	test('runs without "checks" in run.json are scored with the checks they were published with, and RESULTS.md is unchanged (#423)', async () => {
-		let committed = 0;
+		let withoutChecks = 0;
+		let withChecks = 0;
 		for (const parent of ["runs", "baseline/runs"]) {
 			for (const run of await readdir(parent)) {
-				if (!existsSync(join(parent, run, "run.json"))) continue;
-				committed++;
-				expect({
-					run,
-					checks: (await metaOf(join(parent, run))).checksVersion,
-				}).toEqual({ run, checks: 1 });
+				const file = join(parent, run, "run.json");
+				if (!existsSync(file)) continue;
+				const json = JSON.parse(await readFile(file, "utf8"));
+				const { checksVersion } = await metaOf(join(parent, run));
+				if (json.checks === undefined) {
+					withoutChecks++;
+					expect({ run, checks: checksVersion }).toEqual({ run, checks: 1 });
+				} else {
+					withChecks++;
+					expect({ run, checks: checksVersion }).toEqual({
+						run,
+						checks: json.checks,
+					});
+				}
 			}
 		}
 		expect(await readFile("eval/RESULTS.md", "utf8")).toContain(
-			`Checks: version 1 for ${committed} runs.`,
+			withChecks === 0
+				? `Checks: version 1 for ${withoutChecks} runs.`
+				: `Checks: version 1 for ${withoutChecks} runs, version 2 for ${withChecks} runs.`,
 		);
 
 		// the version a run.json names goes to the process that checks the run
@@ -867,9 +881,12 @@ describe("the plan of the scripted evaluation", () => {
 			dbs: ["memory"],
 			sides: ["afora", "baseline"],
 			effort: "high",
+			context: "full",
 			dryRun: false,
 			evaluate: true,
 		});
+		expect(planOf(["--context", "lean"], {}).context).toBe("lean");
+		expect(() => planOf(["--context", "tiny"], {})).toThrow("--context");
 		expect(planOf([], { AFORA_EVAL_MODEL: "claude-x" }).models).toEqual([
 			"claude-x",
 		]);
@@ -918,7 +935,7 @@ describe("RESULTS.md", () => {
 		expect(() => wilson(3, 2)).toThrow();
 	});
 
-	test("pass rates per invariant, grouped by model, brief, database and side, scripted runs apart", () => {
+	test("pass rates per invariant, grouped by model, effort, checks, brief, database and side, scripted runs apart", () => {
 		const run = (
 			implementation: "afora" | "baseline",
 			index: number,
@@ -951,18 +968,23 @@ describe("RESULTS.md", () => {
 			run("baseline", 2, "m-a", {}),
 			run("baseline", 1, "m-b", { concurrency: false }),
 			{ ...run("baseline", 3, "m-b", {}), effort: "max" },
+			// scored with other checks: never in the row of the version 1 runs
+			{ ...run("afora", 3, "m-a", {}), checksVersion: 2 as const },
 		];
 		const groups = groupsOf(results);
 		expect(
 			groups.map(
-				(g) => `${g.model}/${g.effort}/${g.brief}/${g.db}/${g.implementation}`,
+				(g) =>
+					`${g.model}/${g.effort}/v${g.checksVersion}/${g.brief}/${g.db}/${g.implementation}`,
 			),
 		).toEqual([
-			"m-a/high/3/sqlite/afora",
-			"m-a/high/3/sqlite/baseline",
-			"m-b/high/3/sqlite/baseline",
-			"m-b/max/3/sqlite/baseline",
+			"m-a/high/v1/3/sqlite/afora",
+			"m-a/high/v1/3/sqlite/baseline",
+			"m-a/high/v2/3/sqlite/afora",
+			"m-b/high/v1/3/sqlite/baseline",
+			"m-b/max/v1/3/sqlite/baseline",
 		]);
+		expect(groups[0]?.runs).toHaveLength(2);
 		const baseline = groups[1]?.runs ?? [];
 		expect(rateOf(baseline, "undeclared")).toMatchObject({
 			passed: 1,
@@ -972,9 +994,60 @@ describe("RESULTS.md", () => {
 		const markdown = resultsMarkdown(results);
 		expect(markdown).toContain("## Scripted runs");
 		expect(markdown).toContain(
-			"| m-a | high | 3 | sqlite | baseline | 2 | 2/2 (100%; 34%–100%) | 1/2 (50%; 9%–91%) |",
+			"| m-a | high | 1 | 3 | sqlite | baseline | — | 2 | — | 2/2 (100%; 34%–100%) | 1/2 (50%; 9%–91%) |",
+		);
+		expect(markdown).toContain(
+			"| m-a | high | 2 | 3 | sqlite | afora | full | 1 | — | 1/1 (100%; 21%–100%) |",
 		);
 		expect(markdown).not.toContain("None yet");
+	});
+
+	test("lean and full afora runs never share a row, and each row gives its median duration", () => {
+		const run = (
+			index: number,
+			context: "full" | "lean" | undefined,
+			durationMs?: number,
+		): RunResult => ({
+			implementation: "afora",
+			run: `d-${index}`,
+			brief: 2,
+			db: "memory",
+			model: "m",
+			effort: "high",
+			scripted: true,
+			checksVersion: 2,
+			checks: [],
+			passed: {},
+			...(context ? { context } : {}),
+			...(durationMs === undefined ? {} : { durationMs }),
+		});
+		const results = [
+			run(1, undefined, 60_000),
+			run(2, "full", 120_000),
+			run(3, "lean", 30_000),
+			run(4, "lean", 50_000),
+			run(5, "lean"),
+		];
+		const groups = groupsOf(results);
+		expect(groups.map((g) => `${g.context}:${g.runs.length}`)).toEqual([
+			"full:2",
+			"lean:3",
+		]);
+		expect(medianDuration(groups[0]?.runs ?? [])).toBe(90_000);
+		expect(medianDuration(groups[1]?.runs ?? [])).toBe(40_000);
+		expect(formatDuration(90_000)).toBe("1m 30s");
+		expect(formatDuration(40_000)).toBe("40s");
+		expect(formatDuration(undefined)).toBe("—");
+		const markdown = resultsMarkdown(results);
+		expect(markdown).toContain(
+			"| m | high | 2 | 2 | memory | afora | full | 2 | 1m 30s |",
+		);
+		expect(markdown).toContain(
+			"| m | high | 2 | 2 | memory | afora | lean | 3 | 40s |",
+		);
+		expect(markdown).toContain(
+			"| afora | d-5 | yes | m | high | 2 | 2 | memory | lean | — |",
+		);
 	});
 });
 
@@ -1043,6 +1116,23 @@ describe("on SQLite", () => {
 		expect(BASELINE_TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual([
 			...BASELINE_TOOLS,
 		]);
+	});
+
+	test("a lean prompt carries the guide and not the catalog; full, the default, carries both", async () => {
+		const dir = ".tmp/test-context";
+		await mkdir(dir, { recursive: true });
+		const mcp = await connectMcp(dir, "memory");
+		try {
+			const full = await systemPrompt(mcp);
+			const lean = await systemPrompt(mcp, "memory", undefined, "lean");
+			expect(full).toContain('<resource uri="afora://spec/guide">');
+			expect(full).toContain('<resource uri="afora://catalog">');
+			expect(lean).toContain('<resource uri="afora://spec/guide">');
+			expect(lean).not.toContain('<resource uri="afora://catalog">');
+			expect(full.startsWith(lean)).toBe(true);
+		} finally {
+			await mcp.close();
+		}
 	});
 
 	test("the MCP server offers the drizzle provider to a run on SQLite, and only to it", async () => {

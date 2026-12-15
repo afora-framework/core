@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { evaluateBaseline } from "./eval/run.ts";
+import { evaluateBaseline, metaOf } from "./eval/run.ts";
 import {
 	takeCredentials,
 	transcriptSha256,
@@ -49,9 +49,48 @@ describe("the workflow of the evaluation", () => {
 		expect(inputs.models?.default).toBe("claude-opus-5-5,claude-sonnet-5-5");
 		expect(inputs.briefs?.default).toBe("2,3");
 		expect(inputs.db?.default).toBe("memory,sqlite");
+		expect(inputs.sides?.default).toBe("afora,baseline");
+		expect(inputs.context?.default).toBe("full");
 		expect(Object.keys(inputs).sort()).toEqual(
-			["briefs", "db", "effort", "max_turns", "models", "runs"].sort(),
+			[
+				"briefs",
+				"context",
+				"db",
+				"effort",
+				"max_turns",
+				"models",
+				"runs",
+				"sides",
+			].sort(),
 		);
+	});
+
+	test("passes the context of the afora runs to the script, full by default", () => {
+		const context = (
+			workflow.on.workflow_dispatch as {
+				inputs: Record<string, { type?: string; options?: string[] }>;
+			}
+		).inputs.context;
+		expect(context?.type).toBe("choice");
+		expect(context?.options).toEqual(["full", "lean"]);
+		const runs = (workflow.jobs.cell?.steps ?? []).find((s) =>
+			s.run?.startsWith("bun scripts/eval.ts"),
+		);
+		expect(runs?.env?.CONTEXT).toBe(["${{", "inputs.context", "}}"].join(" "));
+		expect(runs?.run).toContain('--context "$CONTEXT"');
+	});
+
+	test("makes the runs of the sides asked for, validated by the plan (#325)", () => {
+		const plan = (workflow.jobs.plan?.steps ?? [])[0];
+		expect(plan?.env?.SIDES).toBe(["${{", "inputs.sides", "}}"].join(" "));
+		expect(plan?.run).toContain('items("SIDES", r"afora|baseline")');
+		const runs = (workflow.jobs.cell?.steps ?? []).find((s) =>
+			s.run?.startsWith("bun scripts/eval.ts"),
+		);
+		expect(runs?.env?.SIDES).toBe(
+			["${{", "needs.plan.outputs.sides", "}}"].join(" "),
+		);
+		expect(runs?.run).toContain('--sides "$SIDES"');
 	});
 
 	test("reads the contents of the repository and nothing else (#325)", () => {
@@ -157,8 +196,10 @@ describe("the workflow of the evaluation", () => {
 		for (const job of Object.values(workflow.jobs)) {
 			for (const step of job.steps ?? []) {
 				if (step.uses) expect(step.uses).toMatch(/@[0-9a-f]{40}$/);
-				// an input or a matrix value in a script is an injection: they go through env
-				expect(step.run ?? "").not.toMatch(/\$\{\{\s*(inputs|matrix)\./);
+				// an input, a matrix value or an output in a script is an injection: they go through env
+				expect(step.run ?? "").not.toMatch(
+					/\$\{\{\s*(inputs|matrix|needs|steps)\./,
+				);
 			}
 		}
 	});
@@ -217,6 +258,42 @@ describe("the run.json of a scripted run", () => {
 			expect(json.transcriptSha256).toBe(expected);
 			expect(await transcriptSha256(dir)).toBe(expected);
 			expect(json.stop).toBe("end_turn");
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("records the context of an afora run and when the run started and finished", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "afora-run-"));
+		try {
+			const base = {
+				brief: 2,
+				db: "memory",
+				model: "m",
+				effort: "high",
+			} as const;
+			await writeRunJson(dir, base);
+			const before = JSON.parse(await Bun.file(join(dir, "run.json")).text());
+			// a run made before these fields: none of them
+			for (const key of ["context", "startedAt", "finishedAt"]) {
+				expect(before).not.toHaveProperty(key);
+			}
+			await writeRunJson(dir, {
+				...base,
+				context: "lean",
+				startedAt: "2026-12-16T10:00:00.000Z",
+				finishedAt: "2026-12-16T10:04:30.000Z",
+				stop: "end_turn",
+			});
+			const json = JSON.parse(await Bun.file(join(dir, "run.json")).text());
+			expect(json).toMatchObject({
+				context: "lean",
+				startedAt: "2026-12-16T10:00:00.000Z",
+				finishedAt: "2026-12-16T10:04:30.000Z",
+			});
+			const meta = await metaOf(dir);
+			expect(meta.context).toBe("lean");
+			expect(meta.durationMs).toBe(270_000);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}

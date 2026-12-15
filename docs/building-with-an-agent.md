@@ -44,13 +44,13 @@ The server runs on Node (`npx @afora/mcp`) as well. Importing your TypeScript ne
 
 ## 2. Ask for a change
 
-Ask in domain terms: "a blog with users who sign up with an email and a password, posts with a unique slug, only the author may publish a post, served over HTTP with an OpenAPI document". The server's guide (the resource `afora://spec/guide`) tells the agent the workflow, and the tools keep it on that path:
+Ask in domain terms: "a blog with users who sign up with an email and a password, posts with a unique slug, only the author may publish a post, served over HTTP with an OpenAPI document". The server's guide (the resource `afora://spec/guide`) tells the agent the workflow and the rules that keep an application correct, and points to [afora.json for an agent](agent-guide.md) for the rest; the tools keep it on that path:
 
 | Step | Tool                                     | What the agent gets                                                                                                       |
 | ---- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | 1    | `afora_catalog`                          | What a spec can use: the std properties and record plugins, reserved keys, repository rules, the providers and stages.    |
 | 2    | `afora_spec_read`, `afora_project`       | The spec as it is, with its issues, and the project as a map: entities, operations, their routes and who may call them.   |
-| 3    | `afora_spec_upsert`, `afora_spec_remove` | One declaration at a time. The whole spec is validated on each write, and an invalid one is not written.                  |
+| 3    | `afora_spec_upsert`, `afora_spec_remove` | One declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the JSON Schema of a kind of declaration when the agent needs it. |
 | 4    | `afora_spec_validate`                    | Every issue, each with a path and a stable `code`.                                                                        |
 | 5    | `afora_generate`                         | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
 | 6    | `afora_diagram`                          | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did.                 |

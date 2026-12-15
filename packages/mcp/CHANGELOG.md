@@ -1,5 +1,13 @@
 # Changelog
 
+## 27.1.0-beta.6 — 2026-12-15
+
+- `afora_schema` (new, read-only): the JSON Schema of `afora.json`, or of one kind of declaration. `afora_spec_validate`, `afora_spec_write` and `afora_spec_upsert` take `spec` and `declaration` as any JSON object instead of inlining that schema, and validate them as before. See the [root CHANGELOG](../../CHANGELOG.md).
+- Short tool descriptions and server instructions; the detail moved to "Tools in detail" in this README and to `reference/spec-issue-codes` (served by `afora_docs`). See the [root CHANGELOG](../../CHANGELOG.md).
+- `afora_catalog` takes `section` and `name` (optional; no arguments still give the whole catalog). The guide is short and indexes `agent-guide`, the full reference, in `afora_docs`. See the [root CHANGELOG](../../CHANGELOG.md).
+- `afora_spec_upsert` and `afora_spec_write` take `generate: true` to generate in the same call (`generation` in the result), and issues carry `suggestion` when the fix is one name. See the [root CHANGELOG](../../CHANGELOG.md).
+- `scripts/context-budget.ts` and `tests/context-budget.test.ts` (`bun run test:mcp:budget` at the root): the context the server costs an agent, item by item, under a budget. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-beta.5 — 2026-12-14
 
 - The guide says to name the owner key by the domain (`owner.key`) and that `ownable` adds `ownerId` (#424), and that a use case that reads and then writes on what it read belongs in a command with `transaction: true`, with what each provider isolates (#425). `afora_docs` with `search` cuts lines between words, around a match outside a code span when there is one (#425). See the [root CHANGELOG](../../CHANGELOG.md).

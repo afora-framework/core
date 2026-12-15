@@ -7,6 +7,8 @@ import { type Connected, connect, makeProject, removeProject } from "./project";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const doc = (path: string) => readFile(join(ROOT, path), "utf8");
+/** The full reference the short guide indexes, served by afora_docs as agent-guide. */
+const AGENT = await doc("docs/agent-guide.md");
 
 /** The paragraph of the guide that starts with `start`, up to the next item. */
 function paragraph(text: string, start: string): string {
@@ -17,8 +19,8 @@ function paragraph(text: string, start: string): string {
 }
 
 describe("owner keys named by the domain (#424)", () => {
-	test("guide: the owner paragraph suggests a domain-named owner key with owner.key (#424)", () => {
-		const options = paragraph(GUIDE, "Options: `as`");
+	test("agent guide: the owner paragraph suggests a domain-named owner key with owner.key (#424)", () => {
+		const options = paragraph(AGENT, "Options: `as`");
 		expect(options).toContain('"organizerId": "id"');
 		expect(options).toContain(
 			'"owner": { "key": "organizerId", "context": "userId" }',
@@ -27,8 +29,8 @@ describe("owner keys named by the domain (#424)", () => {
 		expect(options).toContain("ownable");
 	});
 
-	test("guide: the plugins line says ownable adds ownerId (#424)", () => {
-		const plugins = paragraph(GUIDE, "- `plugins`: Std record plugins");
+	test("agent guide: the plugins line says ownable adds ownerId (#424)", () => {
+		const plugins = paragraph(AGENT, "- `plugins`: Std record plugins");
 		expect(plugins).toContain("ownable (adds `ownerId`)");
 	});
 
@@ -42,18 +44,18 @@ describe("owner keys named by the domain (#424)", () => {
 });
 
 describe("transaction: true and what it isolates (#425)", () => {
-	test("guide says a read-then-write use case belongs in a command with transaction: true (#425)", () => {
-		const commands = paragraph(GUIDE, "- `commands`: `useCases` maps");
+	test("agent guide says a read-then-write use case belongs in a command with transaction: true (#425)", () => {
+		const commands = paragraph(AGENT, "- `commands`: `useCases` maps");
 		expect(commands).toContain("reads and then writes");
 		expect(commands).toContain(
 			"the command that holds it sets `transaction: true`",
 		);
-		const steps = GUIDE.slice(GUIDE.indexOf("## Steps or code"));
+		const steps = AGENT.slice(AGENT.indexOf("## Steps or code"));
 		expect(steps).toContain("`transaction: true`");
 	});
 
-	test("guide states which providers serialize transactions: in memory and SQLite yes, Postgres/MySQL no, DynamoDB refuses (#425)", () => {
-		const commands = paragraph(GUIDE, "- `commands`: `useCases` maps");
+	test("agent guide states which providers serialize transactions: in memory and SQLite yes, Postgres/MySQL no, DynamoDB refuses (#425)", () => {
+		const commands = paragraph(AGENT, "- `commands`: `useCases` maps");
 		expect(commands).toContain("in memory");
 		expect(commands).toContain("synchronous SQLite");
 		expect(commands).toContain("one at a time");
@@ -66,8 +68,8 @@ describe("transaction: true and what it isolates (#425)", () => {
 		);
 	});
 
-	test("guide says the validator warns about a read-then-write use case without transaction (#425)", () => {
-		const commands = paragraph(GUIDE, "- `commands`: `useCases` maps");
+	test("agent guide says the validator warns about a read-then-write use case without transaction (#425)", () => {
+		const commands = paragraph(AGENT, "- `commands`: `useCases` maps");
 		expect(commands).toContain("The validator warns");
 		expect(commands).toContain("`read_then_write_without_transaction`");
 		expect(commands).toContain("`warnings` beside `issues`");
@@ -135,8 +137,8 @@ describe("afora_docs search (#425)", () => {
 });
 
 describe("ensure with an ordering kind (#426)", () => {
-	test("guide lists the ordering ensure kinds and the count guard pattern (#426)", () => {
-		const steps = paragraph(GUIDE, "- Steps run in order");
+	test("agent guide lists the ordering ensure kinds and the count guard pattern (#426)", () => {
+		const steps = paragraph(AGENT, "- Steps run in order");
 		for (const kind of ["lessThan", "atMost", "atLeast", "greaterThan"]) {
 			expect(steps).toContain(kind);
 		}
@@ -144,5 +146,112 @@ describe("ensure with an ordering kind (#426)", () => {
 		expect(steps).toContain(
 			"a count guard is `find <repo>.count` + `ensure lessThan`",
 		);
+	});
+});
+
+describe("the short guide keeps the rules that kept applications correct", () => {
+	test("it is short: the workflow, the rules, a shape and an index", () => {
+		expect(GUIDE.length).toBeLessThan(8_000);
+		for (const heading of [
+			"## Workflow",
+			"## Rules that keep an application correct",
+			"## Shape",
+			"## Where the rest is",
+		]) {
+			expect(GUIDE).toContain(heading);
+		}
+	});
+
+	test("upsert one declaration at a time, what it references first", () => {
+		expect(GUIDE).toContain("**one declaration at a time**");
+		expect(GUIDE).toContain("each after what it references");
+	});
+
+	test("the owner key named by the domain (#424)", () => {
+		expect(GUIDE).toContain('"organizerId": "id"');
+		expect(GUIDE).toContain(
+			'"owner": { "key": "organizerId", "context": "userId" }',
+		);
+		expect(GUIDE).toContain("`ownerId`, the key of the `ownable` plugin");
+	});
+
+	test("transaction: true on a read-then-write use case, and what each provider isolates (#425)", () => {
+		const rule = paragraph(GUIDE, "- **A use case that reads and then writes");
+		expect(rule).toContain("sets `transaction: true`");
+		expect(rule).toContain("synchronous SQLite");
+		expect(rule).toContain("one at a time");
+		expect(rule).toContain("Postgres and MySQL");
+		expect(rule).toContain("default isolation");
+		expect(rule).toContain("asynchronous SQLite");
+		expect(rule).toContain("unique key");
+		expect(rule).toContain("DynamoDB has no");
+		expect(rule).toContain("`read_then_write_without_transaction`");
+		expect(rule).toContain("`valid` stays true");
+	});
+
+	test("the ordering comparisons of ensure and the count guard (#426)", () => {
+		const rule = paragraph(GUIDE, "- **Compare in order with `ensure`.**");
+		for (const kind of ["lessThan", "atMost", "atLeast", "greaterThan"]) {
+			expect(rule).toContain(kind);
+		}
+		expect(rule).toContain("invalid_comparison");
+		expect(rule).toContain(
+			"A count guard is `find <repo>.count` + `ensure lessThan`",
+		);
+	});
+
+	test("the access of every operation and the repository action rules", () => {
+		expect(GUIDE).toContain(
+			"No `access` on a use case means nothing is checked",
+		);
+		expect(GUIDE).toContain("`findBy<Key>` only for unique keys");
+		expect(GUIDE).toContain(
+			"`findManyBy<Key>` only for keys that are not unique",
+		);
+	});
+
+	test("every page the index names is served by afora_docs, with the sections it names", async () => {
+		const index = GUIDE.slice(GUIDE.indexOf("## Where the rest is"));
+		for (const name of [
+			"agent-guide",
+			"reference/spec-issue-codes",
+			"afora-json",
+			"std-use-cases",
+		]) {
+			expect(index).toContain(`\`${name}\``);
+			const path =
+				name === "agent-guide" ? "docs/agent-guide.md" : `docs/${name}.md`;
+			expect((await doc(path)).length).toBeGreaterThan(0);
+		}
+		for (const section of [
+			"Fields",
+			"Rules the validator enforces",
+			"Exceptions and use cases",
+			"Commands and outputs",
+			"Routes and access",
+			"Steps or code",
+			"A project written in code",
+		]) {
+			expect(index).toContain(section);
+			expect(AGENT).toContain(`## ${section}`);
+		}
+	});
+
+	test("its example is a valid spec that generates code that type-checks", async () => {
+		const start = GUIDE.indexOf("```json") + "```json".length;
+		const spec = JSON.parse(GUIDE.slice(start, GUIDE.indexOf("```", start)));
+		const dir = await makeProject();
+		const client = await connect({ project: dir, discover: false });
+		try {
+			const written = await client.call("afora_spec_write", { spec });
+			expect(written.data.written).toBe(true);
+			expect(written.data.warnings).toEqual([]);
+			const generated = await client.call("afora_generate");
+			expect(generated.data.generated).toBe(true);
+			expect(generated.data.typecheck.diagnostics).toEqual([]);
+		} finally {
+			await client.close();
+			await removeProject(dir);
+		}
 	});
 });

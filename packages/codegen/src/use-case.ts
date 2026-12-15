@@ -13,6 +13,7 @@ import { checkAccess, checkRoute } from "./route";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isListResponseSpec, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
+import { suggestionOf } from "./suggest";
 
 type Path = readonly (string | number)[];
 
@@ -205,6 +206,7 @@ export function checkException(decl: Decl, issues: SpecIssue[]): void {
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not valid here. Valid keys: layer, message.`,
+					{ name: key, among: ["layer", "message"] },
 				),
 			);
 		}
@@ -393,6 +395,7 @@ function checkGenericUseCase(
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not valid in a standard use case. Valid keys: ${allowed.join(", ")}.`,
+					{ name: key, among: allowed },
 				),
 			);
 		}
@@ -984,6 +987,7 @@ export function checkUseCase(
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not valid here. Valid keys: ${allowed.join(", ")}.`,
+					{ name: key, among: allowed },
 				),
 			);
 		}
@@ -1281,8 +1285,13 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 
 	for (const [index, step] of steps.entries()) {
 		const here = [...stepsPath, index];
-		const fail = (code: string, message: string, key?: string): void => {
-			issues.push(issue(key ? [...here, key] : here, code, message));
+		const fail = (
+			code: string,
+			message: string,
+			key?: string,
+			meant?: Parameters<typeof issue>[3],
+		): void => {
+			issues.push(issue(key ? [...here, key] : here, code, message, meant));
 		};
 
 		const checkReference = (text: string, key: string): void => {
@@ -1393,6 +1402,12 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 					"unknown_action",
 					`The repository "${String(key)}" (${dependency.name}) has no "${action}" action.`,
 					field,
+					{
+						name: action.slice(action.indexOf(".") + 1),
+						among: actions.filter(
+							(name): name is string => typeof name === "string",
+						),
+					},
 				);
 			}
 		};
@@ -1408,6 +1423,16 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				kinds.length === 0
 					? `Unknown step; expected one of ${STEP_KINDS.join(", ")}.`
 					: `A step has one kind, found ${kinds.join(" and ")}.`,
+				undefined,
+				kinds.length === 0
+					? {
+							// The key that names the kind, misspelt: the one close to a kind.
+							name: Object.keys(step).find(
+								(key) => suggestionOf(key, STEP_KINDS) !== undefined,
+							),
+							among: STEP_KINDS,
+						}
+					: undefined,
 			);
 			continue;
 		}
@@ -1468,6 +1493,7 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 						"invalid_step",
 						`ensure must be one of ${ENSURE_KIND_NAMES.join(", ")}.`,
 						"ensure",
+						{ name: step.ensure, among: ENSURE_KIND_NAMES },
 					);
 				}
 				const compares = COMPARE_KINDS.has(step.ensure as string);

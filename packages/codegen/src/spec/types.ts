@@ -706,6 +706,12 @@ export interface SpecIssue {
 	readonly code: string;
 	/** What is wrong and how to fix it. */
 	readonly message: string;
+	/**
+	 * The fix, when it is one name: the declared name, key, action, step,
+	 * ensure kind or catalog entry that the name given was most likely meant
+	 * to be (`"email"` for `"emial"`). Absent when no single name is close.
+	 */
+	readonly suggestion?: string;
 }
 
 export const COLLECTIONS = [

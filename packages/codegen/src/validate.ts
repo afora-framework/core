@@ -296,6 +296,7 @@ function checkField(
 							.map((property) => property.name)
 							.join(", ")}.`
 					: `"${field.type}" is not declared in this spec (or the specs it extends). Declare it under properties, blueprints, records or entities.`,
+				{ name: field.type, among: typeNames(field.type, scope) },
 			),
 		);
 		return;
@@ -311,6 +312,7 @@ function checkField(
 						.properties.filter((property) => property.usable)
 						.map((property) => property.name)
 						.join(", ")}.`,
+					{ name: field.type, among: typeNames(field.type, scope) },
 				),
 			);
 			return;
@@ -398,6 +400,7 @@ function checkVariant(
 						here,
 						"unknown_type",
 						`"${target.type}" is not declared in this spec (or the specs it extends). Declare it under blueprints, records or entities.`,
+						{ name: target.type, among: typeNames(target.type, scope) },
 					),
 				);
 				continue;
@@ -649,6 +652,7 @@ function checkProperty(decl: Decl, scope: Scope, issues: SpecIssue[]): void {
 						[...path, key],
 						"unknown_key",
 						`"${key}" is not valid here. Valid keys: ${keys.join(", ")}.`,
+						{ name: key, among: keys },
 					),
 				);
 			}
@@ -834,6 +838,7 @@ function checkFieldsOf(
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not valid here. Valid keys: ${allowed.join(", ")}.`,
+					{ name: key, among: allowed },
 				),
 			);
 		}
@@ -1220,6 +1225,20 @@ function checkRepository(
 					[...path, key],
 					"unknown_key",
 					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, indexes, scans, parents.`,
+					{
+						name: key,
+						among: [
+							"entity",
+							"actions",
+							"provider",
+							"deletion",
+							"relations",
+							"environments",
+							"indexes",
+							"scans",
+							"parents",
+						],
+					},
 				),
 			);
 		}
@@ -1351,6 +1370,16 @@ function checkRepository(
 						here,
 						"unknown_action",
 						`"${action}" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>.`,
+						{
+							name: action,
+							among: [
+								...REPOSITORY_ACTIONS,
+								...[...byAction.keys()].flatMap((name) => [
+									`findBy${name}`,
+									`findManyBy${name}`,
+								]),
+							],
+						},
 					),
 				);
 				continue;
@@ -1362,6 +1391,10 @@ function checkRepository(
 						here,
 						"action_unknown_key",
 						`"${action}" names "${match[2]}", which is not a key of "${target.name}". Keys: ${keys.join(", ")}.`,
+						{
+							name: action,
+							among: [...byAction.keys()].map((name) => `${match[1]}${name}`),
+						},
 					),
 				);
 			} else if (match[1] === "findBy" && !unique.has(key)) {
@@ -1564,6 +1597,41 @@ function checkParents(
 }
 
 /** Everything that makes `input` an invalid `afora.json`, never throwing. */
+
+/** The names a field type could have meant: the usable Std properties for a lowercase one, else the declared types. */
+function typeNames(type: string, scope: Scope): string[] {
+	if (/^[a-z]/.test(type)) {
+		return catalog()
+			.properties.filter((property) => property.usable)
+			.map((property) => property.name);
+	}
+	return [...scope.decls.values()]
+		.filter((decl) => TYPE_KINDS.has(decl.kind))
+		.map((decl) => decl.name);
+}
+const TYPE_KINDS: ReadonlySet<string> = new Set([
+	"property",
+	"blueprint",
+	"record",
+	"entity",
+]);
+
+/** The repository actions that name no key, for the suggestion of an action not found. */
+const REPOSITORY_ACTIONS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+	"count",
+	"findMany",
+	"exists",
+	"findPage",
+	"findCursor",
+	"explain",
+	"forEachPage",
+] as const;
+
 export function validateSpec(
 	input: unknown,
 	extended: Readonly<Record<string, ResolvedSpec>> = {},
@@ -1621,6 +1689,7 @@ function check(
 					[key],
 					"unknown_key",
 					`"${key}" is not a valid key. Valid keys: ${TOP_LEVEL_KEYS.join(", ")}.`,
+					{ name: key, among: TOP_LEVEL_KEYS },
 				),
 			);
 		}

@@ -60,7 +60,6 @@ export {
 	remoteSkippedIssues,
 } from "./remotes";
 export { declarationSchemas, fieldDefinition, specSchema } from "./spec/schema";
-export { specWarnings } from "./spec-warnings";
 export type {
 	AccessSpec,
 	BlueprintRefSpec,
@@ -123,6 +122,7 @@ export type {
 	WithOptions,
 } from "./spec/types";
 export { COLLECTIONS as COLLECTION_KEYS } from "./spec/types";
+export { specWarnings } from "./spec-warnings";
 export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export { validateSpec } from "./validate";
 export {
