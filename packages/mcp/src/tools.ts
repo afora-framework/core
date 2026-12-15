@@ -226,7 +226,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_catalog",
 		description:
-			'What an afora.json can use, read from @afora/core: the Std properties (type, flags sensitive/unique/optional, and the `with` options each accepts), factories (enum, file, money), the Std record plugins (keys they add, unique/sensitive/change keys, methods), reserved record/entity keys, identity keys and the repository action rules. The `providers` list is what `provider.use` may name; `exceptionLayers` and `coreExceptions` are what an exception\'s `layer` and a use case\'s `errors` may use; `stages` (select, openapi and the ones given to the server with --stages) are what an output\'s `pipe` may name with `transform` or `sink`; `policies` (publishEvents and the ones given with --policies) are what a command\'s `events` may name with `policy`; `services` (the ones given with --services, none built in) are what a top-level `services.<name>` may name with `{ "use": name, "options": {...} }`, each with what it does and the JSON Schema of its options. Besides the flags, the providers, stages, policies and services the packages of the project declare (the "afora" field of their package.json, read again on each call, so a package installed meanwhile is listed) are included, each with `package`, the package it comes from; `catalogIssues` lists the problems of those fields (two packages giving one name) and `replaced` the discovered entries a flag replaced. Call this first; do not guess property names.',
+			"What an afora.json can use, read from @afora/core and the packages of the project: Std properties and their `with` options, record plugins, repository action rules, exception layers, core exceptions, providers, stages, policies and services. Call it before writing a declaration; do not guess names.",
 		inputSchema: {
 			type: "object",
 			properties: {},
@@ -291,7 +291,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_read",
 		description:
-			"Reads the project's afora.json, or with `spec` a spec it extends, with its validation issues. If there is no afora.json and the server was started with --app, returns the spec extracted from that application's code (not written). Use it before editing.",
+			"Reads afora.json (or, with `spec`, a spec it extends) with its validation issues; with no afora.json and an --app, the spec extracted from that code, not written. Use it before editing.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -332,14 +332,14 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_project",
 		description:
-			"The project as a map, without writing anything: its entities (with `id`: the strategy of their ids and the type on the wire, string or integer) and repositories, every operation (command, use case, how it is implemented: steps, code or a standard use case, its declared route and access, and `ids`: the paths of its input and response that hold an id, such as `id`, `authorId`, `item.id` or `items[].id`, each with its wire type), and each output with the route every operation is served at (method, path, status, and whether the sink, the use case or the default decided it) and who may call it (public, open, authenticated, scopes, owner). `notes` point at what deserves a look: operations left open beside protected ones, operations that will answer 401 for lack of an authenticator, commands no output serves. `advice` lists, as `{ code, path, message }`, what the core has that the project does not use (`scans_allowed`, `update_not_versioned`, `use_case_wraps_client`), never an error. Read from the running application when the server was started with --app or `app` is given (this imports the module in a Bun subprocess, and works on code written by hand, with no afora.json); from afora.json otherwise (a stage that afora.json names by an import is read from the application, when there is one and `compare` is not false, matched by output name and position in the pipe). `source` chooses: `file` reads afora.json even when there is an application, `app` the application. When the project has both, the result has `drift`: where the application and afora.json say different things (declarations in only one of them, an operation implemented, routed or protected differently, another path in an output, an entity whose ids are made another way), so a spec that fell behind the code, or code that was not regenerated, is seen at once; `compare: false` skips it (and does not import the application when reading the file). Call it before adding a use case or a route, to see what exists and which paths are taken.",
+			"The project as a map, read-only: entities, repositories, every operation with its implementation, route, access and id paths, and the routes of each output. Reads the application (--app or `app`) or afora.json; with both, `drift` lists where they differ, and `advice` lists what the core offers that the project does not use. Call it before adding a use case or a route.",
 		inputSchema: json(
 			Type.Object(
 				{
 					app: Type.Optional(
 						Type.String({
 							description:
-								'An application to read, as a path inside the project and an export name: "src/app.ts#App" (a .ts, .tsx, .mts, .js or .mjs module, not in node_modules or .git; when the server was started with --app, only that module). Defaults to the --app the server was started with, else afora.json.',
+								'An application of the project, as "src/app.ts#App" (path and export). Defaults to the --app the server was started with.',
 						}),
 					),
 					compare: Type.Optional(
@@ -449,14 +449,14 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_extract",
 		description:
-			"Extracts the spec from an existing @afora/core Application in the project, by importing the module in a Bun subprocess (this runs the module's code). Does not write anything: review it, then save with afora_spec_write. Properties that cannot be expressed in JSON become opaque imports.",
+			"Extracts the spec of an @afora/core Application of the project by importing it in a Bun subprocess (this runs its code); writes nothing. Review it, then save it with afora_spec_write.",
 		inputSchema: json(
 			Type.Object(
 				{
 					app: Type.Optional(
 						Type.String({
 							description:
-								'Path inside the project and export name, e.g. "src/app.ts#App" (a .ts, .tsx, .mts, .js or .mjs module, not in node_modules or .git; when the server was started with --app, only that module). Defaults to the --app the server was started with.',
+								'An application of the project, as "src/app.ts#App" (path and export). Defaults to the --app the server was started with.',
 						}),
 					),
 					outputDir: Type.Optional(
@@ -467,7 +467,7 @@ export const tools: readonly ToolDefinition[] = [
 					imports: Type.Optional(
 						Type.Record(Type.String(), Type.String(), {
 							description:
-								'Where what cannot be described is imported from: a property name -> module, and "./file.ts#export" (relative to output.dir) for a provider not created with providerOf ("provider", "repositories.<Name>.provider" or "providers.<key>" for one of the top-level providers), a use case with a hand-written execute ("useCases.<Name>") and a run function of a steps use case ("useCases.<Name>.run.<name>"), a command handler ("commands.<Name>.events", "commands.<Name>.onEventError"), a publisher ("publishers.<key>"), the factory of a service ("services.<name>") and a stage written by hand ("outputs.<Name>.pipe.<index>"). Without it extraction fails with an error naming the key.',
+								'Where what cannot be described is imported from, by key: a property name -> a module, or a key such as "useCases.<Name>" -> "./file.ts#export" (relative to output.dir). The keys: afora_docs packages/mcp.',
 						}),
 					),
 				},
@@ -498,7 +498,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_validate",
 		description:
-			"Validates a spec without writing anything and returns the issues ({ path, code, message }), and beside them `warnings` of the same shape: advice that leaves `valid` true (read_then_write_without_transaction: a use case of steps that checks what a find read and then writes, in a command without transaction: true). Pass `spec` as an object to check a draft, as a string (the path of afora.json or of a spec it extends, at any depth) to check that file on disk, or omit it to check the afora.json on disk. A spec the root extends is checked in its own chain, and so is every spec that extends it: their issues carry `spec`, the file they are in. Rules covered (use cases: references, dependency kinds, errors registered or core, every step rule with the codes unknown_step, invalid_reference, unbound_reference, unknown_key, unknown_dependency, unknown_action, write_in_find, undeclared_error, missing_return, misplaced_return, invalid_step_name, invalid_class, invalid_change_key, invalid_value, invalid_import; commands: unknown_use_case, invalid_use_cases, invalid_operation, invalid_events, event_error_requires_after_commit, unknown_event_policy, invalid_event_policy_options, unknown_publisher; publishers: invalid_publishers, invalid_import; services: invalid_services, invalid_name, duplicate_name, invalid_import, invalid_service, unknown_service, invalid_service_options, invalid_service_catalog; outputs: unknown_command, invalid_commands, invalid_pipe, invalid_stage, unknown_stage, stage_kind_mismatch, sink_not_last, invalid_stage_options, invalid_statuses, invalid_status, unknown_exception): unknown references, name collisions, cycles, reserved and identity keys, unique/sensitive/change naming missing keys, repository action rules (findBy only for unique keys, findManyBy only for non-unique; findMany, exists, findPage need no key), providers (unknown_provider, invalid_provider, invalid_import), relations covering the entities held, invalid `with` options.",
+			"Validates a spec without writing: `spec` as an object (a draft), as a string (the path of a spec file), or omitted (afora.json on disk). Returns { valid, issues, warnings }, each { path, code, message }; warnings never make it invalid. Every code: afora_docs reference/spec-issue-codes.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -539,7 +539,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_upsert",
 		description:
-			"Adds or replaces ONE declaration in afora.json (creating the file if needed), validates the whole spec and writes only if it is valid. Cheaper than resending the spec. `kind` is property | blueprint | record | entity | environment | repository | exception | useCase | command | output; `declaration` is its JSON (see the schema). Declare what it references first (e.g. a blueprint before the entity that uses it, the entity before its repository). If invalid, nothing is written and the issues are returned. The `warnings` of the spec come back either way and never stop the write.",
+			"Adds or replaces ONE declaration in afora.json (creating the file if needed), validates the whole spec and writes only if it is valid; otherwise it returns the issues and writes nothing. Declare what a declaration references first. The shape of `declaration` for a `kind`: afora_schema.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -555,7 +555,7 @@ export const tools: readonly ToolDefinition[] = [
 				},
 				declaration: {
 					description:
-						'The declaration. property: { base, with? } | { enum } | { file } | { money } | { opaque, import }. blueprint/environment: { fields }. record/entity: { fields, unique?, sensitive?, change?, plugins?, implementation?: { import } }; an entity also takes events?: { onCreate?, onUpdate?, onDelete?, emits? }, each "name" | { name, handler?: { import } } or a list of them. repository: { entity, actions, provider?, deletion?: hard | soft, relations?, environments? }. exception: { layer, message? }. useCase: { description?, tags?, deprecated?, input, response, context?, dependencies?, errors?, implementation: { steps: [...] } | { import: "../handlers/x.ts#Name" } } (see the guide for steps). command: { description?, tags?, context?, useCases: { op: "UseCaseName" }, transaction?, events?: "after-commit" | "manual" | { policy, options? } | { import }, onEventError?: { import } }. output: { commands: [names], statuses?: { ExceptionName: 400-599 }, pipe: [{ transform, options? } | { sink, options? } | { import }] }. provider: "inMemory" | { use, options? } | { import: "./file.ts#name" } | "<key>" of the top-level `providers` (the application provider and the named `providers` are top-level keys of the spec: afora_spec_write). A use case dependency can also be "Logger" or a key of the top-level `services` ({ name: { import } }, the factory of each service, run once per call); the top-level `log` is { level?, providers: ["json" | "console" | { import }] }; the top-level `publishers` is { key: { import } }, where event policies such as publishEvents publish. Its JSON Schema: afora_schema with this `kind`.',
+						"The declaration, as JSON. Its JSON Schema: afora_schema with this `kind`; the shapes by kind: afora_docs packages/mcp.",
 					type: "object",
 				},
 				spec: { type: "string", description: SPEC_PATH_DESCRIPTION },
@@ -600,7 +600,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_remove",
 		description:
-			"Removes ONE declaration from afora.json (or, with `spec`, from a spec it extends), validates the whole spec and writes only if it stays valid (so remove what depends on it first: a repository before its entity, an entity before the blueprint it uses is not needed, but anything referencing it must go or change). A spec it extends is written when it stays valid on its own; what the removal breaks in the specs that extend it comes back in `issues`, each with its file in `spec`.",
+			"Removes ONE declaration from afora.json (or, with `spec`, from a spec it extends) and writes only if the spec stays valid, so remove what depends on it first. Otherwise it returns the issues, those of the specs that extend it included.",
 		inputSchema: json(
 			Type.Object(
 				{
@@ -642,7 +642,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_spec_write",
 		description:
-			"Replaces the whole afora.json with `spec` (validated first; invalid specs are not written). Use it to create the spec in one go or to save one from afora_extract. With `path`, replaces that spec the root extends instead; it is written when valid on its own, and what it breaks in the specs that extend it comes back in `issues`, each with its file in `spec`.",
+			"Replaces the whole afora.json with `spec`, validated first: an invalid spec is not written. Use it to create the spec in one go, to set its top-level keys (provider, providers, services, log, publishers) or to save one from afora_extract; with `path`, it replaces a spec the root extends.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -663,7 +663,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_generate",
 		description:
-			"Generates the TypeScript from afora.json. With dryRun: true returns the files (path and contents) and writes nothing. Otherwise writes them under output.dir (overwriting or removing only files that carry the 'Generated by @afora/codegen' banner; anything else makes it refuse and write nothing), then runs `tsc --noEmit -p <project>` of the TypeScript installed in the project (node_modules/typescript) if the project has a tsconfig.json and returns only the diagnostics of the generated files. Fix the spec, not the generated files. The `warnings` of the spec come back beside the result and never stop the generation. The services of `remotes` are generated from the pin beside the spec (afora.remotes.lock.json), which only `afora generate` in a terminal writes: this tool never reads the network.",
+			"Generates the TypeScript of afora.json under output.dir, then type-checks it with the tsc of the project and returns the diagnostics of the generated files; `dryRun: true` returns the files and writes nothing. Fix the spec, never the generated files.",
 		inputSchema: json(
 			Type.Object(
 				{
@@ -775,7 +775,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_diagram",
 		description:
-			'A diagram of the project as text, without writing anything: Mermaid (`format: "mermaid"`, the default) or PlantUML. `view` is `entities` (the default: entities and records with their keys, unique keys marked, sensitive keys named and marked, never a value; the relations between them and the parents of each), `operations` (outputs, the commands they serve, each use case with its declared route and access, the repositories, use cases, environments and services it uses and the errors it throws) or `events` (entity events, the commands whose `events` policy runs them and the publishers they reach; empty when there are none). Read from afora.json, or from the application when the server was started with --app or `app` is given and there is no afora.json (`source` chooses). Use it to show what a change did.',
+			"Draws the project as Mermaid (the default) or PlantUML text, read-only: `view` is entities (the default), operations or events. Reads afora.json, else the application. Use it to show what a change did.",
 		inputSchema: json(
 			Type.Object(
 				{
@@ -794,7 +794,7 @@ export const tools: readonly ToolDefinition[] = [
 					app: Type.Optional(
 						Type.String({
 							description:
-								'An application to read, as a path inside the project and an export name: "src/app.ts#App" (when the server was started with --app, only that module). Defaults to the --app the server was started with.',
+								'An application of the project, as "src/app.ts#App" (path and export). Defaults to the --app the server was started with.',
 						}),
 					),
 					source: Type.Optional(
@@ -869,7 +869,7 @@ export const tools: readonly ToolDefinition[] = [
 	{
 		name: "afora_docs",
 		description:
-			'The documentation of the afora version this server runs, packaged with it: read it before answering how something works (access, routes, events, providers...) instead of from memory, which may be of another version. With no arguments, lists the pages (name, title, section, type). With `name` (from that list, e.g. "auth", "afora-json", "recipes/soft-delete", "packages/hono"), returns the page as Markdown. With `search`, returns the pages that contain the term, each with the lines that match. Only the packaged pages can be read.',
+			"The documentation of this afora version, read-only: with no arguments the list of pages, with `name` one page as Markdown, with `search` the pages whose lines match. Read it before answering how something works, rather than from memory.",
 		inputSchema: json(
 			Type.Object(
 				{

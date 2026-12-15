@@ -5,6 +5,7 @@
 ### The context `@afora/mcp` costs an agent
 
 - The input schemas of `afora_spec_validate`, `afora_spec_write` and `afora_spec_upsert` no longer inline the JSON Schema of `afora.json`: `spec` and `declaration` are any JSON object, and the server validates them as before, answering an invalid one with the same `issues` and codes. The tool definitions a client sends with every request go from ~227,000 to ~19,000 characters. New read-only tool `afora_schema`: the JSON Schema of `afora.json`, or with `kind` that of one kind of declaration, with the `$defs` it uses.
+- The tool descriptions of `@afora/mcp` and the server instructions say in one to three sentences what each tool does, when to use it and what it returns, since a client sends them with every request (~9,900 characters for all tools, from ~19,000). What they no longer say is in the documentation `afora_docs` serves: "Tools in detail" in the `@afora/mcp` README, and a new page, [Spec issue codes](docs/reference/spec-issue-codes.md), with every `code` the spec validator gives and when (`afora_docs` `reference/spec-issue-codes`).
 - `bun run test:mcp:budget` measures what a client of `@afora/mcp` receives before writing anything (each tool definition, the server instructions, each resource) and fails when an item goes over its budget. `bun packages/mcp/scripts/context-budget.ts` prints the table, with an exact count from the Anthropic token counting API when `ANTHROPIC_API_KEY` is set.
 
 ## 27.1.0-beta.5 — 2026-12-14

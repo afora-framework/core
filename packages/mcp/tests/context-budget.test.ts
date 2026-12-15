@@ -14,29 +14,29 @@ import {
  */
 const BUDGET = {
 	tools: {
-		afora_catalog: 390,
+		afora_catalog: 110,
 		afora_schema: 140,
-		afora_spec_read: 155,
-		afora_project: 730,
-		afora_extract: 400,
-		afora_spec_validate: 670,
-		afora_spec_upsert: 765,
-		afora_spec_remove: 325,
-		afora_spec_write: 225,
-		afora_generate: 350,
-		afora_diagram: 440,
-		afora_docs: 240,
+		afora_spec_read: 140,
+		afora_project: 275,
+		afora_extract: 220,
+		afora_spec_validate: 240,
+		afora_spec_upsert: 300,
+		afora_spec_remove: 265,
+		afora_spec_write: 210,
+		afora_generate: 215,
+		afora_diagram: 270,
+		afora_docs: 165,
 	} as Record<string, number>,
-	instructions: 190,
+	instructions: 110,
 	resources: {
 		"afora://spec/schema": 40_000,
 		"afora://catalog": 8_800,
 		"afora://spec/guide": 7_300,
 	} as Record<string, number>,
 	/** Every tool definition together. */
-	totalTools: 4_830,
+	totalTools: 2_515,
 	/** The tools, the instructions, the guide and the catalog. */
-	firstCall: 21_300,
+	firstCall: 18_900,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
