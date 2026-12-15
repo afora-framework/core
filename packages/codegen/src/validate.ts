@@ -1,6 +1,7 @@
 import {
 	catalog,
 	identityKeysOf,
+	KEYLESS_REPOSITORY_ACTIONS,
 	numericPluginChangeKeys,
 	recordPlugin,
 } from "./catalog";
@@ -1043,6 +1044,7 @@ function checkRecord(
 						here,
 						"unknown_field",
 						`"${key}" in ${option} is not a field of "${decl.name}"${pluginKeys.size ? " or of its plugins" : ""}. Fields: ${[...known].join(", ") || "(none)"}.`,
+						{ name: key, among: known },
 					),
 				);
 			}
@@ -1296,6 +1298,14 @@ function checkRepository(
 				target
 					? `"${spec.entity}" is a ${target.kind}; a repository is of an entity.`
 					: `"entity" must name a declared entity${typeof spec.entity === "string" ? ` ("${spec.entity}" is not)` : ""}.`,
+				target
+					? undefined
+					: {
+							name: spec.entity,
+							among: [...scope.decls.values()]
+								.filter((decl) => decl.kind === "entity")
+								.map((decl) => decl.name),
+						},
 			),
 		);
 	}
@@ -1315,6 +1325,11 @@ function checkRepository(
 		const byAction = new Map(
 			keys.map((key) => [key.charAt(0).toUpperCase() + key.slice(1), key]),
 		);
+		/** The keyed actions that would pass: findBy of a unique key, findManyBy of another. */
+		const keyedActions = (prefix: "findBy" | "findManyBy"): string[] =>
+			[...byAction]
+				.filter(([, key]) => unique.has(key) === (prefix === "findBy"))
+				.map(([name]) => `${prefix}${name}`);
 		const seen = new Set<string>();
 		for (const [index, action] of actions.entries()) {
 			const here = [...path, "actions", index];
@@ -1335,21 +1350,7 @@ function checkRepository(
 				);
 				continue;
 			}
-			if (
-				[
-					"create",
-					"update",
-					"delete",
-					"restore",
-					"count",
-					"findMany",
-					"exists",
-					"findPage",
-					"findCursor",
-					"explain",
-					"forEachPage",
-				].includes(action)
-			)
+			if (action !== "increment" && KEYLESS_REPOSITORY_ACTIONS.includes(action))
 				continue;
 			if (action === "increment") {
 				if (numericChangeKeysOf(target, scope).length === 0) {
@@ -1369,17 +1370,18 @@ function checkRepository(
 					issue(
 						here,
 						"unknown_action",
-						`"${action}" is not an action. Use create, update, delete, restore, increment, count, findMany, exists, findPage, findCursor, explain, forEachPage, findBy<Key> or findManyBy<Key>.`,
-						{
-							name: action,
-							among: [
-								...REPOSITORY_ACTIONS,
-								...[...byAction.keys()].flatMap((name) => [
-									`findBy${name}`,
-									`findManyBy${name}`,
-								]),
-							],
-						},
+						`"${action}" is not an action. Use ${KEYLESS_REPOSITORY_ACTIONS.join(", ")}, findBy<Key> or findManyBy<Key>.`,
+						// A bare "findBy" names no key, so no one action is meant.
+						/^find(Many)?By$/.test(action)
+							? undefined
+							: {
+									name: action,
+									among: [
+										...KEYLESS_REPOSITORY_ACTIONS,
+										...keyedActions("findBy"),
+										...keyedActions("findManyBy"),
+									],
+								},
 					),
 				);
 				continue;
@@ -1393,7 +1395,7 @@ function checkRepository(
 						`"${action}" names "${match[2]}", which is not a key of "${target.name}". Keys: ${keys.join(", ")}.`,
 						{
 							name: action,
-							among: [...byAction.keys()].map((name) => `${match[1]}${name}`),
+							among: keyedActions(match[1] as "findBy" | "findManyBy"),
 						},
 					),
 				);
@@ -1596,18 +1598,22 @@ function checkParents(
 	}
 }
 
-/** Everything that makes `input` an invalid `afora.json`, never throwing. */
-
-/** The names a field type could have meant: the usable Std properties for a lowercase one, else the declared types. */
+/**
+ * The names a field type could have meant: the usable Std properties for a
+ * lowercase one, else the declared types, and from the other of the two only
+ * a name that differs in case (`"Email"` for `email`, `"address"` for a
+ * declared `Address`).
+ */
 function typeNames(type: string, scope: Scope): string[] {
-	if (/^[a-z]/.test(type)) {
-		return catalog()
-			.properties.filter((property) => property.usable)
-			.map((property) => property.name);
-	}
-	return [...scope.decls.values()]
+	const std = catalog()
+		.properties.filter((property) => property.usable)
+		.map((property) => property.name);
+	const declared = [...scope.decls.values()]
 		.filter((decl) => TYPE_KINDS.has(decl.kind))
 		.map((decl) => decl.name);
+	const [own, other] = /^[a-z]/.test(type) ? [std, declared] : [declared, std];
+	const lower = type.toLowerCase();
+	return [...own, ...other.filter((name) => name.toLowerCase() === lower)];
 }
 const TYPE_KINDS: ReadonlySet<string> = new Set([
 	"property",
@@ -1616,22 +1622,7 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
 	"entity",
 ]);
 
-/** The repository actions that name no key, for the suggestion of an action not found. */
-const REPOSITORY_ACTIONS = [
-	"create",
-	"update",
-	"delete",
-	"restore",
-	"increment",
-	"count",
-	"findMany",
-	"exists",
-	"findPage",
-	"findCursor",
-	"explain",
-	"forEachPage",
-] as const;
-
+/** Everything that makes `input` an invalid `afora.json`, never throwing. */
 export function validateSpec(
 	input: unknown,
 	extended: Readonly<Record<string, ResolvedSpec>> = {},

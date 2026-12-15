@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type Spec, validateSpec } from "../src";
+import { catalog, KEYLESS_REPOSITORY_ACTIONS } from "../src/catalog";
 import { editDistance, suggestionOf } from "../src/suggest";
 
 describe("suggestionOf", () => {
@@ -16,6 +17,15 @@ describe("suggestionOf", () => {
 		expect(suggestionOf("ab", ["xy"])).toBeUndefined();
 		// The name itself is not a suggestion.
 		expect(suggestionOf("email", ["email"])).toBeUndefined();
+	});
+
+	test("a name of one or two characters is matched only by case", () => {
+		expect(suggestionOf("d", ["id", "url"])).toBeUndefined();
+		expect(suggestionOf("ur", ["id", "url"])).toBeUndefined();
+		expect(suggestionOf("ID", ["id", "url"])).toBe("id");
+		expect(suggestionOf("Ip", ["ip", "id"])).toBe("ip");
+		// Three characters: one edit again.
+		expect(suggestionOf("urk", ["id", "url"])).toBe("url");
 	});
 });
 
@@ -169,5 +179,39 @@ describe("an issue carries the fix when it is one name", () => {
 				},
 			}),
 		).toEqual([]);
+	});
+});
+
+describe("the repository actions come from the catalog", () => {
+	test("the keyless actions are the catalog's, findById and the keyed ones aside", () => {
+		expect([...KEYLESS_REPOSITORY_ACTIONS]).toEqual(
+			catalog()
+				.repositoryActions.map(({ action }) => action)
+				.filter((action) => action !== "findById" && !action.includes("<")),
+		);
+	});
+
+	test("the validator accepts each of them and lists them in the message", () => {
+		const issues = validateSpec({
+			...base,
+			entities: {
+				User: {
+					fields: { name: "text", email: "email", views: "integer" },
+					unique: ["email"],
+					change: ["views"],
+				},
+			},
+			repositories: {
+				Users: {
+					entity: "User",
+					deletion: "soft",
+					actions: [...KEYLESS_REPOSITORY_ACTIONS, "nope"],
+				},
+			},
+		} as unknown as Spec);
+		expect(issues.map((found) => found.code)).toEqual(["unknown_action"]);
+		expect(issues[0]?.message).toContain(
+			`Use ${KEYLESS_REPOSITORY_ACTIONS.join(", ")}, findBy<Key> or findManyBy<Key>.`,
+		);
 	});
 });
