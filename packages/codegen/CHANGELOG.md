@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-beta.6 — 2026-12-15
 
 - An issue carries `suggestion`, optional, when the name given was most likely meant to be one name; its message ends with `Did you mean "<name>"?`. See the [root CHANGELOG](../../CHANGELOG.md).
 

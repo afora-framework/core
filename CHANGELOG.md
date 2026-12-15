@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-beta.6 — 2026-12-15
+
+The last beta of 27.1, on the context `@afora/mcp` costs an agent; the next prerelease is the release candidate. With the evaluation's `--context lean`, the fixed context of an afora run goes from about 72,900 to about 4,400 tokens, or about 13,100 with the catalog in the prompt: estimates (characters ÷ 4) from `packages/mcp/scripts/context-budget.ts`, which no agent run has measured yet. Nothing is removed: every tool, resource and name stays, and no input is restricted. `bun run test:mcp:budget` checks the budget in CI.
 
 ### The context `@afora/mcp` costs an agent
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.1.0-beta.6 — 2026-12-15
 
 - `afora_schema` (new, read-only): the JSON Schema of `afora.json`, or of one kind of declaration. `afora_spec_validate`, `afora_spec_write` and `afora_spec_upsert` take `spec` and `declaration` as any JSON object instead of inlining that schema, and validate them as before. See the [root CHANGELOG](../../CHANGELOG.md).
 - Short tool descriptions and server instructions; the detail moved to "Tools in detail" in this README and to `reference/spec-issue-codes` (served by `afora_docs`). See the [root CHANGELOG](../../CHANGELOG.md).

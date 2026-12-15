@@ -1,6 +1,6 @@
 {
 	"name": "@afora/mail",
-	"version": "27.1.0-beta.5",
+	"version": "27.1.0-beta.6",
 	"description": "Mail for afora: the contract of a mail service with its checks before sending, an in-memory service and a contract test kit, and an experimental SMTP adapter.",
 	"keywords": [
 		"afora",
@@ -203,7 +203,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-beta.5",
+		"@afora/core": ">=27.1.0-beta.6",
 		"typebox": "^1"
 	}
 }
