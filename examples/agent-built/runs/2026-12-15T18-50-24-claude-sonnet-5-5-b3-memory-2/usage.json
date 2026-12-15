@@ -1,0 +1,106 @@
+{
+	"pricesAsOf": "2026-11-03",
+	"model": "claude-sonnet-5-5",
+	"usage": {
+		"requests": 11,
+		"inputTokens": 24,
+		"outputTokens": 6125,
+		"cacheWrite5mTokens": 64587,
+		"cacheWrite1hTokens": 0,
+		"cacheReadTokens": 447475
+	},
+	"costUsd": 0.267513,
+	"calls": [
+		{
+			"tool": "execute_code",
+			"request": 1,
+			"outputTokens": 139,
+			"resultTokens": 4408,
+			"resultFrom": "delta",
+			"innerCalls": 4,
+			"costUsd": 0.016377
+		},
+		{
+			"tool": "execute_code",
+			"request": 2,
+			"outputTokens": 79,
+			"resultTokens": 12261,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.041251
+		},
+		{
+			"tool": "execute_code",
+			"request": 3,
+			"outputTokens": 236,
+			"resultTokens": 15510,
+			"resultFrom": "delta",
+			"innerCalls": 3,
+			"costUsd": 0.051992
+		},
+		{
+			"tool": "execute_code",
+			"request": 4,
+			"outputTokens": 1043,
+			"resultTokens": 15002,
+			"resultFrom": "delta",
+			"innerCalls": 2,
+			"costUsd": 0.056936
+		},
+		{
+			"tool": "execute_code",
+			"request": 5,
+			"outputTokens": 220,
+			"resultTokens": 416,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.003448
+		},
+		{
+			"tool": "execute_code",
+			"request": 6,
+			"outputTokens": 100,
+			"resultTokens": 738,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.00314
+		},
+		{
+			"tool": "execute_code",
+			"request": 7,
+			"outputTokens": 1570,
+			"resultTokens": 176,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.016193
+		},
+		{
+			"tool": "execute_code",
+			"request": 8,
+			"outputTokens": 1594,
+			"resultTokens": 229,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.016558
+		},
+		{
+			"tool": "execute_code",
+			"request": 9,
+			"outputTokens": 128,
+			"resultTokens": 1578,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.005383
+		},
+		{
+			"tool": "execute_code",
+			"request": 10,
+			"outputTokens": 492,
+			"resultTokens": 246,
+			"resultFrom": "delta",
+			"innerCalls": 2,
+			"costUsd": 0.005535
+		}
+	],
+	"innerCalls": 17
+}

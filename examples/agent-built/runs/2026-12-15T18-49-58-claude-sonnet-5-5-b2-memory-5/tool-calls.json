@@ -1,0 +1,477 @@
+[
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "index"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "useCases"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "properties"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"name": "agent-guide"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "recordPlugins"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "repositoryActions"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "ensureKinds"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "stages"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "coreExceptions"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"name": "password"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"name": "login"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"name": "count"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_spec_write",
+		"arguments": {
+			"spec": {
+				"version": 1,
+				"provider": "inMemory",
+				"properties": {
+					"Capacity": {
+						"base": "integer",
+						"with": {
+							"min": 1
+						}
+					},
+					"StrongPassword": {
+						"base": "password",
+						"with": {
+							"min": 7,
+							"max": 128,
+							"pattern": "^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^a-zA-Z0-9]).+$"
+						}
+					}
+				},
+				"exceptions": {
+					"EventSoldOut": {
+						"layer": "use-case",
+						"message": "The event is sold out."
+					}
+				},
+				"entities": {
+					"Organizer": {
+						"fields": {
+							"name": "text"
+						},
+						"plugins": [
+							"authenticatable"
+						]
+					},
+					"Event": {
+						"fields": {
+							"title": "text",
+							"slug": "slug",
+							"capacity": "Capacity",
+							"organizerId": "id"
+						},
+						"change": [
+							"title",
+							"capacity"
+						]
+					},
+					"Ticket": {
+						"fields": {
+							"eventId": "id",
+							"buyerEmail": "email"
+						}
+					}
+				},
+				"repositories": {
+					"Organizers": {
+						"entity": "Organizer",
+						"actions": [
+							"findById",
+							"findByEmail",
+							"create",
+							"update"
+						]
+					},
+					"Events": {
+						"entity": "Event",
+						"actions": [
+							"findById",
+							"findBySlug",
+							"create",
+							"update"
+						]
+					},
+					"Tickets": {
+						"entity": "Ticket",
+						"actions": [
+							"create",
+							"count",
+							"findById"
+						]
+					}
+				},
+				"useCases": {
+					"SignUp": {
+						"generic": "register",
+						"repository": "Organizers",
+						"options": {
+							"as": "organizer"
+						},
+						"access": {
+							"public": true
+						}
+					},
+					"LogIn": {
+						"generic": "login",
+						"repository": "Organizers",
+						"options": {
+							"as": "organizer",
+							"token": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						},
+						"access": {
+							"public": true
+						}
+					},
+					"CreateEvent": {
+						"generic": "create",
+						"repository": "Events",
+						"options": {
+							"as": "event",
+							"owner": {
+								"key": "organizerId",
+								"context": "userId"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						}
+					},
+					"GetEvent": {
+						"generic": "get",
+						"repository": "Events",
+						"options": {
+							"as": "event",
+							"owner": {
+								"key": "organizerId",
+								"context": "userId"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						}
+					},
+					"UpdateEvent": {
+						"generic": "update",
+						"repository": "Events",
+						"options": {
+							"as": "event",
+							"owner": {
+								"key": "organizerId",
+								"context": "userId"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						}
+					},
+					"BuyTicket": {
+						"input": {
+							"fields": {
+								"eventId": "id",
+								"buyerEmail": "email"
+							}
+						},
+						"response": {
+							"fields": {
+								"ticket": "Ticket"
+							}
+						},
+						"dependencies": {
+							"events": "Events",
+							"tickets": "Tickets"
+						},
+						"errors": [
+							"UseCaseEntityNotFound",
+							"EventSoldOut"
+						],
+						"access": {
+							"public": true
+						},
+						"implementation": {
+							"steps": [
+								{
+									"find": "events.findById",
+									"args": [
+										"$input.eventId"
+									],
+									"as": "event"
+								},
+								{
+									"ensure": "exists",
+									"value": "$event",
+									"error": "UseCaseEntityNotFound"
+								},
+								{
+									"find": "tickets.count",
+									"args": [
+										{
+											"where": {
+												"eventId": "$input.eventId"
+											}
+										}
+									],
+									"as": "sold"
+								},
+								{
+									"ensure": "lessThan",
+									"value": "$sold",
+									"other": "$event.capacity",
+									"error": "EventSoldOut"
+								},
+								{
+									"build": "Ticket",
+									"values": {
+										"eventId": "$input.eventId",
+										"buyerEmail": "$input.buyerEmail"
+									},
+									"as": "ticket"
+								},
+								{
+									"create": "tickets",
+									"value": "$ticket",
+									"as": "saved"
+								},
+								{
+									"return": {
+										"ticket": "$saved"
+									}
+								}
+							]
+						}
+					}
+				},
+				"commands": {
+					"Ticketing": {
+						"context": {
+							"fields": {
+								"userId": "id?"
+							}
+						},
+						"transaction": true,
+						"useCases": {
+							"signUp": "SignUp",
+							"logIn": "LogIn",
+							"createEvent": "CreateEvent",
+							"getEvent": "GetEvent",
+							"updateEvent": "UpdateEvent",
+							"buyTicket": "BuyTicket"
+						}
+					}
+				},
+				"outputs": {
+					"Api": {
+						"commands": [
+							"Ticketing"
+						],
+						"pipe": [
+							{
+								"sink": "hono",
+								"options": {
+									"basePath": "/api",
+									"route": {
+										"Ticketing.signUp": {
+											"method": "post",
+											"path": "/organizers",
+											"status": 201
+										},
+										"Ticketing.logIn": {
+											"method": "post",
+											"path": "/sessions",
+											"status": 200
+										},
+										"Ticketing.createEvent": {
+											"method": "post",
+											"path": "/events",
+											"status": 201
+										},
+										"Ticketing.getEvent": {
+											"method": "get",
+											"path": "/events/{id}",
+											"status": 200
+										},
+										"Ticketing.updateEvent": {
+											"method": "patch",
+											"path": "/events/{id}",
+											"status": 200
+										},
+										"Ticketing.buyTicket": {
+											"method": "post",
+											"path": "/events/{eventId}/tickets",
+											"status": 201
+										}
+									},
+									"docs": {
+										"path": "/openapi.json",
+										"info": {
+											"title": "Ticketing",
+											"version": "1.0.0"
+										}
+									},
+									"auth": {
+										"jwt": {
+											"secret": {
+												"env": "JWT_SECRET"
+											}
+										}
+									}
+								}
+							}
+						]
+					}
+				}
+			}
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_generate",
+		"arguments": {},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_project",
+		"arguments": {
+			"source": "file"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"search": "strong password"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"search": "symbol"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"name": "properties"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"name": "std-properties"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_spec_remove",
+		"arguments": {
+			"kind": "property",
+			"name": "StrongPassword"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_generate",
+		"arguments": {},
+		"isError": false,
+		"via": "execute_code"
+	}
+]

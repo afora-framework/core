@@ -1,0 +1,496 @@
+[
+	{
+		"tool": "afora_catalog",
+		"arguments": {},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_read",
+		"arguments": {},
+		"isError": false
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"name": "agent-guide"
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"search": "strong password"
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"name": "std-use-cases"
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"search": "symbol"
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"search": "Password"
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"name": "auth"
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_schema",
+		"arguments": {
+			"kind": "useCase"
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_write",
+		"arguments": {
+			"spec": {
+				"version": 1,
+				"name": "ticketing",
+				"provider": "inMemory",
+				"properties": {
+					"Capacity": {
+						"base": "integer",
+						"with": {
+							"min": 1
+						}
+					}
+				},
+				"entities": {
+					"Organizer": {
+						"fields": {
+							"name": "text"
+						},
+						"plugins": [
+							"authenticatable"
+						]
+					},
+					"Event": {
+						"fields": {
+							"organizerId": "id",
+							"title": "text",
+							"slug": "slug",
+							"capacity": "Capacity"
+						},
+						"change": [
+							"title",
+							"capacity"
+						]
+					},
+					"Ticket": {
+						"fields": {
+							"eventId": "id",
+							"buyerEmail": "email"
+						}
+					}
+				},
+				"repositories": {
+					"Organizers": {
+						"entity": "Organizer",
+						"actions": [
+							"findById",
+							"findByEmail",
+							"create"
+						]
+					},
+					"Events": {
+						"entity": "Event",
+						"actions": [
+							"findById",
+							"findBySlug",
+							"create",
+							"update"
+						]
+					},
+					"Tickets": {
+						"entity": "Ticket",
+						"actions": [
+							"findById",
+							"create",
+							"count"
+						]
+					}
+				},
+				"exceptions": {
+					"EventSoldOut": {
+						"layer": "use-case",
+						"message": "The event is sold out."
+					}
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "useCase",
+			"name": "RegisterOrganizer",
+			"declaration": {
+				"generic": "register",
+				"repository": "Organizers",
+				"options": {
+					"as": "organizer"
+				},
+				"access": {
+					"public": true
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "useCase",
+			"name": "LoginOrganizer",
+			"declaration": {
+				"generic": "login",
+				"repository": "Organizers",
+				"options": {
+					"as": "organizer",
+					"token": {
+						"secret": {
+							"env": "JWT_SECRET"
+						}
+					}
+				},
+				"access": {
+					"public": true
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "useCase",
+			"name": "CreateEvent",
+			"declaration": {
+				"generic": "create",
+				"repository": "Events",
+				"options": {
+					"as": "event",
+					"owner": {
+						"key": "organizerId",
+						"context": "userId"
+					}
+				},
+				"access": {
+					"context": {
+						"userId": "subject"
+					}
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "useCase",
+			"name": "GetEvent",
+			"declaration": {
+				"generic": "get",
+				"repository": "Events",
+				"options": {
+					"as": "event",
+					"owner": {
+						"key": "organizerId",
+						"context": "userId"
+					}
+				},
+				"access": {
+					"context": {
+						"userId": "subject"
+					}
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "useCase",
+			"name": "UpdateEvent",
+			"declaration": {
+				"generic": "update",
+				"repository": "Events",
+				"options": {
+					"as": "event",
+					"owner": {
+						"key": "organizerId",
+						"context": "userId"
+					}
+				},
+				"access": {
+					"context": {
+						"userId": "subject"
+					}
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "useCase",
+			"name": "BuyTicket",
+			"declaration": {
+				"input": {
+					"fields": {
+						"eventId": "id",
+						"buyerEmail": "email"
+					}
+				},
+				"response": {
+					"fields": {
+						"ticket": "Ticket"
+					}
+				},
+				"access": {
+					"public": true
+				},
+				"dependencies": {
+					"events": "Events",
+					"tickets": "Tickets"
+				},
+				"errors": [
+					"UseCaseEntityNotFound",
+					"EventSoldOut"
+				],
+				"implementation": {
+					"steps": [
+						{
+							"find": "events.findById",
+							"args": [
+								"$input.eventId"
+							],
+							"as": "event"
+						},
+						{
+							"ensure": "exists",
+							"value": "$event",
+							"error": {
+								"core": "UseCaseEntityNotFound"
+							}
+						},
+						{
+							"find": "tickets.count",
+							"args": [
+								{
+									"where": {
+										"eventId": "$input.eventId"
+									}
+								}
+							],
+							"as": "sold"
+						},
+						{
+							"ensure": "lessThan",
+							"value": "$sold",
+							"other": "$event.capacity",
+							"error": "EventSoldOut"
+						},
+						{
+							"build": "Ticket",
+							"values": {
+								"eventId": "$input.eventId",
+								"buyerEmail": "$input.buyerEmail"
+							},
+							"as": "ticket"
+						},
+						{
+							"create": "tickets",
+							"value": "$ticket",
+							"as": "saved"
+						},
+						{
+							"return": {
+								"ticket": "$saved"
+							}
+						}
+					]
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "command",
+			"name": "Accounts",
+			"declaration": {
+				"useCases": {
+					"register": "RegisterOrganizer",
+					"login": "LoginOrganizer"
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "command",
+			"name": "Events",
+			"declaration": {
+				"context": {
+					"fields": {
+						"userId": "id?"
+					}
+				},
+				"useCases": {
+					"create": "CreateEvent",
+					"get": "GetEvent",
+					"update": "UpdateEvent"
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "command",
+			"name": "Tickets",
+			"declaration": {
+				"transaction": true,
+				"useCases": {
+					"buy": "BuyTicket"
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "command",
+			"name": "Organizing",
+			"declaration": {
+				"context": {
+					"fields": {
+						"userId": "id?"
+					}
+				},
+				"useCases": {
+					"create": "CreateEvent",
+					"get": "GetEvent",
+					"update": "UpdateEvent"
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "command",
+			"name": "Selling",
+			"declaration": {
+				"transaction": true,
+				"useCases": {
+					"buy": "BuyTicket"
+				}
+			}
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_spec_upsert",
+		"arguments": {
+			"kind": "output",
+			"name": "Api",
+			"declaration": {
+				"commands": [
+					"Accounts",
+					"Organizing",
+					"Selling"
+				],
+				"pipe": [
+					{
+						"sink": "hono",
+						"options": {
+							"basePath": "/api",
+							"route": {
+								"Accounts.register": {
+									"method": "post",
+									"path": "/organizers",
+									"status": 201
+								},
+								"Accounts.login": {
+									"method": "post",
+									"path": "/sessions",
+									"status": 200
+								},
+								"Organizing.create": {
+									"method": "post",
+									"path": "/events",
+									"status": 201
+								},
+								"Organizing.get": {
+									"method": "get",
+									"path": "/events/{id}",
+									"status": 200
+								},
+								"Organizing.update": {
+									"method": "patch",
+									"path": "/events/{id}",
+									"status": 200
+								},
+								"Selling.buy": {
+									"method": "post",
+									"path": "/events/{eventId}/tickets",
+									"status": 201
+								}
+							},
+							"docs": {
+								"path": "/openapi.json",
+								"info": {
+									"title": "Ticketing",
+									"version": "1.0.0"
+								}
+							},
+							"auth": {
+								"jwt": {
+									"secret": {
+										"env": "JWT_SECRET"
+									}
+								}
+							}
+						}
+					}
+				]
+			},
+			"generate": true
+		},
+		"isError": false
+	},
+	{
+		"tool": "afora_project",
+		"arguments": {},
+		"isError": false
+	}
+]

@@ -1,0 +1,111 @@
+{
+	"pricesAsOf": "2026-11-03",
+	"model": "claude-sonnet-5-5",
+	"usage": {
+		"requests": 9,
+		"inputTokens": 20,
+		"outputTokens": 5059,
+		"cacheWrite5mTokens": 69034,
+		"cacheWrite1hTokens": 0,
+		"cacheReadTokens": 614596
+	},
+	"costUsd": 0.284675,
+	"calls": [
+		{
+			"tool": "afora_catalog",
+			"request": 1,
+			"outputTokens": 7,
+			"resultTokens": 14074,
+			"resultFrom": "delta",
+			"costUsd": 0.045103
+		},
+		{
+			"tool": "afora_docs",
+			"request": 1,
+			"outputTokens": 72,
+			"resultTokens": 12234,
+			"resultFrom": "delta",
+			"costUsd": 0.039872
+		},
+		{
+			"tool": "afora_docs",
+			"request": 2,
+			"outputTokens": 402,
+			"resultTokens": 12796,
+			"resultFrom": "delta",
+			"costUsd": 0.04369
+		},
+		{
+			"tool": "afora_docs",
+			"request": 2,
+			"outputTokens": 302,
+			"resultTokens": 2597,
+			"resultFrom": "delta",
+			"costUsd": 0.011069
+		},
+		{
+			"tool": "afora_docs",
+			"request": 3,
+			"outputTokens": 45,
+			"resultTokens": 29795,
+			"resultFrom": "delta",
+			"costUsd": 0.08983
+		},
+		{
+			"tool": "afora_docs",
+			"request": 3,
+			"outputTokens": 59,
+			"resultTokens": 54,
+			"resultFrom": "delta",
+			"costUsd": 0.000757
+		},
+		{
+			"tool": "afora_docs",
+			"request": 4,
+			"outputTokens": 85,
+			"resultTokens": 3308,
+			"resultFrom": "delta",
+			"costUsd": 0.010444
+		},
+		{
+			"tool": "afora_docs",
+			"request": 4,
+			"outputTokens": 67,
+			"resultTokens": 12377,
+			"resultFrom": "delta",
+			"costUsd": 0.036563
+		},
+		{
+			"tool": "afora_docs",
+			"request": 5,
+			"outputTokens": 121,
+			"resultTokens": 859,
+			"resultFrom": "delta",
+			"costUsd": 0.003615
+		},
+		{
+			"tool": "afora_spec_write",
+			"request": 6,
+			"outputTokens": 3340,
+			"resultTokens": 93,
+			"resultFrom": "delta",
+			"costUsd": 0.033651
+		},
+		{
+			"tool": "afora_project",
+			"request": 7,
+			"outputTokens": 128,
+			"resultTokens": 2315,
+			"resultFrom": "delta",
+			"costUsd": 0.007299
+		},
+		{
+			"tool": "afora_generate",
+			"request": 8,
+			"outputTokens": 72,
+			"resultTokens": 219,
+			"resultFrom": "delta",
+			"costUsd": 0.001268
+		}
+	]
+}
