@@ -750,19 +750,30 @@ describe("the ownership checks (#423)", () => {
 	});
 
 	test('runs without "checks" in run.json are scored with the checks they were published with, and RESULTS.md is unchanged (#423)', async () => {
-		let committed = 0;
+		let withoutChecks = 0;
+		let withChecks = 0;
 		for (const parent of ["runs", "baseline/runs"]) {
 			for (const run of await readdir(parent)) {
-				if (!existsSync(join(parent, run, "run.json"))) continue;
-				committed++;
-				expect({
-					run,
-					checks: (await metaOf(join(parent, run))).checksVersion,
-				}).toEqual({ run, checks: 1 });
+				const file = join(parent, run, "run.json");
+				if (!existsSync(file)) continue;
+				const json = JSON.parse(await readFile(file, "utf8"));
+				const { checksVersion } = await metaOf(join(parent, run));
+				if (json.checks === undefined) {
+					withoutChecks++;
+					expect({ run, checks: checksVersion }).toEqual({ run, checks: 1 });
+				} else {
+					withChecks++;
+					expect({ run, checks: checksVersion }).toEqual({
+						run,
+						checks: json.checks,
+					});
+				}
 			}
 		}
 		expect(await readFile("eval/RESULTS.md", "utf8")).toContain(
-			`Checks: version 1 for ${committed} runs.`,
+			withChecks === 0
+				? `Checks: version 1 for ${withoutChecks} runs.`
+				: `Checks: version 1 for ${withoutChecks} runs, version 2 for ${withChecks} runs.`,
 		);
 
 		// the version a run.json names goes to the process that checks the run

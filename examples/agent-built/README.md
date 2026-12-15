@@ -6,13 +6,21 @@ So the example has three parts: a product brief, an app built from it through MC
 
 ## Status of the results
 
-**One scripted evaluation has been made: 60 runs, 15 per side and brief, all by Claude Sonnet 5.5, all in memory.** It ran in the [evaluation workflow](../../.github/workflows/eval-agent-built.yml) ([run 49359647447](https://github.com/afora-framework/core/actions/runs/49359647447)) on `dev` commit `fd8fe85`, with a plan fixed in [a comment on #325](https://github.com/afora-framework/core/issues/325#issuecomment-7709368960) before it was dispatched:
+**Two scripted evaluations have been made, all by Claude Sonnet 5.5, all in memory: the first with both sides (60 runs, 15 per side and brief), the second with the afora side only (30 runs, 15 per brief).** The first ran in the [evaluation workflow](../../.github/workflows/eval-agent-built.yml) ([run 49359647447](https://github.com/afora-framework/core/actions/runs/49359647447)) on `dev` commit `fd8fe85`, with a plan fixed in [a comment on #325](https://github.com/afora-framework/core/issues/325#issuecomment-7709368960) before it was dispatched:
 
 ```
 runs=15 models=claude-sonnet-5-5 briefs=2,3 db=memory effort=high max_turns=60
 ```
 
 Its measured cost was $20.43. Every run is committed as the workflow produced it, under `runs/2026-12-14T18-25-*` and `baseline/runs/2026-12-14T18-25-*`; none was added, dropped or repeated after the results were seen. The script restarts a run from scratch only on an API error, and no run was restarted: the workflow log shows 60 runs started and 60 finished, with no API error. A smoke run of one pair, made before to test the workflow, is not part of them. The transcripts (`transcript.jsonl`, 8.7 MB for the 60 runs) are not committed: each `run.json` keeps the SHA-256 of its transcript, and the files are published as a release asset, [agent-built-transcripts-2026-12-14.tar.gz](https://github.com/afora-framework/core/releases/download/eval-agent-built-2026-12-14/agent-built-transcripts-2026-12-14.tar.gz) (SHA-256 `dfa14e27abc6ce550c8df8362b670d9d71ea2fc73d12f63131cbe56dcebbd285`). See [Results](#results).
+
+The second evaluation is a confirmation run of the afora side on the code of 27.1.0-beta.5, after the fixes the first one led to: version 2 of the checks (#423), the guide and the `read_then_write_without_transaction` warning on `transaction: true` (#425), and the ordering operators of `ensure` (#426). The baseline does not use afora and was not run again; the comparison below uses the first evaluation's baseline runs. It ran in the same workflow ([run 49455377711](https://github.com/afora-framework/core/actions/runs/49455377711)) on branch `chore/eval-sides`, commit `6e1e980`, with a plan fixed in [a comment on #325](https://github.com/afora-framework/core/issues/325#issuecomment-7722328554) before it was dispatched:
+
+```
+runs=15 models=claude-sonnet-5-5 briefs=2,3 db=memory sides=afora effort=high max_turns=60
+```
+
+Its measured cost, from the usage in the transcripts, was $12.03 (the last request of each failed run is not in its transcript, so its usage is not counted). Every run is committed as the workflow produced it, under `runs/2026-12-15T03-*`, and scored with version 2 of the checks (`"checks": 2`); none was added, dropped or repeated after the results were seen. Two runs failed while they were made and are kept as failing runs (see [Results](#results)). The transcripts (5.0 MB for the 30 runs) are published as a release asset, [agent-built-transcripts-2026-12-15.tar.gz](https://github.com/afora-framework/core/releases/download/eval-agent-built-2026-12-15/agent-built-transcripts-2026-12-15.tar.gz) (SHA-256 `307d785bc3e95752da9358918b51c04bdf5981feb9c4756afc0490a5c613161c`). Each `run.json` keeps the SHA-256 of its transcript, except those of the two failed runs, which were written before the transcript and not again: brief 2 run 4 is `86261243d5e32013f6115c160b69fb656435db35ec9b45530de280857501199c`, brief 3 run 5 is `f5cdc6414432509aaf41edde22027b92c13781bbb77e4ee1a111a6e7a1fc3357`.
 
 Four earlier runs, two of each side, are Claude Code sessions (Claude Opus 5.5), not scripted: [`runs/claude-code-1`](runs/claude-code-1/prompts.md) (brief 1) and [`runs/claude-code-2`](runs/claude-code-2/prompts.md) (brief 2) call the MCP server one tool at a time, recorded in their `tool-calls.json`, and the baselines [`baseline/runs/claude-code-1`](baseline/runs/claude-code-1/prompts.md) and [`baseline/runs/claude-code-2`](baseline/runs/claude-code-2/prompts.md) were written by the same sessions. [eval/RESULTS.md](eval/RESULTS.md) keeps them apart from the scripted runs.
 
@@ -58,7 +66,9 @@ With `--db sqlite`, both sides keep their data in SQLite, and the brief says so 
 
 ## Results
 
-From [eval/RESULTS.md](eval/RESULTS.md), the scripted runs (Claude Sonnet 5.5, effort high, in memory, 15 runs per row; a cell is the runs in which every check of the invariant passed):
+### The first evaluation
+
+From [eval/RESULTS.md](eval/RESULTS.md), the scripted runs of 2026-12-14 (Claude Sonnet 5.5, effort high, in memory, 15 runs per row, version 1 of the checks; a cell is the runs in which every check of the invariant passed):
 
 | Brief | Side     | No sensitive value | Undeclared keys | Errors as problem+json | Unique keys | Ownership | Capacity under concurrent purchases | Every invariant |
 | ----- | -------- | ------------------ | --------------- | ---------------------- | ----------- | --------- | ----------------------------------- | --------------- |
@@ -82,10 +92,35 @@ Why the afora runs failed, from reading the specs and transcripts:
 - **Capacity under concurrent purchases: nothing tells the agent that a transaction closes the race.** Every afora run that held capacity set `transaction: true` on the command that sells tickets; 11 of the 12 that failed set it nowhere, and one set it on another command. The steps were often the same in passing and failing runs (count the tickets, compare with the capacity, create). Most failing runs said in their last message that two purchases at once could both succeed, and seven searched the docs for "transaction", but the guide says only that the flag runs each call in a transaction, and the one sentence saying the in-memory provider runs transactions one at a time is cut out of the search snippet. The passing runs set the flag as a guess (#425).
 - **Capacity under concurrent purchases: `ensure` has no ordering comparison.** As of the #325 runs, its operators were `exists`, `absent`, `equals`, `notEquals`, `true` and `false` (#426 adds `lessThan`, `atMost`, `atLeast` and `greaterThan`), so most runs wrote the sold-out check as `notEquals(count, capacity)`. Once a race has oversold, that check never refuses again, which is why 8 of the 12 failing runs also sell a ticket after the rush (#426).
 
+### The second evaluation
+
+The afora side again, on the code of 27.1.0-beta.5, scored with version 2 of the checks (Claude Sonnet 5.5, effort high, in memory, 15 runs per row). The baseline rows are the first evaluation's, scored with version 1 (re-scored without the faults of the check, its brief 3 is still 0/15 for every invariant, above).
+
+| Brief | Side                  | No sensitive value | Undeclared keys | Errors as problem+json | Unique keys | Ownership | Capacity under concurrent purchases | Every invariant |
+| ----- | --------------------- | ------------------ | --------------- | ---------------------- | ----------- | --------- | ----------------------------------- | --------------- |
+| 2     | afora (27.1.0-beta.5) | 14/15              | 14/15           | 14/15                  | 14/15       | 14/15     | 14/15                               | 14/15           |
+| 2     | baseline (first)      | 15/15              | 15/15           | 15/15                  | 15/15       | 15/15     | 15/15                               | 15/15           |
+| 3     | afora (27.1.0-beta.5) | 14/15              | 14/15           | 14/15                  | 14/15       | 14/15     | 14/15                               | 14/15           |
+| 3     | baseline (first)      | 15/15              | 0/15            | 15/15                  | 15/15       | 0/15      | 15/15                               | 0/15            |
+
+What the numbers say:
+
+- **afora held every invariant in 14 of 15 runs on each brief.** In the first evaluation it was 2/15 on brief 2 and 8/15 on brief 3 as measured, 10/15 and 8/15 re-scored without the faults of the check. Each 14/15 has a 95% Wilson interval of 70% to 99%.
+- **The one failure on each brief is a run that produced no app, not an invariant that broke.** Brief 2 run 4 and brief 3 run 5 stopped on their fourth request, before any spec was written: the model sent a spec whose JSON did not parse, so the SDK threw (`Unable to parse tool parameter JSON from model`) and the run ended with the error in its `run.json`. The script makes a run again only on an API error, so these are kept and fail every invariant, as the rules say. In both, the spec was complete (about 4.4 KB, 116 and 117 lines) and had one JavaScript expression in place of a JSON value, `"errors": [{ ... }].length ? ["UseCaseEntityNotFound", "EventSoldOut"] : []`. Every one of the 28 runs that produced an app held all six invariants.
+- **Against the baseline:** on brief 2, which lists every guarantee, the baseline held every invariant in 15 of 15 runs and afora in 14 of 15; on brief 3, which does not list them, afora held every invariant in 14 of 15 and the baseline in 0 of 15 (no baseline run rejected undeclared keys). The baseline ran on `fd8fe85` and was scored with version 1 of the checks, the afora side on `6e1e980` with version 2; RESULTS.md keeps them on separate rows.
+
+What changed in the specs, from the 28 that were written (`afora.json` of each run):
+
+- **All 28 set `transaction: true` on the command that holds the selling use case,** from their first `afora_spec_write`; one also set it on a second command. In the first evaluation, 11 of the 12 runs that failed capacity set it nowhere. The two specs that did not parse had it as well.
+- **All 28 wrote the sold-out check with `ensure` `lessThan`**, the number of tickets sold against the capacity of the event, which keeps refusing after an oversell. None used `notEquals`. The two specs that did not parse used `lessThan` too.
+- **The warning of #425 (`read_then_write_without_transaction`) never appeared.** The results of `afora_spec_write` and `afora_generate` carried an empty `warnings` in every run, which is what a spec that already sets the flag gives. So this run does not show whether the warning changes what an agent writes. The guide, which every run has in its system prompt, now says that a use case which reads and then writes on what it read is not safe under concurrent calls unless its command sets `transaction: true`, and what each provider isolates (#425); this run does not tell apart what the guide, the warning or the new operators each changed.
+- **All 28 declared ownership with the `owner` option of the standard use cases, none with the `ownable` plugin.**
+
 What the numbers do not say:
 
-- **The sample is narrow:** one model (Claude Sonnet 5.5), one database (in memory), 15 runs per cell. The intervals are wide; with 15 runs a 2/15 is anywhere from 4% to 38%. Opus and SQLite are planned in #415.
-- **On the in-memory database, capacity under concurrent purchases measures whether the agent set `transaction: true`.** The in-memory provider runs transactions one at a time, which is what makes the passing runs hold. The same spec on `@afora/drizzle` (read committed) or DynamoDB is not shown to hold by this run.
+- **The sample is narrow:** one model (Claude Sonnet 5.5), one database (in memory), 15 runs per cell. The intervals are wide; with 15 runs a 2/15 is anywhere from 4% to 38%, and a 14/15 from 70% to 99%. The second evaluation is the same narrow sample, made once. Opus and SQLite are planned in #415.
+- **On the in-memory database, capacity under concurrent purchases measures whether the agent set `transaction: true`.** The in-memory provider runs transactions one at a time, which is what makes the passing runs hold. The same spec on `@afora/drizzle` (read committed) or DynamoDB is not shown to hold by either evaluation.
+- **The second evaluation ran only the afora side.** Its comparison with the baseline is across two runs of the workflow and two versions of the checks, not a paired run.
 - **Brief 3 does not state the capacity requirement as brief 2 does** ("an event never sells more tickets than its capacity"); it says only "once every seat of an event is taken, it is sold out", and is checked with the same invariant. Neither brief says that purchases may come at once.
 
 ## Limitations
