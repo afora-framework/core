@@ -1581,7 +1581,8 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 						"unknown_exception",
 						'ensure.error must name a declared exception or a core one (a string, or { "core": "Name" }).',
 						"error",
-						{ name, among: exceptionNames(scope) },
+						// Only what passes: an exception the use case lists in its errors.
+						{ name, among: ctx.errors },
 					);
 				} else if (!ctx.errors.includes(name)) {
 					fail(

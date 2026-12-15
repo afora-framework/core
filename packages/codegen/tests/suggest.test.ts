@@ -182,6 +182,80 @@ describe("an issue carries the fix when it is one name", () => {
 	});
 });
 
+describe("a suggestion is only a name that would pass", () => {
+	const getUser = (
+		fields: Record<string, unknown>,
+		steps: unknown[],
+		errors: string[] = ["UserMissing"],
+	) => ({
+		...base,
+		useCases: {
+			Get: {
+				input: { fields: { id: "id" } },
+				response: { fields: { user: "User" } },
+				...fields,
+				errors,
+				implementation: { steps },
+			},
+		},
+	});
+	const found = [{ find: "users.findById", args: ["$input.id"], as: "user" }];
+
+	test("a field type: across Std properties and declared types, only by case", () => {
+		// `Emal` is one edit from the Std `email`, but differs in more than case.
+		expect(
+			suggestions({
+				...base,
+				entities: {
+					User: { fields: { email: "Emal" }, unique: ["email"] },
+				},
+			}),
+		).toEqual([]);
+	});
+
+	test("$context only when the use case declares a context", () => {
+		expect(
+			suggestions(
+				getUser({ dependencies: { users: "Users" } }, [
+					...found,
+					{ return: { user: "$contxt.user" } },
+				]),
+			),
+		).toEqual([]);
+	});
+
+	test("a dependency: only a use case, a repository, an environment, a service or Logger", () => {
+		// `Adress` is one edit from the blueprint `Address`, which is not a dependency.
+		expect(
+			suggestions(
+				getUser({ dependencies: { users: "Users", home: "Adress" } }, [
+					...found,
+					{ return: { user: "$user" } },
+				]),
+			),
+		).toEqual([]);
+	});
+
+	test("ensure.error: only an exception the use case lists in its errors", () => {
+		const ensure = (errors: string[]) =>
+			suggestions(
+				getUser(
+					{ dependencies: { users: "Users" } },
+					[
+						...found,
+						{ ensure: "exists", value: "$user", error: "UserMisin" },
+						{ return: { user: "$user" } },
+					],
+					errors,
+				),
+			);
+		expect(ensure([])).toEqual([]);
+		expect(ensure(["UserMissing"])).toEqual([
+			"unknown_exception @ useCases.Get.implementation.steps.1.error -> UserMissing",
+		]);
+	});
+});
+
 describe("the repository actions come from the catalog", () => {
 	test("the keyless actions are the catalog's, findById and the keyed ones aside", () => {
 		expect([...KEYLESS_REPOSITORY_ACTIONS]).toEqual(
