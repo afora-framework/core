@@ -1,0 +1,826 @@
+[
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "index"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "useCases"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "stages"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "properties"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "coreExceptions"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"name": "agent-guide"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "repositoryActions"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "ensureKinds"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"name": "std-use-cases"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"search": "hono statuses"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"name": "password"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_catalog",
+		"arguments": {
+			"section": "recordPlugins"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"search": "password rules"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"search": "@afora/hono"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_docs",
+		"arguments": {
+			"name": "packages/hono"
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_spec_write",
+		"arguments": {
+			"spec": {
+				"version": 1,
+				"name": "ticketing",
+				"output": {
+					"dir": "src/domain"
+				},
+				"provider": "inMemory",
+				"properties": {
+					"Capacity": {
+						"base": "integer",
+						"with": {
+							"min": 1
+						}
+					}
+				},
+				"entities": {
+					"Organizer": {
+						"fields": {
+							"name": "text"
+						},
+						"plugins": [
+							"authenticatable"
+						]
+					},
+					"Event": {
+						"fields": {
+							"title": "text",
+							"slug": "slug",
+							"capacity": "Capacity",
+							"organizerId": "id"
+						},
+						"change": [
+							"title",
+							"capacity"
+						]
+					},
+					"Ticket": {
+						"fields": {
+							"eventId": "id",
+							"buyerEmail": "email"
+						}
+					}
+				},
+				"repositories": {
+					"Organizers": {
+						"entity": "Organizer",
+						"actions": [
+							"findById",
+							"findByEmail",
+							"create"
+						]
+					},
+					"Events": {
+						"entity": "Event",
+						"actions": [
+							"findById",
+							"findBySlug",
+							"create",
+							"update"
+						]
+					},
+					"Tickets": {
+						"entity": "Ticket",
+						"actions": [
+							"findById",
+							"create",
+							"count",
+							"findManyByEventId"
+						]
+					}
+				},
+				"exceptions": {
+					"EventSoldOut": {
+						"layer": "use-case",
+						"message": "The event is sold out."
+					}
+				},
+				"useCases": {
+					"RegisterOrganizer": {
+						"generic": "register",
+						"repository": "Organizers",
+						"options": {
+							"as": "organizer"
+						},
+						"access": {
+							"public": true
+						}
+					},
+					"LoginOrganizer": {
+						"generic": "login",
+						"repository": "Organizers",
+						"options": {
+							"as": "organizer",
+							"token": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						},
+						"access": {
+							"public": true
+						}
+					},
+					"CreateEvent": {
+						"generic": "create",
+						"repository": "Events",
+						"options": {
+							"as": "event",
+							"owner": {
+								"key": "organizerId",
+								"context": "userId"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						}
+					},
+					"GetEvent": {
+						"generic": "get",
+						"repository": "Events",
+						"options": {
+							"as": "event",
+							"owner": {
+								"key": "organizerId",
+								"context": "userId"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						}
+					},
+					"UpdateEvent": {
+						"generic": "update",
+						"repository": "Events",
+						"options": {
+							"as": "event",
+							"owner": {
+								"key": "organizerId",
+								"context": "userId"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						}
+					},
+					"BuyTicket": {
+						"input": {
+							"fields": {
+								"eventId": "id",
+								"buyerEmail": "email"
+							}
+						},
+						"response": {
+							"fields": {
+								"ticket": "Ticket"
+							}
+						},
+						"dependencies": {
+							"events": "Events",
+							"tickets": "Tickets"
+						},
+						"errors": [
+							"UseCaseEntityNotFound",
+							"EventSoldOut"
+						],
+						"access": {
+							"public": true
+						},
+						"implementation": {
+							"steps": [
+								{
+									"find": "events.findById",
+									"args": [
+										"$input.eventId"
+									],
+									"as": "event"
+								},
+								{
+									"ensure": "exists",
+									"value": "$event",
+									"error": "UseCaseEntityNotFound"
+								},
+								{
+									"find": "tickets.count",
+									"args": [
+										{
+											"where": {
+												"eventId": "$input.eventId"
+											}
+										}
+									],
+									"as": "sold"
+								},
+								{
+									"ensure": "lessThan",
+									"value": "$sold",
+									"other": "$event.capacity",
+									"error": "EventSoldOut"
+								},
+								{
+									"build": "Ticket",
+									"values": {
+										"eventId": "$input.eventId",
+										"buyerEmail": "$input.buyerEmail"
+									},
+									"as": "ticket"
+								},
+								{
+									"create": "tickets",
+									"value": "$ticket",
+									"as": "saved"
+								},
+								{
+									"return": {
+										"ticket": "$saved"
+									}
+								}
+							]
+						}
+					}
+				},
+				"commands": {
+					"Organizers": {
+						"context": {
+							"fields": {
+								"userId": "id?"
+							}
+						},
+						"useCases": {
+							"register": "RegisterOrganizer"
+						}
+					},
+					"Sessions": {
+						"context": {
+							"fields": {
+								"userId": "id?"
+							}
+						},
+						"useCases": {
+							"login": "LoginOrganizer"
+						}
+					},
+					"Events": {
+						"context": {
+							"fields": {
+								"userId": "id?"
+							}
+						},
+						"useCases": {
+							"create": "CreateEvent",
+							"get": "GetEvent",
+							"update": "UpdateEvent"
+						}
+					},
+					"Tickets": {
+						"transaction": true,
+						"useCases": {
+							"buy": "BuyTicket"
+						}
+					}
+				},
+				"outputs": {
+					"Api": {
+						"commands": [
+							"Organizers",
+							"Sessions",
+							"Events",
+							"Tickets"
+						],
+						"statuses": {
+							"UseCaseInvalidCredentials": 401,
+							"UseCaseEntityConflict": 409,
+							"RepositoryUniqueViolation": 409,
+							"UseCaseEntityNotFound": 404,
+							"EventSoldOut": 422,
+							"Unauthenticated": 401,
+							"Forbidden": 403
+						},
+						"pipe": [
+							{
+								"sink": "hono",
+								"options": {
+									"basePath": "/api",
+									"route": {
+										"Organizers.register": {
+											"method": "post",
+											"path": "/organizers",
+											"status": 201
+										},
+										"Sessions.login": {
+											"method": "post",
+											"path": "/sessions",
+											"status": 200
+										},
+										"Events.create": {
+											"method": "post",
+											"path": "/events",
+											"status": 201
+										},
+										"Events.get": {
+											"method": "get",
+											"path": "/events/{id}",
+											"status": 200
+										},
+										"Events.update": {
+											"method": "patch",
+											"path": "/events/{id}",
+											"status": 200
+										},
+										"Tickets.buy": {
+											"method": "post",
+											"path": "/events/{eventId}/tickets",
+											"status": 201
+										}
+									},
+									"docs": {
+										"path": "/openapi.json",
+										"info": {
+											"title": "Ticketing",
+											"version": "3.0.0"
+										}
+									},
+									"auth": {
+										"jwt": {
+											"secret": {
+												"env": "JWT_SECRET"
+											}
+										}
+									}
+								}
+							}
+						]
+					}
+				}
+			},
+			"generate": true
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_spec_write",
+		"arguments": {
+			"spec": {
+				"version": 1,
+				"name": "ticketing",
+				"output": {
+					"dir": "src/domain"
+				},
+				"provider": "inMemory",
+				"properties": {
+					"Capacity": {
+						"base": "integer",
+						"with": {
+							"min": 1
+						}
+					}
+				},
+				"entities": {
+					"Organizer": {
+						"fields": {
+							"name": "text"
+						},
+						"plugins": [
+							"authenticatable"
+						]
+					},
+					"Event": {
+						"fields": {
+							"title": "text",
+							"slug": "slug",
+							"capacity": "Capacity",
+							"organizerId": "id"
+						},
+						"change": [
+							"title",
+							"capacity"
+						]
+					},
+					"Ticket": {
+						"fields": {
+							"eventId": "id",
+							"buyerEmail": "email"
+						}
+					}
+				},
+				"repositories": {
+					"Organizers": {
+						"entity": "Organizer",
+						"actions": [
+							"findById",
+							"findByEmail",
+							"create"
+						]
+					},
+					"Events": {
+						"entity": "Event",
+						"actions": [
+							"findById",
+							"findBySlug",
+							"create",
+							"update"
+						]
+					},
+					"Tickets": {
+						"entity": "Ticket",
+						"actions": [
+							"findById",
+							"create",
+							"count",
+							"findManyByEventId"
+						]
+					}
+				},
+				"exceptions": {
+					"EventSoldOut": {
+						"layer": "use-case",
+						"message": "The event is sold out."
+					}
+				},
+				"useCases": {
+					"RegisterOrganizer": {
+						"generic": "register",
+						"repository": "Organizers",
+						"options": {
+							"as": "organizer"
+						},
+						"access": {
+							"public": true
+						}
+					},
+					"LoginOrganizer": {
+						"generic": "login",
+						"repository": "Organizers",
+						"options": {
+							"as": "organizer",
+							"token": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						},
+						"access": {
+							"public": true
+						}
+					},
+					"CreateEvent": {
+						"generic": "create",
+						"repository": "Events",
+						"options": {
+							"as": "event",
+							"owner": {
+								"key": "organizerId",
+								"context": "userId"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						}
+					},
+					"GetEvent": {
+						"generic": "get",
+						"repository": "Events",
+						"options": {
+							"as": "event",
+							"owner": {
+								"key": "organizerId",
+								"context": "userId"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						}
+					},
+					"UpdateEvent": {
+						"generic": "update",
+						"repository": "Events",
+						"options": {
+							"as": "event",
+							"owner": {
+								"key": "organizerId",
+								"context": "userId"
+							}
+						},
+						"access": {
+							"context": {
+								"userId": "subject"
+							}
+						}
+					},
+					"BuyTicket": {
+						"input": {
+							"fields": {
+								"eventId": "id",
+								"buyerEmail": "email"
+							}
+						},
+						"response": {
+							"fields": {
+								"ticket": "Ticket"
+							}
+						},
+						"dependencies": {
+							"events": "Events",
+							"tickets": "Tickets"
+						},
+						"errors": [
+							"UseCaseEntityNotFound",
+							"EventSoldOut"
+						],
+						"access": {
+							"public": true
+						},
+						"implementation": {
+							"steps": [
+								{
+									"find": "events.findById",
+									"args": [
+										"$input.eventId"
+									],
+									"as": "event"
+								},
+								{
+									"ensure": "exists",
+									"value": "$event",
+									"error": "UseCaseEntityNotFound"
+								},
+								{
+									"find": "tickets.count",
+									"args": [
+										{
+											"where": {
+												"eventId": "$input.eventId"
+											}
+										}
+									],
+									"as": "sold"
+								},
+								{
+									"ensure": "lessThan",
+									"value": "$sold",
+									"other": "$event.capacity",
+									"error": "EventSoldOut"
+								},
+								{
+									"build": "Ticket",
+									"values": {
+										"eventId": "$input.eventId",
+										"buyerEmail": "$input.buyerEmail"
+									},
+									"as": "ticket"
+								},
+								{
+									"create": "tickets",
+									"value": "$ticket",
+									"as": "saved"
+								},
+								{
+									"return": {
+										"ticket": "$saved"
+									}
+								}
+							]
+						}
+					}
+				},
+				"commands": {
+					"OrganizerAccounts": {
+						"context": {
+							"fields": {
+								"userId": "id?"
+							}
+						},
+						"useCases": {
+							"register": "RegisterOrganizer"
+						}
+					},
+					"Sessions": {
+						"context": {
+							"fields": {
+								"userId": "id?"
+							}
+						},
+						"useCases": {
+							"login": "LoginOrganizer"
+						}
+					},
+					"EventManagement": {
+						"context": {
+							"fields": {
+								"userId": "id?"
+							}
+						},
+						"useCases": {
+							"create": "CreateEvent",
+							"get": "GetEvent",
+							"update": "UpdateEvent"
+						}
+					},
+					"TicketSales": {
+						"transaction": true,
+						"useCases": {
+							"buy": "BuyTicket"
+						}
+					}
+				},
+				"outputs": {
+					"Api": {
+						"commands": [
+							"OrganizerAccounts",
+							"Sessions",
+							"EventManagement",
+							"TicketSales"
+						],
+						"statuses": {
+							"UseCaseInvalidCredentials": 401,
+							"UseCaseEntityConflict": 409,
+							"RepositoryUniqueViolation": 409,
+							"UseCaseEntityNotFound": 404,
+							"EventSoldOut": 422,
+							"Unauthenticated": 401,
+							"Forbidden": 403
+						},
+						"pipe": [
+							{
+								"sink": "hono",
+								"options": {
+									"basePath": "/api",
+									"route": {
+										"OrganizerAccounts.register": {
+											"method": "post",
+											"path": "/organizers",
+											"status": 201
+										},
+										"Sessions.login": {
+											"method": "post",
+											"path": "/sessions",
+											"status": 200
+										},
+										"EventManagement.create": {
+											"method": "post",
+											"path": "/events",
+											"status": 201
+										},
+										"EventManagement.get": {
+											"method": "get",
+											"path": "/events/{id}",
+											"status": 200
+										},
+										"EventManagement.update": {
+											"method": "patch",
+											"path": "/events/{id}",
+											"status": 200
+										},
+										"TicketSales.buy": {
+											"method": "post",
+											"path": "/events/{eventId}/tickets",
+											"status": 201
+										}
+									},
+									"docs": {
+										"path": "/openapi.json",
+										"info": {
+											"title": "Ticketing",
+											"version": "3.0.0"
+										}
+									},
+									"auth": {
+										"jwt": {
+											"secret": {
+												"env": "JWT_SECRET"
+											}
+										}
+									}
+								}
+							}
+						]
+					}
+				}
+			},
+			"generate": true
+		},
+		"isError": false,
+		"via": "execute_code"
+	},
+	{
+		"tool": "afora_generate",
+		"arguments": {},
+		"isError": false,
+		"via": "execute_code"
+	}
+]
