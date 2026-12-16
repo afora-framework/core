@@ -1,0 +1,1 @@
+{"brief":2,"db":"memory","checks":2,"model":"claude-sonnet-5-5","effort":"high","scripted":true,"stop":"end_turn","transcriptSha256":"363e7d96835d7d4fa28d954e82e1c004965e6396b04e8875cf1d83b478f357fb","aforaVersion":"27.1.0-beta.5","usage":{"requests":6,"inputTokens":14,"outputTokens":9584,"cacheWrite5mTokens":11114,"cacheWrite1hTokens":0,"cacheReadTokens":38467},"costUsd":0.1275}
