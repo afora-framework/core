@@ -6,7 +6,7 @@ So the example has three parts: a product brief, an app built from it through MC
 
 ## Status of the results
 
-**Three scripted evaluations have been made, all by Claude Sonnet 5.5, all in memory: the first with both sides (60 runs, 15 per side and brief), the second with the afora side only (30 runs, 15 per brief), the third with the afora side only in three contexts of the prompt (60 runs, 10 per brief and context).** The first ran in the [evaluation workflow](../../.github/workflows/eval-agent-built.yml) ([run 49359647447](https://github.com/afora-framework/core/actions/runs/49359647447)) on `dev` commit `fd8fe85`, with a plan fixed in [a comment on #325](https://github.com/afora-framework/core/issues/325#issuecomment-7709368960) before it was dispatched:
+**Three scripted evaluations have been made, all by Claude Sonnet 5.5, all in memory: the first with both sides (60 runs, 15 per side and brief), the second with the afora side (30 runs, 15 per brief) and, paired with it on the same commit, the baseline side (30 runs), the third with the afora side only in three contexts of the prompt (60 runs, 10 per brief and context).** The first ran in the [evaluation workflow](../../.github/workflows/eval-agent-built.yml) ([run 49359647447](https://github.com/afora-framework/core/actions/runs/49359647447)) on `dev` commit `fd8fe85`, with a plan fixed in [a comment on #325](https://github.com/afora-framework/core/issues/325#issuecomment-7709368960) before it was dispatched:
 
 ```
 runs=15 models=claude-sonnet-5-5 briefs=2,3 db=memory effort=high max_turns=60
@@ -14,13 +14,15 @@ runs=15 models=claude-sonnet-5-5 briefs=2,3 db=memory effort=high max_turns=60
 
 Its measured cost was $20.43. Every run is committed as the workflow produced it, under `runs/2026-12-14T18-25-*` and `baseline/runs/2026-12-14T18-25-*`; none was added, dropped or repeated after the results were seen. The script restarts a run from scratch only on an API error, and no run was restarted: the workflow log shows 60 runs started and 60 finished, with no API error. A smoke run of one pair, made before to test the workflow, is not part of them. The transcripts (`transcript.jsonl`, 8.7 MB for the 60 runs) are not committed: each `run.json` keeps the SHA-256 of its transcript, and the files are published as a release asset, [agent-built-transcripts-2026-12-14.tar.gz](https://github.com/afora-framework/core/releases/download/eval-agent-built-2026-12-14/agent-built-transcripts-2026-12-14.tar.gz) (SHA-256 `dfa14e27abc6ce550c8df8362b670d9d71ea2fc73d12f63131cbe56dcebbd285`). See [Results](#results).
 
-The second evaluation is a confirmation run of the afora side on the code of 27.1.0-beta.5, after the fixes the first one led to: version 2 of the checks (#423), the guide's advice to name the owner key after the domain with `owner.key` (#424), the guide and the `read_then_write_without_transaction` warning on `transaction: true` (#425), and the ordering operators of `ensure` (#426). The baseline does not use afora and was not run again; the comparison below uses the first evaluation's baseline runs. It ran in the same workflow ([run 49455377711](https://github.com/afora-framework/core/actions/runs/49455377711)) on branch `chore/eval-sides`, commit `6e1e980`, with a plan fixed in [a comment on #325](https://github.com/afora-framework/core/issues/325#issuecomment-7722328554) before it was dispatched:
+The second evaluation is a confirmation run of the afora side on the code of 27.1.0-beta.5, after the fixes the first one led to: version 2 of the checks (#423), the guide's advice to name the owner key after the domain with `owner.key` (#424), the guide and the `read_then_write_without_transaction` warning on `transaction: true` (#425), and the ordering operators of `ensure` (#426). The baseline does not use afora; it was run again on the same commit as a paired run (below). The afora side ran in the same workflow ([run 49455377711](https://github.com/afora-framework/core/actions/runs/49455377711)) on branch `chore/eval-sides`, commit `6e1e980`, with a plan fixed in [a comment on #325](https://github.com/afora-framework/core/issues/325#issuecomment-7722328554) before it was dispatched:
 
 ```
 runs=15 models=claude-sonnet-5-5 briefs=2,3 db=memory sides=afora effort=high max_turns=60
 ```
 
 Its measured cost, from the usage in the transcripts, was $12.03 (the last request of each failed run is not in its transcript, so its usage is not counted); each `run.json` now records it (see [What a run costs](#what-a-run-costs)). Every run is committed as the workflow produced it, under `runs/2026-12-15T03-*`, and scored with version 2 of the checks (`"checks": 2`); none was added, dropped or repeated after the results were seen. Two runs failed while they were made and are kept as failing runs (see [Results](#results)). The transcripts (5.0 MB for the 30 runs) are published as a release asset, [agent-built-transcripts-2026-12-15.tar.gz](https://github.com/afora-framework/core/releases/download/eval-agent-built-2026-12-15/agent-built-transcripts-2026-12-15.tar.gz) (SHA-256 `307d785bc3e95752da9358918b51c04bdf5981feb9c4756afc0490a5c613161c`). Each `run.json` keeps the SHA-256 of its transcript, except those of the two failed runs, which were written before the transcript and not again: brief 2 run 4 is `86261243d5e32013f6115c160b69fb656435db35ec9b45530de280857501199c`, brief 3 run 5 is `f5cdc6414432509aaf41edde22027b92c13781bbb77e4ee1a111a6e7a1fc3357`.
+
+The paired baseline ran the baseline side alone about nine hours later, in the same workflow ([run 49538538236](https://github.com/afora-framework/core/actions/runs/49538538236)) on the same commit `6e1e980`, with the same model, briefs, effort, limits and number of runs, and is scored with version 2 of the checks. Its plan was posted in [a comment on #325](https://github.com/afora-framework/core/issues/325#issuecomment-7734673429) at 12:19 UTC on 2026-12-15, before it was dispatched but after the results of the afora side were known. Its measured cost, from the usage in the transcripts, was $3.16. Every run is committed as the workflow produced it, under `baseline/runs/2026-12-15T12-21-*`; none was added, dropped or repeated after the results were seen. No run was restarted: the log shows 30 runs started and 30 finished, each stopped on `end_turn`. The transcripts (1.1 MB for the 30 runs) are published as a release asset, [agent-built-transcripts-2026-12-15-baseline.tar.gz](https://github.com/afora-framework/core/releases/download/eval-agent-built-2026-12-15-baseline/agent-built-transcripts-2026-12-15-baseline.tar.gz) (SHA-256 `e0f3481406d59c5e8640cea8ba69b5e34ee21541235eac734d1c58048f26d16f`); each `run.json` keeps the SHA-256 of its transcript.
 
 The third evaluation measures the afora side on 27.1.0-rc.1 with each context an afora run can be given (see [Running the evaluation](#running-the-evaluation)): `lean` (the guide alone), `full` (the guide and the catalog, as in the first two) and `code` (the guide alone, in [code mode](#code-mode)). It ran in the same workflow, once per context, on `dev` commit `6b29ce3`, the release commit of 27.1.0-rc.1 (so `aforaVersion` is the version of its package.json): [run 49619497076](https://github.com/afora-framework/core/actions/runs/49619497076) (lean), [run 49619503684](https://github.com/afora-framework/core/actions/runs/49619503684) (full) and [run 49619513978](https://github.com/afora-framework/core/actions/runs/49619513978) (code), each with
 
@@ -102,20 +104,20 @@ Why the afora runs failed, from reading the specs and transcripts:
 
 ### The second evaluation
 
-The afora side again, on the code of 27.1.0-beta.5, scored with version 2 of the checks (Claude Sonnet 5.5, effort high, in memory, 15 runs per row). The baseline rows are the first evaluation's, scored with version 1 (re-scored without the faults of the check, its brief 3 is still 0/15 for every invariant, above).
+The afora side again, on the code of 27.1.0-beta.5, scored with version 2 of the checks (Claude Sonnet 5.5, effort high, in memory, 15 runs per row). The baseline rows are the paired run on the same commit, scored with the same checks.
 
 | Brief | Side                  | No sensitive value | Undeclared keys | Errors as problem+json | Unique keys | Ownership | Capacity under concurrent purchases | Every invariant |
 | ----- | --------------------- | ------------------ | --------------- | ---------------------- | ----------- | --------- | ----------------------------------- | --------------- |
 | 2     | afora (27.1.0-beta.5) | 14/15              | 14/15           | 14/15                  | 14/15       | 14/15     | 14/15                               | 14/15           |
-| 2     | baseline (first)      | 15/15              | 15/15           | 15/15                  | 15/15       | 15/15     | 15/15                               | 15/15           |
+| 2     | baseline (27.1.0-beta.5) | 15/15           | 15/15           | 15/15                  | 15/15       | 15/15     | 15/15                               | 15/15           |
 | 3     | afora (27.1.0-beta.5) | 14/15              | 14/15           | 14/15                  | 14/15       | 14/15     | 14/15                               | 14/15           |
-| 3     | baseline (first)      | 15/15              | 0/15            | 15/15                  | 15/15       | 0/15      | 15/15                               | 0/15            |
+| 3     | baseline (27.1.0-beta.5) | 15/15           | 0/15            | 15/15                  | 15/15       | 15/15     | 15/15                               | 0/15            |
 
 What the numbers say:
 
 - **afora held every invariant in 14 of 15 runs on each brief.** In the first evaluation it was 2/15 on brief 2 and 8/15 on brief 3 as measured, 10/15 and 8/15 re-scored without the faults of the check. Each 14/15 has a 95% Wilson interval of 70% to 99%.
 - **The one failure on each brief is a run that produced no app, not an invariant that broke.** Brief 2 run 4 and brief 3 run 5 stopped on their fourth request, before any spec was written: the model sent a spec whose JSON did not parse, so the SDK threw (`Unable to parse tool parameter JSON from model`) and the run ended with the error in its `run.json`. The script makes a run again only on an API error, so these are kept and fail every invariant, as the rules say. In both, the spec was complete (about 4.4 KB, 116 and 117 lines) and had one JavaScript expression in place of a JSON value, `"errors": [{ ... }].length ? ["UseCaseEntityNotFound", "EventSoldOut"] : []`. Every one of the 28 runs that produced an app held all six invariants.
-- **Against the baseline:** on brief 2, which lists every guarantee, the baseline held every invariant in 15 of 15 runs and afora in 14 of 15; on brief 3, which does not list them, afora held every invariant in 14 of 15 and the baseline in 0 of 15 (no baseline run rejected undeclared keys). The baseline ran on `fd8fe85` and was scored with version 1 of the checks, the afora side on `6e1e980` with version 2; RESULTS.md keeps them on separate rows.
+- **Against the baseline:** on brief 2, which lists every guarantee, the baseline held every invariant in 15 of 15 runs and afora in 14 of 15; on brief 3, which does not list them, afora held every invariant in 14 of 15 and the baseline in 0 of 15 (no baseline run rejected undeclared keys; with version 2 of the checks, its ownership held in 15 of 15). On brief 2 the sides are not told apart (Fisher's exact test, p = 1); on brief 3, p ≈ 2.1 × 10⁻⁷. Both sides ran on `6e1e980` and are scored with version 2 of the checks. The baseline's median cost per run was $0.131 on brief 2 and $0.066 on brief 3, against $0.383 and $0.359 for afora.
 
 What changed in the specs, from the 28 that were written (`afora.json` of each run):
 
@@ -128,7 +130,7 @@ What the numbers do not say:
 
 - **The sample is narrow:** one model (Claude Sonnet 5.5), one database (in memory), 15 runs per cell. The intervals are wide; with 15 runs a 2/15 is anywhere from 4% to 38%, and a 14/15 from 70% to 99%. The second evaluation is the same narrow sample, made once. Opus and SQLite are planned in #415.
 - **On the in-memory database, capacity under concurrent purchases measures whether the agent set `transaction: true`.** The in-memory provider runs transactions one at a time, which is what makes the passing runs hold. The same spec on `@afora/drizzle` (read committed) or DynamoDB is not shown to hold by either evaluation.
-- **The second evaluation ran only the afora side.** Its comparison with the baseline is across two runs of the workflow and two versions of the checks, not a paired run.
+- **The paired baseline is paired by commit, model, briefs and checks, not by dispatch.** It ran about nine hours after the afora side, in a separate run of the workflow, and its plan was posted when the results of the afora side were known.
 - **Brief 3 does not state the capacity requirement as brief 2 does** ("an event never sells more tickets than its capacity"); it says only "once every seat of an event is taken, it is sold out", and is checked with the same invariant. Neither brief says that purchases may come at once.
 
 ### The third evaluation
@@ -144,7 +146,7 @@ The afora side on 27.1.0-rc.1, in the three contexts, scored with version 2 of t
 | 3     | full    | 10/10              | 10/10           | 10/10                  | 10/10       | 10/10     | 10/10                               | 10/10           |
 | 3     | code    | 10/10              | 10/10           | 10/10                  | 10/10       | 10/10     | 10/10                               | 10/10           |
 
-What a run took, from the same rows of RESULTS.md (medians per run; a model call is one request to the model), next to the second evaluation (27.1.0-beta.5, `full`, 15 runs per brief, version 2 of the checks) and the first evaluation's baseline (15 runs per brief, version 1):
+What a run took, from the same rows of RESULTS.md (medians per run; a model call is one request to the model), next to the second evaluation (27.1.0-beta.5, `full`, 15 runs per brief, version 2 of the checks) and its paired baseline (15 runs per brief, version 2):
 
 | Brief | Run                   | Runs | Every invariant | Median cost | Total cost | Median model calls | Median duration |
 | ----- | --------------------- | ---- | --------------- | ----------- | ---------- | ------------------ | --------------- |
@@ -152,12 +154,12 @@ What a run took, from the same rows of RESULTS.md (medians per run; a model call
 | 2     | afora rc.1, `full`    | 10   | 10/10           | $0.338      | $3.203     | 10                 | 47s             |
 | 2     | afora rc.1, `code`    | 10   | 8/10            | $0.174      | $1.672     | 9.5                | 35s             |
 | 2     | afora beta.5, `full`  | 15   | 14/15           | $0.383      | $6.101     | 8                  | —               |
-| 2     | baseline (first)      | 15   | 15/15           | $0.132      | $2.075     | 6                  | —               |
+| 2     | baseline beta.5       | 15   | 15/15           | $0.131      | $1.931     | 6                  | —               |
 | 3     | afora rc.1, `lean`    | 10   | 10/10           | $0.327      | $3.495     | 11.5               | 54s             |
 | 3     | afora rc.1, `full`    | 10   | 10/10           | $0.324      | $3.407     | 10.5               | 53s             |
 | 3     | afora rc.1, `code`    | 10   | 10/10           | $0.239      | $2.334     | 10                 | 46s             |
 | 3     | afora beta.5, `full`  | 15   | 14/15           | $0.359      | $5.929     | 7                  | —               |
-| 3     | baseline (first)      | 15   | 0/15            | $0.065      | $1.229     | 4                  | —               |
+| 3     | baseline beta.5       | 15   | 0/15            | $0.066      | $1.230     | 4                  | —               |
 
 What the numbers say:
 
@@ -172,7 +174,7 @@ What it cost:
 - **`full` on rc.1 is cheaper than on beta.5:** a median of $0.338 against $0.383 on brief 2, $0.324 against $0.359 on brief 3, with a median of 10 and 10.5 model calls against 8 and 7. These are medians of 10 and 15 runs from two workflow runs.
 - **`lean` is cheaper than `full` on brief 2 ($0.299 against $0.338) and not on brief 3 ($0.327 against $0.324).**
 - **`code` is the cheapest afora context on both briefs:** $0.174 on brief 2 and $0.239 on brief 3, 55% and 33% below beta.5's `full`, 49% and 26% below rc.1's `full`. Its total for the 20 runs was $4.01, against $6.61 for `full`. On brief 2 it also held every invariant in 8 of 10 runs, where `lean` and `full` held it in 10 of 10.
-- **No afora context is as cheap as the baseline.** The baseline's median was $0.132 on brief 2 and $0.065 on brief 3; `code`, the cheapest, is 1.3 and 3.7 times that. On brief 2 the baseline held every invariant in 15 of 15 runs; on brief 3 in 0 of 15, where every afora context of rc.1 held it in 10 of 10. The baseline ran on `fd8fe85` with version 1 of the checks, not paired with these runs.
+- **No afora context is as cheap as the baseline.** The paired baseline's median was $0.131 on brief 2 and $0.066 on brief 3; `code`, the cheapest, is 1.3 and 3.6 times that. On brief 2 the baseline held every invariant in 15 of 15 runs; on brief 3 in 0 of 15, where every afora context of rc.1 held it in 10 of 10. The baseline ran on `6e1e980` (27.1.0-beta.5); it was not run on rc.1.
 
 ## Limitations
 
@@ -263,4 +265,4 @@ The runs made before run.json recorded this were backfilled from their published
 bun scripts/backfill-usage.ts --date 2026-12-15 --into /tmp/afora-transcripts   # downloads the asset with gh, outside the repository
 ```
 
-They give $12.03 for the 30 runs of 2026-12-15 and $20.43 for the 60 runs of 2026-12-14 ($17.13 for the afora side, $3.30 for the baseline), the figures above. Their transcripts record the model of no request, so every request is priced as the model of its run. The runs of 2026-12-14 were made on `dev` at the code of 27.1.0-beta.4 before its package.json said so, and are recorded as `27.1.0-beta.4`; those of 2026-12-15 on the code of 27.1.0-beta.5.
+They give $12.03 for the 30 afora runs of 2026-12-15, $3.16 for the 30 baseline runs of the same day (`--date 2026-12-15-baseline`) and $20.43 for the 60 runs of 2026-12-14 ($17.13 for the afora side, $3.30 for the baseline), the figures above. Their transcripts record the model of no request, so every request is priced as the model of its run. The runs of 2026-12-14 were made on `dev` at the code of 27.1.0-beta.4 before its package.json said so, and are recorded as `27.1.0-beta.4`; those of 2026-12-15 on the code of 27.1.0-beta.5.
