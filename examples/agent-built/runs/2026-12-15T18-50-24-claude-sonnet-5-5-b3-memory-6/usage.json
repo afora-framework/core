@@ -1,0 +1,124 @@
+{
+	"pricesAsOf": "2026-11-03",
+	"model": "claude-sonnet-5-5",
+	"usage": {
+		"requests": 12,
+		"inputTokens": 26,
+		"outputTokens": 7026,
+		"cacheWrite5mTokens": 66623,
+		"cacheWrite1hTokens": 0,
+		"cacheReadTokens": 585397
+	},
+	"costUsd": 0.295409,
+	"calls": [
+		{
+			"tool": "execute_code",
+			"request": 1,
+			"outputTokens": 81,
+			"resultTokens": 9889,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.035422
+		},
+		{
+			"tool": "execute_code",
+			"request": 2,
+			"outputTokens": 79,
+			"resultTokens": 12261,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.042477
+		},
+		{
+			"tool": "execute_code",
+			"request": 3,
+			"outputTokens": 85,
+			"resultTokens": 2493,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.009075
+		},
+		{
+			"tool": "execute_code",
+			"request": 3,
+			"outputTokens": 76,
+			"resultTokens": 12903,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.043342
+		},
+		{
+			"tool": "execute_code",
+			"request": 4,
+			"outputTokens": 837,
+			"resultTokens": 14922,
+			"resultFrom": "delta",
+			"innerCalls": 2,
+			"costUsd": 0.05612
+		},
+		{
+			"tool": "execute_code",
+			"request": 5,
+			"outputTokens": 135,
+			"resultTokens": 1773,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.006846
+		},
+		{
+			"tool": "execute_code",
+			"request": 6,
+			"outputTokens": 251,
+			"resultTokens": 2356,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.009578
+		},
+		{
+			"tool": "execute_code",
+			"request": 7,
+			"outputTokens": 171,
+			"resultTokens": 583,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.003401
+		},
+		{
+			"tool": "execute_code",
+			"request": 8,
+			"outputTokens": 103,
+			"resultTokens": 852,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.003416
+		},
+		{
+			"tool": "execute_code",
+			"request": 9,
+			"outputTokens": 2803,
+			"resultTokens": 394,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.029094
+		},
+		{
+			"tool": "execute_code",
+			"request": 10,
+			"outputTokens": 1821,
+			"resultTokens": 229,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.018805
+		},
+		{
+			"tool": "execute_code",
+			"request": 11,
+			"outputTokens": 74,
+			"resultTokens": 1450,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.004365
+		}
+	],
+	"innerCalls": 13
+}

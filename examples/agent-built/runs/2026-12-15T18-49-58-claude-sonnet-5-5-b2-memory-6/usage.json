@@ -1,0 +1,160 @@
+{
+	"pricesAsOf": "2026-11-03",
+	"model": "claude-sonnet-5-5",
+	"usage": {
+		"requests": 15,
+		"inputTokens": 32,
+		"outputTokens": 6012,
+		"cacheWrite5mTokens": 16077,
+		"cacheWrite1hTokens": 0,
+		"cacheReadTokens": 481087
+	},
+	"costUsd": 0.148485,
+	"calls": [
+		{
+			"tool": "execute_code",
+			"request": 1,
+			"outputTokens": 127,
+			"resultTokens": 4309,
+			"resultFrom": "delta",
+			"innerCalls": 3,
+			"costUsd": 0.017644
+		},
+		{
+			"tool": "execute_code",
+			"request": 2,
+			"outputTokens": 49,
+			"resultTokens": 12214,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.045681
+		},
+		{
+			"tool": "execute_code",
+			"request": 2,
+			"outputTokens": 144,
+			"resultTokens": 2227,
+			"resultFrom": "delta",
+			"innerCalls": 4,
+			"costUsd": 0.00968
+		},
+		{
+			"tool": "execute_code",
+			"request": 3,
+			"outputTokens": 965,
+			"resultTokens": 146,
+			"resultFrom": "delta",
+			"innerCalls": 3,
+			"costUsd": 0.010176
+		},
+		{
+			"tool": "execute_code",
+			"request": 3,
+			"outputTokens": 268,
+			"resultTokens": 3667,
+			"resultFrom": "delta",
+			"innerCalls": 2,
+			"costUsd": 0.015881
+		},
+		{
+			"tool": "execute_code",
+			"request": 4,
+			"outputTokens": 517,
+			"resultTokens": 311,
+			"resultFrom": "delta",
+			"innerCalls": 4,
+			"costUsd": 0.006259
+		},
+		{
+			"tool": "execute_code",
+			"request": 5,
+			"outputTokens": 126,
+			"resultTokens": 200,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.00194
+		},
+		{
+			"tool": "execute_code",
+			"request": 6,
+			"outputTokens": 79,
+			"resultTokens": 74,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.001034
+		},
+		{
+			"tool": "execute_code",
+			"request": 7,
+			"outputTokens": 112,
+			"resultTokens": 362,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.002278
+		},
+		{
+			"tool": "execute_code",
+			"request": 8,
+			"outputTokens": 361,
+			"resultTokens": 1274,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.007559
+		},
+		{
+			"tool": "execute_code",
+			"request": 9,
+			"outputTokens": 160,
+			"resultTokens": 278,
+			"resultFrom": "delta",
+			"innerCalls": 1,
+			"costUsd": 0.002434
+		},
+		{
+			"tool": "execute_code",
+			"request": 10,
+			"outputTokens": 469,
+			"resultTokens": 88,
+			"resultFrom": "delta",
+			"innerCalls": 6,
+			"costUsd": 0.004945
+		},
+		{
+			"tool": "execute_code",
+			"request": 11,
+			"outputTokens": 818,
+			"resultTokens": 67,
+			"resultFrom": "delta",
+			"innerCalls": 4,
+			"costUsd": 0.008368
+		},
+		{
+			"tool": "execute_code",
+			"request": 12,
+			"outputTokens": 528,
+			"resultTokens": 532,
+			"resultFrom": "delta",
+			"innerCalls": 5,
+			"costUsd": 0.006716
+		},
+		{
+			"tool": "execute_code",
+			"request": 13,
+			"outputTokens": 528,
+			"resultTokens": 2290,
+			"resultFrom": "delta",
+			"innerCalls": 6,
+			"costUsd": 0.011234
+		},
+		{
+			"tool": "execute_code",
+			"request": 14,
+			"outputTokens": 234,
+			"resultTokens": 1623,
+			"resultFrom": "delta",
+			"innerCalls": 2,
+			"costUsd": 0.006398
+		}
+	],
+	"innerCalls": 45
+}

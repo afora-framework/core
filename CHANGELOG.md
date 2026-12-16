@@ -2,7 +2,7 @@
 
 ## 27.1.0-rc.1 — 2026-12-15
 
-The first release candidate of 27.1. It fixes what the review of 27.1.0-beta.6 found in `@afora/mcp`, in the suggestions of `@afora/codegen` and in the docs an agent reads. The agent-built evaluation now records what each run and each tool call costs, and can make an afora run in code mode; no round of it has been run on this release yet.
+The first release candidate of 27.1. It fixes what the review of 27.1.0-beta.6 found in `@afora/mcp`, in the suggestions of `@afora/codegen` and in the docs an agent reads. The agent-built evaluation now records what each run and each tool call costs, and can make an afora run in code mode; its round on this release, 60 runs of the afora side in the `lean`, `full` and `code` contexts, is in [examples/agent-built/README.md](examples/agent-built/README.md#the-third-evaluation) and [eval/RESULTS.md](examples/agent-built/eval/RESULTS.md).
 
 - The notes of 27.1.0-beta.6 below are corrected: the headline compares like with like (about 72,900 → 13,100 tokens with the catalog in the prompt, about 4,400 with `--context lean`), the tool definitions that shipped total 10,671 characters, not ~9,900, and a line says what `inputSchema` no longer shows.
 
