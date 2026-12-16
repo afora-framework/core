@@ -516,6 +516,10 @@ describe("the backfill of the published runs", () => {
 			totals[date] = Math.round(total * 100) / 100;
 		}
 		// the figures README.md gives
-		expect(totals).toEqual({ "2026-12-14": 20.43, "2026-12-15": 12.03 });
+		expect(totals).toEqual({
+			"2026-12-14": 20.43,
+			"2026-12-15": 12.03,
+			"2026-12-15-baseline": 3.16,
+		});
 	});
 });

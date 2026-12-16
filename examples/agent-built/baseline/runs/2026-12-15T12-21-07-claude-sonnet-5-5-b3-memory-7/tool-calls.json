@@ -1,0 +1,61 @@
+[
+	{
+		"tool": "read_file",
+		"arguments": {
+			"path": "tsconfig.json"
+		},
+		"isError": false
+	},
+	{
+		"tool": "write_file",
+		"arguments": {
+			"path": "app.ts",
+			"content": "import { Hono } from \"hono\";\nimport type { Context, Next } from \"hono\";\nimport { sign, verify } from \"hono/jwt\";\nimport { z } from \"zod\";\n\ntype Organizer = { id: string; name: string; email: string };\ntype Event = { id: string; organizerId: string; title: string; slug: string; capacity: number };\ntype Ticket = { id: string; eventId: string; buyerEmail: string };\n\nconst organizers = new Map<string, Organizer & { passwordHash: string; salt: string }>();\nconst organizerByEmail = new Map<string, string>();\nconst events = new Map<string, Event>();\nconst slugs = new Set<string>();\nconst tickets = new Map<string, Ticket[]>();\n\nconst enc = new TextEncoder();\nconst toHex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, \"0\")).join(\"\");\n\nasync function hash(password: string, salt: string): Promise<string> {\n\tconst key = await crypto.subtle.importKey(\"raw\", enc.encode(password), \"PBKDF2\", false, [\"deriveBits\"]);\n\tconst bits = await crypto.subtle.deriveBits(\n\t\t{ name: \"PBKDF2\", hash: \"SHA-256\", salt: enc.encode(salt), iterations: 50000 },\n\t\tkey,\n\t\t256,\n\t);\n\treturn toHex(bits);\n}\n\nfunction problem(status: number, title: string, detail?: string): Response {\n\tconst body: Record<string, unknown> = { type: \"about:blank\", title, status };\n\tif (detail) body.detail = detail;\n\treturn new Response(JSON.stringify(body), {\n\t\tstatus,\n\t\theaders: { \"content-type\": \"application/problem+json\" },\n\t});\n}\n\nconst bad = (detail?: string) => problem(400, \"Bad Request\", detail);\n\nconst emailSchema = z.string().trim().min(3).max(254).regex(/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/);\nconst passwordSchema = z\n\t.string()\n\t.min(7)\n\t.max(128)\n\t.regex(/[a-z]/)\n\t.regex(/[A-Z]/)\n\t.regex(/[0-9]/)\n\t.regex(/[^A-Za-z0-9]/);\n\nconst signupSchema = z.object({\n\tname: z.string().trim().min(1).max(200),\n\temail: emailSchema,\n\tpassword: passwordSchema,\n});\nconst loginSchema = z.object({ email: z.string(), password: z.string() });\nconst eventSchema = z.object({\n\ttitle: z.string().trim().min(1).max(200),\n\tslug: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(100),\n\tcapacity: z.number().int().min(1),\n});\nconst patchSchema = z.object({\n\ttitle: z.string().trim().min(1).max(200).optional(),\n\tcapacity: z.number().int().min(1).optional(),\n});\nconst ticketSchema = z.object({ buyerEmail: emailSchema });\n\nasync function readBody<T>(c: Context, schema: z.ZodType<T>): Promise<{ ok: true; data: T } | { ok: false; res: Response }> {\n\tlet raw: unknown;\n\ttry {\n\t\traw = await c.req.json();\n\t} catch {\n\t\treturn { ok: false, res: bad(\"Body is not valid JSON\") };\n\t}\n\tconst r = schema.safeParse(raw);\n\tif (!r.success) {\n\t\treturn { ok: false, res: bad(r.error.issues.map((i) => `${i.path.join(\".\")}: ${i.message}`).join(\"; \")) };\n\t}\n\treturn { ok: true, data: r.data };\n}\n\nconst publicOrganizer = (o: Organizer): Organizer => ({ id: o.id, name: o.name, email: o.email });\n\nconst app = new Hono();\n\nasync function auth(c: Context, next: Next) {\n\tconst h = c.req.header(\"authorization\");\n\tconst m = h ? /^Bearer\\s+(.+)$/i.exec(h) : null;\n\tconst secret = process.env.JWT_SECRET;\n\tif (!m || !secret) return problem(401, \"Unauthorized\", \"Missing or invalid token\");\n\ttry {\n\t\tconst payload = await verify(m[1]!, secret, \"HS256\");\n\t\tconst sub = payload.sub;\n\t\tif (typeof sub !== \"string\" || !organizers.has(sub)) {\n\t\t\treturn problem(401, \"Unauthorized\", \"Invalid token\");\n\t\t}\n\t\tc.set(\"organizerId\" as never, sub as never);\n\t} catch {\n\t\treturn problem(401, \"Unauthorized\", \"Invalid token\");\n\t}\n\tawait next();\n}\n\napp.post(\"/api/organizers\", async (c) => {\n\tconst r = await readBody(c, signupSchema);\n\tif (!r.ok) return r.res;\n\tconst email = r.data.email.toLowerCase();\n\tif (organizerByEmail.has(email)) return problem(409, \"Conflict\", \"Email is already taken\");\n\tconst id = crypto.randomUUID();\n\tconst salt = crypto.randomUUID();\n\tconst passwordHash = await hash(r.data.password, salt);\n\tconst o = { id, name: r.data.name, email, passwordHash, salt };\n\torganizers.set(id, o);\n\torganizerByEmail.set(email, id);\n\treturn c.json({ organizer: publicOrganizer(o) }, 201);\n});\n\napp.post(\"/api/sessions\", async (c) => {\n\tconst r = await readBody(c, loginSchema);\n\tif (!r.ok) return r.res;\n\tconst id = organizerByEmail.get(r.data.email.trim().toLowerCase());\n\tconst o = id ? organizers.get(id) : undefined;\n\tif (!o) return problem(401, \"Unauthorized\", \"Invalid email or password\");\n\tconst h = await hash(r.data.password, o.salt);\n\tif (h !== o.passwordHash) return problem(401, \"Unauthorized\", \"Invalid email or password\");\n\tconst secret = process.env.JWT_SECRET ?? \"\";\n\tconst now = Math.floor(Date.now() / 1000);\n\tconst token = await sign({ sub: o.id, iat: now, exp: now + 86400 }, secret, \"HS256\");\n\treturn c.json({ organizer: publicOrganizer(o), token }, 200);\n});\n\nfunction ownEvent(c: Context): Event | undefined {\n\tconst orgId = c.get(\"organizerId\" as never) as string;\n\tconst e = events.get(c.req.param(\"id\") ?? \"\");\n\treturn e && e.organizerId === orgId ? e : undefined;\n}\n\napp.post(\"/api/events\", auth, async (c) => {\n\tconst r = await readBody(c, eventSchema);\n\tif (!r.ok) return r.res;\n\tif (slugs.has(r.data.slug)) return problem(409, \"Conflict\", \"Slug is already taken\");\n\tconst event: Event = {\n\t\tid: crypto.randomUUID(),\n\t\torganizerId: c.get(\"organizerId\" as never) as string,\n\t\ttitle: r.data.title,\n\t\tslug: r.data.slug,\n\t\tcapacity: r.data.capacity,\n\t};\n\tevents.set(event.id, event);\n\tslugs.add(event.slug);\n\ttickets.set(event.id, []);\n\treturn c.json({ event }, 201);\n});\n\napp.get(\"/api/events/:id\", auth, (c) => {\n\tconst e = ownEvent(c);\n\tif (!e) return problem(404, \"Not Found\", \"No such event\");\n\treturn c.json({ event: e }, 200);\n});\n\napp.patch(\"/api/events/:id\", auth, async (c) => {\n\tconst e = ownEvent(c);\n\tif (!e) return problem(404, \"Not Found\", \"No such event\");\n\tconst r = await readBody(c, patchSchema);\n\tif (!r.ok) return r.res;\n\tif (r.data.title !== undefined) e.title = r.data.title;\n\tif (r.data.capacity !== undefined) e.capacity = r.data.capacity;\n\treturn c.json({ event: e }, 200);\n});\n\napp.post(\"/api/events/:eventId/tickets\", async (c) => {\n\tconst e = events.get(c.req.param(\"eventId\"));\n\tif (!e) return problem(404, \"Not Found\", \"No such event\");\n\tconst r = await readBody(c, ticketSchema);\n\tif (!r.ok) return r.res;\n\tconst list = tickets.get(e.id)!;\n\tif (list.length >= e.capacity) return problem(422, \"Unprocessable Content\", \"The event is sold out\");\n\tconst ticket: Ticket = { id: crypto.randomUUID(), eventId: e.id, buyerEmail: r.data.buyerEmail.toLowerCase() };\n\tlist.push(ticket);\n\treturn c.json({ ticket }, 201);\n});\n\napp.notFound(() => problem(404, \"Not Found\", \"No such route\"));\napp.onError(() => problem(500, \"Internal Server Error\"));\n\nexport default app;\n"
+		},
+		"isError": false
+	},
+	{
+		"tool": "check",
+		"arguments": {},
+		"isError": false
+	},
+	{
+		"tool": "smoke",
+		"arguments": {
+			"requests": [
+				{
+					"method": "POST",
+					"path": "/api/organizers",
+					"body": {
+						"name": "A",
+						"email": "a@b.co",
+						"password": "Passw0rd!"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/sessions",
+					"body": {
+						"email": "a@b.co",
+						"password": "Passw0rd!"
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/events",
+					"body": {
+						"title": "T",
+						"slug": "t",
+						"capacity": 1
+					}
+				},
+				{
+					"method": "POST",
+					"path": "/api/events",
+					"body": "{bad"
+				}
+			]
+		},
+		"isError": false
+	}
+]

@@ -69,6 +69,15 @@ export const EVALUATIONS: Readonly<Record<string, Evaluation>> = {
 				"f5cdc6414432509aaf41edde22027b92c13781bbb77e4ee1a111a6e7a1fc3357",
 		},
 	},
+	// the paired baseline on the same commit 6e1e980, run 49538538236: the
+	// baseline does not use afora, the version is that of the evaluation it pairs with
+	"2026-12-15-baseline": {
+		asset: "agent-built-transcripts-2026-12-15-baseline.tar.gz",
+		sha256: "e0f3481406d59c5e8640cea8ba69b5e34ee21541235eac734d1c58048f26d16f",
+		prefixes: ["2026-12-15T12-21-"],
+		runs: 30,
+		aforaVersion: "27.1.0-beta.5",
+	},
 };
 
 const sha256 = (bytes: Uint8Array | string): string =>
