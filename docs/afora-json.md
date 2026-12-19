@@ -251,6 +251,29 @@ A command's `events` can name an event policy of the catalog with JSON options, 
 
 `realtime.ts` exports the publisher, any object with a `publish(topic, event)` method, such as `export const hub = wsHub();` of [`@afora/ws`](../packages/ws/README.md), whose `{ "sink": "websocket" }` serves the operations and the subscriptions (`--stages ./stages.ts`, a local module with `export { stages } from "@afora/ws";`). The generated application gets `publishers: { realtime: hub }`, and a spec that extends this one can name `realtime` too. The validator makes a built-in policy with its options, so what it would throw is an `invalid_event_policy_options` issue; a name outside the catalog is `unknown_event_policy`, a `publisher` that is not a key of `publishers` (own or inherited) `unknown_publisher`, and a publisher that is not an import `invalid_import`. Extraction needs `publishers.<key>` in `imports`.
 
+`outboxEvents` (experimental) stores the events in the transaction of the command, to be published later. It needs `"transaction": true` on the command (`policy_requires_transaction`) and the top-level `delivery` (`missing_delivery`):
+
+```json
+{
+	"providers": { "main": "inMemory" },
+	"provider": "main",
+	"publishers": { "broker": { "import": "../broker.ts#broker" } },
+	"delivery": { "provider": "main", "retention": { "days": 30 } },
+	"commands": {
+		"Posts": {
+			"useCases": { "create": "CreatePost" },
+			"transaction": true,
+			"events": {
+				"policy": "outboxEvents",
+				"options": { "publisher": "broker", "topic": "posts/{id}" }
+			}
+		}
+	}
+}
+```
+
+`delivery` generates the repository `Deliveries` (`deliveriesOf`) and registers it with the entity `Delivery`, so no declaration may take either name (`name_collision`), and a catalog provider that makes tables gets one for it. `provider` is a key of `providers`, the one of the repositories of the command; without it, `"delivery": {}` uses the provider of the application. `retention` is how long a delivery that is done is kept: one day at least, 7 days by default. A spec inherits the `delivery` of one it extends, and has only one (`delivery_conflict`). Extraction gives `delivery` back, not the repository and the entity it generates.
+
 ## Services
 
 A use case that needs what is not a repository (a cache, a storage, a client of another API) names a service in its `dependencies`, a key of the top-level `services`, whose value is the factory written by hand that makes it once per call (see [Services](use-cases.md#services)):
@@ -762,7 +785,7 @@ export const services = [
 - A package states its own entries in an `"afora"` field of its `package.json`, `{ "providers"?: [...], "stages"?: [...], "policies"?: [...], "services"?: [...] }`, and the CLI and the MCP server read the field of each package the project lists in `dependencies` or `devDependencies`, as JSON, without importing it. `@afora/drizzle`, `@afora/dynamodb`, `@afora/hono`, `@afora/fastify`, `@afora/express`, `@afora/elysia`, `@afora/ws` and `@afora/mcp` have it, so a project that installs `@afora/drizzle` and `@afora/hono` validates `{ "use": "drizzle" }` and `{ "sink": "hono" }` with no flag. In a field, `module` defaults to the package, and a relative one is a path inside it, refused when it leaves it. A dependency of a dependency, a package linked from outside the project and a package of a parent directory are not read, and two packages giving one name is an issue naming both. The project's own `package.json` can have the field too, for a policy of the project. `discoverCatalog(root)` of `@afora/codegen` reads them the same way; see [Catalogs](cli.md#catalogs).
 - In the CLI, `--providers <module>`, `--stages <module>`, `--policies <module>` and `--services <module>` add to what was found, an entry of a flag replacing a found one of the same name (the command says so), and `--no-discover` turns the reading of the fields off. Each flag takes a module that exports `providers`, `stages`, `policies` or `services` (or has it as the default export), an array of those entries. `loadCatalog(path, key)` of `@afora/codegen` reads one the same way. The flags resolve the module as a file, not a package: a local module that re-exports the entries of a package (`export { stages } from "@afora/hono";`) passed as `--stages ./stages.ts` gives them without discovery.
 - In code, they are the `providers`, `stages`, `policies` and `services` options of `validateSpec(spec, extended, options)` and `generate(spec, extended, options)`.
-- `inMemory` is the only built-in provider, `select` and `openapi` the built-in stages (`StdStages` of `@afora/core`) and `publishEvents` the built-in event policy (`StdEventPolicies`); `catalog()` lists them. No service is built in.
+- `inMemory` is the only built-in provider, `select` and `openapi` the built-in stages (`StdStages` of `@afora/core`) and `publishEvents` and `outboxEvents` the built-in event policies (`StdEventPolicies`); `catalog()` lists them. No service is built in.
 - `module` is a package or a path relative to the output directory, and `export` is the factory, called with the options object (omitted when there are none). `kind` on a stage entry is optional and checks `transform` or `sink`.
 - Provider options recurse over JSON values and `{ "import": "./x.ts#y" }` references, which become named imports. The validator never evaluates them.
 - A service entry also takes `description`, what the service does, and `options`, the JSON Schema of its options; the validator checks the options of a spec against it, and takes any JSON object without it.

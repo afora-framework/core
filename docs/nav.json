@@ -199,6 +199,11 @@
 					"type": "recipe"
 				},
 				{
+					"title": "Events that survive a crash",
+					"path": "docs/recipes/outbox.md",
+					"type": "recipe"
+				},
+				{
 					"title": "A custom property",
 					"path": "docs/recipes/custom-property.md",
 					"type": "recipe"

@@ -117,6 +117,7 @@ Short answers to common tasks, each with code that `bun run test:interop` runs.
 - [Pagination with a cursor](recipes/cursor-pagination.md)
 - [Uniqueness across tenants](recipes/tenant-uniqueness.md)
 - [Publishing domain events](recipes/domain-events.md)
+- [Events that survive a crash](recipes/outbox.md)
 - [A custom property](recipes/custom-property.md)
 - [A custom provider](recipes/custom-provider.md)
 - [A custom stage and sink](recipes/custom-sink-or-stage.md)

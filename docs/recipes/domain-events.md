@@ -50,6 +50,6 @@ export const appWith = (bus: {
 
 An entity queues events (`onCreate` here, queued only when the order is built, not when it is loaded). Nothing runs them by itself: a command decides. `publishEvents` runs after the call succeeded and committed, and sends `{ name, command, operation, entity }` to the topic, where `entity` is the entity as JSON, so sensitive values are masked. The publisher is any object with `publish(topic, event)`, registered by key in `applicationOf({ publishers })`; the command names it.
 
-In a test, give `memoryPublisher()` of `@afora/core/testing` as the publisher and read its `published` list. If a publish fails, the call has already committed, so by default the failure is logged (`event-publish-failed`) and the next event goes on; `onPublishError: "throw"` makes it a `CommandEventFailed`.
+In a test, give `memoryPublisher()` of `@afora/core/testing` as the publisher and read its `published` list. If a publish fails, the call has already committed, so by default the failure is logged (`event-publish-failed`) and the next event goes on; `onPublishError: "throw"` makes it a `CommandEventFailed`. To keep the event until it is published, store it with the order: [Events that survive a crash](outbox.md).
 
 More: [Entities](../entities.md) (events), [Commands](../commands.md#event-policies), [Applications](../applications.md), [`@afora/ws`](../../packages/ws/README.md) (a hub as publisher).

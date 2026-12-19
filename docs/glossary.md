@@ -28,7 +28,7 @@ The terms afora uses, in alphabetical order. Each entry is short and points to t
 
 **environment.** The validated environment variables of an app (`environmentOf`), read and checked on first use. A failure is `InvalidEnvironment`, or `InvalidApplicationEnvironment` at `app.start()`. See [Environments](environments.md).
 
-**event policy.** A handler made by `eventPolicyOf` that a command runs on the events of a call. `publishEvents` is the one that ships. See [Commands](commands.md#event-policies).
+**event policy.** A handler made by `eventPolicyOf` that a command runs on the events of a call. `publishEvents` and `outboxEvents` (experimental) ship with the core. See [Commands](commands.md#event-policies).
 
 **exception.** An error that knows its layer, name, source and trace (`exceptionOf`). Every error the library raises is one. See [Exceptions](exceptions.md).
 
