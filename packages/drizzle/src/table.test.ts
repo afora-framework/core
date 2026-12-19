@@ -236,6 +236,7 @@ describe("drizzleTableOf", () => {
 				}),
 				dialect,
 			);
+			// On Postgres the id follows, as the provider breaks ties (#500).
 			expect(
 				config.indexes.map((index) => [
 					index.config.name,
@@ -243,7 +244,12 @@ describe("drizzleTableOf", () => {
 						(column) => (column as { name: string }).name,
 					),
 				]),
-			).toEqual([["team_member_by_age", ["age", "name"]]]);
+			).toEqual([
+				[
+					"team_member_by_age",
+					dialect === "postgres" ? ["age", "name", "id"] : ["age", "name"],
+				],
+			]);
 		}
 	});
 
