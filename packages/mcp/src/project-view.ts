@@ -275,7 +275,14 @@ function adviceOf(facts: ProjectFacts): AdviceView[] {
 	return advice;
 }
 
-const HTTP_SINKS = ["hono", "fastify", "express", "elysia", "openapi"];
+/** The sinks whose operations have a method, a path and a status. */
+export const HTTP_SINKS: readonly string[] = [
+	"hono",
+	"fastify",
+	"express",
+	"elysia",
+	"openapi",
+];
 
 function viewOf(facts: ProjectFacts): ProjectView {
 	const notes: string[] = [];

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### `@afora/mcp`
+
+- Tool results and the resources `afora://spec/schema` and `afora://catalog` are JSON with no indentation: by the estimate of the context budget, the schema goes from 39,796 to 18,296 tokens and the catalog from 8,700 to 6,007, and no field is lost (#464).
+- `afora_docs` with `name` answers the page as Markdown, with `name`, `title`, `section` and `type` in front matter, instead of a JSON object. A client that parsed that result as JSON reads the front matter now; the list and `search` are still JSON. In code mode, a tool that answers a text gives the code the text (#464).
+- `afora_spec_write` and `afora_spec_upsert` with `generate: true` answer a `receipt` beside `generation`: what the spec declares (routes with their access and owner, transactions, 409s of unique keys, masked keys), the warnings that remain and `next`, `"done"` or the step left, which asks for a look at the warnings and notes that remain. The `typecheck` of a generation says `uncovered: true` when the tsconfig includes none of the generated files. The default of `generate` does not change. See [the README](packages/mcp/README.md#tools-in-detail) (#464).
+
 ### `@afora/codegen`
 
 - `deriveSpec(spec, extended?, options?)` fills in what a spec leaves out and its declarations already say: the `actions` and `relations` of the repositories, the `commands` of an output that names none, grouped by entity, with `transaction: true` where a provider known to isolate needs it, and the `statuses` of the exceptions. `notes` says what the derived commands leave out or serve with no `access`. A provider of the catalog may say `"isolatesTransactions": true`. An explicit value always wins, each derived value says where it came from, and a spec valid in 27.1 derives nothing. `validateSpec` and `generate` do not use it yet. See [the README](packages/codegen/README.md#api) (#466).
@@ -21,6 +27,10 @@
 ### The agent-built evaluation
 
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
+
+### Cards
+
+- The pages of the documentation carry 27 cards: a rule of at most two lines and a partial `afora.json`, marked with `<!-- card: … -->` where the page covers the topic (owner checks, tokens and access, statuses, count guards, relations, unique keys, soft delete, events and more). `cardsOf` in `@afora/mcp` reads them. A test merges every fragment over one base spec and runs it through `validateSpec`, so a card that names an option that no longer exists fails CI, and another keeps each card under 300 tokens.
 
 ## 27.1.0-rc.1 — 2026-12-15
 

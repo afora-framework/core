@@ -509,13 +509,17 @@ function end(
 	}
 }
 
-/** The value a tool answered, or its problem, from what `mcp.call` returned. */
+/**
+ * The value a tool answered, or its problem, from what `mcp.call` returned.
+ * A tool that answers a text and not JSON (a page as Markdown) gives the text.
+ */
 function outcomeOf(result: McpToolResult): BindingOutcome {
-	let parsed: unknown = null;
+	const text = result.content[0]?.text ?? "null";
+	let parsed: unknown;
 	try {
-		parsed = JSON.parse(result.content[0]?.text ?? "null");
+		parsed = JSON.parse(text);
 	} catch {
-		parsed = null;
+		parsed = text;
 	}
 	if (result.isError) {
 		const problem =

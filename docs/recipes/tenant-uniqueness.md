@@ -47,24 +47,59 @@ export const as = (tenantId: string) => ({ context: { tenantId } });
 
 `Site.run("create", { slug: "home", title: "Home" }, as("acme"))` is a call in process. Over HTTP, `access.context` fills the context from the claims of the token: `claims.tenant` here. A call without the claim is refused before it reads anything.
 
-A use case written by hand or with steps declares the context key itself, as a required one:
-
-```ts
-context: blueprintOf((ctx) => ({ tenantId: ctx.string })),
-dependencies: { pages: Pages },
-```
+A use case written by hand or with steps declares the context key itself, as a required one: `context: blueprintOf((ctx) => ({ tenantId: ctx.string }))`.
 
 In an `afora.json`, the repository says the same, and the spec is checked before any code is generated:
 
+<!-- card: tenant-uniqueness | keywords: tenant, uniqueness, unique per, scope, scoped, slug per tenant, multi-tenant, organization, isolation, unique across | names: Page=entity, Pages=repository, CreatePage=useCase, GetPage=useCase -->
+The rows of each tenant are kept apart, and a key is unique per tenant, with `scope` on the repository: the tenant comes from `access.context`, never from the input.
+
 ```json afora:partial
-"repositories": {
-	"Pages": {
-		"entity": "Page",
-		"actions": ["create", "findById", "findPage", "update"],
-		"scope": { "key": "tenantId", "context": "tenantId" }
+{
+	"entities": {
+		"Page": {
+			"fields": {
+				"tenantId": "id",
+				"slug": "slug"
+			}
+		}
+	},
+	"repositories": {
+		"Pages": {
+			"entity": "Page",
+			"actions": [
+				"create",
+				"findById"
+			],
+			"scope": {
+				"key": "tenantId",
+				"context": "tenantId"
+			}
+		}
+	},
+	"useCases": {
+		"CreatePage": {
+			"generic": "create",
+			"repository": "Pages",
+			"access": {
+				"context": {
+					"tenantId": "claims.tenantId"
+				}
+			}
+		},
+		"GetPage": {
+			"generic": "get",
+			"repository": "Pages",
+			"access": {
+				"context": {
+					"tenantId": "claims.tenantId"
+				}
+			}
+		}
 	}
 }
 ```
+<!-- /card -->
 
 The provider must keep tenants apart (`capabilities.scopes`), as `inMemoryProvider`, `@afora/drizzle` and `@afora/dynamodb` do; one that does not is refused. In a database, the unique index of `slug` holds the key of the scope too, so a table that already has an index on `slug` alone needs a migration. Rows written before the scope need the key first: see [Tenants](../repositories.md#tenants).
 
