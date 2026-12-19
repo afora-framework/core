@@ -9,6 +9,7 @@ import {
 import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadCatalog } from "./catalog-module";
+import { checkSpec } from "./check";
 import { DEFAULT_CLIENT_DIR, generateClient } from "./client";
 import {
 	DIAGRAM_FORMATS,
@@ -64,8 +65,6 @@ import type {
 	SpecIssue,
 	StageCatalogEntry,
 } from "./spec/types";
-import { specWarnings } from "./spec-warnings";
-import { validateSpec } from "./validate";
 import {
 	generateValidators,
 	type ValidatorsOptions,
@@ -193,7 +192,7 @@ export type CodegenEvent =
 	  }
 	/** The problems of a spec: nothing is written. */
 	| { readonly kind: "issues"; readonly issues: readonly SpecIssue[] }
-	/** What `specWarnings` found in a spec: advice, which never fails the command. */
+	/** The `warnings` and `notes` of `checkSpec`: advice, which never fails the command. */
 	| { readonly kind: "warnings"; readonly warnings: readonly SpecIssue[] }
 	/** `check` found the spec valid. */
 	| { readonly kind: "valid"; readonly file: string }
@@ -428,16 +427,14 @@ async function validators(args: string[]): Promise<number> {
 		root = process.cwd();
 	} else {
 		const file = resolve(target ?? "afora.json");
-		const { spec, extended } = await loadSpec(file);
-		const issues = [
-			...catalogs.issues,
-			...validateSpec(spec, extended, options),
-		];
+		const loaded = await loadSpec(file, options);
+		const checked = checkSpec(loaded.spec, loaded.extended, options);
+		const issues = [...catalogs.issues, ...checked.issues];
 		if (issues.length > 0) {
 			report(issues);
 			return 1;
 		}
-		result = generateValidators(spec, extended, options);
+		result = generateValidators(checked.spec, checked.extended, options);
 		root = dirname(file);
 	}
 	const written = await writeGenerated(root, result.files);
@@ -544,17 +541,18 @@ async function client(args: string[]): Promise<number> {
 			return 1;
 		}
 	} else {
-		const loaded = await loadSpec(resolve(from));
+		const loaded = await loadSpec(resolve(from), options);
 		spec = loaded.spec;
 		extended = loaded.extended;
 	}
-	const issues = [...catalogs.issues, ...validateSpec(spec, extended, options)];
+	const checked = checkSpec(spec, extended, options);
+	const issues = [...catalogs.issues, ...checked.issues];
 	if (issues.length > 0) {
 		report(issues);
 		warn("Nothing was written.");
 		return 1;
 	}
-	const result = generateClient(spec as Spec, extended, {
+	const result = generateClient(checked.spec, checked.extended, {
 		...options,
 		dir: out,
 	});
@@ -655,11 +653,13 @@ async function diagram(args: string[]): Promise<number> {
 		});
 		text = diagramOf(spec, { view, format });
 	} else {
-		const { spec, extended } = await loadSpec(resolve(target));
-		const issues = [
-			...catalogs.issues,
-			...validateSpec(spec, extended, catalogs.options),
-		];
+		const loaded = await loadSpec(resolve(target), catalogs.options);
+		const { spec, extended, ...checked } = checkSpec(
+			loaded.spec,
+			loaded.extended,
+			catalogs.options,
+		);
+		const issues = [...catalogs.issues, ...checked.issues];
 		if (issues.length > 0) {
 			report(issues);
 			return 1;
@@ -995,14 +995,17 @@ export async function main(
 			const catalogs = await catalogOptions(args);
 			const options = catalogs.options;
 			const file = resolve(args[0] ?? "afora.json");
-			const { spec, extended } = await loadSpec(file);
-			reporter({ kind: "loaded", command, file, spec });
-			const issues = [
-				...catalogs.issues,
-				...validateSpec(spec, extended, options),
-			];
-			// Told before the problems, and never a reason to fail.
-			const warnings = specWarnings(spec, extended, options);
+			const loaded = await loadSpec(file, options);
+			reporter({ kind: "loaded", command, file, spec: loaded.spec });
+			const { spec, extended, ...checked } = checkSpec(
+				loaded.spec,
+				loaded.extended,
+				options,
+			);
+			const issues = [...catalogs.issues, ...checked.issues];
+			// Told before the problems, and never a reason to fail. What was
+			// derived and served is told with them, so that none of it is silent.
+			const warnings = [...checked.warnings, ...checked.notes];
 			if (warnings.length > 0) reporter({ kind: "warnings", warnings });
 			if (issues.length > 0) {
 				report(issues);

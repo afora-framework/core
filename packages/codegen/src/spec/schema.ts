@@ -674,14 +674,16 @@ const RepositoryDeclaration = Type.Object(
 				description: "Physical removal or retained rows hidden by deletedAt.",
 			}),
 		),
-		actions: Type.Array(Type.String(), {
-			description:
-				"findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count.",
-		}),
+		actions: Type.Optional(
+			Type.Array(Type.String(), {
+				description:
+					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count.",
+			}),
+		),
 		provider: Type.Optional(ProviderOrKey),
 		relations: Type.Optional(
 			StringList(
-				"Repositories of every entity the entity holds, at any depth.",
+				"Repositories of every entity the entity holds, at any depth. Omitted: the one of each.",
 			),
 		),
 		environments: Type.Optional(StringList("Environments it depends on.")),
@@ -786,6 +788,13 @@ const Exception = Type.Object(
 		}),
 		message: Type.Optional(
 			Type.String({ description: 'The message. "<Name>." when omitted.' }),
+		),
+		status: Type.Optional(
+			Type.Integer({
+				minimum: 400,
+				maximum: 599,
+				description: "Its status in every output whose statuses omit it.",
+			}),
 		),
 	},
 	{ additionalProperties: false },
@@ -1263,11 +1272,14 @@ const PipeEntry = Type.Union(
 
 const OutputDeclaration = Type.Object(
 	{
-		commands: Type.Array(Type.String({ pattern: NAME }), {
-			minItems: 1,
-			uniqueItems: true,
-			description: "Names of declared commands.",
-		}),
+		commands: Type.Optional(
+			Type.Array(Type.String({ pattern: NAME }), {
+				minItems: 1,
+				uniqueItems: true,
+				description:
+					"Names of declared commands. Omitted: one derived per entity, over the use cases in no command.",
+			}),
+		),
 		statuses: Type.Optional(
 			Type.Record(Type.String(), Type.Integer({ minimum: 400, maximum: 599 }), {
 				description:

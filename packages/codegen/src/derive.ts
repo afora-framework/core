@@ -5,8 +5,7 @@
  * gives is never changed, and a spec valid without derivation gets nothing.
  */
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
-import { fieldsOfDecl, parentRepositoriesOf, typesIn } from "./graph";
-import type { Field } from "./model";
+import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { isImportObject } from "./provider";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
@@ -22,7 +21,7 @@ import {
 	type Spec,
 	type SpecIssue,
 } from "./spec/types";
-import { specWarnings } from "./spec-warnings";
+import { warningsOf } from "./spec-warnings";
 import { isContractUseCase, isGeneric } from "./use-case";
 
 type Json = Record<string, unknown>;
@@ -107,28 +106,6 @@ function stepsOf(useCase: Decl): readonly Json[] {
 // ----------------------------------------------------------------- relations
 
 /**
- * The entities `field` holds, at any depth, stopping at each entity: what
- * `missing_relation` and `extra_relation` of the validator ask for.
- */
-function entitiesHeld(field: Field, scope: Scope): Set<string> {
-	const found = new Set<string>();
-	const seen = new Set<string>();
-	const walk = (fields: Readonly<Record<string, Field>>): void => {
-		for (const name of typesIn(fields)) {
-			const decl = scope.decls.get(name);
-			if (decl === undefined || seen.has(name)) continue;
-			seen.add(name);
-			if (decl.kind === "entity") found.add(name);
-			else if (decl.kind === "blueprint" || decl.kind === "record") {
-				walk(fieldsOfDecl(decl) ?? {});
-			}
-		}
-	};
-	walk({ field });
-	return found;
-}
-
-/**
  * `relations`, for a repository whose entity holds others: the one repository
  * of each. With none, or several to choose from, it is left for the author.
  */
@@ -142,7 +119,7 @@ function deriveRelations(draft: Draft): void {
 		const from: Path[] = [];
 		const held = new Set<string>();
 		for (const [key, field] of Object.entries(fieldsOfDecl(entity) ?? {})) {
-			const entities = entitiesHeld(field, scope);
+			const entities = entitiesIn({ field }, scope);
 			if (entities.size === 0) continue;
 			for (const name of entities) held.add(name);
 			from.push(
@@ -397,6 +374,24 @@ const calledBy = ({ spec }: Decl): string[] => [
 	...(isObject(spec.options) ? namesIn(spec.options.dependencies) : []),
 ];
 
+/** Whether a call of `useCases` reaches the repository `delivery` generates, which no declaration holds. */
+function reachesDeliveries(
+	useCases: readonly string[],
+	scope: Scope,
+	seen = new Set<string>(),
+): boolean {
+	return useCases.some((name) => {
+		const decl = declOf(scope, name, "useCase");
+		if (decl === undefined || seen.has(name)) return false;
+		seen.add(name);
+		const called = calledBy(decl);
+		return (
+			(scope.delivery && called.includes("Deliveries")) ||
+			reachesDeliveries(called, scope, seen)
+		);
+	});
+}
+
 /** Every repository a call of `useCases` reaches: through the use cases they call, relations and parents. */
 export function repositoriesReached(
 	useCases: readonly string[],
@@ -444,6 +439,8 @@ function isolates(
 	spec: Json,
 	options: CodegenOptions,
 ): boolean {
+	// Its provider is the one of `delivery`, which may be another.
+	if (reachesDeliveries(useCases, scope)) return false;
 	const instances = new Map<string, unknown>();
 	for (const repository of repositoriesReached(useCases, scope)) {
 		if (!isOwn(repository)) return false;
@@ -563,7 +560,7 @@ function deriveCommands(
 
 	const scope = draft.scope();
 	const unsafe = new Map<string, Path[]>();
-	for (const { path, code } of specWarnings(draft.spec, extended, options)) {
+	for (const { path, code } of warningsOf(draft.spec, extended)) {
 		if (code !== "read_then_write_without_transaction") continue;
 		const [, command, , operation] = path as string[];
 		const useCase = groups

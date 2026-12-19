@@ -6,7 +6,7 @@
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
-import type { CodegenOptions, ResolvedSpec, SpecIssue } from "./spec/types";
+import type { ResolvedSpec, SpecIssue } from "./spec/types";
 
 type Json = Record<string, unknown>;
 
@@ -172,21 +172,10 @@ function tenantsFromHeaders(
 	return [...warnings.values()];
 }
 
-/**
- * The warnings of `input`, never throwing. Two rules: `tenant_from_header`,
- * an operation whose tenant the client chooses by a header, and
- * `read_then_write_without_transaction`: a use case of steps that checks a
- * value a `find` read (with an `ensure` other than `exists` or `absent`,
- * and not an `equals` or `notEquals` against `$context`, an owner check)
- * and then writes, held by a command without `transaction: true`, where two
- * concurrent calls can both pass the check. It looks only at the steps of
- * the use case itself, not into a `call`ed use case or a `run` function. Its path is the operation of
- * the command: `commands.<Name>.useCases.<operation>`.
- */
-export function specWarnings(
+/** The warnings of a complete spec, as `specWarnings` documents them; never throws. */
+export function warningsOf(
 	input: unknown,
-	extended: Readonly<Record<string, ResolvedSpec>> = {},
-	_options: CodegenOptions = {},
+	extended: Readonly<Record<string, ResolvedSpec>>,
 ): SpecIssue[] {
 	const warnings: SpecIssue[] = [];
 	try {

@@ -376,7 +376,7 @@ describe("variant fields", () => {
 				},
 				repositories: {
 					...blogSpec.repositories,
-					Things: { entity: "Thing", actions: ["create"] },
+					Things: { entity: "Thing", actions: ["create"], relations: [] },
 				},
 			}),
 			"missing_relation",
@@ -819,7 +819,7 @@ describe("repositories", () => {
 			blog({
 				repositories: {
 					Users: blogSpec.repositories?.Users as never,
-					Posts: { entity: "Post", actions: ["findById"] },
+					Posts: { entity: "Post", actions: ["findById"], relations: [] },
 				},
 			}),
 			"missing_relation",

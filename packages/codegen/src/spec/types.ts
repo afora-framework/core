@@ -364,12 +364,13 @@ export interface CodegenOptions {
 
 export interface RepositorySpec {
 	readonly entity: string;
-	readonly actions: readonly string[];
+	/** The methods it has; when omitted, what the standard use cases, the steps and the repositories related to it use. */
+	readonly actions?: readonly string[];
 	/** Its own provider, or a key of `providers`; it uses the application's when omitted. */
 	readonly provider?: ProviderSpec | ProviderKeySpec;
 	/** Physical removal (default), or retained rows hidden by deletedAt. */
 	readonly deletion?: "hard" | "soft";
-	/** The repositories of the entities the entity holds. */
+	/** The repositories of the entities the entity holds; when omitted, the one repository of each. */
 	readonly relations?: readonly string[];
 	/** The environments it depends on. */
 	readonly environments?: readonly string[];
@@ -414,6 +415,8 @@ export interface ExceptionSpec {
 	readonly layer: string;
 	/** `"<Name>."` when omitted. */
 	readonly message?: string;
+	/** Its status (400 to 599) in every output whose `statuses` does not name it. */
+	readonly status?: number;
 }
 
 /** A blueprint by name, or declared in place. */
@@ -644,7 +647,8 @@ export type PipeEntrySpec =
 
 /** An output (`outputOf`). */
 export interface OutputSpec {
-	readonly commands: readonly string[];
+	/** The commands it serves; when omitted, only those derived from the use cases no command holds. */
+	readonly commands?: readonly string[];
 	/** Status (400 to 599) by exception name. */
 	readonly statuses?: Readonly<Record<string, number>>;
 	readonly pipe: readonly PipeEntrySpec[];

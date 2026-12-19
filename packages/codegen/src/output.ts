@@ -119,11 +119,20 @@ export function checkOutput(
 
 	const { commands } = spec;
 	if (!Array.isArray(commands) || commands.length === 0) {
+		const declared = [...scope.decls.values()]
+			.filter(({ kind }) => kind === "command")
+			.map(({ name }) => `"${name}"`);
+		const list =
+			declared.length > 0
+				? `List the declared commands it serves: ${declared.join(", ")}.`
+				: "Declare a command in commands first, then list it.";
 		issues.push(
 			issue(
 				[...path, "commands"],
 				"invalid_commands",
-				'"commands" is required: a non-empty list of command names.',
+				commands === undefined
+					? `No command can be derived for this output: every use case is in a declared command or is not served on its own. ${list}`
+					: `"commands" must be a non-empty list of command names. ${list}`,
 			),
 		);
 	} else {
