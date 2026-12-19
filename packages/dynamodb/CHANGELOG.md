@@ -4,8 +4,13 @@
 
 ### Added
 
-- Repositories with a `scope` (#352): `capabilities.scopes` is `true`. Their unique keys hold inside each tenant, with markers that include it, and `update`, `remove` and `increment` refuse the row of another tenant with `TenantMismatch`, checked in the condition of the write. Repositories without a scope write the same items as before. A repository that has data and becomes scoped needs its markers moved, which the write of each row does: see [Scoping a repository that has data](README.md#scoping-a-repository-that-has-data).
+- Repositories with a `scope` (#352): `capabilities.scopes` is `true`. Their unique keys hold inside each tenant, with markers that include it, and `update`, `remove` and `increment` refuse the row of another tenant with `TenantMismatch`, checked in the condition of the write. Repositories without a scope write the same items as before. A repository that has data and becomes scoped needs `app.migrate({ mode: "apply" })`, which moves its markers; until then its writes and its reads by a unique key throw `InvalidRepositoryDeclaration`, and two rows of one tenant with the same value throw the new `DynamoDbDuplicateInTenant`. A repository without the scope over the same entity reads the rows, and is refused their writes. See [Scoping a repository that has data](README.md#scoping-a-repository-that-has-data).
 - The layout of the declared indexes is kept by entity and indexes, so a scoped repository, which gives each call a context of its own, does not make it again.
+
+### Changed
+
+- A page of `findMany` or `findCursor` whose filter few rows match asks for more items in each request, up to 1,000, instead of a few at a time: 10 requests instead of 250 for one row in 5,000.
+- A write accepts the marker of a unique value the row itself already holds.
 
 ## 27.1.0-rc.1 — 2026-12-15
 

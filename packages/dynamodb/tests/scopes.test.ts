@@ -103,7 +103,7 @@ describe("the markers of a scoped repository", () => {
 		for (const tenant of HOSTILE)
 			for (const value of HOSTILE) {
 				const pair = JSON.stringify([tenant, value]);
-				const at = `${scopedUniquePk(NAME, "email", tenant)}\u0000${markerOf(value)}`;
+				const at = `${scopedUniquePk(NAME, "email", { key: "t", tenant })}\u0000${markerOf(value)}`;
 				expect([pair, seen.get(at)]).toEqual([pair, undefined]);
 				seen.set(at, pair);
 			}
@@ -115,15 +115,17 @@ describe("the markers of a scoped repository", () => {
 		const seen = new Set<string>();
 		for (const name of parts)
 			for (const key of parts)
-				for (const tenant of parts) seen.add(scopedUniquePk(name, key, tenant));
-		expect(seen.size).toBe(parts.length ** 3);
+				for (const tenant of parts)
+					for (const scope of parts)
+						seen.add(scopedUniquePk(name, key, { key: scope, tenant }));
+		expect(seen.size).toBe(parts.length ** 4);
 	});
 
 	test("none is a marker of a repository without a scope (#352)", () => {
 		for (const tenant of HOSTILE)
 			for (const name of [NAME, "", "#", "T#"])
 				expect(
-					scopedUniquePk(name, "email", tenant).startsWith(
+					scopedUniquePk(name, "email", { key: "t", tenant }).startsWith(
 						uniquePk("", "").slice(0, 2),
 					),
 				).toBe(false);
@@ -132,9 +134,9 @@ describe("the markers of a scoped repository", () => {
 	test("the list of markers on an item keeps the tenant they were written for (#352)", () => {
 		const data = { email: "a" };
 		for (const tenant of HOSTILE)
-			expect(tenantOfMarkers(scopedMarkersOf(data, ["email"], tenant))).toEqual(
-				{ tenant },
-			);
+			expect(
+				tenantOfMarkers(scopedMarkersOf(data, ["email"], { key: "t", tenant })),
+			).toEqual({ key: "t", tenant });
 		expect(tenantOfMarkers(markersOf(data, ["email"]))).toBeUndefined();
 		expect(tenantOfMarkers(undefined)).toBeUndefined();
 	});
@@ -204,10 +206,10 @@ describe("the items written", () => {
 				pk: "E#AccountRepository",
 				sk: "a",
 				data: { id: "a", tenantId: "one", email: "a@x" },
-				m: '["one",{"email":"\\"a@x\\""}]',
+				m: '["tenantId","one",{"email":"\\"a@x\\""}]',
 			},
 			{
-				pk: 'T#["AccountRepository","email","one"]',
+				pk: 'T#["AccountRepository","email","tenantId","one"]',
 				sk: '"a@x"',
 				id: "a",
 			},
@@ -220,13 +222,11 @@ describe("the items written", () => {
 		const row = { id: "a", tenantId: "one", email: "a@x" };
 		await provider.insert(base, row);
 		await provider.insert(base, { ...row, id: "b", email: "b@x" });
-		// Not found by its unique value until then.
 		const where = { tenantId: "one", email: "a@x" };
-		expect(await provider.findOne(scoped("one"), { where })).toBeUndefined();
 		await provider.update(scoped(), row);
+		await provider.update(scoped(), { ...row, id: "b", email: "b@x" });
 		expect((await provider.findOne(scoped("one"), { where }))?.id).toBe("a");
 		expect(dynamo.get("t", uniquePk(NAME, "email"), '"a@x"')).toBeUndefined();
-		// A removal deletes the marker the row holds, of either kind.
 		await provider.remove(scoped("one"), "b");
 		await provider.remove(scoped("one"), "a");
 		expect(dynamo.items("t")).toEqual([]);
@@ -505,7 +505,9 @@ describe.each(stores.filter(({ here }) => here))(
 				expect(await failure(write())).toBeInstanceOf(TenantMismatch);
 				expect(
 					(await items()).map((item) => item.data ?? item.pk).sort(),
-				).toEqual(['T#["AccountRepository","email","two"]', moved].sort());
+				).toEqual(
+					['T#["AccountRepository","email","tenantId","two"]', moved].sort(),
+				);
 				await other.remove(scoped("two"), "a");
 				expect(await items()).toEqual([]);
 			}
@@ -620,8 +622,6 @@ describe.each(stores.filter(({ here }) => here))(
 			class Entry extends entityOf(blueprint, {
 				name: "Entry",
 				unique: ["slug"],
-				schemaVersion: 2,
-				upgrade: { 2: (data) => data },
 			}) {}
 			await repositoryOf({
 				entity: Before,

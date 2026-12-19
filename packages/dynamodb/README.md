@@ -74,7 +74,7 @@ The markers of a repository with a `scope` have another `pk`, with the tenant in
 
 A read gets its candidates the cheapest way: by `id` (`BatchGetItem`), through the markers of a unique key in `where`, or by querying the partition of the repository (`Query` on `pk`, every page). Then `where`, `withDeleted`, expiry, `orderBy`, `after`, `offset` and `limit` apply in memory with the same rules as `inMemoryProvider` (`selectRows` of `@afora/core/adapters`): numbers numerically, strings by code point, dates as dates, missing values first when ascending. Reads are strongly consistent. `BatchGetItem` keys left unprocessed are asked for again with backoff, up to `retry.attempts` times (then `DynamoDbRetriesExhausted`).
 
-One read pages in DynamoDB instead: `findMany` with a `limit`, ordered by `id` ascending (or not ordered, without `after`), with no `offset` and no `where` on `id` or a unique key, which is how the backfill of `app.migrate` and a cursor by `id` read. It queries the partition from the `after` id (`sk > :after`) with `Limit`, applies `withDeleted`, expiry and `where` in memory, and queries on (`ExclusiveStartKey`) until `limit` rows match or the partition ends, so a walk reads each item once instead of the whole partition per page.
+One read pages in DynamoDB instead: `findMany` with a `limit`, ordered by `id` ascending (or not ordered, without `after`), with no `offset` and no `where` on `id` or a unique key, which is how the backfill of `app.migrate` and a cursor by `id` read. It queries the partition from the `after` id (`sk > :after`) with `Limit`, applies `withDeleted`, expiry and `where` in memory, and queries on (`ExclusiveStartKey`) until `limit` rows match or the partition ends, so a walk reads about each item once instead of the whole partition per page. When few items match, each request asks for more than the one before it, up to 1,000 items.
 
 A read through a declared index queries its GSI instead of the partition (see [Indexes](#indexes)). Without one, this suits repositories of thousands of items, not millions: every other read without an id or a unique key reads the whole partition.
 
@@ -93,33 +93,42 @@ A read through a declared index queries its GSI instead of the partition (see [I
 
 A repository declared with `scope: { key, context }` (see [Tenants](../../docs/repositories.md#tenants)) holds its unique keys inside each tenant, and refuses to write a row of another one:
 
-- **Markers by tenant.** The `pk` of a marker is `T#` and the JSON of the repository name, the key and the tenant, `T#["EntryRepository","slug","p1"]`; its `sk` is the encoded value, as ever. The JSON keeps the parts and their types apart whatever text they hold (the tenant `1` is not `"1"`), and no marker of a repository without a scope starts with `T#`. The item of the entity holds the tenant in `m` too, `["p1",{"slug":"\"home\""}]`. Its `pk` does not change: `id` stays unique in the whole table. Nothing changes in the items of a repository without a scope.
-- **Writes.** `update`, `remove` and `increment` have the tenant of the call in the condition of the write itself (`data.<key> = :tenant`), so a row that changes tenant after it was read is not written. `TenantMismatch` comes before a version conflict, and covers soft-deleted and expired rows. An `increment` cannot change the key of the scope (`InvalidRepositoryQuery`).
+- **Markers by tenant.** The `pk` of a marker is `T#` and the JSON of the repository name, the unique key, the key of the scope and the tenant, `T#["EntryRepository","slug","projectId","p1"]`; its `sk` is the encoded value, as ever. The JSON keeps the parts and their types apart whatever text they hold (the tenant `1` is not `"1"`), and no marker of a repository without a scope starts with `T#`. The item of the entity holds the tenant in `m` too, `["projectId","p1",{"slug":"\"home\""}]`. Its `pk` does not change: `id` stays unique in the whole table. Nothing changes in the items of a repository without a scope.
+- **Writes.** `update`, `remove` and `increment` have the tenant of the call in the condition of the write itself (`data.<key> = :tenant`), so a row that changes tenant after it was read is not written. `TenantMismatch` comes before a version conflict, and covers soft-deleted and expired rows.
+- **`increment` does not move markers.** It changes the item alone, so it can change neither a unique key nor the key of the scope (`InvalidRepositoryQuery`), and a row whose markers are still to be moved keeps them as they are.
 - **Reads** by a unique key find the marker by the tenant in `where`, which a scoped repository always gives. Without a tenant (a read of the provider over all of them), they read the partition.
-- **Indexes.** Start them with the key of the scope, `{ where: ["projectId", "type"] }`, so that each tenant has its own partition of the GSI.
-- **The limit.** The repository name, the key and the tenant share the 2048 bytes of a partition key; past it, the write throws `DynamoDbLimitExceeded`.
+- **Indexes.** Start them with the key of the scope, `{ where: ["projectId", "type"] }`, so that each tenant has its own partition of the GSI. Without an index, a listing reads the items of every tenant in the partition of the repository and leaves out those of the others.
+- **The limit.** The repository name, the two keys and the tenant share the 2048 bytes of a partition key; past it, the write throws `DynamoDbLimitExceeded`.
+
+### A repository without the scope over the same entity
+
+An application can declare a second repository of the entity with no `scope`, for work over every tenant. On DynamoDB it is for reading:
+
+- It reads the rows by id, by listing, by index and by `count`. Its `findBy<Key>`, and any read whose `where` names a unique key, does not find them, as it looks for markers without a tenant.
+- Its `update`, `delete` and `increment` of a row written with a scope throw `InvalidRepositoryDeclaration`, and write nothing: they would lose the marker of its tenant. Write through the scoped repository.
+- Do not give it `create`. A row it creates holds its unique values in the whole table, not in its tenant, so the scoped repository finds it by them only after `app.migrate`, and its next instance refuses calls until then.
+
+For the same reason a scope cannot be taken back in place: two tenants may hold one value. To do it, copy the rows with `migrateTable` ([below](#adopting-a-table-written-by-hand)), which throws for a value held twice.
 
 ### Scoping a repository that has data
 
-The rows written before the `scope` hold markers at `U#<repository name>#<key>`, which a scoped repository does not look at. Until they are moved, `findBy<Key>` does not find those rows, and their values are not held: another row of the same tenant can take one. Reads by id, listings and counts are not affected. So move the markers before the application takes requests with the new declaration.
+The rows written before the `scope` hold markers without a tenant, at `U#<repository name>#<key>`. `app.migrate({ mode: "apply" })` moves them to the tenant of each row, with no change of shape needed:
 
-**Each write of a row moves its markers**: an `update` writes those of its tenant and deletes those of the table in one transaction, even when no value changed, and `delete` deletes the ones the row holds. `app.migrate({ mode: "apply" })` writes the rows whose shape is behind, so it moves their markers too:
+1. Declare the `scope`. If the key is new in the entity, give the rows their value with its `fill`, `renamedFrom` or an `upgrade` step.
+2. Stop the instances of the previous version, which would write markers without a tenant again.
+3. Run `app.migrate({ mode: "apply" })` from the new version, then let it take requests. It can run again if it stops halfway, and changes nothing once it is done.
 
-1. Declare the `scope`, and a change of shape that covers every row. When the key of the scope is new, its `fill`, `renamedFrom` or `upgrade` step does. When the rows already have it, raise `schemaVersion` with a step that changes nothing:
+- **Until then, calls are refused.** Before its first write and its first read by a unique key, a scoped repository looks for markers without a tenant, and throws `InvalidRepositoryDeclaration` while there are any. Reads by id, listings and counts work. This costs one `Query` with `Limit: 1` for each unique key (but `id` and the key of the scope), all at once, once for each provider instance and repository: a partition found empty is not asked for again. `app.migrate` itself is not stopped.
+- **A row without the tenant** is not moved, and is reported as `invalid` by `app.migrate`. Its markers stop the repository until it has one: give it with an `upgrade` step.
+- **Two rows of one tenant with the same value** (a row created before the move by an application that did not check) throw `DynamoDbDuplicateInTenant`, with the key and the two ids, never the value. Change or remove one, then run it again.
+- **A row written back** by an instance of the previous version, after the move, has its markers repaired by its next `update`, or by `app.migrate`.
+- **A large table** costs one transaction for each row moved. With a `logger`, `dynamodb.scope` gives how many were.
 
-	<!-- docs:code skip: an excerpt of the options of entityOf -->
-	```ts
-	schemaVersion: 2,
-	upgrade: { 2: (data) => data },
-	```
+Changing the key of the scope of a repository with data needs the same steps, since every row has to be rewritten. Here only writes are refused (`InvalidRepositoryDeclaration`, for each row of the previous scope): a `findBy<Key>` does not find the rows still to be moved, and a `create` can take their values. So run `app.migrate` before the application takes requests.
 
-2. Stop the instances of the previous version: they would write the markers without a tenant again.
-3. Run `app.migrate({ mode: "apply" })` from the new version, then let it take requests. It can run again if it stops halfway.
-4. Query `pk = U#<repository name>#<key>` for each unique key: an empty partition means that every marker was moved. A marker that is left names, in `id`, a row that was not rewritten, as `app.migrate` leaves invalid rows as they are. Fix the row and update it.
+To switch to a new table instead, give `migrateTable` ([below](#adopting-a-table-written-by-hand)) the contexts with their scope, `{ entity, name, unique, scope: { key: "projectId" }, env: {} }`: it writes every row with the markers of its tenant, and leaves the old table as it was. The rows must have the key of the scope first.
 
-To switch to a new table instead, give `migrateTable` (below) the contexts with their scope, `{ entity, name, unique, scope: { key: "projectId" }, env: {} }`: it writes every row with the markers of its tenant, and leaves the old table as it was. The rows must have the key of the scope first.
-
-With the option [`legacy`](#adopting-a-table-written-by-hand), finish that move before declaring the scope: a legacy marker has no tenant, so it holds its value in every one until its entity is moved.
+With the option [`legacy`](#adopting-a-table-written-by-hand), a legacy marker has no tenant, so it holds its value in every one until its entity is moved. `app.migrate` moves both at once.
 
 ## Indexes
 
@@ -150,7 +159,7 @@ const Entries = repositoryOf({
 
 - **By position.** The first index a repository declares is served by `gsi1`, the second by `gsi2`, and so on. The GSIs are shared by every repository, as the table is: a new index, or a new repository, needs no change to the table.
 - **Keys on the entity item.** Each `Put` writes, for each index whose `where` values the entity has, `gsiNpk = I#<repository name>#<index>#<where values, encoded>` and `gsiNsk` = the `orderBy` value, encoded so that it sorts as `orderBy` does (numbers by value, strings by code point, a missing value first), then the id; the id alone without an `orderBy`. An entity with a missing `where` value is left out of that index, since no query matches a missing value. No marker or extra item is written.
-- **Reads.** A read that `explain` plans as `index` is one `Query` on the GSI, never on the partition; `count` and `findOne` too. With an order the GSI holds (the `orderBy` of the index, then `id` the same way), `findMany` with a `limit` and `findCursor` page in DynamoDB: `Limit`, `ScanIndexForward` from the direction, `ExclusiveStartKey` from `after`. The other conditions, soft delete and expiry are applied to each page, which is read on until it is full, so a cursor reads each item once. Any other order reads the partition of the index and orders it in memory.
+- **Reads.** A read that `explain` plans as `index` is one `Query` on the GSI, never on the partition; `count` and `findOne` too. With an order the GSI holds (the `orderBy` of the index, then `id` the same way), `findMany` with a `limit` and `findCursor` page in DynamoDB: `Limit`, `ScanIndexForward` from the direction, `ExclusiveStartKey` from `after`. The other conditions, soft delete and expiry are applied to each page, which is read on until it is full, so a cursor reads about each item once. Any other order reads the partition of the index and orders it in memory.
 - **Sensitive keys.** An index may name a `sensitive` key in its `where` (see [Indexes](../../docs/repositories.md#indexes)). Its partition key then holds `#` and the SHA-256 (hex) of the encoded `where` values instead of the values: equality still finds the entity, and the value stays out of the key attributes, which DynamoDB shows in more places than the item (the console, CloudWatch Contributor Insights, stream keys). The item's `data`, and the copy the GSI projects, still hold the value, as any stored value. A sensitive key cannot be the `orderBy` of an index, since the sort key would hold it: `repositoryOf` refuses it, and so does the provider. A hash of a low-entropy value can be reversed by trying every value, so store such a value as a keyed hash in the first place. The marker of a unique sensitive key keeps its encoded value as the sort key, as in 27.0.
 - **Consistency.** A GSI is eventually consistent: a write shows in an index read a moment later. Reads by id and by unique key stay strongly consistent.
 - **The cap.** A repository declares at most as many indexes as there are GSIs, five by default. One more throws `InvalidRepositoryDeclaration` on its first read or write.

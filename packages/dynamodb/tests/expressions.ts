@@ -1,7 +1,7 @@
 /*
  * The part of the expressions of DynamoDB the provider writes, evaluated over
- * plain items: conditions (`AND`, `OR`, parentheses, `=`, `>`,
- * `attribute_exists`, `attribute_not_exists`, `attribute_type` of `NULL`) and
+ * plain items: conditions (`AND`, `OR`, `NOT`, parentheses, `=`, `>`,
+ * `attribute_exists`, `attribute_not_exists`, `attribute_type` of `NULL`, `begins_with`) and
  * updates (`SET` with `+` and `if_not_exists`, `REMOVE`). Anything else throws.
  */
 
@@ -98,6 +98,19 @@ export function meets(
 			const result = either();
 			reader.expect(")");
 			return result;
+		}
+		if (token === "NOT") {
+			reader.next();
+			return !term();
+		}
+		if (token === "begins_with") {
+			reader.next();
+			reader.expect("(");
+			const found = read(item, reader.path());
+			reader.expect(",");
+			const prefix = reader.value(reader.next());
+			reader.expect(")");
+			return typeof found === "string" && found.startsWith(prefix as string);
 		}
 		if (/^attribute_(not_exists|exists|type)$/.test(token)) {
 			reader.next();
