@@ -31,8 +31,8 @@ export interface PackageCli {
 	readonly AGENTS?: readonly string[];
 	/** The clients the files of a directory tell (`@afora/codegen`). */
 	readonly detectAgents?: (root: string) => Promise<readonly string[]>;
-	/** Whether a directory has no project yet (`@afora/codegen`). */
-	readonly isEmptyFolder?: (root: string) => Promise<boolean>;
+	/** Whether `init` starts, or started, the project of a directory (`@afora/codegen`). */
+	readonly isStartedByInit?: (root: string) => Promise<boolean>;
 }
 
 /** How `afora` loads the package that runs a command; a test replaces it. */
@@ -352,7 +352,7 @@ async function runInit(
 		dryRun: forward.includes("--dry-run"),
 		quiet: mode === "json",
 		// Asked before the files are written.
-		started: (await cli.isEmptyFolder?.(s.io.cwd)) === true,
+		started: (await cli.isStartedByInit?.(s.io.cwd)) === true,
 		specOf: installSpecOf,
 		spawn,
 		tell: (line: string) => {

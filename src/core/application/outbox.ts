@@ -127,6 +127,8 @@ function repositoryProblem(
 	if (missing.length > 0) return `its entity has no ${missing.join(", ")}`;
 	const actions = ACTIONS.filter((key) => !inspection.actions.includes(key));
 	if (actions.length > 0) return `it has no ${actions.join(", ")}`;
+	// The engine runs the deliveries of every tenant, outside a call.
+	if (inspection.scope !== undefined) return "it has a scope";
 	const { byDue } = inspection.indexes;
 	if (
 		byDue === undefined ||

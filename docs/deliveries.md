@@ -124,7 +124,7 @@ Give it in `delivery: { repository, queues }`. **To rename a queue**, declare th
 
 ## Keys and retention
 
-A delivery that is done is kept for `retention`, 7 days by default, one day at least and 100 years at most, then removed. A delivery stored with a `key` is stored once for as long as the row exists. A dead one exists until you `discard` it, so its key is held until then.
+A delivery that is done is kept for `retention`, 7 days by default, one day at least and 100 years at most, then removed. A delivery stored with a `key` is stored once for as long as the row exists. A dead one exists until you `discard` it, so its key is held until then. The key of `info.deliveries.write` is global, one for the whole application: with [tenants](repositories.md#tenants), make the tenant a part of it (`` `${projectId}:${orderId}` ``). The repository of `delivery` cannot have a `scope`, as it holds the deliveries of every tenant.
 
 ## What you can see
 
