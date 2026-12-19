@@ -28,9 +28,12 @@ Usage:
                                                     spec, or of the contracts a server serves
   afora diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
-  afora init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
+  afora init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force] [--no-install]
                                                     set up an agent for the project: its MCP
                                                     entry, its instructions and a check script
+                                                    (without --agent, each client whose files
+                                                    are there), then install the packages of
+                                                    afora it lacks, unless --no-install
   afora new package <name> --kind provider|sink|service|property [--dir path] [--license]
                                                     write a package for afora that builds, passes
                                                     the contract test of its kind and is found by
@@ -51,7 +54,8 @@ Global flags, before or after the command:
 
 The catalogs are read from the "afora" field of the package.json of each package the
 project lists in dependencies or devDependencies; the catalog flags add to them.
-afora-codegen and afora-mcp take the same commands and flags.
+afora-codegen and afora-mcp take the same commands and flags, except init --no-install:
+only afora init installs packages.
 Exit codes: 0 success, 1 failure, 2 a command used wrongly.`;
 
 /** The usage lines of `command` (with their descriptions). */

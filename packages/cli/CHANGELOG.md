@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora init` detects the client from the files of the project, sets up Codex (`--agent codex`), and installs the packages of afora the project lacks, unless `--no-install`. `bunx @afora/cli init` runs it in a project that has none. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 A candidate of 27.1.0, with no changes since 27.1.0-beta.6. See the [root CHANGELOG](../../CHANGELOG.md).

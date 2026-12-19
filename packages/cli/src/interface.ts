@@ -340,12 +340,17 @@ export const AGENT_HINTS: Readonly<Record<string, string>> = {
 	claude: ".mcp.json · CLAUDE.md",
 	agents: "AGENTS.md",
 	cursor: ".cursor/mcp.json · .cursor/rules/afora.mdc",
+	codex: ".codex/config.toml · AGENTS.md",
 };
 
-/** Asks which agent `init` sets up, with a select; `undefined` when cancelled. */
+/**
+ * Asks which agent `init` sets up, with a select; `undefined` when
+ * cancelled. `all`, when given, is the value of a first choice: every one.
+ */
 export async function chooseAgent(
 	s: Session,
 	agents: readonly string[],
+	all?: string,
 ): Promise<string | undefined> {
 	const rich = await loadRich();
 	print(s, [""]);
@@ -353,11 +358,16 @@ export async function chooseAgent(
 		paint: s.paint,
 		m: s.m,
 		title: s.m.whichAgent,
-		choices: agents.map((agent) => ({
-			value: agent,
-			label: agent,
-			...(AGENT_HINTS[agent] ? { hint: AGENT_HINTS[agent] } : {}),
-		})),
+		choices: [
+			...(all === undefined
+				? []
+				: [{ value: all, label: s.m.allAgents, hint: agents.join(" · ") }]),
+			...agents.map((agent) => ({
+				value: agent,
+				label: agent,
+				...(AGENT_HINTS[agent] ? { hint: AGENT_HINTS[agent] } : {}),
+			})),
+		],
 	});
 	print(s, [""]);
 	return chosen;
