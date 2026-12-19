@@ -1,5 +1,14 @@
 # Changelog
 
+## 27.1.0-rc.2 — 2026-12-19
+
+The second release candidate of 27.1. It fixes the two bugs found in the agent-built evaluation of 27.1.0-rc.1 (#458).
+
+### Fixed
+
+- **`find` step query arguments (#459)**: `validateSpec` now refuses repository query action arguments that are not valid query options (suggesting `where` when the key names a field of the entity), unknown `where` keys, and invalid `limit`, `offset`, `withDeleted`, `withExpired` or `orderBy` values. `strictSteps` also rejects unknown keys in query objects by mapping them to `never` in `CheckKeys`.
+- **`ensure` with exceptions that format `details` (#460)**: when `ensure` raises an exception whose message reads keys from `details` (such as `RepositoryEntityNotFound`) and no `details` were given, it now falls back to raising the exception with its own name as the message instead of failing with a `TypeError` (500), so HTTP sinks answer 404 `application/problem+json`.
+
 ## Unreleased
 
 ### The agent-built evaluation
