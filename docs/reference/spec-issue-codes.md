@@ -4,6 +4,24 @@
 
 The `code` values are part of the contract ([VERSIONING.md](../../VERSIONING.md)): a new code is an additive change, so match on a code with a fallback for one you do not know. The text of `message` is not part of the contract. When the name given was most likely meant to be one name, the issue also has `suggestion`, that name (`"email"` for a field typed `"emial"`), and its message ends with `Did you mean "email"?`. The format of the file is in [afora.json](../afora-json.md); the issue codes of a value parsed at runtime are in [Issue codes](issue-codes.md).
 
+## Fixes
+
+An issue whose fix is known also has `fix`: `{ safety, ops }`, where `ops` is a JSON Patch ([RFC 6902](https://www.rfc-editor.org/rfc/rfc6902)) on the spec that was checked.
+
+- `"safe"`: there is one candidate, it renames only a name made up in the spec, and it changes no route, no operation id and no stored name. `afora_spec_write` and `afora_spec_upsert` apply it, validate the result, write it and answer the issues they fixed under `repaired`. `repairSpec(spec, issues)` of `@afora/codegen` does the same in code.
+- `"review"`: someone has to decide. It is never applied.
+
+When the spec is still invalid once repaired, nothing is written, and the issues are told with the names and paths of the spec as it was sent: those the repair fixes, then those that are left. A fix marked `"safe"` can be left for the next write to apply.
+
+`name_collision` has a fix when one of the declarations is a repository of the spec: the repository `Posts` becomes `PostsRepository`, in `repositories` and in every reference to it (`relations`, `parents`, the `repository` and `sessions` of a standard use case, `dependencies`, and the `auth.check` of an output). The repository is the one renamed because its name stays inside the generated code: its rows are stored by its entity, and a use case calls it by the key of its `dependencies`, which is kept. The name of a command is in its default route, the ids of its operations and the keys of `route`, and the name of an entity is in its table, so neither is ever renamed. The fix is to review when:
+
+- a dependency could mean the other declaration (a use case or an environment has the name too);
+- the name is in options the generator passes on without reading, such as those of a stage or a provider;
+- an extended spec has a repository of that name;
+- the project already has the repository, which code written by hand may import (the MCP tools check it).
+
+There is no fix when no repository is involved, or when the new name is already in use.
+
 ## Spec and files
 
 | Code                  | When                                                                                                                                                              |

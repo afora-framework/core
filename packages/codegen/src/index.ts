@@ -59,6 +59,7 @@ export {
 	remotePinPath,
 	remoteSkippedIssues,
 } from "./remotes";
+export { repairSpec } from "./repair";
 export { declarationSchemas, fieldDefinition, specSchema } from "./spec/schema";
 export type {
 	AccessSpec,

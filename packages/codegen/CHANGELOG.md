@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- An issue may carry `fix`, and `repairSpec(spec, issues)` applies the safe ones; the first is for `name_collision`. See the [root CHANGELOG](../../CHANGELOG.md) (#464).
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 - More issues carry `suggestion`: a field named in `unique`, `sensitive` or `change`, the `entity` of a repository, an exception in `errors` or `ensure.error`, a dependency, a `layer`, and a `$reference` whose first name binds nothing. Codes, paths and the order of issues do not change. See the [root CHANGELOG](../../CHANGELOG.md).
