@@ -80,6 +80,7 @@ A property validates one value, a blueprint is a shape made of properties, a rec
 | [Mail](mail.md)                                     | Sending mail through one contract, in memory or over SMTP, with `@afora/mail`.     |
 | [File storage](storage.md)                          | Storing uploaded files in memory, on a disk or on S3, with `@afora/storage`.       |
 | [Testing an application](testing.md)                | Testing records, use cases, an application and its HTTP API, without a database.   |
+| [Conformance suite](conformance.md)                 | Cases, as data, for what a spec gives: values and issues, readable by any runner.  |
 
 ## Concepts
 
