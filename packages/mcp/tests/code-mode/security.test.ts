@@ -6,6 +6,7 @@ import {
 	outputOf,
 	useCaseOf,
 } from "@afora/core";
+import { moduleSyntaxIn } from "../../src/code-mode";
 import {
 	type BindingOutcome,
 	type CloudflareWorkerLoader,
@@ -15,7 +16,6 @@ import {
 	DEFAULT_CODE_MODE_LIMITS,
 	type Executor,
 } from "../../src/experimental";
-import { moduleSyntaxIn } from "../../src/code-mode";
 import { type McpTools, type McpToolsHooks, mcpTools } from "../../src/index";
 
 const parse = (result: { content: readonly { text: string }[] }) =>
