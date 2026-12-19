@@ -1,0 +1,385 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+	chmod,
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	rm,
+	stat,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+	type Agent,
+	applyPlan,
+	detectAgents,
+	initPlan,
+	isStartedByInit,
+} from "../src/init";
+import { run } from "./project";
+
+const CLI = resolve(import.meta.dir, "../src/cli.ts");
+const SERVER = { command: "bunx", args: ["@afora/mcp", "--project", "."] };
+const BEGIN =
+	"<!-- afora:begin (written by afora-codegen init --agent; edit outside these lines) -->";
+const END = "<!-- afora:end -->";
+
+const dirs: string[] = [];
+afterAll(async () => {
+	await Promise.all(
+		dirs.map((dir) => rm(dir, { recursive: true, force: true })),
+	);
+});
+
+async function temp(files: Record<string, string> = {}) {
+	const dir = await mkdtemp(join(tmpdir(), "afora-files-"));
+	dirs.push(dir);
+	for (const [path, contents] of Object.entries(files)) {
+		await mkdir(join(dir, path, ".."), { recursive: true });
+		await writeFile(join(dir, path), contents);
+	}
+	return dir;
+}
+
+const read = (dir: string, path: string) => readFile(join(dir, path), "utf8");
+
+/** Plans and writes in this process, with both commands of the MCP entry unknown. */
+async function setUp(dir: string, agents: Agent[], force = false) {
+	const plan = await initPlan(dir, { agents, force, path: "" });
+	await applyPlan(dir, plan);
+	return plan;
+}
+
+describe("a write of init replaces a file whole (#463)", () => {
+	test.skipIf(process.platform === "win32")(
+		"one that stops midway leaves the file as it was, and no other (#463)",
+		async () => {
+			const pkg = `${JSON.stringify({ name: "mine", description: "x".repeat(40_000), scripts: {} }, null, 2)}\n`;
+			const dir = await temp({ "package.json": pkg });
+			// The size limit of a file stops the write of package.json, after the first ones.
+			const result = await run(
+				dir,
+				"/bin/bash",
+				"-c",
+				`trap '' XFSZ; ulimit -f 8; export BUN_RUNTIME_TRANSPILER_CACHE_PATH=0; exec "$0" "$@"`,
+				process.execPath,
+				CLI,
+				"init",
+				"--agent",
+				"claude",
+			);
+			expect(result.code).toBe(1);
+			expect(result.output).toContain("package.json: could not be written");
+			expect(await read(dir, "package.json")).toBe(pkg);
+			expect((await readdir(dir)).sort()).toEqual([
+				".mcp.json",
+				"CLAUDE.md",
+				"package.json",
+			]);
+		},
+		60_000,
+	);
+
+	test.skipIf(process.platform === "win32")(
+		"the mode of the file stays, and a link still leads to it (#463)",
+		async () => {
+			const dir = await temp({ "notes/agents.md": "# Mine\n" });
+			await chmod(join(dir, "notes/agents.md"), 0o640);
+			await symlink("notes/agents.md", join(dir, "AGENTS.md"));
+			await setUp(dir, ["agents"]);
+			expect(await read(dir, "notes/agents.md")).toContain(END);
+			expect((await stat(join(dir, "notes/agents.md"))).mode & 0o777).toBe(
+				0o640,
+			);
+			expect(await readdir(join(dir, "notes"))).toEqual(["agents.md"]);
+		},
+	);
+
+	test("a file that changed, appeared or left since it was read is refused, and stays (#463)", async () => {
+		const moves: [string, (dir: string) => Promise<unknown>][] = [
+			["changed", (dir) => writeFile(join(dir, "CLAUDE.md"), "new\n")],
+			["left", (dir) => rm(join(dir, "CLAUDE.md"))],
+			["appeared", (dir) => writeFile(join(dir, ".mcp.json"), "{}")],
+		];
+		for (const [name, move] of moves) {
+			const dir = await temp({ "CLAUDE.md": "old\n" });
+			const plan = await initPlan(dir, { agents: ["claude"] });
+			await move(dir);
+			const before = await readdir(dir);
+			await expect(applyPlan(dir, plan)).rejects.toThrow(
+				"changed while init ran; run it again",
+			);
+			// Found before the first write.
+			expect([name, await readdir(dir)]).toEqual([name, before]);
+		}
+		// And right before the write of each file.
+		const dir = await temp({ "CLAUDE.md": "old\n" });
+		const plan = await initPlan(dir, { agents: ["claude"] });
+		const { writeFileSync } = await import("node:fs");
+		await expect(
+			applyPlan(dir, plan, () =>
+				writeFileSync(join(dir, "CLAUDE.md"), "new\n"),
+			),
+		).rejects.toThrow("CLAUDE.md: changed while init ran; run it again");
+		expect(await read(dir, "CLAUDE.md")).toBe("new\n");
+		expect((await readdir(dir)).sort()).toEqual([".mcp.json", "CLAUDE.md"]);
+	});
+});
+
+describe("the markers of the instructions (#463)", () => {
+	test("anything but one pair, in order, is refused (#463)", async () => {
+		const pair = `${BEGIN}\nold\n${END}\n`;
+		for (const text of [
+			`${BEGIN}\nopen\n# Mine\n${pair}`,
+			`${pair}mine\n${pair}`,
+			`${pair}mine\n${END}\n`,
+			`${END}\nmine\n${BEGIN}\n`,
+			`${BEGIN}\nmine\n`,
+			`<!-- afora:begin -->\nmine\n`,
+		]) {
+			const dir = await temp({ "CLAUDE.md": text });
+			const plan = await initPlan(dir, { agents: ["claude"], force: true });
+			expect(plan.refused).toEqual([
+				{
+					path: "CLAUDE.md",
+					reason: expect.stringContaining("afora:begin or afora:end marker"),
+				},
+			]);
+		}
+		const dir = await temp({ "CLAUDE.md": `Mine\n${pair}Also mine\n` });
+		await setUp(dir, ["claude"]);
+		const text = await read(dir, "CLAUDE.md");
+		expect(text).toStartWith(`Mine\n${BEGIN}\n## afora`);
+		expect(text).toEndWith(`${END}\nAlso mine\n`);
+	});
+});
+
+describe("the home directory, however it is spelled (#463)", () => {
+	test.skipIf(process.platform === "win32")(
+		"nothing is detected in it through a link, on either side (#463)",
+		async () => {
+			const base = await temp({ "real/me/.codex/config.toml": "" });
+			await symlink(join(base, "real"), join(base, "link"));
+			const real = join(base, "real/me");
+			const linked = join(base, "link/me");
+			expect(await detectAgents(real, linked)).toEqual([]);
+			expect(await detectAgents(linked, real)).toEqual([]);
+			expect(await detectAgents(real, join(base, "nobody"))).toEqual(["codex"]);
+		},
+	);
+});
+
+describe("JSON is edited as text (#463)", () => {
+	const mcp = async (text: string, force = false) => {
+		const dir = await temp({ ".mcp.json": text, "package.json": "{}" });
+		const plan = await setUp(dir, ["claude"], force);
+		return { refused: plan.refused, text: await read(dir, ".mcp.json") };
+	};
+
+	test("what init does not add keeps its bytes (#463)", async () => {
+		const head =
+			'{\r\n  "n": 12345678901234567890,  "f": 1.0,\r\n  "a": 1, "a": 2,\r\n  "__proto__": {"k": "\\u0041"},\r\n  "mcpServers": {\r\n    "first": {"command": "one"}';
+		const tail = "\r\n  }\r\n}";
+		const result = await mcp(head + tail);
+		expect(result.refused).toEqual([]);
+		expect(result.text).toStartWith(`${head},\r\n    "afora": {\r\n      "`);
+		expect(result.text).toEndWith(`\r\n    }${tail}`);
+		expect(result.text.replaceAll("\r\n", "")).not.toContain("\n");
+		expect(JSON.parse(result.text).mcpServers).toEqual({
+			first: { command: "one" },
+			afora: SERVER,
+		});
+	});
+
+	test("every layout stays valid, and a second run changes nothing (#463)", async () => {
+		for (const text of [
+			"{}",
+			"{ }\n",
+			"{\n}\n",
+			'{"a":"}{,\\"mcpServers\\":"}',
+			'{"mcpServers":{}}',
+			'{ "mcpServers" : { } , "b" : [ { "x" : "]" } ] }',
+			'{\n    "mcpServers": {\n    }\n}\n',
+			'{\n\t"a": {\n\t\t"b": []\n\t}\n}\n',
+			'{"\\u006dcpServers":{"x":{"command":"y"}}}',
+		]) {
+			const { refused, text: next } = await mcp(text);
+			expect(refused).toEqual([]);
+			const before = JSON.parse(text);
+			expect(JSON.parse(next)).toEqual({
+				...before,
+				mcpServers: { ...before.mcpServers, afora: SERVER },
+			});
+			expect((await mcp(next)).text).toBe(next);
+		}
+		expect((await mcp("{}\n")).text).toBe(
+			`${JSON.stringify({ mcpServers: { afora: SERVER } }, null, "\t")}\n`,
+		);
+		expect(
+			(await mcp('{\n  "mcpServers": {\n    "x": {}\n  }\n}\n')).text,
+		).toBe(
+			`${JSON.stringify({ mcpServers: { x: {}, afora: SERVER } }, null, 2)}\n`,
+		);
+	});
+
+	test("a key init writes under that is there twice, or is not an object, is refused (#463)", async () => {
+		for (const [text, reason] of [
+			[
+				'{"mcpServers":{"a":{}},"mcpServers":{"b":{}}}',
+				'"mcpServers" is there twice',
+			],
+			[
+				'{"mcpServers":{"afora":{},"afora":{}}}',
+				'"mcpServers.afora" is there twice',
+			],
+			['{"mcpServers":[]}', '"mcpServers" is not an object'],
+			["[]", "is not a JSON object"],
+			['{"a":1 /* c */}', "is not valid JSON"],
+		] as const) {
+			const result = await mcp(text, true);
+			expect(result.refused).toEqual([
+				{ path: ".mcp.json", reason: expect.stringContaining(reason) },
+			]);
+			expect(result.text).toBe(text);
+		}
+	});
+
+	test("package.json keeps its layout too (#463)", async () => {
+		const pkg =
+			'{\r\n   "name": "x", "version": "1.0.0",\r\n   "scripts": {"test": "t"}\r\n}';
+		const dir = await temp({ "package.json": pkg });
+		await setUp(dir, ["agents"]);
+		expect(await read(dir, "package.json")).toBe(
+			pkg.replace(
+				'"t"}',
+				'"t", "afora:check": "afora-codegen check && afora-codegen generate --check"}',
+			),
+		);
+	});
+});
+
+describe("an afora entry with more than a command (#463)", () => {
+	const entryOf = async (entry: object, force = false, path = "") => {
+		const text = JSON.stringify({ mcpServers: { afora: entry } }, null, 2);
+		const dir = await temp({ ".mcp.json": text, "package.json": "{}" });
+		const plan = await initPlan(dir, { agents: ["claude"], force, path });
+		await applyPlan(dir, plan);
+		const after = await read(dir, ".mcp.json");
+		return {
+			refused: plan.refused.length > 0,
+			same: after === text,
+			entry: JSON.parse(after).mcpServers.afora,
+		};
+	};
+
+	test("is left as it is when it runs the same server (#463)", async () => {
+		for (const entry of [
+			{ ...SERVER, env: { TOKEN: "t" } },
+			{ type: "stdio", ...SERVER, env: {} },
+			{ args: SERVER.args, command: SERVER.command },
+		]) {
+			for (const force of [false, true]) {
+				const result = await entryOf(entry, force);
+				expect([result.refused, result.same]).toEqual([false, true]);
+			}
+		}
+	});
+
+	test("keeps its env when --force, or a machine without its command, changes what it runs (#463)", async () => {
+		const env = { TOKEN: "t" };
+		const other = { command: "node", env, args: ["x.js"], type: "stdio" };
+		expect((await entryOf(other)).refused).toBe(true);
+		expect((await entryOf(other, true)).entry).toEqual({ ...other, ...SERVER });
+		expect((await entryOf({ env }, true)).entry).toEqual({ env, ...SERVER });
+		// What is reached by URL is replaced, and only its env kept.
+		const remote = { type: "http", url: "https://example.com", env };
+		expect((await entryOf(remote)).refused).toBe(true);
+		expect((await entryOf(remote, true)).entry).toEqual({ ...SERVER, env });
+		expect((await entryOf({ ...SERVER, type: "http" })).refused).toBe(true);
+
+		const node = await temp({ npx: "" });
+		const moved = await entryOf({ ...SERVER, env }, false, node);
+		expect([moved.refused, moved.entry.command, moved.entry.env]).toEqual([
+			false,
+			"npx",
+			env,
+		]);
+	});
+});
+
+describe("a project init started, and did not finish (#463)", () => {
+	const PKG = JSON.stringify({
+		private: true,
+		scripts: { "afora:check": "afora check && afora generate --check" },
+	});
+
+	test("is told by what it has (#463)", async () => {
+		const fresh = await temp();
+		expect(await isStartedByInit(fresh)).toBe(true);
+		await setUp(fresh, ["claude"]);
+		expect(await isStartedByInit(fresh)).toBe(true);
+		// The tsconfig.json init wrote still needs TypeScript, whatever was added since.
+		await writeFile(join(fresh, "afora.json"), "{}");
+		await writeFile(
+			join(fresh, "package.json"),
+			JSON.stringify({ name: "x", dependencies: { hono: "4" } }),
+		);
+		expect(await isStartedByInit(fresh)).toBe(true);
+
+		for (const [files, started] of [
+			[{ "package.json": PKG }, true],
+			[{ "package.json": PKG, "bun.lock": "", "node_modules/x": "" }, true],
+			[{ "package.json": PKG, "tsconfig.json": "{}" }, true],
+			[{ "package.json": PKG, "index.js": "" }, false],
+			[{ "package.json": PKG, "jsconfig.json": "{}" }, false],
+			[{ "package.json": '{"name":"x"}', "tsconfig.json": "{}" }, false],
+			[{ "package.json": "{}" }, false],
+			[{ "package.json": "{ not json" }, false],
+			[{ "index.js": "" }, false],
+		] as [Record<string, string>, boolean][]) {
+			const dir = await temp(files);
+			expect([files, await isStartedByInit(dir)]).toEqual([files, started]);
+		}
+	});
+
+	test("gets the tsconfig.json it lacks (#463)", async () => {
+		const dir = await temp({ "package.json": PKG, "bun.lock": "" });
+		await setUp(dir, ["claude"]);
+		expect(JSON.parse(await read(dir, "tsconfig.json")).include).toEqual([
+			"src",
+		]);
+		const js = await temp({ "package.json": PKG, "index.js": "" });
+		await setUp(js, ["claude"]);
+		expect(await readdir(js)).not.toContain("tsconfig.json");
+	});
+});
+
+describe("init --dry-run prints what init sets, not the file (#463)", () => {
+	test("no text of the files that are there (#463)", async () => {
+		const secret = "s3cret";
+		const dir = await temp({
+			".mcp.json": `{"mcpServers":{"db":{"env":{"T":"${secret}"}}}}`,
+			".cursor/mcp.json": `{"mcpServers":{"afora":{"command":"x","env":{"T":"${secret}"},"args":[]}}}`,
+			".codex/config.toml": `[mcp_servers.x.env]\nT = "${secret}"\n`,
+			"CLAUDE.md": `${secret}\n`,
+			"AGENTS.md": `${secret}\n`,
+			"package.json": `{"config":{"t":"${secret}"},"scripts":{"afora:check":"T=${secret} x"}}`,
+		});
+		const result = await run(dir, "bun", CLI, "init", "--dry-run", "--force");
+		expect(result.code).toBe(0);
+		expect(result.output).not.toContain(secret);
+		for (const line of [
+			"would update .mcp.json, setting:\n{",
+			"would update .cursor/mcp.json, setting:\n{",
+			"would update .codex/config.toml, setting:\n[mcp_servers.afora]\ncommand = ",
+			`would update CLAUDE.md, setting:\n${BEGIN}`,
+			'would update package.json, setting:\n{\n\t"scripts": {\n\t\t"afora:check"',
+			"would create .cursor/rules/afora.mdc:\n---",
+		]) {
+			expect(result.output).toContain(line);
+		}
+	}, 60_000);
+});

@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync } from "node:fs";
 import {
 	chmod,
 	mkdir,
@@ -79,12 +80,14 @@ describe("init writes all of its plan or none of it (#463)", () => {
 	test("each file is told only once it is written (#463)", async () => {
 		const dir = await temp({ "package.json": "{}\n" });
 		const plan = await initPlan(dir, { agents: ["claude"] });
-		// The tree moves between the plan and the writes.
-		await mkdir(join(dir, "CLAUDE.md"));
+		// The tree moves between two writes.
 		const told: string[] = [];
 		await expect(
-			applyPlan(dir, plan, (change) => told.push(change.path)),
-		).rejects.toThrow("CLAUDE.md: could not be written");
+			applyPlan(dir, plan, (change) => {
+				told.push(change.path);
+				mkdirSync(join(dir, "CLAUDE.md"));
+			}),
+		).rejects.toThrow("CLAUDE.md: changed while init ran");
 		expect(told).toEqual([".mcp.json"]);
 		expect(await read(dir, "package.json")).toBe("{}\n");
 	});

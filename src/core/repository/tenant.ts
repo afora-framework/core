@@ -36,7 +36,16 @@ export const EVERY_TENANT: ExecutionScope = Object.freeze({
 	providers: new Map(),
 });
 
-/** The value the context of `scope` gives the repository of `state`, if any. */
+/**
+ * What a text cannot hold to be a tenant: a lone surrogate, which a database
+ * may store as U+FFFD, the same for all, or a NUL, which not every one stores.
+ */
+const UNSTORABLE = /[\0\ud800-\udfff]/u;
+
+/**
+ * The value the context of `scope` gives the repository of `state`, if any: a
+ * number, or a text every database stores and compares as it is.
+ */
 function valueIn(
 	state: RepositoryState,
 	scope: ExecutionScope | undefined,
@@ -48,7 +57,10 @@ function valueIn(
 	}
 	if (!Object.hasOwn(context, name)) return undefined;
 	const value = (context as Readonly<Record<string, unknown>>)[name];
-	return isIdValue(value) && value !== "" ? value : undefined;
+	if (!isIdValue(value) || value === "") return undefined;
+	return typeof value === "string" && UNSTORABLE.test(value)
+		? undefined
+		: value;
 }
 
 /** Whether a call of `scope` can use the repository of `state`. */
@@ -294,13 +306,15 @@ export function scopeLostBy(
 	declared: object,
 	given: unknown,
 ): string | undefined {
-	const seen = new Set<RepositoryState>();
+	// By pair: another path may reach the same repository beside another one.
+	const seen = new Map<RepositoryState, Set<RepositoryState>>();
 	const visit = (
 		own: RepositoryState,
 		other: RepositoryState,
 	): string | undefined => {
-		if (own === other || seen.has(own)) return undefined;
-		seen.add(own);
+		const compared = seen.get(own) ?? new Set<RepositoryState>();
+		if (own === other || compared.has(other)) return undefined;
+		seen.set(own, compared.add(other));
 		const { scope } = own;
 		if (
 			scope !== undefined &&

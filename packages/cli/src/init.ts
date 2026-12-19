@@ -71,7 +71,7 @@ export async function installFor(
 	options: {
 		readonly dryRun: boolean;
 		readonly quiet: boolean;
-		/** Whether init started the project, with a tsconfig.json: TypeScript goes with it. */
+		/** Whether init started the project, now or in an earlier run, with a tsconfig.json: TypeScript goes with it. */
 		readonly started: boolean;
 		readonly specOf: (name: string) => string;
 		readonly spawn: Spawn;

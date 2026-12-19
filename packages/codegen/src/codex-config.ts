@@ -251,6 +251,10 @@ const tomlOf = (value: string | readonly string[]) =>
 		? JSON.stringify(value)
 		: `[${value.map((item) => JSON.stringify(item)).join(", ")}]`;
 
+/** A `config.toml` with nothing but the server `afora`. */
+export const codexConfigOf = ({ command, args }: McpServer): string =>
+	`${NAME}\ncommand = ${tomlOf(command)}\nargs = ${tomlOf(args)}\n`;
+
 /**
  * `text` (a `config.toml`, or `undefined` for none) with the MCP server
  * `afora`, or why it is refused. An entry that runs the same command is left
