@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Results and JSON resources carry no indentation, `afora_docs` gives a page as Markdown with front matter, and a write with `generate: true` answers a `receipt` (#464). See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 - `afora_spec_write` and `afora_spec_upsert` refuse a `generate` that is not a boolean before they write, so the spec on disk stays as it was. See the [root CHANGELOG](../../CHANGELOG.md).
