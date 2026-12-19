@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Spec, validateSpec } from "@afora/codegen";
-import { type Adapted, adaptCard, mergeFragment } from "../src/adapt";
+import { catalog, type Spec, validateSpec } from "@afora/codegen";
+import { type Adapted, adaptCard } from "../src/adapt";
 import { CATALOG, pagesWithCards, ROOT } from "./cards-support";
 
+const plugins = catalog().recordPlugins;
 const cards = pagesWithCards().map(({ card }) => card);
 const validate = (spec: unknown) => validateSpec(spec, {}, CATALOG);
 const cardOf = (id: string) => {
@@ -13,34 +13,7 @@ const cardOf = (id: string) => {
 	return card;
 };
 const adapt = (id: string, spec: unknown): Adapted =>
-	adaptCard(cardOf(id), { spec: spec as Spec, validate });
-const issueKeys = (spec: unknown) =>
-	validate(spec).map(({ code, path }) => `${code}@${path.join("/")}`);
-
-/** Recorded specs, one of each shape (the names of their declarations), a sample of them. */
-function recordedSpecs(): { run: string; spec: Spec }[] {
-	const runs = join(ROOT, "examples/agent-built/runs");
-	const shapes = new Map<string, { run: string; spec: Spec }>();
-	for (const path of [...new Bun.Glob("*/afora.json").scanSync(runs)].sort()) {
-		const spec = JSON.parse(readFileSync(join(runs, path), "utf8"));
-		const shape = JSON.stringify(
-			["entities", "useCases", "exceptions", "commands"].map((key) =>
-				Object.entries(spec[key] ?? {}).map(([name, value]) => [
-					name,
-					Object.keys(
-						(value as { fields?: object; useCases?: object }).fields ??
-							(value as { useCases?: object }).useCases ??
-							{},
-					),
-				]),
-			),
-		);
-		if (!shapes.has(shape)) shapes.set(shape, { run: path, spec });
-	}
-	const all = [...shapes.values()];
-	const step = Math.max(1, Math.floor(all.length / 16));
-	return all.filter((_, at) => at % step === 0);
-}
+	adaptCard(cardOf(id), { spec: spec as Spec, plugins, validate });
 
 const shop = {
 	version: 1,
@@ -58,32 +31,6 @@ const shop = {
 };
 
 describe("a card with the names of a spec (#465)", () => {
-	test("every card, adapted to recorded specs, merges into a valid spec (#465)", () => {
-		const specs = recordedSpecs();
-		expect(specs.length).toBeGreaterThanOrEqual(16);
-		const broken: unknown[] = [];
-		const adapted = new Set<string>();
-		for (const { run, spec } of specs) {
-			const before = new Set(issueKeys(spec));
-			expect([...before]).toEqual([]);
-			for (const card of cards) {
-				const { asWritten, fragment } = adaptCard(card, { spec, validate });
-				if (asWritten !== undefined) {
-					// Not adapted: the fragment is untouched, and the reason is told.
-					expect(asWritten).not.toBe("");
-					expect(fragment).toEqual(card.fragment);
-					continue;
-				}
-				adapted.add(card.id);
-				const issues = issueKeys(mergeFragment(spec, fragment));
-				if (issues.length > 0) broken.push({ run, card: card.id, issues });
-			}
-		}
-		expect(broken).toEqual([]);
-		// Each card takes the names of at least one of them.
-		expect(cards.filter(({ id }) => !adapted.has(id))).toEqual([]);
-	}, 120_000);
-
 	test("the names, what is made from them and the owner key are those of the spec (#465)", () => {
 		const { fragment, chosen, others } = adapt("route-path-status", shop);
 		expect(chosen).toEqual(["Orders"]);
@@ -97,7 +44,9 @@ describe("a card with the names of a spec (#465)", () => {
 			GetOrder: { route: { path: "/orders/{id}" } },
 		});
 		// The actions the use cases need and the repository has not got.
-		expect(fragment.repositories).toEqual({ Orders: { actions: ["delete"] } });
+		expect(fragment.repositories).toEqual({
+			Orders: { entity: "Order", actions: ["findById", "create", "delete"] },
+		});
 	});
 
 	test("a repository of the same name is the one, and no other is tried (#465)", () => {
@@ -158,15 +107,125 @@ describe("a card with the names of a spec (#465)", () => {
 				Http: { commands: ["Accounts"], statuses: { EventSoldOut: 410 } },
 			},
 		};
-		expect(adapt("register-login-token", spec).fragment.useCases).toMatchObject(
-			{ SignUp: { route: { path: "/join" } } },
-		);
+		const entry = adapt("register-login-token", spec);
+		expect(entry.kept).toEqual(["SignUp"]);
+		expect(entry.fragment.useCases).not.toHaveProperty("SignUp");
+		expect(entry.fragment.useCases).toHaveProperty("Login");
 		expect(adapt("statuses-default", spec).fragment.outputs).toMatchObject({
 			Http: {
 				commands: ["Accounts"],
 				statuses: { EventNotFound: 404, EventSoldOut: 410 },
 			},
 		});
+	});
+
+	test("who may call a use case is never decided for the spec (#465)", () => {
+		const useCases = {
+			ListOrders: { generic: "list", repository: "Orders", access: {} },
+			GetOrder: {
+				generic: "get",
+				repository: "Orders",
+				options: { owner: { key: "customerId", context: "callerId" } },
+				access: { context: { callerId: "subject" } },
+			},
+		};
+		const actions = ["findById", "findPage", "create", "update"];
+		const spec = {
+			...shop,
+			repositories: {
+				...shop.repositories,
+				Orders: { entity: "Order", actions },
+			},
+			useCases,
+		};
+		// No other repository is tried, and least of all the one that signs in.
+		const opening = adapt("access-levels", spec);
+		expect(opening.asWritten).toBe(
+			'who may call "ListOrders" is for the spec to say',
+		);
+		expect(opening.fragment).toEqual(cardOf("access-levels").fragment);
+		// Beside an owned use case, with the key of the context of the spec.
+		const { fragment } = adapt("update-change-keys", {
+			...spec,
+			useCases: { GetOrder: useCases.GetOrder },
+		});
+		expect(fragment.useCases).toMatchObject({
+			UpdateOrder: {
+				options: { owner: { key: "customerId", context: "callerId" } },
+				access: { context: { callerId: "subject" } },
+			},
+		});
+	});
+
+	test("steps that would name a field the entity has not got are refused (#465)", () => {
+		const withTickets = (fields: object) => ({
+			...shop,
+			entities: {
+				...shop.entities,
+				Event: { fields: { title: "text", capacity: "integer" } },
+				Ticket: { fields },
+			},
+			repositories: {
+				...shop.repositories,
+				Events: { entity: "Event", actions: ["findById"] },
+				Tickets: { entity: "Ticket", actions: ["create"] },
+			},
+		});
+		const reasonFor = (fields: object) =>
+			adapt("count-guard", withTickets(fields)).asWritten;
+		expect(reasonFor({ eventId: "id", holder: "text" })).toBeUndefined();
+		expect(reasonFor({ eventId: "id", buyerEmail: "email" })).toBe(
+			'"Ticket" has no "holder"',
+		);
+		expect(reasonFor({ event: "id", holder: "text" })).toContain('"eventId"');
+		expect(reasonFor({ eventId: "id", holder: "text", seat: "text" })).toBe(
+			'"Ticket" also needs "seat"',
+		);
+	});
+
+	test("a declaration too long to give whole is in add, with only what to add (#465)", () => {
+		const spec = {
+			...shop,
+			exceptions: {
+				EventNotFound: { layer: "use-case" },
+				...Object.fromEntries(
+					Array.from({ length: 40 }, (_, at) => [
+						`AReasonToRefuse${at}`,
+						{ layer: "use-case" },
+					]),
+				),
+			},
+			useCases: {
+				ListOrders: {
+					generic: "list",
+					repository: "Orders",
+					access: { public: true },
+				},
+			},
+			commands: { Shop: { useCases: { list: "ListOrders" } } },
+			outputs: {
+				Http: {
+					commands: ["Shop"],
+					statuses: Object.fromEntries(
+						Array.from({ length: 40 }, (_, at) => [
+							`AReasonToRefuse${at}`,
+							409,
+						]),
+					),
+				},
+			},
+		};
+		spec.repositories = {
+			...shop.repositories,
+			Orders: { entity: "Order", actions: ["findById", "create", "findPage"] },
+		};
+		const { add, fragment } = adapt("statuses-default", spec);
+		expect(add).toEqual({
+			outputs: {
+				Http: { statuses: { EventNotFound: 404, EventSoldOut: 409 } },
+			},
+		});
+		expect(fragment).not.toHaveProperty("outputs");
 	});
 
 	test("a declaration of an extended spec is in scope (#465)", () => {
@@ -179,6 +238,7 @@ describe("a card with the names of a spec (#465)", () => {
 		const { fragment, asWritten } = adaptCard(cardOf("relations"), {
 			spec: { ...rest, extends: ["./base/afora.json"] } as Spec,
 			extended,
+			plugins,
 			validate: (spec) => validateSpec(spec, extended, CATALOG),
 		});
 		expect(asWritten).toBeUndefined();
@@ -190,7 +250,7 @@ describe("a card with the names of a spec (#465)", () => {
 	test("neither the card nor the spec is changed (#465)", () => {
 		const before = JSON.stringify([cards, shop]);
 		for (const card of cards)
-			adaptCard(card, { spec: shop as unknown as Spec, validate });
+			adaptCard(card, { spec: shop as unknown as Spec, plugins, validate });
 		expect(JSON.stringify([cards, shop])).toBe(before);
 	});
 

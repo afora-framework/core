@@ -229,12 +229,12 @@ describe("afora_docs: a section, a search, a need (#465)", () => {
 		expect(data.cards[0]).toMatchObject({
 			id: "soft-delete",
 			fragment: {
-				repositories: { Bookings: { deletion: "soft" } },
+				repositories: { Bookings: { entity: "Booking", deletion: "soft" } },
 				useCases: {
 					RestoreBooking: { options: { owner: { key: "memberId" } } },
 				},
 			},
-			note: "Written for Bookings; it could be Members. Not in the spec yet: RestoreBooking.",
+			note: "Written for Bookings; it could be Members. Not in the spec yet: RestoreBooking. With all the spec has: Bookings.",
 		});
 		const section = await client.call("afora_docs", {
 			name: data.cards[0].page,

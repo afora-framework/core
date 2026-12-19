@@ -146,6 +146,12 @@ describe("ranking the cards (#465)", () => {
 			"which keys can be updated": "update-change-keys",
 			"set the status on create, not from the input": "create-fixed-values",
 			"path parameter in the route": "route-path-status",
+			"restrict delete to admins": "access-levels",
+			"401 unauthorized": "access-levels",
+			"return 201 on create": "route-path-status",
+			"minimum length of a string": "bounded-property",
+			"rollback if the second write fails": "count-transaction",
+			"jwt expiration": "jwt-auth-on-sink",
 		}).flatMap(([need, card]) => {
 			const [first] = idsOf(need, PROJECT);
 			return first === card ? [] : [{ need, card, first }];
@@ -157,6 +163,12 @@ describe("ranking the cards (#465)", () => {
 		const given = [
 			"send an email when the payment fails",
 			"send email",
+			"email sending",
+			"reset password by email",
+			"translate error messages",
+			"database migration",
+			"full text search",
+			"id as integer",
 			"stripe webhook",
 			"websocket",
 			"graphql",

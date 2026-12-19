@@ -6,20 +6,50 @@ import type { Card } from "./cards";
  * cards wherever it runs.
  */
 
-const setOf = (text: string): ReadonlySet<string> =>
-	new Set(text.split(/\s+/).filter(Boolean));
+/** `s` off a plural, so that `seats` and `seat` are one word. */
+const singular = (word: string): string =>
+	/(?:ss|us|is|as)$/.test(word) || word.length < 4
+		? word
+		: word.replace(/ies$/, "y").replace(/s$/, "");
+
+/**
+ * The stem the forms of a verb share, so that `created` and `create`,
+ * `expiration` and `expired`, `deletion` and `delete` are one word. One that
+ * would be left with no vowel or under three letters is not cut (`string`).
+ */
+const stem = (word: string): string => {
+	for (const ending of ["ation", "ing", "ion", "ed", "e"]) {
+		const left = word.slice(0, -ending.length);
+		if (word.endsWith(ending) && left.length > 2 && /[aeiouy]/.test(left)) {
+			return left;
+		}
+	}
+	return word;
+};
+
+/** The words of a text, in order: lower case, `camelCase` split, each as its stem. */
+export function wordsOf(text: string): string[] {
+	return text
+		.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+		.toLowerCase()
+		.split(/[^\p{L}\p{N}]+/u)
+		.filter((word) => word !== "")
+		.map((word) => stem(singular(word)));
+}
+
+const setOf = (text: string): ReadonlySet<string> => new Set(wordsOf(text));
 
 /** Words that say nothing about the subject of a need. */
 const STOP = setOf(`
 	a about add afora all allow also an and any are as at avoid be been before between but by call can code could declare define do does each
 	example for from get give given has have how i if in instead into is it its json let like make makes me must my no not of on only or
-	our out over prevent read run see should show so some someone spec such than that the their them then there they thing this to two up us used using want
+	our out over prevent read require return run see should show so some someone spec such than that the their them then there they thing this to two up us used using want
 	way we what when where which who whose will with without would write you your
 `);
 
 /** Words of any spec: they count for little beside another, and alone only when a keyword is that word. */
 const WEAK = setOf(`
-	api case check data entity field find input key kind many message name object property query route store type use user value
+	api case check data entity field find id input integer key kind many message name number object property query route store string text type use user value
 `);
 
 /**
@@ -29,10 +59,10 @@ const WEAK = setOf(`
  */
 const SYNONYMS: Readonly<Record<string, string>> = {
 	"afora hono": "hono sink",
+	admin: "access scopes",
 	"already exist": "duplicate taken",
 	"at least": "min minimum",
 	"can only see": "only their",
-	changed: "change",
 	authorisation: "access scopes",
 	authorization: "access scopes",
 	balance: "count guard",
@@ -45,11 +75,11 @@ const SYNONYMS: Readonly<Record<string, string>> = {
 	"current user": "caller owner",
 	"entity conflict": "409 conflict status",
 	fk: "foreign key",
-	full: "capacity limit",
 	"full capacity": "count guard",
+	"is full": "capacity limit",
 	"invalid credential": "credentials login 401",
+	length: "min max limit",
 	"log in": "login",
-	logged: "authenticated",
 	"logged in": "authenticated access",
 	mongo: "database provider",
 	mysql: "database provider",
@@ -67,7 +97,10 @@ const SYNONYMS: Readonly<Record<string, string>> = {
 	"race condition": "race",
 	recursive: "relation",
 	"register account": "register",
+	restrict: "access",
 	role: "scopes",
+	"roll back": "transaction atomic",
+	rollback: "transaction atomic",
 	seat: "seats capacity",
 	"sign in": "login",
 	signin: "login",
@@ -79,26 +112,23 @@ const SYNONYMS: Readonly<Record<string, string>> = {
 	"token subject": "login token",
 	"token version from": "login token",
 	transactional: "transaction",
-	updated: "update",
+	unauthorized: "unauthenticated",
 	undo: "restore undelete",
 	"weak password": "strong password",
 };
 
-/** `s` off a plural, so that `seats` and `seat` are one word. */
-const singular = (word: string): string =>
-	/(?:ss|us|is|as)$/.test(word) || word.length < 4
-		? word
-		: word.replace(/ies$/, "y").replace(/s$/, "");
-
-/** The words of a text, in order: lower case, `camelCase` split, plurals cut. */
-export function wordsOf(text: string): string[] {
-	return text
-		.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-		.toLowerCase()
-		.split(/[^\p{L}\p{N}]+/u)
-		.filter((word) => word !== "")
-		.map(singular);
-}
+/**
+ * Subjects the pages may cover and no card does, each with words a card has
+ * for something else (an email is a unique key, a message an error). A need
+ * with every word of one gets no card.
+ */
+const NOT_COVERED = [
+	"send email",
+	"reset email",
+	"translate",
+	"migration",
+	"search",
+].map(wordsOf);
 
 /** Whether `phrase` is in `words`, its words side by side. */
 const holds = (words: readonly string[], phrase: readonly string[]): boolean =>
@@ -157,7 +187,9 @@ export function cardIndexOf<Item extends Pick<Card, "id" | "keywords">>(
 		weights: new Map(
 			[...counts].map(([word, count]) => [
 				word,
-				Math.log2(1 + entries.length / count) * (WEAK.has(word) ? 0.3 : 1),
+				Math.log2(1 + entries.length / count) *
+					// An HTTP status names its subject whatever is said around it.
+					(WEAK.has(word) ? 0.3 : /^[2-5]\d\d$/.test(word) ? 2 : 1),
 			]),
 		),
 	};
@@ -176,7 +208,7 @@ const COVERED = 0.5;
 const CLOSE = 0.75;
 
 const SYNONYM_PHRASES = Object.entries(SYNONYMS).map(
-	([phrase, words]) => [phrase.split(" "), words.split(" ")] as const,
+	([phrase, words]) => [wordsOf(phrase), wordsOf(words)] as const,
 );
 
 /** The synonyms a need calls for; a phrase inside a longer one it also has is not one of them. */
@@ -201,11 +233,12 @@ export function rankCards<Item>(
 	known: ReadonlySet<string> = new Set(),
 ): Ranked<Item>[] {
 	const said = wordsOf(need);
+	if (NOT_COVERED.some((subject) => subject.every((w) => said.includes(w)))) {
+		return [];
+	}
 	const synonyms = synonymsIn(said);
 	const explained = new Set(synonyms.flatMap(([phrase]) => phrase));
-	const meant = new Set(
-		synonyms.flatMap(([, words]) => words.map((word) => singular(word))),
-	);
+	const meant = new Set(synonyms.flatMap(([, words]) => words));
 	const asked = [...new Set(said)].filter(
 		(word) => !STOP.has(word) && (word.length > 1 || /\d/.test(word)),
 	);
@@ -243,7 +276,8 @@ export function rankCards<Item>(
 				.filter(
 					(phrase) =>
 						holds(said, phrase) &&
-						phrase.some((word) => !STOP.has(word) && !WEAK.has(word)),
+						(phrase.some((word) => !STOP.has(word) && !WEAK.has(word)) ||
+							phrase.every((word) => STOP.has(word))),
 				)
 				.map((phrase) => phrase.length),
 		);

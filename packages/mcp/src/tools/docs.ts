@@ -1,4 +1,4 @@
-import { type Spec, validateSpec } from "@afora/codegen";
+import { catalog, type Spec, validateSpec } from "@afora/codegen";
 import { Type } from "typebox";
 import { type Adapted, adaptCard, namesInScope } from "../adapt";
 import { type DocPage, docsLibrary } from "../docs";
@@ -67,9 +67,20 @@ async function specOf(
 }
 
 /** What a reader must know of the names in a fragment, in a sentence or two. */
-function noteOf({ asWritten, chosen, others, adds }: Adapted): string {
+function noteOf(adapted: Adapted, names: ReadonlySet<string>): string {
+	const { asWritten, chosen, others, adds, add, kept, fragment } = adapted;
+	const named = Object.values(fragment)
+		.flatMap((value) =>
+			typeof value === "object" && value !== null ? Object.keys(value) : [],
+		)
+		.filter((name) => names.has(name));
 	if (asWritten !== undefined) {
-		return `The names are those of the example: ${asWritten.replace(/\.$/, "")}.`;
+		return [
+			`The names are those of the example: ${asWritten.replace(/\.$/, "")}.`,
+			...(named.length > 0
+				? [`Do not put it over ${named.join(", ")} of the spec.`]
+				: []),
+		].join(" ");
 	}
 	const said: string[] = [];
 	if (chosen.length > 0) {
@@ -79,6 +90,18 @@ function noteOf({ asWritten, chosen, others, adds }: Adapted): string {
 		);
 	}
 	if (adds.length > 0) said.push(`Not in the spec yet: ${adds.join(", ")}.`);
+	if (named.length > 0) {
+		said.push(`With all the spec has: ${named.join(", ")}.`);
+	}
+	if (add) {
+		const parts = Object.values(add).flatMap((value) =>
+			Object.keys(value as object),
+		);
+		said.push(
+			`\`add\` is only what to add to ${parts.join(", ")}: do not upsert it as it is.`,
+		);
+	}
+	if (kept.length > 0) said.push(`Left as the spec has: ${kept.join(", ")}.`);
 	return said.join(" ");
 }
 
@@ -88,20 +111,20 @@ async function cardsFor(need: string, project: Project) {
 	const checked =
 		"spec" in found ? await validateInProject(project, found.spec) : undefined;
 	const extended = checked?.extended ?? {};
-	const known = new Set(
-		"spec" in found
-			? namesInScope(found.spec, extended).flatMap((name) => wordsOf(name))
-			: [],
+	const names = new Set(
+		"spec" in found ? namesInScope(found.spec, extended) : [],
 	);
+	const known = new Set([...names].flatMap((name) => wordsOf(name)));
 	const ranked = rankCards(docsLibrary().cards(), need, known);
 	if (ranked.length === 0) {
 		return {
 			need,
 			cards: [],
-			note: "No card answers this. Look for a word of it in the pages: afora_docs({ search }).",
+			note: "No card answers this. Look in the pages for an English word of it: afora_docs({ search }).",
 		};
 	}
 	const options = "spec" in found ? await codegenOptionsOf(project) : {};
+	const plugins = catalog().recordPlugins;
 	return {
 		need,
 		cards: ranked.map(({ item: card }) => {
@@ -110,6 +133,7 @@ async function cardsFor(need: string, project: Project) {
 					? adaptCard(card, {
 							spec: found.spec,
 							extended,
+							plugins,
 							validate: (spec) => validateSpec(spec, extended, options),
 						})
 					: {
@@ -118,18 +142,20 @@ async function cardsFor(need: string, project: Project) {
 							chosen: [],
 							others: [],
 							adds: [],
+							kept: [],
 							asWritten: found.without,
 						};
-			const note = noteOf(adapted);
+			const note = noteOf(adapted, names);
 			return {
 				id: card.id,
 				page: card.page,
 				rule: card.rule,
 				fragment: adapted.fragment,
+				...(adapted.add ? { add: adapted.add } : {}),
 				...(note ? { note } : {}),
 			};
 		}),
-		note: "A fragment is a part of afora.json: merge it in, and keep what the spec has beside it.",
+		note: "A fragment is a part of afora.json: its declarations can be upserted one by one, unless the note of the card says otherwise.",
 	};
 }
 
