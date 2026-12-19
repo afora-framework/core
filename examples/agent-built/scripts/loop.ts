@@ -9,6 +9,7 @@ import { appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import Ajv from "ajv";
+import { reachedCheapPath } from "../eval/cold.ts";
 import { baseParams, type ModelOptions } from "./claude.ts";
 import type { RecordedCall, ToolResult } from "./mcp.ts";
 import { type TranscriptEntry, usageReport, writeUsageJson } from "./usage.ts";
@@ -21,6 +22,8 @@ export interface LoopInput {
 	readonly brief: string;
 	readonly maxTurns: number;
 	readonly dir: string;
+	/** A cold run: the tool the cheap path starts with (eval/cold.ts). */
+	readonly entryTool?: string;
 	readonly call: (
 		name: string,
 		args: Record<string, unknown>,
@@ -41,6 +44,10 @@ export interface LoopResult {
 	readonly calls: number;
 	/** end_turn, max-turns, max_tokens, refusal... */
 	readonly stop: string;
+	/** With an `entryTool`: whether the run called it before any `afora_docs` call, from every tool_use block in order. */
+	readonly cheapPath?: boolean;
+	/** The tool inputs that did not parse. */
+	readonly unparsedInputs: number;
 }
 
 /**
@@ -51,12 +58,22 @@ export const isToolInputParseError = (error: unknown): error is Error =>
 	error instanceof Error &&
 	error.message.startsWith("Unable to parse tool parameter JSON");
 
+/** How much of the JSON that did not parse the model is shown back. */
+const EXCERPT = 300;
+
 /**
- * What the model is told when an input does not parse: the SDK's message
- * without the JSON it echoes (the model wrote it and has it in its context).
+ * What the model is told when an input does not parse: the SDK's message and
+ * a bounded excerpt of the JSON it received. The block it sent is not in the
+ * conversation any more (it is sent back with an empty input), so the model
+ * does not have its own text; the excerpt is the start of it.
  */
-const parseMessage = (error: Error): string =>
-	error.message.split(". JSON: ")[0] ?? error.message;
+function parseMessage(error: Error): string {
+	const [message, ...rest] = error.message.split(". JSON: ");
+	const json = rest.join(". JSON: ");
+	return json
+		? `${message}. The JSON received began: ${json.slice(0, EXCERPT)}${json.length > EXCERPT ? "…" : ""}`
+		: error.message;
+}
 
 /**
  * A check of the input of each tool against its input schema, by tool name,
@@ -75,9 +92,15 @@ export function inputCheckers(
 				unknown
 			>;
 			const validate = ajv.compile(schema);
-			checkers.set(tool.name, (input) =>
-				validate(input) ? undefined : ajv.errorsText(validate.errors),
-			);
+			// undeclared keys are not an error here, on either side: the MCP server
+			// ignores them, and a baseline tool takes the keys it reads
+			checkers.set(tool.name, (input) => {
+				if (validate(input)) return undefined;
+				const errors = (validate.errors ?? []).filter(
+					(error) => error.keyword !== "additionalProperties",
+				);
+				return errors.length > 0 ? ajv.errorsText(errors) : undefined;
+			});
 		} catch {}
 	}
 	return checkers;
@@ -111,6 +134,9 @@ function cutAtParseError(
 export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 	const { client, options, system, tools, brief, maxTurns, dir, call } = input;
 	const checkers = inputCheckers(tools);
+	// every tool_use of the run in order, rejected ones included (the cheap path)
+	const asked: string[] = [];
+	let unparsedInputs = 0;
 	const calls: RecordedCall[] = [];
 	const entries: TranscriptEntry[] = [];
 	// the calls each execute_code made, by tool_use id (usage.json)
@@ -167,6 +193,7 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 				// no stop reason and nothing after that block, and its usage is what
 				// the stream had reported. Its tool_use blocks are answered below.
 				unparsed.set(cut.badId, parseMessage(error));
+				unparsedInputs++;
 				await log({
 					role: "assistant",
 					content: cut.content,
@@ -206,6 +233,7 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 			}
 			const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
 			for (const use of uses) {
+				asked.push(use.name);
 				const args = (use.input ?? {}) as Record<string, unknown>;
 				// an input that does not parse, or does not match the schema of its
 				// tool, never reaches the tool: the model is told, and goes on
@@ -247,7 +275,15 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 			messages.push({ role: "user", content: results });
 			await log({ role: "user", content: results });
 		}
-		return { turns: turn + 1, calls: calls.length, stop };
+		return {
+			turns: turn + 1,
+			calls: calls.length,
+			stop,
+			unparsedInputs,
+			...(input.entryTool
+				? { cheapPath: reachedCheapPath(asked, input.entryTool) }
+				: {}),
+		};
 	} catch (error) {
 		failed = true;
 		throw error;

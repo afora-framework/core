@@ -304,6 +304,7 @@ export async function buildAgentRun(
 			maxTurns,
 			dir,
 			call: toolset.call,
+			...(entryTool ? { entryTool } : {}),
 		});
 		const { codeMode, error } = await toolset.finish();
 		await writeRunJson(dir, {
@@ -312,6 +313,10 @@ export async function buildAgentRun(
 			...options,
 			context,
 			...(entryTool ? { entryTool } : {}),
+			...(result.cheapPath !== undefined
+				? { cheapPath: result.cheapPath }
+				: {}),
+			unparsedInputs: result.unparsedInputs,
 			startedAt,
 			finishedAt: new Date().toISOString(),
 			stop: result.stop,

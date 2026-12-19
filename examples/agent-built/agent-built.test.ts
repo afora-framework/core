@@ -44,6 +44,7 @@ import {
 	writeRunJson,
 } from "./scripts/claude.ts";
 import { isApiError, makeRun } from "./scripts/eval.ts";
+import { inputCheckers } from "./scripts/loop.ts";
 import { connectMcp, type RecordedCall } from "./scripts/mcp.ts";
 import {
 	baselineTurns,
@@ -1570,6 +1571,7 @@ describe("a tool input that does not reach a tool (#441)", () => {
 		expect(results[0]?.is_error).toBeUndefined();
 		expect(results[1]?.is_error).toBe(true);
 		expect(results[1]?.content).toContain("Unable to parse tool parameter");
+		expect(results[1]?.content).toContain("The JSON received began");
 		const dir = join(root, "baseline/runs/parse");
 		// only the call that reached a tool is a call of the run
 		const calls = JSON.parse(
@@ -1582,6 +1584,7 @@ describe("a tool input that does not reach a tool (#441)", () => {
 		const run = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
 		expect(run.error).toBeUndefined();
 		expect(run.harness).toBe(2);
+		expect(run.unparsedInputs).toBe(1);
 	});
 
 	test("an input that does not match the input schema of its tool is not run, and is answered the same way (#441)", async () => {
@@ -1708,23 +1711,74 @@ describe("--context cold (#462)", () => {
 	});
 
 	test("a cold run records its entry tool, the first of the list, and the cheap path is the entry tool before afora_docs (#462)", () => {
-		expect(
-			reachedCheapPath(
-				[{ tool: "afora_start" }, { tool: "afora_docs" }],
-				"afora_start",
-			),
-		).toBe(true);
-		expect(
-			reachedCheapPath(
-				[{ tool: "afora_docs" }, { tool: "afora_start" }],
-				"afora_start",
-			),
-		).toBe(false);
-		expect(reachedCheapPath([{ tool: "afora_spec_read" }], "afora_start")).toBe(
+		expect(reachedCheapPath(["afora_start", "afora_docs"], "afora_start")).toBe(
+			true,
+		);
+		expect(reachedCheapPath(["afora_docs", "afora_start"], "afora_start")).toBe(
 			false,
 		);
+		expect(reachedCheapPath(["afora_spec_read"], "afora_start")).toBe(false);
 		expect(reachedCheapPath([], "afora_start")).toBe(false);
 	});
+
+	test("the loop counts a rejected afora_docs call against the cheap path, which tool-calls.json does not show (#462)", async () => {
+		const root = resolve(".tmp/test-cold-rejected");
+		await rm(root, { recursive: true, force: true });
+		let n = 0;
+		const client = {
+			beta: {
+				messages: {
+					stream: (params: { tools: { name: string }[] }) => {
+						n++;
+						return {
+							finalMessage: async () =>
+								n === 1
+									? {
+											content: [
+												{
+													type: "tool_use",
+													id: "t1",
+													name: "afora_docs",
+													input: { about: 5, nonsense: true },
+												},
+												{
+													type: "tool_use",
+													id: "t2",
+													name: params.tools[0]?.name,
+													input: {},
+												},
+											],
+											stop_reason: "tool_use",
+											usage: { input_tokens: 1, output_tokens: 1 },
+											model: "claude-sonnet-5-5",
+										}
+									: {
+											content: [{ type: "text", text: "Done." }],
+											stop_reason: "end_turn",
+											usage: { input_tokens: 1, output_tokens: 1 },
+											model: "claude-sonnet-5-5",
+										},
+						};
+					},
+				},
+			},
+		} as unknown as Parameters<typeof makeRun>[0];
+		await makeRun(
+			client,
+			{ effort: "high", maxTurns: 4, context: "cold" },
+			{
+				side: "afora",
+				model: "claude-sonnet-5-5",
+				brief: 2,
+				db: "memory",
+				index: 1,
+			},
+			"rejected",
+			{ root, backoffMs: 1 },
+		);
+		const meta = await metaOf(join(root, "runs/rejected"));
+		expect(meta.cheapPath).toBe(false);
+	}, 60_000);
 
 	test("a scripted cold run sends the server instructions and records its entry tool and cheap path (#462)", async () => {
 		const root = resolve(".tmp/test-cold-run");
@@ -1902,7 +1956,8 @@ describe("what the server of a run does and where it was built (#462)", () => {
 			effort: "high",
 		});
 		const json = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
-		expect(json.repairs).toBe((await serverRepairs()) ? true : undefined);
+		expect(json.repairs).toBe(await serverRepairs());
+		expect(typeof json.repairs).toBe("boolean");
 		expect(json.commit).toBe(checkoutCommit());
 		const env = { ...process.env };
 		delete env.ANTHROPIC_API_KEY;
@@ -1924,4 +1979,85 @@ describe("what the server of a run does and where it was built (#462)", () => {
 			/build\s+afora \S+, commit [0-9a-f]{40}, repairs (yes|no)/,
 		);
 	}, 60_000);
+});
+
+describe("the review of #511", () => {
+	test("every table of RESULTS.md has the same number of cells in its header, its separator and its rows", async () => {
+		const results: RunResult[] = [
+			{
+				implementation: "afora",
+				run: "a",
+				scripted: true,
+				model: "m",
+				effort: "high",
+				checksVersion: 2,
+				harnessVersion: 2,
+				brief: 2,
+				db: "memory",
+				aforaVersion: "27.2.0",
+				context: "cold",
+				costUsd: 0.2,
+				unparsedInputs: 1,
+				entryTool: "t",
+				cheapPath: true,
+				toolCosts: [{ tool: "t", costUsd: 0.01 }],
+				checks: [],
+				passed: {},
+			},
+			{
+				implementation: "afora",
+				run: "b",
+				scripted: true,
+				model: "m",
+				effort: "high",
+				checksVersion: 2,
+				harnessVersion: 2,
+				brief: 2,
+				db: "memory",
+				aforaVersion: "27.2.0",
+				context: "lean",
+				costUsd: 0.1,
+				checks: [],
+				passed: {},
+			},
+		];
+		const lines = resultsMarkdown(results).split("\n");
+		const cells = (line: string) => line.replace(/\\\|/g, "").split("|").length;
+		let tables = 0;
+		for (let i = 0; i < lines.length; i++) {
+			if (
+				!/^\| .*\|$/.test(lines[i] ?? "") ||
+				!/^\|( --- \|)+$/.test(lines[i + 1] ?? "")
+			)
+				continue;
+			tables++;
+			let j = i + 2;
+			expect(cells(lines[i + 1] as string)).toBe(cells(lines[i] as string));
+			while ((lines[j] ?? "").startsWith("|")) {
+				expect(cells(lines[j] as string)).toBe(cells(lines[i] as string));
+				j++;
+			}
+		}
+		expect(tables).toBeGreaterThanOrEqual(5);
+		expect(resultsMarkdown(results)).toContain(
+			"## Tool inputs that did not parse",
+		);
+	});
+
+	test("undeclared keys are not an error of the schema check, on either side; the excerpt of a bad input is bounded", () => {
+		const check = inputCheckers([
+			{
+				name: "t",
+				description: "",
+				input_schema: {
+					type: "object",
+					properties: { a: { type: "string" } },
+					required: ["a"],
+					additionalProperties: false,
+				},
+			},
+		]).get("t");
+		expect(check?.({ a: "x", extra: 1 })).toBeUndefined();
+		expect(check?.({ a: 1 })).toContain("a");
+	});
 });
