@@ -247,6 +247,93 @@ describe("a card with the names of a spec (#465)", () => {
 		});
 	});
 
+	test("only a plain text takes the enum or the property of a card (#465)", () => {
+		const withField = (entity: string, field: string, type: unknown) => ({
+			version: 1,
+			provider: "inMemory",
+			entities: { [entity]: { fields: { [field]: type } } },
+		});
+		for (const type of ["integer", "boolean", "password", "text?", "email"]) {
+			const post = withField("Post", "status", type);
+			expect(adapt("enum-field", post).asWritten).toBe(
+				'"Post" already has a "status"',
+			);
+		}
+		for (const type of ["password", "text", "integer"]) {
+			const event = withField("Event", "capacity", type);
+			expect(adapt("bounded-property", event).asWritten).toBe(
+				'"Event" already has a "capacity"',
+			);
+		}
+		const hidden = {
+			version: 1,
+			provider: "inMemory",
+			entities: {
+				Post: { fields: { status: "text" }, sensitive: ["status"] },
+			},
+		};
+		expect(adapt("enum-field", hidden).asWritten).toBeDefined();
+		const { fragment } = adapt(
+			"enum-field",
+			withField("Post", "status", "text"),
+		);
+		expect(fragment.entities).toMatchObject({
+			Post: { fields: { status: { enum: ["draft", "published"] } } },
+		});
+	});
+
+	test("the key of an owner is not a key a list takes (#465)", () => {
+		const owned = {
+			...shop,
+			repositories: {
+				Orders: { entity: "Order", actions: ["findPage"] },
+			},
+			useCases: {
+				ListOrders: {
+					generic: "list",
+					repository: "Orders",
+					options: { owner: { key: "customerId", context: "userId" } },
+					access: { context: { userId: "subject" } },
+				},
+			},
+		};
+		expect(adapt("list-by-key", owned).asWritten).toContain(
+			'"customerId" is the owner',
+		);
+	});
+
+	test("the combinations written are capped, however many repositories there are (#465)", () => {
+		const names = Array.from({ length: 80 }, (_, at) => `Thing${at}`);
+		const spec = {
+			version: 1,
+			provider: "inMemory",
+			entities: Object.fromEntries(
+				names.map((name) => [name, { fields: { title: "text" } }]),
+			),
+			// Each attempt asks for the entity of the repositories it takes.
+			repositories: Object.fromEntries(
+				names.map((name) => [
+					`${name}s`,
+					{ entity: name, actions: ["findById"] },
+				]),
+			),
+		};
+		let asked = 0;
+		for (const repository of Object.values(spec.repositories)) {
+			const { entity } = repository;
+			Object.defineProperty(repository, "entity", {
+				enumerable: true,
+				get: () => {
+					asked++;
+					return entity;
+				},
+			});
+		}
+		expect(adapt("count-guard", spec).asWritten).toBeDefined();
+		// 80 repositories are 6,320 pairs.
+		expect(asked).toBeLessThan(3_000);
+	});
+
 	test("neither the card nor the spec is changed (#465)", () => {
 		const before = JSON.stringify([cards, shop]);
 		for (const card of cards)

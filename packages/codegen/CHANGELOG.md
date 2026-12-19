@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `validateSpec` refuses the key of `owner`, a sensitive key, `limit` and `offset` in the `where` of `list` (#465). See the [root CHANGELOG](../../CHANGELOG.md).
 - A repository takes `scope: { key, context }`, generated as the `scope` of `repositoryOf` and extracted back (#352). Issues: `invalid_scope`, `unknown_scope_key` and `missing_scope_context`. `useCaseIdsOf` leaves the key of the scope out of the input of the standard use cases. See the [root CHANGELOG](../../CHANGELOG.md).
 - An issue may carry `fix`, and `repairSpec(spec, issues)` applies the safe ones; the first is for `name_collision`. See the [root CHANGELOG](../../CHANGELOG.md) (#464).
 - `init` takes `--agent codex` (`.codex/config.toml` and `AGENTS.md`), and without `--agent` sets up each client whose files are there. The instructions it writes are shorter, and `AGENT_INSTRUCTIONS` and `AGENT_STEPS` export them. A file that is not UTF-8 or cannot be written is refused before any is written; the MCP entry runs `npx` without Bun; an empty folder gets a `tsconfig.json`; `--app` is kept by a later run. See the [root CHANGELOG](../../CHANGELOG.md).

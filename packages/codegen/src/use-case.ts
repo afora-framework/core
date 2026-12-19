@@ -771,9 +771,29 @@ function checkGenericUseCase(
 			} else if (new Set(value).size !== value.length) {
 				invalid(key, '"where" names a key twice.');
 			} else {
+				const owner = isObject(options.owner) ? options.owner : undefined;
+				const sensitive =
+					entity?.kind === "entity"
+						? sensitiveKeysOf(entity, scope)
+						: new Set<string>();
 				for (const name of value as string[]) {
 					const field = fields?.[name];
-					if (
+					if (owner && name === (owner.key ?? "ownerId")) {
+						invalid(
+							key,
+							`"${name}" is the key of "owner", which already matches it with the caller: leave it out of "where".`,
+						);
+					} else if (sensitive.has(name)) {
+						invalid(
+							key,
+							`"${name}" is sensitive, and the input cannot match it by equality.`,
+						);
+					} else if (name === "limit" || name === "offset") {
+						invalid(
+							key,
+							`"${name}" would take the input of the page, "limit" and "offset".`,
+						);
+					} else if (
 						field !== undefined &&
 						(field.list !== undefined ||
 							!(
