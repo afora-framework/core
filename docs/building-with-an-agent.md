@@ -25,7 +25,7 @@ The block says what to call, not what to read:
 - Change: afora_spec_read, then afora_spec_upsert with `generate: true`, one declaration per call.
 - `written: false`: fix the `issues` and call again.
 - A project in code, without afora.json, stays in code.
-- Rules: afora://spec/guide. Read afora_docs only when an issue is not enough.
+- Rules: afora://spec/guide. Unsure of a part: afora_docs with `need` first.
 - With afora.json, run the `afora:check` script before finishing.
 ```
 

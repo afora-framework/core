@@ -86,3 +86,19 @@ Read a page with \`afora_docs\` \`{ "name": ... }\`; \`agent-guide\` is the full
 | The format of afora.json, for people | \`afora-json\` |
 | The standard use cases | \`std-use-cases\` |
 `;
+
+/**
+ * The guide with the cards `afora_docs` finds by `need`, so an agent asks
+ * for one by its id; the guide alone when the package has no cards.
+ */
+export function guideOf(cards: string): string {
+	if (cards === "") return GUIDE;
+	return `${GUIDE}
+## Cards
+
+A card is a fragment that validates, fitted to this afora.json. Ask for it with \`afora_docs\` \`{ "need": "<id or a few words>" }\`
+before writing one of these:
+
+${cards}
+`;
+}

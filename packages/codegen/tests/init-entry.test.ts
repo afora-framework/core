@@ -365,7 +365,8 @@ describe("one source of instructions (#463)", () => {
 			line.includes("afora_docs"),
 		);
 		expect(lines).toHaveLength(1);
-		expect(lines[0]).toContain("only when an issue");
+		// A card by `need` before a page (#465).
+		expect(lines[0]).toContain("with `need` first");
 	});
 
 	test("the block a 27.1 init wrote is replaced on a re-run, the rest kept (#463)", async () => {

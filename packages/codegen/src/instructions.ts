@@ -13,7 +13,7 @@ export const AGENT_STEPS = {
 		"Change: afora_spec_read, then afora_spec_upsert with `generate: true`, one declaration per call.",
 	refused: "`written: false`: fix the `issues` and call again.",
 	code: "A project in code, without afora.json, stays in code.",
-	docs: "Rules: afora://spec/guide. Read afora_docs only when an issue is not enough.",
+	docs: "Rules: afora://spec/guide. Unsure of a part: afora_docs with `need` first.",
 	finish: "With afora.json, run the `afora:check` script before finishing.",
 } as const;
 
