@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `deriveSpec(spec, extended?, options?)` (#466) fills in what a spec leaves out and its declarations already say: the `actions` and `relations` of the repositories, the `commands` of an output that names none, their `transaction` and the `statuses` of the exceptions, each with where it came from, and `notes` on what the derived commands leave out. A provider of the catalog takes `isolatesTransactions`. Nothing calls it yet, and a spec valid in 27.1 derives nothing. See the [README](README.md#api).
 - `delivery` in `afora.json` (`{ "provider"?, "retention"? }`, experimental) generates the repository `Deliveries` and registers it with the entity `Delivery`; a catalog provider that makes tables gets one for it. A command can name the built-in policy `outboxEvents`, imported from `@afora/core/experimental`. Both round-trip. New issue codes: `delivery_conflict`, `invalid_delivery`, `missing_delivery` and `policy_requires_transaction` (#334). See the [root CHANGELOG](../../CHANGELOG.md).
 
 ## 27.1.0-rc.1 — 2026-12-15

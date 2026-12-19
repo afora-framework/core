@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### `@afora/codegen`
+
+- `deriveSpec(spec, extended?, options?)` fills in what a spec leaves out and its declarations already say: the `actions` and `relations` of the repositories, the `commands` of an output that names none, grouped by entity, with `transaction: true` where a provider known to isolate needs it, and the `statuses` of the exceptions. `notes` says what the derived commands leave out or serve with no `access`. A provider of the catalog may say `"isolatesTransactions": true`. An explicit value always wins, each derived value says where it came from, and a spec valid in 27.1 derives nothing. `validateSpec` and `generate` do not use it yet. See [the README](packages/codegen/README.md#api) (#466).
+
 ### A conformance suite
 
 - `tests/conformance/` holds cases for what a spec gives, as JSON data that any runner can read: a spec (in place or in a shared file), an operation, an input and the expected value or issues (`code` and `path`, never the message). `case.schema.json` is the JSON Schema of the format, and every case file is validated against it before the cases run. The TypeScript runner generates each spec with `@afora/codegen` and runs the cases against `@afora/core`; `bun run test:conformance` runs it, and CI does too. It starts with the Std properties and blueprints (nested, optional, lists, variants, record fields), with every issue `code` of the core covered, checked against the `IssueCode` type; the records group has a first set of cases, and steps, standard use cases, routes and events are not covered yet. See [Conformance suite](docs/conformance.md).
@@ -18,6 +22,10 @@
 ### The agent-built evaluation
 
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
+
+### Cards
+
+- The pages of the documentation carry 27 cards: a rule of at most two lines and a partial `afora.json`, marked with `<!-- card: … -->` where the page covers the topic (owner checks, tokens and access, statuses, count guards, relations, unique keys, soft delete, events and more). `cardsOf` in `@afora/mcp` reads them. A test merges every fragment over one base spec and runs it through `validateSpec`, so a card that names an option that no longer exists fails CI, and another keeps each card under 300 tokens.
 
 ## 27.1.0-rc.1 — 2026-12-15
 

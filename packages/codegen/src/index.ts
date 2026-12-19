@@ -17,6 +17,7 @@ export {
 	type GeneratedClient,
 	generateClient,
 } from "./client";
+export { deriveSpec } from "./derive";
 export {
 	DIAGRAM_FORMATS,
 	DIAGRAM_VIEWS,
