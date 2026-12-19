@@ -29,6 +29,8 @@ export interface ApplicationDeliveriesSettings
 	/** Its commands: the queues their event policies name are worked too. */
 	readonly commands: Iterable<{ readonly events: unknown }>;
 	readonly runtime: RuntimeServices | undefined;
+	/** Whether the application is stopping: nothing new runs until it stopped. */
+	readonly isStopping: () => boolean;
 }
 
 /** The queues every application has, those its event policies store in, and those it declares. */
@@ -76,12 +78,28 @@ export function applicationDeliveriesOf(
 		logger: settings.logger ?? silentLogger,
 		tracer: settings.tracer,
 	});
-	if (runtime === undefined) return Object.freeze(engine);
 	const inRuntime = <Value>(run: () => Value): Value =>
-		withApplicationRuntime(runtime, run);
+		runtime === undefined ? run() : withApplicationRuntime(runtime, run);
+	/** Throws while the application stops: its providers are about to close. */
+	const checkRunning = () => {
+		if (!settings.isStopping()) return;
+		throw new InvalidDeliveryRequest({
+			source,
+			details: {
+				reason:
+					"The application is stopping: call it once app.start() resolves again.",
+			},
+		});
+	};
 	return Object.freeze({
-		drain: (options) => inRuntime(() => engine.drain(options)),
-		start: (options) => inRuntime(() => engine.start(options)),
+		drain: async (options) => {
+			checkRunning();
+			return inRuntime(() => engine.drain(options));
+		},
+		start: (options) => {
+			checkRunning();
+			inRuntime(() => engine.start(options));
+		},
 		stop: (options) => inRuntime(() => engine.stop(options)),
 		retry: (id) => inRuntime(() => engine.retry(id)),
 		discard: (id) => inRuntime(() => engine.discard(id)),

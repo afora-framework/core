@@ -4,6 +4,7 @@ import type {
 } from "../event-policy/types/event-policy.interface";
 import { DEFAULT_ATTEMPTS } from "./backoff";
 import { DeliveryRejected } from "./exceptions";
+import { eventFromStored } from "./payload";
 import type { DeliveryTarget } from "./types/engine.interface";
 
 /** A publisher as a stored event reaches it: with the delivery it comes from. */
@@ -24,23 +25,16 @@ export function publishTargetOf(publisher: IEventPublisher): DeliveryTarget {
 	return {
 		...DEFAULT_ATTEMPTS,
 		async handle({ id, attempt, payload, target }) {
-			const { topic, event } = (payload ?? {}) as {
-				readonly topic?: unknown;
-				readonly event?: unknown;
-			};
-			if (
-				typeof topic !== "string" ||
-				typeof event !== "object" ||
-				event === null
-			) {
+			const stored = eventFromStored(payload);
+			if (stored === undefined) {
 				throw new DeliveryRejected({
 					source: target,
 					details: { reason: "Expected a stored event: { topic, event }." },
 				});
 			}
 			await (publisher as DeliveryPublisher).publish(
-				topic,
-				event as unknown as PublishedEvent,
+				stored.topic,
+				stored.event,
 				{ id, attempt },
 			);
 		},

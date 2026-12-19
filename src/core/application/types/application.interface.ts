@@ -221,7 +221,7 @@ export interface DeliverySettings {
 	 */
 	readonly repository: AnyRepository;
 	/**
-	 * How long a delivery that is done is kept, one day at least.
+	 * How long a delivery that is done is kept, from one day to 100 years.
 	 *
 	 * @default { days: 7 }
 	 */

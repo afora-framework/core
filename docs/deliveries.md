@@ -46,11 +46,13 @@ export async function tick() {
 }
 ```
 
-`until` (a `Date`, epoch milliseconds or a function) is when the pass stops claiming. What already runs is waited for, so leave it time to end before the limit of the platform. `queues` limits both calls to some queues.
+`until` (a `Date`, epoch milliseconds or a function) is when the pass stops claiming. What already runs is waited for, so leave it time to end before the limit of the platform, and give every call of a publisher a timeout: one that never settles holds the pass. `queues` limits both calls to some queues, one at least.
 
 `more` is `true` when the pass ended by `until` or `stop`, or when it read deliveries that are due and could claim none, as happens while other processes take them or an index is behind. To drain in a loop, call again while `more` is `true`, and wait a second or more whenever a pass did nothing (`done`, `failed` and `dead` are all 0): calling again at once would read the same.
 
 A delivery the store refuses to claim is logged with its id and left alone for 10 seconds, and the others go on. `drain` then rejects with the first failure of the store, once what was running ends; a worker logs it and goes on.
+
+A stored row that cannot be read, such as one a newer version wrote, stays where it is: it is logged once in each process as `delivery-unreadable`, with its id when the provider could give it, and the rest of the queue goes on. `drain` does not reject for it, and it does not count for `more`. Once repaired it is delivered, though a process that knows it may take a minute to look again, or longer when there are many.
 
 Do not call `drain` inside a transaction, such as the one of a command. With a provider that runs one transaction at a time, as `inMemoryProvider` does, the pass waits for the transaction and the transaction for the pass, and neither ends. afora cannot detect it.
 
@@ -58,7 +60,7 @@ Several processes may run at once, with no coordinator: each delivery is claimed
 
 ### Stopping
 
-`await app.stop()` stops the worker first: it claims nothing more, waits up to 25 seconds for what runs, then closes the providers. `app.deliveries.stop({ grace })` does only the first part, with a wait of your own. What is still running after that is not cancelled; its delivery is claimed again when its lease ends.
+`await app.stop()` stops the worker first: it claims nothing more, waits up to 25 seconds for what runs, then closes the providers. `app.deliveries.stop({ grace })` does only the first part, with a wait of your own. What is still running after that is not cancelled; its delivery is claimed again when its lease ends. While the application stops, `app.deliveries.start()` and `drain()` throw `InvalidDeliveryRequest`: catch it where a shutdown can meet them, such as a cron that calls `drain()`. `app.start()` waits for the stop and then starts it again.
 
 ## At least once
 
@@ -103,6 +105,8 @@ A delivery to a publisher this process does not have, as happens while a new ver
 
 The events of one call go to a publisher in the order they were raised: the next waits until the one before it is delivered or dead. The exception is a lease that ends while its handler still runs: two processes then run the same delivery, the first to end lets the next go, and the other may publish the earlier event again after it. Deliveries of different calls have no order between them.
 
+When the store fails to let the next one go, or cannot read it, the one before it is marked all the same and is not published again. Later passes, in any process, try to let the next one go until they can; the one before it is not removed until then.
+
 Each queue runs up to 5 deliveries at once **in each process**: three processes run up to 15. `delivery: { repository, queues: { events: { concurrency: 2 } } }` sets another number for a queue. A queue whose places are all taken does not hold the others.
 
 An application works the queues `default` and `events` and those its event policies name. `queues` adds others and sets how many run at once:
@@ -120,7 +124,7 @@ Give it in `delivery: { repository, queues }`. **To rename a queue**, declare th
 
 ## Keys and retention
 
-A delivery that is done is kept for `retention`, 7 days by default and one day at least, then removed. A delivery stored with a `key` is stored once for as long as the row exists. A dead one exists until you `discard` it, so its key is held until then. The key of `info.deliveries.write` is global, one for the whole application: with [tenants](repositories.md#tenants), make the tenant a part of it (`` `${projectId}:${orderId}` ``). The repository of `delivery` cannot have a `scope`, as it holds the deliveries of every tenant.
+A delivery that is done is kept for `retention`, 7 days by default, one day at least and 100 years at most, then removed. A delivery stored with a `key` is stored once for as long as the row exists. A dead one exists until you `discard` it, so its key is held until then. The key of `info.deliveries.write` is global, one for the whole application: with [tenants](repositories.md#tenants), make the tenant a part of it (`` `${projectId}:${orderId}` ``). The repository of `delivery` cannot have a `scope`, as it holds the deliveries of every tenant.
 
 ## What you can see
 

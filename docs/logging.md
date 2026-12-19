@@ -114,16 +114,17 @@ Which application's logger: the one that bound the use case or command (`App.use
 
 The [deliveries](deliveries.md) of an application write one line per attempt, with `id`, `kind`, `queue`, `target`, `attempt` and `ms`, never the payload:
 
-| Event                     | Level | More fields       | When                                                                     |
-| ------------------------- | ----- | ----------------- | ------------------------------------------------------------------------ |
-| `delivery-done`           | debug |                   | It was delivered.                                                        |
-| `delivery-failed`         | warn  | `error`, `nextAt` | It failed, and runs again at `nextAt`.                                   |
-| `delivery-dead`           | error | `error`           | It was given up on.                                                      |
-| `delivery-lease-lost`     | warn  |                   | It took longer than its lease, and another worker had it meanwhile.      |
-| `delivery-overdue`        | warn  |                   | It still ran here when its lease ended: another process may run it too.  |
-| `delivery-unknown-target` | warn  | `nextAt`          | This process does not know what it is for.                               |
-| `delivery-drain-failed`   | error | `queue`, `error`  | The store failed; only these fields, and `id` when it was one delivery.  |
-| `delivery-stop-timeout`   | warn  | `running`         | `stop` gave up waiting for that many deliveries; only this field.        |
+| Event                     | Level | More fields                | When                                                                                       |
+| ------------------------- | ----- | -------------------------- | ------------------------------------------------------------------------------------------ |
+| `delivery-done`           | debug |                            | It was delivered.                                                                          |
+| `delivery-failed`         | warn  | `error`, `nextAt`          | It failed, and runs again at `nextAt`.                                                     |
+| `delivery-dead`           | error | `error`                    | It was given up on.                                                                        |
+| `delivery-lease-lost`     | warn  |                            | It took longer than its lease, and another worker had it meanwhile.                        |
+| `delivery-overdue`        | warn  |                            | It still ran here when its lease ended: another process may run it too.                    |
+| `delivery-unknown-target` | warn  | `nextAt`                   | This process does not know what it is for.                                                 |
+| `delivery-drain-failed`   | error | `queue`, `error`           | The store failed; only these fields, and `id` when it was one delivery.                    |
+| `delivery-unreadable`     | error | `queue`, `status`, `error` | A stored row cannot be read; once in each process, only these fields, and `id` when known. |
+| `delivery-stop-timeout`   | warn  | `running`                  | `stop` gave up waiting for that many deliveries; only this field.                          |
 
 A failure is `warn` when it is a declared exception (one made by `exceptionOf`, such as a not found or a conflict) and `error` when it is unexpected (an `UnexpectedError`: anything else thrown, wrapped by [`guard`](exceptions.md)). `exception` is its `toJSON()`: the name, layer, source, message and details of the step where it surfaced, and its `trace`. The message of an error that holds a query with its bound parameters (a `query` and `params`, as the `DrizzleQueryError` of drizzle-orm, or a message that starts with `Failed query:`) is never copied: it reads `A database query failed; its SQL and parameters are not kept.`, here, in the `UnexpectedError` that wraps it and in `problemOf`.
 

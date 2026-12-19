@@ -342,6 +342,59 @@ describe("app.stop()", () => {
 		expect(order).toEqual(["published", "marked", "closed"]);
 	});
 
+	test("refuses to run deliveries while it stops, and runs them after (#484)", async () => {
+		const entered = Promise.withResolvers<void>();
+		const held = Promise.withResolvers<void>();
+		const { App } = shop({
+			publishers: {
+				broker: {
+					publish: async () => {
+						entered.resolve();
+						await held.promise;
+					},
+				},
+			},
+		});
+		await App.start({ register: false });
+		await App.commands.Shop.run("place", { item: "tea" });
+		App.deliveries.start();
+		await entered.promise;
+		const stopping = App.stop();
+		expect(() => App.deliveries.start()).toThrow("The application is stopping");
+		await expect(App.deliveries.drain()).rejects.toThrow(
+			InvalidDeliveryRequest,
+		);
+		held.resolve();
+		await stopping;
+		App.deliveries.start();
+		await App.stop();
+	});
+
+	test("a start during the stop makes the application run again (#484)", async () => {
+		const open = new Set<object>();
+		const { App } = shop({
+			provider: providerFrom([], () => {
+				const provider: IRepositoryProvider = {
+					...inMemoryProvider(),
+					close: () => {
+						open.delete(provider);
+					},
+				};
+				open.add(provider);
+				return provider;
+			}),
+		});
+		await App.start({ register: false });
+		const stopping = App.stop();
+		const starting = App.start({ register: false });
+		await Promise.all([stopping, starting]);
+		expect([App.started, open.size]).toEqual([true, 1]);
+		await App.commands.Shop.run("place", { item: "tea" });
+		expect((await App.deliveries.drain()).done).toBe(1);
+		await App.stop();
+		expect([App.started, open.size]).toEqual([false, 0]);
+	});
+
 	test("starting the application starts no worker (#484)", async () => {
 		const { App, calls } = shop();
 		await App.start({ register: false });

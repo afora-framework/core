@@ -2365,6 +2365,7 @@ export function applicationOf<
 					logger,
 					tracer,
 					runtime,
+					isStopping: () => stopping !== undefined,
 				});
 	const context: ApplicationContext = Object.freeze({
 		name,
@@ -2381,6 +2382,9 @@ export function applicationOf<
 	}) as ApplicationContext;
 
 	let starting: Promise<unknown> | undefined;
+	/** Resolves once every `stop()` under way ended, however it did. */
+	let stopping: Promise<unknown> | undefined;
+	let stops = 0;
 	let started = false;
 	// In strict mode, ends the check of writes once it stops.
 	let leaveStrict: (() => void) | undefined;
@@ -2473,6 +2477,33 @@ export function applicationOf<
 			}
 		}
 		started = true;
+	};
+
+	const stopApplication = async (
+		wasStarting: Promise<unknown> | undefined,
+		end: () => void,
+	) => {
+		try {
+			// First, while the providers it marks its deliveries in are open.
+			if (delivery !== undefined) await deliveries.stop();
+			started = false;
+			if (wasStarting) {
+				await wasStarting.catch(() => undefined);
+				// What it set when it ended, after this stop was asked for.
+				started = false;
+			}
+			leaveStrict?.();
+			leaveStrict = undefined;
+			if (startedApplication() === application)
+				setStartedApplication(undefined);
+			for (const instance of allProviders) await stopProvider(instance);
+			await log?.flush();
+			if (isLogFactory(declaredLog)) log?.set(undefined);
+		} finally {
+			// Before its promise settles, so that who awaited it finds it ended.
+			if (--stops === 0) stopping = undefined;
+			end();
+		}
 	};
 
 	const application = Object.freeze({
@@ -2775,7 +2806,11 @@ export function applicationOf<
 				starting === undefined && test?.strict
 					? strictWritesOf(name)
 					: undefined;
-			starting ??= (async () => {
+			if (starting !== undefined) return starting;
+			const before = stopping;
+			const own: Promise<unknown> = (async () => {
+				// What it makes would be closed by a stop that has not ended.
+				if (before !== undefined) await before;
 				if (register) {
 					const current = startedApplication();
 					if (current !== undefined && current !== application) {
@@ -2806,7 +2841,8 @@ export function applicationOf<
 			})().then(
 				() => application,
 				async (error: unknown) => {
-					starting = undefined;
+					// Unless a stop took its place, and another start came after.
+					if (starting === own) starting = undefined;
 					for (const instance of allProviders) {
 						if (isDeferredProvider(instance)) await stopProvider(instance);
 					}
@@ -2814,22 +2850,22 @@ export function applicationOf<
 					throw error;
 				},
 			);
-			return starting;
+			starting = own;
+			return own;
 		},
-		async stop() {
-			// First, while the providers it marks its deliveries in are open.
-			if (delivery !== undefined) await deliveries.stop();
+		stop() {
+			// Before anything else: a start from now on is another one.
 			const wasStarting = starting;
 			starting = undefined;
-			started = false;
-			if (wasStarting) await wasStarting.catch(() => undefined);
-			leaveStrict?.();
-			leaveStrict = undefined;
-			if (startedApplication() === application)
-				setStartedApplication(undefined);
-			for (const instance of allProviders) await stopProvider(instance);
-			await log?.flush();
-			if (isLogFactory(declaredLog)) log?.set(undefined);
+			stops++;
+			// Not made of the promise it returns: a failure that nobody awaits
+			// stays an unhandled rejection.
+			let end = () => {};
+			const ended = new Promise<void>((resolve) => {
+				end = resolve;
+			});
+			stopping = Promise.all([stopping, ended]);
+			return stopApplication(wasStarting, end);
 		},
 		get(declaration: unknown) {
 			if (isEnvironment(declaration)) {

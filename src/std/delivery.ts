@@ -33,7 +33,7 @@ export class Delivery extends entityOf(
 		key: ctx.optionalOf(ctx.string),
 		/** The next delivery of its chain. */
 		next: ctx.optionalOf(ctx.id),
-		/** Who runs it, while it runs. */
+		/** Who runs it, while it runs, and after that until the next of its chain is let go. */
 		claimedBy: ctx.optionalOf(ctx.string),
 		/** The name and message of its last failure. */
 		lastError: ctx.optionalOf(ctx.string),

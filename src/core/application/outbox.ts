@@ -63,6 +63,8 @@ const UNITS: Readonly<Record<string, number>> = {
 	seconds: 1000,
 };
 const DAY = 86_400_000;
+/** The longest retention, 100 years: a date past the year 9999 cannot be stored. */
+const MAX_RETENTION = 36_500 * DAY;
 
 /** The milliseconds of `retention`; 7 days without one, `undefined` when it cannot be used. */
 function retentionOf(retention: unknown): number | undefined {
@@ -77,7 +79,7 @@ function retentionOf(retention: unknown): number | undefined {
 		}
 		total += amount * size;
 	}
-	return total >= DAY ? total : undefined;
+	return total >= DAY && total <= MAX_RETENTION ? total : undefined;
 }
 
 /** A copy of `queues`, or why they cannot be used. */
@@ -182,7 +184,7 @@ export function deliveryOf(
 	const retentionMs = retentionOf(declared.retention);
 	if (retentionMs === undefined) {
 		return invalid(
-			"Expected delivery.retention to be a duration of at least one day, e.g. { days: 7 }.",
+			"Expected delivery.retention to be a duration of at least one day, and 100 years at most, e.g. { days: 7 }.",
 		);
 	}
 	const queues = queuesOf(declared.queues);

@@ -447,6 +447,25 @@ describe("outboxEvents: what is refused", () => {
 		}
 	});
 
+	test("a retention under one day or over 100 years (#334)", () => {
+		const { declared, Deliveries } = shop();
+		const keep = (retention: object) => () =>
+			applicationOf({
+				...declared,
+				delivery: { repository: Deliveries, retention },
+			});
+		for (const retention of [
+			{ hours: 23 },
+			{ days: 36_500, seconds: 1 },
+			{ days: 1_000_000_000 },
+		]) {
+			expect(keep(retention)).toThrow(
+				"at least one day, and 100 years at most",
+			);
+		}
+		expect(keep({ days: 36_500 })).not.toThrow();
+	});
+
 	test("options it does not take (#334)", () => {
 		const bad = (options: object, message: string) => {
 			const error = reasonOf(() =>
@@ -569,6 +588,77 @@ describe("outboxEvents: no silent way around it", () => {
 				applicationOf({ ...declared, publishers: { broker } }),
 			).not.toThrow();
 		}
+	});
+
+	/** An application whose entity holds any JSON, and what its publisher got. */
+	const documents = () => {
+		class Doc extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string, data: ctx.json })),
+			{ onCreate: () => Written },
+		) {}
+		const Written: EventDefinition = eventOf("written", Doc);
+		const Docs = repositoryOf({ entity: Doc, actions: ["create"] });
+		const Deliveries = deliveriesOf();
+		const Write = commandOf({
+			name: "Write",
+			useCases: (ctx) => ({ write: ctx.create(Docs) }),
+			transaction: true,
+			events: outboxEvents(policy),
+		});
+		const got: { readonly entity: unknown }[] = [];
+		const app = applicationOf({
+			name: "docs",
+			provider: inMemoryProvider(),
+			entities: { Doc, Delivery },
+			repositories: { Docs, Deliveries },
+			commands: { Write },
+			publishers: {
+				broker: {
+					publish: (_topic, event) => {
+						got.push(event);
+					},
+				},
+			},
+			delivery: { repository: Deliveries },
+		});
+		return { app, got };
+	};
+
+	test("stores text that is not well formed as text a store takes (#334)", async () => {
+		const { app, got } = documents();
+		await app.commands.Write.run("write", {
+			title: "a\ud800b",
+			data: { "k\udfff": "\\ud800 \ud83d\ude00" },
+		});
+		expect((await app.deliveries.drain()).done).toBe(1);
+		expect(got.map(({ entity }) => entity)).toEqual([
+			expect.objectContaining({
+				title: "a\ufffdb",
+				data: { "k\ufffd": "\\ud800 \ud83d\ude00" },
+			}),
+		]);
+	});
+
+	test("an entity as deep as one may be reaches the publisher whole (#334)", async () => {
+		const { app, got } = documents();
+		const nested = (levels: number) => {
+			let value: object = { end: true };
+			for (let level = 1; level < levels; level++) value = { a: value };
+			return value;
+		};
+		for (const levels of [997, 998, 1000]) {
+			const data = nested(levels);
+			await app.commands.Write.run("write", { title: "deep", data } as never);
+			expect((await app.deliveries.drain()).done).toBe(1);
+			const { entity } = got.at(-1) as { entity: { data: unknown } };
+			expect(JSON.stringify(entity.data)).toBe(JSON.stringify(data));
+		}
+		await expect(
+			app.commands.Write.run("write", {
+				title: "deeper",
+				data: nested(1001),
+			} as never),
+		).rejects.toThrow();
 	});
 
 	test("an entity JSON cannot hold rolls the call back (#334)", async () => {

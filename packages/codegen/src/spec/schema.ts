@@ -530,7 +530,7 @@ const Delivery = Type.Object(
 				{
 					additionalProperties: false,
 					minProperties: 1,
-					description: "At least 1 day; default 7.",
+					description: "1 day to 100 years; default 7.",
 				},
 			),
 		),

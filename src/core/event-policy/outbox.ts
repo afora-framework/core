@@ -1,4 +1,4 @@
-import type { JsonValue } from "../json";
+import { storedEventOf } from "../delivery/payload";
 import { eventPolicyOf } from "./event-policy";
 import { eventFailedOf, publishedOf, publishingProblem } from "./published";
 import type { OutboxEventsOptions } from "./types/event-policy.interface";
@@ -51,11 +51,7 @@ export const outboxEvents = eventPolicyOf<OutboxEventsOptions>({
 				kind: "publish" as const,
 				queue: options.queue ?? EVENTS_QUEUE,
 				target: options.publisher,
-				payload: publishedOf(
-					event,
-					options.topic,
-					info,
-				) as unknown as JsonValue,
+				payload: storedEventOf(publishedOf(event, options.topic, info)),
 				chain: `publish:${options.publisher}`,
 			})),
 		);
