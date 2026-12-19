@@ -67,6 +67,7 @@ export type {
 	CodegenOptions,
 	CommandSpec,
 	CoreExceptionRef,
+	DeliverySpec,
 	DerivedSpec,
 	DerivedValue,
 	EntityEventSpec,

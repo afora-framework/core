@@ -6,6 +6,7 @@ import {
 	recordPlugin,
 } from "./catalog";
 import { checkCommand } from "./command";
+import { checkDelivery } from "./delivery";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
@@ -86,6 +87,7 @@ const TOP_LEVEL_KEYS = [
 	"log",
 	"trace",
 	"publishers",
+	"delivery",
 	"services",
 	"remotes",
 	...COLLECTIONS,
@@ -1746,6 +1748,7 @@ function check(
 		services,
 		issues,
 	);
+	checkDelivery(input, scope, issues);
 	checkRemotes(
 		input.remotes,
 		(name) => scope.decls.has(name),

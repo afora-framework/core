@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `delivery` in `afora.json` (`{ "provider"?, "retention"? }`, experimental) generates the repository `Deliveries` and registers it with the entity `Delivery`; a catalog provider that makes tables gets one for it. A command can name the built-in policy `outboxEvents`, imported from `@afora/core/experimental`. Both round-trip. New issue codes: `delivery_conflict`, `invalid_delivery`, `missing_delivery` and `policy_requires_transaction` (#334). See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 - More issues carry `suggestion`: a field named in `unique`, `sensitive` or `change`, the `entity` of a repository, an exception in `errors` or `ensure.error`, a dependency, a `layer`, and a `$reference` whose first name binds nothing. Codes, paths and the order of issues do not change. See the [root CHANGELOG](../../CHANGELOG.md).

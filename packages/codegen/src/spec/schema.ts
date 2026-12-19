@@ -348,12 +348,12 @@ const EventPolicy = Type.Object(
 	{
 		policy: Type.String({
 			description:
-				'The name of an event policy of the catalog: "publishEvents" is built in; others come from the policies given to codegen (--policies).',
+				'The name of an event policy of the catalog: "publishEvents" and "outboxEvents" are built in; others come from the policies given to codegen (--policies).',
 		}),
 		options: Type.Optional(
 			Type.Record(Type.String(), Type.Unknown(), {
 				description:
-					'JSON options of the policy. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }.',
+					'JSON options of the policy. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }. outboxEvents (needs transaction and the top-level delivery): no onPublishError; "queue"?: "events".',
 			}),
 		),
 	},
@@ -520,6 +520,36 @@ const EntityEvents = Type.Object(
 );
 
 const DurationAmount = Type.Optional(Type.Number({ exclusiveMinimum: 0 }));
+
+const Delivery = Type.Object(
+	{
+		provider: Type.Optional(
+			Type.String({
+				description:
+					"A key of providers, that of the repositories of the commands.",
+			}),
+		),
+		retention: Type.Optional(
+			Type.Object(
+				{
+					days: DurationAmount,
+					hours: DurationAmount,
+					minutes: DurationAmount,
+					seconds: DurationAmount,
+				},
+				{
+					additionalProperties: false,
+					minProperties: 1,
+					description: "One day at least; 7 by default.",
+				},
+			),
+		),
+	},
+	{
+		additionalProperties: false,
+		description: "Where outboxEvents stores events (experimental).",
+	},
+);
 
 const EntityExpires = Type.Union(
 	[
@@ -1272,6 +1302,7 @@ export const specSchema = Type.Object(
 			),
 		),
 		publishers: Type.Optional(Publishers),
+		delivery: Type.Optional(Delivery),
 		services: Type.Optional(Services),
 		remotes: Type.Optional(Remotes),
 		properties: Type.Optional(
