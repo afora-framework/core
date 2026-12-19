@@ -165,6 +165,51 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 - `update` never takes a sensitive key, such as the `password` of `authenticatable`, though it is a change key: whoever could call `update` could set another user's password. The password is changed by `changePassword`, which asks for the current one, and `change.password` stays on the entity for code written by hand. An `update` whose change keys are all sensitive throws `UseCaseUnavailable`, and so does `resourceOf` with its `update`: leave it out of `actions`.
 - Sensitive keys are masked in the response by `toJSON`, as in any record: a response never shows a password hash.
 
+<!-- card: register-login-token | keywords: register, login, sign up, signup, session, token, jwt, authenticatable, email, password, 409, 401, credentials, authentication | names: Users=repository, Register=useCase, Login=useCase -->
+`register` and `login` need an entity with the `authenticatable` plugin; an email already taken is a 409, wrong credentials a 401. `login` answers a `token` only when given `token.secret`; declare both `public`.
+
+```json afora:partial
+{
+	"useCases": {
+		"Register": {
+			"generic": "register",
+			"repository": "Users",
+			"options": {
+				"as": "user"
+			},
+			"route": {
+				"method": "post",
+				"path": "/users",
+				"status": 201
+			},
+			"access": {
+				"public": true
+			}
+		},
+		"Login": {
+			"generic": "login",
+			"repository": "Users",
+			"options": {
+				"as": "user",
+				"token": {
+					"secret": {
+						"env": "JWT_SECRET"
+					}
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/sessions"
+			},
+			"access": {
+				"public": true
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
 ## Options
 
 | Option                                                          | Of                                                                            | Does                                                                                                                                                                                                          |
@@ -269,6 +314,99 @@ commandOf({
 
 `restore` with `owner` checks the owner before the entity is back: `findById` does not see a deleted entity, so it reads it with `exists` (`{ where: { id, <key>: caller }, withDeleted: true }`), and the repository must declare the `exists` action (not for `key: "id"`, which compares the input with the context). A deleted entity of another owner throws `notFound` and stays deleted.
 
+<!-- card: owner-check | keywords: owner, ownership, own, mine, caller, userId, context, subject, forbidden, 403, 404, organizer, author, only their, another user | names: Events=repository, CreateEvent=useCase, GetEvent=useCase, EventCommands=command -->
+`owner` ties an entity to the caller: `create` stores the caller in `key`, and `get`, `update`, `delete` and `list` see only theirs (another's is a 404). `access.context` fills `userId` from the token, never from the request.
+
+```json afora:partial
+{
+	"useCases": {
+		"CreateEvent": {
+			"generic": "create",
+			"repository": "Events",
+			"options": {
+				"as": "event",
+				"owner": {
+					"key": "organizerId",
+					"context": "userId"
+				}
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			}
+		},
+		"GetEvent": {
+			"generic": "get",
+			"repository": "Events",
+			"options": {
+				"as": "event",
+				"owner": {
+					"key": "organizerId",
+					"context": "userId"
+				}
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			}
+		}
+	},
+	"commands": {
+		"EventCommands": {
+			"context": {
+				"fields": {
+					"userId": "id"
+				}
+			},
+			"useCases": {
+				"create": "CreateEvent",
+				"get": "GetEvent"
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
+<!-- card: create-fixed-values | keywords: values, omit, fixed, default value, status, draft, not from the input, client must not choose, create, mass assignment | names: Posts=repository, CreatePost=useCase -->
+`values` sets a key the caller must not choose, and it leaves the input; `omit` leaves out optional keys. Identity keys (`id`, `createdAt`) are never taken.
+
+```json afora:partial
+{
+	"entities": {
+		"Post": {
+			"fields": {
+				"status": {
+					"enum": [
+						"draft",
+						"published"
+					]
+				}
+			}
+		}
+	},
+	"useCases": {
+		"CreatePost": {
+			"generic": "create",
+			"repository": "Posts",
+			"options": {
+				"as": "post",
+				"values": {
+					"status": "draft"
+				},
+				"owner": {
+					"key": "authorId",
+					"context": "userId"
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
 ### List by a key
 
 The most common listing in a content app is the children of a parent. `where` names keys of the entity, each matched by equality:
@@ -301,6 +439,36 @@ ctx.list(Lessons, { where: ["moduleId"], orderBy: [{ key: "position" }] });
 Each key is a required key of the input, so it can be a path parameter, and goes to `findPage` as a `where` of equality. A missing value is invalid input: `undefined` and `null` never reach the query. It works with `owner` (the owner key is matched too, and cannot also be named in `where`), `orderBy` and `maxLimit`.
 
 A key the entity lacks, one named twice, one that is optional (the input could leave it out), one that is sensitive or does not hold a scalar value (a list, a blueprint, an entity), and `limit` or `offset` throw `UseCaseUnavailable` when the use case is declared. When a declared index of the repository serves the `where` keys (and the owner key) with the first `orderBy` as its order, `describe()` names it as `generic.index` of the use case (`"byModule"` above), and `afora.json` leaves it out, since it follows from the declaration.
+
+<!-- card: list-by-key | keywords: list, pagination, page, limit, offset, maxLimit, where, filter, children of, path parameter, orderBy, total | names: Posts=repository, ListAuthorPosts=useCase -->
+`list` answers `{ items, total, limit, offset }`, and a `limit` above `maxLimit` (100 by default) is a 400. Each `where` key is a required input key, so it can be a path parameter.
+
+```json afora:partial
+{
+	"useCases": {
+		"ListAuthorPosts": {
+			"generic": "list",
+			"repository": "Posts",
+			"options": {
+				"where": [
+					"authorId"
+				],
+				"orderBy": [
+					{
+						"key": "title"
+					}
+				],
+				"maxLimit": 50
+			},
+			"route": {
+				"method": "get",
+				"path": "/authors/{authorId}/posts"
+			}
+		}
+	}
+}
+```
+<!-- /card -->
 
 ## Before and after
 
