@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Writes that repair themselves
+
+- An issue of a spec may carry `fix`, a JSON Patch with a `safety` of `"safe"` or `"review"`. The first is for `name_collision`: a repository that shares its name with another declaration becomes `<Name>Repository`, with every reference to it; routes, operation ids and stored names do not change. See [Fixes](docs/reference/spec-issue-codes.md#fixes) (#464).
+- `repairSpec(spec, issues)` of `@afora/codegen` applies the safe fixes without changing its input, and gives the issues they fixed (#464).
+- `afora_spec_write` and `afora_spec_upsert` apply the safe fixes, write the repaired spec and answer them under `repaired`. A declaration the project already has is never renamed, and when the spec is still invalid nothing is written and the issues keep the names that were sent (#464).
 ### `@afora/drizzle`
 
 - On Postgres, the index of `drizzleTableOf` for an `indexes` entry with `orderBy` matches the order the provider reads (`COLLATE "C"` on text, `ASC NULLS FIRST`, then `id`), so a `findMany` it serves does not sort its result. Existing databases keep their index until it is recreated; see the [package README](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres).

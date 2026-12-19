@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An issue may carry `fix`, and `repairSpec(spec, issues)` applies the safe ones; the first is for `name_collision`. See the [root CHANGELOG](../../CHANGELOG.md) (#464).
 - `init` takes `--agent codex` (`.codex/config.toml` and `AGENTS.md`), and without `--agent` sets up each client whose files are there. The instructions it writes are shorter, and `AGENT_INSTRUCTIONS` and `AGENT_STEPS` export them. A file that is not UTF-8 or cannot be written is refused before any is written; the MCP entry runs `npx` without Bun; an empty folder gets a `tsconfig.json`; `--app` is kept by a later run. See the [root CHANGELOG](../../CHANGELOG.md).
 - `deriveSpec(spec, extended?, options?)` (#466) fills in what a spec leaves out and its declarations already say: the `actions` and `relations` of the repositories, the `commands` of an output that names none, their `transaction` and the `statuses` of the exceptions, each with where it came from, and `notes` on what the derived commands leave out. A provider of the catalog takes `isolatesTransactions`. Nothing calls it yet, and a spec valid in 27.1 derives nothing. See the [README](README.md#api).
 
