@@ -8,6 +8,7 @@ import {
 	installCommands,
 	projectPackageManager,
 	type Spawn,
+	spawnOptions,
 } from "../src/install";
 import { sessionOf } from "../src/ui/session";
 import { ownManifest } from "../src/version";
@@ -139,6 +140,38 @@ describe("afora init installs what the project lacks (#463)", () => {
 			"package.json",
 			"tsconfig.json",
 		]);
+	});
+
+	test("a later run adds what a failed or skipped install left, typescript included (#463)", async () => {
+		const failed = await temp();
+		await init(failed, ["--agent", "agents"], { code: 7, output: "" });
+		const skipped = await temp();
+		await init(skipped, ["--agent", "agents", "--no-install"]);
+		for (const dir of [failed, skipped]) {
+			const again = await init(dir, ["--agent", "agents"]);
+			expect(again.code).toBe(0);
+			expect(again.spawned.map(({ line }) => line)).toEqual([CORE, TOOLS]);
+		}
+		// A JavaScript project is not given TypeScript, the first time or later.
+		const js = await temp({ "index.js": "" });
+		for (let i = 0; i < 2; i++) {
+			const result = await init(js, ["--agent", "agents"]);
+			expect(result.spawned.at(-1)?.line).not.toContain("typescript");
+		}
+	});
+
+	test("on Windows, the shell does not look for the package manager in the project (#463)", () => {
+		const name = "NoDefaultCurrentDirectoryInExePath";
+		const before = process.env[name];
+		delete process.env[name];
+		const windows = spawnOptions({ cwd: "/p", quiet: true }, "win32");
+		const linux = spawnOptions({ cwd: "/p", quiet: false }, "linux");
+		if (before !== undefined) process.env[name] = before;
+		expect(windows.shell).toBe(true);
+		expect(windows.env.NoDefaultCurrentDirectoryInExePath).toBe("1");
+		expect(windows.env.PATH).toBe(process.env.PATH);
+		expect(linux.shell).toBe(false);
+		expect(linux.env).toBe(process.env);
 	});
 
 	test("--json tells the install in its one document (#463)", async () => {

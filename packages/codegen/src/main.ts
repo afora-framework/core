@@ -725,7 +725,7 @@ async function init(args: string[]): Promise<number> {
 			say(
 				change.action === "unchanged"
 					? `unchanged ${change.path}`
-					: `would ${change.action} ${change.path}:\n${change.contents}`,
+					: `would ${change.action} ${change.path}${change.action === "update" ? ", setting" : ""}:\n${change.sets}`,
 			);
 		}
 		return 0;
@@ -967,7 +967,7 @@ export interface MainOptions {
 }
 
 /** The clients `init` sets up, and those a directory tells, for a prompt that picks one. */
-export { AGENTS, detectAgents, isEmptyFolder } from "./init";
+export { AGENTS, detectAgents, isStartedByInit } from "./init";
 
 /** Runs the CLI; returns the exit code. */
 export async function main(
