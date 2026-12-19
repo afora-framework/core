@@ -27,10 +27,17 @@ import {
 	type SQL,
 	sql,
 } from "drizzle-orm";
-import type { PgDatabase } from "drizzle-orm/pg-core";
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
+import {
+	type PgDatabase,
+	getTableConfig as pgConfigOf,
+} from "drizzle-orm/pg-core";
+import {
+	type BaseSQLiteDatabase,
+	getTableConfig as sqliteConfigOf,
+} from "drizzle-orm/sqlite-core";
 import { driverFailure, shielded } from "./driver-error";
-import { journalOf, migrateOf } from "./migrate";
+import { journalOf, migrateOf, snakeCaseOf } from "./migrate";
+import { scopeOfTable } from "./scope-registry";
 
 /** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
 // biome-ignore-start lint/suspicious/noExplicitAny: the generics of Drizzle databases are driver specific
@@ -189,7 +196,78 @@ export function versionPropertyOf(
 	)?.[0];
 }
 
+/** Whether `column` is unique by itself: a column, an index or a constraint on it alone. */
+function uniqueAlone(mapping: Mapping, column: Column): boolean {
+	if (column.isUnique) return true;
+	const config = (
+		(mapping.postgres ? pgConfigOf : sqliteConfigOf) as (
+			table: never,
+		) => unknown
+	)(mapping.table as never) as {
+		indexes: { config: { unique?: boolean; columns: unknown[] } }[];
+		uniqueConstraints: { columns: { name: string }[] }[];
+	};
+	const alone = (columns: unknown[]) =>
+		columns.length === 1 &&
+		(columns[0] as { name?: string }).name === column.name;
+	return (
+		config.indexes.some(
+			(index) => index.config.unique && alone(index.config.columns),
+		) ||
+		config.uniqueConstraints.some((constraint) => alone(constraint.columns))
+	);
+}
+
+/** Verified declarations of a scoped repository over a table, by `scope|unique keys`. */
+const verified = new WeakMap<object, Set<string>>();
+
+/**
+ * Refuses a scoped repository over a table that cannot hold it: a unique key
+ * that is unique alone (it would hold across tenants), a tenant column that
+ * compares loosely (`citext`), or a table derived for another scope.
+ */
+function checkScope(context: RepositoryContext, mapping: Mapping): void {
+	const scope = context.scope?.key;
+	if (scope === undefined) return;
+	const label = `${scope}|${context.unique.join(",")}`;
+	const done = verified.get(mapping) ?? new Set<string>();
+	if (done.has(label)) return;
+	const tenant = mapping.columns[scope];
+	if (!tenant)
+		invalid(
+			`The table of "${context.name}" has no column for its scope "${scope}".`,
+		);
+	if (/citext/i.test(tenant.getSQLType()))
+		invalid(
+			`The column of the scope "${scope}" of "${context.name}" compares without regard to case (citext): the tenant must compare exactly.`,
+		);
+	const derived = scopeOfTable.get(mapping.table);
+	if (derived !== undefined && derived !== scope)
+		invalid(
+			`The table of "${context.name}" was derived for the scope "${derived}", not "${scope}".`,
+		);
+	for (const key of context.unique) {
+		const column = mapping.columns[key];
+		if (key === "id" || key === scope || !column) continue;
+		if (uniqueAlone(mapping, column))
+			invalid(
+				`"${key}" is unique in the whole table of "${context.name}", not within a tenant: declare its unique index on ("${scope}", "${key}"), see the README.`,
+			);
+	}
+	done.add(label);
+	verified.set(mapping, done);
+}
+
 function mappingOf(settings: Settings, context: RepositoryContext): Mapping {
+	const mapping = mappingOfTable(settings, context);
+	checkScope(context, mapping);
+	return mapping;
+}
+
+function mappingOfTable(
+	settings: Settings,
+	context: RepositoryContext,
+): Mapping {
 	const table = tableOf(settings, context);
 	const schemaKey = schemaKeyOf(context);
 	const cached = settings.mappings.get(table);
@@ -461,15 +539,24 @@ function causesOf(
  * out, so the error names the plain key, whichever the driver reports first.
  * When the driver gives no columns, the name of the constraint does.
  */
-function violatedKey(
+export function violatedKey(
 	error: unknown,
 	mapping: Mapping,
 	scope?: string,
 ): string | undefined {
 	const unquoted = (column: string) => column.trim().replace(/^"|"$/g, "");
-	const keyOf = (column: string) =>
-		Object.entries(mapping.columns).find(([, c]) => c.name === column)?.[0] ??
-		column;
+	// With `casing: "snake_case"` the database names `tenant_id` the key `tenantId`.
+	const keyOf = (column: string) => {
+		const entries = Object.entries(mapping.columns);
+		return (
+			entries.find(([, c]) => c.name === column)?.[0] ??
+			entries.find(
+				([key, c]) =>
+					snakeCaseOf(c.name) === column || snakeCaseOf(key) === column,
+			)?.[0] ??
+			column
+		);
+	};
 	const plain = (columns: readonly string[]) => {
 		const keys = columns.map((column) => keyOf(unquoted(column)));
 		return keys.find((key) => key !== scope) ?? keys[0];
@@ -495,6 +582,8 @@ function violatedKey(
 						names.push(
 							`${table}_${mapping.columns[scope].name}_${column.name}_unique`,
 						);
+					for (const name of [...names])
+						names.push(name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`));
 					if (names.includes(named)) return key;
 				}
 			}
@@ -722,26 +811,30 @@ function providerOver(
 				if (tenant?.refuses(existing.tenant))
 					throw tenant.mismatch(data.id as string);
 				await assertUnique(context, mapping, data, true);
-				const updated = (await write(context, mapping, () =>
-					exec
-						.update(mapping.table)
-						.set(row)
-						.where(
-							and(
-								eq(id, data.id as string),
-								tenant?.guard,
-								// A row stored before the entity was versioned has no
-								// version (null): it reads back as version 1.
-								version === undefined
-									? undefined
-									: expected === 1
-										? or(eq(version, 1), isNull(version))
-										: eq(version, expected),
-							),
-						)
-						.returning({ id }),
-				)) as unknown[];
-				if ((version === undefined && !tenant) || updated.length > 0) return;
+				const attempt = async () =>
+					(
+						(await write(context, mapping, () =>
+							exec
+								.update(mapping.table)
+								.set(row)
+								.where(
+									and(
+										eq(id, data.id as string),
+										tenant?.guard,
+										// A row stored before the entity was versioned has no
+										// version (null): it reads back as version 1.
+										version === undefined
+											? undefined
+											: expected === 1
+												? or(eq(version, 1), isNull(version))
+												: eq(version, expected),
+									),
+								)
+								.returning({ id }),
+						)) as unknown[]
+					).length > 0;
+				if (await attempt()) return;
+				if (version === undefined && !tenant) return;
 				// The version and the tenant checked in the same statement: another
 				// write came first.
 				const [stored] = (await exec
@@ -755,7 +848,13 @@ function providerOver(
 				if (!stored) throw notFound(context, data.id as string);
 				if (tenant?.refuses(stored.tenant))
 					throw tenant.mismatch(data.id as string);
-				if (version === undefined) return;
+				if (version === undefined) {
+					// The row held the tenant again: once more, then refuse.
+					if (await attempt()) return;
+					throw (tenant as NonNullable<typeof tenant>).mismatch(
+						data.id as string,
+					);
+				}
 				throw new RepositoryConcurrencyConflict({
 					source: context.name,
 					details: {
@@ -803,6 +902,8 @@ function providerOver(
 									),
 								),
 							);
+				// The row is read first: a tenant column may compare more loosely in SQL than here.
+				await refusedRow();
 				if (options.create === undefined) {
 					const [updated] = (await write(context, mapping, () =>
 						exec
@@ -850,6 +951,15 @@ function providerOver(
 				const mapping = mappingOf(settings, context);
 				const column = columnOf(mapping, "id");
 				const tenant = tenantOf(context, mapping);
+				if (tenant) {
+					const [before] = (await exec
+						.select({ tenant: tenant.column })
+						.from(mapping.table)
+						.where(eq(column, id))
+						.limit(1)) as { tenant?: unknown }[];
+					if (before && tenant.refuses(before.tenant))
+						throw tenant.mismatch(id);
+				}
 				const removed = await exec
 					.delete(mapping.table)
 					.where(and(eq(column, id), tenant?.guard))

@@ -3,13 +3,17 @@ import { afterAll, describe, expect, it } from "bun:test";
 import {
 	blueprintOf,
 	entityOf,
+	InvalidRepositoryDeclaration,
 	RepositoryUniqueViolation,
 	TenantMismatch,
 } from "@afora/core";
 import type { RepositoryContext } from "@afora/core/adapters";
 import { PGlite } from "@electric-sql/pglite";
+import { citext } from "@electric-sql/pglite/contrib/citext";
+import { getTableColumns } from "drizzle-orm";
 import { drizzle as sqliteDrizzle } from "drizzle-orm/bun-sqlite";
 import {
+	customType,
 	integer as pgInteger,
 	pgTable,
 	text as pgText,
@@ -22,6 +26,7 @@ import {
 	text,
 } from "drizzle-orm/sqlite-core";
 import { drizzleProvider, drizzleTableOf } from "./index";
+import { violatedKey } from "./provider";
 
 class Plain extends entityOf(
 	blueprintOf((ctx) => ({
@@ -257,26 +262,6 @@ for (const [dialect, open] of Object.entries(backends)) {
 			}
 		});
 
-		it("names the plain key when only the index reports the clash, update included", async () => {
-			const { provider } = await open();
-			await provider.insert(of("one"), {
-				id: "a",
-				tenantId: "one",
-				email: "a@x",
-				name: "n",
-			});
-			// Another connection's row, past the check: the index decides.
-			const error = await failure(
-				provider.insert(of(), {
-					id: "b",
-					tenantId: "one",
-					email: "a@x",
-					name: "n",
-				}),
-			);
-			expect((error as { details: { key: string } }).details.key).toBe("email");
-		});
-
 		it("carries the tenant in the statement that writes", async () => {
 			const { provider, sent } = await open();
 			await provider.insert(of("one"), {
@@ -299,37 +284,6 @@ for (const [dialect, open] of Object.entries(backends)) {
 			const writes = sent.filter((query) => /^(update|delete)/i.test(query));
 			expect(writes.length).toBe(3);
 			for (const query of writes) expect(query).toMatch(/"tenantId" = /);
-		});
-
-		it("refuses, and writes nothing, when another tenant takes the row first", async () => {
-			const { provider } = await open();
-			await provider.insert(of("two"), {
-				id: "a",
-				tenantId: "two",
-				email: "a@x",
-				name: "n",
-			});
-			const results = await Promise.all([
-				failure(provider.remove(of("one"), "a")),
-				failure(
-					provider.update(of("one"), {
-						id: "a",
-						tenantId: "two",
-						email: "a@x",
-						name: "x",
-					}),
-				),
-				failure(
-					provider.increment?.(of("one"), "a", {
-						visits: 1,
-					}) as Promise<unknown>,
-				),
-			]);
-			for (const error of results)
-				expect(error instanceof TenantMismatch).toBe(true);
-			expect((await provider.findOne(of(), { where: { id: "a" } }))?.name).toBe(
-				"n",
-			);
 		});
 
 		it("takes a tenant of another type than its column as no tenant at all", async () => {
@@ -436,5 +390,343 @@ describe("the unique index of a scoped table (#352)", () => {
 			.map((row) => (row as { name: string }).name);
 		expect(names).toContain("notes_tenantId_email_unique");
 		expect(names).not.toContain("notes_email_unique");
+	});
+});
+
+/** SQLite with a hook that runs on each statement, just before the driver executes it. */
+function hooked(
+	ddl: string[],
+	hook: (query: string, raw: Database) => void,
+	options: Record<string, unknown> = {},
+	uniqueEmail = false,
+) {
+	const raw = new Database(":memory:");
+	for (const statement of ddl) raw.run(statement);
+	const columns = {
+		id: text("id").primaryKey(),
+		email: uniqueEmail ? text("email").unique() : text("email"),
+		name: text("name"),
+		visits: integer("visits"),
+		version: integer("version"),
+		deletedAt: text("deletedAt"),
+		expiresAt: text("expiresAt"),
+	};
+	const provider = drizzleProvider({
+		db: sqliteDrizzle(raw, {
+			...options,
+			logger: { logQuery: (query: string) => hook(query, raw) },
+		} as never),
+		tables: {
+			Note: sqliteTable("notes", { ...columns, tenantId: text("tenantId") }),
+		},
+	});
+	return { raw, provider };
+}
+const NOTES =
+	"CREATE TABLE notes (id TEXT PRIMARY KEY, tenantId TEXT, email TEXT, name TEXT, visits INTEGER, version INTEGER, deletedAt TEXT, expiresAt TEXT)";
+const as = (tenant?: string | number) =>
+	contextOf(Note, "Note", {
+		key: "tenantId",
+		...(tenant === undefined ? {} : { value: tenant }),
+	});
+const rowsOf = (raw: Database) =>
+	raw.query("SELECT id, tenantId, name, visits FROM notes").all();
+
+describe("a row that changes tenant just before the write (#352)", () => {
+	const writes: [
+		string,
+		(p: ReturnType<typeof hooked>["provider"]) => Promise<unknown>,
+	][] = [
+		[
+			"update",
+			(p) =>
+				p.update(as("one"), {
+					id: "a",
+					tenantId: "one",
+					email: "e",
+					name: "new",
+				}),
+		],
+		["remove", (p) => p.remove(as("one"), "a")],
+		[
+			"increment",
+			(p) => p.increment?.(as("one"), "a", { visits: 1 }) as Promise<unknown>,
+		],
+		[
+			"increment with create",
+			(p) =>
+				p.increment?.(
+					as("one"),
+					"a",
+					{ visits: 1 },
+					{ create: { id: "a", tenantId: "one", email: "e2" } },
+				) as Promise<unknown>,
+		],
+	];
+	for (const [name, write] of writes) {
+		it(`${name} refuses it and writes nothing`, async () => {
+			const { raw, provider } = hooked([NOTES], (query, db) => {
+				if (/^(update|delete|insert)/i.test(query))
+					db.run("UPDATE notes SET tenantId = 'two'");
+			});
+			raw.run(
+				"INSERT INTO notes (id, tenantId, email, name, visits) VALUES ('a','one','e','old',0)",
+			);
+			const error = await failure(write(provider));
+			expect(error instanceof TenantMismatch).toBe(true);
+			expect(rowsOf(raw)).toEqual([
+				{ id: "a", tenantId: "two", name: "old", visits: 0 },
+			]);
+		});
+	}
+
+	it("an update that finds the tenant back is written again, once", async () => {
+		let updates = 0;
+		const { raw, provider } = hooked([NOTES], (query, db) => {
+			if (/^update/i.test(query)) {
+				updates += 1;
+				if (updates === 1) db.run("UPDATE notes SET tenantId = 'two'");
+			} else if (/^select/i.test(query) && updates === 1)
+				db.run("UPDATE notes SET tenantId = 'one'");
+		});
+		raw.run(
+			"INSERT INTO notes (id, tenantId, email, name) VALUES ('a','one','e','old')",
+		);
+		await provider.update(as("one"), {
+			id: "a",
+			tenantId: "one",
+			email: "e",
+			name: "new",
+		});
+		expect(rowsOf(raw)).toEqual([
+			{ id: "a", tenantId: "one", name: "new", visits: null },
+		]);
+	});
+
+	it("an update that keeps losing the row throws instead of resolving unwritten", async () => {
+		const { raw, provider } = hooked([NOTES], (query, db) => {
+			if (/^update/i.test(query)) db.run("UPDATE notes SET tenantId = 'two'");
+			else if (/^select/i.test(query))
+				db.run("UPDATE notes SET tenantId = 'one'");
+		});
+		raw.run(
+			"INSERT INTO notes (id, tenantId, email, name) VALUES ('a','one','e','old')",
+		);
+		const error = await failure(
+			provider.update(as("one"), {
+				id: "a",
+				tenantId: "one",
+				email: "e",
+				name: "new",
+			}),
+		);
+		expect(error instanceof TenantMismatch).toBe(true);
+	});
+
+	it("an insert past the check is stopped by the index, naming the plain key", async () => {
+		const { raw, provider } = hooked(
+			[NOTES, "CREATE UNIQUE INDEX n_t_e ON notes (tenantId, email)"],
+			(query, db) => {
+				if (/^insert/i.test(query))
+					db.run(
+						"INSERT OR IGNORE INTO notes (id, tenantId, email) VALUES ('x','one','a@x')",
+					);
+			},
+		);
+		const error = await failure(
+			provider.insert(as("one"), {
+				id: "b",
+				tenantId: "one",
+				email: "a@x",
+				name: "n",
+			}),
+		);
+		expect(error instanceof RepositoryUniqueViolation).toBe(true);
+		expect((error as { details: { key: string } }).details.key).toBe("email");
+		expect(rowsOf(raw).length).toBe(1);
+	});
+});
+
+describe("the key a unique violation names (#352)", () => {
+	const mapping = () => {
+		const table = drizzleTableOf(Note, {
+			dialect: "sqlite",
+			name: "notes",
+			scope: "tenantId",
+		});
+		return {
+			table,
+			columns: getTableColumns(table),
+			property: {},
+			schemaKey: "$v",
+			postgres: false,
+		} as never;
+	};
+	it("is the plain key, with snake_case names too", () => {
+		const m = mapping();
+		for (const message of [
+			"UNIQUE constraint failed: notes.tenantId, notes.email",
+			"UNIQUE constraint failed: notes.tenant_id, notes.email",
+		])
+			expect(violatedKey(new Error(message), m, "tenantId")).toBe("email");
+	});
+	it("is read from the name of the constraint when the driver gives no columns", () => {
+		const m = mapping();
+		for (const name of [
+			"notes_tenantId_email_unique",
+			"notes_tenant_id_email_unique",
+		]) {
+			const error = Object.assign(
+				new Error(`duplicate key value violates unique constraint "${name}"`),
+				{ code: "23505" },
+			);
+			expect(violatedKey(error, m, "tenantId")).toBe("email");
+		}
+	});
+});
+
+describe("what a scoped repository refuses (#352)", () => {
+	it("compares the tenant exactly: a NOCASE column does not reach another tenant", async () => {
+		const { raw, provider } = hooked(
+			[
+				"CREATE TABLE notes (id TEXT PRIMARY KEY, tenantId TEXT COLLATE NOCASE, email TEXT, name TEXT, visits INTEGER, version INTEGER, deletedAt TEXT, expiresAt TEXT)",
+			],
+			() => {},
+		);
+		raw.run(
+			"INSERT INTO notes (id, tenantId, email, name, visits) VALUES ('a','acme','e','n',0)",
+		);
+		for (const write of [
+			provider.remove(as("ACME"), "a"),
+			provider.increment?.(as("ACME"), "a", { visits: 1 }) as Promise<unknown>,
+			provider.update(as("ACME"), {
+				id: "a",
+				tenantId: "ACME",
+				email: "e",
+				name: "x",
+			}),
+		])
+			expect((await failure(write)) instanceof TenantMismatch).toBe(true);
+		expect(rowsOf(raw)).toEqual([
+			{ id: "a", tenantId: "acme", name: "n", visits: 0 },
+		]);
+	});
+
+	it("refuses a citext tenant column", async () => {
+		const client = new PGlite({ extensions: { citext } });
+		cleanups.push(() => client.close());
+		await client.exec(
+			'CREATE EXTENSION citext; CREATE TABLE notes (id text PRIMARY KEY, "tenantId" citext, email text, name text)',
+		);
+		const provider = drizzleProvider({
+			db: pgDrizzle(client),
+			tables: {
+				Note: pgTable("notes", {
+					id: pgText("id").primaryKey(),
+					tenantId: customType<{ data: string }>({ dataType: () => "citext" })(
+						"tenantId",
+					),
+					email: pgText("email"),
+					name: pgText("name"),
+				}),
+			},
+		});
+		const error = await failure(provider.count(as("acme")));
+		expect(error instanceof InvalidRepositoryDeclaration).toBe(true);
+	});
+
+	it("a scoped repository over a table with a global unique key", async () => {
+		const { provider } = hooked(
+			[
+				"CREATE TABLE notes (id TEXT PRIMARY KEY, tenantId TEXT, email TEXT UNIQUE, name TEXT, visits INTEGER, version INTEGER, deletedAt TEXT, expiresAt TEXT)",
+			],
+			() => {},
+			{},
+			true,
+		);
+		const error = await failure(provider.count(as("one")));
+		expect(error instanceof InvalidRepositoryDeclaration).toBe(true);
+	});
+
+	it("a scoped repository over a table derived for another scope; an unscoped one is allowed", async () => {
+		const sqlite = new Database(":memory:");
+		sqlite.run(
+			"CREATE TABLE notes (id TEXT PRIMARY KEY, tenantId TEXT, email TEXT, name TEXT, visits INTEGER, version INTEGER, createdAt TEXT, updatedAt TEXT, deletedAt TEXT)",
+		);
+		const provider = drizzleProvider({
+			db: sqliteDrizzle(sqlite),
+			tables: {
+				Note: drizzleTableOf(Note, {
+					dialect: "sqlite",
+					name: "notes",
+					scope: "tenantId",
+					overrides: {
+						createdAt: text("createdAt"),
+						version: integer("version"),
+					},
+				}),
+			},
+		});
+		const other = contextOf(Note, "Note", { key: "name" });
+		expect(
+			(await failure(provider.count(other))) instanceof
+				InvalidRepositoryDeclaration,
+		).toBe(true);
+		expect(await provider.count(contextOf(Note, "Note"))).toBe(0);
+	});
+
+	it("a .unique() override of a scoped key", () => {
+		expect(() =>
+			drizzleTableOf(Note, {
+				dialect: "sqlite",
+				scope: "tenantId",
+				overrides: { email: text("email").unique() },
+			}),
+		).toThrow(InvalidRepositoryDeclaration);
+	});
+});
+
+describe("migrate with a scope (#352)", () => {
+	it("adds the column of the scope before the unique index, whatever the order of the plan", async () => {
+		const sqlite = new Database(":memory:");
+		sqlite.run(
+			"CREATE TABLE notes (id TEXT PRIMARY KEY, email TEXT, name TEXT, visits INTEGER, version INTEGER, createdAt TEXT, updatedAt TEXT, deletedAt TEXT)",
+		);
+		const provider = drizzleProvider({
+			db: sqliteDrizzle(sqlite),
+			tables: {
+				Note: drizzleTableOf(Note, {
+					dialect: "sqlite",
+					name: "notes",
+					scope: "tenantId",
+					overrides: {
+						createdAt: text("createdAt"),
+						version: integer("version"),
+					},
+				}),
+			},
+			migrations: "apply",
+		});
+		const change = (key: string, kind: string) => ({
+			entity: "Note",
+			key,
+			change: kind,
+			destructive: false,
+			automatic: true,
+			description: "",
+		});
+		await provider.migrate?.(as(), {
+			entity: "Note",
+			destructive: false,
+			changes: [
+				change("email", "unique-added"),
+				change("tenantId", "added-required"),
+			],
+		} as never);
+		const names = sqlite
+			.query("SELECT name FROM sqlite_master WHERE type = 'index'")
+			.all()
+			.map((row) => (row as { name: string }).name);
+		expect(names).toContain("notes_tenantId_email_unique");
 	});
 });

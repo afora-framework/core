@@ -168,6 +168,8 @@ function migrationOf(input: MigrationInput): Migration {
 	const table = quote(input.table);
 	const existing = new Set(input.existing);
 	const statements: string[] = [];
+	/** Statements that need the columns the other changes add. */
+	const afterwards: (() => string)[] = [];
 	const notes: string[] = [];
 	const skip = (change: string) =>
 		notes.push(
@@ -243,15 +245,16 @@ function migrationOf(input: MigrationInput): Migration {
 				const scope = input.scope;
 				if (scope !== undefined && key !== scope && key !== "id") {
 					// Unique within the tenant: (scope, key), the id staying global.
+					// After the other changes, which may add the column of the scope.
 					const tenant = nameOf(scope);
-					if (!columns[scope] || !existing.has(tenant)) {
-						invalid(
-							`${plan.entity} is scoped by "${scope}", but its table has no column for it: add it before the unique index of "${key}" (see the README).`,
-						);
-					}
-					statements.push(
-						`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(scopedUniqueNameOf(input.table, tenant, name))} ON ${table} (${quote(tenant)}, ${quote(name)});`,
-					);
+					afterwards.push(() => {
+						if (!columns[scope] || !existing.has(tenant)) {
+							invalid(
+								`${plan.entity} is scoped by "${scope}", but its table has no column "${tenant}": add it (and fill it) before the unique index of "${key}", see the README.`,
+							);
+						}
+						return `CREATE UNIQUE INDEX IF NOT EXISTS ${quote(scopedUniqueNameOf(input.table, tenant, name))} ON ${table} (${quote(tenant)}, ${quote(name)});`;
+					});
 					break;
 				}
 				statements.push(
@@ -284,6 +287,7 @@ function migrationOf(input: MigrationInput): Migration {
 				skip(`${change.change} of "${key}"`);
 		}
 	}
+	for (const later of afterwards) statements.push(later());
 	const version = input.schemaVersion;
 	if (version !== undefined) {
 		if (version.column === undefined) {

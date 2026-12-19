@@ -30,6 +30,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { scopedUniqueNameOf, snakeCaseOf } from "./migrate";
 import { entityNameOf } from "./provider";
+import { scopeOfTable } from "./scope-registry";
 
 /** The SQL dialects `drizzleTableOf` builds a table for. */
 export type DrizzleDialect = "sqlite" | "postgres";
@@ -368,6 +369,15 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 	for (const key of Object.keys(overrides)) {
 		if (!(key in columns))
 			invalid(`The override of "${key}" is not a key of ${entityName}.`);
+		if (
+			unique.has(key) &&
+			scoped(key) &&
+			(overrides[key] as { config?: { isUnique?: boolean } }).config
+				?.isUnique === true
+		)
+			invalid(
+				`The override of "${key}" is unique in the whole table, but ${entityName} is scoped by "${scope}": leave it without .unique(), its unique index is on ("${scope}", "${key}").`,
+			);
 	}
 
 	const indexes = Object.entries(options.indexes ?? {});
@@ -434,6 +444,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 		dialect === "postgres"
 			? pgTable(tableName, columns, extra as never)
 			: sqliteTable(tableName, columns, extra as never);
+	if (scope !== undefined) scopeOfTable.set(table, scope);
 	return table as DrizzleTableOf<Dialect>;
 }
 
