@@ -273,6 +273,12 @@ export interface ProviderCatalogEntry {
 	 * Without it, the tables are written by hand.
 	 */
 	readonly tables?: ProviderTablesEntry;
+	/**
+	 * `true` when its transactions never interleave, so that what a use case
+	 * read still holds when it writes, whatever options it is given.
+	 * `deriveSpec` asks for a transaction only then (and for `inMemory`).
+	 */
+	readonly isolatesTransactions?: boolean;
 }
 
 /**
@@ -377,6 +383,17 @@ export interface RepositorySpec {
 	 * e.g. `{ "moduleId": { "repository": "Modules", "onDelete": "cascade" } }`.
 	 */
 	readonly parents?: Readonly<Record<string, RepositoryParentSpec>>;
+	/**
+	 * The key that scopes its rows (a tenant) and the context value that fills
+	 * it, e.g. `{ "key": "projectId", "context": "projectId" }`.
+	 */
+	readonly scope?: RepositoryScopeSpec;
+}
+
+/** What scopes the rows of a repository: a key of the entity, filled from a key of the context. */
+export interface RepositoryScopeSpec {
+	readonly key: string;
+	readonly context: string;
 }
 
 /** A parent of the entities of a repository: its repository, and what its delete does to them. */
@@ -712,6 +729,52 @@ export interface SpecIssue {
 	 * to be (`"email"` for `"emial"`). Absent when no single name is close.
 	 */
 	readonly suggestion?: string;
+	/** A change to the spec that fixes the issue, when one is known. */
+	readonly fix?: SpecFix;
+}
+
+/** One operation of a JSON Patch (RFC 6902) on the spec. */
+export type SpecPatchOperation =
+	| {
+			readonly op: "add" | "replace" | "test";
+			readonly path: string;
+			readonly value: unknown;
+	  }
+	| { readonly op: "remove"; readonly path: string }
+	| {
+			readonly op: "move" | "copy";
+			readonly from: string;
+			readonly path: string;
+	  };
+
+/** A change that fixes an issue. */
+export interface SpecFix {
+	/**
+	 * `"safe"`: the only candidate, and it changes no meaning, so a tool may
+	 * apply it on its own; `"review"`: someone has to decide.
+	 */
+	readonly safety: "safe" | "review";
+	readonly ops: readonly SpecPatchOperation[];
+}
+
+/** A value `deriveSpec` filled in because the spec leaves it out. */
+export interface DerivedValue {
+	/** Where, in the JSON: `["repositories", "Posts", "actions"]`. */
+	readonly path: readonly (string | number)[];
+	readonly value: unknown;
+	/** The paths of the declarations it was derived from. */
+	readonly from: readonly (readonly (string | number)[])[];
+}
+
+/** A spec with what it leaves out filled in, and what was filled in. */
+export interface DerivedSpec {
+	readonly spec: Spec;
+	readonly derived: readonly DerivedValue[];
+	/**
+	 * What the author should know of the commands derived, in the shape of the
+	 * issues: what is left out of them, and what they serve with no `access`.
+	 */
+	readonly notes: readonly SpecIssue[];
 }
 
 export const COLLECTIONS = [

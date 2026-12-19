@@ -17,6 +17,7 @@ export {
 	type GeneratedClient,
 	generateClient,
 } from "./client";
+export { deriveSpec } from "./derive";
 export {
 	DIAGRAM_FORMATS,
 	DIAGRAM_VIEWS,
@@ -67,6 +68,8 @@ export type {
 	CodegenOptions,
 	CommandSpec,
 	CoreExceptionRef,
+	DerivedSpec,
+	DerivedValue,
 	EntityEventSpec,
 	EntityEventsSpec,
 	EntityExpiresSpec,
@@ -103,6 +106,7 @@ export type {
 	RemoteSpec,
 	RepositoryIndexSpec,
 	RepositoryParentSpec,
+	RepositoryScopeSpec,
 	RepositorySpec,
 	ResolvedSpec,
 	RouteSpec,
@@ -110,7 +114,9 @@ export type {
 	ServiceSpec,
 	ServiceUseSpec,
 	Spec,
+	SpecFix,
 	SpecIssue,
+	SpecPatchOperation,
 	StageCatalogEntry,
 	StepSpec,
 	StepValueSpec,

@@ -1,0 +1,40 @@
+{
+	"version": 1,
+	"name": "conformance-std",
+	"blueprints": {
+		"IdBox": { "fields": { "value": "id" } },
+		"SlugBox": { "fields": { "value": "slug" } },
+		"EmailBox": { "fields": { "value": "email" } },
+		"PhoneBox": { "fields": { "value": "phone" } },
+		"UrlBox": { "fields": { "value": "url" } },
+		"IpBox": { "fields": { "value": "ip" } },
+		"PasswordBox": { "fields": { "value": "password" } },
+		"StringBox": { "fields": { "value": "string" } },
+		"TextBox": { "fields": { "value": "text" } },
+		"NumberBox": { "fields": { "value": "number" } },
+		"IntegerBox": { "fields": { "value": "integer" } },
+		"BooleanBox": { "fields": { "value": "boolean" } },
+		"DateBox": { "fields": { "value": "date" } },
+		"DateTimeBox": { "fields": { "value": "dateTime" } },
+		"CreatedAtBox": { "fields": { "value": "createdAt" } },
+		"UpdatedAtBox": { "fields": { "value": "updatedAt" } },
+		"DeletedAtBox": { "fields": { "value": "deletedAt" } },
+		"JsonBox": { "fields": { "value": "json" } },
+		"BoundedTextBox": {
+			"fields": {
+				"value": { "type": "string", "with": { "min": 2, "max": 4 } }
+			}
+		},
+		"BoundedIntegerBox": {
+			"fields": {
+				"value": { "type": "integer", "with": { "min": 1, "max": 10 } }
+			}
+		},
+		"EnumBox": { "fields": { "value": { "enum": ["draft", "published"] } } },
+		"MoneyBox": {
+			"fields": {
+				"value": { "money": { "currency": "BRL", "nonNegative": true } }
+			}
+		}
+	}
+}

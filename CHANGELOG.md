@@ -2,11 +2,29 @@
 
 ## Unreleased
 
+### `@afora/mcp`
+
+- Tool results and the resources `afora://spec/schema` and `afora://catalog` are JSON with no indentation: by the estimate of the context budget, the schema goes from 39,796 to 18,296 tokens and the catalog from 8,700 to 6,007, and no field is lost (#464).
+- `afora_docs` with `name` answers the page as Markdown, with `name`, `title`, `section` and `type` in front matter, instead of a JSON object. A client that parsed that result as JSON reads the front matter now; the list and `search` are still JSON. In code mode, a tool that answers a text gives the code the text (#464).
+- `afora_spec_write` and `afora_spec_upsert` with `generate: true` answer a `receipt` beside `generation`: what the spec declares (routes with their access and owner, transactions, 409s of unique keys, masked keys), the warnings that remain and `next`, `"done"` or the step left, which asks for a look at the warnings and notes that remain. The `typecheck` of a generation says `uncovered: true` when the tsconfig includes none of the generated files. The default of `generate` does not change. See [the README](packages/mcp/README.md#tools-in-detail) (#464).
+
+### `@afora/codegen`
+
+- `deriveSpec(spec, extended?, options?)` fills in what a spec leaves out and its declarations already say: the `actions` and `relations` of the repositories, the `commands` of an output that names none, grouped by entity, with `transaction: true` where a provider known to isolate needs it, and the `statuses` of the exceptions. `notes` says what the derived commands leave out or serve with no `access`. A provider of the catalog may say `"isolatesTransactions": true`. An explicit value always wins, each derived value says where it came from, and a spec valid in 27.1 derives nothing. `validateSpec` and `generate` do not use it yet. See [the README](packages/codegen/README.md#api) (#466).
+
+### A conformance suite
+
+- `tests/conformance/` holds cases for what a spec gives, as JSON data that any runner can read: a spec (in place or in a shared file), an operation, an input and the expected value or issues (`code` and `path`, never the message). `case.schema.json` is the JSON Schema of the format, and every case file is validated against it before the cases run. The TypeScript runner generates each spec with `@afora/codegen` and runs the cases against `@afora/core`; `bun run test:conformance` runs it, and CI does too. It starts with the Std properties and blueprints (nested, optional, lists, variants, record fields), with every issue `code` of the core covered, checked against the `IssueCode` type; the records group has a first set of cases, and steps, standard use cases, routes and events are not covered yet. See [Conformance suite](docs/conformance.md).
+
 ### The agent-built evaluation
 
 - `--context cold` (#462) measures a cold start in `examples/agent-built`: the system prompt is the instructions the MCP server gives (read over MCP, not copied), and the first message is the brief and one line saying the project has afora set up. The `run.json` records the entry tool, the first of the server's tool list, and `eval/RESULTS.md` gives cold its own row and a Cold start section with the share of runs that reached the cheap path (the entry tool before any `afora_docs` call). The workflow takes `cold` as a `context`, and `--dry-run` estimates it. The target (at most 10% more than the same run with the instructions, the cheap path in 9 of 10 runs) is read at the measurement and is pending. Each run also records the commit it was made from and, when the server of the checkout repairs specs (`@afora/codegen` exports `repairSpec`), `"repairs": true`; `--dry-run` shows the resolved version, the commit and `repairs`.
 - A tool input the model sent and the SDK could not parse used to end the run (#441). The loop of `examples/agent-built`, shared by both sides, now answers it with an error `tool_result` and goes on, and does the same for an input that does not match the input schema of its tool, which is then not called. A run that fails for another reason than the API keeps the hash of its transcript and its stop in its `run.json`. Each run records the version of the harness that made it (`"harness"`), shown as a column of `eval/RESULTS.md` next to the checks; a run that names none is shown as harness 1, and no published run was scored again.
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
+
+### Cards
+
+- The pages of the documentation carry 27 cards: a rule of at most two lines and a partial `afora.json`, marked with `<!-- card: … -->` where the page covers the topic (owner checks, tokens and access, statuses, count guards, relations, unique keys, soft delete, events and more). `cardsOf` in `@afora/mcp` reads them. A test merges every fragment over one base spec and runs it through `validateSpec`, so a card that names an option that no longer exists fails CI, and another keeps each card under 300 tokens.
 
 ## 27.1.0-rc.1 — 2026-12-15
 
