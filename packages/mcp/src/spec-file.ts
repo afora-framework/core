@@ -245,7 +245,7 @@ export async function targetSpec(
  * The specs of the chain that extend `target`, directly or through another
  * one (the root first): those a change to it can break.
  */
-async function dependentsOf(
+export async function dependentsOf(
 	project: Project,
 	target: SpecFile,
 ): Promise<SpecFile[]> {

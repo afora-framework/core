@@ -55,6 +55,8 @@ Ask in domain terms: "a blog with users who sign up with an email and a password
 | 5    | `afora_generate`                         | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
 | 6    | `afora_diagram`                          | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did.                 |
 
+Steps 3 to 5 fit in one call: with `generate: true`, a write that is valid also generates and type-checks, and answers a `receipt` of what the spec declares (the routes with their access and owner, the commands in a transaction, the unique keys, the masked fields, the warnings that remain) and `next`, which is `"done"` or the one step left. It lists declarations; your tests still say how the application behaves.
+
 When the agent needs to know how something works (`access`, routes, events), `afora_docs` gives it the pages of the documentation packaged with the version it runs, rather than what it remembers of another one.
 
 The server never writes an invalid `afora.json`, so the agent cannot leave it half broken between two calls. A rule that does not fit a declaration goes in a function the spec imports (`{ "import": "./rules.ts#canPublish" }`): see [When steps are not enough](afora-json.md#when-steps-are-not-enough).
