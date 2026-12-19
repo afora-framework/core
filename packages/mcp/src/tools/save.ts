@@ -60,15 +60,15 @@ async function withReviewedFixes(
 
 /**
  * The issues of a spec still invalid once repaired, told on the spec as it
- * was given: those the repair would fix, then those it leaves, with the
- * names and paths the caller wrote. What only followed from a name that was
- * repaired is left out; what it hid is there.
+ * was given: `fixed`, those the repair does fix, then those it leaves, with
+ * the names and paths the caller wrote. What only followed from a name that
+ * was repaired is left out; what it hid is there.
  */
 function issuesAsGiven(
 	given: readonly SpecIssue[],
 	repaired: readonly SpecIssue[],
 	left: readonly SpecIssue[],
-): SpecIssue[] {
+): { readonly fixed: SpecIssue[]; readonly left: SpecIssue[] } {
 	const renames = renamesOf(repaired);
 	const text = (value: string) =>
 		renames.reduce(
@@ -78,28 +78,32 @@ function issuesAsGiven(
 		);
 	const keyOf = (issue: SpecIssue) => JSON.stringify([issue.code, issue.path]);
 	const known = new Map(given.map((issue) => [keyOf(issue), issue]));
-	return [
-		...repaired,
-		...left.map((issue) => {
-			const { fix: _fix, ...rest } = issue;
-			const back = {
-				...rest,
-				path: issue.path.map((segment, index) =>
-					index === 1
-						? (renames.find(
-								({ collection, to }) =>
-									collection === issue.path[0] && to === segment,
-							)?.from ?? segment)
-						: segment,
-				),
-				message: text(issue.message),
-				...(issue.suggestion === undefined
-					? {}
-					: { suggestion: text(issue.suggestion) }),
-			};
-			return known.get(keyOf(back)) ?? back;
-		}),
-	];
+	const back = left.map((issue) => {
+		const { fix: _fix, ...rest } = issue;
+		const told = {
+			...rest,
+			path: issue.path.map((segment, index) =>
+				index === 1
+					? (renames.find(
+							({ collection, to }) =>
+								collection === issue.path[0] && to === segment,
+						)?.from ?? segment)
+					: segment,
+			),
+			message: text(issue.message),
+			...(issue.suggestion === undefined
+				? {}
+				: { suggestion: text(issue.suggestion) }),
+		};
+		const same = known.get(keyOf(told));
+		// A safe fix was tried already: the issue that stayed is told without it.
+		return same && same.fix?.safety !== "safe" ? same : told;
+	});
+	const stayed = new Set(back.map(keyOf));
+	return {
+		fixed: repaired.filter((issue) => !stayed.has(keyOf(issue))),
+		left: back,
+	};
 }
 
 /** The `name` of the declaration a tool wrote, when the repair renamed that one. */
@@ -128,20 +132,17 @@ export async function saveIfValid(
 	if (checked.issues.length > 0) {
 		const given = await withReviewedFixes(project, file, checked.issues);
 		const repair = repairSpec(spec, given);
-		let issues = given;
+		let issues = { fixed: [] as SpecIssue[], left: given };
 		if (repair.repaired.length > 0) {
 			checked = await validateInProject(project, repair.spec, file);
-			issues =
-				checked.issues.length > 0
-					? issuesAsGiven(given, repair.repaired, checked.issues)
-					: [];
+			issues = issuesAsGiven(given, repair.repaired, checked.issues);
 		}
-		if (issues.length > 0) {
+		if (issues.left.length > 0) {
 			return {
 				written: false,
-				...checkedResult(issues, warnings),
+				...checkedResult([...issues.fixed, ...issues.left], warnings),
 				hint: `Nothing was written. Fix the issues (declare what a declaration uses first) and retry.${
-					repair.repaired.length > 0
+					issues.fixed.length > 0
 						? ' Leave those whose `fix` is "safe": the next write applies it.'
 						: ""
 				}`,

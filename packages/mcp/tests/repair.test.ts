@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Connected, connect, makeProject, removeProject } from "./project";
 
@@ -132,6 +132,37 @@ describe("a write that repairs itself", () => {
 			["useCases.Posts", true],
 			["commands.Posts", false],
 		]);
+	});
+
+	test("a collision with an extended spec that the rename leaves is told without a fix (#464)", async () => {
+		const { dir, client } = await setup();
+		mkdirSync(join(dir, "base"));
+		writeFileSync(
+			join(dir, "base/afora.json"),
+			JSON.stringify({ version: 1, blueprints: { Posts: { fields: {} } } }),
+		);
+		const { data } = await client.call("afora_spec_write", {
+			spec: {
+				version: 1,
+				extends: ["./base/afora.json"],
+				entities: { Posts: { fields: { title: "text" } } },
+				repositories: { Posts: { entity: "Posts", actions: ["findById"] } },
+			},
+		});
+		expect(data.written).toBe(false);
+		const collisions = data.issues.filter(
+			(issue: { code: string }) => issue.code === "name_collision",
+		);
+		expect(
+			collisions.map((issue: { path: string[]; fix?: { safety: string } }) => [
+				issue.path.join("."),
+				issue.fix?.safety,
+			]),
+		).toEqual([
+			["repositories.Posts", "safe"],
+			["entities.Posts", undefined],
+		]);
+		expect(collisions[1].message).toContain("rename it");
 	});
 
 	test("a repository the project already has is not renamed: its fix is to review (#464)", async () => {

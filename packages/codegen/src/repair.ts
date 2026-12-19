@@ -353,16 +353,31 @@ function* dependencyPositions(
 	}
 }
 
+/** Every string `value` holds and every key, at any depth, with its path. */
+function* namesOf(value: unknown, path: Path): Generator<[Path, string]> {
+	if (typeof value === "string") yield [path, value];
+	else if (Array.isArray(value)) {
+		for (const [index, item] of value.entries()) {
+			yield* namesOf(item, [...path, index]);
+		}
+	} else {
+		for (const [key, item] of entriesOf(value)) {
+			yield [[...path, key], key];
+			yield* namesOf(item, [...path, key]);
+		}
+	}
+}
+
 /**
- * The strings of the options the generator passes on without reading them
- * (stages, providers, services, event policies), where a name may stand for
- * anything. The texts of an OpenAPI document (`docs`) are left out.
+ * The names in the options the generator passes on without reading them
+ * (stages, providers, services, event policies), keys included, where one may
+ * stand for anything. The texts of an OpenAPI document (`docs`) are left out.
  */
-function* opaqueStrings(
+function* opaqueNames(
 	spec: Record<string, unknown>,
 ): Generator<[Path, string]> {
 	const options = (value: unknown, path: Path) =>
-		stringsOf(at(value, "options"), [...path, "options"]);
+		namesOf(at(value, "options"), [...path, "options"]);
 	for (const [name, output] of entriesOf(spec.outputs)) {
 		for (const [index, stage] of itemsOf(at(output, "pipe"))) {
 			const path = ["outputs", name, "pipe", index];
@@ -404,8 +419,8 @@ function* opaqueStrings(
  * Safe when every reference can only mean the repository: the place says
  * which kind it takes. To review when one could mean the other declaration:
  * a dependency, when a use case or an environment has the name too; the name
- * in options the generator does not read; an extended repository of the same
- * name. No fix without a repository, nor when the new name is in use.
+ * in options the generator does not read, as a value or a key (`auth.check`
+ * of an output too); an extended repository of the same name. No fix without a repository, nor when the new name is in use.
  */
 export function repositoryRenameFix(
 	spec: Record<string, unknown>,
@@ -440,9 +455,10 @@ export function repositoryRenameFix(
 		if (shared) safe = false;
 		else found.push(path);
 	}
-	const known = new Set(found.map(pointerOf));
-	for (const [path, text] of opaqueStrings(spec)) {
-		if (text === name && !known.has(pointerOf(path))) safe = false;
+	// `auth.check` is among them: its name may also be a key of the
+	// repositories given to the sink in code, which no patch reaches.
+	for (const [, text] of opaqueNames(spec)) {
+		if (text === name) safe = false;
 	}
 	const reaches = (path: Path) =>
 		path.some((segment) => PROTOTYPE_KEYS.has(String(segment)));

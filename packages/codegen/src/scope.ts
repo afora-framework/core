@@ -267,8 +267,8 @@ export function scopeOf(
 			return isObject(declared) && Object.hasOwn(declared, name);
 		});
 
-	/** The names whose first collision was told: only it carries the fix, which frees the name once. */
-	const collided = new Set<string>();
+	/** The names a fix already frees: only the collision it resolves carries it, once. */
+	const freed = new Set<string>();
 	for (const collection of COLLECTIONS) {
 		const declared = spec[collection];
 		if (declared === undefined) continue;
@@ -312,15 +312,21 @@ export function scopeOf(
 			}
 			const same = decls.get(name);
 			if (same) {
-				const rename = collided.has(name)
-					? undefined
-					: repositoryRenameFix(
-							spec,
-							name,
-							same.via === undefined ? undefined : same.kind,
-							isTaken,
-						);
-				collided.add(name);
+				// Renaming the repository resolves this collision only when one of
+				// the two is it: the one here, or the one that took the name.
+				const resolves =
+					collection === "repositories" ||
+					(same.via === undefined && same.kind === "repository");
+				const rename =
+					resolves && !freed.has(name)
+						? repositoryRenameFix(
+								spec,
+								name,
+								same.via === undefined ? undefined : same.kind,
+								isTaken,
+							)
+						: undefined;
+				if (rename) freed.add(name);
 				const found = issue(
 					path,
 					"name_collision",

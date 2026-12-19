@@ -16,7 +16,8 @@ When the spec is still invalid once repaired, nothing is written, and the issues
 `name_collision` has a fix when one of the declarations is a repository of the spec: the repository `Posts` becomes `PostsRepository`, in `repositories` and in every reference to it (`relations`, `parents`, the `repository` and `sessions` of a standard use case, `dependencies`, and the `auth.check` of an output). The repository is the one renamed because its name stays inside the generated code: its rows are stored by its entity, and a use case calls it by the key of its `dependencies`, which is kept. The name of a command is in its default route, the ids of its operations and the keys of `route`, and the name of an entity is in its table, so neither is ever renamed. The fix is to review when:
 
 - a dependency could mean the other declaration (a use case or an environment has the name too);
-- the name is in options the generator passes on without reading, such as those of a stage or a provider;
+- the name is in options the generator passes on without reading, as a value or a key, such as those of a stage or a provider;
+- the `auth.check` of an output names the repository, since that name may also be a key of the `repositories` given to the sink in code;
 - an extended spec has a repository of that name;
 - the project already has the repository, which code written by hand may import (the MCP tools check it).
 

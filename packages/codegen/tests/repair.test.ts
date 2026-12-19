@@ -76,6 +76,11 @@ const collisions = (spec: unknown, extended = {}) =>
 const safetyOf = (spec: unknown, extended = {}) =>
 	collisions(spec, extended)[0]?.fix?.safety;
 
+/** The issues with every fix taken as safe, to see what one to review would do. */
+const asSafe = (issues: readonly SpecIssue[]): SpecIssue[] =>
+	issues.map(({ fix, ...issue }) =>
+		fix ? { ...issue, fix: { ...fix, safety: "safe" } } : issue,
+	);
 /** Applies `ops` as one safe fix. */
 const patch = (spec: unknown, ops: readonly SpecPatchOperation[]) =>
 	repairSpec(anySpec(spec), [
@@ -147,8 +152,9 @@ describe("the fix of name_collision", () => {
 				},
 			},
 		});
-		expect(safetyOf(spec)).toBe("safe");
-		const fixed = repairSpec(anySpec(spec), validateSpec(spec))
+		// the name may also be a key of the repositories given to the sink in code
+		expect(safetyOf(spec)).toBe("review");
+		const fixed = repairSpec(anySpec(spec), asSafe(validateSpec(spec)))
 			.spec as JsonObject;
 		expect(fixed.useCases.Login.options).toEqual({
 			sessions: "PostsRepository",
@@ -193,19 +199,24 @@ describe("the fix of name_collision", () => {
 		const result = repairSpec(anySpec(spec), validateSpec(spec));
 		expect(result.spec).toBe(anySpec(spec));
 		expect(result.repaired).toEqual([]);
-		// the name in options nothing here reads
-		expect(
-			safetyOf(
-				small({
-					outputs: {
-						Api: {
-							commands: ["Posts"],
-							pipe: [{ sink: "custom", options: { of: "Posts" } }],
+		// the name in options nothing here reads, as a value or as a key
+		for (const options of [
+			{ of: "Posts" },
+			{ by: [{ Posts: { limit: 1 } }] },
+		]) {
+			expect(
+				safetyOf(
+					small({
+						outputs: {
+							Api: {
+								commands: ["Posts"],
+								pipe: [{ sink: "custom", options }],
+							},
 						},
-					},
-				}),
-			),
-		).toBe("review");
+					}),
+				),
+			).toBe("review");
+		}
 	});
 
 	test("an extended declaration of the name: safe unless it is a repository too (#464)", () => {
@@ -227,6 +238,40 @@ describe("the fix of name_collision", () => {
 			repositories: { Posts: { entity: "Article", actions: ["findById"] } },
 		});
 		expect(safetyOf(own, asRepository)).toBe("review");
+	});
+
+	test("a collision the rename does not resolve carries no fix (#464)", () => {
+		const own = {
+			version: 1,
+			extends: ["./base"],
+			entities: { Posts: { fields: { title: "text" } } },
+			repositories: { Posts: { entity: "Posts", actions: ["findById"] } },
+		};
+		const extended = {
+			"./base": {
+				spec: {
+					version: 1,
+					name: "base",
+					blueprints: { Posts: { fields: {} } },
+				} as Spec,
+			},
+		};
+		const fixes = collisions(own, extended).map(({ path, fix }) => [
+			path[0],
+			fix?.safety,
+		]);
+		expect(fixes).toEqual([
+			["entities", undefined],
+			["repositories", "safe"],
+		]);
+		const { spec, repaired } = repairSpec(
+			anySpec(own),
+			validateSpec(own, extended),
+		);
+		expect(repaired.map(({ path }) => path[0])).toEqual(["repositories"]);
+		expect(collisions(spec, extended).map(({ path }) => path[0])).toEqual([
+			"entities",
+		]);
 	});
 
 	test("no fix when no repository is involved or the new name is in use (#464)", () => {
