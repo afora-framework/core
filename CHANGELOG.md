@@ -41,6 +41,7 @@
 - A use case that depends on a scoped repository must declare the context key, or throws `InvalidUseCaseDeclaration`. The standard use cases declare it themselves and do not take the key as input. Outside a call a scoped repository throws the new `RepositoryScopeRequired`.
 - A scoped repository keeps its tenants apart in what surrounds it too (#352): a refused `delete` touches none of the children of the row, a repository given in its place (`execute`, `replace`, `app.with`) must have the same scope, `this.provider` gives a class only what the scope holds, and `app.migrate` goes through the scoped repository of an entity that has one without a scope as well.
 - For providers: `RepositoryContext.scope` and `ProviderCapabilities.scopes`, which a scoped repository needs and `inMemoryProvider` has; `providerContract` runs its cases for a provider that advertises it. `UseCaseTargetInfo.scope` gives the scope to use case plugins. All additive.
+- `@afora/dynamodb` has `capabilities.scopes`: the markers of unique values include the tenant, and the tenant of a stored row is checked in the condition of the write. Repositories without a `scope` write the same items as before; one with data that becomes scoped needs `app.migrate({ mode: "apply" })`, and refuses its writes and its reads by a unique key until then. See [Tenants](packages/dynamodb/README.md#tenants) in its README.
 
 ### The agent-built evaluation
 
