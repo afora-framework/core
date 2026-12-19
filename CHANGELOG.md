@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### `@afora/drizzle`
+
+- On Postgres, the index of `drizzleTableOf` for an `indexes` entry with `orderBy` matches the order the provider reads (`COLLATE "C"` on text, `ASC NULLS FIRST`, then `id`), so a `findMany` it serves does not sort its result. Existing databases keep their index until it is recreated; see the [package README](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres).
 ### The entry for an agent
 
 - `bunx @afora/cli init` sets up any agent in one command: it finds the client by its files (`CLAUDE.md`, `AGENTS.md`, `.cursor`, `.codex`), writes its MCP entry, its instructions and the `afora:check` script, and then installs `@afora/core`, `typebox`, `@afora/cli` and `@afora/mcp` with the package manager of the project. Several clients found are all set up, or asked about in a terminal. `afora init` is the only command of afora that installs, and `--dry-run` prints what it would run. `afora-codegen init` detects too, and installs nothing.
@@ -38,6 +41,8 @@
 
 ### The agent-built evaluation
 
+- `--context cold` (#462) measures a cold start in `examples/agent-built`: the system prompt is the instructions the MCP server gives (read over MCP, not copied), and the first message is the brief and one line saying the project has afora set up. The `run.json` records the entry tool, the first of the server's tool list, and `eval/RESULTS.md` gives cold its own row and a Cold start section with the share of runs that reached the cheap path (the entry tool before any `afora_docs` call). The workflow takes `cold` as a `context`, and `--dry-run` estimates it. The target (at most 10% more than the same run with the instructions, the cheap path in 9 of 10 runs) is read at the measurement and is pending. Each run also records the commit it was made from and, when the server of the checkout repairs specs (`@afora/codegen` exports `repairSpec`), a boolean `repairs`; `--dry-run` shows the resolved version, the commit and `repairs`.
+- A tool input the model sent and the SDK could not parse used to end the run (#441). The loop of `examples/agent-built`, shared by both sides, now answers it with an error `tool_result` and goes on, and does the same for an input that does not match the input schema of its tool, which is then not called. A run that fails for another reason than the API keeps the hash of its transcript and its stop in its `run.json`. The schema check ignores undeclared keys, and a run records how many inputs did not parse. Each run records the version of the harness that made it (`"harness"`), shown as a column of `eval/RESULTS.md` next to the checks; a run that names none is shown as harness 1, and no published run was scored again.
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
 
 ### Cards
