@@ -1,7 +1,9 @@
 import type { Spec } from "@afora/codegen";
 import { ToolError } from "../extract";
+import { receiptOf } from "../receipt";
 import {
 	dependentIssues,
+	dependentsOf,
 	type Project,
 	type SpecFile,
 	validateInProject,
@@ -55,7 +57,8 @@ export function checkGenerate(generate: unknown): void {
 /**
  * The result of a write, with `generation` beside it when `generate: true`:
  * the files generated from the spec just written, as afora_generate gives
- * them, so one call writes and generates.
+ * them, so one call writes and generates. `receipt` says what the spec
+ * declares and the next step.
  */
 export async function withGeneration(
 	project: Project,
@@ -68,23 +71,30 @@ export async function withGeneration(
 		return {
 			...saved,
 			generation: { skipped: "Nothing was written, so nothing was generated." },
+			receipt: receiptOf({ written: false, valid: false }),
 		};
 	}
-	try {
-		return {
-			...saved,
-			generation: await generateSpecFile(project, { spec: file.path }),
-		};
-	} catch (error) {
+	const { result, generated } = await generateSpecFile(project, {
+		spec: file.path,
+	}).catch((error: unknown) => ({
 		// The spec was written: say why the generation failed, keep the write.
-		return {
-			...saved,
-			generation: {
-				generated: false,
-				error: error instanceof Error ? error.message : String(error),
-			},
-		};
-	}
+		result: {
+			generated: false,
+			error: error instanceof Error ? error.message : String(error),
+		},
+		generated: undefined,
+	}));
+	const dependents = await dependentsOf(project, file).catch(() => []);
+	return {
+		...saved,
+		generation: result,
+		receipt: receiptOf({
+			written: true,
+			valid: saved.valid === true,
+			dependents: dependents.map((dependent) => dependent.path),
+			...(generated ? { generated } : {}),
+		}),
+	};
 }
 
 /** The `generate` argument of the tools that write a spec. */

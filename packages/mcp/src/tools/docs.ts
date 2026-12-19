@@ -1,6 +1,7 @@
 import { Type } from "typebox";
 import { type DocPage, docsLibrary } from "../docs";
 import { ToolError } from "../extract";
+import { textResult } from "../text-result";
 import { json, type ToolDefinition } from "./shared";
 
 /**
@@ -80,7 +81,7 @@ export const aforaDocsTool: ToolDefinition = {
 					`${JSON.stringify(args.name)} is not a page of the documentation. Call afora_docs with no arguments for the list of pages.`,
 				);
 			}
-			return { ...listed(page), text: library.read(page) };
+			return textResult({ ...listed(page), text: library.read(page) });
 		}
 		if (args.search !== undefined) {
 			if (
