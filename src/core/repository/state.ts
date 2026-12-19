@@ -573,3 +573,10 @@ export function providerOfRepository(
 ): IRepositoryProvider | undefined {
 	return findState(repository)?.provider;
 }
+
+/** The runtime services of the application that bound `repository`, if it gives any. @internal */
+export function runtimeOfRepository(
+	repository: unknown,
+): RuntimeServices | undefined {
+	return findState(repository)?.runtime;
+}

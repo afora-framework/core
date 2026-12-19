@@ -209,7 +209,7 @@ What fails:
 
 `onEventError` only applies to `"after-commit"`, so a command with a policy cannot have it. Invalid options throw `InvalidEventPolicy` (`Event` layer, `details.reason`) when the policy is made.
 
-**`outboxEvents`** (experimental, from `@afora/core/experimental`) stores the events of a call in its transaction instead, for the deliveries of the application to publish later. Use it when an event must not be lost: `publishEvents` publishes from the memory of the process, so an event is lost when the process stops between the commit and the publish, or when the publish fails.
+**`outboxEvents`** (experimental, from `@afora/core/experimental`) stores the events of a call in its transaction instead, for [`app.deliveries`](deliveries.md) to publish later; nothing is published until its `start()` or `drain()` is called. Use it when an event must not be lost: `publishEvents` publishes from the memory of the process, so an event is lost when the process stops between the commit and the publish, or when the publish fails.
 
 <!-- docs:code continue -->
 ```ts

@@ -236,6 +236,19 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `DeliveryWriter`                   | type  | experimental | `@afora/core/experimental` | The type of `info.deliveries`.                                                                                         |
 | `DeliveryDescription`              | type  | experimental | `@afora/core/experimental` | How `app.describe()` gives `delivery`.                                                                                 |
 | `DeliverySettings`                 | type  | experimental | `@afora/core/experimental` | The `delivery` of `applicationOf`.                                                                                     |
+| `Delivery` | value | experimental | `@afora/core/experimental` | What an application has to deliver: an entity, one row per destination. |
+| `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
+| `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
+| `DeliveryRejected` | value | experimental | `@afora/core/experimental` | What a publisher throws when an event can never be published. |
+| `InvalidDeliveryRequest` | value | experimental | `@afora/core/experimental` | What `app.deliveries` throws for a call it cannot serve. |
+| `DeliveryEngine` | type | experimental | `@afora/core/experimental` | The type of `app.deliveries`. |
+| `DeliveryReport` | type | experimental | `@afora/core/experimental` | What `drain` gives. |
+| `DeliveryDrainOptions` | type | experimental | `@afora/core/experimental` | Options of `drain`. |
+| `DeliveryStartOptions` | type | experimental | `@afora/core/experimental` | Options of `start`. |
+| `DeliveryStopOptions` | type | experimental | `@afora/core/experimental` | Options of `stop`. |
+| `DeliveryQueueSettings` | type | experimental | `@afora/core/experimental` | How many deliveries of a queue run at once. |
+| `deliveryContract` | value | experimental | `@afora/core/experimental` | Contract kit of the deliveries over a provider. Not in `@afora/core/testing`, whose exports follow semver: its cases rest on experimental names. |
+| `DeliveryContractOptions` | type | experimental | `@afora/core/experimental` | Options of `deliveryContract`. |
 | `eventPolicyOf`                    | value | stable       | `@afora/core`              | Reader path: [Commands (event policies)](commands.md).                                                                 |
 | `InvalidEventPolicy`               | value | stable       | `@afora/core`              | Exception users catch ([Commands (event policies)](commands.md)).                                                      |
 | `PublisherNotBound`                | value | stable       | `@afora/core`              | Exception users catch ([Commands (event policies)](commands.md)).                                                      |
@@ -707,6 +720,19 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `DeliveryWriter`           | type  | The type of `info.deliveries`.                                                                                        | With `outboxEvents`.                                                                                                              |
 | `DeliveryDescription`      | type  | How `app.describe()` gives `delivery`.                                                                                | With `outboxEvents`.                                                                                                              |
 | `DeliverySettings`         | type  | The `delivery` of `applicationOf`.                                                                                    | With `outboxEvents`.                                                                                                              |
+| `Delivery` | value | What an application has to deliver: an entity, one row per destination. | The outbox, jobs and schedules run on it, and two instances against a Postgres server have run in CI for a minor release without a change to the stored shape. |
+| `DeliveryIndexes` | value | The index the engine reads `Delivery` by, for `drizzleTableOf`. | With `Delivery`. |
+| `deliveriesOf` | value | The repository of `Delivery`. | With `Delivery`. |
+| `DeliveryRejected` | value | What a publisher throws when an event can never be published. | With `Delivery`. |
+| `InvalidDeliveryRequest` | value | What `app.deliveries` throws for a call it cannot serve. | With `Delivery`. |
+| `DeliveryEngine` | type | The type of `app.deliveries`. | With `Delivery`. |
+| `DeliveryReport` | type | What `drain` gives. | With `Delivery`. |
+| `DeliveryDrainOptions` | type | Options of `drain`. | With `Delivery`. |
+| `DeliveryStartOptions` | type | Options of `start`. | With `Delivery`. |
+| `DeliveryStopOptions` | type | Options of `stop`. | With `Delivery`. |
+| `DeliveryQueueSettings` | type | How many deliveries of a queue run at once. | With `Delivery`. |
+| `deliveryContract` | value | Contract kit of the deliveries over a provider. Not in `@afora/core/testing`, whose exports follow semver: its cases rest on experimental names. | With `Delivery`, to `@afora/core/testing`, once a provider outside this repository runs it. |
+| `DeliveryContractOptions` | type | Options of `deliveryContract`. | With `deliveryContract`. |
 | `useCaseOriginOf`          | value | Introspection of use case plugins; its info holds live objects. `app.describe()` covers it.                           | A package (codegen, mcp) reads the origin of a use case class instead of `app.describe()`.                                        |
 | `UseCaseOriginInfo`        | type  | Type of `useCaseOriginOf`.                                                                                            | With `useCaseOriginOf`.                                                                                                           |
 | `useCaseTargetOf`          | value | Introspection of use case plugins; plugins get the target in `compile`.                                               | A use case plugin outside the core needs the target outside `compile`, and its second parameter (`source`) has been reviewed.     |
