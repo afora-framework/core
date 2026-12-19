@@ -64,6 +64,33 @@ The options combine, and all of them must hold. `public: true` takes no other op
 
 The input key is compared after its property handles it, the value the use case acts on: an `Email` trimmed and lowercased, a `Slug` slugified. The subject or claim is compared as it was issued, so it must already be in that form: an authenticator that receives `Ana@Example.com` from its identity provider puts `ana@example.com` in the principal. A value the property rejects is a `Forbidden` with `details.reason: "owner"`, and so is a claim that is not a string, a number or a boolean; a number is compared as text (`42` and the subject `"42"`).
 
+<!-- card: access-levels | keywords: access, public, scopes, scope, authenticated, anonymous, who may call, 401, 403, unauthenticated, forbidden, protect, private route | names: Posts=repository, ListPosts=useCase, DeletePost=useCase -->
+Without `access` anyone may call; `{ "public": true }` says so on purpose, `{}` asks for any signed-in caller, and `scopes` for all those listed, which the token carries (`token.scopes` or `scopesFrom` of `login`).
+
+```json afora:partial
+{
+	"useCases": {
+		"ListPosts": {
+			"generic": "list",
+			"repository": "Posts",
+			"access": {
+				"public": true
+			}
+		},
+		"DeletePost": {
+			"generic": "delete",
+			"repository": "Posts",
+			"access": {
+				"scopes": [
+					"posts:write"
+				]
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
 ## Enforcement
 
 The check is made once per operation, when the output is declared, and runs inside `invoke` of the [operation](outputs.md), so every sink enforces it: `hono`, `websocket`, `mcpTools` and any sink written later.
@@ -79,6 +106,37 @@ Both are exceptions of the `Output` layer, served as `application/problem+json` 
 - **It fails closed.** A sink that passes no principal gets a 401 from every operation with an `access` other than `public`. Adding `access` to a use case served by a sink with no authentication configured closes that operation.
 - **A call in process is trusted.** `new UseCase(input).execute()`, `app.run(...)` and `command.run(...)` are your own code and are not checked: the boundary is the output.
 - **The `statuses` of an output** can still change the status of either exception, by name.
+
+<!-- card: jwt-auth-on-sink | keywords: jwt, bearer, token, auth, secret, JWT_SECRET, sink, hono, authorization header, 401, unauthenticated, expired, HS256, authenticate | names: Api=output, Blog=command -->
+A sink reads a bearer token with `auth.jwt`; its `secret` is the name of an environment variable holding at least 32 characters. A route with an `access` and no valid token is a 401.
+
+```json afora:partial
+{
+	"outputs": {
+		"Api": {
+			"commands": [
+				"Blog"
+			],
+			"pipe": [
+				{
+					"sink": "hono",
+					"options": {
+						"basePath": "/api",
+						"auth": {
+							"jwt": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						}
+					}
+				}
+			]
+		}
+	}
+}
+```
+<!-- /card -->
 
 ## In the OpenAPI document
 
@@ -120,6 +178,36 @@ const Account = commandOf({
 `owner: { key: "id", context }` compares the id of the entity with the caller, so a user changes only their own password; the access `context: { userId: "subject" }` fills that context from the token. `change.password` stays on the entity, for a reset flow written by hand (a token sent by email, say).
 
 **Login does not tell which emails exist.** When the email is unknown, `login` still verifies the password given against a hash of a password nobody has, made once by the configured hasher on the first such login (not at import), and answers the same `UseCaseInvalidCredentials`, so the time of the answer is the same for a known and an unknown email. A stored hash the default hasher cannot read gets that answer too, in the same time (see [Runtime](runtime.md#password-hashing)).
+
+<!-- card: change-password | keywords: change password, changePassword, update password, current password, reset, password, owner, self, own account, 401 | names: Users=repository, ChangePassword=useCase -->
+`update` never takes a password. `changePassword` asks for the current one (wrong is a 401) and `owner: { key: "id", context }` limits it to the caller's own account.
+
+```json afora:partial
+{
+	"useCases": {
+		"ChangePassword": {
+			"generic": "changePassword",
+			"repository": "Users",
+			"options": {
+				"owner": {
+					"key": "id",
+					"context": "userId"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/users/{id}/password"
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
 
 ## Tokens and sessions
 
