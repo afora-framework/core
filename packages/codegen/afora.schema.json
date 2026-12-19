@@ -305,8 +305,7 @@
 			"type": "object",
 			"properties": {
 				"provider": {
-					"type": "string",
-					"description": "A key of providers."
+					"type": "string"
 				},
 				"retention": {
 					"type": "object",
@@ -318,11 +317,11 @@
 					},
 					"additionalProperties": false,
 					"minProperties": 1,
-					"description": "One day at least; 7 by default."
+					"description": "At least 1 day; default 7."
 				}
 			},
 			"additionalProperties": false,
-			"description": "Where outboxEvents stores events (experimental)."
+			"description": "Where outboxEvents stores events; provider is a key of providers."
 		},
 		"services": {
 			"type": "object",
@@ -2943,14 +2942,14 @@
 									"properties": {
 										"policy": {
 											"type": "string",
-											"description": "An event policy of the catalog: \"publishEvents\", \"outboxEvents\", or one given to codegen (--policies)."
+											"description": "\"publishEvents\", \"outboxEvents\" or one of --policies."
 										},
 										"options": {
 											"type": "object",
 											"patternProperties": {
 												"^.*$": {}
 											},
-											"description": "JSON options of the policy. publishEvents: { \"publisher\": \"<key of publishers>\", \"topic\": \"posts/{id}\", \"events\"?: [names], \"handle\"?: true, \"onPublishError\"?: \"log\" | \"throw\" }. outboxEvents (needs transaction and the top-level delivery): no onPublishError; \"queue\"?: \"events\"."
+											"description": "Its JSON options. publishEvents: { \"publisher\": \"<key of publishers>\", \"topic\": \"posts/{id}\", \"events\"?: [names], \"handle\"?: true, \"onPublishError\"?: \"log\" | \"throw\" }. outboxEvents (needs transaction and delivery): \"queue\"? and no onPublishError."
 										}
 									},
 									"additionalProperties": false

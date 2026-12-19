@@ -347,13 +347,12 @@ const Providers = Type.Record(
 const EventPolicy = Type.Object(
 	{
 		policy: Type.String({
-			description:
-				'An event policy of the catalog: "publishEvents", "outboxEvents", or one given to codegen (--policies).',
+			description: '"publishEvents", "outboxEvents" or one of --policies.',
 		}),
 		options: Type.Optional(
 			Type.Record(Type.String(), Type.Unknown(), {
 				description:
-					'JSON options of the policy. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }. outboxEvents (needs transaction and the top-level delivery): no onPublishError; "queue"?: "events".',
+					'Its JSON options. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }. outboxEvents (needs transaction and delivery): "queue"? and no onPublishError.',
 			}),
 		),
 	},
@@ -523,9 +522,7 @@ const DurationAmount = Type.Optional(Type.Number({ exclusiveMinimum: 0 }));
 
 const Delivery = Type.Object(
 	{
-		provider: Type.Optional(
-			Type.String({ description: "A key of providers." }),
-		),
+		provider: Type.Optional(Type.String()),
 		retention: Type.Optional(
 			Type.Record(
 				Type.String({ pattern: "^(days|hours|minutes|seconds)$" }),
@@ -533,14 +530,15 @@ const Delivery = Type.Object(
 				{
 					additionalProperties: false,
 					minProperties: 1,
-					description: "One day at least; 7 by default.",
+					description: "At least 1 day; default 7.",
 				},
 			),
 		),
 	},
 	{
 		additionalProperties: false,
-		description: "Where outboxEvents stores events (experimental).",
+		description:
+			"Where outboxEvents stores events; provider is a key of providers.",
 	},
 );
 
