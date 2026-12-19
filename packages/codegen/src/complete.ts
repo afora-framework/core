@@ -242,8 +242,8 @@ export const warningsOfComplete = (complete: CompleteSpec): SpecIssue[] =>
  * value a `find` read (with an `ensure` other than `exists` or `absent`,
  * and not an `equals` or `notEquals` against `$context`, an owner check)
  * and then writes, held by a command without `transaction: true`, where two
- * concurrent calls can both pass the check. It looks only at the steps of
- * the use case itself, not into a `call`ed use case or a `run` function. Its path is the operation of
+ * concurrent calls can both pass the check. It follows a `call` to a use
+ * case of steps or a standard one, not into code nor a `run` function. Its path is the operation of
  * the command, `commands.<Name>.useCases.<operation>`, or the use case when
  * the command is derived (see `deriveSpec`, whose `notes` are apart).
  */

@@ -8,6 +8,7 @@ import {
 import { checkCommand } from "./command";
 import { type CompleteSpec, completeSpec, issuesOnRaw } from "./complete";
 import { checkDelivery } from "./delivery";
+import { whyNoActions } from "./derive";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
@@ -1284,7 +1285,7 @@ function checkRepository(
 			issue(
 				[...path, "actions"],
 				"invalid_option",
-				`No action can be derived for "${decl.name}": no step, standard use case or repository of this spec uses it, or code is given it. List in "actions" the methods it gets.`,
+				whyNoActions(decl.name, scope),
 			),
 		);
 	}

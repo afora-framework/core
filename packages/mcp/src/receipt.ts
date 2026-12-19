@@ -277,6 +277,19 @@ const TOLD: ReadonlySet<string> = new Set([
 	"internal_use_case",
 ]);
 
+/**
+ * Whether a note asks for a decision. `served_without_access` on an output,
+ * and not on an operation, is told of an application that says nothing of
+ * access nor auth, so one without accounts is not asked each time.
+ */
+const asks = ({ code, path }: SpecIssue): boolean =>
+	!TOLD.has(code) &&
+	!(
+		code === "served_without_access" &&
+		path.length === 2 &&
+		path[0] === "outputs"
+	);
+
 /** The operations the outputs of `view` serve, with what the spec declares of each. */
 function routesOf(spec: Json, view: ReturnType<typeof projectViewOfSpec>) {
 	const ownerOf = (id: string): { owner?: string } => {
@@ -341,7 +354,7 @@ export function receiptOf(outcome: WriteOutcome): Receipt {
 	// A command no output serves is only told: the notes of the served ones ask for a look.
 	const toReview =
 		warnings.length + owners.length > 0 ||
-		derived.some(({ code }) => !TOLD.has(code)) ||
+		derived.some(asks) ||
 		viewWith(commands.filter(([name]) => served.has(name))).notes.length > 0;
 	const properties = isObject(spec.properties) ? spec.properties : {};
 	const stored = new Set(

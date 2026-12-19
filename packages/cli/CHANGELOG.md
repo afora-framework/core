@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `afora dev` prints the warnings and the notes of the spec, as `warning` events with `--json`, when they change (#466). See the [root CHANGELOG](../../CHANGELOG.md).
 - `afora init` detects the client from the files of the project, sets up Codex (`--agent codex`), and installs the packages of afora the project lacks, unless `--no-install`. `bunx @afora/cli init` runs it in a project that has none. See the [root CHANGELOG](../../CHANGELOG.md).
 - Scripts that call `afora init` now use the network and may change `package.json` and the lockfile, and a failed install exits `1`. `--no-install` keeps what it did before. A later run completes an install that failed or was skipped. On Windows, the package manager is looked for on the `PATH` alone.
 
