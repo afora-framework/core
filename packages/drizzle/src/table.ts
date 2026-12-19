@@ -7,7 +7,7 @@ import {
 	jsonSchemaOf,
 } from "@afora/core";
 import { ENTITY_IDENTITY_KEYS } from "@afora/core/adapters";
-import { ColumnBuilder, is, sql } from "drizzle-orm";
+import { ColumnBuilder, is } from "drizzle-orm";
 import {
 	bigint,
 	boolean,
@@ -412,12 +412,23 @@ const isPgText = (column: unknown): boolean =>
  * collation. A collated key is an expression, whose order drizzle-kit writes
  * as it is given.
  */
-function orderedColumns(key: unknown, id: unknown): [unknown, unknown] {
-	const column = key as { asc(): { nullsFirst(): unknown } };
+function orderedColumns(key: unknown, id: unknown): unknown[] {
+	const ordered = (column: unknown) =>
+		(column as { asc(): { nullsFirst(): unknown } }).asc().nullsFirst();
+	// `.op()` writes the collation as the operator class of the column, which
+	// drizzle-kit reads back as the same index; a `sql` expression would read
+	// back as a plain column, and `push` would drop and recreate it on each run.
+	const head = isPgText(key)
+		? (ordered(key) as { op(value: string): unknown }).op(
+				'COLLATE "C" ASC NULLS FIRST',
+			)
+		: ordered(key);
+	// The key can be the id itself (the same column object): once is enough.
+	if (key === id) return [head];
 	return [
-		isPgText(key)
-			? sql`${key} COLLATE "C" ASC NULLS FIRST`
-			: column.asc().nullsFirst(),
-		isPgText(id) ? sql`${id} COLLATE "C"` : id,
+		head,
+		isPgText(id)
+			? (id as { op(value: string): unknown }).op('COLLATE "C"')
+			: id,
 	];
 }

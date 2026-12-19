@@ -236,22 +236,18 @@ describe("drizzleTableOf", () => {
 				}),
 				dialect,
 			);
-			// On Postgres the order key and the id are read as the provider asks (#500).
+			// On Postgres the id follows, as the provider breaks ties (#500).
 			expect(
 				config.indexes.map((index) => [
 					index.config.name,
-					index.config.columns.map((column) =>
-						dialect === "postgres" && !("name" in column)
-							? "expression"
-							: (column as { name: string }).name,
+					index.config.columns.map(
+						(column) => (column as { name: string }).name,
 					),
 				]),
 			).toEqual([
 				[
 					"team_member_by_age",
-					dialect === "postgres"
-						? ["age", "expression", "expression"]
-						: ["age", "name"],
+					dialect === "postgres" ? ["age", "name", "id"] : ["age", "name"],
 				],
 			]);
 		}

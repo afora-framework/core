@@ -455,8 +455,10 @@ function indexColumnOf(column: unknown): string {
 		return new PgDialect().sqlToQuery(column, "indexes" as never).sql;
 	const { name, indexConfig } = column as {
 		name: string;
-		indexConfig?: { order?: string; nulls?: string };
+		indexConfig?: { order?: string; nulls?: string; opClass?: string };
 	};
+	// As drizzle-kit writes it: an operator class stands in for order and nulls.
+	if (indexConfig?.opClass) return `"${name}" ${indexConfig.opClass}`;
 	const order = indexConfig?.order === "desc" ? " DESC" : "";
 	const nulls =
 		indexConfig?.nulls === undefined ||
@@ -1019,6 +1021,19 @@ describe("the index of a declared orderBy on Postgres", () => {
 		)[1];
 		expect(numeric).toBe(
 			'CREATE INDEX "shape_b_by_team" ON "shape_b" ("team", "rank" NULLS FIRST, "id" COLLATE "C")',
+		);
+	});
+
+	it("writes the id once when it is the orderBy (#500)", () => {
+		const statement = createStatementsOf(
+			drizzleTableOf(Row, {
+				dialect: "postgres",
+				name: "shape_c",
+				indexes: { byTeam: { where: ["team"], orderBy: "id" } },
+			}),
+		)[1];
+		expect(statement).toBe(
+			'CREATE INDEX "shape_c_by_team" ON "shape_c" ("team", "id" COLLATE "C" ASC NULLS FIRST)',
 		);
 	});
 });
