@@ -107,7 +107,7 @@ Each lifecycle option accepts a definition, a readonly list, or a function retur
 The consuming layer decides when to drain and execute events. `handle()` propagates handler failures and can be called more than once. There is no automatic execution, dispatcher, retry, or execution-once guarantee.
 
 <!-- card: relations | keywords: relation, relations, nested entity, belongs to, foreign key, reference, parent, child, holds an entity, missing_relation, comment, join, id reference | names: Comment=entity, Comments=repository, Posts=repository, Post=entity -->
-A field typed with an entity is stored as its id. The repository lists the repository of each entity it holds in `relations`, one for each, and a standard `create` takes the key as `<key>Id`.
+A field typed with an entity is stored as its id. The repository lists the repository of each entity it holds in `relations` (one each, with `findById`); a standard `create` takes the key as `<key>Id`.
 
 ```json afora:partial
 {
@@ -136,7 +136,7 @@ A field typed with an entity is stored as its id. The repository lists the repos
 <!-- /card -->
 
 <!-- card: unique-keys | keywords: unique, findBy, findByEmail, findBySlug, duplicate, taken, 409, email, slug, handle, unique key, findManyBy, UniqueViolation | names: Author=entity, Authors=repository -->
-`unique` makes a key unique and gives its repository `findBy<Key>` (`slug` and `email` already are; other keys get `findManyBy<Key>`). A repeated value is a 409 `RepositoryUniqueViolation`.
+`unique` makes a key unique and gives its repository `findBy<Key>`: add it to the actions (`slug` and `email` already are unique; other keys get `findManyBy<Key>`). A repeated value is a 409.
 
 ```json afora:partial
 {
@@ -163,8 +163,8 @@ A field typed with an entity is stored as its id. The repository lists the repos
 ```
 <!-- /card -->
 
-<!-- card: update-change-keys | keywords: update, patch, change, edit, modify, mutable, immutable, title, capacity, partial update, change key | names: Posts=repository, UpdatePost=useCase -->
-`change` names the keys that may change. `update` takes `id` and each of them as optional, and no other key.
+<!-- card: update-change-keys | keywords: update, patch, change, edit, modify, mutable, immutable, title, capacity, partial update, change key | names: Post=entity, Posts=repository, UpdatePost=useCase -->
+`change` names the keys that may change. `update` takes `id` and each of them as optional, and no other key; with `owner`, only the caller's own entity.
 
 ```json afora:partial
 {
@@ -182,6 +182,17 @@ A field typed with an entity is stored as its id. The repository lists the repos
 		"UpdatePost": {
 			"generic": "update",
 			"repository": "Posts",
+			"options": {
+				"owner": {
+					"key": "authorId",
+					"context": "userId"
+				}
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
 			"route": {
 				"method": "patch",
 				"path": "/posts/{id}"

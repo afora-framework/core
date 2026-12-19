@@ -139,7 +139,7 @@ Docs.build(); // { openapi: "3.1.0", info, paths, components: { schemas, securit
 - **Security.** `security: { schemes, operations?, default? }` documents how operations authenticate: `schemes` are `components.securitySchemes` (`http`, `apiKey`, `oauth2`, `openIdConnect` or `mutualTLS`, as OpenAPI writes them), `default: { scheme, scopes? }` is the document `security`, and `operations: { [operationId]: { scheme, scopes? } | false }` the `security` of each operation (`false` is `security: []`, a public operation under a `default`). A requirement naming an unknown scheme is rejected when the stage is made. On its own it is documentation: what is enforced is the [access](auth.md) each use case declares, and an operation with one gets its `security` from that declaration (the `default` scheme, else the only one, with the declared scopes; `security: []` for `{ public: true }` under a `default`), plus a `401` response, and a `403` with scopes or an owner. `false` in `operations` for an operation with an access throws `InvalidOutputStage`.
 - **Models.** Records and entities reachable from inputs and responses are `components.schemas` named by class name and referenced with `$ref` (see [OpenAPI](openapi.md)). Two different classes with one name, an anonymous class or a class named `Problem` throw `InvalidOutputStage`.
 
-<!-- card: statuses-default | keywords: status, statuses, http status, error status, 404, 409, 422, exception, problem, not found, conflict, sold out, map, error | names: Api=output, Blog=command, EventNotFound=exception, EventSoldOut=exception -->
+<!-- card: statuses-default | keywords: status, statuses, http status, error status, 404, 409, 422, exception, problem, not found, conflict, sold out, map, error, hono | names: Api=output, Blog=command, EventNotFound=exception, EventSoldOut=exception -->
 An exception a use case lists in `errors` answers 422 unless `statuses` maps it. Already: 400 invalid input, 401 credentials, 403 `Forbidden`, 404 not found, 409 conflicts and unique violations.
 
 ```json afora:partial
@@ -155,7 +155,16 @@ An exception a use case lists in `errors` answers 422 unless `statuses` maps it.
 			},
 			"pipe": [
 				{
-					"sink": "hono"
+					"sink": "hono",
+					"options": {
+						"auth": {
+							"jwt": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						}
+					}
 				}
 			]
 		}
@@ -165,7 +174,7 @@ An exception a use case lists in `errors` answers 422 unless `statuses` maps it.
 <!-- /card -->
 
 <!-- card: hono-sink-options | keywords: hono, sink, basePath, route, docs, openapi, path, method, status 201, routes, http, api, serve | names: Api=output, Blog=command -->
-The `hono` sink serves `POST {basePath}/{command}/{operation}` unless the use case or `route` (by `Command.operation`) says otherwise. `docs.path` serves OpenAPI, outside `basePath`.
+The `hono` sink serves `POST {basePath}/{command}/{operation}` in kebab-case (`/blog/list`) unless the use case or `route` (by `Command.operation`) says otherwise. `docs.path` serves OpenAPI, outside `basePath`.
 
 ```json afora:partial
 {
@@ -179,6 +188,13 @@ The `hono` sink serves `POST {basePath}/{command}/{operation}` unless the use ca
 					"sink": "hono",
 					"options": {
 						"basePath": "/api",
+						"auth": {
+							"jwt": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						},
 						"route": {
 							"Blog.list": {
 								"method": "get",

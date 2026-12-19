@@ -65,7 +65,7 @@ The options combine, and all of them must hold. `public: true` takes no other op
 The input key is compared after its property handles it, the value the use case acts on: an `Email` trimmed and lowercased, a `Slug` slugified. The subject or claim is compared as it was issued, so it must already be in that form: an authenticator that receives `Ana@Example.com` from its identity provider puts `ana@example.com` in the principal. A value the property rejects is a `Forbidden` with `details.reason: "owner"`, and so is a claim that is not a string, a number or a boolean; a number is compared as text (`42` and the subject `"42"`).
 
 <!-- card: access-levels | keywords: access, public, scopes, scope, authenticated, anonymous, who may call, 401, 403, unauthenticated, forbidden, protect, private route | names: Posts=repository, ListPosts=useCase, DeletePost=useCase -->
-Without `access` anyone may call; `{ "public": true }` says so on purpose, `{}` asks for any signed-in caller, and `scopes` for all of those listed.
+Without `access` anyone may call; `{ "public": true }` says so on purpose, `{}` asks for any signed-in caller, and `scopes` for all those listed, which the token carries (`token.scopes` or `scopesFrom` of `login`).
 
 ```json afora:partial
 {
@@ -108,7 +108,7 @@ Both are exceptions of the `Output` layer, served as `application/problem+json` 
 - **The `statuses` of an output** can still change the status of either exception, by name.
 
 <!-- card: jwt-auth-on-sink | keywords: jwt, bearer, token, auth, secret, JWT_SECRET, sink, hono, authorization header, 401, unauthenticated, expired, HS256, authenticate | names: Api=output, Blog=command -->
-A sink reads a bearer token with `auth.jwt`; its `secret` is the name of an environment variable, never the value. A route with an `access` and no valid token is a 401 `Unauthenticated`.
+A sink reads a bearer token with `auth.jwt`; its `secret` is the name of an environment variable holding at least 32 characters. A route with an `access` and no valid token is a 401.
 
 ```json afora:partial
 {

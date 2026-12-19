@@ -101,7 +101,16 @@ An error of your own is an `exception` of layer `use-case`. A standard use case 
 			},
 			"pipe": [
 				{
-					"sink": "hono"
+					"sink": "hono",
+					"options": {
+						"auth": {
+							"jwt": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						}
+					}
 				}
 			]
 		}

@@ -52,8 +52,8 @@ An entity queues events (`onCreate` here, queued only when the order is built, n
 
 In a test, give `memoryPublisher()` of `@afora/core/testing` as the publisher and read its `published` list. If a publish fails, the call has already committed, so by default the failure is logged (`event-publish-failed`) and the next event goes on; `onPublishError: "throw"` makes it a `CommandEventFailed`.
 
-<!-- card: domain-events | keywords: event, events, domain event, onCreate, onUpdate, publish, publisher, emit, handler, after commit, notify, topic, publishEvents | names: Blog=command, ListPosts=useCase -->
-An entity queues events on `onCreate`, `onUpdate` or `onDelete`; nothing handles it until the command's `events` names a policy. `publishEvents` sends it to a publisher after the commit.
+<!-- card: domain-events | keywords: event, events, domain event, onCreate, onUpdate, publish, publisher, emit, handler, after commit, notify, topic, publishEvents | names: Post=entity, Posts=repository, CreatePost=useCase, Blog=command -->
+An entity queues events on `onCreate`, `onUpdate` or `onDelete`; by default the command runs each one's own handler after the commit. `publishEvents` sends them to a `publisher` instead.
 
 ```json afora:partial
 {
@@ -72,10 +72,27 @@ An entity queues events on `onCreate`, `onUpdate` or `onDelete`; nothing handles
 			"import": "../bus.ts#bus"
 		}
 	},
+	"useCases": {
+		"CreatePost": {
+			"generic": "create",
+			"repository": "Posts",
+			"options": {
+				"owner": {
+					"key": "authorId",
+					"context": "userId"
+				}
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			}
+		}
+	},
 	"commands": {
 		"Blog": {
 			"useCases": {
-				"list": "ListPosts"
+				"create": "CreatePost"
 			},
 			"events": {
 				"policy": "publishEvents",

@@ -31,8 +31,8 @@ export async function archiveAndBring(title: string) {
 
 Two things to know. The unique values of a deleted row stay occupied, so a new note cannot reuse its title until the row is removed. And `restore` without `deletion: "soft"` throws `InvalidRepositoryDeclaration` when the repository is declared.
 
-<!-- card: soft-delete | keywords: soft delete, deletion, restore, deletedAt, undelete, archive, trash, withDeleted, recover, delete | names: Posts=repository, RestorePost=useCase -->
-`restore` needs `"deletion": "soft"` and the action `restore`. A deleted row leaves every read and keeps its unique values taken.
+<!-- card: soft-delete | keywords: soft delete, deletion, restore, deletedAt, undelete, archive, trash, withDeleted, recover, delete | names: Post=entity, Posts=repository, RestorePost=useCase -->
+`restore` needs `"deletion": "soft"` and, in your actions, `restore` and (with `owner`) `exists`. A deleted row leaves every read and keeps its unique values taken.
 
 ```json afora:partial
 {
@@ -44,7 +44,8 @@ Two things to know. The unique values of a deleted row stay occupied, so a new n
 				"findPage",
 				"create",
 				"delete",
-				"restore"
+				"restore",
+				"exists"
 			],
 			"deletion": "soft"
 		}
@@ -53,6 +54,17 @@ Two things to know. The unique values of a deleted row stay occupied, so a new n
 		"RestorePost": {
 			"generic": "restore",
 			"repository": "Posts",
+			"options": {
+				"owner": {
+					"key": "authorId",
+					"context": "userId"
+				}
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
 			"route": {
 				"method": "post",
 				"path": "/posts/{id}/restore"
