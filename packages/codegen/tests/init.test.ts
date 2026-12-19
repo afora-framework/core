@@ -70,10 +70,8 @@ describe("afora-codegen init --agent (#309)", () => {
 		const instructions = files["CLAUDE.md"] as string;
 		expect(instructions).toContain("<!-- afora:begin");
 		expect(instructions).toContain("<!-- afora:end -->");
-		expect(instructions).toContain("afora_spec_validate");
-		expect(instructions).toContain("afora_generate");
-		expect(instructions).toContain("Never edit");
-		expect(instructions).toContain("schema check");
+		expect(instructions).toContain("afora_spec_write");
+		expect(instructions).toContain("never edit");
 		expect(JSON.parse(files["package.json"] as string).scripts).toEqual({
 			"afora:check": "afora-codegen check && afora-codegen generate --check",
 		});

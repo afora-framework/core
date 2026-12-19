@@ -41,6 +41,7 @@ export {
 	generate,
 	InvalidSpecError,
 } from "./generate";
+export { AGENT_INSTRUCTIONS, AGENT_STEPS } from "./instructions";
 export {
 	type LoadedSpec,
 	loadSpec,

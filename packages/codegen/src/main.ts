@@ -20,7 +20,15 @@ import {
 import { discoverCatalog, mergeCatalogs, replacedLine } from "./discover";
 import { extractSpec } from "./extract";
 import { generate, InvalidSpecError } from "./generate";
-import { AGENTS, type Agent, APP_REFERENCE, applyPlan, initPlan } from "./init";
+import {
+	AGENT_FILES,
+	AGENTS,
+	type Agent,
+	APP_REFERENCE,
+	applyPlan,
+	detectAgents,
+	initPlan,
+} from "./init";
 import { loadSpec, SpecLoadError } from "./load";
 import {
 	DEFAULT_MAX_BYTES,
@@ -95,9 +103,11 @@ Usage:
                                                     server serves (to src/client, or --out)
   afora-codegen diagram [afora.json | <file.ts>#App] [--view entities|operations|events] [--format mermaid|plantuml] [--out file] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--import key=./file.ts#name]...
                                                     print a diagram of the application
-  afora-codegen init --agent claude|agents|cursor [--app <file.ts>#App] [--dry-run] [--force]
+  afora-codegen init [--agent claude|agents|cursor|codex] [--app <file.ts>#App] [--dry-run] [--force]
                                                     set up an agent for the project: its MCP
                                                     entry, its instructions and a check script
+                                                    (without --agent, each client whose files
+                                                    are there)
 
 The catalogs are first read from the "afora" field of the package.json of each package the
 project (the current directory) lists in dependencies or devDependencies, and of its own; the
@@ -663,16 +673,17 @@ async function diagram(args: string[]): Promise<number> {
 	return 0;
 }
 
-/** `init --agent`: writes the files that set up an agent, inside the current directory; gives the exit code. */
+/** `init`: writes the files that set up an agent (`--agent`, or those detected), inside the current directory; gives the exit code. */
 async function init(args: string[]): Promise<number> {
+	const named = args.includes("--agent");
 	const agent = flag(args, "--agent") as Agent | undefined;
 	const app = flag(args, "--app");
 	const dryRun = args.includes("--dry-run");
 	const force = args.includes("--force");
 	const rest = args.filter((arg) => arg !== "--dry-run" && arg !== "--force");
-	if (!agent || !AGENTS.includes(agent) || rest.length > 0) {
+	if (rest.length > 0 || (named && (!agent || !AGENTS.includes(agent)))) {
 		warn(
-			`init needs --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}.\n\n${usage()}`,
+			`init takes --agent ${AGENTS.join("|")}${rest.length > 0 ? `, not ${rest.join(" ")}` : ""}.\n\n${usage()}`,
 		);
 		return 2;
 	}
@@ -683,8 +694,21 @@ async function init(args: string[]): Promise<number> {
 		return 2;
 	}
 	const root = process.cwd();
+	const agents = agent ? [agent] : await detectAgents(root);
+	if (agents.length === 0) {
+		const files = Object.values(AGENT_FILES);
+		warn(
+			`init found no ${files.slice(0, -1).join(", ")} or ${files.at(-1)}: give --agent ${AGENTS.join("|")}.\n\n${usage()}`,
+		);
+		return 2;
+	}
+	if (!agent) {
+		say(
+			`found ${agents.map((name) => AGENT_FILES[name]).join(", ")}: setting up ${agents.join(", ")}`,
+		);
+	}
 	const plan = await initPlan(root, {
-		agent,
+		agents,
 		force,
 		command: bin,
 		...(app ? { app } : {}),
@@ -941,8 +965,8 @@ export interface MainOptions {
 	readonly reporter?: Reporter;
 }
 
-/** The clients `init --agent` sets up, for a prompt that picks one. */
-export { AGENTS } from "./init";
+/** The clients `init` sets up, and those a directory tells, for a prompt that picks one. */
+export { AGENTS, detectAgents } from "./init";
 
 /** Runs the CLI; returns the exit code. */
 export async function main(
