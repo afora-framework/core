@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { generate, repairSpec, type Spec, validateSpec } from "@afora/codegen";
 import { stages } from "./catalogs.ts";
 import { type Evaluation, invariantsOf } from "./eval/invariants.ts";
-import { readCalls, repairsSpecs, replay } from "./scripts/replay.ts";
+import { readCalls, repairsOf, replay } from "./scripts/replay.ts";
 
 /**
  * The repair of `@afora/codegen` on what agents wrote: the first
@@ -220,14 +220,43 @@ describe("replaying a run made before writes were repaired", () => {
 		);
 	}, 60_000);
 
-	test("servers repair from 27.2 on, prereleases included (#464)", () => {
-		expect(
-			[undefined, "27.1.0-rc.1", "27.1.3", "26.9.0"].map(repairsSpecs),
-		).toEqual([false, false, false, false]);
-		expect(["27.2.0-beta.1", "27.10.0", "28.0.0"].map(repairsSpecs)).toEqual([
+	test("another write that would be repaired throws, never a silent difference (#464)", async () => {
+		const entities = { Post: { fields: { title: "text" } } };
+		const upsert = {
+			tool: "afora_spec_upsert",
+			arguments: {
+				kind: "repository",
+				name: "Post",
+				declaration: { entity: "Post", actions: ["findById"] },
+			},
+			isError: false,
+		};
+		const write = {
+			tool: "afora_spec_write",
+			arguments: { spec: { version: 1, entities } },
+			isError: false,
+		};
+		const dir = join(OUT, "upsert");
+		await expect(replay([write, upsert], dir)).rejects.toThrow(
+			"was repaired on replay",
+		);
+		await replay([write, upsert], dir, { repairs: true });
+	}, 60_000);
+
+	test("run.json says whether its server repaired; without it, the version does (#464)", () => {
+		const of = (aforaVersion?: string, repairs?: boolean) =>
+			repairsOf({ aforaVersion, repairs });
+		expect([undefined, "27.1.0-rc.1", "26.9.0"].map((v) => of(v))).toEqual([
+			false,
+			false,
+			false,
+		]);
+		expect(["27.2.0-beta.1", "27.10.0", "28.0.0"].map((v) => of(v))).toEqual([
 			true,
 			true,
 			true,
 		]);
+		expect(of("27.1.0-rc.1", true)).toBe(true);
+		expect(of("27.2.0-beta.1", false)).toBe(false);
 	});
 });
