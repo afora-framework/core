@@ -21,7 +21,10 @@ export interface DeliveryRow {
 	readonly key?: string | undefined;
 	/** The next delivery of its chain. */
 	readonly next?: string | undefined;
-	/** Who runs it, while it runs. */
+	/**
+	 * Who runs it, while it runs. On one that is done or dead: who ended it, as
+	 * long as the next of its chain was not let go.
+	 */
 	readonly claimedBy?: string | undefined;
 	readonly lastError?: string | undefined;
 	readonly createdAt: string;
@@ -59,6 +62,7 @@ export interface DeliveryRepository {
 		};
 		readonly orderBy: readonly [{ readonly key: "dueAt" }];
 		readonly limit: number;
+		readonly offset?: number;
 	}): Promise<readonly DeliveryRow[]>;
 	create(input: DeliveryRowInput): Promise<DeliveryRow>;
 	/** Writes only when the stored version is the one `row` was read with. */

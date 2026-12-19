@@ -224,6 +224,178 @@ describe("drain", () => {
 			engine.drain({ until: new Date("not a date") }),
 		).rejects.toThrow(InvalidDeliveryRequest);
 	});
+
+	test("refuses an empty list of queues, in drain and in start (#484)", async () => {
+		const { engine } = fixture();
+		await expect(engine.drain({ queues: [] })).rejects.toThrow(
+			"Expected queues to name one at least",
+		);
+		expect(() => engine.start({ queues: [] })).toThrow(InvalidDeliveryRequest);
+	});
+
+	test("a date past the last one it can store is that one (#484)", () =>
+		inTime(async () => {
+			let runs = 0;
+			const { engine, store, Deliveries } = fixture({
+				retention: Number.MAX_VALUE,
+				handle: async () => {
+					runs++;
+				},
+			});
+			const [id] = await store({});
+			expect((await engine.drain()).done).toBe(1);
+			await engine.drain();
+			expect(runs).toBe(1);
+			expect((await Deliveries.findById(id as string))?.dueAt).toBe(
+				"9999-12-31T23:59:59.999Z",
+			);
+		}));
+
+	test("a backoff that gives no date fails before the handler runs (#484)", async () => {
+		let runs = 0;
+		const { engine, store, Deliveries } = fixture({
+			targetOf: () => ({
+				...DEFAULT_ATTEMPTS,
+				backoff: () => Number.NaN,
+				handle: async () => {
+					runs++;
+				},
+			}),
+		});
+		const [id] = await store({});
+		await expect(engine.drain()).rejects.toThrow();
+		expect(runs).toBe(0);
+		expect((await Deliveries.findById(id as string))?.attempts).toBe(0);
+	});
+
+	test("what was refused once does not widen the reads for ever (#484)", () =>
+		inTime(async (clock) => {
+			const inner = inMemoryProvider();
+			let down = false;
+			const limits: number[] = [];
+			const repository = deliveriesOf({
+				provider: {
+					...inner,
+					update: async (...args) => {
+						if (down) throw new Error("down");
+						return inner.update(...args);
+					},
+					findMany: async (context, query) => {
+						if (query?.where?.status === "pending") {
+							limits.push(query.limit as number);
+						}
+						return inner.findMany(context, query);
+					},
+				},
+			});
+			const here = fixture({ repository });
+			const elsewhere = fixture({ repository });
+			for (let round = 0; round < 3; round++) {
+				await deliveryWriterOf(repository).write(
+					Array.from({ length: 20 }, () => ({
+						kind: "publish" as const,
+						queue: "events",
+						target: "realtime",
+						payload: {},
+					})),
+				);
+				down = true;
+				await here.engine.drain().catch(() => {});
+				down = false;
+				await elsewhere.engine.drain();
+				clock.advance(10_000);
+			}
+			limits.length = 0;
+			await here.engine.drain({ queues: ["events"] });
+			expect(limits).toEqual([50]);
+		}));
+
+	test("unreadable rows, even a page of them, are logged once and read around (#484)", () =>
+		inTime(async (clock) => {
+			const inner = inMemoryProvider();
+			const bad = new Set<unknown>();
+			let reads = 0;
+			const repository = deliveriesOf({
+				provider: {
+					...inner,
+					findMany: async (context, query) => {
+						reads++;
+						const rows = await inner.findMany(context, query);
+						// As a driver does with a payload that is not JSON.
+						if (rows.some(({ id }) => bad.has(id))) {
+							throw new SyntaxError("not JSON");
+						}
+						return rows;
+					},
+				},
+			});
+			const { engine, lines } = fixture({ repository });
+			const write = async (count: number) =>
+				(
+					await deliveryWriterOf(repository).write(
+						Array.from({ length: count }, () => ({
+							kind: "publish" as const,
+							queue: "events",
+							target: "realtime",
+							payload: {},
+						})),
+					)
+				).map(({ id }) => id);
+			for (const id of await write(3)) bad.add(id);
+			clock.advance(1);
+			await write(60);
+			expect((await engine.drain({ queues: ["events"] })).done).toBe(60);
+			reads = 0;
+			await engine.drain({ queues: ["events"] });
+			// The bad ones are the oldest: it finds its way around them at once.
+			expect(reads).toBeLessThan(12);
+			const seen = lines.filter(([event]) => event === "delivery-unreadable");
+			expect(seen).toEqual([
+				[
+					"delivery-unreadable",
+					{
+						queue: "events",
+						status: "pending",
+						error: "UnexpectedError: not JSON",
+					},
+				],
+			]);
+		}));
+
+	test("a finished row that cannot be read does not keep the others stored (#484)", () =>
+		inTime(async (clock) => {
+			const inner = inMemoryProvider();
+			let bad: unknown;
+			const repository = deliveriesOf({
+				provider: {
+					...inner,
+					findMany: async (context, query) =>
+						(await inner.findMany(context, query)).map((row) =>
+							row.id === bad ? { ...row, kind: "unknown" } : row,
+						),
+				},
+			});
+			const { engine, lines } = fixture({ repository });
+			const ids = (
+				await deliveryWriterOf(repository).write(
+					Array.from({ length: 3 }, () => ({
+						kind: "publish" as const,
+						queue: "events",
+						target: "realtime",
+						payload: {},
+					})),
+				)
+			).map(({ id }) => id);
+			await engine.drain();
+			bad = ids[0];
+			clock.advance(86_400_000);
+			expect((await engine.drain()).removed).toBe(2);
+			expect(
+				lines
+					.filter(([event]) => event === "delivery-unreadable")
+					.map(([, { id, status }]) => [id, status]),
+			).toEqual([[bad, "done"]]);
+		}));
 });
 
 describe("log and trace", () => {
@@ -279,6 +451,39 @@ describe("log and trace", () => {
 		expect(text).toMatch(/^Error: é+$/);
 	});
 
+	test("a publisher may reject with anything (#484)", async () => {
+		const opaque = new Proxy(
+			{},
+			{
+				getPrototypeOf() {
+					throw new Error("from the trap");
+				},
+			},
+		);
+		const named = Object.assign(new Error("odd name"), { name: Symbol("x") });
+		const thrown = Object.defineProperty(new Error(), "message", {
+			get() {
+				throw new Error("from the getter");
+			},
+		});
+		for (const [value, text] of [
+			[Object.create(null), "Error: a value that has no text"],
+			[named, "Error: odd name"],
+			[thrown, "Error: a value that has no text"],
+			[opaque, "Error: from the trap"],
+			[undefined, "Error: undefined"],
+		] as const) {
+			const { engine, store, Deliveries } = fixture({
+				tracer: memoryTracer(),
+				handle: () => Promise.reject(value),
+			});
+			const [id] = await store({});
+			expect((await engine.drain()).failed).toBe(1);
+			const row = await Deliveries.findById(id as string);
+			expect([row?.lastError, row?.claimedBy]).toEqual([text, undefined]);
+		}
+	});
+
 	test("each attempt is a span of its own, without a value (#484)", async () => {
 		const tracer = memoryTracer();
 		const { engine, store } = fixture({
@@ -328,6 +533,7 @@ describe("start and stop", () => {
 	test("the worker goes on after a pass that failed (#484)", async () => {
 		let down = true;
 		const delivered = Promise.withResolvers<void>();
+		const refused = Promise.withResolvers<void>();
 		const provider = inMemoryProvider();
 		const repository = deliveriesOf({
 			provider: {
@@ -335,6 +541,13 @@ describe("start and stop", () => {
 				findMany: async (...args) => {
 					if (down) throw new Error("no connection");
 					return provider.findMany(...args);
+				},
+				findOne: async (...args) => {
+					if (down) {
+						refused.resolve();
+						throw new Error("no connection");
+					}
+					return provider.findOne(...args);
 				},
 			},
 		});
@@ -348,10 +561,19 @@ describe("start and stop", () => {
 			{ kind: "publish", queue: "events", target: "realtime", payload: {} },
 		]);
 		engine.start({ queues: ["events"] });
-		const go = await waiting();
+		let go = await waiting();
+		await refused.promise;
 		down = false;
-		go();
-		await delivered.promise;
+		let ended = false;
+		const end = delivered.promise.then(() => {
+			ended = true;
+			return () => {};
+		});
+		// A tick that finds the failed pass still ending leaves the queue to it.
+		while (!ended) {
+			go();
+			go = await Promise.race([waiting(), end]);
+		}
 		await engine.stop();
 		expect(lines.map(([event]) => event)).toEqual([
 			"delivery-drain-failed",

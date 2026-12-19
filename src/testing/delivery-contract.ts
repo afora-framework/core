@@ -555,6 +555,125 @@ export function deliveryContract(
 			]);
 		});
 
+		it("a next the store fails to let go does not run the one before it again (#484)", async ({
+			Deliveries,
+			engineOf,
+			store,
+			rowOf,
+			lines,
+		}) => {
+			const [first, second, third, fourth] = (
+				await store(
+					{ payload: "a", chain: "x" },
+					{ payload: "b", chain: "x" },
+					{ payload: "c", chain: "y" },
+					{ payload: "d", chain: "y" },
+				)
+			).map(({ id }) => id) as [string, string, string, string];
+			const order: unknown[] = [];
+			const handle = ({ payload }: DeliveryMessage) => {
+				order.push(payload);
+				if (payload === "c") {
+					throw new DeliveryRejected({
+						source: "contract",
+						details: { reason: "never" },
+					});
+				}
+			};
+			const engine = engineOf(handle, {
+				repository: overriding(Deliveries, {
+					findById: async (id) => {
+						if (id === second || id === fourth) throw new Error("no answer");
+						return Deliveries.findById(id);
+					},
+				}),
+			});
+			for (let pass = 0; pass < 3; pass++) {
+				const error = await failure(engine.drain());
+				expect((error as Error).message).toBe("no answer");
+			}
+			expect([...order].sort()).toEqual(["a", "c"]);
+			const statuses = async () =>
+				await Promise.all(
+					[first, second, third, fourth].map(
+						async (id) => (await rowOf(id))?.status,
+					),
+				);
+			expect(await statuses()).toEqual(["done", "held", "dead", "held"]);
+			expect(
+				lines.some(
+					({ event, fields }) =>
+						event === "delivery-drain-failed" && fields.id === second,
+				),
+			).toBe(true);
+
+			// Whoever comes next, in this process or another, finds what is owed.
+			order.length = 0;
+			expect((await engineOf(handle).drain()).done).toBe(2);
+			expect([...order].sort()).toEqual(["b", "d"]);
+			expect(await statuses()).toEqual(["done", "done", "dead", "done"]);
+			const ended = [await rowOf(first), await rowOf(third)];
+			expect(ended.map((row) => row?.claimedBy)).toEqual([
+				undefined,
+				undefined,
+			]);
+			expect(ended.map((row) => row?.attempts)).toEqual([1, 1]);
+		});
+
+		it("a stored row the entity refuses does not hold its queue, nor the one before it (#484)", async ({
+			provider,
+			engineOf,
+			store,
+			statusOf,
+			at,
+			lines,
+		}) => {
+			const [alone] = (await store({ dueAt: at(-1) })).map(({ id }) => id);
+			const [before, next] = (
+				await store({ chain: "x" }, { chain: "x" }, {})
+			).map(({ id }) => id) as [string, string];
+			const bad = new Set<unknown>([alone, next]);
+			type Rows = Awaited<ReturnType<IRepositoryProvider["findMany"]>>;
+			const spoil = (rows: Rows): Rows =>
+				rows.map((row) =>
+					bad.has(row.id) ? { ...row, kind: "of a newer version" } : row,
+				);
+			// What a newer version wrote, as an older one reads it.
+			const older = deliveriesOf({
+				provider: Object.create(provider, {
+					findMany: {
+						value: async (...args: Parameters<typeof provider.findMany>) =>
+							spoil(await provider.findMany(...args)),
+					},
+					findOne: {
+						value: async (...args: Parameters<typeof provider.findOne>) => {
+							const row = await provider.findOne(...args);
+							return row === undefined ? undefined : spoil([row])[0];
+						},
+					},
+				}) as IRepositoryProvider,
+			});
+			let runs = 0;
+			const engine = engineOf(
+				() => {
+					runs++;
+				},
+				{ repository: older },
+			);
+			expect((await engine.drain()).done).toBe(2);
+			expect((await engine.drain()).done).toBe(0);
+			expect(runs).toBe(2);
+			expect(await statusOf(before)).toBe("done");
+			expect(
+				lines
+					.filter(({ event }) => event === "delivery-unreadable")
+					.map(({ fields }) => fields.id)
+					.sort(),
+			).toEqual([alone, next].sort());
+			// The version that can read them runs both.
+			expect((await engineOf(() => {}).drain()).done).toBe(2);
+		});
+
 		it("stores a key once, until the delivery that holds it is removed (#484)", async ({
 			engineOf,
 			store,

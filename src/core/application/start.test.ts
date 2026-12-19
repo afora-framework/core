@@ -334,6 +334,66 @@ describe("providerFrom", () => {
 		expect(await base.repositories.Notes.count()).toBe(1);
 	});
 
+	test("a start during the stop waits for it, and then starts again (#484)", async () => {
+		const log: string[] = [];
+		const closing = Promise.withResolvers<void>();
+		let count = 0;
+		const app = applicationOf({
+			name: "again",
+			entities: { Note },
+			repositories: { Notes },
+			provider: providerFrom([], () => {
+				const name = ++count;
+				log.push(`made ${name}`);
+				return {
+					...inMemoryProvider(),
+					close: async () => {
+						if (name === 1) await closing.promise;
+						log.push(`closed ${name}`);
+					},
+				};
+			}),
+		});
+		await app.start();
+		const first = app.stop();
+		const again = app.start();
+		expect(app.start()).toBe(again);
+		closing.resolve();
+		await Promise.all([first, again]);
+		expect(log).toEqual(["made 1", "closed 1", "made 2"]);
+		expect(app.started).toBe(true);
+		await app.repositories.Notes.create({ name: "a" });
+
+		// A stop after that start ends it, even when it had only begun.
+		const second = app.stop();
+		const late = app.start();
+		await Promise.all([second, late, app.stop()]);
+		expect(app.started).toBe(false);
+		expect(log.filter((line) => line.startsWith("made"))).toHaveLength(3);
+		expect(log.filter((line) => line.startsWith("closed"))).toHaveLength(3);
+	});
+
+	test("a start after a stop that failed starts (#484)", async () => {
+		let closes = 0;
+		const app = applicationOf({
+			name: "failing",
+			provider: {
+				...inMemoryProvider(),
+				close: async () => {
+					if (++closes === 1) throw new Error("cannot close");
+				},
+			},
+		});
+		await app.start();
+		const stopping = app.stop();
+		const again = app.start();
+		await expect(stopping).rejects.toThrow("cannot close");
+		await again;
+		expect(app.started).toBe(true);
+		await app.stop();
+		expect(app.started).toBe(false);
+	});
+
 	test("stop closes a provider object that has close", async () => {
 		let closed = 0;
 		const app = applicationOf({

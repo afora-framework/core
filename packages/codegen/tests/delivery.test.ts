@@ -130,6 +130,11 @@ describe("delivery: validation", () => {
 			"invalid_delivery@delivery.retention",
 		],
 		[
+			"a retention over 100 years",
+			(c) => (c.delivery.retention = { days: 36_501 }),
+			"invalid_delivery@delivery.retention",
+		],
+		[
 			"a declaration with the name of the generated repository",
 			(c) => (c.blueprints = { Deliveries: { fields: { a: "text" } } }),
 			"name_collision@delivery",

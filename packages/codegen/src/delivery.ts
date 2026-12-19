@@ -18,6 +18,9 @@ const STORING: ReadonlySet<string> = new Set(["outboxEvents"]);
 /** The units of a duration, in their canonical order, in seconds. */
 const UNITS = { days: 86_400, hours: 3600, minutes: 60, seconds: 1 } as const;
 
+/** The longest retention, 100 years, as the core has it. */
+const MAX_DAYS = 36_500;
+
 const KEYS = ["provider", "retention", "queues"];
 
 /** The labels of the extended specs that declare `delivery`, at any depth, each once. */
@@ -38,7 +41,7 @@ function inheritedFrom(scope: Scope): string[] {
 	return [...found.values()];
 }
 
-/** Why `retention` is not a duration of at least one day, or `undefined`. */
+/** Why `retention` is not a duration from one day to 100 years, or `undefined`. */
 function retentionProblem(retention: unknown): string | undefined {
 	if (!isObject(retention) || Object.keys(retention).length === 0) {
 		return 'Expected a duration, e.g. { "days": 7 }.';
@@ -53,8 +56,11 @@ function retentionProblem(retention: unknown): string | undefined {
 		}
 		seconds += amount * UNITS[unit as keyof typeof UNITS];
 	}
-	return seconds < UNITS.days
-		? 'Deliveries are kept for one day at least: { "days": 1 }.'
+	if (seconds < UNITS.days) {
+		return 'Deliveries are kept for one day at least: { "days": 1 }.';
+	}
+	return seconds > MAX_DAYS * UNITS.days
+		? `Deliveries are kept for 100 years at most: { "days": ${MAX_DAYS} }.`
 		: undefined;
 }
 
