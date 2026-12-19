@@ -249,6 +249,37 @@ describe("the receipt lists what the spec declares (#464)", () => {
 	});
 });
 
+test("a tenant taken from a header is a warning to fix or leave, never done (#352)", () => {
+	const given = receipt({
+		version: 1,
+		entities: { Page: { fields: { siteId: "string" } } },
+		repositories: {
+			Pages: {
+				entity: "Page",
+				actions: ["findPage"],
+				scope: { key: "siteId", context: "site" },
+			},
+		},
+		useCases: { ListPages: { generic: "list", repository: "Pages" } },
+		commands: { Site: { useCases: { list: "ListPages" } } },
+		outputs: {
+			Api: {
+				commands: ["Site"],
+				pipe: [
+					{
+						sink: "hono",
+						options: { context: { headers: { site: "x-site" } } },
+					},
+				],
+			},
+		},
+	});
+	expect(given.warnings).toEqual([
+		"tenant_from_header at commands.Site.useCases.list",
+	]);
+	expect(given.next).toContain("Fix or, if meant, leave");
+});
+
 describe("`next` is done only when there is nothing left to do (#464)", () => {
 	const spec = specAt("afora.json");
 	const diagnostic = {

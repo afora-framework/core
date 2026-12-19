@@ -520,7 +520,7 @@ function checkGenericUseCase(
 	}
 
 	const scopeKey = scopeOfRepository(repository)?.key;
-	checkGenericScope(decl, repository, issues);
+	checkGenericScope(decl, repository, scope, issues);
 	const { options } = spec;
 	const invalid = (key: string | undefined, message: string): void => {
 		issues.push(

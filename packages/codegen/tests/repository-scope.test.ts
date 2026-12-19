@@ -12,11 +12,13 @@ import { Value } from "typebox/value";
 import {
 	catalog,
 	compactSpec,
+	deriveSpec,
 	extractSpec,
 	generate,
 	normalizeSpec,
 	type Spec,
 	specSchema,
+	specWarnings,
 	useCaseIdsOf,
 	validateSpec,
 } from "../src";
@@ -608,5 +610,235 @@ describe("the validator refuses a scope the core refuses", () => {
 		});
 		expect(useCaseIdsOf(spec, "CreatePage").input).toEqual({});
 		expect(useCaseIdsOf(spec, "UpdatePage").input).toEqual({ id: "string" });
+	});
+});
+
+const DRIZZLE = resolve(import.meta.dir, "../../drizzle/src/index.ts");
+const DRIZZLE_SQLITE = Bun.resolveSync("drizzle-orm/bun-sqlite", DRIZZLE);
+
+describe("a scoped repository on Drizzle", () => {
+	const providers = [
+		{
+			name: "drizzle",
+			module: DRIZZLE,
+			export: "drizzleProvider",
+			tables: { export: "drizzleTableOf", dialect: "sqlite" },
+		},
+	];
+	const onDrizzle = edited((spec) => {
+		spec.provider = {
+			use: "drizzle",
+			options: { db: { import: "./db.ts#db" } },
+		};
+		delete spec.entities.Note;
+		delete spec.repositories.Notes;
+		// Declared last, without a scope: the table is still the scoped one.
+		spec.repositories.AllPages = { entity: "Page", actions: ["count"] };
+	});
+
+	test("the generated table has the scope, and two tenants stay apart in it (#352)", async () => {
+		const options = { ...STAGES, providers } as Any;
+		expect(validateSpec(onDrizzle, {}, options)).toEqual([]);
+		const files = generate(onDrizzle, {}, options);
+		expect(
+			files.find((file) => file.path === "src/domain/schema.ts")?.contents,
+		).toMatch(
+			/drizzleTableOf\(Page, \{\s*dialect: "sqlite",\s*scope: "siteId",?\s*\}\)/,
+		);
+
+		const dir = await makeProject(files, {
+			"src/domain/db.ts": `import { Database } from "bun:sqlite";
+import { drizzle } from ${JSON.stringify(DRIZZLE_SQLITE)};
+import { tables } from "./schema";
+import { getTableConfig } from ${JSON.stringify(Bun.resolveSync("drizzle-orm/sqlite-core", DRIZZLE))};
+const raw = new Database(":memory:");
+export const db = drizzle(raw);
+// The table and the indexes as the generated schema declares them.
+export const create = () => {
+	const { name, columns, indexes } = getTableConfig(tables.Page as never);
+	raw.run(\`create table "\${name}" (\${columns.map((column) => \`"\${column.name}" \${column.getSQLType()}\${column.primary ? " primary key" : ""}\${column.isUnique ? " unique" : ""}\`).join(", ")})\`);
+	for (const { config } of indexes) {
+		raw.run(\`create \${config.unique ? "unique " : ""}index "\${config.name}" on "\${name}" (\${config.columns.map((column) => \`"\${(column as { name: string }).name}"\`).join(", ")})\`);
+	}
+};
+`,
+		});
+		projects.push(dir);
+		const { create } = (await import(join(dir, "src/domain/db.ts"))) as Any;
+		create();
+		const { App } = (await import(join(dir, "src/domain/index.ts"))) as Any;
+		const site = App.commands.Site;
+		const as = (name: string) => ({ context: { site: name } });
+		const home = { slug: "home", title: "Home" };
+		const { item } = await site.run("create", home, as("a"));
+		await site.run("create", home, as("b"));
+		const failure = (call: Promise<unknown>) =>
+			call.then(
+				() => "none",
+				(error) => error.name,
+			);
+		expect(await failure(site.run("create", home, as("a")))).toBe(
+			"RepositoryUniqueViolation",
+		);
+		expect((await site.run("list", {}, as("a"))).total).toBe(1);
+		expect((await site.run("get", { id: item.id }, as("a"))).item.slug).toBe(
+			"home",
+		);
+		for (const [operation, input] of [
+			["get", { id: item.id }],
+			["update", { id: item.id, title: "Mine" }],
+			["delete", { id: item.id }],
+		] as const) {
+			expect(await failure(site.run(operation, input, as("b")))).toBe(
+				"UseCaseEntityNotFound",
+			);
+		}
+	});
+});
+
+describe("a tenant the client chooses", () => {
+	const warningsOf = (edit: (spec: Any) => void) =>
+		specWarnings(
+			edited((spec) => {
+				spec.outputs.Api.pipe[0].options.context = {
+					headers: { site: "x-site" },
+				};
+				edit(spec);
+			}),
+		);
+	const at = (operation: string) => `commands.Site.useCases.${operation}`;
+
+	test("a header that gives the context key of a scope is a warning (#352)", () => {
+		const warnings = warningsOf((spec) => {
+			delete spec.useCases.GetPage.access;
+			spec.useCases.AddPage.access = { context: { other: "claims.site" } };
+		});
+		expect(
+			warnings.map(({ code, path }) => `${code}@${path.join(".")}`),
+		).toEqual([
+			`tenant_from_header@${at("get")}`,
+			`tenant_from_header@${at("add")}`,
+		]);
+		expect(warnings[0]?.message).toContain('"x-site"');
+		expect(warnings[0]?.message).toContain(
+			'"access": { "context": { "site": "claims.site" } }',
+		);
+	});
+
+	test("the claim, another header or no scope is none (#352)", () => {
+		expect(warningsOf(() => {})).toEqual([]);
+		expect(
+			warningsOf((spec) => {
+				delete spec.useCases.GetPage.access;
+				spec.outputs.Api.pipe[0].options.context = {
+					headers: { locale: "accept-language" },
+				};
+			}),
+		).toEqual([]);
+		expect(
+			warningsOf((spec) => {
+				delete spec.useCases.GetPage.access;
+				delete spec.repositories.Pages.scope;
+				delete spec.repositories.Notes.scope;
+			}),
+		).toEqual([]);
+	});
+});
+
+describe("what reaches a scoped repository from around it", () => {
+	test("deriveSpec gives exists to a scoped repository that restores (#352)", () => {
+		const { spec } = deriveSpec(
+			edited((draft) => {
+				delete draft.repositories.Pages.actions;
+			}),
+			{},
+			STAGES,
+		) as Any;
+		expect(spec.repositories.Pages.actions).toContain("exists");
+		expect(issuesOf(spec)).toEqual([]);
+	});
+
+	test("auth.check cannot read a scoped repository (#352)", () => {
+		const check = (repository: string) =>
+			issuesOf(
+				edited((spec) => {
+					spec.repositories.AllPages = {
+						entity: "Page",
+						actions: ["findById"],
+					};
+					spec.outputs.Api.pipe[0].options.auth.check = {
+						repository,
+						versionFrom: "version",
+					};
+				}),
+			);
+		expect(check("Pages")).toEqual([
+			"invalid_stage_options@outputs.Api.pipe.0.options.auth.check.repository",
+		]);
+		expect(check("AllPages")).toEqual([]);
+	});
+
+	const withBooks = (key: string, edit: (spec: Any) => void = () => {}) =>
+		issuesOf(
+			edited((spec) => {
+				spec.entities.Book = { fields: { name: "text" } };
+				spec.entities.Page.fields.bookId = "id";
+				spec.repositories.Books = {
+					entity: "Book",
+					actions: ["create", "findById", "delete"],
+				};
+				spec.repositories.Pages.scope = { key, context: "site" };
+				delete spec.repositories.Notes;
+				delete spec.entities.Note;
+				delete spec.useCases.AddPage;
+				delete spec.useCases.AddTwice;
+				delete spec.commands.Site.useCases.add;
+				spec.repositories.Pages.parents = {
+					bookId: { repository: "Books", onDelete: "cascade" },
+				};
+				spec.useCases.DeleteBook = { generic: "delete", repository: "Books" };
+				edit(spec);
+			}),
+		);
+	const steps = (context?: unknown) => (spec: Any) => {
+		spec.useCases.DeleteBook = {
+			input: { fields: { id: "id" } },
+			response: { fields: { id: "id" } },
+			...(context === undefined ? {} : { context }),
+			dependencies: { books: "Books" },
+			implementation: {
+				steps: [
+					{ delete: "books", value: "$input.id" },
+					{ return: { id: "$input.id" } },
+				],
+			},
+		};
+	};
+
+	test("a delete whose children are scoped needs their context key (#352)", () => {
+		expect(withBooks("siteId")).toEqual([
+			"missing_scope_context@useCases.DeleteBook.repository",
+		]);
+		expect(withBooks("siteId", steps())).toEqual([
+			"missing_scope_context@useCases.DeleteBook.context",
+		]);
+		expect(withBooks("siteId", steps({ fields: { site: "string" } }))).toEqual(
+			[],
+		);
+		// The parent is the tenant: its id scopes the children.
+		expect(withBooks("bookId")).toEqual([]);
+	});
+
+	test("an owner cannot be the key of the scope from another context key (#352)", () => {
+		const owner = (context: string) =>
+			issuesOf(
+				edited((spec) => {
+					spec.useCases.GetPage.options = { owner: { key: "siteId", context } };
+				}),
+			);
+		expect(owner("userId")).toEqual([
+			"invalid_generic_option@useCases.GetPage.options.owner",
+		]);
+		expect(owner("site")).toEqual([]);
 	});
 });

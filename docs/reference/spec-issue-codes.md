@@ -144,7 +144,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `invalid_dependencies`     | `dependencies` is not an object of key to declaration name.                                                                   |
 | `invalid_generic_option`   | An option of a standard use case is not valid for it; the message says which.                                                 |
 | `invalid_route`            | A `route` is not `{ method, path?, status?, statuses?, query?, headers?, cookie?, setCookie?, body? }` or one of its values is malformed. |
-| `missing_scope_context`    | A use case depends on a repository with a `scope`, directly, through its `relations` or through a use case it calls, and does not declare its context key as a required key. |
+| `missing_scope_context`    | A use case depends on a repository with a `scope`, directly, through its `relations` or through a use case it calls, or deletes the parent of one, and does not declare its context key as a required key. |
 | `unknown_blueprint`        | A name given as a blueprint is not a declared blueprint.                                                                      |
 | `unknown_generic`          | `generic` is not a standard use case.                                                                                         |
 
@@ -206,7 +206,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_commands`    | The `commands` of an output are missing or are not a non-empty list of command names.                       |
 | `invalid_pipe`        | `pipe` is missing or is not a list of stages (it may be empty).                                             |
 | `invalid_stage`       | A stage is not `{ "transform" }`, `{ "sink" }` or `{ "import" }` with `options?`.                           |
-| `invalid_stage_options` | The `options` of a stage are not a JSON object (no functions or imports).                                 |
+| `invalid_stage_options` | The `options` of a stage are not a JSON object (no functions or imports), or its `auth.check` names a repository with a `scope`. |
 | `invalid_status`      | The status of an exception in `statuses` is not an integer from 400 to 599.                                 |
 | `invalid_statuses`    | `statuses` is not a map of exception name to status.                                                        |
 | `sink_not_last`       | A sink is not the last stage of the pipe.                                                                   |
@@ -276,5 +276,6 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 | Code                                  | When                                                                                                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
+| `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
 
 `afora_project` also gives advice, as `{ path, code, message }` apart from the warnings: `scans_allowed` (a repository that lists, with `scans: "allow"` and no `indexes`), `update_not_versioned` (a repository with `update` whose entity is not `versioned`) and `use_case_wraps_client` (a hand-written use case that only wraps a client, which a `serviceOf` fits better).

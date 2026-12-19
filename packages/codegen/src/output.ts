@@ -1,5 +1,6 @@
 import { catalog } from "./catalog";
 import { checkImport, isImportObject } from "./provider";
+import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { SpecIssue, StageCatalogEntry } from "./spec/types";
@@ -269,7 +270,32 @@ export function checkOutput(
 						'"options" must be a JSON object (no functions or imports).',
 					),
 				);
-			}
+			} else
+				checkTokenCheck(entry.options, [...here, "options"], scope, issues);
 		}
 	}
+}
+
+/**
+ * `auth.check` of a sink reads the entity of the token before the use case
+ * runs, outside a call: there is no tenant, so a scoped repository refuses
+ * the read and every request with a token would be a 401.
+ */
+function checkTokenCheck(
+	options: Record<string, unknown>,
+	path: readonly (string | number)[],
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const check = isObject(options.auth) ? options.auth.check : undefined;
+	if (!isObject(check) || typeof check.repository !== "string") return;
+	const tenant = scopeOfRepository(scope.decls.get(check.repository));
+	if (tenant === undefined) return;
+	issues.push(
+		issue(
+			[...path, "auth", "check", "repository"],
+			"invalid_stage_options",
+			`"${check.repository}" has the scope key "${tenant.key}", and "auth.check" reads before the call has a tenant, so every token would be refused with 401: name a repository of the entity without a "scope".`,
+		),
+	);
 }

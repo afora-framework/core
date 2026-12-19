@@ -4,6 +4,8 @@
  * `validateSpec` and its exit codes ignore them.
  */
 import { ENSURE_KINDS } from "./ensure-kinds";
+import { tenantContextsOf } from "./repository-scope";
+import { scopeOf } from "./scope";
 import type { CodegenOptions, ResolvedSpec, SpecIssue } from "./spec/types";
 
 type Json = Record<string, unknown>;
@@ -121,7 +123,58 @@ function readThenWrite(
 }
 
 /**
- * The warnings of `input`, never throwing. One rule so far,
+ * `tenant_from_header`: an operation that reaches a scoped repository, served
+ * by a sink whose `context.headers` gives the context key of the scope, when
+ * the `access.context` of the use case does not give it from the caller.
+ * Whoever sends the request then chooses the tenant. It is right behind a
+ * gateway that sets the header, so it is a warning.
+ */
+function tenantsFromHeaders(
+	input: Json,
+	extended: Readonly<Record<string, ResolvedSpec>>,
+): SpecIssue[] {
+	if (!isObject(input.outputs)) return [];
+	const scope = scopeOf(input, extended, []);
+	const warnings = new Map<string, SpecIssue>();
+	for (const [output, spec] of Object.entries(input.outputs)) {
+		if (!isObject(spec) || !Array.isArray(spec.pipe)) continue;
+		const headers = new Map<string, unknown>();
+		for (const stage of spec.pipe) {
+			const options = isObject(stage) ? stage.options : undefined;
+			const context = isObject(options) ? options.context : undefined;
+			if (!isObject(context) || !isObject(context.headers)) continue;
+			for (const entry of Object.entries(context.headers))
+				headers.set(...entry);
+		}
+		if (headers.size === 0 || !Array.isArray(spec.commands)) continue;
+		for (const command of spec.commands) {
+			const held = scope.decls.get(String(command));
+			if (held?.kind !== "command" || !isObject(held.spec.useCases)) continue;
+			for (const [operation, name] of Object.entries(held.spec.useCases)) {
+				const useCase = scope.decls.get(String(name));
+				if (useCase?.kind !== "useCase") continue;
+				const { access } = useCase.spec;
+				const filled =
+					isObject(access) && isObject(access.context) ? access.context : {};
+				const key = [...tenantContextsOf(useCase, scope)].find(
+					(found) => headers.has(found) && !Object.hasOwn(filled, found),
+				);
+				const path = ["commands", held.name, "useCases", operation];
+				if (key === undefined || warnings.has(path.join("."))) continue;
+				warnings.set(path.join("."), {
+					path,
+					code: "tenant_from_header",
+					message: `"${useCase.name}" works in the tenant of the context key "${key}", which "${output}" takes from the header "${headers.get(key)}", so whoever sends the request chooses the tenant. Take it from the token: set "access": { "context": { "${key}": "claims.${key}" } } on "${useCase.name}", with the claim that holds it. Keep the header only behind a gateway that always sets it.`,
+				});
+			}
+		}
+	}
+	return [...warnings.values()];
+}
+
+/**
+ * The warnings of `input`, never throwing. Two rules: `tenant_from_header`,
+ * an operation whose tenant the client chooses by a header, and
  * `read_then_write_without_transaction`: a use case of steps that checks a
  * value a `find` read (with an `ensure` other than `exists` or `absent`,
  * and not an `equals` or `notEquals` against `$context`, an owner check)
@@ -136,6 +189,11 @@ export function specWarnings(
 	_options: CodegenOptions = {},
 ): SpecIssue[] {
 	const warnings: SpecIssue[] = [];
+	try {
+		if (isObject(input)) warnings.push(...tenantsFromHeaders(input, extended));
+	} catch {
+		// As below.
+	}
 	try {
 		if (!isObject(input) || !isObject(input.commands)) return warnings;
 		for (const [command, spec] of Object.entries(input.commands)) {

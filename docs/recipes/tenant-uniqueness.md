@@ -45,7 +45,7 @@ export const as = (tenantId: string) => ({ context: { tenantId } });
 - `create` takes the tenant from the context, and its input has no `tenantId`.
 - The page of another tenant is not found, by id or in a list, so `get` and `update` answer 404.
 
-`Site.run("create", { slug: "home", title: "Home" }, as("acme"))` is a call in process. Over HTTP, `access.context` fills the context from the claims of the token: `claims.tenant` here. A call without the claim is refused before it reads anything.
+`Site.run("create", { slug: "home", title: "Home" }, as("acme"))` is a call in process. Over HTTP, `access.context` fills the context from the claims of the token: `claims.tenant` here. A call without the claim is refused before it reads anything. Do not take the tenant from a header, which whoever sends the request chooses, unless a gateway in front always sets it.
 
 A use case written by hand or with steps declares the context key itself, as a required one: `context: blueprintOf((ctx) => ({ tenantId: ctx.string }))`.
 

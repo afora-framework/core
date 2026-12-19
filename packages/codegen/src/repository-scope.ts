@@ -243,6 +243,92 @@ function scopeContextOf(
 }
 
 /**
+ * The context keys a delete of `repository` needs beyond its own: those of
+ * the scoped repositories under it by `parents`, at any depth, each with the
+ * child that has it. The core reads the children of a delete in the tenant
+ * of the call. A child whose parent is the tenant itself (its scope key
+ * holds the id of the parent) needs none.
+ */
+function cascadeContextOf(repository: Decl, scope: Scope): Map<string, string> {
+	const required = new Map<string, string>();
+	const visit = (
+		parent: Decl,
+		given: ReadonlySet<string>,
+		above: readonly Decl[],
+	): void => {
+		for (const child of scope.decls.values()) {
+			if (child.kind !== "repository" || above.includes(child)) continue;
+			if (!isObject(child.spec.parents)) continue;
+			for (const [key, link] of Object.entries(child.spec.parents)) {
+				if (!isObject(link) || link.repository !== parent.name) continue;
+				const tenant = scopeOfRepository(child);
+				let known = given;
+				if (tenant !== undefined && !given.has(tenant.context)) {
+					if (above.length === 1 && key === tenant.key) {
+						known = new Set([...given, tenant.context]);
+					} else required.set(tenant.context, child.name);
+				}
+				if (link.onDelete === "cascade") {
+					visit(child, known, [...above, child]);
+				}
+			}
+		}
+	};
+	const own = scopeOfRepository(repository)?.context;
+	visit(repository, new Set(own === undefined ? [] : [own]), [repository]);
+	return required;
+}
+
+/** The repositories the steps of a use case delete from, by the name of the dependency. */
+function deletedIn(decl: Decl): string[] {
+	const { implementation } = decl.spec;
+	if (!isObject(implementation) || !Array.isArray(implementation.steps)) {
+		return [];
+	}
+	return stringsIn(
+		implementation.steps.map((step) =>
+			isObject(step) ? step.delete : undefined,
+		),
+	);
+}
+
+/** Every context key that gives a tenant to a use case: of what it depends on, and of what its deletes reach. */
+export function tenantContextsOf(
+	decl: Decl,
+	scope: Scope,
+): ReadonlySet<string> {
+	const keys = new Set<string>();
+	const seen = new Set<Decl>();
+	const visit = (found: Decl | undefined): void => {
+		if (found?.kind !== "useCase" || seen.has(found)) return;
+		seen.add(found);
+		const named = new Map<string, Decl>();
+		for (const name of dependenciesOf(found)) {
+			const dependency = scope.decls.get(name);
+			if (dependency !== undefined) named.set(name, dependency);
+		}
+		for (const key of scopeContextOf(named, scope).keys()) keys.add(key);
+		const { dependencies, generic, repository } = found.spec;
+		const deleted =
+			generic === undefined
+				? deletedIn(found).map((name) =>
+						isObject(dependencies) ? dependencies[name] : undefined,
+					)
+				: generic === "delete"
+					? [repository]
+					: [];
+		for (const name of stringsIn(deleted)) {
+			const from = scope.decls.get(name);
+			if (from?.kind !== "repository") continue;
+			for (const key of cascadeContextOf(from, scope).keys()) keys.add(key);
+		}
+		for (const dependency of named.values()) visit(dependency);
+	};
+	visit(decl);
+	return keys;
+}
+
+/**
  * Checks that a use case with these `dependencies` declares, as required
  * keys of its context, the ones their scoped repositories need.
  */
@@ -254,6 +340,13 @@ export function checkScopeContext(
 	issues: SpecIssue[],
 ): void {
 	const required = scopeContextOf(dependencies, scope);
+	for (const name of deletedIn(decl)) {
+		const repository = dependencies.get(name);
+		if (repository?.kind !== "repository") continue;
+		for (const key of cascadeContextOf(repository, scope).keys()) {
+			if (!required.has(key)) required.set(key, name);
+		}
+	}
 	const declared = context ?? {};
 	const path = ["useCases", decl.name, "context"];
 	// Where a key of the context is written: a blueprint by name has it elsewhere.
@@ -309,13 +402,42 @@ const KEYED_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 export function checkGenericScope(
 	decl: Decl,
 	repository: Decl | undefined,
+	scope: Scope,
 	issues: SpecIssue[],
 ): void {
-	const tenant = scopeOfRepository(repository);
-	if (repository?.kind !== "repository" || tenant === undefined) return;
+	if (repository?.kind !== "repository") return;
 	const path = ["useCases", decl.name];
 	const generic = String(decl.spec.generic);
 	const options = isObject(decl.spec.options) ? decl.spec.options : {};
+	const owner = isObject(options.owner) ? options.owner : {};
+	if (generic === "delete") {
+		for (const [key, child] of cascadeContextOf(repository, scope)) {
+			// The context key of the owner is in the context too.
+			if (owner.context === key) continue;
+			issues.push(
+				issue(
+					[...path, "repository"],
+					"missing_scope_context",
+					`Deleting from "${repository.name}" reads its children in "${child}", which the context key "${key}" scopes, and "delete" declares only the context key of the scope of "${repository.name}": write the use case with steps and declare "${key}" in its "context".`,
+				),
+			);
+		}
+	}
+	const tenant = scopeOfRepository(repository);
+	if (tenant === undefined) return;
+	if (
+		(owner.key ?? "ownerId") === tenant.key &&
+		typeof owner.context === "string" &&
+		owner.context !== tenant.context
+	) {
+		issues.push(
+			issue(
+				[...path, "options", "owner"],
+				"invalid_generic_option",
+				`"${tenant.key}" is the scope key of "${repository.name}", which the context key "${tenant.context}" gives, so "${owner.context}" cannot say who owns it: leave "owner" out, or name another key.`,
+			),
+		);
+	}
 	const keyed = Object.hasOwn(KEYED_OPTIONS, generic)
 		? (KEYED_OPTIONS[generic] as readonly string[])
 		: [];
