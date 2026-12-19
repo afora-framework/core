@@ -8,6 +8,10 @@
 - `repairSpec(spec, issues)` of `@afora/codegen` applies the safe fixes without changing its input, and gives the issues they fixed (#464).
 - `afora_spec_write` and `afora_spec_upsert` apply the safe fixes, write the repaired spec and answer them under `repaired`. A declaration the project already has is never renamed, and when the spec is still invalid nothing is written and the issues keep the names that were sent (#464).
 
+### `@afora/codegen`
+
+- `deriveSpec(spec, extended?, options?)` fills in what a spec leaves out and its declarations already say: the `actions` and `relations` of the repositories, the `commands` of an output that names none, grouped by entity, with `transaction: true` where a provider known to isolate needs it, and the `statuses` of the exceptions. `notes` says what the derived commands leave out or serve with no `access`. A provider of the catalog may say `"isolatesTransactions": true`. An explicit value always wins, each derived value says where it came from, and a spec valid in 27.1 derives nothing. `validateSpec` and `generate` do not use it yet. See [the README](packages/codegen/README.md#api) (#466).
+
 ### A conformance suite
 
 - `tests/conformance/` holds cases for what a spec gives, as JSON data that any runner can read: a spec (in place or in a shared file), an operation, an input and the expected value or issues (`code` and `path`, never the message). `case.schema.json` is the JSON Schema of the format, and every case file is validated against it before the cases run. The TypeScript runner generates each spec with `@afora/codegen` and runs the cases against `@afora/core`; `bun run test:conformance` runs it, and CI does too. It starts with the Std properties and blueprints (nested, optional, lists, variants, record fields), with every issue `code` of the core covered, checked against the `IssueCode` type; the records group has a first set of cases, and steps, standard use cases, routes and events are not covered yet. See [Conformance suite](docs/conformance.md).
