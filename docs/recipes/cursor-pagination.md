@@ -37,8 +37,8 @@ Keep `where`, `orderBy` and `limit` the same from one page to the next. The curs
 
 To do something with every page (a bulk rewrite, a delete), use `forEachPage` instead of the loop.
 
-<!-- card: cursor-pagination | keywords: cursor, findCursor, pagination, next, after, infinite scroll, feed, offset, page, large list, keyset | names: Posts=repository -->
-`findCursor` pages by position: `after` is the `next` of the page before, with no `offset`. `findPage` takes `limit` and `offset`; use the cursor for a collection that grows.
+<!-- card: cursor-pagination | keywords: cursor, findCursor, pagination, next, after, infinite scroll, feed, offset, page, large list, keyset | names: Post=entity, Posts=repository -->
+`findCursor` (add it to your actions) pages by position: `after` is the `next` of the page before, with no `offset`. The standard `list` takes `limit` and `offset`, not `after`.
 
 ```json afora:partial
 {

@@ -58,11 +58,14 @@ function headerOf(text: string): Pick<Card, "id" | "keywords" | "names"> {
 	if (!ID.test(id)) fail(id, "the id must be kebab-case");
 	let keywords: string[] | undefined;
 	let names: Record<string, CardKind> = {};
+	const seen = new Set<string>();
 	for (const part of parts) {
 		const colon = part.indexOf(":");
 		const key = colon < 0 ? part : part.slice(0, colon).trim();
 		const value = colon < 0 ? "" : part.slice(colon + 1).trim();
 		const items = value === "" ? [] : value.split(",").map((s) => s.trim());
+		if (seen.has(key)) fail(id, `repeats "${key}" in its header`);
+		seen.add(key);
 		if (key === "keywords") {
 			keywords = items.filter((item) => item !== "");
 		} else if (key === "names") {
@@ -87,14 +90,58 @@ function headerOf(text: string): Pick<Card, "id" | "keywords" | "names"> {
 	return { id, keywords, names };
 }
 
-/** Every card of a markdown text, in order. Throws on a malformed one. */
+/** Anything that looks like a card marker, so that a typo is an error and not a card that silently is not there. */
+const LOOKS_LIKE_MARKER = /^\s*<!--.*\bcard\b|^\s*<!--\s*\/\s*card\b/i;
+const FENCE_OPEN = /^\s*(`{3,}|~{3,})/;
+
+const MAX_RULE_LINES = 2;
+
+/**
+ * Every card of a markdown text, in order. Throws on a malformed one, on a line
+ * that looks like a card marker and is not one (a capital letter, a missing
+ * colon, a header split over lines, text after `-->`, an orphan close), on a
+ * duplicate id, an empty fragment and a rule of more than two lines. Markers
+ * inside a fenced example are ignored.
+ */
 export function cardsOf(markdown: string): Card[] {
 	const cards: Card[] = [];
 	const lines = markdown.split(/\r?\n/);
+	let fence: string | undefined;
 	for (let at = 0; at < lines.length; at++) {
-		const open = OPEN.exec(lines[at] as string);
-		if (!open) continue;
+		const top = lines[at] as string;
+		const opened = FENCE_OPEN.exec(top);
+		if (fence !== undefined) {
+			const marker = opened?.[1];
+			if (
+				marker &&
+				marker[0] === fence[0] &&
+				marker.length >= fence.length &&
+				top.trim() === marker
+			) {
+				fence = undefined;
+			}
+			continue;
+		}
+		if (opened) {
+			fence = opened[1];
+			continue;
+		}
+		const open = OPEN.exec(top);
+		if (!open) {
+			if (CLOSE.test(top)) {
+				throw new Error(`Line ${at + 1}: <!-- /card --> closes no card.`);
+			}
+			if (LOOKS_LIKE_MARKER.test(top)) {
+				throw new Error(
+					`Line ${at + 1}: "${top.trim()}" is not a valid card marker.`,
+				);
+			}
+			continue;
+		}
 		const header = headerOf(open[1] as string);
+		if (cards.some((card) => card.id === header.id)) {
+			fail(header.id, "is declared twice");
+		}
 		const rule: string[] = [];
 		let fragment: string[] | undefined;
 		let closed = false;
@@ -104,7 +151,9 @@ export function cardsOf(markdown: string): Card[] {
 				closed = true;
 				break;
 			}
-			if (OPEN.test(line)) fail(header.id, "is not closed by <!-- /card -->");
+			if (OPEN.test(line) || LOOKS_LIKE_MARKER.test(line)) {
+				fail(header.id, "is not closed by <!-- /card -->");
+			}
 			if (FENCE.test(line)) {
 				if (fragment) fail(header.id, "has more than one JSON block");
 				fragment = [];
@@ -121,6 +170,12 @@ export function cardsOf(markdown: string): Card[] {
 		}
 		if (!closed) fail(header.id, "is not closed by <!-- /card -->");
 		if (rule.length === 0) fail(header.id, "has no rule");
+		if (rule.length > MAX_RULE_LINES) {
+			fail(
+				header.id,
+				`has a rule of ${rule.length} lines, at most ${MAX_RULE_LINES}`,
+			);
+		}
 		if (!fragment) fail(header.id, "has no JSON block");
 		let parsed: unknown;
 		try {
@@ -134,9 +189,10 @@ export function cardsOf(markdown: string): Card[] {
 		if (
 			typeof parsed !== "object" ||
 			parsed === null ||
-			Array.isArray(parsed)
+			Array.isArray(parsed) ||
+			Object.keys(parsed).length === 0
 		) {
-			fail(header.id, "its JSON block must be an object");
+			fail(header.id, "its JSON block must be a non-empty object");
 		}
 		cards.push({
 			...header,

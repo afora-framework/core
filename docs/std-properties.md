@@ -54,7 +54,7 @@ Every property first checks the type of the value (a string where a string is ex
 
 `Text` is the one for what a person types (a title, a name): `"  Hi "` becomes `"Hi"`, and `"   "` is rejected once trimmed. `StringProperty` keeps the value as it is. Narrow any of them with options: `ctx.text({ max: 80 })`, `ctx.integer({ min: 0 })`, `ctx.string({ pattern: /^[A-Z]{3}$/ })`.
 
-<!-- card: bounded-property | keywords: property, capacity, min, max, minimum, at least 1, integer, limit, range, base, with, validation, number | names: Capacity=property -->
+<!-- card: bounded-property | keywords: property, capacity, min, max, minimum, at least 1, integer, limit, range, base, with, validation, number | names: Capacity=property, Event=entity -->
 A property of your own is a `properties` entry: a `base` and `with` limits (`min`, `max`). A field names it, and a value out of range is a 400.
 
 ```json afora:partial
@@ -236,7 +236,7 @@ const Status = enumOf(["draft", "published", "archived"], { name: "status" });
 new Status("draft").value; // "draft", typed "draft" | "published" | "archived"
 ```
 
-<!-- card: enum-field | keywords: enum, status, one of, kind, type, values, draft, published, role, union, choice -->
+<!-- card: enum-field | keywords: enum, status, one of, kind, type, values, draft, published, role, union, choice | names: Post=entity -->
 A field of one of a few values is `{ "enum": [...] }`, typed as their union: never a free `text`. `"optional": true` accepts a missing value.
 
 ```json afora:partial

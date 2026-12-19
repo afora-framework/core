@@ -68,8 +68,8 @@ export const App = applicationOf({
 
 Create the tables with drizzle-kit (point it at the module that exports them) or your own migrations: the provider changes no schema unless you opt in (step 5). `@afora/codegen` can write that module from `afora.json` ([Codegen and extraction](../packages/drizzle/README.md#codegen-and-extraction)). The [package README](../packages/drizzle/README.md#mapping-rules) has the rest of the mapping rules: dates, booleans, versions and increments.
 
-<!-- card: provider-setup | keywords: provider, database, drizzle, inMemory, sqlite, postgres, db, storage, persist, options, import, dynamodb | names: Posts=repository -->
-`provider` is `"inMemory"`, `{ "use": "drizzle", "options": … }` or `{ "import": … }`, relative to `output.dir`. A repository with its own `provider` uses it, not the application's.
+<!-- card: provider-setup | keywords: provider, database, drizzle, inMemory, sqlite, postgres, db, storage, persist, options, import, dynamodb -->
+`provider` is `"inMemory"`, `{ "use": "drizzle", "options": … }` or `{ "import": … }`, relative to `output.dir`. A repository that sets its own `provider` keeps it, so remove those for the database to apply.
 
 ```json afora:partial
 {
@@ -79,17 +79,6 @@ Create the tables with drizzle-kit (point it at the module that exports them) or
 			"db": {
 				"import": "./db.ts#db"
 			}
-		}
-	},
-	"repositories": {
-		"Posts": {
-			"entity": "Post",
-			"actions": [
-				"findById",
-				"findPage",
-				"create"
-			],
-			"provider": "inMemory"
 		}
 	}
 }

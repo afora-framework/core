@@ -314,7 +314,7 @@ commandOf({
 
 `restore` with `owner` checks the owner before the entity is back: `findById` does not see a deleted entity, so it reads it with `exists` (`{ where: { id, <key>: caller }, withDeleted: true }`), and the repository must declare the `exists` action (not for `key: "id"`, which compares the input with the context). A deleted entity of another owner throws `notFound` and stays deleted.
 
-<!-- card: owner-check | keywords: owner, ownership, own, mine, caller, userId, context, subject, forbidden, 403, 404, organizer, author, only their, another user | names: Events=repository, CreateEvent=useCase, GetEvent=useCase, EventCommands=command -->
+<!-- card: owner-check | keywords: owner, ownership, own, mine, caller, userId, context, subject, forbidden, 403, 404, organizer, author, only their, another user, owner check | names: Events=repository, CreateEvent=useCase, GetEvent=useCase, EventCommands=command -->
 `owner` ties an entity to the caller: `create` stores the caller in `key`, and `get`, `update`, `delete` and `list` see only theirs (another's is a 404). `access.context` fills `userId` from the token, never from the request.
 
 ```json afora:partial
@@ -370,8 +370,8 @@ commandOf({
 ```
 <!-- /card -->
 
-<!-- card: create-fixed-values | keywords: values, omit, fixed, default value, status, draft, not from the input, client must not choose, create, mass assignment | names: Posts=repository, CreatePost=useCase -->
-`values` sets a key the caller must not choose, and it leaves the input; `omit` leaves out optional keys. Identity keys (`id`, `createdAt`) are never taken.
+<!-- card: create-fixed-values | keywords: values, omit, fixed, default value, status, draft, not from the input, client must not choose, create, mass assignment | names: Post=entity, Posts=repository, CreatePost=useCase -->
+`values` sets a key the caller must not choose, and it leaves the input; `omit` leaves out optional keys. With `owner`, always give an `access.context`, or every call is a 400.
 
 ```json afora:partial
 {
@@ -399,6 +399,11 @@ commandOf({
 				"owner": {
 					"key": "authorId",
 					"context": "userId"
+				}
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
 				}
 			}
 		}

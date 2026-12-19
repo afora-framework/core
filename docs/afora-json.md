@@ -200,7 +200,7 @@ The `response` of a use case written in the spec is a blueprint (its name, or `{
 
 `"ArticleSummary[]"` is the same list without bounds, `"string[]"` a list of a property, and `{ "fields": {...}, "list": true }` a list of objects declared in place. It is generated as `listOf(ArticleSummary, { maxItems: 50 })` and extracted back from `describe()`, whose use case has `responseList` (and `response: {}`) for it. The response must be a list, not optional, and not of variants (`invalid_blueprint`); a type it names must be declared (`unknown_type`). A list has no keys, so a `route.setCookie` with it is `invalid_route`.
 
-<!-- card: optional-list-fields | keywords: optional, list, array, nullable, optional field, tags, text?, [], omit, maybe missing, many -->
+<!-- card: optional-list-fields | keywords: optional, list, array, nullable, optional field, tags, text?, [], omit, maybe missing, many | names: Profile=entity -->
 `"text?"` is an optional field and `"text[]"` a list. A standard `create` takes an optional key as optional.
 
 ```json afora:partial
@@ -455,8 +455,8 @@ An entity (not a record) declares when its records expire with `expires`, genera
 
 `after` is a non-empty duration (`days`, `hours`, `minutes`, `seconds`, each a positive number) from `createdAt`, kept in an `expiresAt` identity key, so no field may be named `expiresAt` (`identity_key`). `at` names a `dateTime` or `date` field of the entity (optional or not); a record without a value never expires. Anything else is an `invalid_expires` issue. Repositories of the entity leave expired records out of every read unless `withExpired: true` (see [Repositories](repositories.md#records-that-expire)), and need a provider with `capabilities.expiry` (`"inMemory"` and `drizzle` have it).
 
-<!-- card: owner-check-in-steps | keywords: owner, steps, equals, context, userId, forbidden, only the organizer, own, another user, ensure, 404, access | names: Events=repository, GetOwnedEvent=useCase, EventNotFound=exception -->
-In steps an owner check is `ensure equals` of the stored owner and `$context.userId`, with the error of a missing entity, so another caller's is a 404. `access.context` fills `userId` from the token.
+<!-- card: owner-check-in-steps | keywords: steps, equals, $context, context, userId, forbidden, only the organizer, another user, ensure equals, 404, access, owner check in steps | names: Event=entity, Events=repository, GetOwnedEvent=useCase, EventNotFound=exception, Api=output, Blog=command -->
+In steps an owner check is `ensure equals` of the stored owner and `$context.userId`, with the error of a missing entity. It answers 422 unless `statuses` maps it to 404, as below.
 
 ```json afora:partial
 {
@@ -516,6 +516,30 @@ In steps an owner check is `ensure equals` of the stored owner and `$context.use
 				]
 			}
 		}
+	},
+	"outputs": {
+		"Api": {
+			"commands": [
+				"Blog"
+			],
+			"statuses": {
+				"EventNotFound": 404
+			},
+			"pipe": [
+				{
+					"sink": "hono",
+					"options": {
+						"auth": {
+							"jwt": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						}
+					}
+				}
+			]
+		}
 	}
 }
 ```
@@ -549,11 +573,21 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 
 `check`, `generate` and the MCP tools warn when it is not so: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. Only the steps of the use case itself are read, not a `call`ed use case or a `run` function. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
 
-<!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum | names: Events=repository, Tickets=repository, BuyTicket=useCase, EventNotFound=exception, EventSoldOut=exception -->
-A limit is a `find` of `<repo>.count` and `ensure lessThan` the capacity; it keeps refusing past the limit, where `notEquals` would not. Hold it with `transaction: true`.
+<!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum, oversell, transaction | names: Events=repository, Ticket=entity, Tickets=repository, BuyTicket=useCase, TicketCommands=command, EventNotFound=exception, EventSoldOut=exception -->
+A limit is `find <repo>.count` (add `count` to the repository's actions) and `ensure lessThan` the capacity, held by `transaction: true`. Map both errors in the output's `statuses`, or they are 422.
 
 ```json afora:partial
 {
+	"repositories": {
+		"Tickets": {
+			"entity": "Ticket",
+			"actions": [
+				"findById",
+				"create",
+				"count"
+			]
+		}
+	},
 	"useCases": {
 		"BuyTicket": {
 			"input": {
@@ -625,6 +659,14 @@ A limit is a `find` of `<repo>.count` and `ensure lessThan` the capacity; it kee
 						}
 					}
 				]
+			}
+		}
+	},
+	"commands": {
+		"TicketCommands": {
+			"transaction": true,
+			"useCases": {
+				"buy": "BuyTicket"
 			}
 		}
 	}
@@ -902,7 +944,7 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.
 
 <!-- card: route-path-status | keywords: route, path, path parameter, {id}, status, 201, 204, method, get, post, patch, delete, url, endpoint, rest | names: Posts=repository, CreatePost=useCase, GetPost=useCase, DeletePost=useCase -->
-A `{name}` segment of a route path is a scalar key of the input, read from the path. By default a route is POST with status 200: set `method`, and `status` (201 on create, 204 on delete).
+A `{name}` segment of a route path is a scalar key of the input, read from the path. A route is POST with status 200 unless it says `method` and `status`; with `owner`, give the `access.context`.
 
 ```json afora:partial
 {
@@ -910,6 +952,17 @@ A `{name}` segment of a route path is a scalar key of the input, read from the p
 		"CreatePost": {
 			"generic": "create",
 			"repository": "Posts",
+			"options": {
+				"owner": {
+					"key": "authorId",
+					"context": "userId"
+				}
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
 			"route": {
 				"method": "post",
 				"path": "/posts",
@@ -919,6 +972,17 @@ A `{name}` segment of a route path is a scalar key of the input, read from the p
 		"GetPost": {
 			"generic": "get",
 			"repository": "Posts",
+			"options": {
+				"owner": {
+					"key": "authorId",
+					"context": "userId"
+				}
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
 			"route": {
 				"method": "get",
 				"path": "/posts/{id}"
@@ -927,6 +991,17 @@ A `{name}` segment of a route path is a scalar key of the input, read from the p
 		"DeletePost": {
 			"generic": "delete",
 			"repository": "Posts",
+			"options": {
+				"owner": {
+					"key": "authorId",
+					"context": "userId"
+				}
+			},
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
 			"route": {
 				"method": "delete",
 				"path": "/posts/{id}",
