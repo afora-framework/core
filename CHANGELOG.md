@@ -9,6 +9,7 @@
 - `afora_spec_write` and `afora_spec_upsert` apply the safe fixes, write the repaired spec and answer them under `repaired`. A declaration the project already has is never renamed, and when the spec is still invalid nothing is written and the issues keep the names that were sent (#464).
 ### `@afora/drizzle`
 
+- `capabilities.scopes`: a repository declared with `scope` keeps its tenants apart over SQLite and Postgres: unique keys are unique within the tenant (composite unique index from `drizzleTableOf({ scope })` and `migrate`; the id stays global), `update`, `remove` and `increment` check the tenant in their own statement, and a clash names the plain key. An unscoped repository keeps its indexes and SQL. See the [package README](packages/drizzle/README.md#scoped-repositories).
 - On Postgres, the index of `drizzleTableOf` for an `indexes` entry with `orderBy` matches the order the provider reads (`COLLATE "C"` on text, `ASC NULLS FIRST`, then `id`), so a `findMany` it serves does not sort its result. Existing databases keep their index until it is recreated; see the [package README](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres).
 ### The entry for an agent
 

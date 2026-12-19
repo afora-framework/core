@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `capabilities.scopes`: a repository declared with `scope` keeps its tenants apart. A unique key is unique within the tenant (`drizzleTableOf({ scope })` and `migrate` declare a composite unique index; the id stays global), `update`, `remove` and `increment` check the tenant in their own statement and throw `TenantMismatch`, and a tenant of another type than its column matches nothing. Without `scope`, indexes and SQL are unchanged. See the README.
+
 ### Fixed
 
 - On Postgres, the index that `drizzleTableOf` declares for an `indexes` entry with `orderBy` now matches the order the provider asks for: `COLLATE "C"` on text columns, `ASC NULLS FIRST`, then `id`. A `findMany` served by it no longer sorts its result, ascending or descending. SQLite is unchanged. Existing databases keep their index until you recreate it; see the README.

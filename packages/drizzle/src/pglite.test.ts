@@ -27,6 +27,7 @@ import {
 	pgTable,
 	serial,
 	text,
+	uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { drizzleProvider, drizzleTableOf } from "./index";
@@ -72,9 +73,32 @@ async function freshDatabase() {
 	await client.exec(
 		`CREATE TABLE ${serials} (id serial PRIMARY KEY, email text UNIQUE, name text)`,
 	);
+	const scoped = `scoped_accounts_${round}`;
+	await client.exec(
+		`CREATE TABLE ${scoped} (id text PRIMARY KEY, "tenantId" text, email text, name text, visits integer, version integer, "deletedAt" text, "expiresAt" text)`,
+	);
+	await client.exec(
+		`CREATE UNIQUE INDEX ${scoped}_tenant_email ON ${scoped} ("tenantId", email)`,
+	);
 	return {
 		db: drizzle(client),
 		tables: {
+			ScopedAccounts: pgTable(
+				scoped,
+				{
+					id: text("id").primaryKey(),
+					tenantId: text("tenantId"),
+					email: text("email"),
+					name: text("name"),
+					visits: integer("visits"),
+					version: integer("version"),
+					deletedAt: text("deletedAt"),
+					expiresAt: text("expiresAt"),
+				},
+				(table) => [
+					uniqueIndex(`${scoped}_tenant_email`).on(table.tenantId, table.email),
+				],
+			),
 			Accounts: accountTable(names.Accounts),
 			One: accountTable(names.One),
 			Two: accountTable(names.Two),
@@ -486,7 +510,7 @@ function createStatementsOf(table: unknown): string[] {
 		`CREATE TABLE "${config.name}" (${columns.join(", ")})`,
 		...config.indexes.map(
 			(index) =>
-				`CREATE INDEX "${index.config.name}" ON "${config.name}" (${index.config.columns
+				`CREATE ${index.config.unique ? "UNIQUE " : ""}INDEX "${index.config.name}" ON "${config.name}" (${index.config.columns
 					.map(indexColumnOf)
 					.join(", ")})`,
 		),
@@ -513,6 +537,20 @@ class ContractAccount extends entityOf(
 		versioned: true,
 		expires: { after: { days: 1 } },
 		schemaVersion: 2,
+	},
+) {}
+class ContractScopedAccount extends entityOf(
+	blueprintOf((ctx) => ({
+		tenantId: ctx.string,
+		email: ctx.string,
+		name: ctx.string,
+		visits: ctx.optionalOf(ctx.integer),
+	})),
+	{
+		name: "ScopedAccounts",
+		unique: ["email"],
+		versioned: true,
+		expires: { after: { days: 1 } },
 	},
 ) {}
 class ContractSerial extends entityOf(
@@ -544,6 +582,12 @@ async function derivedDatabase() {
 			dialect: "postgres",
 			name: `derived_serials_${round}`,
 			overrides: { createdAt: text("createdAt") },
+		}),
+		ScopedAccounts: drizzleTableOf(ContractScopedAccount, {
+			dialect: "postgres",
+			name: `derived_scoped_${round}`,
+			scope: "tenantId",
+			overrides: overrides(),
 		}),
 	};
 	for (const table of Object.values(tables))

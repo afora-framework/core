@@ -28,6 +28,7 @@ import {
 	integer,
 	sqliteTable,
 	text,
+	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import {
 	type DrizzleProvider,
@@ -67,6 +68,25 @@ function contractDatabase() {
 			email: text("email").unique(),
 			name: text("name"),
 		}),
+		ScopedAccounts: sqliteTable(
+			"scoped_accounts",
+			{
+				id: text("id").primaryKey(),
+				tenantId: text("tenantId"),
+				email: text("email"),
+				name: text("name"),
+				visits: integer("visits"),
+				version: integer("version"),
+				deletedAt: text("deletedAt"),
+				expiresAt: text("expiresAt"),
+			},
+			(table) => [
+				uniqueIndex("scoped_accounts_tenant_email").on(
+					table.tenantId,
+					table.email,
+				),
+			],
+		),
 	};
 	for (const table of ["accounts", "one", "two"]) {
 		sqlite.run(
@@ -75,6 +95,12 @@ function contractDatabase() {
 	}
 	sqlite.run(
 		"CREATE TABLE serials (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE, name TEXT)",
+	);
+	sqlite.run(
+		"CREATE TABLE scoped_accounts (id TEXT PRIMARY KEY, tenantId TEXT, email TEXT, name TEXT, visits INTEGER, version INTEGER, deletedAt TEXT, expiresAt TEXT)",
+	);
+	sqlite.run(
+		"CREATE UNIQUE INDEX scoped_accounts_tenant_email ON scoped_accounts (tenantId, email)",
 	);
 	return { db: drizzle(sqlite), tables };
 }
@@ -912,7 +938,7 @@ function createStatementsOf(table: unknown): string[] {
 		`CREATE TABLE "${config.name}" (${columns.join(", ")})`,
 		...config.indexes.map(
 			(index) =>
-				`CREATE INDEX "${index.config.name}" ON "${config.name}" (${index.config.columns
+				`CREATE ${index.config.unique ? "UNIQUE " : ""}INDEX "${index.config.name}" ON "${config.name}" (${index.config.columns
 					.map((column) => `"${(column as { name: string }).name}"`)
 					.join(", ")})`,
 		),
@@ -950,6 +976,22 @@ class ContractSerial extends entityOf(
 	{ name: "Serials", id: Serial, unique: ["email"] },
 ) {}
 
+/** The entity of the scopes cases of the kit: unique by tenant. */
+class ContractScopedAccount extends entityOf(
+	blueprintOf((ctx) => ({
+		tenantId: ctx.string,
+		email: ctx.string,
+		name: ctx.string,
+		visits: ctx.optionalOf(ctx.integer),
+	})),
+	{
+		name: "ScopedAccounts",
+		unique: ["email"],
+		versioned: true,
+		expires: { after: { days: 1 } },
+	},
+) {}
+
 function derivedContractDatabase() {
 	const sqlite = new Database(":memory:");
 	// The kit writes rows without createdAt nor version.
@@ -971,6 +1013,12 @@ function derivedContractDatabase() {
 			dialect: "sqlite",
 			name: "serials",
 			overrides: { createdAt: text("createdAt") },
+		}),
+		ScopedAccounts: drizzleTableOf(ContractScopedAccount, {
+			dialect: "sqlite",
+			name: "scoped_accounts",
+			scope: "tenantId",
+			overrides: overrides(),
 		}),
 	};
 	for (const table of Object.values(tables))
