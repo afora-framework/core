@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+### Writes that repair themselves
+
+- An issue of a spec may carry `fix`, a JSON Patch with a `safety` of `"safe"` or `"review"`. The first is for `name_collision`: a repository that shares its name with another declaration becomes `<Name>Repository`, with every reference to it; routes, operation ids and stored names do not change. See [Fixes](docs/reference/spec-issue-codes.md#fixes) (#464).
+- `repairSpec(spec, issues)` of `@afora/codegen` applies the safe fixes without changing its input, and gives the issues they fixed (#464).
+- `afora_spec_write` and `afora_spec_upsert` apply the safe fixes, write the repaired spec and answer them under `repaired`. A declaration the project already has is never renamed, and when the spec is still invalid nothing is written and the issues keep the names that were sent (#464).
 ### `@afora/drizzle`
 
+- `capabilities.scopes`: a repository declared with `scope` keeps its tenants apart over SQLite and Postgres: unique keys are unique within the tenant (composite unique index from `drizzleTableOf({ scope })` and `migrate`; the id stays global), `update`, `remove` and `increment` check the tenant in their own statement, and a clash names the plain key. An unscoped repository keeps its indexes and SQL. See the [package README](packages/drizzle/README.md#scoped-repositories).
 - On Postgres, the index of `drizzleTableOf` for an `indexes` entry with `orderBy` matches the order the provider reads (`COLLATE "C"` on text, `ASC NULLS FIRST`, then `id`), so a `findMany` it serves does not sort its result. Existing databases keep their index until it is recreated; see the [package README](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres).
 ### The entry for an agent
 
@@ -54,6 +60,7 @@
 - A use case that depends on a scoped repository must declare the context key, or throws `InvalidUseCaseDeclaration`. The standard use cases declare it themselves and do not take the key as input. Outside a call a scoped repository throws the new `RepositoryScopeRequired`.
 - A scoped repository keeps its tenants apart in what surrounds it too (#352): a refused `delete` touches none of the children of the row, a repository given in its place (`execute`, `replace`, `app.with`) must have the same scope, `this.provider` gives a class only what the scope holds, and `app.migrate` goes through the scoped repository of an entity that has one without a scope as well.
 - For providers: `RepositoryContext.scope` and `ProviderCapabilities.scopes`, which a scoped repository needs and `inMemoryProvider` has; `providerContract` runs its cases for a provider that advertises it. `UseCaseTargetInfo.scope` gives the scope to use case plugins. All additive.
+- `@afora/dynamodb` has `capabilities.scopes`: the markers of unique values include the tenant, and the tenant of a stored row is checked in the condition of the write. Repositories without a `scope` write the same items as before; one with data that becomes scoped needs `app.migrate({ mode: "apply" })`, and refuses its writes and its reads by a unique key until then. See [Tenants](packages/dynamodb/README.md#tenants) in its README.
 
 ### The agent-built evaluation
 

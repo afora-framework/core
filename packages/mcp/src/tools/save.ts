@@ -1,4 +1,4 @@
-import type { Spec } from "@afora/codegen";
+import { repairSpec, type Spec, type SpecIssue } from "@afora/codegen";
 import { ToolError } from "../extract";
 import { receiptOf } from "../receipt";
 import {
@@ -10,34 +10,162 @@ import {
 	writeSpec,
 } from "../spec-file";
 import { generateSpecFile } from "./generate";
-import { checkedResult, type Json } from "./shared";
+import {
+	COLLECTION_OF,
+	checkedResult,
+	currentSpec,
+	type Json,
+	type Kind,
+} from "./shared";
 
-/** Saves `spec` if it validates; otherwise reports why and writes nothing. */
+/** The declarations the fixes of `issues` rename: where each was and its new name. */
+function renamesOf(issues: readonly SpecIssue[]) {
+	return issues.flatMap(({ fix }) =>
+		(fix?.ops ?? []).flatMap((op) => {
+			if (op.op !== "move") return [];
+			const [collection = "", from = ""] = op.from.slice(1).split("/");
+			return [{ collection, from, to: op.path.split("/").at(-1) ?? "" }];
+		}),
+	);
+}
+
+/**
+ * The issues with the fixes a write may apply on its own. A declaration the
+ * project already has is never renamed: code written by hand may import it,
+ * so a fix that would rename one is to review.
+ */
+async function withReviewedFixes(
+	project: Project,
+	file: SpecFile,
+	issues: readonly SpecIssue[],
+): Promise<SpecIssue[]> {
+	if (!issues.some((issue) => issue.fix?.safety === "safe")) return [...issues];
+	const previous = await currentSpec(project, file).then(
+		({ spec }) => spec as unknown as Json,
+		() => undefined,
+	);
+	const declared = ({
+		collection,
+		from,
+	}: {
+		collection: string;
+		from: string;
+	}) =>
+		previous === undefined ||
+		Object.hasOwn((previous?.[collection] ?? {}) as Json, from);
+	return issues.map((issue) =>
+		issue.fix?.safety === "safe" && renamesOf([issue]).some(declared)
+			? { ...issue, fix: { ...issue.fix, safety: "review" } }
+			: issue,
+	);
+}
+
+/**
+ * The issues of a spec still invalid once repaired, told on the spec as it
+ * was given: `fixed`, those the repair does fix, then those it leaves, with
+ * the names and paths the caller wrote. What only followed from a name that
+ * was repaired is left out; what it hid is there.
+ */
+function issuesAsGiven(
+	given: readonly SpecIssue[],
+	repaired: readonly SpecIssue[],
+	left: readonly SpecIssue[],
+): { readonly fixed: SpecIssue[]; readonly left: SpecIssue[] } {
+	const renames = renamesOf(repaired);
+	const text = (value: string) =>
+		renames.reduce(
+			(result, { from, to }) =>
+				result.replace(new RegExp(`\\b${to}\\b`, "g"), from),
+			value,
+		);
+	const keyOf = (issue: SpecIssue) => JSON.stringify([issue.code, issue.path]);
+	const known = new Map(given.map((issue) => [keyOf(issue), issue]));
+	const back = left.map((issue) => {
+		const { fix: _fix, ...rest } = issue;
+		const told = {
+			...rest,
+			path: issue.path.map((segment, index) =>
+				index === 1
+					? (renames.find(
+							({ collection, to }) =>
+								collection === issue.path[0] && to === segment,
+						)?.from ?? segment)
+					: segment,
+			),
+			message: text(issue.message),
+			...(issue.suggestion === undefined
+				? {}
+				: { suggestion: text(issue.suggestion) }),
+		};
+		const same = known.get(keyOf(told));
+		// A safe fix was tried already: the issue that stayed is told without it.
+		return same && same.fix?.safety !== "safe" ? same : told;
+	});
+	const stayed = new Set(back.map(keyOf));
+	return {
+		fixed: repaired.filter((issue) => !stayed.has(keyOf(issue))),
+		left: back,
+	};
+}
+
+/** The `name` of the declaration a tool wrote, when the repair renamed that one. */
+function writtenName(extra: Json, repaired: readonly SpecIssue[]): Json {
+	const own = renamesOf(repaired).find(
+		({ collection, from }) =>
+			from === extra.name && collection === COLLECTION_OF[extra.kind as Kind],
+	);
+	return own ? { name: own.to } : {};
+}
+
+/**
+ * Saves `spec` if it validates, once its safe fixes are applied (answered
+ * under `repaired`); otherwise reports why and writes nothing.
+ */
 export async function saveIfValid(
 	project: Project,
 	file: SpecFile,
 	spec: Spec,
 	extra: Json = {},
 ) {
-	const { issues, warnings } = await validateInProject(project, spec, file);
-	if (issues.length > 0) {
-		return {
-			written: false,
-			...checkedResult(issues, warnings),
-			hint: "Nothing was written. Fix the issues (declare what a declaration uses first) and retry.",
-			...extra,
-		};
+	let checked = await validateInProject(project, spec, file);
+	const { warnings } = checked;
+	let toWrite = spec;
+	let repaired: readonly SpecIssue[] = [];
+	if (checked.issues.length > 0) {
+		const given = await withReviewedFixes(project, file, checked.issues);
+		const repair = repairSpec(spec, given);
+		let issues = { fixed: [] as SpecIssue[], left: given };
+		if (repair.repaired.length > 0) {
+			checked = await validateInProject(project, repair.spec, file);
+			issues = issuesAsGiven(given, repair.repaired, checked.issues);
+		}
+		if (issues.left.length > 0) {
+			return {
+				written: false,
+				...checkedResult([...issues.fixed, ...issues.left], warnings),
+				hint: `Nothing was written. Fix the issues (declare what a declaration uses first) and retry.${
+					issues.fixed.length > 0
+						? ' Leave those whose `fix` is "safe": the next write applies it.'
+						: ""
+				}`,
+				...extra,
+			};
+		}
+		toWrite = repair.spec;
+		repaired = repair.repaired;
 	}
-	await writeSpec(project, spec, file);
+	await writeSpec(project, toWrite, file);
 	// The change is the extended spec's own valid state: it is written, and
 	// what it breaks in the specs that extend it is reported.
 	const broken = await dependentIssues(project, file);
 	return {
 		written: true,
 		path: file.path,
-		...checkedResult(broken, warnings),
+		...checkedResult(broken, checked.warnings),
 		...(broken.length > 0 ? { note: brokenNote(file) } : {}),
+		...(repaired.length > 0 ? { repaired } : {}),
 		...extra,
+		...writtenName(extra, repaired),
 	};
 }
 

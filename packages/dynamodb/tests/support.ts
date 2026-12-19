@@ -13,7 +13,9 @@ import {
 	QueryCommand,
 	ScanCommand,
 	TransactWriteCommand,
+	UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
+import { assertUsed, meets, updated } from "./expressions";
 
 /** DynamoDB Local, when `DYNAMODB_ENDPOINT` is set (see the README of the package). */
 export const endpoint = process.env.DYNAMODB_ENDPOINT;
@@ -130,11 +132,11 @@ export function recordingClient(responder: Responder = () => ({})) {
 
 /**
  * A DynamoDB with just enough behavior for the layout of the provider: tables
- * of items by `pk` and `sk`, `Get`, `BatchGet`, `Query` by partition, `Scan`,
- * `Put`, `Delete` and transactions, where `attribute_not_exists(pk)` and
- * `attribute_exists(pk)` are the only conditions it checks (a failed one
- * cancels the whole transaction as DynamoDB does). It counts the commands
- * it got by name.
+ * of items by `pk` and `sk`, `Get`, `BatchGet`, `Query` (of the table or of a
+ * GSI, page by page), `Scan`, `Put`, `Delete`, `Update` and transactions,
+ * with their expressions evaluated (`expressions.ts`): a failed condition
+ * cancels the whole transaction as DynamoDB does. Each command runs at once,
+ * so two never conflict. It counts the commands it got by name.
  */
 export function miniDynamo(seed: Record<string, readonly Item[]> = {}) {
 	const tables = new Map<string, Map<string, Item>>();
@@ -151,16 +153,12 @@ export function miniDynamo(seed: Record<string, readonly Item[]> = {}) {
 		for (const item of items) tableOf(name).set(keyOf(item), item);
 	const counts: Record<string, number> = {};
 
-	const failsCondition = (
-		table: Map<string, Item>,
-		key: { pk?: unknown; sk?: unknown },
-		expression: string | undefined,
-	) => {
-		if (expression === undefined) return false;
-		const exists = table.has(keyOf(key));
-		if (expression.includes("attribute_not_exists(pk)") && exists) return true;
-		if (expression.includes("attribute_exists(pk)") && !exists) return true;
-		return false;
+	/** Whether the condition of `input`, a write of the item at `key`, fails. */
+	const failsCondition = (input: Record<string, any>, key: Item): boolean => {
+		assertUsed(input);
+		if (input.ConditionExpression === undefined) return false;
+		const item = tableOf(input.TableName).get(keyOf(key));
+		return !meets(item, input.ConditionExpression, input);
 	};
 	const cancel = (reasons: boolean[]) =>
 		Object.assign(new Error("Transaction cancelled."), {
@@ -180,7 +178,9 @@ export function miniDynamo(seed: Record<string, readonly Item[]> = {}) {
 		counts[name] = (counts[name] ?? 0) + 1;
 		const input = (command as { input: Record<string, any> }).input;
 		if (command instanceof GetCommand) {
-			return { Item: tableOf(input.TableName).get(keyOf(input.Key)) };
+			return {
+				Item: structuredClone(tableOf(input.TableName).get(keyOf(input.Key))),
+			};
 		}
 		if (command instanceof BatchGetCommand) {
 			const responses: Record<string, Item[]> = {};
@@ -189,44 +189,84 @@ export function miniDynamo(seed: Record<string, readonly Item[]> = {}) {
 					.map((key) => tableOf(table).get(keyOf(key)))
 					.filter((item): item is Item => item !== undefined);
 			}
-			return { Responses: responses };
+			return { Responses: structuredClone(responses) };
 		}
 		if (command instanceof QueryCommand) {
-			const values = Object.values(input.ExpressionAttributeValues ?? {});
+			assertUsed(input);
+			const [pk, sk] = input.IndexName
+				? [`${input.IndexName}pk`, `${input.IndexName}sk`]
+				: ["pk", "sk"];
+			const order = (item: Item) => Buffer.from(String(item[sk]));
+			const backward = input.ScanIndexForward === false;
+			const compare = (a: Item, b: Item) =>
+				Buffer.compare(order(a), order(b)) * (backward ? -1 : 1);
+			const start = input.ExclusiveStartKey as Item | undefined;
 			const items = [...tableOf(input.TableName).values()]
-				.filter((item) => values.includes(item.pk))
-				.sort((a, b) => (String(a.sk) < String(b.sk) ? -1 : 1));
-			const limit = input.Limit as number | undefined;
-			return { Items: limit === undefined ? items : items.slice(0, limit) };
+				.filter(
+					(item) =>
+						item[pk] !== undefined &&
+						meets(item, input.KeyConditionExpression, input) &&
+						(start === undefined || compare(item, start) > 0),
+				)
+				.sort(compare);
+			const limit = (input.Limit as number | undefined) ?? items.length;
+			const page = items.slice(0, limit);
+			const last = page.at(-1);
+			return {
+				Items: structuredClone(page),
+				Count: page.length,
+				...(items.length > limit && last !== undefined
+					? {
+							LastEvaluatedKey: {
+								pk: last.pk,
+								sk: last.sk,
+								[pk]: last[pk],
+								[sk]: last[sk],
+							},
+						}
+					: {}),
+			};
 		}
 		if (command instanceof ScanCommand) {
 			return { Items: [...tableOf(input.TableName).values()] };
 		}
 		if (command instanceof PutCommand) {
 			const table = tableOf(input.TableName);
-			if (failsCondition(table, input.Item, input.ConditionExpression))
-				throw conditional();
+			if (failsCondition(input, input.Item)) throw conditional();
 			table.set(keyOf(input.Item), input.Item);
 			return {};
 		}
 		if (command instanceof DeleteCommand) {
 			const table = tableOf(input.TableName);
-			if (failsCondition(table, input.Key, input.ConditionExpression))
-				throw conditional();
+			if (failsCondition(input, input.Key)) throw conditional();
 			table.delete(keyOf(input.Key));
 			return {};
+		}
+		if (command instanceof UpdateCommand) {
+			if (failsCondition(input, input.Key)) throw conditional();
+			const table = tableOf(input.TableName);
+			const item = updated(
+				table.get(keyOf(input.Key)) ?? input.Key,
+				input.UpdateExpression,
+				input,
+			);
+			table.set(keyOf(item), item);
+			return { Attributes: item };
 		}
 		if (command instanceof TransactWriteCommand) {
 			const items = input.TransactItems as Record<string, any>[];
 			const failed = items.map((item) => {
 				const part = item.Put ?? item.Delete ?? item.ConditionCheck;
-				const key = item.Put ? item.Put.Item : part.Key;
-				return failsCondition(
-					tableOf(part.TableName),
-					key,
-					part.ConditionExpression,
-				);
+				return failsCondition(part, item.Put ? part.Item : part.Key);
 			});
+			const keys = items.map((item) => {
+				const part = item.Put ?? item.Delete ?? item.ConditionCheck;
+				return `${part.TableName}\u0000${keyOf(item.Put ? part.Item : part.Key)}`;
+			});
+			if (new Set(keys).size !== keys.length)
+				throw new Error(
+					"A transaction cannot have two operations on one item.",
+				);
 			if (failed.some(Boolean)) throw cancel(failed);
 			for (const item of items) {
 				if (item.Put)

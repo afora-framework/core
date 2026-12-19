@@ -18,7 +18,7 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { readCalls, replay } from "../scripts/replay.ts";
+import { readCalls, repairsOf, replay } from "../scripts/replay.ts";
 import { collect, sandboxed, sandboxUser } from "../scripts/sandbox.ts";
 import { type Db, isDb } from "../scripts/storage.ts";
 import { USAGE_FILE, type UsageReport } from "../scripts/usage.ts";
@@ -74,6 +74,8 @@ export interface RunMeta {
 	readonly durationMs?: number;
 	/** The version of afora the run was made with (`"aforaVersion"`), when it says. */
 	readonly aforaVersion?: string;
+	/** Whether the server of the run repaired the specs it wrote (`"repairs"`), when it says. */
+	readonly repairs?: boolean;
 	/** The estimated cost of the run in US dollars (`"costUsd"`), when it records its usage. */
 	readonly costUsd?: number;
 	/** The cost of each tool call, from the run's usage.json, when it has one. */
@@ -152,6 +154,7 @@ export async function metaOf(dir: string): Promise<RunMeta> {
 		...(typeof json.aforaVersion === "string"
 			? { aforaVersion: json.aforaVersion }
 			: {}),
+		...(typeof json.repairs === "boolean" ? { repairs: json.repairs } : {}),
 		...(typeof json.costUsd === "number" ? { costUsd: json.costUsd } : {}),
 		...(await toolCostsOf(dir)),
 		...modelCallsOf(json.usage),
@@ -465,7 +468,10 @@ export async function evaluateAfora(
 		await within(
 			timeoutMs,
 			"The replay",
-			replay(await readCalls(calls), dir, { db: meta.db }),
+			replay(await readCalls(calls), dir, {
+				db: meta.db,
+				repairs: repairsOf(meta),
+			}),
 		);
 		const left = Math.max(1_000, timeoutMs - (Date.now() - started));
 		const { checks, passed } = await checkInProcess(
