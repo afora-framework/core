@@ -3,7 +3,12 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as core from "@afora/core";
 import { statusOf } from "../../../src/core/output/status";
-import type { CodegenOptions, ResolvedSpec, Spec } from "../src";
+import type {
+	CodegenOptions,
+	ProviderCatalogEntry,
+	ResolvedSpec,
+	Spec,
+} from "../src";
 import {
 	deriveSpec,
 	generate,
@@ -12,6 +17,7 @@ import {
 	validateSpec,
 } from "../src";
 import { blogSpec, quickstartSpec, ticketSalesSpec } from "./fixtures";
+import { makeProject, removeProject } from "./project";
 
 // biome-ignore lint/suspicious/noExplicitAny: specs the tests change, and fields no type has yet
 type Draft = Record<string, any>;
@@ -195,7 +201,7 @@ describe("deriveSpec", () => {
 		});
 		expect(out.outputs.Api).toEqual({
 			pipe: [],
-			commands: ["PostCommands", "Writing"],
+			commands: ["PostCommands"],
 			statuses: { PostNotFound: 410, PostFull: 409 },
 		});
 	});
@@ -334,12 +340,27 @@ describe("derived commands", () => {
 		expect(JSON.stringify(other.commands)).toBe(JSON.stringify(out.commands));
 	});
 
-	test("a derived name never takes one of another declaration (#466)", () => {
-		const commands = commandsOf((spec) => {
-			spec.blueprints = { Postcommands: { fields: { a: "text" } } };
-			spec.services = { PostCommands2: { import: "./s.ts#s" } };
-		});
-		expect(Object.keys(commands)).toEqual(["PostCommands3"]);
+	test("a name already taken is reported, and no other is made up (#466)", () => {
+		const takers: ((spec: Draft) => void)[] = [
+			(spec) => {
+				spec.blueprints = { PostCommands: { fields: { a: "text" } } };
+			},
+			(spec) => {
+				spec.services = { PostCommands: { import: "./s.ts#s" } };
+			},
+			(spec) => {
+				spec.commands = { PostCommands: { useCases: { x: "CreatePost" } } };
+			},
+		];
+		for (const take of takers) {
+			const spec = bare(take);
+			const { spec: out, notes } = derive(spec);
+			expect((out as Draft).commands).toEqual(spec.commands);
+			expect(out.outputs?.Api?.commands).toBeUndefined();
+			expect(
+				notes.map(({ code, path }) => `${code}@${path.join(".")}`),
+			).toContain("derived_name_taken@useCases.ReadPost");
+		}
 	});
 
 	test("a use case in code goes by the repositories it declares (#466)", () => {
@@ -381,15 +402,47 @@ describe("derived commands", () => {
 		).toEqual({ createPost: "CreatePost", readPost: "ReadPost" });
 	});
 
-	test("an output does not get the commands another one lists (#466)", () => {
-		const out = derivedOf(
+	test("an open output serves derived commands only, and the notes say what it leaves out (#466)", () => {
+		const spec = bare((spec) => {
+			spec.useCases.AddAuthor = { ...limited, access: { public: true } };
+			spec.useCases.Purge = { generic: "delete", repository: "Posts" };
+			spec.useCases.Audit = { generic: "list", repository: "Posts" };
+			spec.useCases.ReadPost.dependencies.create = "CreatePost";
+			spec.commands = {
+				Maintenance: { useCases: { purge: "Purge" } },
+				Admin: { useCases: { audit: "Audit" } },
+			};
+			spec.outputs.Internal = { commands: ["Admin"], pipe: [] };
+		});
+		const { spec: out, notes } = derive(spec);
+		expect(out.outputs?.Api?.commands).toEqual([
+			"AuthorCommands",
+			"PostCommands",
+		]);
+		expect(out.outputs?.Internal?.commands).toEqual(["Admin"]);
+		expect(notes.map(({ code, path }) => `${code}@${path.join(".")}`)).toEqual([
+			"command_not_served@commands.Maintenance",
+			"internal_use_case@useCases.CreatePost",
+			"served_without_access@useCases.ReadPost",
+		]);
+	});
+
+	test("two open outputs serve the same commands, which the notes say (#466)", () => {
+		const { spec, notes } = derive(
 			bare((spec) => {
-				spec.commands = { Admin: { useCases: { create: "CreatePost" } } };
-				spec.outputs.Internal = { commands: ["Admin"], pipe: [] };
+				spec.outputs.Public = { pipe: [] };
 			}),
-		).outputs;
-		expect(out.Api.commands).toEqual(["PostCommands"]);
-		expect(out.Internal.commands).toEqual(["Admin"]);
+		);
+		expect(spec.outputs?.Api?.commands).toEqual(["PostCommands"]);
+		expect(spec.outputs?.Public?.commands).toEqual(["PostCommands"]);
+		expect(
+			notes
+				.filter(({ code }) => code === "derived_commands_shared")
+				.map(({ path }) => path),
+		).toEqual([
+			["outputs", "Api"],
+			["outputs", "Public"],
+		]);
 	});
 });
 
@@ -417,25 +470,110 @@ describe("derived transactions", () => {
 		expect(specWarnings(out as unknown as Spec)).toHaveLength(1);
 	});
 
-	test("where the runtime would refuse a transaction the warning stays (#466)", () => {
-		const two = spec((spec) => {
-			spec.repositories.Authors.provider = { import: "./db.ts#other" };
-		});
-		expect(derivedOf(two).commands.AuthorCommands.transaction).toBeUndefined();
-		expect(specWarnings(derivedOf(two) as unknown as Spec)).toHaveLength(1);
-
-		const none = spec((spec) => {
-			spec.provider = { use: "dynamodb" };
-		}) as Spec;
-		const entry = { name: "dynamodb", module: "@afora/dynamodb", export: "x" };
-		const transactionOf = (provider: typeof entry) =>
-			(deriveSpec(none, {}, { providers: [provider] }).spec as Draft).commands
-				.AuthorCommands.transaction;
-		expect(transactionOf(entry)).toBe(true);
+	test("where the provider is not known to isolate, the warning stays (#466)", () => {
+		const entry = { name: "db", module: "db", export: "db" };
+		const derivedWith = (
+			change: (spec: Draft) => void,
+			provider: ProviderCatalogEntry = entry,
+		) => {
+			const out = deriveSpec(
+				spec(change) as Spec,
+				{},
+				{ providers: [provider] },
+			).spec;
+			const transaction = out.commands?.AuthorCommands?.transaction === true;
+			expect(specWarnings(out)).toHaveLength(transaction ? 0 : 1);
+			return transaction;
+		};
+		const use = (provider: unknown) => (spec: Draft) => {
+			spec.provider = provider;
+		};
+		expect(derivedWith(use({ use: "db" }))).toBe(false);
+		expect(derivedWith(use({ import: "./db.ts#db" }))).toBe(false);
+		expect(derivedWith(use(undefined))).toBe(false);
+		const isolated = { ...entry, isolatesTransactions: true };
+		expect(derivedWith(use({ use: "db" }), isolated)).toBe(true);
 		expect(
-			transactionOf({ ...entry, transactions: false } as typeof entry),
-		).toBeUndefined();
+			derivedWith((spec) => {
+				spec.providers = { main: { use: "db" } };
+				spec.provider = "main";
+				spec.repositories.Authors.provider = "main";
+			}, isolated),
+		).toBe(true);
 	});
+
+	/** Where each repository gets its provider, and whether the command gets a transaction. */
+	const setups: [string, boolean, (spec: Draft) => void][] = [
+		["the default", true, () => {}],
+		[
+			"one in place",
+			false,
+			(spec) => {
+				spec.repositories.Authors.provider = "inMemory";
+			},
+		],
+		[
+			"one in place each",
+			false,
+			(spec) => {
+				spec.repositories.Authors.provider = { use: "inMemory" };
+				spec.repositories.Posts.provider = { use: "inMemory" };
+			},
+		],
+		[
+			"one key",
+			true,
+			(spec) => {
+				spec.providers = { main: "inMemory" };
+				spec.repositories.Authors.provider = "main";
+				spec.repositories.Posts.provider = "main";
+			},
+		],
+		[
+			"two keys",
+			false,
+			(spec) => {
+				spec.providers = { main: "inMemory", other: "inMemory" };
+				spec.provider = "main";
+				spec.repositories.Authors.provider = "other";
+			},
+		],
+		[
+			"an import",
+			false,
+			(spec) => {
+				spec.provider = { import: "../provider#provider" };
+			},
+		],
+	];
+	for (const [name, transaction, change] of setups) {
+		test(`the code of a stripped spec loads and runs, with ${name} (#466)`, async () => {
+			const out = derivedOf(
+				spec((spec) => {
+					// Apart, so that a provider of its own breaks only a transaction.
+					spec.entities.Post.fields.author = "text";
+					change(spec);
+				}),
+			);
+			expect(out.commands.AuthorCommands.transaction === true).toBe(
+				transaction,
+			);
+			const files = generate(withoutStatus(out) as Spec);
+			const dir = await makeProject(files, {
+				"src/provider.ts":
+					'import { inMemoryProvider } from "@afora/core";\nexport const provider = inMemoryProvider();\n',
+			});
+			try {
+				const { App } = await import(join(dir, "src/domain/index.ts"));
+				const result = await App.commands.AuthorCommands.execute("addAuthor", {
+					name: "Ada",
+				});
+				expect(result.value.author.name).toBe("Ada");
+			} finally {
+				await removeProject(dir);
+			}
+		});
+	}
 });
 
 describe("a spec that extends another", () => {
@@ -531,11 +669,11 @@ const strip = (spec: Draft): Draft => {
  * - the `actions` of a repository that declares one nothing in the spec uses,
  *   or that code is given;
  * - the commands, whose names the author chose, and the `commands` of an
- *   output that does not list every one of them;
+ *   output, which serves a declared command only when it lists it;
  * - the statuses of core exceptions, which the runtime gives anyway and
  *   `deriveSpec` does not write.
- * Nothing about the order of a list is kept: a set of actions or of commands
- * means the same in any order, so `canonical` sorts both sides.
+ * The order of `actions` and `relations` is not kept: a set of them means the
+ * same in any order, so `canonical` sorts both sides.
  */
 const minimize = (spec: Draft): Draft => {
 	const out = strip(spec);
@@ -554,9 +692,6 @@ const minimize = (spec: Draft): Draft => {
 		if (core.length > 0) {
 			out.outputs[name].statuses = Object.fromEntries(core);
 		}
-		if (sameSet(output.commands, Object.keys(spec.commands ?? {}))) {
-			delete out.outputs[name].commands;
-		}
 	}
 	return out;
 };
@@ -566,9 +701,6 @@ const canonical = (spec: Draft): Draft => {
 	for (const repository of Object.values<Draft>(out.repositories ?? {})) {
 		repository.actions.sort();
 		repository.relations?.sort();
-	}
-	for (const output of Object.values<Draft>(out.outputs ?? {})) {
-		output.commands.sort();
 	}
 	return out;
 };

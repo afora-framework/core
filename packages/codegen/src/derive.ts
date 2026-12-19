@@ -4,11 +4,11 @@
  * transaction they need and the statuses of its exceptions. A value the spec
  * gives is never changed, and a spec valid without derivation gets nothing.
  */
-import { catalog, genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
+import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { fieldsOfDecl, parentRepositoriesOf, typesIn } from "./graph";
 import type { Field } from "./model";
 import { isImportObject } from "./provider";
-import { type Decl, type Scope, scopeOf } from "./scope";
+import { type Decl, issue, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
 import {
 	COLLECTIONS,
@@ -19,6 +19,7 @@ import {
 	KIND_OF,
 	type ResolvedSpec,
 	type Spec,
+	type SpecIssue,
 } from "./spec/types";
 import { specWarnings } from "./spec-warnings";
 import { isContractUseCase, isGeneric } from "./use-case";
@@ -42,9 +43,10 @@ function withValue(target: unknown, path: Path, value: unknown): unknown {
 	return { ...base, [key]: withValue(held, rest, value) };
 }
 
-/** The spec as it is filled in, and what was filled in. */
+/** The spec as it is filled in, what was filled in and what the author should know of it. */
 class Draft {
 	readonly derived: DerivedValue[] = [];
+	readonly notes: SpecIssue[] = [];
 
 	constructor(
 		public spec: Json,
@@ -420,33 +422,42 @@ function repositoriesReached(
 }
 
 /**
- * Whether a command over `useCases` may ask for a transaction: `commandOf`
- * refuses one whose repositories name different providers, or one whose
- * provider has none (`"transactions": false` in its catalog entry).
+ * Whether `transaction: true` on a command over `useCases` holds what a use
+ * case read until it writes: their repositories must share one instance of a
+ * provider known to isolate its transactions (`inMemory`, or one whose
+ * catalog entry says `isolatesTransactions`). The generated code makes an
+ * instance per provider written in place, so only the default of the
+ * application and a key of `providers` are shared. Of any other provider (an
+ * import, an inherited repository) nothing is known, and the warning stays.
  */
-function mayTransact(
+function isolates(
 	useCases: readonly string[],
 	scope: Scope,
 	spec: Json,
 	options: CodegenOptions,
 ): boolean {
-	const providers = new Map<string, unknown>();
+	const instances = new Map<string, unknown>();
 	for (const repository of repositoriesReached(useCases, scope)) {
-		const provider = repository.spec.provider ?? spec.provider;
-		providers.set(JSON.stringify(provider ?? null), provider);
+		if (!isOwn(repository)) return false;
+		const own = repository.spec.provider;
+		const given = own ?? spec.provider;
+		const named =
+			typeof given === "string" ? scope.providerKeys.get(given) : undefined;
+		const instance =
+			named !== undefined
+				? `providers.${named.key}`
+				: own === undefined
+					? "provider"
+					: `repositories.${repository.name}`;
+		instances.set(instance, named === undefined ? given : named.spec);
 	}
-	if (providers.size > 1) return false;
-	const [given] = providers.values();
-	const provider =
-		typeof given === "string"
-			? (scope.providerKeys.get(given)?.spec ?? given)
-			: given;
+	if (instances.size !== 1) return false;
+	const [provider] = instances.values();
 	const name = isObject(provider) ? provider.use : provider;
-	const entry: object | undefined = options.providers?.find(
-		(known) => known.name === name,
-	);
 	return (
-		(entry as { transactions?: unknown } | undefined)?.transactions !== false
+		name === "inMemory" ||
+		options.providers?.find((entry) => entry.name === name)
+			?.isolatesTransactions === true
 	);
 }
 
@@ -454,9 +465,10 @@ function mayTransact(
  * The commands of an output that leaves `commands` out, which no valid spec
  * did before they were derived: without such an output, use cases in no
  * command stay so. Every own use case that no command holds goes to
- * `<Entity>Commands`, or `AppCommands` when it is about no one entity. One
- * that others call and that has no `route` is internal, and a contract runs
- * nothing: both are left out.
+ * `<Entity>Commands`, or `AppCommands` when it is about no one entity, and
+ * the output serves those commands only: nothing the author declared and did
+ * not list. What is left out, or served with no `access` nor `route`, is in
+ * the notes.
  */
 function deriveCommands(
 	draft: Draft,
@@ -470,6 +482,21 @@ function deriveCommands(
 	if (open.length === 0 || (commands !== undefined && !isObject(commands))) {
 		return;
 	}
+	const note = (path: Path, code: string, message: string): void => {
+		draft.notes.push(issue(path, code, message));
+	};
+
+	const listed = new Set(
+		outputs.flatMap(({ spec }) => stringsOf(spec.commands)),
+	);
+	for (const { name } of declsOf(before, "command").filter(isOwn)) {
+		if (listed.has(name)) continue;
+		note(
+			["commands", name],
+			"command_not_served",
+			`No output lists the command "${name}", and an output without "commands" serves only derived ones. List it in the "commands" of an output to serve it.`,
+		);
+	}
 
 	const useCases = declsOf(before, "useCase");
 	const held = new Set(
@@ -482,30 +509,41 @@ function deriveCommands(
 		if (!isOwn(useCase) || isContractUseCase(useCase) || held.has(name)) {
 			continue;
 		}
-		if (internal.has(name) && spec.route === undefined) continue;
-		// No entity is named "App": the name is reserved.
-		const group = entityOf(useCase, before) ?? "App";
-		groups.set(group, [...(groups.get(group) ?? []), name]);
-	}
-
-	const taken = new Set(
-		[
-			...before.decls.keys(),
-			...before.serviceNames.keys(),
-			...catalog().reservedDeclarationNames,
-		].map((name) => name.toLowerCase()),
-	);
-	const derived = new Map<string, readonly string[]>();
-	for (const group of [...groups.keys()].sort(byName)) {
-		let name = `${group}Commands`;
-		for (let count = 2; taken.has(name.toLowerCase()); count++) {
-			name = `${group}Commands${count}`;
+		if (internal.has(name) && spec.route === undefined) {
+			note(
+				["useCases", name],
+				"internal_use_case",
+				`"${name}" is called by another use case and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
+			);
+			continue;
 		}
-		taken.add(name.toLowerCase());
-		const names = (groups.get(group) ?? []).sort(byName);
-		derived.set(name, names);
+		// No entity is named "App": the name is reserved.
+		const command = `${entityOf(useCase, before) ?? "App"}Commands`;
+		// Another name would move the path of its operations, so none is made up.
+		if (before.decls.has(command) || before.serviceNames.has(command)) {
+			note(
+				["useCases", name],
+				"derived_name_taken",
+				`"${name}" would be served by "${command}", a name the spec already uses, so it is not served. Put it in a command, or rename "${command}".`,
+			);
+			continue;
+		}
+		if (spec.access === undefined && spec.route === undefined) {
+			note(
+				["useCases", name],
+				"served_without_access",
+				`"${name}" is served as "${command}.${operationOf(name)}" and has neither "access" nor "route". Say who may call it in "access".`,
+			);
+		}
+		groups.set(command, [...(groups.get(command) ?? []), name]);
+	}
+	if (groups.size === 0) return;
+
+	const derived = [...groups.keys()].sort(byName);
+	for (const command of derived) {
+		const names = (groups.get(command) ?? []).sort(byName);
 		draft.set(
-			["commands", name],
+			["commands", command],
 			{
 				useCases: Object.fromEntries(
 					names.map((useCase) => [operationOf(useCase), useCase]),
@@ -520,7 +558,7 @@ function deriveCommands(
 	for (const { path, code } of specWarnings(draft.spec, extended, options)) {
 		if (code !== "read_then_write_without_transaction") continue;
 		const [, command, , operation] = path as string[];
-		const useCase = derived
+		const useCase = groups
 			.get(command as string)
 			?.find((name) => operationOf(name) === operation);
 		if (useCase === undefined) continue;
@@ -530,26 +568,24 @@ function deriveCommands(
 		]);
 	}
 	for (const [command, from] of unsafe) {
-		if (mayTransact(derived.get(command) ?? [], scope, draft.spec, options)) {
+		if (isolates(groups.get(command) ?? [], scope, draft.spec, options)) {
 			draft.set(["commands", command, "transaction"], true, from);
 		}
 	}
 
-	// A command another output lists is served there, and only there.
-	const listed = new Set(
-		outputs.flatMap(({ spec }) => stringsOf(spec.commands)),
-	);
-	const served = declsOf(scope, "command")
-		.filter((decl) => isOwn(decl) && !listed.has(decl.name))
-		.map((decl) => decl.name)
-		.sort(byName);
-	if (served.length === 0) return;
 	for (const { name } of open) {
 		draft.set(
 			["outputs", name, "commands"],
-			served,
-			served.map((command) => ["commands", command]),
+			derived,
+			derived.map((command) => ["commands", command]),
 		);
+		if (open.length > 1) {
+			note(
+				["outputs", name],
+				"derived_commands_shared",
+				`"${name}" and ${open.length - 1} more output(s) leave "commands" out, so each serves every derived command. List the "commands" of each to tell them apart.`,
+			);
+		}
 	}
 }
 
@@ -596,8 +632,12 @@ function deriveStatuses(draft: Draft): void {
  *   repositories related to it, unless code is given the repository;
  * - the `commands` of an output that names none, one `<Entity>Commands` per
  *   entity, with `transaction: true` where
- *   `read_then_write_without_transaction` would be a warning;
+ *   `read_then_write_without_transaction` would be a warning and the provider
+ *   is known to isolate;
  * - the `statuses` of an output, from the `status` of the exceptions.
+ *
+ * `notes` says what the author should know of the commands derived: what they
+ * leave out, and what they serve with no `access`.
  *
  * What the spec gives always wins. It is pure, changes nothing of its input
  * and never throws: what it cannot read stays as it was, for `validateSpec`
@@ -609,16 +649,17 @@ export function deriveSpec(
 	extended: Readonly<Record<string, ResolvedSpec>> = {},
 	options: CodegenOptions = {},
 ): DerivedSpec {
-	if (!isObject(spec)) return { spec, derived: [] };
+	if (!isObject(spec)) return { spec, derived: [], notes: [] };
 	try {
 		const draft = new Draft(spec as unknown as Json, extended);
 		deriveRelations(draft);
 		deriveActions(draft);
 		deriveCommands(draft, extended, options);
 		deriveStatuses(draft);
-		return { spec: draft.spec as unknown as Spec, derived: draft.derived };
+		const { derived, notes } = draft;
+		return { spec: draft.spec as unknown as Spec, derived, notes };
 	} catch {
 		// A spec it cannot read is the validator's to report.
-		return { spec, derived: [] };
+		return { spec, derived: [], notes: [] };
 	}
 }

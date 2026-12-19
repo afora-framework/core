@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `deriveSpec(spec, extended?, options?)` (#466) fills in what a spec leaves out and its declarations already say: the `actions` and `relations` of the repositories, the `commands` of an output that names none, their `transaction` and the `statuses` of the exceptions, each with where it came from. Nothing calls it yet, and a spec valid in 27.1 derives nothing. See the [README](README.md#api).
+- `deriveSpec(spec, extended?, options?)` (#466) fills in what a spec leaves out and its declarations already say: the `actions` and `relations` of the repositories, the `commands` of an output that names none, their `transaction` and the `statuses` of the exceptions, each with where it came from, and `notes` on what the derived commands leave out. A provider of the catalog takes `isolatesTransactions`. Nothing calls it yet, and a spec valid in 27.1 derives nothing. See the [README](README.md#api).
 
 ## 27.1.0-rc.1 — 2026-12-15
 
