@@ -53,9 +53,13 @@ export function eventFromStored(
 	) {
 		return undefined;
 	}
-	const whole =
-		typeof entity === "string"
-			? { ...event, entity: JSON.parse(entity) as JsonValue }
-			: event;
-	return { topic, event: whole as PublishedEvent };
+	if (typeof entity !== "string") {
+		return { topic, event: event as PublishedEvent };
+	}
+	try {
+		const whole = { ...event, entity: JSON.parse(entity) as JsonValue };
+		return { topic, event: whole as PublishedEvent };
+	} catch {
+		return undefined;
+	}
 }

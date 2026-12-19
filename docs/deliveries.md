@@ -52,7 +52,7 @@ export async function tick() {
 
 A delivery the store refuses to claim is logged with its id and left alone for 10 seconds, and the others go on. `drain` then rejects with the first failure of the store, once what was running ends; a worker logs it and goes on.
 
-A stored row that cannot be read, such as one a newer version wrote, stays where it is: it is logged once in each process as `delivery-unreadable`, with its id when the provider could give it, and the rest of the queue goes on. `drain` does not reject for it.
+A stored row that cannot be read, such as one a newer version wrote, stays where it is: it is logged once in each process as `delivery-unreadable`, with its id when the provider could give it, and the rest of the queue goes on. `drain` does not reject for it, and it does not count for `more`. Once repaired it is delivered, though a process that knows it may take a minute to look again, or longer when there are many.
 
 Do not call `drain` inside a transaction, such as the one of a command. With a provider that runs one transaction at a time, as `inMemoryProvider` does, the pass waits for the transaction and the transaction for the pass, and neither ends. afora cannot detect it.
 
@@ -60,7 +60,7 @@ Several processes may run at once, with no coordinator: each delivery is claimed
 
 ### Stopping
 
-`await app.stop()` stops the worker first: it claims nothing more, waits up to 25 seconds for what runs, then closes the providers. `app.deliveries.stop({ grace })` does only the first part, with a wait of your own. What is still running after that is not cancelled; its delivery is claimed again when its lease ends. While the application stops, `app.deliveries.start()` and `drain()` throw; `app.start()` waits for the stop and then starts it again.
+`await app.stop()` stops the worker first: it claims nothing more, waits up to 25 seconds for what runs, then closes the providers. `app.deliveries.stop({ grace })` does only the first part, with a wait of your own. What is still running after that is not cancelled; its delivery is claimed again when its lease ends. While the application stops, `app.deliveries.start()` and `drain()` throw `InvalidDeliveryRequest`: catch it where a shutdown can meet them, such as a cron that calls `drain()`. `app.start()` waits for the stop and then starts it again.
 
 ## At least once
 

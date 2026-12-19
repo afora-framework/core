@@ -2479,7 +2479,10 @@ export function applicationOf<
 		started = true;
 	};
 
-	const stopApplication = async (wasStarting: Promise<unknown> | undefined) => {
+	const stopApplication = async (
+		wasStarting: Promise<unknown> | undefined,
+		end: () => void,
+	) => {
 		try {
 			// First, while the providers it marks its deliveries in are open.
 			if (delivery !== undefined) await deliveries.stop();
@@ -2499,6 +2502,7 @@ export function applicationOf<
 		} finally {
 			// Before its promise settles, so that who awaited it finds it ended.
 			if (--stops === 0) stopping = undefined;
+			end();
 		}
 	};
 
@@ -2854,9 +2858,14 @@ export function applicationOf<
 			const wasStarting = starting;
 			starting = undefined;
 			stops++;
-			const stop = stopApplication(wasStarting);
-			stopping = stops === 0 ? undefined : Promise.allSettled([stopping, stop]);
-			return stop;
+			// Not made of the promise it returns: a failure that nobody awaits
+			// stays an unhandled rejection.
+			let end = () => {};
+			const ended = new Promise<void>((resolve) => {
+				end = resolve;
+			});
+			stopping = Promise.all([stopping, ended]);
+			return stopApplication(wasStarting, end);
 		},
 		get(declaration: unknown) {
 			if (isEnvironment(declaration)) {

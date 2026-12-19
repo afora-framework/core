@@ -582,9 +582,11 @@ export function deliveryContract(
 			};
 			const engine = engineOf(handle, {
 				repository: overriding(Deliveries, {
-					findById: async (id) => {
-						if (id === second || id === fourth) throw new Error("no answer");
-						return Deliveries.findById(id);
+					update: async (row) => {
+						if (row.id === second || row.id === fourth) {
+							throw new Error("no answer");
+						}
+						return Deliveries.update(row as never);
 					},
 				}),
 			});

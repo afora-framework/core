@@ -6,7 +6,7 @@ import { RepositoryEntityNotFound } from "../repository/exceptions";
 import { endSpan, failSpan, runInSpan, startSpan } from "../tracing/tracing";
 import { InvalidDeliveryRequest } from "./engine-exceptions";
 import { DeliveryRejected } from "./exceptions";
-import { isUnreadable, readDeliveries, type UnreadableDelivery } from "./read";
+import { deliveryReaderOf, type UnreadableDelivery } from "./read";
 import type {
 	DeliveryMessage,
 	DeliveryStatus,
@@ -172,8 +172,6 @@ export function deliveryEngineOf(
 	const held = new Map<string, Claimed>();
 	/** Until when a delivery that could not be claimed is left alone, by id. */
 	const refused = new Map<string, number>();
-	/** How many rows the last read of a queue in a status could not read. */
-	const unread = new Map<string, number>();
 	/** The rows the log says already that cannot be read. */
 	const reported = new Set<string>();
 	/** Replaced by `stop`: the passes of the one before claim nothing more. */
@@ -301,28 +299,7 @@ export function deliveryEngineOf(
 		});
 	};
 
-	/**
-	 * The oldest `count` rows of `queue` in `status`, past as many as could not
-	 * be read last time, so that those never fill a read.
-	 */
-	const read = async (queue: string, status: DeliveryStatus, count = BATCH) => {
-		const key = `${status} ${queue}`;
-		const expected = unread.get(key) ?? 0;
-		const { rows, unreadable } = await readDeliveries(repository, {
-			queue,
-			status,
-			limit: count + expected,
-			expected,
-		});
-		for (const each of unreadable) reportUnreadable(queue, status, each);
-		unread.set(key, unreadable.length);
-		return {
-			rows,
-			unreadable: unreadable.length,
-			/** Whether more were unreadable than it left room for. */
-			crowded: unreadable.length > expected,
-		};
-	};
+	const reader = deliveryReaderOf(repository, reportUnreadable);
 
 	/** When a delivery that ends now can be removed. */
 	const removableAt = (): string => iso(currentTime() + retention);
@@ -354,9 +331,10 @@ export function deliveryEngineOf(
 			await openNext(row);
 			return true;
 		} catch (error) {
-			if (isUnreadable(error)) {
-				reportUnreadable(row.queue, "held", { error, id: row.next });
-			} else storeFailed(pass, row.queue, error, row.next);
+			const id = row.next as string;
+			if (await reader.isUnreadable(id, error)) {
+				reportUnreadable(row.queue, "held", { error, id });
+			} else storeFailed(pass, row.queue, error, id);
 			return false;
 		}
 	};
@@ -541,11 +519,13 @@ export function deliveryEngineOf(
 			const seen = places.opened;
 			// Past those this process leaves alone, so that they never fill a read.
 			forget();
-			const { rows, unreadable, crowded } = await read(
+			const rows = await reader.read({
 				queue,
-				"pending",
-				BATCH + held.size + refused.size,
-			);
+				status: "pending",
+				count: BATCH + held.size + refused.size,
+				passed: ({ dueAt }) => dueAt > now,
+				halted: pass.halted,
+			});
 			const future = rows.findIndex(({ dueAt }) => dueAt > now);
 			const due = future === -1 ? rows : rows.slice(0, future);
 			let moved = 0;
@@ -595,8 +575,11 @@ export function deliveryEngineOf(
 				);
 			}
 			if (places.opened !== seen) continue;
-			if (due.length + (future === -1 ? unreadable : 0) < BATCH) return;
-			if (crowded) continue;
+			if (due.length < BATCH) {
+				// Short because it was told to stop, or because there are no more.
+				if (pass.halted()) break;
+				return;
+			}
 			// A full read with nothing to claim is of rows others took, or late:
 			// reading it again now would give the same, but there may be more.
 			if (moved === 0 && failed === 0) {
@@ -608,70 +591,68 @@ export function deliveryEngineOf(
 	};
 
 	/**
-	 * Lets the next of the chain of an ended `row` go, which failed when it
-	 * ended; `false` when it fails again.
+	 * Goes through the deliveries of `queue` that ended, in `status`: lets go
+	 * what still waits for one, and removes those that are done and whose
+	 * retention is over.
 	 */
-	const release = async (
+	const cleanEnded = async (
 		pass: Pass,
-		row: DeliveryRow,
-		dueAt: string,
-	): Promise<boolean> => {
-		if (!(await letNextGo(pass, row))) return false;
-		row.change.dueAt(dueAt);
-		row.change.claimedBy(undefined);
-		try {
-			await store(row);
-			return true;
-		} catch (error) {
-			storeFailed(pass, row.queue, error, row.id);
-			return false;
-		}
-	};
-
-	/**
-	 * Lets go what still waits for a delivery that ended, and removes the
-	 * finished deliveries of `queue` whose retention is over.
-	 */
-	const clean = async (pass: Pass, queue: string): Promise<void> => {
+		queue: string,
+		status: "done" | "dead",
+	): Promise<void> => {
 		const now = iso(pass.now);
-		for (const row of (await read(queue, "dead")).rows) {
-			// Those that owe their next are the oldest.
-			if (row.claimedBy === undefined || pass.halted()) break;
-			await release(pass, row, iso(currentTime()));
-		}
-		/** Those that owe it still, left for the next pass. */
+		const passed = (row: DeliveryRow) =>
+			status === "done" ? row.dueAt > now : row.claimedBy === undefined;
+		/** Those whose next cannot be let go yet, left for the next pass. */
 		const owing = new Set<string>();
 		while (!pass.halted()) {
-			const seen = owing.size;
-			const { rows, unreadable, crowded } = await read(
+			const count = BATCH + owing.size;
+			const rows = await reader.read({
 				queue,
-				"done",
-				BATCH + seen,
-			);
-			const over = rows.filter(({ dueAt }) => dueAt <= now);
-			let removed = 0;
-			let released = 0;
-			for (const row of over) {
+				status,
+				count,
+				passed,
+				halted: pass.halted,
+			});
+			const before = owing.size;
+			let moved = 0;
+			for (const row of rows) {
+				if (passed(row)) return;
 				if (owing.has(row.id)) continue;
-				if (row.claimedBy !== undefined) {
-					if (await release(pass, row, removableAt())) released++;
-					else owing.add(row.id);
-					continue;
-				}
 				try {
+					if (row.claimedBy !== undefined) {
+						if (!(await letNextGo(pass, row))) {
+							owing.add(row.id);
+							continue;
+						}
+						// One that was discarded meanwhile has a date of its own.
+						if (status === "dead" || Date.parse(row.dueAt) === 0) {
+							row.change.dueAt(
+								status === "dead" ? iso(currentTime()) : removableAt(),
+							);
+							row.change.claimedBy(undefined);
+							await store(row);
+							moved++;
+							continue;
+						}
+					}
 					await repository.delete(row);
-					removed++;
+					pass.report.removed++;
+					moved++;
 				} catch (error) {
 					// Unless another worker removed it.
 					if (!isStale(error)) storeFailed(pass, queue, error, row.id);
 				}
 			}
-			pass.report.removed += removed;
-			if (over.length < rows.length) return;
-			if (rows.length + unreadable < BATCH) return;
-			if (removed + released === 0 && owing.size === seen && !crowded) return;
+			if (rows.length < count) return;
+			if (moved === 0 && owing.size === before) return;
 		}
 		pass.report.more = true;
+	};
+
+	const clean = async (pass: Pass, queue: string): Promise<void> => {
+		await cleanEnded(pass, queue, "dead");
+		await cleanEnded(pass, queue, "done");
 	};
 
 	const passOf = (halted: () => boolean): Pass => ({

@@ -373,6 +373,33 @@ describe("providerFrom", () => {
 		expect(log.filter((line) => line.startsWith("closed"))).toHaveLength(3);
 	});
 
+	test("a stop that fails and nobody awaits is an unhandled rejection (#484)", async () => {
+		// In a process of its own: this one would fail with it.
+		const script = `
+			import { applicationOf, inMemoryProvider } from ${JSON.stringify(Bun.fileURLToPath(new URL("../../index.ts", import.meta.url)))};
+			process.on("unhandledRejection", (error) => console.log("unhandled: " + error.message));
+			const app = applicationOf({
+				name: "silent",
+				provider: {
+					...inMemoryProvider(),
+					close: async () => {
+						throw new Error("cannot close");
+					},
+				},
+			});
+			await app.start();
+			void app.stop();
+			await app.start();
+			await new Promise((resolve) => setImmediate(resolve));
+		`;
+		const child = Bun.spawn([process.execPath, "-e", script], {
+			stdout: "pipe",
+		});
+		expect(await new Response(child.stdout).text()).toBe(
+			"unhandled: cannot close\n",
+		);
+	});
+
 	test("a start after a stop that failed starts (#484)", async () => {
 		let closes = 0;
 		const app = applicationOf({

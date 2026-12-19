@@ -7,6 +7,7 @@ import { memoryTracer } from "../tracing/tracing";
 import { DEFAULT_ATTEMPTS } from "./backoff";
 import { deliveryEngineOf } from "./engine";
 import { InvalidDeliveryRequest } from "./engine-exceptions";
+import { DeliveryRejected } from "./exceptions";
 import { publishTargetOf } from "./publish";
 import type {
 	DeliveryDraft,
@@ -341,14 +342,20 @@ describe("drain", () => {
 						})),
 					)
 				).map(({ id }) => id);
-			for (const id of await write(3)) bad.add(id);
+			const refused = await write(120);
+			for (const id of refused) bad.add(id);
 			clock.advance(1);
 			await write(60);
-			expect((await engine.drain({ queues: ["events"] })).done).toBe(60);
+			const first = await engine.drain({ queues: ["events"] });
+			expect([first.done, first.more]).toEqual([60, false]);
 			reads = 0;
-			await engine.drain({ queues: ["events"] });
-			// The bad ones are the oldest: it finds its way around them at once.
-			expect(reads).toBeLessThan(12);
+			expect((await engine.drain({ queues: ["events"] })).more).toBe(false);
+			// It knows where they end: one read to see that they are still there
+			// and that the store answers, one past them, and those of the cleaning.
+			expect(reads).toBeLessThan(8);
+			// Repaired, they are found at once.
+			bad.clear();
+			expect((await engine.drain({ queues: ["events"] })).done).toBe(120);
 			const seen = lines.filter(([event]) => event === "delivery-unreadable");
 			expect(seen).toEqual([
 				[
@@ -360,6 +367,175 @@ describe("drain", () => {
 					},
 				],
 			]);
+		}));
+
+	test("a row repaired in front of others that were not is found once their wait ends (#484)", () =>
+		inTime(async (clock) => {
+			const inner = inMemoryProvider();
+			const bad = new Set<unknown>();
+			const repository = deliveriesOf({
+				provider: {
+					...inner,
+					findMany: async (context, query) =>
+						(await inner.findMany(context, query)).map((row) =>
+							bad.has(row.id) ? { ...row, kind: "unknown" } : row,
+						),
+				},
+			});
+			const { engine } = fixture({ repository });
+			const ids: string[] = [];
+			for (let row = 0; row < 3; row++) {
+				const [receipt] = await deliveryWriterOf(repository).write([
+					{ kind: "publish", queue: "events", target: "t", payload: row },
+				]);
+				ids.push(receipt?.id as string);
+				clock.advance(1);
+			}
+			for (const id of ids) bad.add(id);
+			expect((await engine.drain()).done).toBe(0);
+			// One stored with an earlier date, as a slow transaction does, is not
+			// taken for one of them.
+			await deliveryWriterOf(repository).write([
+				{
+					kind: "publish",
+					queue: "events",
+					target: "t",
+					payload: "early",
+					dueAt: new Date(clock.now() - 1000).toISOString(),
+				},
+			]);
+			expect((await engine.drain()).done).toBe(1);
+			bad.delete(ids[0]);
+			clock.advance(60_000);
+			expect((await engine.drain()).done).toBe(1);
+		}));
+
+	test("a next the driver cannot read does not make the passes reject (#484)", () =>
+		inTime(async () => {
+			const inner = inMemoryProvider();
+			let bad: unknown;
+			const repository = deliveriesOf({
+				provider: {
+					...inner,
+					findOne: async (context, query) => {
+						const row = await inner.findOne(context, query);
+						if (row !== undefined && row.id === bad) {
+							throw new SyntaxError("not JSON");
+						}
+						return row;
+					},
+				},
+			});
+			const { engine, lines } = fixture({ repository });
+			const draft = {
+				kind: "publish" as const,
+				queue: "events",
+				target: "t",
+				payload: {},
+				chain: "x",
+			};
+			const receipts = await deliveryWriterOf(repository).write([draft, draft]);
+			bad = receipts[1]?.id;
+			expect((await engine.drain()).done).toBe(1);
+			await engine.drain();
+			expect(lines.filter(([event]) => event !== "delivery-done")).toEqual([
+				[
+					"delivery-unreadable",
+					expect.objectContaining({ id: bad, status: "held" }),
+				],
+			]);
+			bad = undefined;
+			expect((await engine.drain()).done).toBe(1);
+		}));
+
+	for (const status of ["dead", "done"] as const) {
+		test(`a page of ${status} deliveries that owe their next does not hold the one after them (#484)`, () =>
+			inTime(async () => {
+				const inner = inMemoryProvider();
+				const down = new Set<unknown>();
+				const repository = deliveriesOf({
+					provider: {
+						...inner,
+						update: async (context, data, ...rest) => {
+							if (down.has(data.id)) throw new Error("refused");
+							return inner.update(context, data, ...rest);
+						},
+					},
+				});
+				const ran: unknown[] = [];
+				const { engine } = fixture({
+					repository,
+					handle: async ({ payload }) => {
+						ran.push(payload);
+						if (status === "dead" && payload !== "last") {
+							throw new DeliveryRejected({
+								source: "test",
+								details: { reason: "never" },
+							});
+						}
+					},
+				});
+				const receipts = await deliveryWriterOf(repository).write(
+					Array.from({ length: 61 }, (_, n) =>
+						["first", n === 60 ? "last" : "next"].map((payload) => ({
+							kind: "publish" as const,
+							queue: "events",
+							target: "t",
+							payload,
+							chain: `${n}`,
+						})),
+					).flat(),
+				);
+				const nexts = receipts.filter((_, n) => n % 2 === 1);
+				for (const { id } of nexts) down.add(id);
+				await engine.drain().catch(() => {});
+				down.delete(nexts.at(-1)?.id);
+				await engine.drain().catch(() => {});
+				expect(ran.at(-1)).toBe("last");
+			}));
+	}
+
+	test("a discarded delivery that owes its next is removed by the next pass (#484)", () =>
+		inTime(async () => {
+			const inner = inMemoryProvider();
+			let down: unknown;
+			const repository = deliveriesOf({
+				provider: {
+					...inner,
+					update: async (context, data, ...rest) => {
+						if (data.id === down) throw new Error("refused");
+						return inner.update(context, data, ...rest);
+					},
+				},
+			});
+			const { engine } = fixture({
+				repository,
+				handle: async ({ payload }) => {
+					if (payload !== "first") return;
+					throw new DeliveryRejected({
+						source: "test",
+						details: { reason: "never" },
+					});
+				},
+			});
+			const [first, next] = (
+				await deliveryWriterOf(repository).write(
+					["first", "next"].map((payload) => ({
+						kind: "publish" as const,
+						queue: "events",
+						target: "t",
+						payload,
+						chain: "x",
+					})),
+				)
+			).map(({ id }) => id);
+			down = next;
+			await engine.drain().catch(() => {});
+			down = undefined;
+			await engine.discard(first as string);
+			const report = await engine.drain();
+			expect([report.removed, report.done]).toEqual([1, 1]);
+			expect(await repository.findById(first as string)).toBe(undefined);
 		}));
 
 	test("a finished row that cannot be read does not keep the others stored (#484)", () =>
@@ -539,15 +715,11 @@ describe("start and stop", () => {
 			provider: {
 				...provider,
 				findMany: async (...args) => {
-					if (down) throw new Error("no connection");
-					return provider.findMany(...args);
-				},
-				findOne: async (...args) => {
 					if (down) {
 						refused.resolve();
 						throw new Error("no connection");
 					}
-					return provider.findOne(...args);
+					return provider.findMany(...args);
 				},
 			},
 		});
@@ -663,6 +835,7 @@ describe("publishTargetOf", () => {
 			{},
 			{ topic: "posts" },
 			{ event: {} },
+			{ topic: "posts", event: { name: "created" }, entity: "not JSON" },
 		];
 		for (const payload of payloads) {
 			await expect(target.handle({ ...message, payload })).rejects.toThrow(
