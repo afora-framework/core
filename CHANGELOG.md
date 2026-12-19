@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### `@afora/drizzle`
+
+- On Postgres, the index of `drizzleTableOf` for an `indexes` entry with `orderBy` matches the order the provider reads (`COLLATE "C"` on text, `ASC NULLS FIRST`, then `id`), so a `findMany` it serves does not sort its result. Existing databases keep their index until it is recreated; see the [package README](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres).
 ### The entry for an agent
 
 - `bunx @afora/cli init` sets up any agent in one command: it finds the client by its files (`CLAUDE.md`, `AGENTS.md`, `.cursor`, `.codex`), writes its MCP entry, its instructions and the `afora:check` script, and then installs `@afora/core`, `typebox`, `@afora/cli` and `@afora/mcp` with the package manager of the project. Several clients found are all set up, or asked about in a terminal. `afora init` is the only command of afora that installs, and `--dry-run` prints what it would run. `afora-codegen init` detects too, and installs nothing.
