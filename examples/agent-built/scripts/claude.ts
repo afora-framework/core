@@ -121,8 +121,10 @@ export interface ScriptedRunJson {
 	readonly effort: string;
 	/** Why the model stopped (afora runs), or why no app was written (baselines). */
 	readonly stop?: string;
-	/** What an afora run was given in its prompt: the guide and the catalog (`full`), the guide (`lean`), or the guide in code mode (`code`). */
-	readonly context?: "full" | "lean" | "code";
+	/** What an afora run was given in its prompt: the guide and the catalog (`full`), the guide (`lean`), the guide in code mode (`code`), or nothing but the server's instructions (`cold`). */
+	readonly context?: "full" | "lean" | "code" | "cold";
+	/** A cold run: the first tool of the server's list, the one it is to start with (eval/cold.ts). */
+	readonly entryTool?: string;
 	/** When the making of the run started and finished, as ISO times. */
 	readonly startedAt?: string;
 	readonly finishedAt?: string;
@@ -203,6 +205,36 @@ export async function transcriptSha256(
 }
 
 /**
+ * Whether the server of the runs repairs specs, found in the code of the
+ * checkout and not from a version number: `@afora/codegen` exports
+ * `repairSpec`. The replay of a run reads it from run.json (`"repairs": true`).
+ */
+export async function serverRepairs(
+	load: () => Promise<Record<string, unknown>> = () => import("@afora/codegen"),
+): Promise<boolean> {
+	try {
+		return typeof (await load()).repairSpec === "function";
+	} catch {
+		return false;
+	}
+}
+
+/** The commit of the checkout, or undefined (no git, not a checkout). */
+export function checkoutCommit(): string | undefined {
+	try {
+		const out = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
+			cwd: import.meta.dir,
+			stdout: "pipe",
+			stderr: "ignore",
+		});
+		const sha = out.stdout.toString().trim();
+		return out.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * Writes `run.json` of a scripted run: `"scripted": true`, how it was made,
  * the version of the checks it is scored with (the current one) and of afora
  * it was made with, and, once the run has a usage.json, the usage summed over
@@ -219,6 +251,7 @@ export async function writeRunJson(
 		effort,
 		stop,
 		context,
+		entryTool,
 		startedAt,
 		finishedAt,
 		codeMode,
@@ -236,8 +269,9 @@ export async function writeRunJson(
 		version && checkout && version !== checkout
 			? { checkoutVersion: checkout }
 			: {};
+	const commit = checkoutCommit();
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, harness: CURRENT_HARNESS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, harness: CURRENT_HARNESS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(commit ? { commit } : {}), ...((await serverRepairs()) ? { repairs: true } : {}), ...(context ? { context } : {}), ...(entryTool ? { entryTool } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
 	);
 }

@@ -422,7 +422,7 @@ describe("the plan and the results of code mode runs", () => {
 			"In code mode, an afora run is assumed to make the same calls",
 		);
 		expect(() => planOf(["--context", "tiny"], {})).toThrow(
-			"full, lean or code",
+			"full, lean, code or cold",
 		);
 	});
 

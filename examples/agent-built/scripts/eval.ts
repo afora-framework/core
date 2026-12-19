@@ -27,10 +27,17 @@ import Anthropic from "@anthropic-ai/sdk";
 import { CURRENT_HARNESS } from "../eval/harness.ts";
 import { holdsAll, writeResults } from "../eval/run.ts";
 import { buildBaselineRun } from "./build-baseline.ts";
-import { buildAgentRun, systemPrompt, toolsOf } from "./build-with-agent.ts";
+import {
+	buildAgentRun,
+	systemPrompt,
+	toolsOf,
+	userPrompt,
+} from "./build-with-agent.ts";
 import {
 	aforaVersion,
+	checkoutCommit,
 	clientOrExit,
+	serverRepairs,
 	stampOf,
 	transcriptSha256,
 	usageFields,
@@ -112,11 +119,13 @@ async function rowsOf(plan: Plan): Promise<PlanRow[]> {
 	for (const brief of plan.briefs) {
 		for (const db of plan.dbs) {
 			const text = await briefText(brief, db);
+			// a cold run's first message holds one line more
+			const first = userPrompt(text, plan.context);
 			for (const side of plan.sides) {
 				const shape: RunShape =
 					side === "afora"
 						? {
-								fixed: (fixedAfora.get(db) ?? 0) + text.length,
+								fixed: (fixedAfora.get(db) ?? 0) + first.length,
 								turns: plan.context === "code" ? codeTurns(turns) : turns,
 							}
 						: {
@@ -261,7 +270,9 @@ async function main(): Promise<void> {
 		process.exit(2);
 	}
 	if (plan.dryRun) {
-		console.log(planText(plan, await rowsOf(plan)));
+		const repairs = await serverRepairs();
+		const build = `afora ${aforaVersion() ?? "unknown"}, commit ${checkoutCommit() ?? "unknown"}, repairs ${repairs ? "yes" : "no"}`;
+		console.log(planText(plan, await rowsOf(plan), build));
 		console.log("\nDry run: no model was called and nothing was written.");
 		return;
 	}

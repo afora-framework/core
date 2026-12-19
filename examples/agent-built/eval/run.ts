@@ -22,6 +22,7 @@ import { readCalls, replay } from "../scripts/replay.ts";
 import { collect, sandboxed, sandboxUser } from "../scripts/sandbox.ts";
 import { type Db, isDb } from "../scripts/storage.ts";
 import { USAGE_FILE, type UsageReport } from "../scripts/usage.ts";
+import { reachedCheapPath } from "./cold.ts";
 import { type HarnessVersion, isHarnessVersion } from "./harness.ts";
 import {
 	type BriefVersion,
@@ -65,7 +66,11 @@ export interface RunMeta {
 	/** Why the making of the run failed, other than an API error (the run fails every invariant). */
 	readonly failure?: string;
 	/** What an afora run was given in its prompt (`"context"`): `full` (guide and catalog) when it names none; `code` is the guide in code mode. */
-	readonly context?: "full" | "lean" | "code";
+	readonly context?: "full" | "lean" | "code" | "cold";
+	/** A cold run: the first tool of the server's list (`"entryTool"`). */
+	readonly entryTool?: string;
+	/** A cold run: whether it called `entryTool` before any `afora_docs` call (eval/cold.ts). */
+	readonly cheapPath?: boolean;
 	/** How long the making of the run took, from `startedAt` to `finishedAt`, when it records both. */
 	readonly durationMs?: number;
 	/** The version of afora the run was made with (`"aforaVersion"`), when it says. */
@@ -134,9 +139,11 @@ export async function metaOf(dir: string): Promise<RunMeta> {
 		...(typeof json.error === "string" ? { failure: json.error } : {}),
 		...(json.context === "full" ||
 		json.context === "lean" ||
-		json.context === "code"
+		json.context === "code" ||
+		json.context === "cold"
 			? { context: json.context }
 			: {}),
+		...(await coldOf(dir, json)),
 		...durationOf(json.startedAt, json.finishedAt),
 		...(typeof json.aforaVersion === "string"
 			? { aforaVersion: json.aforaVersion }
@@ -146,6 +153,26 @@ export async function metaOf(dir: string): Promise<RunMeta> {
 		...modelCallsOf(json.usage),
 		...(await toolCallsOf(dir)),
 		...codeModeProblemsOf(json.codeMode),
+	};
+}
+
+/**
+ * `{ entryTool, cheapPath }` of a cold run: its entry tool, and whether its
+ * calls reached the cheap path (a run with no tool-calls.json did not).
+ */
+async function coldOf(
+	dir: string,
+	json: Record<string, unknown>,
+): Promise<{ entryTool?: string; cheapPath?: boolean }> {
+	if (json.context !== "cold" || typeof json.entryTool !== "string") return {};
+	const file = join(dir, "tool-calls.json");
+	let calls: { tool?: string }[] = [];
+	try {
+		if (existsSync(file)) calls = JSON.parse(await readFile(file, "utf8"));
+	} catch {}
+	return {
+		entryTool: json.entryTool,
+		cheapPath: reachedCheapPath(calls, json.entryTool),
 	};
 }
 
@@ -672,6 +699,58 @@ function checksLine(results: readonly RunResult[]): string {
 	return `Each run is scored with the version of the checks its \`run.json\` names (\`"checks"\`), version 1 when it names none. Version 2 ([#423](https://github.com/afora-framework/core/issues/423)) finds the owner of an event under \`organizer\`, \`organizerId\`, \`owner\` or \`ownerId\`, and compares the event another organizer tried to change with the event read just before. Checks: ${parts.length > 0 ? parts.join(", ") : "no runs"}.`;
 }
 
+/**
+ * The cold start: each row of cold runs, the share that reached the cheap
+ * path (eval/cold.ts), and its median cost next to the lean row it is read
+ * against (the same run with the instructions in its prompt). The target is
+ * read at a measurement, not here.
+ */
+function coldSection(groups: readonly Group[]): string[] {
+	const cold = groups.filter((g) => g.scripted && g.context === "cold");
+	const lines = [
+		"",
+		"## Cold start",
+		"",
+		"`cold` (`--context cold`, [#462](https://github.com/afora-framework/core/issues/462)) is what a real session gets: the system prompt is the instructions the MCP server gives, and the first message is the brief and one line saying the project has afora set up. The cheap path is the entry tool (the first tool of the server's list, `entryTool` in the `run.json`) called before any `afora_docs` call. Each row is read against the `lean` row of the same model, effort, checks, harness, brief, database and release of afora, which has the instructions in its prompt.",
+		"",
+		"Target, read at each measurement: a cold run costs at most 10% more than the same run with the instructions, and reaches the cheap path in at least 9 of 10 runs. The target is pending: no measurement has read it.",
+		"",
+	];
+	if (cold.length === 0) {
+		lines.push("No run with `--context cold` has been committed yet.");
+		return lines;
+	}
+	lines.push(
+		"| Model | Effort | Checks | Harness | Brief | DB | afora | Runs | Cheap path | Median cost | Median cost, lean | Cold against lean |",
+		"| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+	);
+	for (const group of cold) {
+		const lean = groups.find(
+			(g) =>
+				g.scripted &&
+				g.context === "lean" &&
+				g.model === group.model &&
+				g.effort === group.effort &&
+				g.checksVersion === group.checksVersion &&
+				g.harnessVersion === group.harnessVersion &&
+				g.brief === group.brief &&
+				g.db === group.db &&
+				g.aforaVersion === group.aforaVersion,
+		);
+		const reached = group.runs.filter((run) => run.cheapPath === true).length;
+		const coldCost = medianCost(group.runs);
+		const leanCost = lean ? medianCost(lean.runs) : undefined;
+		const against =
+			coldCost !== undefined && leanCost !== undefined && leanCost > 0
+				? `${coldCost >= leanCost ? "+" : "-"}${Math.abs(((coldCost - leanCost) / leanCost) * 100).toFixed(1)}%`
+				: "—";
+		lines.push(
+			`| ${group.model} | ${group.effort} | ${group.checksVersion} | ${group.harnessVersion} | ${group.brief} | ${group.db} | ${group.aforaVersion} | ${group.runs.length} | ${formatRate(wilson(reached, group.runs.length))} | ${formatCost(coldCost)} | ${formatCost(leanCost)} | ${against} |`,
+		);
+	}
+	return lines;
+}
+
 /** The markdown of eval/RESULTS.md: deterministic, so it can be compared with the committed one. */
 export function resultsMarkdown(results: readonly RunResult[]): string {
 	const groups = groupsOf(results);
@@ -718,6 +797,7 @@ export function resultsMarkdown(results: readonly RunResult[]): string {
 		lines.push("None: no scripted run records its usage.");
 	else lines.push(...toolCostTable(costed));
 
+	lines.push(...coldSection(groups));
 	lines.push(
 		"",
 		"## Every run",

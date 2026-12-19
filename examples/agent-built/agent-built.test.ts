@@ -8,6 +8,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { Hono } from "hono";
 import { z } from "zod";
 import { stages } from "./catalogs.ts";
+import { reachedCheapPath } from "./eval/cold.ts";
 import {
 	CURRENT_CHECKS,
 	EVAL_JWT_SECRET,
@@ -32,8 +33,16 @@ import {
 	totalCost,
 } from "./eval/run.ts";
 import { formatRate, wilson } from "./eval/stats.ts";
-import { systemPrompt } from "./scripts/build-with-agent.ts";
-import { writeRunJson } from "./scripts/claude.ts";
+import {
+	COLD_LINE,
+	systemPrompt,
+	userPrompt,
+} from "./scripts/build-with-agent.ts";
+import {
+	checkoutCommit,
+	serverRepairs,
+	writeRunJson,
+} from "./scripts/claude.ts";
 import { isApiError, makeRun } from "./scripts/eval.ts";
 import { connectMcp, type RecordedCall } from "./scripts/mcp.ts";
 import {
@@ -1651,4 +1660,268 @@ describe("a tool input that does not reach a tool (#441)", () => {
 			harnessVersion: 1,
 		});
 	});
+});
+
+describe("--context cold (#462)", () => {
+	const mcpOf = async (tag: string) => {
+		const dir = `.tmp/test-cold-${tag}`;
+		await mkdir(dir, { recursive: true });
+		return connectMcp(dir, "memory");
+	};
+
+	test("the plan, the script and the workflow accept it (#462)", async () => {
+		expect(planOf(["--context", "cold"], {}).context).toBe("cold");
+		expect(() => planOf(["--context", "icy"], {})).toThrow(/cold/);
+		const workflow = await readFile(
+			resolve("../../.github/workflows/eval-agent-built.yml"),
+			"utf8",
+		);
+		expect(workflow).toContain("options: [full, lean, code, cold]");
+	});
+
+	test("the cold prompt holds the brief and one line, and the system prompt is what the server says of itself (#462)", async () => {
+		const mcp = await mcpOf("prompt");
+		try {
+			const instructions = mcp.client.getInstructions();
+			expect(instructions).toBeTruthy();
+			expect(await systemPrompt(mcp, "memory", 2, "cold")).toBe(
+				instructions as string,
+			);
+			const brief = await briefText(2, "memory");
+			const prompt = userPrompt(brief, "cold");
+			expect(prompt).toBe(`${COLD_LINE}\n\n${brief}`);
+			expect(COLD_LINE.split("\n")).toHaveLength(1);
+			// no guide text: neither the guide nor the instructions of the other contexts
+			const guide = await mcp.readResource("afora://spec/guide");
+			expect(prompt).not.toContain(guide.slice(0, 200));
+			expect(prompt).not.toContain(
+				agentInstructions("memory", 2).slice(0, 120),
+			);
+			expect(await systemPrompt(mcp, "memory", 2, "cold")).not.toContain(
+				guide.slice(0, 200),
+			);
+			// the other contexts are unchanged
+			expect(userPrompt(brief, "lean")).toBe(brief);
+		} finally {
+			await mcp.close();
+		}
+	});
+
+	test("a cold run records its entry tool, the first of the list, and the cheap path is the entry tool before afora_docs (#462)", () => {
+		expect(
+			reachedCheapPath(
+				[{ tool: "afora_start" }, { tool: "afora_docs" }],
+				"afora_start",
+			),
+		).toBe(true);
+		expect(
+			reachedCheapPath(
+				[{ tool: "afora_docs" }, { tool: "afora_start" }],
+				"afora_start",
+			),
+		).toBe(false);
+		expect(reachedCheapPath([{ tool: "afora_spec_read" }], "afora_start")).toBe(
+			false,
+		);
+		expect(reachedCheapPath([], "afora_start")).toBe(false);
+	});
+
+	test("a scripted cold run sends the server instructions and records its entry tool and cheap path (#462)", async () => {
+		const root = resolve(".tmp/test-cold-run");
+		await rm(root, { recursive: true, force: true });
+		const sent: { system: unknown; messages: unknown[] }[] = [];
+		const seen = { tools: [] as { name: string }[] };
+		let n = 0;
+		const client = {
+			beta: {
+				messages: {
+					stream: (params: {
+						system: unknown;
+						messages: unknown[];
+						tools: { name: string }[];
+					}) => {
+						sent.push(structuredClone(params));
+						seen.tools = params.tools;
+						n++;
+						return {
+							finalMessage: async () =>
+								n === 1
+									? {
+											content: [
+												{
+													type: "tool_use",
+													id: "t1",
+													name: params.tools[0]?.name,
+													input: {},
+												},
+											],
+											stop_reason: "tool_use",
+											usage: { input_tokens: 1, output_tokens: 1 },
+											model: "claude-sonnet-5-5",
+										}
+									: {
+											content: [{ type: "text", text: "Done." }],
+											stop_reason: "end_turn",
+											usage: { input_tokens: 1, output_tokens: 1 },
+											model: "claude-sonnet-5-5",
+										},
+						};
+					},
+				},
+			},
+		} as unknown as Parameters<typeof makeRun>[0];
+		await makeRun(
+			client,
+			{ effort: "high", maxTurns: 4, context: "cold" },
+			{
+				side: "afora",
+				model: "claude-sonnet-5-5",
+				brief: 2,
+				db: "memory",
+				index: 1,
+			},
+			"cold",
+			{ root, backoffMs: 1 },
+		);
+		const dir = join(root, "runs/cold");
+		const run = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+		const first = seen.tools[0]?.name;
+		expect(run.context).toBe("cold");
+		expect(run.entryTool).toBe(first);
+		const mcp = await mcpOf("system");
+		try {
+			expect(sent[0]?.system).toBe(mcp.client.getInstructions());
+		} finally {
+			await mcp.close();
+		}
+		expect(sent[0]?.messages).toEqual([
+			{
+				role: "user",
+				content: userPrompt(await briefText(2, "memory"), "cold"),
+			},
+		]);
+		const meta = await metaOf(dir);
+		expect(meta.context).toBe("cold");
+		expect(meta.entryTool).toBe(first);
+		expect(meta.cheapPath).toBe(true);
+	});
+
+	test("RESULTS.md gives cold its own row and the share of runs that reached the cheap path, the target marked pending (#462)", () => {
+		const run = (
+			name: string,
+			context: "lean" | "cold",
+			costUsd: number,
+			cheapPath?: boolean,
+		): RunResult => ({
+			implementation: "afora",
+			run: name,
+			scripted: true,
+			model: "m",
+			effort: "high",
+			checksVersion: 2,
+			harnessVersion: 2,
+			brief: 2,
+			db: "memory",
+			aforaVersion: "27.2.0-beta.1",
+			context,
+			costUsd,
+			...(cheapPath === undefined
+				? {}
+				: { entryTool: "afora_start", cheapPath }),
+			checks: [],
+			passed: {},
+		});
+		const markdown = resultsMarkdown([
+			run("l-1", "lean", 0.2),
+			run("c-1", "cold", 0.21, true),
+			run("c-2", "cold", 0.23, true),
+			run("c-3", "cold", 0.3, false),
+		]);
+		expect(markdown).toMatch(
+			/\| m \| high \| 2 \| 2 \| 2 \| memory \| afora \| cold \|/,
+		);
+		const section = markdown.split("## Cold start")[1]?.split("\n## ")[0] ?? "";
+		expect(section).toContain("2/3");
+		expect(section).toContain("$0.230");
+		expect(section).toContain("$0.200");
+		expect(section).toContain("+15.0%");
+		expect(section).toContain("pending");
+		expect(resultsMarkdown([run("l-1", "lean", 0.2)])).toContain(
+			"No run with `--context cold`",
+		);
+	});
+
+	test("--dry-run prints an estimate for cold, with 10 runs per brief (#462)", async () => {
+		const env = { ...process.env };
+		delete env.ANTHROPIC_API_KEY;
+		delete env.ANTHROPIC_AUTH_TOKEN;
+		const before = await runCount();
+		const child = Bun.spawn(
+			[
+				"bun",
+				"scripts/eval.ts",
+				"--runs",
+				"10",
+				"--briefs",
+				"2,3",
+				"--sides",
+				"afora",
+				"--context",
+				"cold",
+				"--dry-run",
+			],
+			{ env, stderr: "pipe", stdout: "pipe" },
+		);
+		const stdout = await new Response(child.stdout).text();
+		expect(await child.exited).toBe(0);
+		expect(stdout).toContain("context  cold");
+		expect(stdout).toContain(
+			"10 runs per side, model, brief and database: 20 runs.",
+		);
+		expect(stdout).toMatch(/total\s+20\s+~[\d,]+\s+~[\d,]+\s+~[\d,]+/);
+		expect(await runCount()).toBe(before);
+	}, 60_000);
+});
+
+describe("what the server of a run does and where it was built (#462)", () => {
+	test('a run records its commit and "repairs" only when the server exports repairSpec; the dry run shows them', async () => {
+		expect(await serverRepairs(async () => ({ repairSpec: () => {} }))).toBe(
+			true,
+		);
+		expect(await serverRepairs(async () => ({}))).toBe(false);
+		expect(
+			await serverRepairs(async () => Promise.reject(new Error("x"))),
+		).toBe(false);
+		const dir = resolve(".tmp/test-repairs");
+		await rm(dir, { recursive: true, force: true });
+		await mkdir(dir, { recursive: true });
+		await writeRunJson(dir, {
+			brief: 2,
+			db: "memory",
+			model: "m",
+			effort: "high",
+		});
+		const json = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+		expect(json.repairs).toBe((await serverRepairs()) ? true : undefined);
+		expect(json.commit).toBe(checkoutCommit());
+		const env = { ...process.env };
+		delete env.ANTHROPIC_API_KEY;
+		const child = Bun.spawn(
+			[
+				"bun",
+				"scripts/eval.ts",
+				"--runs",
+				"1",
+				"--sides",
+				"afora",
+				"--dry-run",
+			],
+			{ env, stderr: "pipe", stdout: "pipe" },
+		);
+		const stdout = await new Response(child.stdout).text();
+		expect(await child.exited).toBe(0);
+		expect(stdout).toMatch(
+			/build\s+afora \S+, commit [0-9a-f]{40}, repairs (yes|no)/,
+		);
+	}, 60_000);
 });

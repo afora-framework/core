@@ -212,7 +212,7 @@ The flags of [scripts/eval.ts](scripts/eval.ts) (`bun run eval:all -- ...` in th
 | `--db`        | `memory`                                   | `memory`, `sqlite`, or both                               |
 | `--sides`     | `afora,baseline`                           | which sides to run                                        |
 | `--effort`    | `AFORA_EVAL_EFFORT`, else `high`           | the effort of adaptive thinking                           |
-| `--context`   | `full`                                     | an afora run's prompt: `full` (guide and catalog), `lean` (guide), or `code` (guide, in [code mode](#code-mode)) |
+| `--context`   | `full`                                     | an afora run's prompt: `full` (guide and catalog), `lean` (guide), `code` (guide, in [code mode](#code-mode)), or `cold` (nothing but the server's instructions, see [A cold start](#a-cold-start)) |
 | `--max-turns` | `60`                                       | the turns an afora run may take                           |
 | `--parallel`  | `4`                                        | runs made at the same time                                |
 | `--dry-run`   |                                            | print the plan and the estimate, call nothing             |
@@ -236,12 +236,23 @@ bun run build:agent -- --runs 5 --brief 3 --db sqlite      # runs/<timestamp>-<n
 bun run build:baseline -- --runs 5 --brief 3 --db sqlite   # baseline/runs/<timestamp>-<n>/: transcript.jsonl, tool-calls.json, usage.json, prompts.md, run.json, app.ts
 bun run build:agent -- --runs 5 --context lean            # the guide alone in the prompt, the catalog read through the tools
 bun run build:agent -- --runs 1 --context code            # code mode: execute_code as the one tool, its code run in workerd
+bun run build:agent -- --runs 1 --context cold            # a cold start: the server's instructions and the brief, nothing else
 bun run eval                                               # writes eval/RESULTS.md
 ```
 
 Both sides run the same tool loop ([scripts/loop.ts](scripts/loop.ts)), with the same model, effort, turns and stop rules, and the brief as the first message. An afora run gets the instructions of [scripts/prompts.ts](scripts/prompts.ts), the guide and the catalog of the MCP server as its system prompt, and the MCP tools. A baseline gets its own instructions there and the tools of [scripts/workspace.ts](scripts/workspace.ts): `write_file`, `read_file` and `list_files` in its project directory, `check` (`tsc --noEmit`, as `afora_generate` runs it) and `smoke` (app.ts loaded in a fresh process, the requests it gives sent to its fetch handler); it delivers `app.ts` and the files it imports. Both get the same line about following the contract exactly. For brief 3, neither side's instructions say which guarantees hold: the afora instructions lose the sentence on what the sink validates, rejects, masks and answers, and the SQLite instructions say nothing of unique indexes or transactions. Each run writes the exact prompts it sent. Commit the runs and the new RESULTS.md together; `bun test` then checks that RESULTS.md is what the runs give.
 
 ### Code mode
+
+### A cold start
+
+`--context cold` (#462) measures what a real session gets, which the other contexts do not: no guide in the prompt. The system prompt is the instructions the MCP server gives when a client connects, read from the server over MCP (`getInstructions`), not a copy; the first message is one line, "This project already has afora set up.", and the brief. The block `afora init` writes into `CLAUDE.md`, `AGENTS.md` or the Cursor rule is the same text as the server's instructions (one source), so it is not passed twice. The agent reaches the guide and the catalog only through the tools, as a session does.
+
+The `run.json` of a cold run records its entry tool, the first tool of the server's list (derived from the list at run time, not named in the scripts). A run reached the cheap path when it called the entry tool before any `afora_docs` call. [eval/RESULTS.md](eval/RESULTS.md) gives cold its own row (the Context column) and a Cold start section with the share of runs that reached the cheap path and the median cost next to the `lean` row of the same model, brief, database and release. The target, read at each measurement and not before, is a cold run that costs at most 10% more than the same run with the instructions and reaches the cheap path in at least 9 of 10 runs; it is pending until the measurement is made.
+
+Every run records the commit it was made from (`commit`) and `"repairs": true` when the server of that commit repairs specs, found by `@afora/codegen` exporting `repairSpec`, not from a version number; the replay reads it. `--dry-run` prints the resolved afora version, the commit and `repairs`.
+
+A measurement of lean and cold, 10 runs per brief, is two dispatches of the workflow with `runs: 10`, `briefs: 2,3`, `sides: afora` and `context: lean`, then `context: cold`; `bun scripts/eval.ts --runs 10 --briefs 2,3 --sides afora --context cold --dry-run` prints the estimate first, calling no model.
 
 With `--context code` (the workflow input `context: code`), an afora run gets the `lean` prompt and one tool, `execute_code`, made by `codeModeTool` of `@afora/mcp/experimental` over the tools of the MCP server ([scripts/code-mode.ts](scripts/code-mode.ts)). Its description declares the tools as async functions of the same names; the code the model sends calls them, and the model reads what the code returns. The point is to learn whether an agent builds the app this way, and whether it costs less.
 

@@ -123,6 +123,14 @@ For each row of the scripted runs that records its usage: each tool, its calls, 
 | claude-sonnet-5-5 | high | 2 | 1 | 3 | memory | baseline | — | — | check | 23 | $0.0001 | $0.0075 |
 | claude-sonnet-5-5 | high | 2 | 1 | 3 | memory | baseline | — | — | list_files | 1 | $0.0005 | $0.0005 |
 
+## Cold start
+
+`cold` (`--context cold`, [#462](https://github.com/afora-framework/core/issues/462)) is what a real session gets: the system prompt is the instructions the MCP server gives, and the first message is the brief and one line saying the project has afora set up. The cheap path is the entry tool (the first tool of the server's list, `entryTool` in the `run.json`) called before any `afora_docs` call. Each row is read against the `lean` row of the same model, effort, checks, harness, brief, database and release of afora, which has the instructions in its prompt.
+
+Target, read at each measurement: a cold run costs at most 10% more than the same run with the instructions, and reaches the cheap path in at least 9 of 10 runs. The target is pending: no measurement has read it.
+
+No run with `--context cold` has been committed yet.
+
 ## Every run
 
 Each cell is whether every check of the invariant passed, with the checks passed over the checks run.
