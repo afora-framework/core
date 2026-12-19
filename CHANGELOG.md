@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### `@afora/drizzle`
+
+- On Postgres, the index of `drizzleTableOf` for an `indexes` entry with `orderBy` matches the order the provider reads (`COLLATE "C"` on text, `ASC NULLS FIRST`, then `id`), so a `findMany` it serves does not sort its result. Existing databases keep their index until it is recreated; see the [package README](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres).
+
 ### The agent-built evaluation
 
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).

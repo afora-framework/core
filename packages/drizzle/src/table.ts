@@ -7,7 +7,7 @@ import {
 	jsonSchemaOf,
 } from "@afora/core";
 import { ENTITY_IDENTITY_KEYS } from "@afora/core/adapters";
-import { ColumnBuilder, is } from "drizzle-orm";
+import { ColumnBuilder, is, sql } from "drizzle-orm";
 import {
 	bigint,
 	boolean,
@@ -378,9 +378,19 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 	const extra = (table: Record<string, unknown>) =>
 		indexes.map(([name, { where, orderBy }]) => {
 			const make = dialect === "postgres" ? pgIndex : sqliteIndex;
-			const keys = [...where, ...(orderBy === undefined ? [] : [orderBy])];
-			return make(`${tableName}_${snakeCaseOf(name)}`).on(
-				...(keys.map((key) => table[key]) as [never, ...never[]]),
+			const equal = where.map((key) => table[key]);
+			const indexName = `${tableName}_${snakeCaseOf(name)}`;
+			if (dialect !== "postgres" || orderBy === undefined)
+				return make(indexName).on(
+					...([
+						...equal,
+						...(orderBy === undefined ? [] : [table[orderBy]]),
+					] as [never, ...never[]]),
+				);
+			// The order the provider asks for, so that the index serves it.
+			return pgIndex(indexName).on(
+				...(equal as [never, ...never[]]),
+				...(orderedColumns(table[orderBy], table.id) as never[]),
 			);
 		});
 	const table =
@@ -388,4 +398,26 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 			? pgTable(tableName, columns, extra as never)
 			: sqliteTable(tableName, columns, extra as never);
 	return table as DrizzleTableOf<Dialect>;
+}
+
+/** Whether a Postgres column is text, which `COLLATE "C"` applies to. */
+const isPgText = (column: unknown): boolean =>
+	/^Pg(Text|Varchar|Char)/.test((column as { columnType: string }).columnType);
+
+/**
+ * The tail of a Postgres index that serves an `orderBy` as the provider asks
+ * for it (`orderOf` in provider.ts): the key ascending with missing values
+ * first (read backwards it is descending with them last), then the id. Text
+ * is bytewise, `COLLATE "C"`, as in the query; other types carry no
+ * collation. A collated key is an expression, whose order drizzle-kit writes
+ * as it is given.
+ */
+function orderedColumns(key: unknown, id: unknown): [unknown, unknown] {
+	const column = key as { asc(): { nullsFirst(): unknown } };
+	return [
+		isPgText(key)
+			? sql`${key} COLLATE "C" ASC NULLS FIRST`
+			: column.asc().nullsFirst(),
+		isPgText(id) ? sql`${id} COLLATE "C"` : id,
+	];
 }
