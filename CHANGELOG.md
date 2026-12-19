@@ -32,7 +32,14 @@
 
 ### `@afora/codegen`
 
-- `deriveSpec(spec, extended?, options?)` fills in what a spec leaves out and its declarations already say: the `actions` and `relations` of the repositories, the `commands` of an output that names none, grouped by entity, with `transaction: true` where a provider known to isolate needs it, and the `statuses` of the exceptions. `notes` says what the derived commands leave out or serve with no `access`. A provider of the catalog may say `"isolatesTransactions": true`. An explicit value always wins, each derived value says where it came from, and a spec valid in 27.1 derives nothing. `validateSpec` and `generate` do not use it yet. See [the README](packages/codegen/README.md#api) (#466).
+- `deriveSpec(spec, extended?, options?)` fills in what a spec leaves out and its declarations already say: the `actions` and `relations` of the repositories, the `commands` of an output that names none, grouped by entity, with `transaction: true` where a provider known to isolate needs it, and the `statuses` of the exceptions. `notes` says what the derived commands leave out or serve with no `access`. A provider of the catalog may say `"isolatesTransactions": true`. An explicit value always wins, each derived value says where it came from, and a spec valid in 27.1 derives nothing. See [the README](packages/codegen/README.md#api) (#466).
+
+### A spec without what it already says
+
+- `afora.json` may leave out the `actions` and `relations` of a repository, the `commands` of an output and the entries of its `statuses` whose exception has a `status` (new, 400 to 599). The command line, the functions of `@afora/codegen` and the tools of `@afora/mcp` derive them before they read the spec; the file stays as written. Over the specs of the agent-built evaluation that is about 16.7% of the tokens of a spec, 6.6% when its commands are written. A spec valid in 27.1 generates the same code. See [What you can leave out](docs/afora-json.md#what-you-can-leave-out) (#466).
+- An output with no `commands` serves the use cases no command holds, and only those. The notes say what it serves and leaves out: `served_without_access` names a use case that anyone may call because it says neither `access` nor `route`. `check` and `generate` print the notes with the warnings, the MCP tools answer them as `notes`, and the receipt of a write carries them (#466).
+- Issues, warnings and fixes on a derived value are told at the declaration it came from. `checkSpec` gives the complete spec with its issues, warnings and notes in one pass, `loadSpec` takes the catalogs, and `invalid_commands` lists the declared commands (#466).
+- `afora_spec_read` takes `derived: true`: the complete spec, and for each derived path where it came from (#466).
 
 ### A conformance suite
 

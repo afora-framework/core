@@ -91,7 +91,9 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   (days, hours, minutes, seconds; positive) adds an `expiresAt` identity key, `createdAt` + the duration, so no field may be named
   `expiresAt`; `{ "at": "until" }` names a `dateTime` or `date` field, and a record without a value never expires. Unique keys
   still count expired records; relations still load them.
-- `relations` must list exactly one repository for each entity the repository's entity holds, at any depth (inside
+- `actions` and `relations` of a repository may be left out: they are derived from the use cases and the fields. Write `actions` for
+  a repository used by code (a use case with an `import` or a `run` step) or by nothing, and `relations` when an entity has several repositories.
+- `relations`, when written, must list exactly one repository for each entity the repository's entity holds, at any depth (inside
   records, blueprints and nested objects), not through another entity.
 - Environments hold properties only (no lists, no objects).
 - `extends`: other specs (relative path to their afora.json, or a package) whose declarations you can reference;
@@ -122,7 +124,8 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
 }
 ```
 
-- `exceptions`: `{ layer, message? }`; `layer` is one of `exceptionLayers` of `afora_catalog`; the message is "<Name>." when omitted.
+- `exceptions`: `{ layer, message?, status? }`; `layer` is one of `exceptionLayers` of `afora_catalog`; the message is "<Name>." when omitted;
+  `status` (400 to 599) is what every output answers for it, unless its `statuses` say otherwise.
 - `useCases`: `input`, `response` and `context` (optional) are a blueprint name or `{ "fields": {...} }`; `response` can also be a list field (`"Article[]"`, `{ "type": "Article", "list": { "maxItems": 50 } }`), and the use case answers an array. `dependencies` map a key to a use case, repository
   or environment, to `"Logger"` for the logger of the application (an `ILogger`; no step reads it), or to a key of the top-level
   `"services": { "cache": { "import": "../services.ts#cache" } }`: a factory written by hand, `(scope: ServiceScope) => value`, run once per call,
@@ -209,7 +212,9 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   `{event}`, `{command}`, `{operation}` and `{id}`. Other policies come from `--policies` (`policies` of `afora_catalog`).
   The events come from the entities: `"events": { "onCreate": "created", "onUpdate": ["changed", { "name": "audited", "handler": { "import": "./audit.ts#onAudited" } }] }`
   on an entity (not a record), with `"emits": [names]` for the events its methods raise (`this.emit`); a name alone is an event with no handler, raised to be published. They are generated as `<Name>Events`, so no declaration may take that name. Defaults (`transaction: false`, `events: "after-commit"`, no tags) are not written.
-- `outputs`: `commands` are declared commands; `statuses` maps an exception name (declared or exported by @afora/core) to a status from 400 to 599;
+- `outputs`: `commands` are declared commands. Left out, the output serves every use case of the spec that no command holds, in derived
+  commands by entity (`PostCommands.createPost`), and no declared command: read `notes`, where `served_without_access` is a use case
+  anyone may call because it says no `access`. `afora_spec_read` with `derived: true` shows them. `statuses` maps an exception name (declared or exported by @afora/core) to a status from 400 to 599;
   `pipe` is transforms and, last, at most one sink, each `{ "transform" | "sink": name, "options"?: {...JSON} }` with a name from the `stages` of
   `afora_catalog` (`select`, `openapi`, plus the ones given to the server with `--stages`), or `{ "import": "./stages.ts#auth" }` for a stage written by hand.
 - `afora_extract` needs `imports` for `publishers.<key>`, `services.<name>` (one written by hand; a service of the catalog comes back as its `use`), `commands.<Name>.events` (a handler, not a policy), `commands.<Name>.onEventError` and `outputs.<Name>.pipe.<index>` (hand-written ones).

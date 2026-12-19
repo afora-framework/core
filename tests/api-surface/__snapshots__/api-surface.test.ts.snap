@@ -7576,6 +7576,12 @@ exports[`afora.json schema 1`] = `
               "description": "The message. "<Name>." when omitted.",
               "type": "string",
             },
+            "status": {
+              "description": "Its status in every output whose statuses omit it.",
+              "maximum": 599,
+              "minimum": 400,
+              "type": "integer",
+            },
           },
           "required": [
             "layer",
@@ -7696,7 +7702,7 @@ exports[`afora.json schema 1`] = `
           "additionalProperties": false,
           "properties": {
             "commands": {
-              "description": "Names of declared commands.",
+              "description": "Names of declared commands. Omitted: one derived per entity, over the use cases in no command.",
               "items": {
                 "pattern": "^[A-Z][A-Za-z0-9]*$",
                 "type": "string",
@@ -7781,7 +7787,6 @@ exports[`afora.json schema 1`] = `
             },
           },
           "required": [
-            "commands",
             "pipe",
           ],
           "type": "object",
@@ -8756,7 +8761,7 @@ exports[`afora.json schema 1`] = `
           "additionalProperties": false,
           "properties": {
             "actions": {
-              "description": "findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count.",
+              "description": "Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count.",
               "items": {
                 "type": "string",
               },
@@ -8937,7 +8942,7 @@ exports[`afora.json schema 1`] = `
               "description": ""inMemory", { "use": ... }, { "import": ... }, or a key of the top-level "providers", e.g. "audit".",
             },
             "relations": {
-              "description": "Repositories of every entity the entity holds, at any depth.",
+              "description": "Repositories of every entity the entity holds, at any depth. Omitted: the one of each.",
               "items": {
                 "type": "string",
               },
@@ -8983,7 +8988,6 @@ exports[`afora.json schema 1`] = `
           },
           "required": [
             "entity",
-            "actions",
           ],
           "type": "object",
         },

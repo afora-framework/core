@@ -31,6 +31,59 @@ While you work, `afora dev --run "<command>"` does steps 2 and 3 on each change 
 
 `extract` imports the file, so use Bun (or Node >= 22.18, type stripping on by default) for TypeScript files. The CLI runs on Node >= 22 or Bun. The same functions are available from code: `loadSpec`, `validateSpec`, `specWarnings`, `generate`, `writeGenerated`, `extractSpec`, `normalizeSpec`, `catalog`.
 
+## What you can leave out
+
+What the declarations already say does not have to be written again. `check`, `generate`, the MCP tools and the functions of `@afora/codegen` fill it in before they read the spec, and the file stays as you wrote it:
+
+```json afora
+{
+	"version": 1,
+	"provider": "inMemory",
+	"entities": {
+		"Author": { "fields": { "name": "text" } },
+		"Post": { "fields": { "title": "text", "author": "Author" } }
+	},
+	"repositories": {
+		"Authors": { "entity": "Author" },
+		"Posts": { "entity": "Post" }
+	},
+	"exceptions": {
+		"PostNotFound": { "layer": "use-case", "status": 404 }
+	},
+	"useCases": {
+		"AddAuthor": { "generic": "create", "repository": "Authors", "access": {} },
+		"GetPost": {
+			"generic": "get",
+			"repository": "Posts",
+			"options": { "errors": { "notFound": "PostNotFound" } },
+			"access": { "public": true }
+		}
+	},
+	"outputs": {
+		"Api": { "pipe": [{ "sink": "openapi", "options": { "info": { "title": "Blog", "version": "1.0.0" } } }] }
+	}
+}
+```
+
+| Left out | Derived from | In the example |
+| --- | --- | --- |
+| `relations` of a repository | The entities its entity holds, when each has exactly one repository | `Posts`: `["Authors"]` |
+| `actions` of a repository | The standard use cases and the steps that use it, and the repositories that name it in `relations` or `parents` | `Authors`: `["findById", "create"]`; `Posts`: `["findById"]` |
+| `commands` of an output | The use cases of the spec that no command holds, grouped by entity | `AuthorCommands.addAuthor`, `PostCommands.getPost` |
+| `transaction` of a command derived this way | A use case that checks a value it read and then writes, on one provider known to isolate | None needed |
+| An exception in the `statuses` of an output | The `status` (400 to 599) of the exception | `PostNotFound`: 404 |
+
+- **What you write wins.** A value in the file is never changed or completed: a repository with `actions` has those and no others. A spec that was valid in 27.1 derives nothing and generates the same code.
+- **An output with no `commands` serves every use case of the spec that no command holds,** except one that others call and that has no `route`. It serves nothing else: not a command the spec declares, and not a use case of a spec it extends. To choose what is served, list `commands`.
+- **Read the notes.** They come beside the warnings, in the command line, in the answers of the MCP tools and in the receipt: `served_without_access` is a use case that such an output serves and that says neither its `access` nor its `route`, so anyone may call it. The others say what is not served ([notes](reference/spec-issue-codes.md#notes)).
+- **Some `actions` have to be written.** Code does not show which methods it calls, so a repository that a use case in code or with a `run` step depends on lists its `actions`, and so does one that nothing uses (`invalid_option` at its `actions`).
+- **The names are public.** With no `route`, the path of an operation has the name of its command and its own (`/post-commands/get-post`), and renaming a use case or an entity moves it. Give a `route`, or declare the command, to keep it.
+- A derived command declares no `context`: each operation takes the one of its use case, the key of a [tenant](#tenants) included.
+
+To see what was derived, call `afora_spec_read` with `derived: true`: it answers the complete spec and, for each derived path, the paths it came from. In code, `deriveSpec(spec)` gives the same. An issue about a derived value is told at the declaration it came from, since that is what there is to change.
+
+Over the specs recorded in the [agent-built evaluation](../examples/agent-built/README.md), leaving these out takes about 16.7% of the tokens of a spec, and 6.6% when its commands are written.
+
 ## Versioned entities and increment
 
 An entity takes `"versioned": true`, generated as `entityOf(..., { versioned: true })` and extracted back from `describe()`: it gets a `version` identity key, so its fields cannot declare `version` (`identity_key`) nor its `change` name it (`change_identity`), and `update` throws `RepositoryConcurrencyConflict` (409) on a stale write (see [Repositories](repositories.md)). A record does not take it (`unknown_key`).
@@ -624,7 +677,7 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 `check`, `generate` and the MCP tools warn when it is not so: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. Only the steps of the use case itself are read, not a `call`ed use case or a `run` function. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
 
 <!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum, oversell, transaction | names: Events=repository, Ticket=entity, Tickets=repository, BuyTicket=useCase, TicketCommands=command, EventNotFound=exception, EventSoldOut=exception -->
-A limit is `find <repo>.count` (add `count` to the repository's actions) and `ensure lessThan` the capacity, held by `transaction: true`. Map both errors in the output's `statuses`, or they are 422.
+A limit is `find <repo>.count` (a repository that lists its `actions` needs `count`) and `ensure lessThan` the capacity, held by `transaction: true`. Give both errors a `status`, or they are 422.
 
 ```json afora:partial
 {

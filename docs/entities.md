@@ -107,7 +107,7 @@ Each lifecycle option accepts a definition, a readonly list, or a function retur
 The consuming layer decides when to drain and execute events. `handle()` propagates handler failures and can be called more than once. There is no automatic execution, dispatcher, retry, or execution-once guarantee.
 
 <!-- card: relations | keywords: relation, relations, nested entity, belongs to, foreign key, reference, parent, child, holds an entity, missing_relation, comment, join, id reference | names: Comment=entity, Comments=repository, Posts=repository, Post=entity -->
-A field typed with an entity is stored as its id. The repository lists the repository of each entity it holds in `relations` (one each, with `findById`); a standard `create` takes the key as `<key>Id`.
+A field typed with an entity is stored as its id. Its repository needs the repository of each entity it holds, with `findById`: `relations` is derived when each has one, else list them. A standard `create` takes the key as `<key>Id`.
 
 ```json afora:partial
 {
@@ -125,9 +125,6 @@ A field typed with an entity is stored as its id. The repository lists the repos
 			"actions": [
 				"findById",
 				"create"
-			],
-			"relations": [
-				"Posts"
 			]
 		}
 	}

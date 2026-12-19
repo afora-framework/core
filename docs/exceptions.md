@@ -69,15 +69,16 @@ try {
 
 [Exceptions reference](reference/exceptions.md) lists every exception afora exports, by layer: what throws it, the status an output answers with, and how to handle it.
 
-<!-- card: declare-business-error | keywords: exception, error, business error, errors, custom error, not found, PostNotFound, layer, use-case, throw, statuses, message | names: PostNotFound=exception, GetPost=useCase, Posts=repository, Api=output, Blog=command -->
-An error of your own is an `exception` of layer `use-case`. A standard use case throws it through `options.errors`, a steps one lists it in `errors`; the output maps it in `statuses`, or it is a 422.
+<!-- card: declare-business-error | keywords: exception, error, business error, errors, custom error, not found, PostNotFound, layer, use-case, throw, statuses, message | names: PostNotFound=exception, GetPost=useCase, Posts=repository -->
+An error of your own is an `exception` of layer `use-case`. A standard use case throws it through `options.errors`, a steps one lists it in `errors`. Its `status` is what it answers, or it is a 422; `statuses` of an output may say otherwise.
 
 ```json afora:partial
 {
 	"exceptions": {
 		"PostNotFound": {
 			"layer": "use-case",
-			"message": "No such post."
+			"message": "No such post.",
+			"status": 404
 		}
 	},
 	"useCases": {
@@ -89,30 +90,6 @@ An error of your own is an `exception` of layer `use-case`. A standard use case 
 					"notFound": "PostNotFound"
 				}
 			}
-		}
-	},
-	"outputs": {
-		"Api": {
-			"commands": [
-				"Blog"
-			],
-			"statuses": {
-				"PostNotFound": 404
-			},
-			"pipe": [
-				{
-					"sink": "hono",
-					"options": {
-						"auth": {
-							"jwt": {
-								"secret": {
-									"env": "JWT_SECRET"
-								}
-							}
-						}
-					}
-				}
-			]
 		}
 	}
 }
