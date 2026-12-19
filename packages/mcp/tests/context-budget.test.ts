@@ -32,7 +32,9 @@ const BUDGET = {
 		afora_spec_write: 250,
 		afora_generate: 215,
 		afora_diagram: 270,
-		afora_docs: 165,
+		// Raised from 165 on purpose: `need` (#465) answers with a card of about
+		// 300 tokens where an agent read a page of thousands.
+		afora_docs: 195,
 	} as Record<string, number>,
 	// Raised from 110 on purpose (#463): the lines are those of CLAUDE.md,
 	// AGENTS.md and the Cursor rule, and say which call to make for a new
@@ -46,7 +48,8 @@ const BUDGET = {
 	instructionsWithApp: 150,
 	resources: {
 		// Lowered from 40_000 and 8_800: the JSON resources carry no indentation (#464).
-		"afora://spec/schema": 18_400,
+		// Raised from 18_500 with the scope of a repository (#352).
+		"afora://spec/schema": 18_600,
 		"afora://catalog": 6_100,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
@@ -55,15 +58,18 @@ const BUDGET = {
 		"afora://spec/guide": 1_680,
 	} as Record<string, number>,
 	/** Every tool definition together. */
-	totalTools: 2_680,
+	// Raised from 2_680 with afora_docs (#465).
+	totalTools: 2_710,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	firstCall: 10_550,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
-	leanCall: 4_450,
+	// Raised from 4_450 with afora_docs (#465).
+	leanCall: 4_490,
 	/** The lean call of a server started with `--app`. */
-	leanCallWithApp: 4_500,
+	// Raised from 4_500 with afora_docs (#465).
+	leanCallWithApp: 4_530,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -189,7 +195,8 @@ const SAMPLE_BUDGET = {
 	} as Record<string, number>,
 	/** The lean call, then the whole catalog read through afora_catalog. */
 	// Lowered from 14_300 with the catalog (#464).
-	leanCallWithCatalog: 11_000,
+	// Raised from 11_000 with the scope of a repository (#352).
+	leanCallWithCatalog: 11_020,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

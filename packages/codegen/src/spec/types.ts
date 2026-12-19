@@ -350,7 +350,7 @@ export interface CodegenOptions {
 	readonly providers?: readonly ProviderCatalogEntry[];
 	/** External stages a pipe may name; `StdStages` (`select`, `openapi`) are built in. */
 	readonly stages?: readonly StageCatalogEntry[];
-	/** External event policies a command may name; `StdEventPolicies` (`publishEvents`) are built in. */
+	/** External event policies a command may name; `StdEventPolicies` (`publishEvents`, `outboxEvents`) are built in. */
 	readonly policies?: readonly EventPolicyCatalogEntry[];
 	/** The service builders `services.<name>.use` may name; none is built in. */
 	readonly services?: readonly ServiceCatalogEntry[];
@@ -588,6 +588,26 @@ export interface GenericUseCaseSpec {
 	readonly implementation?: undefined;
 }
 
+/**
+ * Where the application stores its deliveries: generates the repository
+ * `Deliveries`, over the entity `Delivery` of the core.
+ */
+export interface DeliverySpec {
+	/** A key of `providers`: the one of the repositories whose commands store deliveries. That of the application by default. */
+	readonly provider?: string;
+	/** How long a delivery that is done is kept: one day at least, 7 days by default. */
+	readonly retention?: {
+		readonly days?: number;
+		readonly hours?: number;
+		readonly minutes?: number;
+		readonly seconds?: number;
+	};
+	/** The settings of its queues, by name: `concurrency` is how many deliveries run at once in each process, 5 by default. */
+	readonly queues?: {
+		readonly [name: string]: { readonly concurrency?: number };
+	};
+}
+
 /** An event policy of the catalog with its JSON options: `{ "policy": "publishEvents", "options": {...} }`. */
 export interface EventPolicySpec {
 	readonly policy: string;
@@ -605,7 +625,7 @@ export interface CommandSpec {
 	readonly transaction?: boolean;
 	/** The environments it depends on, given to its use cases and event handlers. */
 	readonly environments?: readonly string[];
-	/** `"after-commit"` by default; a policy of the catalog (`publishEvents`) or a handler written by hand. */
+	/** `"after-commit"` by default; a policy of the catalog (`publishEvents`, `outboxEvents`) or a handler written by hand. */
 	readonly events?: "after-commit" | "manual" | EventPolicySpec | ImportRef;
 	readonly onEventError?: ImportRef;
 }
@@ -682,6 +702,8 @@ export interface Spec {
 	readonly trace?: ImportRef;
 	/** Where event policies publish (`applicationOf({ publishers })`), by camelCase key: a publisher written by hand. */
 	readonly publishers?: Readonly<Record<string, ImportRef>>;
+	/** Where deliveries are stored (`applicationOf({ delivery })`): what `outboxEvents` needs. */
+	readonly delivery?: DeliverySpec;
 	/**
 	 * The services of the use cases (`applicationOf({ services })`), by name:
 	 * the factory of each, written by hand, that makes its value per call, or

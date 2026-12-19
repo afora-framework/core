@@ -56,6 +56,8 @@ const HANDLING: Record<string, string> = {
 		"The call itself succeeded (and committed): do not retry it. Handle or retry the `remaining` events, e.g. from an outbox.",
 	DeletedEntity:
 		"Check `entity.deletedAt` (or reload the entity) before changing it.",
+	DeliveryRejected:
+		"Throw it in a publisher for an event that can never be published: the delivery is dead at once. Fix the cause, then `app.deliveries.retry(id)` or `discard(id)`.",
 	DuplicateApplicationDeclaration: DECLARATION,
 	DuplicateOperation: `${DECLARATION} Give each operation its own id.`,
 	Forbidden:
@@ -82,6 +84,8 @@ const HANDLING: Record<string, string> = {
 	InvalidEntitySchemaVersion: DECLARATION,
 	InvalidEnvironment:
 		"Set or fix the variable named in the message; validate environments at start (`app.start()`) so it fails before serving.",
+	InvalidDeliveryRequest:
+		"Fix the call to `app.deliveries`: the message says what it expected. `retry` and `discard` take a dead delivery only.",
 	InvalidEventPolicy: DECLARATION,
 	InvalidFile: INPUT,
 	InvalidFileOptions: DECLARATION,

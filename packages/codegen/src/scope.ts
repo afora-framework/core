@@ -49,6 +49,8 @@ export interface Scope {
 	 * `undefined` for an inherited one.
 	 */
 	readonly serviceNames: ReadonlyMap<string, unknown>;
+	/** Whether the spec has a `delivery` of its own, which generates the repository `Deliveries`. */
+	readonly delivery: boolean;
 }
 
 /** Every name of `services` that `resolved` declares or inherits. */
@@ -399,6 +401,7 @@ export function scopeOf(
 		extended: extendedRefs,
 		publisherKeys,
 		serviceNames,
+		delivery: spec.delivery !== undefined,
 	};
 }
 

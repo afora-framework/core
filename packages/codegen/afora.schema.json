@@ -301,6 +301,44 @@
 			},
 			"description": "Where event policies publish, by key (applicationOf({ publishers })): a publisher written by hand, { \"import\": \"./realtime.ts#hub\" }."
 		},
+		"delivery": {
+			"type": "object",
+			"properties": {
+				"provider": {
+					"type": "string"
+				},
+				"retention": {
+					"type": "object",
+					"patternProperties": {
+						"^(days|hours|minutes|seconds)$": {
+							"type": "number",
+							"exclusiveMinimum": 0
+						}
+					},
+					"additionalProperties": false,
+					"minProperties": 1,
+					"description": "At least 1 day; default 7."
+				},
+				"queues": {
+					"type": "object",
+					"patternProperties": {
+						"^.+$": {
+							"type": "object",
+							"properties": {
+								"concurrency": {
+									"type": "integer",
+									"minimum": 1
+								}
+							},
+							"additionalProperties": false
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"additionalProperties": false,
+			"description": "Where outboxEvents stores events; provider is a key of providers."
+		},
 		"services": {
 			"type": "object",
 			"patternProperties": {
@@ -2936,14 +2974,14 @@
 									"properties": {
 										"policy": {
 											"type": "string",
-											"description": "The name of an event policy of the catalog: \"publishEvents\" is built in; others come from the policies given to codegen (--policies)."
+											"description": "\"publishEvents\", \"outboxEvents\" or one of --policies."
 										},
 										"options": {
 											"type": "object",
 											"patternProperties": {
 												"^.*$": {}
 											},
-											"description": "JSON options of the policy. publishEvents: { \"publisher\": \"<key of publishers>\", \"topic\": \"posts/{id}\", \"events\"?: [names], \"handle\"?: true, \"onPublishError\"?: \"log\" | \"throw\" }."
+											"description": "Its JSON options. publishEvents: { \"publisher\": \"<key of publishers>\", \"topic\": \"posts/{id}\", \"events\"?: [names], \"handle\"?: true, \"onPublishError\"?: \"log\" | \"throw\" }. outboxEvents (needs transaction and delivery): \"queue\"? and no onPublishError."
 										}
 									},
 									"additionalProperties": false

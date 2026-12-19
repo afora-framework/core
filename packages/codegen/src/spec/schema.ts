@@ -347,13 +347,12 @@ const Providers = Type.Record(
 const EventPolicy = Type.Object(
 	{
 		policy: Type.String({
-			description:
-				'The name of an event policy of the catalog: "publishEvents" is built in; others come from the policies given to codegen (--policies).',
+			description: '"publishEvents", "outboxEvents" or one of --policies.',
 		}),
 		options: Type.Optional(
 			Type.Record(Type.String(), Type.Unknown(), {
 				description:
-					'JSON options of the policy. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }.',
+					'Its JSON options. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }. outboxEvents (needs transaction and delivery): "queue"? and no onPublishError.',
 			}),
 		),
 	},
@@ -520,6 +519,38 @@ const EntityEvents = Type.Object(
 );
 
 const DurationAmount = Type.Optional(Type.Number({ exclusiveMinimum: 0 }));
+
+const Delivery = Type.Object(
+	{
+		provider: Type.Optional(Type.String()),
+		retention: Type.Optional(
+			Type.Record(
+				Type.String({ pattern: "^(days|hours|minutes|seconds)$" }),
+				Type.Number({ exclusiveMinimum: 0 }),
+				{
+					additionalProperties: false,
+					minProperties: 1,
+					description: "At least 1 day; default 7.",
+				},
+			),
+		),
+		queues: Type.Optional(
+			Type.Record(
+				Type.String({ pattern: "^.+$" }),
+				Type.Object(
+					{ concurrency: Type.Optional(Type.Integer({ minimum: 1 })) },
+					{ additionalProperties: false },
+				),
+				{ additionalProperties: false },
+			),
+		),
+	},
+	{
+		additionalProperties: false,
+		description:
+			"Where outboxEvents stores events; provider is a key of providers.",
+	},
+);
 
 const EntityExpires = Type.Union(
 	[
@@ -1289,6 +1320,7 @@ export const specSchema = Type.Object(
 			),
 		),
 		publishers: Type.Optional(Publishers),
+		delivery: Type.Optional(Delivery),
 		services: Type.Optional(Services),
 		remotes: Type.Optional(Remotes),
 		properties: Type.Optional(

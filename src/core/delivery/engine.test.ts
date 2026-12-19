@@ -1,0 +1,451 @@
+import { describe, expect, test } from "bun:test";
+import { deliveriesOf } from "../../std/delivery";
+import { manualClock } from "../../testing/clock";
+import { inMemoryProvider } from "../repository/in-memory";
+import { withRuntime } from "../runtime-scope";
+import { memoryTracer } from "../tracing/tracing";
+import { DEFAULT_ATTEMPTS } from "./backoff";
+import { deliveryEngineOf } from "./engine";
+import { InvalidDeliveryRequest } from "./engine-exceptions";
+import { publishTargetOf } from "./publish";
+import type {
+	DeliveryDraft,
+	DeliveryMessage,
+} from "./types/delivery.interface";
+import type { DeliveryEngineSettings } from "./types/engine.interface";
+import { timerWait } from "./worker";
+import { deliveryWriterOf } from "./write";
+
+/** What the contract does not cover: the options, the log, the trace, the worker. */
+const fixture = (
+	given: Partial<DeliveryEngineSettings> & {
+		readonly handle?: (message: DeliveryMessage) => Promise<void>;
+	} = {},
+) => {
+	const { handle = async () => {}, ...settings } = given;
+	const Deliveries = deliveriesOf({ provider: inMemoryProvider() });
+	const lines: [string, Readonly<Record<string, unknown>>][] = [];
+	const line = (event: string, fields = {}) => {
+		lines.push([event, fields]);
+	};
+	const engine = deliveryEngineOf({
+		source: "test",
+		repository: Deliveries,
+		queues: { events: { concurrency: 1 }, other: { concurrency: 1 } },
+		targetOf: () => ({ ...DEFAULT_ATTEMPTS, handle }),
+		retention: 86_400_000,
+		logger: { debug: line, info: line, warn: line, error: line },
+		...settings,
+	});
+	const store = async (...drafts: Partial<DeliveryDraft>[]) =>
+		(
+			await deliveryWriterOf(Deliveries).write(
+				drafts.map((draft) => ({
+					kind: "publish",
+					queue: "events",
+					target: "realtime",
+					payload: { secret: "s3cret" },
+					...draft,
+				})),
+			)
+		).map(({ id }) => id);
+	return { Deliveries, engine, lines, store };
+};
+
+const inTime = (
+	body: (clock: ReturnType<typeof manualClock>) => Promise<void>,
+) => {
+	const clock = manualClock();
+	return withRuntime({ clock }, () => body(clock));
+};
+
+describe("drain", () => {
+	test("until stops it from claiming, and the report says there may be more (#484)", () =>
+		inTime(async (clock) => {
+			let runs = 0;
+			const { engine, store, Deliveries } = fixture({
+				handle: async () => {
+					runs++;
+					clock.advance(1000);
+				},
+			});
+			await store({}, {}, {});
+			const report = await engine.drain({ until: clock.now() + 1500 });
+			expect([runs, report.done, report.more]).toEqual([2, 2, true]);
+			// The third was not claimed: it spent no attempt.
+			const left = await Deliveries.findMany({
+				where: { queue: "events", status: "pending" },
+				orderBy: [{ key: "dueAt" }],
+			});
+			expect(left.map(({ attempts }) => attempts)).toEqual([0]);
+			const rest = await engine.drain({ until: () => runs === 3 });
+			expect(rest.done).toBe(1);
+		}));
+
+	test("drains only the queues it is given (#484)", async () => {
+		const { engine, store } = fixture();
+		await store({ queue: "events" }, { queue: "other" });
+		expect((await engine.drain({ queues: ["other"] })).done).toBe(1);
+		expect((await engine.drain()).done).toBe(1);
+	});
+
+	test("takes more than one read of a queue (#484)", async () => {
+		const { engine, store } = fixture({
+			queues: { events: { concurrency: 7 } },
+		});
+		await store(...Array.from({ length: 120 }, () => ({})));
+		expect((await engine.drain()).done).toBe(120);
+	});
+
+	test("a failure retried with no backoff is for the next pass (#484)", () =>
+		inTime(async (clock) => {
+			let runs = 0;
+			const { engine, store } = fixture({
+				targetOf: () => ({
+					...DEFAULT_ATTEMPTS,
+					backoff: () => 0,
+					handle: async () => {
+						runs++;
+						throw new Error("down");
+					},
+				}),
+			});
+			await store({});
+			expect((await engine.drain()).failed).toBe(1);
+			expect(runs).toBe(1);
+			clock.advance(1);
+			await engine.drain();
+			expect(runs).toBe(2);
+		}));
+
+	test("a page of deliveries that cannot be claimed does not hold those after it (#484)", () =>
+		inTime(async (clock) => {
+			const provider = inMemoryProvider();
+			const refused = new Set<string>();
+			const repository = deliveriesOf({
+				provider: {
+					...provider,
+					update: async (context, data, ...rest) => {
+						if (refused.has(data.id as string)) throw new Error("refused");
+						return provider.update(context, data, ...rest);
+					},
+				},
+			});
+			const { engine, lines } = fixture({ repository });
+			const write = async (count: number) =>
+				(
+					await deliveryWriterOf(repository).write(
+						Array.from({ length: count }, () => ({
+							kind: "publish" as const,
+							queue: "events",
+							target: "realtime",
+							payload: {},
+						})),
+					)
+				).map(({ id }) => id);
+			for (const id of await write(60)) refused.add(id);
+			clock.advance(1);
+			const [last] = await write(1);
+			for (let pass = 0; pass < 2; pass++) {
+				await engine.drain().catch(() => {});
+			}
+			expect((await repository.findById(last as string))?.status).toBe("done");
+			// Each is tried once, then left alone for a while.
+			const failed = lines.filter(([event]) => event.endsWith("drain-failed"));
+			expect(failed).toHaveLength(60);
+			refused.clear();
+			clock.advance(10_000);
+			expect((await engine.drain()).done).toBe(60);
+		}));
+
+	test("until as a function is asked while the pass waits for a place (#484)", async () => {
+		const entered = Promise.withResolvers<void>();
+		const held = Promise.withResolvers<void>();
+		const asked = Promise.withResolvers<() => void>();
+		const { engine, store } = fixture({
+			handle: async () => {
+				entered.resolve();
+				await held.promise;
+			},
+			wait: (_ms, signal) =>
+				new Promise<void>((resolve) => {
+					signal.addEventListener("abort", () => resolve(), { once: true });
+					asked.resolve(resolve);
+				}),
+		});
+		await store({}, {});
+		const first = engine.drain();
+		await entered.promise;
+		let over = false;
+		const second = engine.drain({ until: () => over });
+		const tell = await asked.promise;
+		over = true;
+		tell();
+		expect((await second).more).toBe(true);
+		held.resolve();
+		expect((await first).done).toBe(2);
+	});
+
+	test("rejects when the store fails, and logs it (#484)", async () => {
+		const broken = deliveriesOf({
+			provider: {
+				...inMemoryProvider(),
+				findMany: async () => {
+					throw new Error("no connection");
+				},
+			},
+		});
+		const { engine, lines } = fixture({ repository: broken });
+		await expect(engine.drain({ queues: ["events"] })).rejects.toThrow(
+			"no connection",
+		);
+		expect(lines.map(([event]) => event)).toEqual(["delivery-drain-failed"]);
+	});
+
+	test("runs beforeDrain first, with the time of the pass (#484)", () =>
+		inTime(async (clock) => {
+			const times: number[] = [];
+			const given = fixture({
+				beforeDrain: async (now) => {
+					times.push(now);
+					await given.store({});
+				},
+			});
+			expect((await given.engine.drain()).done).toBe(1);
+			expect(times).toEqual([clock.now()]);
+		}));
+
+	test("refuses a queue it does not have and an until it cannot read (#484)", async () => {
+		const { engine } = fixture();
+		await expect(engine.drain({ queues: ["evnts"] })).rejects.toThrow(
+			'No queue "evnts": expected events, other.',
+		);
+		await expect(
+			engine.drain({ until: new Date("not a date") }),
+		).rejects.toThrow(InvalidDeliveryRequest);
+	});
+});
+
+describe("log and trace", () => {
+	test("a line names the delivery and never holds its payload (#484)", async () => {
+		const { engine, store, lines } = fixture({
+			handle: async ({ target }) => {
+				if (target === "down") throw new Error("down");
+			},
+		});
+		const [ok, down] = await store({}, { target: "down" });
+		await engine.drain();
+		expect(lines).toEqual([
+			[
+				"delivery-done",
+				{
+					id: ok,
+					kind: "publish",
+					queue: "events",
+					target: "realtime",
+					attempt: 1,
+					ms: expect.any(Number),
+				},
+			],
+			[
+				"delivery-failed",
+				{
+					id: down,
+					kind: "publish",
+					queue: "events",
+					target: "down",
+					attempt: 1,
+					ms: expect.any(Number),
+					error: "Error: down",
+					nextAt: expect.any(String),
+				},
+			],
+		]);
+		expect(JSON.stringify(lines)).not.toContain("s3cret");
+	});
+
+	test("lastError keeps at most 1 KiB, whole characters, and no NUL (#484)", async () => {
+		const { engine, store, Deliveries } = fixture({
+			handle: async () => {
+				throw new Error(`\0${"é".repeat(2000)}`);
+			},
+		});
+		const [id] = await store({});
+		await engine.drain();
+		const text = (await Deliveries.findById(id as string))?.lastError as string;
+		const bytes = new TextEncoder().encode(text).length;
+		expect(bytes).toBeGreaterThan(1020);
+		expect(bytes).toBeLessThanOrEqual(1024);
+		expect(text).toMatch(/^Error: é+$/);
+	});
+
+	test("each attempt is a span of its own, without a value (#484)", async () => {
+		const tracer = memoryTracer();
+		const { engine, store } = fixture({
+			tracer,
+			handle: async ({ target }) => {
+				if (target === "down") throw new Error("s3cret");
+			},
+		});
+		await store({}, { target: "down" });
+		await engine.drain();
+		expect(
+			tracer.spans.map(({ name, status, parent }) => [name, status, parent]),
+		).toEqual([
+			["delivery publish realtime", "ok", undefined],
+			["delivery publish down", "error", undefined],
+		]);
+		expect(tracer.spans[0]?.attributes).toEqual({
+			"afora.delivery.kind": "publish",
+			"afora.delivery.target": "realtime",
+			"afora.delivery.queue": "events",
+			"afora.delivery.attempt": 1,
+			"afora.outcome": "ok",
+		});
+		expect(JSON.stringify(tracer.spans)).not.toContain("s3cret");
+	});
+});
+
+describe("start and stop", () => {
+	/** A wait the test ends by hand, telling when the worker entered it. */
+	const steps = () => {
+		let next = Promise.withResolvers<() => void>();
+		return {
+			wait: (_ms: number, signal: AbortSignal) =>
+				new Promise<void>((resolve) => {
+					signal.addEventListener("abort", () => resolve(), { once: true });
+					next.resolve(resolve);
+				}),
+			/** Resolves once the worker waits, with what ends the wait. */
+			waiting: async () => {
+				const go = await next.promise;
+				next = Promise.withResolvers();
+				return go;
+			},
+		};
+	};
+
+	test("the worker goes on after a pass that failed (#484)", async () => {
+		let down = true;
+		const delivered = Promise.withResolvers<void>();
+		const provider = inMemoryProvider();
+		const repository = deliveriesOf({
+			provider: {
+				...provider,
+				findMany: async (...args) => {
+					if (down) throw new Error("no connection");
+					return provider.findMany(...args);
+				},
+			},
+		});
+		const { wait, waiting } = steps();
+		const { engine, lines } = fixture({
+			repository,
+			wait,
+			handle: async () => delivered.resolve(),
+		});
+		await deliveryWriterOf(repository).write([
+			{ kind: "publish", queue: "events", target: "realtime", payload: {} },
+		]);
+		engine.start({ queues: ["events"] });
+		const go = await waiting();
+		down = false;
+		go();
+		await delivered.promise;
+		await engine.stop();
+		expect(lines.map(([event]) => event)).toEqual([
+			"delivery-drain-failed",
+			"delivery-done",
+		]);
+	});
+
+	test("a delivery let go by the one before it does not wait for the next read (#484)", async () => {
+		const last = Promise.withResolvers<void>();
+		const { engine, store } = fixture({
+			// Never ends by itself: only a wake does.
+			wait: (_ms, signal) =>
+				new Promise((resolve) => {
+					signal.addEventListener("abort", () => resolve(), { once: true });
+				}),
+			handle: async ({ payload }) => {
+				if (payload === 3) last.resolve();
+			},
+		});
+		await store(
+			{ payload: 1, chain: "x" },
+			{ payload: 2, chain: "x" },
+			{ payload: 3, chain: "x" },
+		);
+		engine.start();
+		await last.promise;
+		await engine.stop();
+	});
+
+	test("one worker at a time, and start again after stop (#484)", async () => {
+		const { engine } = fixture({ wait: steps().wait });
+		engine.start();
+		expect(() => engine.start()).toThrow("The worker runs already");
+		await engine.stop();
+		engine.start();
+		await engine.stop();
+		await engine.stop();
+	});
+
+	test("refuses times a timer cannot wait (#484)", async () => {
+		const { engine } = fixture();
+		for (const every of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+			expect(() => engine.start({ every })).toThrow(InvalidDeliveryRequest);
+		}
+		await expect(engine.stop({ grace: 2 ** 31 })).rejects.toThrow(
+			InvalidDeliveryRequest,
+		);
+	});
+
+	test("the default wait ends at once when it is aborted (#484)", async () => {
+		const nap = new AbortController();
+		const waiting = timerWait(2 ** 30, nap.signal);
+		nap.abort();
+		await waiting;
+		await timerWait(2 ** 30, nap.signal);
+	});
+});
+
+describe("publishTargetOf", () => {
+	const message: DeliveryMessage = {
+		id: "d1",
+		kind: "publish",
+		target: "realtime",
+		payload: { topic: "posts", event: { name: "created" } },
+		attempt: 2,
+		maxAttempts: 10,
+		createdAt: "2026-01-01T00:00:00.000Z",
+	};
+
+	test("gives the publisher the event with the id and the attempt (#334)", async () => {
+		const calls: unknown[][] = [];
+		await publishTargetOf({
+			publish: (...args: unknown[]) => {
+				calls.push(args);
+			},
+		}).handle(message);
+		expect(calls).toEqual([
+			["posts", { name: "created" }, { id: "d1", attempt: 2 }],
+		]);
+	});
+
+	test("rejects for good what is not a stored event (#334)", async () => {
+		const target = publishTargetOf({ publish: () => {} });
+		const payloads: readonly DeliveryMessage["payload"][] = [
+			null,
+			1,
+			{},
+			{ topic: "posts" },
+			{ event: {} },
+		];
+		for (const payload of payloads) {
+			await expect(target.handle({ ...message, payload })).rejects.toThrow(
+				"Expected a stored event",
+			);
+		}
+	});
+});

@@ -12,6 +12,7 @@ import { countingProvider } from "./recipes/custom-provider.ts";
 import { Listed } from "./recipes/custom-sink-or-stage.ts";
 import { appWith } from "./recipes/domain-events.ts";
 import { appWith as uploadsWith } from "./recipes/file-upload.ts";
+import { appWith as outboxWith } from "./recipes/outbox.ts";
 import {
 	EmailTaken,
 	fakeMembers,
@@ -29,6 +30,7 @@ test("recipes: each page shows the code of its file", async () => {
 		"cursor-pagination",
 		"tenant-uniqueness",
 		"domain-events",
+		"outbox",
 		"custom-property",
 		"custom-provider",
 		"custom-sink-or-stage",
@@ -229,4 +231,36 @@ describe("file upload to a storage service", () => {
 		expect((await disguised.json()).title).toBe("InvalidFileContent");
 		expect(storage.keys().length).toBe(before);
 	});
+});
+
+test("outbox: the event is stored with the order, and not published by the call (#334)", async () => {
+	const published: string[] = [];
+	const app = outboxWith({
+		publish: (topic) => {
+			published.push(topic);
+		},
+	});
+	const { item: order } = await app.commands.Shop.run("place", {
+		item: "pen",
+	});
+	const stored = await app.repositories.Deliveries.findMany({
+		where: { queue: "events", status: "pending" },
+		orderBy: [{ key: "dueAt" }],
+	});
+
+	expect(stored.map((row) => [row.target, row.payload])).toEqual([
+		[
+			"broker",
+			{
+				topic: `orders/${order.id}`,
+				event: {
+					name: "order.placed",
+					command: "Shop",
+					operation: "place",
+					entity: JSON.parse(JSON.stringify(order)),
+				},
+			},
+		],
+	]);
+	expect(published).toEqual([]);
 });

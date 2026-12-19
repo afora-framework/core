@@ -151,7 +151,7 @@ Since nothing is imported, installing a package cannot make `check` run its code
 | ------------- | ---------------------------------------------------------------- | ------------------- |
 | `--providers` | `providers`: `{ name, module, export, tables? }[]`               | `inMemory`          |
 | `--stages`    | `stages`: `{ name, module, export, kind? }[]`                    | `select`, `openapi` |
-| `--policies`  | `policies`: `{ name, module, export }[]`                         | `publishEvents`     |
+| `--policies`  | `policies`: `{ name, module, export }[]`                         | `publishEvents`, `outboxEvents` |
 | `--services`  | `services`: `{ name, module, export, description?, options? }[]` | None                |
 
 `module` is a package or a path relative to the output directory, and `export` is the factory (for a service, the builder that gives the factory). The `options` of a service entry is the JSON Schema its options are checked against. A provider with `tables` (`{ export, module?, dialect }`, as `drizzleCatalogOf` of `@afora/drizzle` gives) also has its tables generated from the entities stored through it, in `schema.ts` (one dialect) or `schema.<dialect>.ts` (several; `postgres` is `schema.pg.ts`). A module that does not export an array fails with `<path> must export <key> (or a default export): an array of { name, module, export }.` See [afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services).
@@ -366,7 +366,7 @@ An [MCP](https://modelcontextprotocol.io) server on standard input and output, r
 | `--app`         | An application (`src/app.ts#App`) to extract the spec from when the project has no `afora.json`. Importing it needs Bun on the `PATH`.                                     | None                  |
 | `--providers`   | A module, as a path from the project, exporting `providers` (or a default export): `{ name, module, export }[]`, the providers `provider.use` may name besides `inMemory`. | None                  |
 | `--stages`      | The same for the stages of an output's `pipe`: `{ name, module, export, kind? }[]`; `select` and `openapi` are built in.                                                   | None                  |
-| `--policies`    | The same for the event policies of a command: `{ name, module, export }[]`; `publishEvents` is built in.                                                                   | None                  |
+| `--policies`    | The same for the event policies of a command: `{ name, module, export }[]`; `publishEvents` and `outboxEvents` are built in.                                                                   | None                  |
 | `--services`    | The same for the service builders of the top-level `services`: `{ name, module, export, description?, options? }[]`; none is built in. `afora_catalog` lists them.         | None                  |
 | `--no-discover` | Reads the catalogs only from the flags.                                                                                                                                    | Found and flags       |
 | `-h`, `--help`  | Prints the usage and exits `0`.                                                                                                                                            |                       |

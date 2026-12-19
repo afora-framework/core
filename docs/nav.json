@@ -165,6 +165,11 @@
 					"path": "docs/exceptions.md",
 					"type": "concept"
 				},
+				{
+					"title": "Deliveries",
+					"path": "docs/deliveries.md",
+					"type": "concept"
+				},
 				{ "title": "Logging", "path": "docs/logging.md", "type": "concept" },
 				{ "title": "Tracing", "path": "docs/tracing.md", "type": "concept" },
 				{
@@ -196,6 +201,11 @@
 				{
 					"title": "Publishing domain events",
 					"path": "docs/recipes/domain-events.md",
+					"type": "recipe"
+				},
+				{
+					"title": "Events that survive a crash",
+					"path": "docs/recipes/outbox.md",
 					"type": "recipe"
 				},
 				{

@@ -27,6 +27,8 @@
 - Tool results and the resources `afora://spec/schema` and `afora://catalog` are JSON with no indentation: by the estimate of the context budget, the schema goes from 39,796 to 18,296 tokens and the catalog from 8,700 to 6,007, and no field is lost (#464).
 - `afora_docs` with `name` answers the page as Markdown, with `name`, `title`, `section` and `type` in front matter, instead of a JSON object. A client that parsed that result as JSON reads the front matter now; the list and `search` are still JSON. In code mode, a tool that answers a text gives the code the text (#464).
 - `afora_spec_write` and `afora_spec_upsert` with `generate: true` answer a `receipt` beside `generation`: what the spec declares (routes with their access and owner, transactions, 409s of unique keys, masked keys), the warnings that remain and `next`, `"done"` or the step left, which asks for a look at the warnings and notes that remain. The `typecheck` of a generation says `uncovered: true` when the tsconfig includes none of the generated files. The default of `generate` does not change. See [the README](packages/mcp/README.md#tools-in-detail) (#464).
+- `afora_docs` takes `need`, what you want to do in a few words, and answers one or two cards: a rule and an `afora.json` fragment of about 300 tokens, with the names of the project's spec where they fit and the result stays valid, else as the documentation has it, with the reason. What the spec says stays, its access and owners first, and a declaration it already has comes whole, ready for `afora_spec_upsert`. A need no card is about gets none (#465).
+- `afora_docs` with `name` takes a section (`auth#tokens-and-sessions`) and gives that section only; an unknown one is an error that lists them. `search` adds `sections` to each page and leaves out the markers of the cards. A page without an anchor, and the list, are as they were (#465).
 
 ### `@afora/codegen`
 
@@ -35,6 +37,24 @@
 ### A conformance suite
 
 - `tests/conformance/` holds cases for what a spec gives, as JSON data that any runner can read: a spec (in place or in a shared file), an operation, an input and the expected value or issues (`code` and `path`, never the message). `case.schema.json` is the JSON Schema of the format, and every case file is validated against it before the cases run. The TypeScript runner generates each spec with `@afora/codegen` and runs the cases against `@afora/core`; `bun run test:conformance` runs it, and CI does too. It starts with the Std properties and blueprints (nested, optional, lists, variants, record fields), with every issue `code` of the core covered, checked against the `IssueCode` type; the records group has a first set of cases, and steps, standard use cases, routes and events are not covered yet. See [Conformance suite](docs/conformance.md).
+
+### Events stored with the change
+
+- `outboxEvents({ publisher, topic, events?, handle?, queue? })` (experimental, `@afora/core/experimental`, #334): an event policy that stores the events of a call in its transaction, one delivery per event, for the application to publish later. A call that rolls back stores nothing, and one that commits cannot lose its events. The command needs `transaction: true` and the repository of deliveries the provider of its other repositories; a provider without transactions is refused (`InvalidCommandDeclaration`). See [Event policies](docs/commands.md#event-policies) and the recipe [Events that survive a crash](docs/recipes/outbox.md).
+- `applicationOf({ delivery: { repository, retention?, queues? } })` (experimental) says where deliveries are stored. It is inherited by `extends`, and `app.describe().delivery` gives it.
+- `eventPolicyOf` takes `inTransaction(events, info, options)` (experimental): it runs after the use case and before the commit, with `info.deliveries` to store deliveries, and a failure rolls the call back. `execute` applies no policy, so it does not run it.
+- A publisher gets a third argument, `{ id, attempt }` (`PublishedDelivery`, experimental), with an event that comes from a stored delivery. The type `IEventPublisher` is unchanged, so every publisher written before still compiles: declare `delivery?: PublishedDelivery` to read it.
+- `app.with` refuses to replace the repository of `delivery`, whose rows are written in the transaction of a command; `testApplicationOf` gives an application a store of its own.
+- `afora.json` has the top-level `delivery` (`{ "provider"?, "retention"?, "queues"? }`), and a command can name `outboxEvents`. New issue codes: `delivery_conflict`, `invalid_delivery`, `missing_delivery` and `policy_requires_transaction`.
+- The docs say when the events of a command are drained: inside the transaction, as soon as the use case ends. They are still handled only after the commit.
+
+### Running the deliveries
+
+- `app.deliveries` (experimental, #484) runs what an application stored: `drain()` makes one pass, for a cron or a function, and `start()` works in the background of a process that stays up. Nothing runs until one is called. A delivery runs at least once: it is claimed for 5 minutes, tried up to 10 times with a growing wait, then kept as dead until `retry(id)` or `discard(id)`. The events of one call keep their order, and each queue runs up to 5 deliveries at once per process, unless `delivery.queues` says otherwise; `queues` also keeps a renamed queue working. See [Deliveries](docs/deliveries.md).
+- `app.stop()` stops that worker first and waits up to 25 seconds for what it runs, then closes the providers. An application without a `delivery` stops as before.
+- `Delivery`, `DeliveryIndexes` and `deliveriesOf` (experimental) are the entity, its index and its repository; `DeliveryRejected` is what a publisher throws when an event can never be published.
+- Each attempt writes a log line (`delivery-done`, `delivery-failed`, `delivery-dead`...) and, with a `trace`, makes a span `delivery <kind> <target>`. Neither holds the payload.
+- `deliveryContract` (experimental) runs the deliveries over a provider of your own. The in-memory, Drizzle (SQLite and PGlite) and DynamoDB providers pass it.
 
 ### Tenants
 

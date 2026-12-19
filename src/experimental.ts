@@ -6,6 +6,12 @@
  * `docs/api-tiers.md`.
  */
 
+// promote when: with `outboxEvents`, the `delivery` of an application and how
+// `describe` gives it.
+export type {
+	DeliveryDescription,
+	DeliverySettings,
+} from "./core/application/types/application.interface";
 // promote when: an example or a package uses slicing, and the selector (a
 // mask, a blueprint or a record class) has not changed for one release.
 export { sliceOf, sliceValue } from "./core/blueprint/slice";
@@ -16,10 +22,30 @@ export type {
 	SliceMask,
 	ValueMask,
 } from "./core/blueprint/types/slice.interface";
+// promote when: with `outboxEvents`, what the `inTransaction` of a policy
+// made by `eventPolicyOf` gets.
+export type { CommandTransactionInfo } from "./core/command/types/command.interface";
+// promote when: with `outboxEvents`, what `info.deliveries` takes and gives.
+export type {
+	DeliveryDraft,
+	DeliveryKind,
+	DeliveryReceipt,
+	DeliveryWriter,
+} from "./core/delivery/types/delivery.interface";
 // promote when: it gives `{ kind: "opaque" }` for a handler written by hand,
 // as `stageDescriptionOf` and `providerDescriptionOf` do, and a package or a
 // reader of `describe()` outside the core needs it.
 export { eventPolicyDescriptionOf } from "./core/event-policy/event-policy";
+// promote when: the subscriptions and the outgoing webhooks are built on it,
+// and the deliveries of two instances against Postgres have run in CI for a
+// minor release without a change to its shape.
+export { outboxEvents } from "./core/event-policy/outbox";
+// promote when: with `outboxEvents`, the options it takes and what its
+// publisher gets with each event.
+export type {
+	OutboxEventsOptions,
+	PublishedDelivery,
+} from "./core/event-policy/types/event-policy.interface";
 // promote when: a package (codegen, mcp) reads the origin of a use case class
 // instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";
@@ -38,6 +64,19 @@ export type { StdTokenOptions } from "./std/use-cases/types";
 // examples, the packages and the docs, and covered by a stable export. See
 // "Moved before 27.0" in `docs/api-tiers.md`.
 
+// promote when: with `Delivery`, what the engine raises and reads.
+export { InvalidDeliveryRequest } from "./core/delivery/engine-exceptions";
+// promote when: with `Delivery`, what the engine raises and reads.
+export { DeliveryRejected } from "./core/delivery/exceptions";
+// promote when: with `Delivery`, the types of `app.deliveries`.
+export type {
+	DeliveryDrainOptions,
+	DeliveryEngine,
+	DeliveryQueueSettings,
+	DeliveryReport,
+	DeliveryStartOptions,
+	DeliveryStopOptions,
+} from "./core/delivery/types/engine.interface";
 // What `entityOf` keeps under `EntitySettings`, with bookkeeping that may
 // still change; `app.describe()` is the stable read of `versioned` and `expires`.
 // promote when: a stable signature needs to name it.
@@ -63,3 +102,13 @@ export type {
 	RepositoryRestore,
 	RepositoryUpdate,
 } from "./core/repository/types/repository.interface";
+// promote when: the outbox, jobs and schedules run on it, and a test with two
+// instances on a Postgres server has run in CI for one minor release without
+// a change to the stored shape.
+export { Delivery, DeliveryIndexes, deliveriesOf } from "./std/delivery";
+// promote when: with `Delivery`, to `@afora/core/testing`, once a provider
+// outside this repository runs it.
+export {
+	type DeliveryContractOptions,
+	deliveryContract,
+} from "./testing/delivery-contract";

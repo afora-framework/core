@@ -19,6 +19,7 @@ import type { Field, VariantTarget } from "./model";
 import { canonicalField, compactSpec } from "./normalize";
 import {
 	DEFAULT_OUTPUT_DIR,
+	type DeliverySpec,
 	type ServiceCatalogEntry,
 	type Spec,
 } from "./spec/types";
@@ -122,6 +123,30 @@ function providersSpec(
 				providerSpec(value, `providers.${key}`, imports),
 			]),
 		),
+	};
+}
+
+/** The `delivery` as the spec says it: its repository is the one `delivery` generates. */
+function deliverySpec(
+	description: ApplicationDescription,
+	{
+		repository,
+		retention,
+		queues,
+	}: NonNullable<ApplicationDescription["delivery"]>,
+): DeliverySpec {
+	const provider = description.repositories[repository]?.provider;
+	if (provider !== undefined && provider.kind !== "ref") {
+		throw new ExtractionError(
+			`The repository "${repository}" of delivery declares a provider of its own, which "delivery" cannot name. Declare it in providersOf, or leave it out to use the provider of the application.`,
+		);
+	}
+	return {
+		...(provider === undefined
+			? {}
+			: { provider: (provider as ProviderReference).key }),
+		...(retention === undefined ? {} : { retention: { ...retention } }),
+		...(queues === undefined ? {} : { queues: { ...queues } }),
 	};
 }
 
@@ -514,11 +539,26 @@ export function extractSpec(
 ): Spec {
 	const description = app.describe();
 	const extraction = new Extraction(description, options);
+	// What `delivery` generates is written as `delivery`, not as declarations.
+	const delivery =
+		description.delivery?.from === description.name
+			? description.delivery
+			: undefined;
+	const generated = new Set<unknown>(
+		delivery === undefined
+			? []
+			: [
+					description.repositories[delivery.repository],
+					description.entities[
+						description.repositories[delivery.repository]?.entity as string
+					],
+				],
+	);
 	const own = <Value extends { readonly from: string }>(
 		collection: Readonly<Record<string, Value>>,
 	): [string, Value][] =>
 		Object.entries(collection).filter(
-			([, value]) => value.from === description.name,
+			([, value]) => value.from === description.name && !generated.has(value),
 		);
 
 	const properties = Object.fromEntries(
@@ -987,6 +1027,9 @@ export function extractSpec(
 					},
 				}),
 		...(Object.keys(publishers).length > 0 ? { publishers } : {}),
+		...(delivery === undefined
+			? {}
+			: { delivery: deliverySpec(description, delivery) }),
 		...(Object.keys(services).length > 0 ? { services } : {}),
 		...(Object.keys(allProperties).length > 0
 			? { properties: allProperties }

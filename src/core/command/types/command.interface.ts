@@ -3,6 +3,7 @@ import type {
 	IBlueprint,
 	IBlueprintCollection,
 } from "../../blueprint/types/blueprint.interface";
+import type { DeliveryWriter } from "../../delivery/types/delivery.interface";
 import type { EntityEvent } from "../../entity/event";
 import type {
 	AnyEnvironment,
@@ -42,6 +43,16 @@ export interface CommandEventInfo {
 	 * application. Throws `PublisherNotBound` when neither declares it.
 	 */
 	publisher(name: string): IEventPublisher;
+}
+
+/**
+ * What the `inTransaction` of an event policy gets next to the events.
+ *
+ * @experimental
+ */
+export interface CommandTransactionInfo extends CommandEventInfo {
+	/** Stores deliveries in the transaction of the call: a rollback leaves none. */
+	readonly deliveries: DeliveryWriter;
 }
 
 /** Handles all the events of a call, once it succeeded. */
