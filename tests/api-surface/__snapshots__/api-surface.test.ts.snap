@@ -5262,7 +5262,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type DeliveryKind = "publish" | "subscription" | "job";",
   ],
   "DeliveryQueueSettings": [
-    "export interface DeliveryQueueSettings { readonly concurrency: number; }",
+    "export interface DeliveryQueueSettings { readonly concurrency?: number; }",
   ],
   "DeliveryReceipt": [
     "export interface DeliveryReceipt { readonly id: string; readonly stored: boolean; }",
