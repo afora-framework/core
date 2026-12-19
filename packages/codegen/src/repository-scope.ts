@@ -153,7 +153,29 @@ export function checkRepositoryScope(
 			.map(([name]) => name),
 		...plugins.flatMap(scalarPluginKeys),
 	]);
-	if (scalars.has(key)) return;
+	if (scalars.has(key)) {
+		// The unique keys of an entity hold inside one key, so `app.migrate`
+		// refuses two. The first repository declared says which.
+		for (const other of scope.decls.values()) {
+			if (other === decl) break;
+			const otherKey = scopeOfRepository(other)?.key;
+			if (
+				other.kind !== "repository" ||
+				other.spec.entity !== entity.name ||
+				otherKey === undefined ||
+				otherKey === key ||
+				!scalars.has(otherKey)
+			) {
+				continue;
+			}
+			invalid(
+				`"${other.name}", another repository of "${entity.name}", has the scope key "${otherKey}", so the unique keys cannot hold for both: give them the same key.`,
+				"key",
+			);
+			break;
+		}
+		return;
+	}
 	if (Object.hasOwn(fields, key) || pluginKeys.includes(key)) {
 		invalid(
 			`"${key}" must be a required key of "${entity.name}" holding a text or a number, not an optional one, an entity, a record or a list.`,

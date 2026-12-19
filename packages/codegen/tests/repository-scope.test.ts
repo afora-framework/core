@@ -342,6 +342,25 @@ describe("the validator refuses a scope the core refuses", () => {
 		).toEqual(expected);
 	});
 
+	test("two repositories of an entity with scopes of different keys (#352)", () => {
+		const withOther = (other: Record<string, unknown>) =>
+			issuesOf(
+				edited((spec) => {
+					spec.repositories.OtherPages = {
+						entity: "Page",
+						actions: ["count"],
+						...other,
+					};
+				}),
+			);
+		expect(withOther({ scope: { key: "title", context: "site" } })).toEqual([
+			"invalid_scope@repositories.OtherPages.scope.key",
+		]);
+		// The same key, from another context key, and no scope at all.
+		expect(withOther({ scope: { ...scope, context: "other" } })).toEqual([]);
+		expect(withOther({})).toEqual([]);
+	});
+
 	test("a key the core takes or refuses, by its type (#352)", () => {
 		const accepts = (Entity: Any, key: string): boolean => {
 			try {
