@@ -38,6 +38,19 @@ export type { StdTokenOptions } from "./std/use-cases/types";
 // examples, the packages and the docs, and covered by a stable export. See
 // "Moved before 27.0" in `docs/api-tiers.md`.
 
+// promote when: with `Delivery`, what the engine raises and reads.
+export { InvalidDeliveryRequest } from "./core/delivery/engine-exceptions";
+// promote when: with `Delivery`, what the engine raises and reads.
+export { DeliveryRejected } from "./core/delivery/exceptions";
+// promote when: with `Delivery`, the types of `app.deliveries`.
+export type {
+	DeliveryDrainOptions,
+	DeliveryEngine,
+	DeliveryQueueSettings,
+	DeliveryReport,
+	DeliveryStartOptions,
+	DeliveryStopOptions,
+} from "./core/delivery/types/engine.interface";
 // What `entityOf` keeps under `EntitySettings`, with bookkeeping that may
 // still change; `app.describe()` is the stable read of `versioned` and `expires`.
 // promote when: a stable signature needs to name it.
@@ -63,3 +76,13 @@ export type {
 	RepositoryRestore,
 	RepositoryUpdate,
 } from "./core/repository/types/repository.interface";
+// promote when: the outbox, jobs and schedules run on it, and a test with two
+// instances on a Postgres server has run in CI for one minor release without
+// a change to the stored shape.
+export { Delivery, DeliveryIndexes, deliveriesOf } from "./std/delivery";
+// promote when: with `Delivery`, to `@afora/core/testing`, once a provider
+// outside this repository runs it.
+export {
+	type DeliveryContractOptions,
+	deliveryContract,
+} from "./testing/delivery-contract";
