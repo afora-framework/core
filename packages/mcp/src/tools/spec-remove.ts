@@ -39,7 +39,7 @@ export const aforaSpecRemoveTool: ToolDefinition = {
 		const { spec } = await currentSpec(project, file);
 		const collection = COLLECTION_OF[kind];
 		const existing = (spec as unknown as Json)[collection] as Json | undefined;
-		if (!existing || !(name in existing)) {
+		if (!existing || !Object.hasOwn(existing, name)) {
 			throw new ToolError(
 				`There is no ${kind} named "${name}" in ${file.path}.`,
 			);

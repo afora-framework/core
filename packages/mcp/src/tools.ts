@@ -11,13 +11,15 @@ import { aforaSpecRemoveTool } from "./tools/spec-remove";
 import { aforaSpecUpsertTool } from "./tools/spec-upsert";
 import { aforaSpecValidateTool } from "./tools/spec-validate";
 import { aforaSpecWriteTool } from "./tools/spec-write";
+import { takingTurns } from "./turns";
 
 export { around } from "./tools/docs";
 export type { ToolDefinition } from "./tools/shared";
 
 /**
  * The tools of the server, in the order an agent is given them: the entry,
- * then the path to a new application and to a change, then the rest.
+ * then the path to a new application and to a change, then the rest. Those
+ * that write take turns on a project.
  */
 export const tools: readonly ToolDefinition[] = [
 	aforaSpecReadTool,
@@ -32,4 +34,4 @@ export const tools: readonly ToolDefinition[] = [
 	aforaDiagramTool,
 	aforaExtractTool,
 	aforaDocsTool,
-];
+].map((tool) => (tool.readOnly ? tool : takingTurns(tool)));
