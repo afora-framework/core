@@ -118,6 +118,74 @@ describe("drain", () => {
 			expect(runs).toBe(2);
 		}));
 
+	test("a page of deliveries that cannot be claimed does not hold those after it (#484)", () =>
+		inTime(async (clock) => {
+			const provider = inMemoryProvider();
+			const refused = new Set<string>();
+			const repository = deliveriesOf({
+				provider: {
+					...provider,
+					update: async (context, data, ...rest) => {
+						if (refused.has(data.id as string)) throw new Error("refused");
+						return provider.update(context, data, ...rest);
+					},
+				},
+			});
+			const { engine, lines } = fixture({ repository });
+			const write = async (count: number) =>
+				(
+					await deliveryWriterOf(repository).write(
+						Array.from({ length: count }, () => ({
+							kind: "publish" as const,
+							queue: "events",
+							target: "realtime",
+							payload: {},
+						})),
+					)
+				).map(({ id }) => id);
+			for (const id of await write(60)) refused.add(id);
+			clock.advance(1);
+			const [last] = await write(1);
+			for (let pass = 0; pass < 2; pass++) {
+				await engine.drain().catch(() => {});
+			}
+			expect((await repository.findById(last as string))?.status).toBe("done");
+			// Each is tried once, then left alone for a while.
+			const failed = lines.filter(([event]) => event.endsWith("drain-failed"));
+			expect(failed).toHaveLength(60);
+			refused.clear();
+			clock.advance(10_000);
+			expect((await engine.drain()).done).toBe(60);
+		}));
+
+	test("until as a function is asked while the pass waits for a place (#484)", async () => {
+		const entered = Promise.withResolvers<void>();
+		const held = Promise.withResolvers<void>();
+		const asked = Promise.withResolvers<() => void>();
+		const { engine, store } = fixture({
+			handle: async () => {
+				entered.resolve();
+				await held.promise;
+			},
+			wait: (_ms, signal) =>
+				new Promise<void>((resolve) => {
+					signal.addEventListener("abort", () => resolve(), { once: true });
+					asked.resolve(resolve);
+				}),
+		});
+		await store({}, {});
+		const first = engine.drain();
+		await entered.promise;
+		let over = false;
+		const second = engine.drain({ until: () => over });
+		const tell = await asked.promise;
+		over = true;
+		tell();
+		expect((await second).more).toBe(true);
+		held.resolve();
+		expect((await first).done).toBe(2);
+	});
+
 	test("rejects when the store fails, and logs it (#484)", async () => {
 		const broken = deliveriesOf({
 			provider: {

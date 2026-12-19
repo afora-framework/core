@@ -40,11 +40,17 @@ export async function tick() {
 	const deadline = Date.now() + 20_000;
 	const report = await App.deliveries.drain({ until: deadline });
 	// { done, failed, dead, lost, removed, more }
-	return report.more; // it stopped before the end: there may be more
+	return report.more; // there may be more due
 }
 ```
 
-`until` (a `Date`, epoch milliseconds or a function) is when the pass stops claiming. What already runs is waited for, so leave it time to end before the limit of the platform. `queues` limits both calls to some queues. `drain` rejects when the store fails, once what was running ends; a worker logs the failure and goes on.
+`until` (a `Date`, epoch milliseconds or a function) is when the pass stops claiming. What already runs is waited for, so leave it time to end before the limit of the platform. `queues` limits both calls to some queues.
+
+`more` is `true` when the pass ended by `until` or `stop`, or when it read deliveries that are due and could claim none, as happens while other processes take them or an index is behind. To drain in a loop, call again while `more` is `true`, and wait a second or more whenever a pass did nothing (`done`, `failed` and `dead` are all 0): calling again at once would read the same.
+
+A delivery the store refuses to claim is logged with its id and left alone for 10 seconds, and the others go on. `drain` then rejects with the first failure of the store, once what was running ends; a worker logs it and goes on.
+
+Do not call `drain` inside a transaction, such as the one of a command. With a provider that runs one transaction at a time, as `inMemoryProvider` does, the pass waits for the transaction and the transaction for the pass, and neither ends. afora cannot detect it.
 
 Several processes may run at once, with no coordinator: each delivery is claimed by a write that only one of them wins.
 
@@ -56,7 +62,7 @@ Several processes may run at once, with no coordinator: each delivery is claimed
 
 A delivery runs **at least once**. A process can stop after the publisher got the event and before that was written down, so the same delivery can come again. The publisher gets `{ id, attempt }` as its third argument, and `id` is the same on every attempt: keep the ids you handled, or hand the id to a service that takes an idempotency key.
 
-A claimed delivery is held for **5 minutes**, its lease, which is not renewed. If the process stops, another one claims the delivery once the lease ends. A handler that takes longer than the lease runs twice at the same time, so keep its worst case under it, with a timeout on what it calls. On a platform that limits how long a function runs, that limit has to be under 5 minutes too.
+A claimed delivery is held for **5 minutes**, its lease, which is not renewed. If the process stops, another one claims the delivery once the lease ends. The process that runs a delivery does not claim it again, even after the lease: it logs `delivery-overdue` once, and marks the delivery when the handler ends. Another process can claim it, and then both run it at the same time, so keep the worst case of a handler under the lease, with a timeout on what it calls. On a platform that limits how long a function runs, that limit has to be under 5 minutes too.
 
 ## Failing
 
@@ -87,15 +93,28 @@ export const broker: IEventPublisher = {
 };
 ```
 
-A delivery to a publisher this process does not have, as happens while a new version rolls out, is put off with a warning and never dies for it.
+A delivery to a publisher this process does not have, as happens while a new version rolls out, is put off for a minute with a warning. That spends none of its attempts.
 
 `lastError` and the log hold the name and the message of the error, up to 1 KiB, and not the payload. Keep secrets out of the messages your publishers throw.
 
 ## Order and concurrency
 
-The events of one call go to a publisher in the order they were raised: the next waits until the one before it is delivered or dead. Deliveries of different calls have no order between them.
+The events of one call go to a publisher in the order they were raised: the next waits until the one before it is delivered or dead. The exception is a lease that ends while its handler still runs: two processes then run the same delivery, the first to end lets the next go, and the other may publish the earlier event again after it. Deliveries of different calls have no order between them.
 
 Each queue runs up to 5 deliveries at once **in each process**: three processes run up to 15. A queue whose places are all taken does not hold the others.
+
+An application works the queues `default` and `events` and those its event policies name. `queues` adds others and sets how many run at once:
+
+```ts
+import type { DeliverySettings } from "@afora/core/experimental";
+
+export const queues: DeliverySettings["queues"] = {
+	events: { concurrency: 10 },
+	mail: {}, // no policy names it any more, but it may still hold deliveries
+};
+```
+
+Give it in `delivery: { repository, queues }`. **To rename a queue**, declare the old name there before the policy changes, and keep it until `Deliveries.count({ where: { queue: "mail", status: "pending" } })` and the same count of `"held"` are 0. Deliveries in a queue that no policy names and nothing declares are not run, and nothing warns about them.
 
 ## Keys and retention
 

@@ -41,7 +41,7 @@
 
 ### Running the deliveries
 
-- `app.deliveries` (experimental, #484) runs what an application stored: `drain()` makes one pass, for a cron or a function, and `start()` works in the background of a process that stays up. Nothing runs until one is called. A delivery runs at least once: it is claimed for 5 minutes, tried up to 10 times with a growing wait, then kept as dead until `retry(id)` or `discard(id)`. The events of one call keep their order, and each queue runs up to 5 deliveries at once per process. See [Deliveries](docs/deliveries.md).
+- `app.deliveries` (experimental, #484) runs what an application stored: `drain()` makes one pass, for a cron or a function, and `start()` works in the background of a process that stays up. Nothing runs until one is called. A delivery runs at least once: it is claimed for 5 minutes, tried up to 10 times with a growing wait, then kept as dead until `retry(id)` or `discard(id)`. The events of one call keep their order, and each queue runs up to 5 deliveries at once per process, unless `delivery.queues` says otherwise; `queues` also keeps a renamed queue working. See [Deliveries](docs/deliveries.md).
 - `app.stop()` stops that worker first and waits up to 25 seconds for what it runs, then closes the providers. An application without a `delivery` stops as before.
 - `Delivery`, `DeliveryIndexes` and `deliveriesOf` (experimental) are the entity, its index and its repository; `DeliveryRejected` is what a publisher throws when an event can never be published.
 - Each attempt writes a log line (`delivery-done`, `delivery-failed`, `delivery-dead`...) and, with a `trace`, makes a span `delivery <kind> <target>`. Neither holds the payload.

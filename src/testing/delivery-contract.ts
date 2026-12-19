@@ -711,9 +711,10 @@ export function deliveryContract(
 			const row = await rowOf(unknown);
 			expect([row?.status, row?.dueAt, row?.claimedBy]).toEqual([
 				"pending",
-				at(10_000),
+				at(60_000),
 				undefined,
 			]);
+			expect(row?.attempts).toBe(0);
 			expect(events()).toEqual(["delivery-unknown-target", "delivery-done"]);
 			// It never dies for it: the process that knows the target runs it.
 			for (let pass = 0; pass < ATTEMPTS; pass++) {
@@ -721,7 +722,144 @@ export function deliveryContract(
 				await behind.drain();
 			}
 			clock.advance(DAY / 24);
-			expect((await engineOf(() => {}).drain()).done).toBe(1);
+			// And it has all its attempts: the first that fails is the first.
+			const attempts: number[] = [];
+			const knows = engineOf(({ attempt }) => {
+				attempts.push(attempt);
+				if (attempt === 1) throw new Error("not yet");
+			});
+			expect((await knows.drain()).failed).toBe(1);
+			expect(await statusOf(unknown)).toBe("pending");
+			clock.advance(10_000);
+			expect((await knows.drain()).done).toBe(1);
+			expect(attempts).toEqual([1, 2]);
+		});
+
+		it("a delivery the store refuses to claim does not hold the rest of its queue (#484)", async ({
+			Deliveries,
+			engineOf,
+			storeOne,
+			store,
+			statusOf,
+			at,
+			lines,
+		}) => {
+			const refused = await storeOne({ dueAt: at(-1) });
+			await store({}, {}, {});
+			let runs = 0;
+			const engine = engineOf(
+				() => {
+					runs++;
+				},
+				{
+					queues: { events: { concurrency: 1 } },
+					repository: overriding(Deliveries, {
+						update: async (row) => {
+							if (row.id === refused) throw new Error("refused");
+							return Deliveries.update(row as never);
+						},
+					}),
+				},
+			);
+			const error = await failure(engine.drain());
+			expect((error as Error).message).toBe("refused");
+			expect(runs).toBe(3);
+			expect(await statusOf(refused)).toBe("pending");
+			expect(
+				lines
+					.filter(({ event }) => event === "delivery-drain-failed")
+					.map(({ fields }) => fields.id),
+			).toEqual([refused]);
+		});
+
+		it("a process does not run again what it still runs after the lease (#484)", async ({
+			engineOf,
+			storeOne,
+			rowOf,
+			clock,
+			events,
+		}) => {
+			const id = await storeOne();
+			const [entered, held] = [gate(), gate()];
+			let runs = 0;
+			const engine = engineOf(async () => {
+				runs++;
+				entered.open();
+				await held.passed;
+			});
+			const slow = engine.drain();
+			await entered.passed;
+			for (let pass = 0; pass < 3; pass++) {
+				clock.advance(LEASE);
+				expect((await engine.drain()).done).toBe(0);
+			}
+			held.open();
+			expect((await slow).done).toBe(1);
+			expect(runs).toBe(1);
+			const row = await rowOf(id);
+			expect([row?.status, row?.attempts]).toEqual(["done", 1]);
+			expect(events()).toEqual(["delivery-overdue", "delivery-done"]);
+		});
+
+		it("a pass that waits for a place ends when its time is over (#484)", async ({
+			engineOf,
+			store,
+			clock,
+		}) => {
+			await store({}, {});
+			const [entered, held, asked] = [gate(), gate(), gate()];
+			let tell = () => {};
+			const engine = engineOf(
+				async () => {
+					entered.open();
+					await held.passed;
+				},
+				{
+					queues: { events: { concurrency: 1 } },
+					wait: (_ms, signal) =>
+						new Promise((resolve) => {
+							signal.addEventListener("abort", () => resolve(), { once: true });
+							tell = resolve;
+							asked.open();
+						}),
+				},
+			);
+			const first = engine.drain();
+			await entered.passed;
+			const second = engine.drain({ until: clock.now() + 1000 });
+			await asked.passed;
+			clock.advance(1000);
+			tell();
+			const report = await second;
+			expect([report.done, report.more]).toEqual([0, true]);
+			held.open();
+			expect((await first).done).toBe(2);
+		});
+
+		it("says there may be more when a full read gave nothing to claim (#484)", async ({
+			provider,
+			engineOf,
+			store,
+		}) => {
+			await store(...Array.from({ length: 120 }, () => ({})));
+			let seen: ReturnType<IRepositoryProvider["findMany"]> | undefined;
+			const behind = deliveriesOf({
+				provider: Object.create(provider, {
+					findMany: {
+						value: (
+							...[context, query]: Parameters<typeof provider.findMany>
+						) => {
+							if (query?.where?.status !== "pending") {
+								return provider.findMany(context, query);
+							}
+							seen ??= provider.findMany(context, query);
+							return seen;
+						},
+					},
+				}) as IRepositoryProvider,
+			});
+			const report = await engineOf(() => {}, { repository: behind }).drain();
+			expect([report.done, report.more]).toEqual([50, true]);
 		});
 
 		it("a read that is behind runs nothing twice, and the pass ends (#484)", async ({

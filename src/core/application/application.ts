@@ -2353,6 +2353,7 @@ export function applicationOf<
 					source: name,
 					repository: boundByState.get(delivery.state) as DeliveryRepository,
 					retention: delivery.retentionMs,
+					declared: delivery.queues,
 					publishers,
 					commands: [...registry.commands.values()].map(
 						(entry) => entry.value as AnyCommand,

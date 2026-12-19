@@ -10,6 +10,7 @@ import {
 	inspectRepository,
 	type RepositoryInspection,
 } from "../repository/state";
+import { deliveryQueuesProblem } from "./deliveries";
 import {
 	InvalidApplicationDeclaration,
 	UnregisteredApplicationReference,
@@ -30,6 +31,8 @@ export interface ApplicationDelivery {
 	readonly retention: EntityDuration | undefined;
 	/** How long a delivery that is done is kept, in milliseconds. */
 	readonly retentionMs: number;
+	/** The queues it declares, checked. */
+	readonly queues: DeliverySettings["queues"];
 }
 
 /** The `delivery` of each application (inherited or its own), for `extends`. */
@@ -150,12 +153,15 @@ export function deliveryOf(
 			"Expected delivery.retention to be a duration of at least one day, e.g. { days: 7 }.",
 		);
 	}
+	const queuesProblem = deliveryQueuesProblem(declared.queues);
+	if (queuesProblem !== undefined) return invalid(queuesProblem);
 	return {
 		state: inspection.state,
 		name: entry.name,
 		from: source,
 		retention: declared.retention,
 		retentionMs,
+		queues: declared.queues,
 	};
 }
 
@@ -177,6 +183,9 @@ export function deliveryDescriptionOf(
 		...(delivery.retention === undefined
 			? {}
 			: { retention: { ...delivery.retention } }),
+		...(delivery.queues === undefined
+			? {}
+			: { queues: structuredClone(delivery.queues) }),
 	};
 }
 

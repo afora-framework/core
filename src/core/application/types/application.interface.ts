@@ -4,7 +4,10 @@ import type {
 	IBlueprint,
 } from "../../blueprint/types/blueprint.interface";
 import type { AnyCommand } from "../../command/types/command.interface";
-import type { DeliveryEngine } from "../../delivery/types/engine.interface";
+import type {
+	DeliveryEngine,
+	DeliveryQueueSettings,
+} from "../../delivery/types/engine.interface";
 import type {
 	EntityDuration,
 	EntityExpires,
@@ -225,6 +228,12 @@ export interface DeliverySettings {
 	 * @default { days: 7 }
 	 */
 	readonly retention?: EntityDuration;
+	/**
+	 * The queues it works besides `default`, `events` and those its event
+	 * policies name, such as one that was renamed and still holds deliveries;
+	 * and how many deliveries of each run at once.
+	 */
+	readonly queues?: Readonly<Record<string, DeliveryQueueSettings>>;
 }
 
 /** How `describe` gives the `delivery` of an application. @experimental */
@@ -235,6 +244,8 @@ export interface DeliveryDescription {
 	readonly repository: string;
 	/** Present only when declared. */
 	readonly retention?: EntityDuration;
+	/** Present only when declared. */
+	readonly queues?: Readonly<Record<string, DeliveryQueueSettings>>;
 }
 
 /**

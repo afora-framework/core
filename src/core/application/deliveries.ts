@@ -12,8 +12,6 @@ import type { Publishers } from "../event-policy/publishers";
 import { silentLogger } from "../logger/logger";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
 
-const QUEUE: DeliveryQueueSettings = Object.freeze({ concurrency: 5 });
-
 /** What an application gives the engine of its deliveries. */
 export interface ApplicationDeliveriesSettings
 	extends Partial<Pick<DeliveryEngineSettings, "logger" | "tracer">> {
@@ -24,21 +22,61 @@ export interface ApplicationDeliveriesSettings
 	/** The milliseconds a finished delivery is kept. */
 	readonly retention: number;
 	readonly publishers: Publishers;
+	/** The queues its `delivery` declares. */
+	readonly declared:
+		| Readonly<Record<string, DeliveryQueueSettings>>
+		| undefined;
 	/** Its commands: the queues their event policies name are worked too. */
 	readonly commands: Iterable<{ readonly events: unknown }>;
 	readonly runtime: RuntimeServices | undefined;
 }
 
-/** The queues every application has, and those the policies of `commands` store in. */
-function queuesOf(
-	commands: ApplicationDeliveriesSettings["commands"],
-): Readonly<Record<string, DeliveryQueueSettings>> {
-	const names = new Set(["default", "events"]);
+/** Why `queues` cannot be the `queues` of a `delivery`, or `undefined`. */
+export function deliveryQueuesProblem(queues: unknown): string | undefined {
+	if (queues === undefined) return undefined;
+	const plain = (value: unknown): value is object =>
+		typeof value === "object" && value !== null && !Array.isArray(value);
+	if (!plain(queues)) {
+		return "Expected delivery.queues to be an object of queues by name, e.g. { mail: { concurrency: 2 } }.";
+	}
+	for (const [name, queue] of Object.entries(queues)) {
+		if (name === "") return "Expected the name of a queue in delivery.queues.";
+		const unknown = plain(queue)
+			? Object.keys(queue).find((key) => key !== "concurrency")
+			: undefined;
+		if (!plain(queue) || unknown !== undefined) {
+			return `Expected delivery.queues.${name} to be { concurrency? }.`;
+		}
+		const { concurrency } = queue as { readonly concurrency?: unknown };
+		if (
+			concurrency !== undefined &&
+			(!Number.isSafeInteger(concurrency) || (concurrency as number) < 1)
+		) {
+			return `Expected delivery.queues.${name}.concurrency to be a positive integer.`;
+		}
+	}
+	return undefined;
+}
+
+/** The queues every application has, those its event policies store in, and those it declares. */
+function queuesOf({
+	commands,
+	declared,
+}: Pick<ApplicationDeliveriesSettings, "commands" | "declared">): Readonly<
+	Record<string, DeliveryQueueSettings>
+> {
+	const queues = new Map<string, DeliveryQueueSettings>([
+		["default", {}],
+		["events", {}],
+	]);
 	for (const { events } of commands) {
 		const queue = eventPolicyDescriptionOf(events)?.options.queue;
-		if (typeof queue === "string") names.add(queue);
+		if (typeof queue === "string") queues.set(queue, {});
 	}
-	return Object.fromEntries([...names].map((name) => [name, QUEUE]));
+	for (const [name, queue] of Object.entries(declared ?? {})) {
+		queues.set(name, queue);
+	}
+	return Object.fromEntries(queues);
 }
 
 /**
@@ -54,7 +92,7 @@ export function applicationDeliveriesOf(
 		source,
 		repository,
 		retention,
-		queues: queuesOf(settings.commands),
+		queues: queuesOf(settings),
 		targetOf: (kind, target) => {
 			const publisher =
 				kind === "publish" && Object.hasOwn(publishers, target)
