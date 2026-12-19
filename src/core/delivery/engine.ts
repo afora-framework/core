@@ -4,7 +4,6 @@ import { Exception, errorMessageOf } from "../exception/exception";
 import { clock, elapsed, type LogLevel, writeLog } from "../logger/logger";
 import { RepositoryEntityNotFound } from "../repository/exceptions";
 import { endSpan, failSpan, runInSpan, startSpan } from "../tracing/tracing";
-import { DEFAULT_ATTEMPTS } from "./backoff";
 import { InvalidDeliveryRequest } from "./engine-exceptions";
 import { DeliveryRejected } from "./exceptions";
 import type {
@@ -30,6 +29,12 @@ const EVERY = 1000;
 const GRACE = 25_000;
 /** How often a worker looks for finished deliveries to remove, in milliseconds. */
 const CLEAN_EVERY = 60_000;
+/** How long a delivery for an unknown target is put off, in milliseconds. */
+const UNKNOWN_TARGET_DELAY = 60_000;
+/** How long one that could not be claimed is left alone, in milliseconds. */
+const REFUSED_DELAY = 10_000;
+/** How many deliveries of a queue run at once, unless it says. */
+const CONCURRENCY = 5;
 /** The longest wait a timer takes; a longer one would end at once. */
 const MAX_TIMER = 2 ** 31 - 1;
 /** The most a failure keeps of its error, in bytes of UTF-8. */
@@ -104,6 +109,12 @@ interface Pass {
 interface Claimed {
 	readonly row: DeliveryRow;
 	readonly target: DeliveryTarget;
+	/** When its lease ends, in epoch milliseconds. */
+	readonly until: number;
+	/** The reading of the stopwatch when it was claimed. */
+	readonly started: number;
+	/** Whether the log says already that it runs past its lease. */
+	overdue: boolean;
 }
 
 /**
@@ -121,14 +132,17 @@ export function deliveryEngineOf(
 	const slots = new Map(
 		Object.entries(settings.queues).map(([queue, { concurrency }]) => [
 			queue,
-			new Slots(concurrency),
+			new Slots(concurrency ?? CONCURRENCY),
 		]),
 	);
 	const slotsOf = (queue: string): Slots => slots.get(queue) as Slots;
 
 	/** What runs now: passes and deliveries, for `stop` to wait for. */
 	const active = new Set<Promise<void>>();
-	let deliveriesRunning = 0;
+	/** The deliveries whose handler runs here, by id: this process does not claim them again. */
+	const held = new Map<string, Claimed>();
+	/** Until when a delivery that could not be claimed is left alone, by id. */
+	const refused = new Map<string, number>();
 	/** Replaced by `stop`: the passes of the one before claim nothing more. */
 	let session = { stopped: false };
 	let worker: Worker | undefined;
@@ -157,14 +171,26 @@ export function deliveryEngineOf(
 			: fail(
 					`Expected ${name} to be milliseconds, from ${least} to ${MAX_TIMER}.`,
 				);
-	const stopperOf = (until: DeliveryDrainOptions["until"]): (() => boolean) => {
-		if (until === undefined) return () => false;
-		if (typeof until === "function") return until;
+	/** When a pass ends by its `until`, and how long until it is worth asking again. */
+	const limitOf = (until: DeliveryDrainOptions["until"]) => {
+		if (until === undefined) return undefined;
+		if (typeof until === "function") return { over: until, left: () => EVERY };
 		const deadline = until instanceof Date ? until.getTime() : until;
 		if (typeof deadline !== "number" || Number.isNaN(deadline)) {
 			fail("Expected until to be a Date, epoch milliseconds or a function.");
 		}
-		return () => currentTime() >= deadline;
+		return {
+			over: () => currentTime() >= deadline,
+			left: () => Math.min(Math.max(deadline - currentTime(), 1), MAX_TIMER),
+		};
+	};
+	/** Has the passes that wait for a place look again once `limit` is over. */
+	const watch = async (
+		limit: NonNullable<ReturnType<typeof limitOf>>,
+		signal: AbortSignal,
+	) => {
+		while (!signal.aborted && !limit.over()) await wait(limit.left(), signal);
+		for (const each of slots.values()) each.wake();
 	};
 
 	const log = (
@@ -183,19 +209,45 @@ export function deliveryEngineOf(
 			ms: elapsed(started),
 			...more,
 		});
-	const storeFailed = (pass: Pass, queue: string, error: unknown) => {
+	const storeFailed = (
+		pass: Pass,
+		queue: string,
+		error: unknown,
+		id?: string,
+	) => {
 		pass.failures.push(error);
 		writeLog(logger, "error", "delivery-drain-failed", {
 			queue,
+			...(id === undefined ? {} : { id }),
 			error: errorTextOf(error),
 		});
 	};
 
-	const read = (queue: string, status: DeliveryStatus) =>
+	/** Says once that `claimed` still runs after its lease: another process may run it too. */
+	const warnOverdue = (claimed: Claimed) => {
+		if (claimed.overdue || currentTime() < claimed.until) return;
+		claimed.overdue = true;
+		log("warn", "delivery-overdue", claimed.row, claimed.started);
+	};
+	/** Whether this process leaves `id` alone: it runs it, or could not claim it just now. */
+	const leaves = (id: string): boolean => {
+		const claimed = held.get(id);
+		if (claimed !== undefined) {
+			warnOverdue(claimed);
+			return true;
+		}
+		const until = refused.get(id);
+		if (until === undefined) return false;
+		if (currentTime() < until) return true;
+		refused.delete(id);
+		return false;
+	};
+
+	const read = (queue: string, status: DeliveryStatus, limit = BATCH) =>
 		repository.findMany({
 			where: { queue, status },
 			orderBy: [{ key: "dueAt" }],
-			limit: BATCH,
+			limit,
 		});
 
 	/** Keeps `work`, which does not reject, in `sets` while it runs. */
@@ -267,21 +319,24 @@ export function deliveryEngineOf(
 				? "moved"
 				: undefined;
 		}
-		row.change.attempts(row.attempts + 1);
 		if (target === undefined) {
 			// Of a version this process is behind, or ahead of: left for another
-			// one, and out of the way of the rest of the queue.
-			const nextAt = nextAttempt(pass, DEFAULT_ATTEMPTS.backoff(row.attempts));
+			// one, and out of the way of the rest of the queue. Nothing was tried,
+			// so it spends no attempt, and who ran it last stays written.
+			const nextAt = nextAttempt(pass, UNKNOWN_TARGET_DELAY);
 			row.change.dueAt(nextAt);
-			row.change.claimedBy(undefined);
 			if (!(await store(row))) return undefined;
 			pass.report.failed++;
 			log("warn", "delivery-unknown-target", row, started, { nextAt });
 			return "moved";
 		}
-		row.change.dueAt(iso(currentTime() + target.lease));
+		const until = currentTime() + target.lease;
+		row.change.attempts(row.attempts + 1);
+		row.change.dueAt(iso(until));
 		row.change.claimedBy(claimerOf());
-		return (await store(row)) ? { row, target } : undefined;
+		return (await store(row))
+			? { row, target, until, started, overdue: false }
+			: undefined;
 	};
 
 	const handle = async (
@@ -316,8 +371,8 @@ export function deliveryEngineOf(
 	};
 
 	/** Runs a claimed delivery and marks it. Rejects only when the store fails. */
-	const deliver = async (pass: Pass, { row, target }: Claimed) => {
-		const started = clock();
+	const deliver = async (pass: Pass, claimed: Claimed) => {
+		const { row, target, started } = claimed;
 		const { report } = pass;
 		const lost = () => {
 			report.lost++;
@@ -347,6 +402,7 @@ export function deliveryEngineOf(
 			row.change.dueAt(iso(currentTime() + retention));
 			row.change.claimedBy(undefined);
 			if (!(await store(row))) return lost();
+			warnOverdue(claimed);
 			report.done++;
 			log("debug", "delivery-done", row, started);
 			return;
@@ -363,6 +419,7 @@ export function deliveryEngineOf(
 		row.change.claimedBy(undefined);
 		row.change.lastError(text);
 		if (!(await store(row))) return lost();
+		warnOverdue(claimed);
 		report.failed++;
 		log("warn", "delivery-failed", row, started, { error: text, nextAt });
 	};
@@ -373,45 +430,65 @@ export function deliveryEngineOf(
 		const now = iso(pass.now);
 		while (!pass.halted()) {
 			const seen = places.opened;
-			const rows = await read(queue, "pending");
+			// Past those this process leaves alone, so that they never fill a read.
+			const limit = BATCH + held.size + refused.size;
+			const rows = await read(queue, "pending", limit);
 			const future = rows.findIndex(({ dueAt }) => dueAt > now);
 			const due = future === -1 ? rows : rows.slice(0, future);
 			let moved = 0;
+			let failed = 0;
 			for (const row of due) {
+				if (leaves(row.id)) continue;
 				// Claimed only with a place to run it, so that the lease covers the
 				// handler and not a wait behind the others.
 				if (!(await places.take(pass.halted))) {
 					pass.report.more = true;
 					return;
 				}
+				// Another pass of this process may have taken it meanwhile.
+				if (leaves(row.id)) {
+					places.release();
+					continue;
+				}
 				let claimed: Claimed | "moved" | undefined;
 				try {
 					claimed = await claim(pass, row);
 				} catch (error) {
 					places.release();
-					throw error;
+					refused.set(row.id, currentTime() + REFUSED_DELAY);
+					storeFailed(pass, queue, error, row.id);
+					// A store that refuses them all is down: no use going on.
+					if (++failed === BATCH) {
+						pass.report.more = true;
+						return;
+					}
+					continue;
 				}
 				if (claimed !== undefined) moved++;
 				if (claimed === undefined || claimed === "moved") {
 					places.release();
 					continue;
 				}
-				deliveriesRunning++;
+				held.set(row.id, claimed);
 				track(
 					deliver(pass, claimed)
-						.catch((error: unknown) => storeFailed(pass, queue, error))
+						.catch((error: unknown) => storeFailed(pass, queue, error, row.id))
 						.finally(() => {
-							deliveriesRunning--;
+							held.delete(row.id);
 							places.release();
 						}),
 					active,
 					pass.running,
 				);
 			}
-			// A read that gives nothing to claim is of rows others took, or late:
-			// reading it again would give the same.
-			const more = moved > 0 && due.length === BATCH;
-			if (!more && places.opened === seen) return;
+			if (places.opened !== seen) continue;
+			if (due.length < BATCH) return;
+			// A full read with nothing to claim is of rows others took, or late:
+			// reading it again now would give the same, but there may be more.
+			if (moved === 0 && failed === 0) {
+				pass.report.more = true;
+				return;
+			}
 		}
 		pass.report.more = true;
 	};
@@ -428,8 +505,8 @@ export function deliveryEngineOf(
 					await repository.delete(row);
 					removed++;
 				} catch (error) {
-					// Another worker removed it.
-					if (!isStale(error)) throw error;
+					// Unless another worker removed it.
+					if (!isStale(error)) storeFailed(pass, queue, error, row.id);
 				}
 			}
 			pass.report.removed += removed;
@@ -476,9 +553,15 @@ export function deliveryEngineOf(
 	return {
 		async drain(options = {}) {
 			const names = chosen(options.queues);
-			const late = stopperOf(options.until);
+			const limit = limitOf(options.until);
 			const own = session;
-			const pass = passOf(() => own.stopped || late());
+			const pass = passOf(() => own.stopped || limit?.over() === true);
+			const ended = new AbortController();
+			if (limit !== undefined) {
+				watch(limit, ended.signal).catch((error: unknown) =>
+					storeFailed(pass, names.join(", "), error),
+				);
+			}
 			const work = (async () => {
 				try {
 					await settings.beforeDrain?.(pass.now);
@@ -496,6 +579,7 @@ export function deliveryEngineOf(
 			})();
 			track(work, active);
 			await work;
+			ended.abort();
 			if (pass.failures.length > 0) throw pass.failures[0];
 			return Object.freeze({ ...pass.report });
 		},
@@ -563,7 +647,7 @@ export function deliveryEngineOf(
 			timer.abort();
 			if (!ended) {
 				writeLog(logger, "warn", "delivery-stop-timeout", {
-					running: deliveriesRunning,
+					running: held.size,
 				});
 			}
 		},

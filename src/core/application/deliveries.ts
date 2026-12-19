@@ -12,8 +12,6 @@ import type { Publishers } from "../event-policy/publishers";
 import { silentLogger } from "../logger/logger";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
 
-const QUEUE: DeliveryQueueSettings = Object.freeze({ concurrency: 5 });
-
 /** What an application gives the engine of its deliveries. */
 export interface ApplicationDeliveriesSettings
 	extends Partial<Pick<DeliveryEngineSettings, "logger" | "tracer">> {
@@ -24,21 +22,34 @@ export interface ApplicationDeliveriesSettings
 	/** The milliseconds a finished delivery is kept. */
 	readonly retention: number;
 	readonly publishers: Publishers;
+	/** The queues its `delivery` declares. */
+	readonly declared:
+		| Readonly<Record<string, DeliveryQueueSettings>>
+		| undefined;
 	/** Its commands: the queues their event policies name are worked too. */
 	readonly commands: Iterable<{ readonly events: unknown }>;
 	readonly runtime: RuntimeServices | undefined;
 }
 
-/** The queues every application has, and those the policies of `commands` store in. */
-function queuesOf(
-	commands: ApplicationDeliveriesSettings["commands"],
-): Readonly<Record<string, DeliveryQueueSettings>> {
-	const names = new Set(["default", "events"]);
+/** The queues every application has, those its event policies store in, and those it declares. */
+function queuesOf({
+	commands,
+	declared,
+}: Pick<ApplicationDeliveriesSettings, "commands" | "declared">): Readonly<
+	Record<string, DeliveryQueueSettings>
+> {
+	const queues = new Map<string, DeliveryQueueSettings>([
+		["default", {}],
+		["events", {}],
+	]);
 	for (const { events } of commands) {
 		const queue = eventPolicyDescriptionOf(events)?.options.queue;
-		if (typeof queue === "string") names.add(queue);
+		if (typeof queue === "string") queues.set(queue, {});
 	}
-	return Object.fromEntries([...names].map((name) => [name, QUEUE]));
+	for (const [name, queue] of Object.entries(declared ?? {})) {
+		queues.set(name, queue);
+	}
+	return Object.fromEntries(queues);
 }
 
 /**
@@ -54,7 +65,7 @@ export function applicationDeliveriesOf(
 		source,
 		repository,
 		retention,
-		queues: queuesOf(settings.commands),
+		queues: queuesOf(settings),
 		targetOf: (kind, target) => {
 			const publisher =
 				kind === "publish" && Object.hasOwn(publishers, target)

@@ -228,7 +228,8 @@ export interface DeliverySettings {
 	/**
 	 * The settings of its queues, by name. `concurrency` is how many
 	 * deliveries of the queue run at once in each process, 5 by default. A
-	 * queue an event policy names needs no entry here.
+	 * queue an event policy names needs no entry here; one that was renamed
+	 * does, while it holds deliveries.
 	 */
 	readonly queues?: {
 		readonly [name: string]: { readonly concurrency?: number };

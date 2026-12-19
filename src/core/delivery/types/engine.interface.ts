@@ -79,7 +79,8 @@ export interface DeliveryTarget {
 
 /** How many deliveries of a queue run at once, in one process. */
 export interface DeliveryQueueSettings {
-	readonly concurrency: number;
+	/** @default 5 */
+	readonly concurrency?: number;
 }
 
 /** What `deliveryEngineOf` takes. */
@@ -151,7 +152,11 @@ export interface DeliveryReport {
 	readonly lost: number;
 	/** Finished deliveries removed after the retention. */
 	readonly removed: number;
-	/** `true` when it stopped before the end, by `until` or `stop`: there may be more. */
+	/**
+	 * Whether more may be due: it stopped before the end, by `until` or `stop`,
+	 * or a full read gave nothing it could claim. Wait before another call
+	 * when this one did nothing.
+	 */
 	readonly more: boolean;
 }
 

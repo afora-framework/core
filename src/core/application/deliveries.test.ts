@@ -14,6 +14,7 @@ import {
 	memoryTracer,
 	providerFrom,
 	repositoryOf,
+	useCaseOf,
 } from "../../index";
 import { Delivery, deliveriesOf } from "../../std/delivery";
 import { manualClock, testApplicationOf } from "../../testing/index";
@@ -30,6 +31,7 @@ function shop(
 	settings: object = {},
 	queue?: string,
 	retention?: { readonly days: number },
+	queues?: object,
 ) {
 	const calls: { topic: string; item: unknown; delivery: unknown }[] = [];
 	const broker = {
@@ -60,6 +62,7 @@ function shop(
 		delivery: {
 			repository: Deliveries,
 			...(retention === undefined ? {} : { retention }),
+			...(queues === undefined ? {} : { queues: queues as never }),
 		},
 		...settings,
 	});
@@ -119,6 +122,126 @@ describe("app.deliveries", () => {
 		expect((await App.deliveries.drain({ queues: ["events"] })).done).toBe(0);
 		await App.deliveries.drain({ queues: ["broker-events"] });
 		expect(calls).toHaveLength(1);
+	});
+
+	test("works a queue no policy names any more, when it is declared (#484)", async () => {
+		const provider = inMemoryProvider();
+		const before = shop({ provider }, "mail");
+		await before.App.commands.Shop.run("place", { item: "tea" });
+		const renamed = shop({ provider }, "emails", undefined, { mail: {} });
+		expect((await renamed.App.deliveries.drain()).done).toBe(1);
+		expect(renamed.calls.map(({ item }) => item)).toEqual(["tea"]);
+		expect(renamed.App.describe().delivery?.queues).toEqual({ mail: {} });
+	});
+
+	test("runs as many of a queue at once as it declares (#484)", async () => {
+		let running = 0;
+		let most = 0;
+		const publish = async () => {
+			most = Math.max(most, ++running);
+			await Promise.resolve();
+			running--;
+		};
+		const { App } = shop(
+			{ publishers: { broker: { publish } } },
+			undefined,
+			undefined,
+			{ events: { concurrency: 1 } },
+		);
+		for (const item of ["a", "b", "c"]) {
+			await App.commands.Shop.run("place", { item });
+		}
+		expect((await App.deliveries.drain()).done).toBe(3);
+		expect(most).toBe(1);
+	});
+
+	test("refuses queues it cannot work (#484)", () => {
+		for (const queues of [
+			[],
+			"mail",
+			{ "": {} },
+			{ mail: 2 },
+			{ mail: { concurrency: 0 } },
+			{ mail: { concurrency: 1.5 } },
+			{ mail: { limit: 2 } },
+		]) {
+			expect(() => shop({}, undefined, undefined, queues as object)).toThrow(
+				"delivery.queues",
+			);
+		}
+	});
+
+	test("stores and runs the events of a call scoped to a tenant (#484)", async () => {
+		class Invoice extends entityOf(
+			blueprintOf((ctx) => ({ item: ctx.string, shopId: ctx.id })),
+			{ onCreate: () => Issued },
+		) {}
+		const Issued: EventDefinition = eventOf("issued", Invoice, async () => {});
+		const Invoices = repositoryOf({
+			entity: Invoice,
+			actions: ["create"],
+			scope: { key: "shopId", context: "shopId" },
+		});
+		const Deliveries = deliveriesOf();
+		const published: unknown[] = [];
+		class Issue extends useCaseOf({
+			name: "Issue",
+			blueprint: blueprintOf((ctx) => ({
+				item: ctx.string,
+				fail: ctx.optional.boolean,
+			})),
+			context: blueprintOf((ctx) => ({ shopId: ctx.id })),
+			response: blueprintOf((ctx) => ({ id: ctx.id })),
+			dependencies: { invoices: Invoices },
+		}) {
+			override async execute({ invoices = this.dependencies.invoices } = {}) {
+				const { id } = await invoices.create({
+					item: this.input.item,
+					shopId: this.context.shopId,
+				});
+				if (this.input.fail) throw new Error("no paper");
+				return { id };
+			}
+		}
+		const Billing = commandOf({
+			name: "Billing",
+			context: blueprintOf((ctx) => ({ shopId: ctx.id })),
+			useCases: { issue: Issue },
+			transaction: true,
+			events: outboxEvents({ publisher: "broker", topic: "invoices" }),
+		});
+		const App = applicationOf({
+			name: "billing",
+			provider: inMemoryProvider(),
+			entities: { Invoice, Delivery },
+			repositories: { Invoices, Deliveries },
+			useCases: { Issue },
+			commands: { Billing },
+			publishers: {
+				broker: {
+					publish: (_topic: string, event: { readonly entity?: unknown }) => {
+						published.push((event.entity as { item: unknown }).item);
+					},
+				} as unknown as IEventPublisher,
+			},
+			delivery: { repository: Deliveries },
+		});
+		const shops = [
+			"01890000-0000-7000-8000-000000000001",
+			"01890000-0000-7000-8000-000000000002",
+		];
+		for (const shopId of shops) {
+			await App.commands.Billing.run("issue", { item: shopId }, {
+				context: { shopId },
+			} as never);
+		}
+		await expect(
+			App.commands.Billing.run("issue", { item: "x", fail: true }, {
+				context: { shopId: shops[0] },
+			} as never),
+		).rejects.toThrow();
+		expect((await App.deliveries.drain()).done).toBe(2);
+		expect(published.sort()).toEqual(shops);
 	});
 
 	test("keeps a finished delivery for the retention of the application (#484)", async () => {
