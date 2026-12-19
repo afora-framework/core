@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### `@afora/mcp`
+
+- Tool results and the resources `afora://spec/schema` and `afora://catalog` are JSON with no indentation: by the estimate of the context budget, the schema goes from 39,796 to 18,296 tokens and the catalog from 8,700 to 6,007, and no field is lost (#464).
+- `afora_docs` with `name` answers the page as Markdown, with `name`, `title`, `section` and `type` in front matter, instead of a JSON object. A client that parsed that result as JSON reads the front matter now; the list and `search` are still JSON. In code mode, a tool that answers a text gives the code the text (#464).
+- `afora_spec_write` and `afora_spec_upsert` with `generate: true` answer a `receipt` beside `generation`: what the spec declares (routes with their access and owner, transactions, 409s of unique keys, masked keys), the warnings that remain and `next`, `"done"` or the one step left. The default of `generate` does not change. See [the README](packages/mcp/README.md#tools-in-detail) (#464).
+
 ### The agent-built evaluation
 
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
