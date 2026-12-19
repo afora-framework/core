@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { generate, repairSpec, type Spec, validateSpec } from "@afora/codegen";
 import { stages } from "./catalogs.ts";
 import { type Evaluation, invariantsOf } from "./eval/invariants.ts";
+import { readCalls, repairsSpecs, replay } from "./scripts/replay.ts";
 
 /**
  * The repair of `@afora/codegen` on what agents wrote: the first
@@ -201,4 +202,32 @@ describe("the repair on the first spec write of the 27.1.0-beta.5 runs", () => {
 		);
 		expect(failed).toEqual({});
 	}, 180_000);
+});
+
+describe("replaying a run made before writes were repaired", () => {
+	// its first write was refused, and the generation after it failed
+	const calls = `${RUNS}/2026-12-15T18-49-58-claude-sonnet-5-5-b2-memory-10/tool-calls.json`;
+
+	test("a spec its server refused is refused on replay: the replay is the run (#464)", async () => {
+		const recorded = await readCalls(calls);
+		const dir = join(OUT, "replay");
+		await replay(recorded, dir);
+		const spec = JSON.parse(await readFile(join(dir, "afora.json"), "utf8"));
+		expect(Object.keys(spec.repositories)).not.toContain("EventsRepository");
+		// a server that repairs writes it, so the recorded failure does not happen
+		await expect(replay(recorded, dir, { repairs: true })).rejects.toThrow(
+			"succeeded on replay but failed in the run",
+		);
+	}, 60_000);
+
+	test("servers repair from 27.2 on, prereleases included (#464)", () => {
+		expect(
+			[undefined, "27.1.0-rc.1", "27.1.3", "26.9.0"].map(repairsSpecs),
+		).toEqual([false, false, false, false]);
+		expect(["27.2.0-beta.1", "27.10.0", "28.0.0"].map(repairsSpecs)).toEqual([
+			true,
+			true,
+			true,
+		]);
+	});
 });

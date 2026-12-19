@@ -18,7 +18,7 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { readCalls, replay } from "../scripts/replay.ts";
+import { readCalls, repairsSpecs, replay } from "../scripts/replay.ts";
 import { collect, sandboxed, sandboxUser } from "../scripts/sandbox.ts";
 import { type Db, isDb } from "../scripts/storage.ts";
 import { USAGE_FILE, type UsageReport } from "../scripts/usage.ts";
@@ -429,7 +429,10 @@ export async function evaluateAfora(
 		await within(
 			timeoutMs,
 			"The replay",
-			replay(await readCalls(calls), dir, { db: meta.db }),
+			replay(await readCalls(calls), dir, {
+				db: meta.db,
+				repairs: repairsSpecs(meta.aforaVersion),
+			}),
 		);
 		const left = Math.max(1_000, timeoutMs - (Date.now() - started));
 		const { checks, passed } = await checkInProcess(
