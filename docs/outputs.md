@@ -139,6 +139,68 @@ Docs.build(); // { openapi: "3.1.0", info, paths, components: { schemas, securit
 - **Security.** `security: { schemes, operations?, default? }` documents how operations authenticate: `schemes` are `components.securitySchemes` (`http`, `apiKey`, `oauth2`, `openIdConnect` or `mutualTLS`, as OpenAPI writes them), `default: { scheme, scopes? }` is the document `security`, and `operations: { [operationId]: { scheme, scopes? } | false }` the `security` of each operation (`false` is `security: []`, a public operation under a `default`). A requirement naming an unknown scheme is rejected when the stage is made. On its own it is documentation: what is enforced is the [access](auth.md) each use case declares, and an operation with one gets its `security` from that declaration (the `default` scheme, else the only one, with the declared scopes; `security: []` for `{ public: true }` under a `default`), plus a `401` response, and a `403` with scopes or an owner. `false` in `operations` for an operation with an access throws `InvalidOutputStage`.
 - **Models.** Records and entities reachable from inputs and responses are `components.schemas` named by class name and referenced with `$ref` (see [OpenAPI](openapi.md)). Two different classes with one name, an anonymous class or a class named `Problem` throw `InvalidOutputStage`.
 
+<!-- card: statuses-default | keywords: status, statuses, http status, error status, 404, 409, 422, exception, problem, not found, conflict, sold out, map, error | names: Api=output, Blog=command, EventNotFound=exception, EventSoldOut=exception -->
+An exception a use case lists in `errors` answers 422 unless `statuses` maps it. Already: 400 invalid input, 401 credentials, 403 `Forbidden`, 404 not found, 409 conflicts and unique violations.
+
+```json afora:partial
+{
+	"outputs": {
+		"Api": {
+			"commands": [
+				"Blog"
+			],
+			"statuses": {
+				"EventNotFound": 404,
+				"EventSoldOut": 409
+			},
+			"pipe": [
+				{
+					"sink": "hono"
+				}
+			]
+		}
+	}
+}
+```
+<!-- /card -->
+
+<!-- card: hono-sink-options | keywords: hono, sink, basePath, route, docs, openapi, path, method, status 201, routes, http, api, serve | names: Api=output, Blog=command -->
+The `hono` sink serves `POST {basePath}/{command}/{operation}` unless the use case or `route` (by `Command.operation`) says otherwise. `docs.path` serves OpenAPI, outside `basePath`.
+
+```json afora:partial
+{
+	"outputs": {
+		"Api": {
+			"commands": [
+				"Blog"
+			],
+			"pipe": [
+				{
+					"sink": "hono",
+					"options": {
+						"basePath": "/api",
+						"route": {
+							"Blog.list": {
+								"method": "get",
+								"path": "/posts"
+							}
+						},
+						"docs": {
+							"path": "/openapi.json",
+							"info": {
+								"title": "Blog",
+								"version": "1.0.0"
+							}
+						}
+					}
+				}
+			]
+		}
+	}
+}
+```
+<!-- /card -->
+
 ## Webhooks
 
 `webhooks` names the operations that receive webhooks from another service. It is an option of every HTTP sink: `hono` (`@afora/hono`), `fastify` (`@afora/fastify`), `express` (`@afora/express`) and `elysia` (`@afora/elysia`), and of an `afora.json` that names any of them. The route table checks the signature of each request over the raw body, byte for byte as it was sent, before it parses anything. A request that fails is a `401` problem `InvalidWebhookSignature`. Its `detail` never says what was wrong; the `trace` of a `debug` problem does, so a sender cannot probe which check failed. Change the status with the output `statuses` (`{ InvalidWebhookSignature: 403 }`).

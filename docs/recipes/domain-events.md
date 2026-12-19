@@ -52,4 +52,42 @@ An entity queues events (`onCreate` here, queued only when the order is built, n
 
 In a test, give `memoryPublisher()` of `@afora/core/testing` as the publisher and read its `published` list. If a publish fails, the call has already committed, so by default the failure is logged (`event-publish-failed`) and the next event goes on; `onPublishError: "throw"` makes it a `CommandEventFailed`.
 
+<!-- card: domain-events | keywords: event, events, domain event, onCreate, onUpdate, publish, publisher, emit, handler, after commit, notify, topic, publishEvents | names: Blog=command, ListPosts=useCase -->
+An entity queues events on `onCreate`, `onUpdate` or `onDelete`; nothing handles it until the command's `events` names a policy. `publishEvents` sends it to a publisher after the commit.
+
+```json afora:partial
+{
+	"entities": {
+		"Post": {
+			"fields": {
+				"title": "text"
+			},
+			"events": {
+				"onCreate": "created"
+			}
+		}
+	},
+	"publishers": {
+		"bus": {
+			"import": "../bus.ts#bus"
+		}
+	},
+	"commands": {
+		"Blog": {
+			"useCases": {
+				"list": "ListPosts"
+			},
+			"events": {
+				"policy": "publishEvents",
+				"options": {
+					"publisher": "bus",
+					"topic": "{command}/{event}"
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
 More: [Entities](../entities.md) (events), [Commands](../commands.md#event-policies), [Applications](../applications.md), [`@afora/ws`](../../packages/ws/README.md) (a hub as publisher).

@@ -200,6 +200,29 @@ The `response` of a use case written in the spec is a blueprint (its name, or `{
 
 `"ArticleSummary[]"` is the same list without bounds, `"string[]"` a list of a property, and `{ "fields": {...}, "list": true }` a list of objects declared in place. It is generated as `listOf(ArticleSummary, { maxItems: 50 })` and extracted back from `describe()`, whose use case has `responseList` (and `response: {}`) for it. The response must be a list, not optional, and not of variants (`invalid_blueprint`); a type it names must be declared (`unknown_type`). A list has no keys, so a `route.setCookie` with it is `invalid_route`.
 
+<!-- card: optional-list-fields | keywords: optional, list, array, nullable, optional field, tags, text?, [], omit, maybe missing, many -->
+`"text?"` is an optional field and `"text[]"` a list. A standard `create` takes an optional key as optional.
+
+```json afora:partial
+{
+	"entities": {
+		"Profile": {
+			"fields": {
+				"bio": "text?",
+				"tags": "text[]",
+				"friends": {
+					"type": "id",
+					"list": {
+						"maxItems": 50
+					}
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
 ## Round trip
 
 `extractSpec(app)` reads `app.describe()` and is the inverse of `generate`: `spec -> generate -> import -> extractSpec` gives back the same spec, and `normalizeSpec` makes the shorthand and object forms of a field compare equal. This holds for code that was generated, and for code written by hand, as long as everything the core cannot describe is mapped to an export (next section). An unmapped piece makes extraction throw an `ExtractionError` naming the key, instead of guessing. `examples/blog` extracts its own spec back in its tests, and `bun run test:roundtrip` proves both directions on complete applications.
@@ -432,6 +455,72 @@ An entity (not a record) declares when its records expire with `expires`, genera
 
 `after` is a non-empty duration (`days`, `hours`, `minutes`, `seconds`, each a positive number) from `createdAt`, kept in an `expiresAt` identity key, so no field may be named `expiresAt` (`identity_key`). `at` names a `dateTime` or `date` field of the entity (optional or not); a record without a value never expires. Anything else is an `invalid_expires` issue. Repositories of the entity leave expired records out of every read unless `withExpired: true` (see [Repositories](repositories.md#records-that-expire)), and need a provider with `capabilities.expiry` (`"inMemory"` and `drizzle` have it).
 
+<!-- card: owner-check-in-steps | keywords: owner, steps, equals, context, userId, forbidden, only the organizer, own, another user, ensure, 404, access | names: Events=repository, GetOwnedEvent=useCase, EventNotFound=exception -->
+In steps an owner check is `ensure equals` of the stored owner and `$context.userId`, with the error of a missing entity, so another caller's is a 404. `access.context` fills `userId` from the token.
+
+```json afora:partial
+{
+	"useCases": {
+		"GetOwnedEvent": {
+			"context": {
+				"fields": {
+					"userId": "id"
+				}
+			},
+			"input": {
+				"fields": {
+					"id": "id"
+				}
+			},
+			"response": {
+				"fields": {
+					"event": "Event"
+				}
+			},
+			"dependencies": {
+				"events": "Events"
+			},
+			"errors": [
+				"EventNotFound"
+			],
+			"access": {
+				"context": {
+					"userId": "subject"
+				}
+			},
+			"implementation": {
+				"steps": [
+					{
+						"find": "events.findById",
+						"args": [
+							"$input.id"
+						],
+						"as": "event"
+					},
+					{
+						"ensure": "exists",
+						"value": "$event",
+						"error": "EventNotFound"
+					},
+					{
+						"ensure": "equals",
+						"value": "$event.organizerId",
+						"other": "$context.userId",
+						"error": "EventNotFound"
+					},
+					{
+						"return": {
+							"event": "$event"
+						}
+					}
+				]
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
 ## A count against a limit
 
 An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>). A guard on capacity counts with a `find` of `count` and compares the count with the limit:
@@ -459,6 +548,89 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 `lessThan` keeps refusing once the count has passed the limit (5 sold of 3), where `notEquals` would let the sale through. Both sides must be finite numbers or both `Date`s (compared by time); anything else throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. The guard reads and then writes, so two concurrent calls can both read 2 of 3: the command that holds it sets `transaction: true`, and on Postgres, MySQL or libsql a unique key or code holds the limit (see [Commands](commands.md)).
 
 `check`, `generate` and the MCP tools warn when it is not so: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. Only the steps of the use case itself are read, not a `call`ed use case or a `run` function. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
+
+<!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum | names: Events=repository, Tickets=repository, BuyTicket=useCase, EventNotFound=exception, EventSoldOut=exception -->
+A limit is a `find` of `<repo>.count` and `ensure lessThan` the capacity; it keeps refusing past the limit, where `notEquals` would not. Hold it with `transaction: true`.
+
+```json afora:partial
+{
+	"useCases": {
+		"BuyTicket": {
+			"input": {
+				"fields": {
+					"eventId": "id",
+					"holder": "text"
+				}
+			},
+			"response": {
+				"fields": {
+					"ticket": "Ticket"
+				}
+			},
+			"dependencies": {
+				"events": "Events",
+				"tickets": "Tickets"
+			},
+			"errors": [
+				"EventNotFound",
+				"EventSoldOut"
+			],
+			"implementation": {
+				"steps": [
+					{
+						"find": "events.findById",
+						"args": [
+							"$input.eventId"
+						],
+						"as": "event"
+					},
+					{
+						"ensure": "exists",
+						"value": "$event",
+						"error": "EventNotFound"
+					},
+					{
+						"find": "tickets.count",
+						"args": [
+							{
+								"where": {
+									"eventId": "$input.eventId"
+								}
+							}
+						],
+						"as": "sold"
+					},
+					{
+						"ensure": "lessThan",
+						"value": "$sold",
+						"other": "$event.capacity",
+						"error": "EventSoldOut"
+					},
+					{
+						"build": "Ticket",
+						"values": {
+							"eventId": "$input.eventId",
+							"holder": "$input.holder"
+						},
+						"as": "ticket"
+					},
+					{
+						"create": "tickets",
+						"value": "$ticket",
+						"as": "saved"
+					},
+					{
+						"return": {
+							"ticket": "$saved"
+						}
+					}
+				]
+			}
+		}
+	}
+}
+```
+<!-- /card -->
 
 ## When steps are not enough
 
@@ -728,6 +900,43 @@ A use case in `afora.json` takes the same `route` and `access` as in TypeScript 
 - **The route of a sink still wins.** The `route` option of a `hono` (or `fastify`, `express`, `elysia`, `openapi`) stage, by operation id, overrides the method, path, status, `statuses` and `body` (a `delete` that reads a JSON body), as in TypeScript.
 - **Tokens.** `login` and `refresh` take `"token": { "secret": { "env": "JWT_SECRET" }, ... }` in `options`, and a sink `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" } } }`; the secret is always the name of an environment variable (see [Tokens and sessions](auth.md#tokens-and-sessions)). `"versionFrom"` and `"rotate"` in `token` end sessions: `logout` (with `"owner": { "key": "id", "context": "userId" }`) and `changePassword` take `"token": { "versionFrom": "sessionVersion" }` to add 1 to that version (a required integer of the entity, in its `change` and `sensitive`), and the repository lists `increment`. The sink option `"check": { "repository": "Members", "versionFrom": "sessionVersion" }` beside `"jwt"` checks the access token against that version on each request; the repository is the one the application registers under that name (see [Checking the token on each request](auth.md#checking-the-token-on-each-request)). `login`, `refresh` and `logout` take `"sessions": "Devices"`, the name of a repository whose entity has the plugin `"session"` and lists `create`, `findById`, `increment` and `delete` ([Sessions per device](auth.md#sessions-per-device)); the validator refuses another (`invalid_generic_option`), and `extractSpec` writes the name back.
 - **Hooks are code.** The middlewares and the authenticator of a sink are its second argument, which JSON cannot hold. A stage that needs them is written in a file and named with `{ "import": "./stages.ts#api" }`. `describe()` marks such a stage with `hooks: true`, so extraction throws an `ExtractionError` naming `outputs.<Name>.pipe.<index>` until it is mapped (`--import outputs.Api.pipe.0=./stages.ts#api`), and then writes `{ "import": "./stages.ts#api" }`: the generated code keeps the hooks instead of serving the output without them. `afora_project` of [`@afora/mcp`](../packages/mcp/README.md) reads such a stage from the application when it can import it: the sink, its `basePath` and the hooks show as for a JSON stage, matched by the output name and the stage's position in the `pipe`.
+
+<!-- card: route-path-status | keywords: route, path, path parameter, {id}, status, 201, 204, method, get, post, patch, delete, url, endpoint, rest | names: Posts=repository, CreatePost=useCase, GetPost=useCase, DeletePost=useCase -->
+A `{name}` segment of a route path is a scalar key of the input, read from the path. By default a route is POST with status 200: set `method`, and `status` (201 on create, 204 on delete).
+
+```json afora:partial
+{
+	"useCases": {
+		"CreatePost": {
+			"generic": "create",
+			"repository": "Posts",
+			"route": {
+				"method": "post",
+				"path": "/posts",
+				"status": 201
+			}
+		},
+		"GetPost": {
+			"generic": "get",
+			"repository": "Posts",
+			"route": {
+				"method": "get",
+				"path": "/posts/{id}"
+			}
+		},
+		"DeletePost": {
+			"generic": "delete",
+			"repository": "Posts",
+			"route": {
+				"method": "delete",
+				"path": "/posts/{id}",
+				"status": 204
+			}
+		}
+	}
+}
+```
+<!-- /card -->
 
 ## Catalogs: providers, stages, event policies and services
 
