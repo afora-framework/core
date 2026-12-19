@@ -348,7 +348,7 @@ const EventPolicy = Type.Object(
 	{
 		policy: Type.String({
 			description:
-				'The name of an event policy of the catalog: "publishEvents" and "outboxEvents" are built in; others come from the policies given to codegen (--policies).',
+				'An event policy of the catalog: "publishEvents", "outboxEvents", or one given to codegen (--policies).',
 		}),
 		options: Type.Optional(
 			Type.Record(Type.String(), Type.Unknown(), {
@@ -524,19 +524,12 @@ const DurationAmount = Type.Optional(Type.Number({ exclusiveMinimum: 0 }));
 const Delivery = Type.Object(
 	{
 		provider: Type.Optional(
-			Type.String({
-				description:
-					"A key of providers, that of the repositories of the commands.",
-			}),
+			Type.String({ description: "A key of providers." }),
 		),
 		retention: Type.Optional(
-			Type.Object(
-				{
-					days: DurationAmount,
-					hours: DurationAmount,
-					minutes: DurationAmount,
-					seconds: DurationAmount,
-				},
+			Type.Record(
+				Type.String({ pattern: "^(days|hours|minutes|seconds)$" }),
+				Type.Number({ exclusiveMinimum: 0 }),
 				{
 					additionalProperties: false,
 					minProperties: 1,

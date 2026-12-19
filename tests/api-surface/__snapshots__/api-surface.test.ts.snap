@@ -4512,6 +4512,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) CommandUseCases": [
     "export type CommandUseCases = Readonly<Record<string, AnyUseCaseClass>>;",
   ],
+  "(internal) ContractRunner": [
+    "export interface ContractRunner { describe(name: string, body: () => void): void; it(name: string, body: () => unknown): void; expect(value: unknown): { toBe(expected: unknown): unknown; toEqual(expected: unknown): unknown; }; }",
+  ],
   "(internal) CreatedAt": [
     "export declare class CreatedAt extends CreatedAt_base { }",
   ],
@@ -5195,11 +5198,20 @@ exports[`experimental entry (not contract) 1`] = `
   "Delivery": [
     "export declare class Delivery extends Delivery_base { }",
   ],
+  "DeliveryContractOptions": [
+    "export interface DeliveryContractOptions { readonly transactions?: boolean; readonly rows?: number; }",
+  ],
   "DeliveryDescription": [
     "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
   ],
   "DeliveryDraft": [
     "export interface DeliveryDraft { readonly kind: DeliveryKind; readonly queue: string; readonly target: string; readonly payload: JsonValue; readonly dueAt?: string; readonly key?: string; readonly chain?: string; }",
+  ],
+  "DeliveryDrainOptions": [
+    "export interface DeliveryDrainOptions { readonly queues?: readonly string[]; readonly until?: Date | number | (() => boolean); }",
+  ],
+  "DeliveryEngine": [
+    "export interface DeliveryEngine { drain(options?: DeliveryDrainOptions): Promise<DeliveryReport>; start(options?: DeliveryStartOptions): void; stop(options?: DeliveryStopOptions): Promise<void>; retry(id: string): Promise<void>; discard(id: string): Promise<void>; }",
   ],
   "DeliveryIndexes": [
     "DeliveryIndexes: Readonly<{ byDue: Readonly<{ where: readonly [ "queue", "status" ]; orderBy: "dueAt"; }>; }>",
@@ -5207,17 +5219,35 @@ exports[`experimental entry (not contract) 1`] = `
   "DeliveryKind": [
     "export type DeliveryKind = "publish" | "subscription" | "job";",
   ],
+  "DeliveryQueueSettings": [
+    "export interface DeliveryQueueSettings { readonly concurrency: number; }",
+  ],
   "DeliveryReceipt": [
     "export interface DeliveryReceipt { readonly id: string; readonly stored: boolean; }",
   ],
+  "DeliveryRejected": [
+    "DeliveryRejected: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+  ],
+  "DeliveryReport": [
+    "export interface DeliveryReport { readonly done: number; readonly failed: number; readonly dead: number; readonly lost: number; readonly removed: number; readonly more: boolean; }",
+  ],
   "DeliverySettings": [
     "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; }",
+  ],
+  "DeliveryStartOptions": [
+    "export interface DeliveryStartOptions { readonly queues?: readonly string[]; readonly every?: number; }",
+  ],
+  "DeliveryStopOptions": [
+    "export interface DeliveryStopOptions { readonly grace?: number; }",
   ],
   "DeliveryWriter": [
     "export interface DeliveryWriter { write(drafts: readonly DeliveryDraft[]): Promise<readonly DeliveryReceipt[]>; }",
   ],
   "EntityStorageSettings": [
     "export interface EntityStorageSettings { readonly versioned: boolean; readonly expires?: EntityExpires; readonly schemaVersioned: boolean; readonly schemaVersion: number; readonly upgrade: EntityUpgrades; readonly previousNames: readonly string[]; }",
+  ],
+  "InvalidDeliveryRequest": [
+    "InvalidDeliveryRequest: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
   "OutboxEventsOptions": [
     "export interface OutboxEventsOptions { readonly publisher: string; readonly topic: string; readonly events?: readonly string[]; readonly handle?: boolean; readonly queue?: string; }",
@@ -5281,6 +5311,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "deliveriesOf": [
     "export declare function deliveriesOf(settings?: { readonly provider?: IRepositoryProvider; }): import("../core/repository/types/repository.interface.js").RepositoryOf<typeof Delivery, readonly [ "findById", "findByKey", "findMany", "count", "explain", "create", "update", "delete" ], Readonly<Record<never, never>>>;",
+  ],
+  "deliveryContract": [
+    "export declare function deliveryContract(runner: ContractRunner, makeProvider: () => IRepositoryProvider | Promise<IRepositoryProvider>, options?: DeliveryContractOptions): void;",
   ],
   "eventPolicyDescriptionOf": [
     "export declare function eventPolicyDescriptionOf(handler: unknown): EventPolicyDescription | undefined;",
@@ -6817,14 +6850,14 @@ exports[`afora.json schema 1`] = `
                   "additionalProperties": false,
                   "properties": {
                     "options": {
-                      "description": "JSON options of the policy. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }. outboxEvents (needs "transaction": true and the top-level "delivery"): the same without onPublishError, and "queue"?: "events".",
+                      "description": "JSON options of the policy. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }. outboxEvents (needs transaction and the top-level delivery): no onPublishError; "queue"?: "events".",
                       "patternProperties": {
                         "^.*$": {},
                       },
                       "type": "object",
                     },
                     "policy": {
-                      "description": "The name of an event policy of the catalog: "publishEvents" and "outboxEvents" are built in; others come from the policies given to codegen (--policies).",
+                      "description": "An event policy of the catalog: "publishEvents", "outboxEvents", or one given to codegen (--policies).",
                       "type": "string",
                     },
                   },
@@ -6898,31 +6931,18 @@ exports[`afora.json schema 1`] = `
     },
     "delivery": {
       "additionalProperties": false,
-      "description": "Where deliveries are stored (applicationOf({ delivery })), generated as the repository Deliveries: what the outboxEvents policy needs. Experimental.",
+      "description": "Where outboxEvents stores events (experimental).",
       "properties": {
         "provider": {
-          "description": "A key of providers: that of the repositories whose commands store deliveries. The provider of the application by default.",
-          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+          "description": "A key of providers.",
           "type": "string",
         },
         "retention": {
           "additionalProperties": false,
-          "description": "How long a delivery that is done is kept: one day at least, { "days": 7 } by default.",
+          "description": "One day at least; 7 by default.",
           "minProperties": 1,
-          "properties": {
-            "days": {
-              "exclusiveMinimum": 0,
-              "type": "number",
-            },
-            "hours": {
-              "exclusiveMinimum": 0,
-              "type": "number",
-            },
-            "minutes": {
-              "exclusiveMinimum": 0,
-              "type": "number",
-            },
-            "seconds": {
+          "patternProperties": {
+            "^(days|hours|minutes|seconds)$": {
               "exclusiveMinimum": 0,
               "type": "number",
             },
