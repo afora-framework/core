@@ -19,6 +19,14 @@
 - `afora.json` has the top-level `delivery` (`{ "provider"?, "retention"? }`), and a command can name `outboxEvents`. New issue codes: `delivery_conflict`, `invalid_delivery`, `missing_delivery` and `policy_requires_transaction`.
 - The docs say when the events of a command are drained: inside the transaction, as soon as the use case ends. They are still handled only after the commit.
 
+### Running the deliveries
+
+- `app.deliveries` (experimental, #484) runs what an application stored: `drain()` makes one pass, for a cron or a function, and `start()` works in the background of a process that stays up. Nothing runs until one is called. A delivery runs at least once: it is claimed for 5 minutes, tried up to 10 times with a growing wait, then kept as dead until `retry(id)` or `discard(id)`. The events of one call keep their order, and each queue runs up to 5 deliveries at once per process. See [Deliveries](docs/deliveries.md).
+- `app.stop()` stops that worker first and waits up to 25 seconds for what it runs, then closes the providers. An application without a `delivery` stops as before.
+- `Delivery`, `DeliveryIndexes` and `deliveriesOf` (experimental) are the entity, its index and its repository; `DeliveryRejected` is what a publisher throws when an event can never be published.
+- Each attempt writes a log line (`delivery-done`, `delivery-failed`, `delivery-dead`...) and, with a `trace`, makes a span `delivery <kind> <target>`. Neither holds the payload.
+- `deliveryContract` (experimental) runs the deliveries over a provider of your own. The in-memory, Drizzle (SQLite and PGlite) and DynamoDB providers pass it.
+
 ### The agent-built evaluation
 
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).

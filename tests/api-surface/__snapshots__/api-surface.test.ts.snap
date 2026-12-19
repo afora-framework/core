@@ -180,14 +180,29 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) DeliveryDraft": [
     "export interface DeliveryDraft { readonly kind: DeliveryKind; readonly queue: string; readonly target: string; readonly payload: JsonValue; readonly dueAt?: string; readonly key?: string; readonly chain?: string; }",
   ],
+  "(internal) DeliveryDrainOptions": [
+    "export interface DeliveryDrainOptions { readonly queues?: readonly string[]; readonly until?: Date | number | (() => boolean); }",
+  ],
+  "(internal) DeliveryEngine": [
+    "export interface DeliveryEngine { drain(options?: DeliveryDrainOptions): Promise<DeliveryReport>; start(options?: DeliveryStartOptions): void; stop(options?: DeliveryStopOptions): Promise<void>; retry(id: string): Promise<void>; discard(id: string): Promise<void>; }",
+  ],
   "(internal) DeliveryKind": [
     "export type DeliveryKind = "publish" | "subscription" | "job";",
   ],
   "(internal) DeliveryReceipt": [
     "export interface DeliveryReceipt { readonly id: string; readonly stored: boolean; }",
   ],
+  "(internal) DeliveryReport": [
+    "export interface DeliveryReport { readonly done: number; readonly failed: number; readonly dead: number; readonly lost: number; readonly removed: number; readonly more: boolean; }",
+  ],
   "(internal) DeliverySettings": [
     "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; }",
+  ],
+  "(internal) DeliveryStartOptions": [
+    "export interface DeliveryStartOptions { readonly queues?: readonly string[]; readonly every?: number; }",
+  ],
+  "(internal) DeliveryStopOptions": [
+    "export interface DeliveryStopOptions { readonly grace?: number; }",
   ],
   "(internal) DeliveryWriter": [
     "export interface DeliveryWriter { write(drafts: readonly DeliveryDraft[]): Promise<readonly DeliveryReceipt[]>; }",
@@ -1378,7 +1393,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface HandlerTransportOptions { readonly baseUrl?: string; readonly headers?: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>); }",
   ],
   "IApplication": [
-    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services>>; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
+    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services>>; readonly deliveries: DeliveryEngine; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
   ],
   "IBlueprint": [
     "export interface IBlueprint<Properties extends IBlueprintCollection, Optional extends boolean = false> { readonly [Kind]: "blueprint"; readonly plugins: readonly IBlueprintPlugin[]; readonly properties: Properties; readonly schema: ISchema<BlueprintSchema<Properties>, BlueprintData<Properties>>; readonly optional: Optional; safeParse(value: unknown): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>; parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>; readonly "~standard": StandardSchemaV1.Props<Optional extends true ? BlueprintInput<Properties> | undefined : BlueprintInput<Properties>, OptionalValue<BlueprintValue<Properties>, Optional>>; join<const Blueprints extends readonly AnyBlueprint[]>(...blueprints: Blueprints): IBlueprint<JoinedProperties<readonly [ { readonly properties: Properties; }, ...Blueprints ]>>; }",
@@ -4512,6 +4527,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) CommandUseCases": [
     "export type CommandUseCases = Readonly<Record<string, AnyUseCaseClass>>;",
   ],
+  "(internal) ContractRunner": [
+    "export interface ContractRunner { describe(name: string, body: () => void): void; it(name: string, body: () => unknown): void; expect(value: unknown): { toBe(expected: unknown): unknown; toEqual(expected: unknown): unknown; }; }",
+  ],
   "(internal) CreatedAt": [
     "export declare class CreatedAt extends CreatedAt_base { }",
   ],
@@ -5195,11 +5213,20 @@ exports[`experimental entry (not contract) 1`] = `
   "Delivery": [
     "export declare class Delivery extends Delivery_base { }",
   ],
+  "DeliveryContractOptions": [
+    "export interface DeliveryContractOptions { readonly transactions?: boolean; readonly rows?: number; }",
+  ],
   "DeliveryDescription": [
     "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
   ],
   "DeliveryDraft": [
     "export interface DeliveryDraft { readonly kind: DeliveryKind; readonly queue: string; readonly target: string; readonly payload: JsonValue; readonly dueAt?: string; readonly key?: string; readonly chain?: string; }",
+  ],
+  "DeliveryDrainOptions": [
+    "export interface DeliveryDrainOptions { readonly queues?: readonly string[]; readonly until?: Date | number | (() => boolean); }",
+  ],
+  "DeliveryEngine": [
+    "export interface DeliveryEngine { drain(options?: DeliveryDrainOptions): Promise<DeliveryReport>; start(options?: DeliveryStartOptions): void; stop(options?: DeliveryStopOptions): Promise<void>; retry(id: string): Promise<void>; discard(id: string): Promise<void>; }",
   ],
   "DeliveryIndexes": [
     "DeliveryIndexes: Readonly<{ byDue: Readonly<{ where: readonly [ "queue", "status" ]; orderBy: "dueAt"; }>; }>",
@@ -5207,17 +5234,35 @@ exports[`experimental entry (not contract) 1`] = `
   "DeliveryKind": [
     "export type DeliveryKind = "publish" | "subscription" | "job";",
   ],
+  "DeliveryQueueSettings": [
+    "export interface DeliveryQueueSettings { readonly concurrency: number; }",
+  ],
   "DeliveryReceipt": [
     "export interface DeliveryReceipt { readonly id: string; readonly stored: boolean; }",
   ],
+  "DeliveryRejected": [
+    "DeliveryRejected: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
+  ],
+  "DeliveryReport": [
+    "export interface DeliveryReport { readonly done: number; readonly failed: number; readonly dead: number; readonly lost: number; readonly removed: number; readonly more: boolean; }",
+  ],
   "DeliverySettings": [
     "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; }",
+  ],
+  "DeliveryStartOptions": [
+    "export interface DeliveryStartOptions { readonly queues?: readonly string[]; readonly every?: number; }",
+  ],
+  "DeliveryStopOptions": [
+    "export interface DeliveryStopOptions { readonly grace?: number; }",
   ],
   "DeliveryWriter": [
     "export interface DeliveryWriter { write(drafts: readonly DeliveryDraft[]): Promise<readonly DeliveryReceipt[]>; }",
   ],
   "EntityStorageSettings": [
     "export interface EntityStorageSettings { readonly versioned: boolean; readonly expires?: EntityExpires; readonly schemaVersioned: boolean; readonly schemaVersion: number; readonly upgrade: EntityUpgrades; readonly previousNames: readonly string[]; }",
+  ],
+  "InvalidDeliveryRequest": [
+    "InvalidDeliveryRequest: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
   "OutboxEventsOptions": [
     "export interface OutboxEventsOptions { readonly publisher: string; readonly topic: string; readonly events?: readonly string[]; readonly handle?: boolean; readonly queue?: string; }",
@@ -5281,6 +5326,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "deliveriesOf": [
     "export declare function deliveriesOf(settings?: { readonly provider?: IRepositoryProvider; }): import("../core/repository/types/repository.interface.js").RepositoryOf<typeof Delivery, readonly [ "findById", "findByKey", "findMany", "count", "explain", "create", "update", "delete" ], Readonly<Record<never, never>>>;",
+  ],
+  "deliveryContract": [
+    "export declare function deliveryContract(runner: ContractRunner, makeProvider: () => IRepositoryProvider | Promise<IRepositoryProvider>, options?: DeliveryContractOptions): void;",
   ],
   "eventPolicyDescriptionOf": [
     "export declare function eventPolicyDescriptionOf(handler: unknown): EventPolicyDescription | undefined;",
@@ -5509,6 +5557,21 @@ exports[`testing entry (contract) 1`] = `
   "(internal) DeliveryDescription": [
     "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
   ],
+  "(internal) DeliveryDrainOptions": [
+    "export interface DeliveryDrainOptions { readonly queues?: readonly string[]; readonly until?: Date | number | (() => boolean); }",
+  ],
+  "(internal) DeliveryEngine": [
+    "export interface DeliveryEngine { drain(options?: DeliveryDrainOptions): Promise<DeliveryReport>; start(options?: DeliveryStartOptions): void; stop(options?: DeliveryStopOptions): Promise<void>; retry(id: string): Promise<void>; discard(id: string): Promise<void>; }",
+  ],
+  "(internal) DeliveryReport": [
+    "export interface DeliveryReport { readonly done: number; readonly failed: number; readonly dead: number; readonly lost: number; readonly removed: number; readonly more: boolean; }",
+  ],
+  "(internal) DeliveryStartOptions": [
+    "export interface DeliveryStartOptions { readonly queues?: readonly string[]; readonly every?: number; }",
+  ],
+  "(internal) DeliveryStopOptions": [
+    "export interface DeliveryStopOptions { readonly grace?: number; }",
+  ],
   "(internal) Demo": [
     "Demo: unique symbol",
   ],
@@ -5627,7 +5690,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "(internal) IApplication": [
-    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services>>; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
+    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services>>; readonly deliveries: DeliveryEngine; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
   ],
   "(internal) IBlueprint": [
     "export interface IBlueprint<Properties extends IBlueprintCollection, Optional extends boolean = false> { readonly [Kind]: "blueprint"; readonly plugins: readonly IBlueprintPlugin[]; readonly properties: Properties; readonly schema: ISchema<BlueprintSchema<Properties>, BlueprintData<Properties>>; readonly optional: Optional; safeParse(value: unknown): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>; parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>; readonly "~standard": StandardSchemaV1.Props<Optional extends true ? BlueprintInput<Properties> | undefined : BlueprintInput<Properties>, OptionalValue<BlueprintValue<Properties>, Optional>>; join<const Blueprints extends readonly AnyBlueprint[]>(...blueprints: Blueprints): IBlueprint<JoinedProperties<readonly [ { readonly properties: Properties; }, ...Blueprints ]>>; }",
@@ -6817,7 +6880,7 @@ exports[`afora.json schema 1`] = `
                   "additionalProperties": false,
                   "properties": {
                     "options": {
-                      "description": "JSON options of the policy. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }. outboxEvents (needs "transaction": true and the top-level "delivery"): the same without onPublishError, and "queue"?: "events".",
+                      "description": "JSON options of the policy. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }. outboxEvents (needs transaction and the top-level delivery): no onPublishError; "queue"?: "events".",
                       "patternProperties": {
                         "^.*$": {},
                       },
@@ -6898,16 +6961,15 @@ exports[`afora.json schema 1`] = `
     },
     "delivery": {
       "additionalProperties": false,
-      "description": "Where deliveries are stored (applicationOf({ delivery })), generated as the repository Deliveries: what the outboxEvents policy needs. Experimental.",
+      "description": "Where outboxEvents stores events (experimental).",
       "properties": {
         "provider": {
-          "description": "A key of providers: that of the repositories whose commands store deliveries. The provider of the application by default.",
-          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+          "description": "A key of providers, that of the repositories of the commands.",
           "type": "string",
         },
         "retention": {
           "additionalProperties": false,
-          "description": "How long a delivery that is done is kept: one day at least, { "days": 7 } by default.",
+          "description": "One day at least; 7 by default.",
           "minProperties": 1,
           "properties": {
             "days": {

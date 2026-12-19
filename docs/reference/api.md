@@ -6549,7 +6549,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 37 exports.
+Tier: experimental (may change in any release). 47 exports.
 
 ### CommandTransactionInfo
 
@@ -6565,6 +6565,12 @@ Something the application has to deliver, stored until it is: an event for
 a publisher. The engine of `app.deliveries` moves it; your code reads it,
 to list the dead ones for instance.
 
+### DeliveryContractOptions
+
+*interface* · tier: experimental · `import type { DeliveryContractOptions } from "@afora/core/experimental"`
+
+What {@link deliveryContract} takes besides the provider.
+
 ### DeliveryDescription
 
 *interface* · tier: experimental · `import type { DeliveryDescription } from "@afora/core/experimental"`
@@ -6576,6 +6582,18 @@ How `describe` gives the `delivery` of an application.
 *interface* · tier: experimental · `import type { DeliveryDraft } from "@afora/core/experimental"`
 
 A delivery to store.
+
+### DeliveryDrainOptions
+
+*interface* · tier: experimental · `import type { DeliveryDrainOptions } from "@afora/core/experimental"`
+
+What `drain` takes.
+
+### DeliveryEngine
+
+*interface* · tier: experimental · `import type { DeliveryEngine } from "@afora/core/experimental"`
+
+Runs the stored deliveries of an application: `app.deliveries`.
 
 ### DeliveryIndexes
 
@@ -6590,17 +6608,48 @@ own: `drizzleTableOf(Delivery, { dialect, indexes: DeliveryIndexes })`.
 
 What a delivery does when its turn comes.
 
+### DeliveryQueueSettings
+
+*interface* · tier: experimental · `import type { DeliveryQueueSettings } from "@afora/core/experimental"`
+
+How many deliveries of a queue run at once, in one process.
+
 ### DeliveryReceipt
 
 *interface* · tier: experimental · `import type { DeliveryReceipt } from "@afora/core/experimental"`
 
 What became of a draft.
 
+### DeliveryRejected
+
+*const* · tier: experimental · `import { DeliveryRejected } from "@afora/core/experimental"`
+
+A delivery that cannot succeed on another attempt, such as a payload its
+blueprint no longer accepts: the engine gives up on it at once.
+
+### DeliveryReport
+
+*interface* · tier: experimental · `import type { DeliveryReport } from "@afora/core/experimental"`
+
+What a pass did.
+
 ### DeliverySettings
 
 *interface* · tier: experimental · `import type { DeliverySettings } from "@afora/core/experimental"`
 
 The `delivery` of an application.
+
+### DeliveryStartOptions
+
+*interface* · tier: experimental · `import type { DeliveryStartOptions } from "@afora/core/experimental"`
+
+What `start` takes.
+
+### DeliveryStopOptions
+
+*interface* · tier: experimental · `import type { DeliveryStopOptions } from "@afora/core/experimental"`
+
+What `stop` takes.
 
 ### DeliveryWriter
 
@@ -6613,6 +6662,14 @@ Stores deliveries, in the transaction of the call when it was made for one.
 *interface* · tier: experimental · `import type { EntityStorageSettings } from "@afora/core/experimental"`
 
 What `entityOf` stores under `EntitySettings`.
+
+### InvalidDeliveryRequest
+
+*const* · tier: experimental · `import { InvalidDeliveryRequest } from "@afora/core/experimental"`
+
+`app.deliveries` was asked for something it cannot do: a queue the
+application does not have, a `retry` or a `discard` of a delivery that is
+not dead, an invalid option; `details.reason` says what.
 
 ### OutboxEventsOptions
 
@@ -6757,6 +6814,16 @@ The repository of the deliveries of an application, which registers it and
 names it in `delivery`:
 `applicationOf({ entities: { Delivery }, repositories: { Deliveries }, delivery: { repository: Deliveries } })`.
 Without `provider`, it reads and writes through the one of the application.
+
+### deliveryContract
+
+*function* · tier: experimental · `import { deliveryContract } from "@afora/core/experimental"`
+
+Registers the behavior the delivery engine must have over a provider: that
+it claims each delivery once, retries, gives up, cleans and survives a
+worker that stops halfway. Pass the `describe`, `it` and `expect` of your
+runner and a factory of fresh, empty providers (called once per case),
+which store the entity `Delivery`. Time is a `manualClock`: nothing waits.
 
 ### eventPolicyDescriptionOf
 
