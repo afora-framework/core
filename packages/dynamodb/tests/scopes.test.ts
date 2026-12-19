@@ -573,11 +573,11 @@ describe.each(stores.filter(({ here }) => here))(
 					});
 			expect(await itemsOf(client, table)).toEqual(before);
 			for (const write of [
-				provider.update(one, { id: "x", tenantId: "one", email: "x" }),
-				provider.remove(one, "x"),
-				provider.increment?.(one, "x", { visits: 1 }),
+				() => provider.update(one, { id: "x", tenantId: "one", email: "x" }),
+				() => provider.remove(one, "x"),
+				() => provider.increment?.(one, "x", { visits: 1 }),
 			])
-				expect(await failure(write as Promise<unknown>)).toBeInstanceOf(
+				expect(await failure(write() as Promise<unknown>)).toBeInstanceOf(
 					RepositoryEntityNotFound,
 				);
 		});
