@@ -1,6 +1,6 @@
 # @afora/dynamodb
 
-A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality and `in`, `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, declared indexes served from GSIs, expected versions, atomic increments and records that expire, and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
+A repository provider for [`@afora/core`](../../README.md) on one [DynamoDB](https://aws.amazon.com/dynamodb/) table. It implements the provider v2 contract (queries with `where` equality and `in`, `orderBy`, `limit` / `offset`, `withDeleted`, `count`, unique keys) plus reads by cursor, declared indexes served from GSIs, expected versions, atomic increments, records that expire and [tenants](#tenants), and passes the `providerContract` kit of `@afora/core/testing` against DynamoDB Local. The contract and the kit are described in [docs/repositories.md](../../docs/repositories.md) and [Testing a provider](../../docs/repositories.md#testing-a-provider).
 
 ```bash
 bun add @afora/core typebox @afora/dynamodb @aws-sdk/client-dynamodb @aws-sdk/lib-dynamodb
@@ -62,6 +62,8 @@ One table, with two string keys, `pk` (partition) and `sk` (sort), holds every r
 | Entity | `E#<repository name>`       | the id             | `data` (the stored value), `m`, `gsiNpk` and `gsiNsk` ([Indexes](#indexes)) |
 | Marker | `U#<repository name>#<key>` | the value, encoded | `id` (of the entity holding the value)                                      |
 
+The markers of a repository with a `scope` have another `pk`, with the tenant in it: see [Tenants](#tenants).
+
 - **Keyed by the repository name** (`context.name`, `EntryRepository`), which comes from the `name` option of `entityOf` and so stays the same under minification and across Lambda containers: declare it. Two repositories never share items.
 - **Unique keys other than `id`** are enforced with marker items, written in the same `TransactWriteItems` as the entity with `attribute_not_exists(pk)`. A failed marker condition is a `RepositoryUniqueViolation` on that key, a failed entity condition on insert one on `id`. An `update` moves the markers of the values that changed, and `remove` deletes them.
 - **Encoded values**: the sort key of a marker is the JSON of the value with object keys sorted, so `1` (`1`) and `"1"` (`"1"`) are different values, and `{ a, b }` and `{ b, a }` the same one, as the contract compares them. A marker key holds up to 1024 bytes: a longer unique value throws `DynamoDbLimitExceeded`.
@@ -83,8 +85,41 @@ A read through a declared index queries its GSI instead of the partition (see [I
 - `versioning`: `update` with an expected version conditions the `Put` on `data.version`; a stale one is `RepositoryConcurrencyConflict`.
 - `atomic`: `increment` is one `UpdateItem` (`SET data.views = if_not_exists(data.views, 0) + :d`), conditioned on the item existing, not soft-deleted and not expired. With `create`, a missing id is inserted (a concurrent insert of the same id gets the deltas added instead), an expired item is replaced, and a soft-deleted one is `RepositoryUniqueViolation` on `id`. An increment cannot change a unique key (`InvalidRepositoryQuery`).
 - `expiry`: reads leave out records whose date is at or before `query.now`, unless `withExpired`. Expired items stay in the table and keep their unique values; the `UpdateItem` of `increment` compares the dates as strings, so keep them in UTC ISO 8601 (`toISOString()`, as the entity writes them).
+- `scopes`: a repository can declare a `scope`, which keeps its tenants apart. See [Tenants](#tenants).
 - `transactions` is **not** a capability: DynamoDB writes up to 100 items at once, without reads in between, so `commandOf({ transaction: true })` cannot run on it.
 - `generatedIds` is **not** a capability: DynamoDB has no auto-increment, so an entity declared with `Serial` ids cannot be created through it (`repositoryOf` with `create` throws `UnsupportedIdentity`). Use UUIDs (the default), `Uuid` or a natural `Key`.
+
+## Tenants
+
+A repository declared with `scope: { key, context }` (see [Tenants](../../docs/repositories.md#tenants)) holds its unique keys inside each tenant, and refuses to write a row of another one:
+
+- **Markers by tenant.** The `pk` of a marker is `T#` and the JSON of the repository name, the key and the tenant, `T#["EntryRepository","slug","p1"]`; its `sk` is the encoded value, as ever. The JSON keeps the parts and their types apart whatever text they hold (the tenant `1` is not `"1"`), and no marker of a repository without a scope starts with `T#`. The item of the entity holds the tenant in `m` too, `["p1",{"slug":"\"home\""}]`. Its `pk` does not change: `id` stays unique in the whole table. Nothing changes in the items of a repository without a scope.
+- **Writes.** `update`, `remove` and `increment` have the tenant of the call in the condition of the write itself (`data.<key> = :tenant`), so a row that changes tenant after it was read is not written. `TenantMismatch` comes before a version conflict, and covers soft-deleted and expired rows. An `increment` cannot change the key of the scope (`InvalidRepositoryQuery`).
+- **Reads** by a unique key find the marker by the tenant in `where`, which a scoped repository always gives. Without a tenant (a read of the provider over all of them), they read the partition.
+- **Indexes.** Start them with the key of the scope, `{ where: ["projectId", "type"] }`, so that each tenant has its own partition of the GSI.
+- **The limit.** The repository name, the key and the tenant share the 2048 bytes of a partition key; past it, the write throws `DynamoDbLimitExceeded`.
+
+### Scoping a repository that has data
+
+The rows written before the `scope` hold markers at `U#<repository name>#<key>`, which a scoped repository does not look at. Until they are moved, `findBy<Key>` does not find those rows, and their values are not held: another row of the same tenant can take one. Reads by id, listings and counts are not affected. So move the markers before the application takes requests with the new declaration.
+
+**Each write of a row moves its markers**: an `update` writes those of its tenant and deletes those of the table in one transaction, even when no value changed, and `delete` deletes the ones the row holds. `app.migrate({ mode: "apply" })` writes the rows whose shape is behind, so it moves their markers too:
+
+1. Declare the `scope`, and a change of shape that covers every row. When the key of the scope is new, its `fill`, `renamedFrom` or `upgrade` step does. When the rows already have it, raise `schemaVersion` with a step that changes nothing:
+
+	<!-- docs:code skip: an excerpt of the options of entityOf -->
+	```ts
+	schemaVersion: 2,
+	upgrade: { 2: (data) => data },
+	```
+
+2. Stop the instances of the previous version: they would write the markers without a tenant again.
+3. Run `app.migrate({ mode: "apply" })` from the new version, then let it take requests. It can run again if it stops halfway.
+4. Query `pk = U#<repository name>#<key>` for each unique key: an empty partition means that every marker was moved. A marker that is left names, in `id`, a row that was not rewritten, as `app.migrate` leaves invalid rows as they are. Fix the row and update it.
+
+To switch to a new table instead, give `migrateTable` (below) the contexts with their scope, `{ entity, name, unique, scope: { key: "projectId" }, env: {} }`: it writes every row with the markers of its tenant, and leaves the old table as it was. The rows must have the key of the scope first.
+
+With the option [`legacy`](#adopting-a-table-written-by-hand), finish that move before declaring the scope: a legacy marker has no tenant, so it holds its value in every one until its entity is moved.
 
 ## Indexes
 
@@ -273,7 +308,7 @@ export const providers = [
 
 ## Tests
 
-`bun run test:dynamodb` runs `providerContract` against DynamoDB Local, with a fresh table per case, plus repository-level tests and unit tests of the encoding, the error mapping and the retries. Without `DYNAMODB_ENDPOINT`, the tests that need DynamoDB are skipped with a message:
+`bun run test:dynamodb` runs `providerContract` against DynamoDB Local, with a fresh table per case, plus repository-level tests and unit tests of the encoding, the error mapping and the retries. The contract also runs on a DynamoDB in memory that evaluates the expressions the provider writes. Without `DYNAMODB_ENDPOINT`, the tests that need DynamoDB Local are skipped with a message:
 
 ```bash
 docker run --rm -p 8000:8000 amazon/dynamodb-local

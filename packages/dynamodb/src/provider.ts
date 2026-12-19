@@ -6,6 +6,7 @@ import {
 	RepositoryConcurrencyConflict,
 	RepositoryEntityNotFound,
 	RepositoryUniqueViolation,
+	TenantMismatch,
 } from "@afora/core";
 import type {
 	IRepositoryProvider,
@@ -38,7 +39,10 @@ import {
 	MAX_SORT_KEY_BYTES,
 	markerOf,
 	markersOf,
+	scopedMarkersOf,
+	scopedUniquePk,
 	storable,
+	tenantOfMarkers,
 	uniquePk,
 } from "./encoding";
 import { backoffOf, writeFailureOf } from "./errors";
@@ -107,7 +111,8 @@ const DEFAULT_GSIS = ["gsi1", "gsi2", "gsi3", "gsi4", "gsi5"] as const;
 
 /**
  * The provider of `dynamoDbProvider`: it reads by cursor, honors expected
- * versions, increments atomically and leaves expired records out. It has no
+ * versions, increments atomically, leaves expired records out and keeps the
+ * tenants of scoped repositories apart. It has no
  * transactions: DynamoDB only writes up to 100 items at once, without reads
  * in between.
  */
@@ -117,6 +122,7 @@ export type DynamoDbProvider = IRepositoryProvider & {
 		readonly versioning: true;
 		readonly atomic: true;
 		readonly expiry: true;
+		readonly scopes: true;
 		/** `true` unless the option `indexes` is `false`. */
 		readonly indexes: boolean;
 	};
@@ -153,7 +159,7 @@ interface EntityItem {
 	readonly pk: string;
 	readonly sk: string;
 	readonly data: Record<string, unknown>;
-	/** `markersOf(data)`, which writes condition on. */
+	/** `markersOf(data)` (`scopedMarkersOf` with a scope), which writes condition on. */
 	readonly m?: string;
 	/** The keys of the item in the GSIs of its declared indexes (`gsi1pk`, `gsi1sk`...). */
 	readonly [gsiKey: string]: unknown;
@@ -218,6 +224,93 @@ const expiryKeyOf = (context: RepositoryContext): string | undefined =>
 const markedKeys = (context: RepositoryContext): readonly string[] =>
 	context.unique.filter((key) => key !== "id");
 
+/** Whether the unique `key` of `context` holds inside each tenant, not in the table. */
+const isTenantKey = (context: RepositoryContext, key: string): boolean =>
+	context.scope !== undefined && context.scope.key !== key;
+
+/** The partition of the markers of `key` for a row whose tenant is `tenant`. */
+const markerPkOf = (
+	context: RepositoryContext,
+	key: string,
+	tenant: unknown,
+): string =>
+	isTenantKey(context, key)
+		? scopedUniquePk(context.name, key, tenant)
+		: uniquePk(context.name, key);
+
+/** `markersOf(data)` as `context` writes it. */
+const markersIn = (
+	context: RepositoryContext,
+	data: Readonly<Record<string, unknown>>,
+): string =>
+	context.scope === undefined
+		? markersOf(data, markedKeys(context))
+		: scopedMarkersOf(data, markedKeys(context), data[context.scope.key]);
+
+/** The markers of the present unique values of `data`, by key, as `context` writes them. */
+function wantedMarkers(
+	context: RepositoryContext,
+	data: Readonly<Record<string, unknown>>,
+): Map<string, ItemKey> {
+	const tenant = context.scope && data[context.scope.key];
+	return new Map(
+		markedKeys(context)
+			.filter((key) => isPresent(data[key]))
+			.map((key) => [
+				key,
+				{ pk: markerPkOf(context, key, tenant), sk: markerOf(data[key]) },
+			]),
+	);
+}
+
+/**
+ * The markers `item` holds, by key: those of its tenant when a scoped
+ * repository wrote it, else those of the table, as in an item written before
+ * its repository was scoped. Its next write then moves them.
+ */
+function heldMarkers(
+	context: RepositoryContext,
+	item: EntityItem,
+): Map<string, ItemKey> {
+	const scoped = tenantOfMarkers(item.m);
+	return new Map(
+		markedKeys(context)
+			.filter((key) => isPresent(item.data[key]))
+			.map((key) => [
+				key,
+				{
+					pk:
+						scoped === undefined || key === context.scope?.key
+							? uniquePk(context.name, key)
+							: scopedUniquePk(context.name, key, scoped.tenant),
+					sk: markerOf(item.data[key]),
+				},
+			]),
+	);
+}
+
+const sameKey = (a: ItemKey | undefined, b: ItemKey | undefined): boolean =>
+	a?.pk === b?.pk && a?.sk === b?.sk;
+
+/** A value the stored data must still hold; with `true`, or lack. */
+type Equal = readonly [key: string, value: unknown, orAbsent?: boolean];
+
+/** The condition that the stored row is of the tenant of the call, when it has one. */
+const tenantEqual = ({ scope }: RepositoryContext): readonly Equal[] =>
+	scope?.value === undefined ? [] : [[scope.key, scope.value]];
+
+/** Throws `TenantMismatch` when `data`, a stored row, is of another tenant than the call. */
+function assertTenant(
+	{ name, scope }: RepositoryContext,
+	data: RepositoryData,
+): void {
+	if (scope?.value === undefined || data[scope.key] === scope.value) return;
+	throw new TenantMismatch({
+		source: name,
+		details: { key: scope.key, id: data.id as string },
+	});
+}
+
 const NEW_ITEM: Condition = { ConditionExpression: "attribute_not_exists(pk)" };
 
 /**
@@ -226,7 +319,7 @@ const NEW_ITEM: Condition = { ConditionExpression: "attribute_not_exists(pk)" };
  */
 function unchanged(
 	m: string | undefined,
-	equal: readonly (readonly [string, unknown, boolean?])[] = [],
+	equal: readonly Equal[] = [],
 ): Condition {
 	const names: Record<string, string> = { "#m": "m" };
 	const values: Record<string, unknown> = {};
@@ -308,6 +401,7 @@ export function documentClientOf(
  *
  * - entity: `pk = E#<context.name>`,       `sk = <id>`,             `data`, `m`
  * - marker: `pk = U#<context.name>#<key>`, `sk = <encoded value>`,  `id`
+ *   (`pk = T#<[name, key, tenant]>` in a scoped repository)
  *
  * Unique keys other than `id` are enforced with marker items written in the
  * same transaction as the entity. Reads get their candidates by `id`, through
@@ -375,14 +469,18 @@ export function dynamoDbProvider(
 		sk: id,
 	});
 
-	const markerKey = (
-		context: RepositoryContext,
-		key: string,
-		value: unknown,
-	): ItemKey => ({
-		pk: uniquePk(context.name, key),
-		sk: sortKey(context, markerOf(value)),
-	});
+	/** `key`, checked to be one DynamoDB takes. */
+	const markerKey = (context: RepositoryContext, key: ItemKey): ItemKey => {
+		if (byteLength(key.pk) > MAX_PARTITION_KEY_BYTES) {
+			throw new DynamoDbLimitExceeded({
+				source: context.name,
+				details: {
+					reason: `The tenant of a row of "${context.name}" makes a partition key of more than ${MAX_PARTITION_KEY_BYTES} bytes, the most DynamoDB holds.`,
+				},
+			});
+		}
+		return { pk: key.pk, sk: sortKey(context, key.sk) };
+	};
 
 	// ── the legacy layout ───────────────────────────────────────────────────
 
@@ -462,7 +560,14 @@ export function dynamoDbProvider(
 
 	// ── declared indexes ────────────────────────────────────────────────────
 
-	const layouts = new WeakMap<RepositoryContext, readonly IndexLayout[]>();
+	/**
+	 * By entity and declared indexes, which a repository keeps: a scoped one
+	 * gives a new context to each call.
+	 */
+	const layouts = new WeakMap<
+		object,
+		WeakMap<object, readonly IndexLayout[]>
+	>();
 
 	/**
 	 * The declared indexes of `context` with their GSIs, by position (none
@@ -470,10 +575,13 @@ export function dynamoDbProvider(
 	 * the repository declares more indexes than the table has GSIs.
 	 */
 	function layoutOf(context: RepositoryContext): readonly IndexLayout[] {
-		if (gsis === false) return [];
-		const known = layouts.get(context);
+		const { entity, indexes } = context;
+		if (gsis === false || indexes === undefined) return [];
+		const ofEntity = layouts.get(entity) ?? new WeakMap();
+		layouts.set(entity, ofEntity);
+		const known = ofEntity.get(indexes);
 		if (known) return known;
-		const entries = Object.entries(context.indexes ?? {});
+		const entries = Object.entries(indexes);
 		if (entries.length > gsis.length)
 			invalid(
 				`"${context.name}" declares ${entries.length} indexes, more than the ${gsis.length} GSIs the DynamoDB provider serves them from (option indexes).`,
@@ -500,7 +608,7 @@ export function dynamoDbProvider(
 				};
 			}),
 		);
-		layouts.set(context, layout);
+		ofEntity.set(indexes, layout);
 		return layout;
 	}
 
@@ -774,22 +882,48 @@ export function dynamoDbProvider(
 		return [...byId.values()];
 	}
 
-	/** The ids the markers of `key` point to, for each value. */
+	const valuesOf = (condition: unknown): readonly unknown[] =>
+		isMembership(condition) ? condition.in : [condition];
+
+	/**
+	 * The unique key of `where` whose markers give the rows of a query, if
+	 * any. The markers of a scoped repository are found by tenant, so without
+	 * one in `where` (a read over every tenant) they give none.
+	 */
+	const markedKeyOf = (
+		context: RepositoryContext,
+		where: NonNullable<ProviderQuery["where"]>,
+	): string | undefined =>
+		markedKeys(context).find(
+			(key) =>
+				where[key] !== undefined &&
+				(!isTenantKey(context, key) ||
+					isPresent(where[context.scope?.key as string])),
+		);
+
+	/** The ids the markers of `key` point to, for each value (in each tenant of `where`). */
 	async function markedIds(
 		context: RepositoryContext,
 		key: string,
-		values: readonly unknown[],
+		where: NonNullable<ProviderQuery["where"]>,
 	): Promise<unknown[]> {
+		const tenants = isTenantKey(context, key)
+			? valuesOf(where[context.scope?.key as string])
+			: [undefined];
 		const markers = await getPairs(
 			context,
-			values.map((value) => {
-				const sk = markerOf(value);
-				return [
-					byteLength(sk) <= MAX_SORT_KEY_BYTES
-						? { pk: uniquePk(context.name, key), sk }
-						: undefined,
-					legacyMarkerKey(context, key, value),
-				] as const;
+			tenants.flatMap((tenant) => {
+				const pk = markerPkOf(context, key, tenant);
+				const fits = byteLength(pk) <= MAX_PARTITION_KEY_BYTES;
+				return valuesOf(where[key]).map((value) => {
+					const sk = markerOf(value);
+					return [
+						fits && byteLength(sk) <= MAX_SORT_KEY_BYTES
+							? { pk, sk }
+							: undefined,
+						legacyMarkerKey(context, key, value),
+					] as const;
+				});
 			}),
 		);
 		return markers.map((marker) => marker.id);
@@ -865,8 +999,7 @@ export function dynamoDbProvider(
 		if (servedBy(context, query) !== undefined) return undefined;
 		const where = query.where ?? {};
 		if (where.id !== undefined) return undefined;
-		if (markedKeys(context).some((key) => where[key] !== undefined))
-			return undefined;
+		if (markedKeyOf(context, where) !== undefined) return undefined;
 		const from = after?.[0];
 		if (
 			after !== undefined &&
@@ -920,8 +1053,7 @@ export function dynamoDbProvider(
 		if (query.index === undefined) return undefined;
 		const where = query.where ?? {};
 		if (where.id !== undefined) return undefined;
-		if (markedKeys(context).some((key) => where[key] !== undefined))
-			return undefined;
+		if (markedKeyOf(context, where) !== undefined) return undefined;
 		const index = layoutOf(context).find((one) => one.name === query.index);
 		if (index === undefined) return undefined;
 		const values = index.where.map((key) => where[key]);
@@ -1083,16 +1215,11 @@ export function dynamoDbProvider(
 		byIndex = true,
 	): Promise<RepositoryData[]> {
 		const where = query.where ?? {};
-		const valuesOf = (condition: unknown): readonly unknown[] =>
-			isMembership(condition) ? condition.in : [condition];
 		if (where.id !== undefined) return getMany(context, valuesOf(where.id));
-		for (const key of markedKeys(context)) {
-			if (where[key] === undefined) continue;
-			const values = valuesOf(where[key]);
-			// A missing value has no marker: only a scan finds it.
-			if (!values.every(isPresent)) continue;
-			return getMany(context, await markedIds(context, key, values));
-		}
+		// `presentQuery` left no missing value, which no marker would find.
+		const key = markedKeyOf(context, where);
+		if (key !== undefined)
+			return getMany(context, await markedIds(context, key, where));
 		const served = byIndex ? servedBy(context, query) : undefined;
 		if (served !== undefined) return indexRows(served, query);
 		return partition(context);
@@ -1157,7 +1284,7 @@ export function dynamoDbProvider(
 			Item: {
 				...entityKey(context, idOf(context, data)),
 				data,
-				m: markersOf(data, markedKeys(context)),
+				m: markersIn(context, data),
 				...indexAttributesOf(context, data),
 			},
 			...condition,
@@ -1166,23 +1293,21 @@ export function dynamoDbProvider(
 
 	const putMarker = (
 		context: RepositoryContext,
-		key: string,
-		value: unknown,
+		key: ItemKey,
 		id: string,
 	): TransactItem => ({
 		Put: {
 			TableName,
-			Item: { ...markerKey(context, key, value), id },
+			Item: { ...markerKey(context, key), id },
 			ConditionExpression: "attribute_not_exists(pk)",
 		},
 	});
 
 	const deleteMarker = (
 		context: RepositoryContext,
-		key: string,
-		value: unknown,
+		key: ItemKey,
 	): TransactItem => ({
-		Delete: { TableName, Key: markerKey(context, key, value) },
+		Delete: { TableName, Key: markerKey(context, key) },
 	});
 
 	/** A check, in a transaction, that no item is at `key`. */
@@ -1239,12 +1364,11 @@ export function dynamoDbProvider(
 		data: Record<string, unknown>,
 	): Promise<boolean> {
 		const id = idOf(context, data);
-		const keys = markedKeys(context).filter((key) => isPresent(data[key]));
 		const steps: Step[] = [[putEntity(context, data, NEW_ITEM), "entity"]];
 		const old = legacyEntityKey(context, id);
 		if (old !== undefined) steps.push([absent(old), "entity"]);
-		for (const key of keys) {
-			steps.push([putMarker(context, key, data[key], id), { key }]);
+		for (const [key, marker] of wantedMarkers(context, data)) {
+			steps.push([putMarker(context, marker, id), { key }]);
 			const oldMarker = legacyMarkerKey(context, key, data[key]);
 			if (oldMarker !== undefined) steps.push([absent(oldMarker), { key }]);
 		}
@@ -1253,7 +1377,8 @@ export function dynamoDbProvider(
 
 	/**
 	 * Replaces `previous` by `data`, moving the markers of the unique values
-	 * that changed. Gives `false` when the item changed since it was read (or
+	 * that changed (or whose tenant did, or that were written before the
+	 * repository was scoped). Gives `false` when the item changed since it was read (or
 	 * a value of `equal` differs), and throws `RepositoryUniqueViolation` when
 	 * another entity holds a new unique value.
 	 */
@@ -1261,27 +1386,27 @@ export function dynamoDbProvider(
 		context: RepositoryContext,
 		previous: EntityItem,
 		data: Record<string, unknown>,
-		equal?: readonly (readonly [string, unknown, boolean?])[],
+		equal?: readonly Equal[],
 	): Promise<boolean> {
 		const id = idOf(context, data);
-		const before = previous.data;
-		const changed = markedKeys(context).filter(
-			(key) =>
-				isPresent(before[key]) !== isPresent(data[key]) ||
-				(isPresent(data[key]) && markerOf(before[key]) !== markerOf(data[key])),
-		);
 		if (isLegacy(context, previous))
 			return move(context, previous, data, equal);
-		const removed = changed.filter((key) => isPresent(before[key]));
-		const added = changed.filter((key) => isPresent(data[key]));
+		const held = heldMarkers(context, previous);
+		const wanted = wantedMarkers(context, data);
+		const removed = [...held].filter(
+			([key, marker]) => !sameKey(marker, wanted.get(key)),
+		);
+		const added = [...wanted].filter(
+			([key, marker]) => !sameKey(marker, held.get(key)),
+		);
 		const steps: Step[] = [
 			[putEntity(context, data, unchanged(previous.m, equal)), "entity"],
 			...removed.map(
-				(key): Step => [deleteMarker(context, key, before[key]), "entity"],
+				([, marker]): Step => [deleteMarker(context, marker), "entity"],
 			),
 		];
-		for (const key of added) {
-			steps.push([putMarker(context, key, data[key], id), { key }]);
+		for (const [key, marker] of added) {
+			steps.push([putMarker(context, marker, id), { key }]);
 			const oldMarker = legacyMarkerKey(context, key, data[key]);
 			if (oldMarker !== undefined) steps.push([absent(oldMarker), { key }]);
 		}
@@ -1298,7 +1423,7 @@ export function dynamoDbProvider(
 		context: RepositoryContext,
 		previous: EntityItem,
 		data: Record<string, unknown>,
-		equal: readonly (readonly [string, unknown, boolean?])[] = [],
+		equal: readonly Equal[] = [],
 	): Promise<boolean> {
 		const id = idOf(context, data);
 		const before = previous.data;
@@ -1332,9 +1457,8 @@ export function dynamoDbProvider(
 			deleted.add(at);
 			steps.push([deleteLegacyMarker(oldMarker, id), { key }]);
 		}
-		for (const key of keys) {
-			if (!isPresent(data[key])) continue;
-			steps.push([putMarker(context, key, data[key], id), { key }]);
+		for (const [key, marker] of wantedMarkers(context, data)) {
+			steps.push([putMarker(context, marker, id), { key }]);
 			const oldMarker = legacyMarkerKey(context, key, data[key]);
 			// A value it held: its legacy marker is deleted above.
 			if (
@@ -1442,6 +1566,7 @@ export function dynamoDbProvider(
 			versioning: true,
 			atomic: true,
 			expiry: true,
+			scopes: true,
 			indexes: gsis !== false,
 		}),
 
@@ -1509,6 +1634,7 @@ export function dynamoDbProvider(
 				for (let attempt = 1; attempt <= attempts; attempt++) {
 					const previous = await getItem(context, id);
 					if (!previous) throw notFound(context, id);
+					assertTenant(context, previous.data);
 					const actual = previous.data.version;
 					// An item stored before the entity was versioned holds no
 					// version: it reads back as version 1, so 1 matches it.
@@ -1526,10 +1652,12 @@ export function dynamoDbProvider(
 							},
 						});
 					}
-					const equal =
-						expected === undefined
-							? undefined
-							: ([["version", expected, expected === 1]] as const);
+					const equal: readonly Equal[] = [
+						...tenantEqual(context),
+						...(expected === undefined
+							? []
+							: [["version", expected, expected === 1] as const]),
+					];
 					if (await replace(context, previous, value, equal)) return;
 				}
 				exhausted(context, "update");
@@ -1545,12 +1673,11 @@ export function dynamoDbProvider(
 						? await getItem(context, id)
 						: undefined;
 				if (!previous) throw notFound(context, id);
-				const keys = markedKeys(context).filter((key) =>
-					isPresent(previous.data[key]),
-				);
+				assertTenant(context, previous.data);
 				const old = isLegacy(context, previous);
-				const markers = keys.flatMap((key): TransactItem[] => {
-					if (!old) return [deleteMarker(context, key, previous.data[key])];
+				const held = [...heldMarkers(context, previous)];
+				const markers = held.flatMap(([key, current]): TransactItem[] => {
+					if (!old) return [deleteMarker(context, current)];
 					const at = legacyMarkerKey(context, key, previous.data[key]);
 					return at === undefined || others.has(`${at.pk}\u0000${at.sk}`)
 						? []
@@ -1561,7 +1688,7 @@ export function dynamoDbProvider(
 						Delete: {
 							TableName,
 							Key: { pk: previous.pk, sk: previous.sk },
-							...unchanged(previous.m),
+							...unchanged(previous.m, tenantEqual(context)),
 						},
 					},
 					...markers,
@@ -1587,12 +1714,17 @@ export function dynamoDbProvider(
 			) => {
 				const marked = markedKeys(context);
 				const set = storable(options.set ?? {}) as Record<string, unknown>;
+				// The tenant is in the markers, which an increment leaves as they are.
+				const fixed = ["id", ...marked, context.scope?.key];
 				for (const key of [...Object.keys(deltas), ...Object.keys(set)]) {
-					if (key === "id" || marked.includes(key)) {
+					if (fixed.includes(key)) {
 						throw new InvalidRepositoryQuery({
 							source: context.name,
 							details: {
-								reason: `increment cannot change the unique key "${key}" on DynamoDB.`,
+								reason:
+									key === context.scope?.key
+										? `increment cannot change the key of the scope, "${key}".`
+										: `increment cannot change the unique key "${key}" on DynamoDB.`,
 							},
 						});
 					}
@@ -1621,6 +1753,11 @@ export function dynamoDbProvider(
 					"attribute_exists(pk)",
 					"(attribute_not_exists(#data.#deletedAt) OR attribute_type(#data.#deletedAt, :null))",
 				];
+				for (const [key, value] of tenantEqual(context)) {
+					names["#tenant"] = key;
+					values[":tenant"] = value;
+					conditions.push("#data.#tenant = :tenant");
+				}
 				const expiry = expiryKeyOf(context);
 				if (expiry !== undefined) {
 					// ISO 8601 dates of one format compare as strings.
@@ -1656,6 +1793,7 @@ export function dynamoDbProvider(
 						}
 					}
 					const stored = await getItem(context, id);
+					if (stored !== undefined) assertTenant(context, stored.data);
 					const alive =
 						stored !== undefined &&
 						!isPresent(stored.data.deletedAt) &&
@@ -1663,7 +1801,7 @@ export function dynamoDbProvider(
 					if (alive && assignments.length === 0) return stored.data;
 					if (alive && isLegacy(context, stored)) {
 						// Moved to its current key, then incremented there.
-						await replace(context, stored, stored.data);
+						await replace(context, stored, stored.data, tenantEqual(context));
 						continue;
 					}
 					if (!options.create) {
@@ -1688,14 +1826,12 @@ export function dynamoDbProvider(
 						| unknown
 						| undefined;
 					if (
-						await replace(
-							context,
-							stored,
-							created,
-							expiry === undefined || at === undefined
-								? undefined
-								: [[expiry, at]],
-						)
+						await replace(context, stored, created, [
+							...tenantEqual(context),
+							...(expiry === undefined || at === undefined
+								? []
+								: [[expiry, at] as const]),
+						])
 					)
 						return created;
 				}

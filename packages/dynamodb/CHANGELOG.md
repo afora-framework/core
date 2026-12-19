@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Repositories with a `scope` (#352): `capabilities.scopes` is `true`. Their unique keys hold inside each tenant, with markers that include it, and `update`, `remove` and `increment` refuse the row of another tenant with `TenantMismatch`, checked in the condition of the write. Repositories without a scope write the same items as before. A repository that has data and becomes scoped needs its markers moved, which the write of each row does: see [Scoping a repository that has data](README.md#scoping-a-repository-that-has-data).
+- The layout of the declared indexes is kept by entity and indexes, so a scoped repository, which gives each call a context of its own, does not make it again.
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 A candidate of 27.1.0, with no changes since 27.1.0-beta.6. See the [root CHANGELOG](../../CHANGELOG.md).

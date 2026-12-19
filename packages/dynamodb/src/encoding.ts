@@ -3,6 +3,8 @@
  *
  * - entity: `pk = E#<context.name>`,       `sk = <id>`
  * - marker: `pk = U#<context.name>#<key>`, `sk = markerOf(value)`
+ * - marker of a scoped repository: `pk = T#<JSON of [context.name, key, tenant]>`,
+ *   `sk = markerOf(value)`
  */
 
 /** The partition of the entities of a repository. */
@@ -11,6 +13,18 @@ export const entityPk = (name: string): string => `E#${name}`;
 /** The partition of the markers of one unique key of a repository. */
 export const uniquePk = (name: string, key: string): string =>
 	`U#${name}#${key}`;
+
+/**
+ * The partition of the markers of one unique key inside one tenant of a
+ * scoped repository. The JSON keeps the parts and their types apart whatever
+ * they hold (`1` is not `"1"`), and no partition of another kind starts with
+ * `T#`. A row without a tenant has `null`.
+ */
+export const scopedUniquePk = (
+	name: string,
+	key: string,
+	tenant: unknown,
+): string => `T#${markerOf([name, key, tenant ?? null])}`;
 
 /**
  * The partition of the markers of `key` in a legacy layout whose entities
@@ -68,6 +82,27 @@ export function markersOf(
 		if (isPresent(data[key])) markers[key] = markerOf(data[key]);
 	}
 	return JSON.stringify(markers);
+}
+
+/**
+ * `markersOf` for a scoped repository: `[tenant, markers]`, so a write also
+ * conditions on the tenant its markers were written for.
+ */
+export const scopedMarkersOf = (
+	data: Readonly<Record<string, unknown>>,
+	keys: readonly string[],
+	tenant: unknown,
+): string => `[${markerOf(tenant ?? null)},${markersOf(data, keys)}]`;
+
+/**
+ * The tenant the markers `m` of an item were written for, or `undefined`
+ * when they are those of a repository without a scope.
+ */
+export function tenantOfMarkers(
+	m: string | undefined,
+): { readonly tenant: unknown } | undefined {
+	if (m === undefined || !m.startsWith("[")) return undefined;
+	return { tenant: (JSON.parse(m) as readonly unknown[])[0] };
 }
 
 /**
