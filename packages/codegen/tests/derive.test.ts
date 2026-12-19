@@ -1,0 +1,837 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as core from "@afora/core";
+import { statusOf } from "../../../src/core/output/status";
+import type {
+	CodegenOptions,
+	ProviderCatalogEntry,
+	ResolvedSpec,
+	Spec,
+} from "../src";
+import {
+	deriveSpec,
+	generate,
+	normalizeSpec,
+	specWarnings,
+	validateSpec,
+} from "../src";
+import { blogSpec, quickstartSpec, ticketSalesSpec } from "./fixtures";
+import { makeProject, removeProject } from "./project";
+
+// biome-ignore lint/suspicious/noExplicitAny: specs the tests change, and fields no type has yet
+type Draft = Record<string, any>;
+
+const root = join(import.meta.dir, "../../..");
+const readSpec = (path: string): Draft =>
+	JSON.parse(readFileSync(join(root, path), "utf8"));
+
+const options: CodegenOptions = {
+	stages: [
+		{ name: "hono", module: "@afora/hono", export: "hono", kind: "sink" },
+	],
+};
+
+/** The specs agents wrote in the recorded runs of the evaluation. */
+const runs: [string, Draft][] = readdirSync(
+	join(root, "examples/agent-built/runs"),
+)
+	.sort()
+	.map((run) => `examples/agent-built/runs/${run}/afora.json`)
+	.filter((path) => existsSync(join(root, path)))
+	.map((path) => [path, readSpec(path)]);
+
+const examples: [string, Draft][] = [
+	"examples/agent-built/afora.json",
+	"examples/blog/afora.json",
+	"examples/interop/quickstart.afora.json",
+].map((path) => [path, readSpec(path)]);
+
+const derive = (spec: Draft, extended?: Record<string, ResolvedSpec>) =>
+	deriveSpec(spec as Spec, extended, options);
+const derivedOf = (spec: Draft): Draft => derive(spec).spec as Draft;
+const valueAt = (spec: Draft, path: readonly (string | number)[]): unknown =>
+	path.reduce<unknown>(
+		(value, key) => (value as Draft | undefined)?.[key],
+		spec,
+	);
+const listed = (spec: Draft, extended?: Record<string, ResolvedSpec>) =>
+	Object.fromEntries(
+		derive(spec, extended).derived.map(({ path, value }) => [
+			path.join("."),
+			value,
+		]),
+	);
+
+/** Posts and their authors, with nothing derivable written. */
+const bare = (change: (spec: Draft) => void = () => {}): Draft => {
+	const spec: Draft = {
+		version: 1,
+		provider: "inMemory",
+		entities: {
+			Author: { fields: { name: "text" }, change: ["name"] },
+			Post: {
+				fields: {
+					title: "text",
+					slug: "slug",
+					seats: "integer",
+					author: "Author",
+				},
+				change: ["title"],
+			},
+		},
+		repositories: {
+			Authors: { entity: "Author" },
+			Posts: { entity: "Post" },
+		},
+		exceptions: {
+			PostNotFound: { layer: "use-case", status: 404 },
+			PostFull: { layer: "use-case", status: 409 },
+		},
+		useCases: {
+			CreatePost: { generic: "create", repository: "Posts" },
+			ReadPost: {
+				input: { fields: { slug: "slug" } },
+				response: { fields: { post: "Post" } },
+				dependencies: { posts: "Posts" },
+				errors: ["PostNotFound"],
+				implementation: {
+					steps: [
+						{ find: "posts.findBySlug", args: ["$input.slug"], as: "post" },
+						{ ensure: "exists", value: "$post", error: "PostNotFound" },
+						{ return: { post: "$post" } },
+					],
+				},
+			},
+		},
+		outputs: { Api: { pipe: [] } },
+	};
+	change(spec);
+	return spec;
+};
+
+/** A use case that counts, checks and then writes. */
+const limited = {
+	input: { fields: { name: "text" } },
+	response: { fields: { author: "Author" } },
+	dependencies: { posts: "Posts", authors: "Authors" },
+	errors: ["PostFull"],
+	implementation: {
+		steps: [
+			{ find: "posts.count", as: "count" },
+			{ ensure: "lessThan", value: "$count", other: 10, error: "PostFull" },
+			{ create: "authors", value: { name: "$input.name" }, as: "author" },
+			{ return: { author: "$author" } },
+		],
+	},
+};
+
+const withoutStatus = (spec: Draft): Draft => {
+	const copy = structuredClone(spec);
+	for (const exception of Object.values<Draft>(copy.exceptions ?? {})) {
+		delete exception.status;
+	}
+	return copy;
+};
+
+describe("deriveSpec", () => {
+	test("fills in actions, relations, commands and statuses, and the result is valid (#466)", () => {
+		const { spec } = derive(bare());
+		expect(listed(bare())).toEqual({
+			"repositories.Posts.relations": ["Authors"],
+			"repositories.Authors.actions": ["findById"],
+			"repositories.Posts.actions": ["findBySlug", "create"],
+			"commands.PostCommands": {
+				useCases: { createPost: "CreatePost", readPost: "ReadPost" },
+			},
+			"outputs.Api.commands": ["PostCommands"],
+			"outputs.Api.statuses.PostFull": 409,
+			"outputs.Api.statuses.PostNotFound": 404,
+		});
+		expect(validateSpec(withoutStatus(spec as Draft) as Spec)).toEqual([]);
+	});
+
+	test("each derived value says where it came from, and is at its path (#466)", () => {
+		const input = bare((spec) => {
+			spec.useCases.AddAuthor = limited;
+		});
+		const { spec, derived } = derive(input);
+		for (const { path, from } of derived) {
+			expect(valueAt(spec as Draft, path)).toBeDefined();
+			expect(from.length).toBeGreaterThan(0);
+			for (const source of from) {
+				expect(valueAt(spec as Draft, source)).toBeDefined();
+			}
+		}
+		const from = Object.fromEntries(
+			derived.map((value) => [value.path.join("."), value.from]),
+		);
+		expect(from["repositories.Posts.relations"]).toEqual([
+			["entities", "Post", "fields", "author"],
+			["repositories", "Authors"],
+		]);
+		expect(from["repositories.Posts.actions"]).toEqual([
+			["useCases", "CreatePost"],
+			["useCases", "ReadPost", "implementation", "steps", 0],
+			["useCases", "AddAuthor", "implementation", "steps", 0],
+		]);
+		expect(from["commands.AuthorCommands.transaction"]).toEqual([
+			["useCases", "AddAuthor", "implementation", "steps"],
+		]);
+		expect(from["outputs.Api.statuses.PostFull"]).toEqual([
+			["exceptions", "PostFull", "status"],
+		]);
+	});
+
+	test("an explicit value always wins (#466)", () => {
+		const spec = bare((spec) => {
+			spec.repositories.Posts.actions = ["create"];
+			spec.repositories.Posts.relations = [];
+			spec.repositories.Authors.actions = [];
+			spec.outputs.Api.statuses = { PostNotFound: 410 };
+			spec.commands = {
+				Writing: { useCases: { write: "CreatePost" }, transaction: false },
+			};
+		});
+		const out = derivedOf(spec);
+		expect(out.repositories).toEqual(spec.repositories);
+		expect(out.commands.Writing).toEqual(spec.commands.Writing);
+		expect(out.commands.PostCommands).toEqual({
+			useCases: { readPost: "ReadPost" },
+		});
+		expect(out.outputs.Api).toEqual({
+			pipe: [],
+			commands: ["PostCommands"],
+			statuses: { PostNotFound: 410, PostFull: 409 },
+		});
+	});
+
+	test("a findBy stays limited to unique keys: the validator refuses a derived one (#466)", () => {
+		const spec = bare((spec) => {
+			spec.useCases.ReadPost.implementation.steps[0].find = "posts.findByTitle";
+		});
+		expect(
+			validateSpec(withoutStatus(derivedOf(spec)) as Spec).map(
+				({ code, path }) => `${code}@${path.join(".")}`,
+			),
+		).toEqual(["action_not_unique@repositories.Posts.actions.0"]);
+	});
+});
+
+describe("derived actions", () => {
+	const actionsOf = (change: (spec: Draft) => void) => {
+		const out = derivedOf(bare(change)).repositories;
+		return { posts: out.Posts.actions, authors: out.Authors.actions };
+	};
+
+	test("the options of a standard use case add theirs (#466)", () => {
+		const { posts, authors } = actionsOf((spec) => {
+			spec.useCases = {
+				Back: {
+					generic: "restore",
+					repository: "Posts",
+					options: { owner: { key: "title", context: "userId" } },
+				},
+				Out: {
+					generic: "logout",
+					repository: "Posts",
+					options: { sessions: "Authors", token: { versionFrom: "seats" } },
+				},
+			};
+		});
+		expect(posts).toEqual(
+			expect.arrayContaining(["restore", "increment", "exists"]),
+		);
+		expect(authors).toEqual(["findById", "create", "delete", "increment"]);
+	});
+
+	test("a repository given to code is left for the author to list (#466)", () => {
+		const code = { import: "../handlers/post#post" };
+		const cases: ((spec: Draft) => void)[] = [
+			(spec) => {
+				spec.useCases.ReadPost.implementation = code;
+			},
+			(spec) => {
+				spec.useCases.ReadPost.implementation.steps.unshift({
+					run: "check",
+					fn: code,
+				});
+			},
+			(spec) => {
+				spec.useCases.CreatePost.options = {
+					before: code,
+					dependencies: { posts: "Posts" },
+				};
+			},
+		];
+		for (const change of cases) {
+			const { posts, authors } = actionsOf(change);
+			expect(posts).toBeUndefined();
+			expect(authors).toEqual(["findById"]);
+		}
+	});
+
+	test("a repository nothing uses gets none, which the validator reports (#466)", () => {
+		const spec = bare((spec) => {
+			spec.entities.Tag = { fields: { name: "text" } };
+			spec.repositories.Tags = { entity: "Tag" };
+		});
+		expect(derivedOf(spec).repositories.Tags).toEqual({ entity: "Tag" });
+	});
+
+	test("a parent is read by id (#466)", () => {
+		const { authors } = actionsOf((spec) => {
+			spec.entities.Post.fields = {
+				title: "text",
+				slug: "slug",
+				authorId: "id",
+			};
+			spec.repositories.Posts.parents = {
+				authorId: { repository: "Authors", onDelete: "cascade" },
+			};
+		});
+		expect(authors).toEqual(["findById"]);
+	});
+
+	test("relations with two repositories to choose from are left for the author (#466)", () => {
+		const spec = bare((spec) => {
+			spec.repositories.OldAuthors = {
+				entity: "Author",
+				actions: ["findById"],
+			};
+		});
+		expect(derivedOf(spec).repositories.Posts.relations).toBeUndefined();
+	});
+});
+
+describe("derived commands", () => {
+	const commandsOf = (change: (spec: Draft) => void): Draft =>
+		derivedOf(bare(change)).commands;
+
+	test("without an output that leaves commands out, none is derived (#466)", () => {
+		for (const outputs of [
+			undefined,
+			{},
+			{ Api: { commands: [], pipe: [] } },
+		]) {
+			const spec = bare((spec) => {
+				if (outputs === undefined) delete spec.outputs;
+				else spec.outputs = outputs;
+			});
+			expect(derivedOf(spec).commands).toBeUndefined();
+		}
+	});
+
+	test("the names do not depend on the order of the keys (#466)", () => {
+		const reversed = (value: unknown): unknown =>
+			typeof value === "object" && value !== null && !Array.isArray(value)
+				? Object.fromEntries(
+						Object.entries(value)
+							.reverse()
+							.map(([key, inner]) => [key, reversed(inner)]),
+					)
+				: value;
+		const spec = bare((spec) => {
+			spec.useCases.AddAuthor = limited;
+		});
+		const other = derivedOf(reversed(spec) as Draft);
+		const out = derivedOf(spec);
+		expect(other).toEqual(out);
+		expect(JSON.stringify(other.commands)).toBe(JSON.stringify(out.commands));
+	});
+
+	test("a name already taken is reported, and no other is made up (#466)", () => {
+		const takers: ((spec: Draft) => void)[] = [
+			(spec) => {
+				spec.blueprints = { PostCommands: { fields: { a: "text" } } };
+			},
+			(spec) => {
+				spec.services = { PostCommands: { import: "./s.ts#s" } };
+			},
+			(spec) => {
+				spec.commands = { PostCommands: { useCases: { x: "CreatePost" } } };
+			},
+		];
+		for (const take of takers) {
+			const spec = bare(take);
+			const { spec: out, notes } = derive(spec);
+			expect((out as Draft).commands).toEqual(spec.commands);
+			expect(out.outputs?.Api?.commands).toBeUndefined();
+			expect(
+				notes.map(({ code, path }) => `${code}@${path.join(".")}`),
+			).toContain("derived_name_taken@useCases.ReadPost");
+		}
+	});
+
+	test("a use case in code goes by the repositories it declares (#466)", () => {
+		const code = { import: "../handlers/x#X" };
+		const commands = commandsOf((spec) => {
+			spec.useCases.ReadPost.implementation = code;
+			spec.useCases.Merge = {
+				...limited,
+				implementation: code,
+			};
+			spec.useCases.Ping = {
+				input: { fields: {} },
+				response: { fields: {} },
+				implementation: code,
+			};
+		});
+		expect(commands).toEqual({
+			AppCommands: { useCases: { merge: "Merge", ping: "Ping" } },
+			PostCommands: {
+				useCases: { createPost: "CreatePost", readPost: "ReadPost" },
+			},
+		});
+	});
+
+	test("a contract and a use case only others call are not served (#466)", () => {
+		const change = (route?: Draft) => (spec: Draft) => {
+			spec.useCases.Contract = {
+				input: { fields: {} },
+				response: { fields: {} },
+			};
+			spec.useCases.CreatePost.route = route;
+			spec.useCases.ReadPost.dependencies.create = "CreatePost";
+		};
+		expect(commandsOf(change()).PostCommands.useCases).toEqual({
+			readPost: "ReadPost",
+		});
+		expect(
+			commandsOf(change({ method: "post" })).PostCommands.useCases,
+		).toEqual({ createPost: "CreatePost", readPost: "ReadPost" });
+	});
+
+	test("an open output serves derived commands only, and the notes say what it leaves out (#466)", () => {
+		const spec = bare((spec) => {
+			spec.useCases.AddAuthor = { ...limited, access: { public: true } };
+			spec.useCases.Purge = { generic: "delete", repository: "Posts" };
+			spec.useCases.Audit = { generic: "list", repository: "Posts" };
+			spec.useCases.ReadPost.dependencies.create = "CreatePost";
+			spec.commands = {
+				Maintenance: { useCases: { purge: "Purge" } },
+				Admin: { useCases: { audit: "Audit" } },
+			};
+			spec.outputs.Internal = { commands: ["Admin"], pipe: [] };
+		});
+		const { spec: out, notes } = derive(spec);
+		expect(out.outputs?.Api?.commands).toEqual([
+			"AuthorCommands",
+			"PostCommands",
+		]);
+		expect(out.outputs?.Internal?.commands).toEqual(["Admin"]);
+		expect(notes.map(({ code, path }) => `${code}@${path.join(".")}`)).toEqual([
+			"command_not_served@commands.Maintenance",
+			"internal_use_case@useCases.CreatePost",
+			"served_without_access@useCases.ReadPost",
+		]);
+	});
+
+	test("two open outputs serve the same commands, which the notes say (#466)", () => {
+		const { spec, notes } = derive(
+			bare((spec) => {
+				spec.outputs.Public = { pipe: [] };
+			}),
+		);
+		expect(spec.outputs?.Api?.commands).toEqual(["PostCommands"]);
+		expect(spec.outputs?.Public?.commands).toEqual(["PostCommands"]);
+		expect(
+			notes
+				.filter(({ code }) => code === "derived_commands_shared")
+				.map(({ path }) => path),
+		).toEqual([
+			["outputs", "Api"],
+			["outputs", "Public"],
+		]);
+	});
+});
+
+describe("derived transactions", () => {
+	const spec = (change: (spec: Draft) => void = () => {}) =>
+		bare((spec) => {
+			spec.useCases.AddAuthor = limited;
+			change(spec);
+		});
+
+	test("a derived command gets transaction: true where the warning fires (#466)", () => {
+		const out = derivedOf(spec());
+		expect(out.commands.AuthorCommands.transaction).toBe(true);
+		expect(out.commands.PostCommands.transaction).toBeUndefined();
+		expect(specWarnings(out as unknown as Spec)).toEqual([]);
+	});
+
+	test("a declared command keeps the warning (#466)", () => {
+		const out = derivedOf(
+			spec((spec) => {
+				spec.commands = { Joining: { useCases: { join: "AddAuthor" } } };
+			}),
+		);
+		expect(out.commands.Joining).toEqual({ useCases: { join: "AddAuthor" } });
+		expect(specWarnings(out as unknown as Spec)).toHaveLength(1);
+	});
+
+	test("where the provider is not known to isolate, the warning stays (#466)", () => {
+		const entry = { name: "db", module: "db", export: "db" };
+		const derivedWith = (
+			change: (spec: Draft) => void,
+			provider: ProviderCatalogEntry = entry,
+		) => {
+			const out = deriveSpec(
+				spec(change) as Spec,
+				{},
+				{ providers: [provider] },
+			).spec;
+			const transaction = out.commands?.AuthorCommands?.transaction === true;
+			expect(specWarnings(out)).toHaveLength(transaction ? 0 : 1);
+			return transaction;
+		};
+		const use = (provider: unknown) => (spec: Draft) => {
+			spec.provider = provider;
+		};
+		expect(derivedWith(use({ use: "db" }))).toBe(false);
+		expect(derivedWith(use({ import: "./db.ts#db" }))).toBe(false);
+		expect(derivedWith(use(undefined))).toBe(false);
+		const isolated = { ...entry, isolatesTransactions: true };
+		expect(derivedWith(use({ use: "db" }), isolated)).toBe(true);
+		expect(
+			derivedWith((spec) => {
+				spec.providers = { main: { use: "db" } };
+				spec.provider = "main";
+				spec.repositories.Authors.provider = "main";
+			}, isolated),
+		).toBe(true);
+	});
+
+	/** Where each repository gets its provider, and whether the command gets a transaction. */
+	const setups: [string, boolean, (spec: Draft) => void][] = [
+		["the default", true, () => {}],
+		[
+			"one in place",
+			false,
+			(spec) => {
+				spec.repositories.Authors.provider = "inMemory";
+			},
+		],
+		[
+			"one in place each",
+			false,
+			(spec) => {
+				spec.repositories.Authors.provider = { use: "inMemory" };
+				spec.repositories.Posts.provider = { use: "inMemory" };
+			},
+		],
+		[
+			"one key",
+			true,
+			(spec) => {
+				spec.providers = { main: "inMemory" };
+				spec.repositories.Authors.provider = "main";
+				spec.repositories.Posts.provider = "main";
+			},
+		],
+		[
+			"two keys",
+			false,
+			(spec) => {
+				spec.providers = { main: "inMemory", other: "inMemory" };
+				spec.provider = "main";
+				spec.repositories.Authors.provider = "other";
+			},
+		],
+		[
+			"an import",
+			false,
+			(spec) => {
+				spec.provider = { import: "../provider#provider" };
+			},
+		],
+	];
+	for (const [name, transaction, change] of setups) {
+		test(`the code of a stripped spec loads and runs, with ${name} (#466)`, async () => {
+			const out = derivedOf(
+				spec((spec) => {
+					// Apart, so that a provider of its own breaks only a transaction.
+					spec.entities.Post.fields.author = "text";
+					change(spec);
+				}),
+			);
+			expect(out.commands.AuthorCommands.transaction === true).toBe(
+				transaction,
+			);
+			const files = generate(withoutStatus(out) as Spec);
+			const dir = await makeProject(files, {
+				"src/provider.ts":
+					'import { inMemoryProvider } from "@afora/core";\nexport const provider = inMemoryProvider();\n',
+			});
+			try {
+				const { App } = await import(join(dir, "src/domain/index.ts"));
+				const result = await App.commands.AuthorCommands.execute("addAuthor", {
+					name: "Ada",
+				});
+				expect(result.value.author.name).toBe("Ada");
+			} finally {
+				await removeProject(dir);
+			}
+		});
+	}
+});
+
+describe("a spec that extends another", () => {
+	test("uses what it inherits and changes none of it (#466)", () => {
+		const base = {
+			version: 1,
+			name: "base",
+			entities: { Author: { fields: { name: "text" } } },
+			repositories: { Authors: { entity: "Author", actions: ["findById"] } },
+			exceptions: { Gone: { layer: "use-case", status: 410 } },
+		} as unknown as Spec;
+		const extended = { "./base": { spec: base } };
+		const before = JSON.stringify(base);
+		const spec = bare((spec) => {
+			spec.extends = ["./base"];
+			delete spec.entities.Author;
+			delete spec.repositories.Authors;
+		});
+		const { derived } = derive(spec, extended);
+		expect(listed(spec, extended)).toMatchObject({
+			"repositories.Posts.relations": ["Authors"],
+			"outputs.Api.statuses.Gone": 410,
+		});
+		expect(derived[0]?.from).toContainEqual(["extends", 0]);
+		expect(derived.some(({ path }) => path.includes("Authors"))).toBe(false);
+		expect(JSON.stringify(base)).toBe(before);
+	});
+});
+
+const all = [
+	...examples,
+	...runs,
+	["blog fixture", blogSpec as Draft],
+	["quickstart fixture", quickstartSpec as Draft],
+	["ticket fixture", ticketSalesSpec as Draft],
+] as [string, Draft][];
+
+describe("a spec valid in 27.1", () => {
+	test("derives nothing and stays the same object (#466)", () => {
+		expect(runs.length).toBeGreaterThan(100);
+		for (const [path, spec] of all) {
+			const result = derive(spec);
+			expect([path, result.derived]).toEqual([path, []]);
+			expect(result.spec).toBe(spec as Spec);
+		}
+	});
+
+	test("generates identical code, for the runs and the examples (#466)", () => {
+		let generated = 0;
+		for (const [path, spec] of [...examples, ...runs]) {
+			if (validateSpec(spec as Spec, {}, options).length > 0) {
+				expect(path).not.toContain("/runs/");
+				continue;
+			}
+			generated++;
+			expect(generate(derive(spec).spec, {}, options)).toEqual(
+				generate(spec as Spec, {}, options),
+			);
+		}
+		expect(generated).toBeGreaterThanOrEqual(runs.length);
+	}, 120_000);
+});
+
+/** What the runtime gives a core exception when no output names it. */
+const coreStatusOf = (name: string): number => {
+	const Core = (core as Draft)[name];
+	return statusOf(new Core({ source: "test", details: {} }));
+};
+
+const sameSet = (a: unknown, b: unknown) =>
+	Array.isArray(a) &&
+	Array.isArray(b) &&
+	JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+
+/** `spec` with every derivable field out: what an agent would write. */
+const strip = (spec: Draft): Draft => {
+	const out = structuredClone(spec);
+	for (const repository of Object.values<Draft>(out.repositories ?? {})) {
+		delete repository.actions;
+		delete repository.relations;
+	}
+	for (const output of Object.values<Draft>(out.outputs ?? {})) {
+		for (const [name, status] of Object.entries(output.statuses ?? {})) {
+			if (out.exceptions?.[name]) out.exceptions[name].status = status;
+		}
+		delete output.statuses;
+	}
+	return out;
+};
+
+/**
+ * `spec` without what `deriveSpec` gives back exactly. It keeps:
+ * - the `actions` of a repository that declares one nothing in the spec uses,
+ *   or that code is given;
+ * - the commands, whose names the author chose, and the `commands` of an
+ *   output, which serves a declared command only when it lists it;
+ * - the statuses of core exceptions, which the runtime gives anyway and
+ *   `deriveSpec` does not write.
+ * The order of `actions` and `relations` is not kept: a set of them means the
+ * same in any order, so `canonical` sorts both sides.
+ */
+const minimize = (spec: Draft): Draft => {
+	const out = strip(spec);
+	const given = derivedOf(out);
+	for (const [name, repository] of Object.entries<Draft>(
+		spec.repositories ?? {},
+	)) {
+		if (!sameSet(repository.actions, given.repositories[name].actions)) {
+			out.repositories[name].actions = repository.actions;
+		}
+	}
+	for (const [name, output] of Object.entries<Draft>(spec.outputs ?? {})) {
+		const core = Object.entries(output.statuses ?? {}).filter(
+			([exception]) => spec.exceptions?.[exception] === undefined,
+		);
+		if (core.length > 0) {
+			out.outputs[name].statuses = Object.fromEntries(core);
+		}
+	}
+	return out;
+};
+
+const canonical = (spec: Draft): Draft => {
+	const out = normalizeSpec(spec as Spec) as Draft;
+	for (const repository of Object.values<Draft>(out.repositories ?? {})) {
+		repository.actions.sort();
+		repository.relations?.sort();
+	}
+	return out;
+};
+
+describe("the recorded runs", () => {
+	test("derive(minimize(spec)) equals normalize(spec) for every run (#466)", () => {
+		for (const [path, spec] of runs) {
+			expect([path, canonical(derivedOf(minimize(spec)))]).toEqual([
+				path,
+				canonical(spec),
+			]);
+		}
+	});
+
+	test("the actions derived are never more than a valid spec declares (#466)", () => {
+		for (const [path, spec] of runs) {
+			const given = derivedOf(strip(spec));
+			for (const [name, { actions, relations }] of Object.entries<Draft>(
+				spec.repositories,
+			)) {
+				const derived = given.repositories[name];
+				expect([path, name, derived.relations]).toEqual([
+					path,
+					name,
+					relations,
+				]);
+				for (const action of derived.actions ?? []) {
+					expect([path, name, actions]).toEqual([
+						path,
+						name,
+						expect.arrayContaining([action]),
+					]);
+				}
+			}
+		}
+	});
+
+	test("what they give core exceptions is what the runtime gives them (#466)", () => {
+		for (const [path, spec] of runs) {
+			for (const output of Object.values<Draft>(spec.outputs)) {
+				for (const [name, status] of Object.entries(output.statuses ?? {})) {
+					if (spec.exceptions[name]) continue;
+					expect([path, name, status]).toEqual([
+						path,
+						name,
+						coreStatusOf(name),
+					]);
+				}
+			}
+		}
+	});
+
+	test("with no command written, the derived spec is valid, serves every use case and has no warning (#466)", () => {
+		for (const [path, spec] of runs) {
+			const open = strip(spec);
+			delete open.commands;
+			for (const output of Object.values<Draft>(open.outputs)) {
+				delete output.commands;
+				// Their options name operations of the commands left out.
+				output.pipe = [];
+			}
+			const out = derivedOf(open);
+			const hidden = Object.values<Draft>(out.repositories).some(
+				({ actions }) => actions === undefined,
+			);
+			const issues = validateSpec(withoutStatus(out) as Spec, {}, options);
+			expect([path, issues.filter((i) => i.path.at(-1) !== "actions")]).toEqual(
+				[path, []],
+			);
+			expect([path, issues.length > 0]).toEqual([path, hidden]);
+			expect(
+				Object.values<Draft>(out.commands)
+					.flatMap(({ useCases }) => Object.values(useCases))
+					.sort(),
+			).toEqual(Object.keys(spec.useCases).sort() as never[]);
+			expect(specWarnings(out as unknown as Spec)).toEqual([]);
+		}
+	});
+});
+
+describe("deriveSpec on any input", () => {
+	const inputs: [string, Draft][] = [
+		...runs.map(([path, spec]): [string, Draft] => [path, strip(spec)]),
+		[
+			"bare",
+			bare((spec) => {
+				spec.useCases.AddAuthor = limited;
+			}),
+		],
+	];
+
+	test("is idempotent and changes nothing of its input (#466)", () => {
+		for (const [, spec] of inputs) {
+			const before = JSON.stringify(spec);
+			const once = derive(spec);
+			expect(JSON.stringify(spec)).toBe(before);
+			const twice = derive(once.spec as Draft);
+			expect(twice.derived).toEqual([]);
+			expect(twice.spec).toBe(once.spec);
+		}
+	});
+
+	test("never throws for an invalid one (#466)", () => {
+		const junk = [null, 1, "x", "$", true, [], [null], {}, { a: null }];
+		for (const value of junk) {
+			expect(() => deriveSpec(value as never)).not.toThrow();
+			expect(() => deriveSpec(bare() as Spec, value as never)).not.toThrow();
+		}
+		const visit = (value: unknown, path: (string | number)[]): void => {
+			for (const other of junk) {
+				const copy = structuredClone(source);
+				const parent = valueAt(copy, path.slice(0, -1)) as Draft;
+				if (path.length > 0) parent[path.at(-1) as string] = other;
+				expect(() => derive(copy)).not.toThrow();
+			}
+			if (typeof value !== "object" || value === null) return;
+			for (const [key, inner] of Object.entries(value)) {
+				visit(inner, [...path, key]);
+			}
+		};
+		const source = bare((spec) => {
+			spec.useCases.AddAuthor = limited;
+			spec.repositories.Posts.parents = {
+				title: { repository: "Authors", onDelete: "cascade" },
+			};
+		});
+		visit(source, []);
+		const proto = JSON.parse(
+			'{"version":1,"repositories":{"__proto__":{"entity":"X"}},"exceptions":{"__proto__":{"status":404}},"outputs":{"__proto__":{"pipe":[]}}}',
+		);
+		expect(derive(proto).derived).toEqual([]);
+		expect(({} as Draft).entity).toBeUndefined();
+	});
+});
