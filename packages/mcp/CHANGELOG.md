@@ -2,13 +2,15 @@
 
 ## Unreleased
 
-- A spec may leave out what its declarations say (#466). The tools read the complete spec and write the one given; `afora_spec_read` takes `derived: true`; `notes` on derived commands come beside `warnings` and in the receipt. See the [root CHANGELOG](../../CHANGELOG.md).
-- The tools that write take turns on a project and refuse a spec file that changed on disk during the call; `afora_spec_remove` looks only at the declarations of the spec. See the [root CHANGELOG](../../CHANGELOG.md).
-- `afora_project` gives the `scope` of each repository that declares one, and `drift` compares it (#352). See the [root CHANGELOG](../../CHANGELOG.md).
-- `afora_spec_write` and `afora_spec_upsert` apply the safe fixes of the issues and answer them under `repaired`. See the [root CHANGELOG](../../CHANGELOG.md) (#464).
-- The server instructions are the lines `init` writes; `afora_spec_read` is listed first; `afora_spec_write` gives a `hint` when only one declaration changed; the prompts `afora:new` and `afora:change` are served; `llms.txt` carries the instructions. See the [root CHANGELOG](../../CHANGELOG.md).
-- Results and JSON resources carry no indentation, `afora_docs` gives a page as Markdown with front matter, and a write with `generate: true` answers a `receipt` (#464). See the [root CHANGELOG](../../CHANGELOG.md).
-- `afora_docs` takes `need` and answers with a card, `name` takes a section (`page#section`), and `search` points at sections; the guide (`afora://spec/guide`) lists the cards (#465). See the [root CHANGELOG](../../CHANGELOG.md).
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- **`afora_docs` with `name` gives a page as Markdown with front matter,** not as a JSON object; a client that parsed it as JSON has to change. Results and JSON resources carry no indentation (#464).
+- `afora_docs` takes `need` and answers with a card, `name` takes a section (`page#section`), and `search` points at sections; the guide (`afora://spec/guide`) lists the cards (#465).
+- `afora_spec_write` and `afora_spec_upsert` apply the safe fixes of the issues and answer them under `repaired`, and with `generate: true` answer a `receipt` (#464).
+- A spec may leave out what its declarations say (#466). The tools read the complete spec and write the one given; `afora_spec_read` takes `derived: true`; `notes` on derived commands come beside `warnings` and in the receipt.
+- The server instructions are the lines `init` writes, and `llms.txt` carries them. `afora_spec_read` is listed first, `afora_spec_write` gives a `hint` when only one declaration changed, and the prompts `afora:new` and `afora:change` are served.
+- `afora_project` gives the `scope` of each repository that declares one, and `drift` compares it (#352).
+- The tools that write take turns on a project and refuse a spec file that changed on disk during the call; `afora_spec_remove` looks only at the declarations of the spec.
 
 ## 27.1.0-rc.1 — 2026-12-15
 

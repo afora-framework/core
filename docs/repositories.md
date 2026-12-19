@@ -480,7 +480,7 @@ await School.repositories.Courses.delete(course); // its modules (soft) and thei
 
 ## Tenants
 
-A repository of an application with many tenants declares the key that holds the tenant and the key of the context of the call that gives it. Every use case that depends on it then reads and writes the rows of its own tenant, whether it is written by hand, with steps or made from a standard use case:
+When the rows of a repository belong to many tenants (customers, projects, sites), `scope` keeps them apart. It names the key of the entity that holds the tenant, and the key of the context of the call that gives it. Every use case that depends on the repository then reads and writes the rows of its own tenant, whether it is written by hand, with steps or made from a standard use case. An application with one tenant does not need it, and for rows that belong to one caller there is `owner` ([Access](auth.md)).
 
 ```ts
 import { blueprintOf, entityOf, repositoryOf, useCaseOf } from "@afora/core";

@@ -1,6 +1,8 @@
 # Building with an agent
 
-An agent can write an afora application the way a person does, in TypeScript. It can also write it as data: an [`afora.json`](afora-json.md) that [`@afora/mcp`](../packages/mcp/README.md) validates and turns into TypeScript with `@afora/codegen`. This guide sets that up, and shows what you review and what CI checks. The point is that the rules the agent declares (a unique email, a masked password, who may call what) are enforced by the runtime, so a review reads declarations instead of searching handlers for what was forgotten.
+An agent can write an afora application the way a person does, in TypeScript. It can also write it as data: an [`afora.json`](afora-json.md) that [`@afora/mcp`](../packages/mcp/README.md) validates and turns into TypeScript with `@afora/codegen`. This guide sets that up, and shows what you review and what CI checks. The rules the agent declares (a unique email, a masked password, who may call what) are enforced by the runtime, so a review reads declarations instead of searching handlers for what was forgotten.
+
+A project already written in TypeScript does not need an `afora.json`: install as below, then go to [A project written in code](#6-a-project-written-in-code).
 
 ## 1. Install
 
@@ -10,7 +12,7 @@ One command, in the directory of the project (an empty one too):
 bunx @afora/cli init                  # or: npx @afora/cli init
 ```
 
-It finds the client by its files (`CLAUDE.md`, `AGENTS.md`, `.cursor/`, `.codex/`), writes what the client needs, then installs `@afora/core`, `typebox`, `@afora/cli` and `@afora/mcp` with the package manager of the project. With no such file, a terminal asks; a script says it: `--agent claude`, `agents`, `cursor` or `codex`. It prints each of these:
+It finds the client by its files (`CLAUDE.md`, `AGENTS.md`, `.cursor/`, `.codex/`), writes what the client needs, then installs `@afora/core`, `typebox`, `@afora/cli` and `@afora/mcp` with the package manager of the project. With no such file it asks in a terminal, and a script names the client: `--agent claude`, `agents`, `cursor` or `codex`. It uses the network and changes `package.json`; `--no-install` only writes the files. What it writes:
 
 - the MCP entry of the client (`.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor, `.codex/config.toml` for Codex), which starts `bunx @afora/mcp --project .`, or `npx -y @afora/mcp --project .` on a machine without Bun; `agents` writes no entry, so add the server to that client yourself (below);
 - a short block of instructions (`CLAUDE.md`, `AGENTS.md` or a Cursor rule), the same lines the server gives a client that connects;
@@ -73,11 +75,11 @@ Ask in domain terms: "a blog with users who sign up with an email and a password
 | 4 | `generate: true` on the write, or `afora_generate` | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
 | 5 | `afora_diagram` | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did. |
 
-A refused write answers every issue, each with a path and a stable `code`; `afora_spec_validate` gives them for a draft, without writing. When a whole write changed one declaration only, the answer says in one line (`hint`) that `afora_spec_upsert` does it without sending the rest.
+A refused write answers every issue, each with a path and a stable `code`; `afora_spec_validate` gives them for a draft, without writing. A write repairs what has one safe fix, such as a repository with the name of another declaration, and says what it changed under `repaired` ([Fixes](reference/spec-issue-codes.md#fixes)). When a whole write changed one declaration only, the answer says in one line (`hint`) that `afora_spec_upsert` does it without sending the rest.
 
-Steps 3 to 5 fit in one call: with `generate: true`, a write that is valid also generates and type-checks, and answers a `receipt` of what the spec declares (the routes with their access and owner, the commands in a transaction, the unique keys, the masked fields, the warnings that remain) and `next`, which is `"done"` or the one step left. It lists declarations; your tests still say how the application behaves.
+Steps 3 and 4 fit in one call: with `generate: true`, a write that is valid also generates and type-checks, and answers a `receipt` of what the spec declares (the routes with their access and owner, the commands in a transaction, the unique keys, the masked fields, the warnings that remain) and `next`, which is `"done"` or the one step left. It lists declarations; your tests still say how the application behaves.
 
-When the agent needs to know how something works (`access`, routes, events), `afora_docs` gives it the pages of the documentation packaged with the version it runs, rather than what it remembers of another one.
+When the agent needs to know how something works (`access`, routes, events), `afora_docs` answers from the documentation packaged with the version it runs, rather than what it remembers of another one: with `need`, a rule and a fragment of `afora.json` for one thing to do; with `name`, a page or a section.
 
 The server never writes an invalid `afora.json`, so the agent cannot leave it half broken between two calls. A rule that does not fit a declaration goes in a function the spec imports (`{ "import": "./rules.ts#canPublish" }`): see [When steps are not enough](afora-json.md#when-steps-are-not-enough).
 
@@ -88,7 +90,7 @@ What changed is two things, both in the diff:
 - **`afora.json`**: the declarations. This is where a review spends its time: an entity's `unique` and `sensitive` keys, a repository's `actions`, a use case's `access` and `route`, an output's `statuses`.
 - **The generated code** under `output.dir` (`src/domain` by default). Each file starts with `// Generated by @afora/codegen from afora.json. Do not edit.`, and `generate` only overwrites or removes files that carry that line. A file of yours is never replaced.
 
-A picture helps when the change touches the model: `bunx afora-codegen diagram --view operations` prints the commands, use cases, routes and access of the spec as Mermaid, which GitHub renders inside a `mermaid` code block of a pull request or a Markdown file (`--view entities` for the entities and their relations, `--view events` for events and publishers). The output is sorted and has no dates, so a diagram you commit changes when the application does, not on each run. The names of its nodes are not part of the contract, so a new version of afora may redraw it.
+A picture helps when the change touches the model: `bunx afora diagram --view operations` prints the commands, use cases, routes and access of the spec as Mermaid, which GitHub renders inside a `mermaid` code block of a pull request or a Markdown file (`--view entities` for the entities and their relations, `--view events` for events and publishers). The output is sorted and has no dates, so a diagram you commit changes when the application does, not on each run. The names of its nodes are not part of the contract, so a new version of afora may redraw it.
 
 Behavior you add by hand lives in files of your own: extend a generated class, or point the spec at a function or class with `import`. Both survive the next `generate`.
 
@@ -97,9 +99,9 @@ Behavior you add by hand lives in files of your own: extend a generated class, o
 Three checks keep the spec, the code and the database in step. With Bun (`npx` in place of `bunx` on Node; `schema check` imports TypeScript, so Node >= 22.18, where type stripping is on by default):
 
 ```bash
-bunx afora-codegen check                                       # the spec is valid
-bunx afora-codegen generate && test -z "$(git status --porcelain)"  # the committed code is what the spec gives
-bunx afora-codegen schema check src/domain/application.ts#App  # a change to an entity declares what its stored rows need
+bunx afora check                                       # the spec is valid
+bunx afora generate && test -z "$(git status --porcelain)"  # the committed code is what the spec gives
+bunx afora schema check src/domain/application.ts#App  # a change to an entity declares what its stored rows need
 ```
 
 The second line fails when someone edited a generated file or the spec without generating again, including when `generate` writes a file that was never committed. The third compares the entities with the committed `afora.lock.json` ([Schema evolution](schema-evolution.md#from-commit-to-production)).
@@ -120,7 +122,7 @@ export const stages = [...hono, ...ws];
 claude mcp add afora -- bunx @afora/mcp --project . --providers afora.catalog.ts --stages afora.catalog.ts
 ```
 
-Pass the same flags to `afora-codegen check` and `generate` in CI. `afora_catalog` then lists `drizzle`, `hono` and `websocket`, and the agent can write `"provider": { "use": "drizzle", ... }` or a `{ "sink": "hono" }` stage.
+Pass the same flags to `afora check` and `generate` in CI. `afora_catalog` then lists `drizzle`, `hono` and `websocket`, and the agent can write `"provider": { "use": "drizzle", ... }` or a `{ "sink": "hono" }` stage.
 
 ## 6. A project written in code
 

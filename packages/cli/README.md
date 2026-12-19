@@ -8,7 +8,7 @@ bun add -d @afora/cli
 # or: npm install @afora/core typebox && npm install -D @afora/cli
 ```
 
-To build with an agent, one command does this and sets the agent up: `bunx @afora/cli init` (or `npx @afora/cli init`).
+To build with an agent, one command installs these and `@afora/mcp`, and sets the agent up: `bunx @afora/cli init` (or `npx @afora/cli init`). See [`afora init`](../../docs/cli.md#afora-init).
 
 `@afora/core` and TypeBox (`typebox: ^1`) are peer dependencies. `@afora/codegen` comes with it, at the same version. `@afora/mcp` is an optional peer: install it (`bun add -d @afora/mcp`) to run `afora mcp`. `afora` runs on Node >= 22 or Bun >= 1.4.4.
 
@@ -46,7 +46,7 @@ In a terminal, `afora` draws its interface in afora's colors: the symbol rising 
 
 ## What it does not do
 
-`afora` installs packages for `init` alone (`--no-install` skips it), never runs `npx` or `bunx` on its own, and never looks for a command on the `PATH`. A command that needs a package that is not installed exits `1` and prints the command that installs it. `extract`, `schema` and `mcp --app` import the code of the project, as `afora-codegen` does; nothing else does.
+`afora` installs packages for `init` alone (`--no-install` skips it), never runs `npx` or `bunx` on its own, and never looks for a command of its own on the `PATH`. A command that needs a package that is not installed exits `1` and prints the command that installs it. `extract`, `schema` and `mcp --app` import the code of the project, as `afora-codegen` does; nothing else does.
 
 `afora-codegen` and `afora-mcp`, the binaries of `@afora/codegen` and `@afora/mcp`, stay, with the same arguments and output; `afora-codegen init` writes the files and installs nothing.
 

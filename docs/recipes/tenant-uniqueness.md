@@ -1,6 +1,6 @@
 # Uniqueness across tenants
 
-A slug must be unique inside a tenant, not in the whole table: two tenants can both have `home`. And no tenant may read or change a page of another.
+A slug must be unique inside a tenant, not in the whole table: two tenants can both have `home`. And no tenant may read or change a page of another. A repository declares that once, with `scope`. For what belongs to one caller inside a tenant, use `owner` instead ([Access](../auth.md)).
 
 ```ts
 import { blueprintOf, commandOf, entityOf, repositoryOf } from "@afora/core";
@@ -103,4 +103,4 @@ The rows of each tenant are kept apart, and a key is unique per tenant, with `sc
 
 The provider must keep tenants apart (`capabilities.scopes`), as `inMemoryProvider`, `@afora/drizzle` and `@afora/dynamodb` do; one that does not is refused. In a database, the unique index of `slug` holds the key of the scope too, so a table that already has an index on `slug` alone needs a migration. Rows written before the scope need the key first: see [Tenants](../repositories.md#tenants).
 
-More: [Tenants](../repositories.md#tenants), [Tenants in afora.json](../afora-json.md#tenants), [Access](../auth.md) (`access.context`; `owner`, for what belongs to one caller inside a tenant).
+More: [Tenants](../repositories.md#tenants), [Tenants in afora.json](../afora-json.md#tenants), [Access](../auth.md) (`access.context` and `owner`).

@@ -2,6 +2,8 @@
 
 When an order is placed, a broker has to hear about it, even if the process stops right after the order is saved or the broker is down at that moment.
 
+When losing an event now and then is fine, such as for a screen that refreshes by itself, you do not need this: [`publishEvents`](domain-events.md) publishes right after the commit and stores nothing. `outboxEvents` and the deliveries are experimental ([API tiers](../api-tiers.md)).
+
 ```ts
 import {
 	applicationOf,
@@ -52,6 +54,4 @@ The same event can arrive more than once: a process can stop after it published 
 
 The command needs `transaction: true`, and `Deliveries` the provider of the other repositories of the command; `applicationOf` refuses anything else with `InvalidCommandDeclaration`. `@afora/dynamodb` has no transactions, so it cannot hold an outbox. The table of `Delivery` is created and migrated like that of any entity.
 
-When losing an event now and then is fine, such as a screen that refreshes by itself, [`publishEvents`](domain-events.md) publishes right after the commit and stores nothing.
-
-More: [Commands](../commands.md#event-policies), [Applications](../applications.md), [afora.json](../afora-json.md#event-policies-and-publishers).
+More: [Deliveries](../deliveries.md), [Commands](../commands.md#event-policies), [Applications](../applications.md), [afora.json](../afora-json.md#event-policies-and-publishers).

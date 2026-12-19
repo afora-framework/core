@@ -194,7 +194,7 @@ A table written by hand declares the same index with `sql` for the collated colu
 
 ## Scoped repositories
 
-A repository declared with `scope` keeps the tenants apart (see [Repositories](../../docs/repositories.md)); this provider advertises `capabilities.scopes`. Over SQL:
+A repository declared with `scope` keeps the tenants apart (see [Tenants](../../docs/repositories.md#tenants)); this provider advertises `capabilities.scopes`. Over SQL:
 
 - **Unique keys are unique within the tenant.** `drizzleTableOf(Entity, { dialect, scope: "tenantId" })` declares each unique key other than the id and the scope key as a unique index on `(tenantId, key)` (`<table>_<tenant column>_<column>_unique`), instead of `.unique()` on the column. The id stays unique in the whole table. A table written by hand declares the same index with `uniqueIndex(...).on(table.tenantId, table.email)` and no `.unique()` on the key. A clash raises `RepositoryUniqueViolation` with `details.key` the plain key (`email`), whatever the driver reports for the composite index. `migrate` adds the composite index for a new unique key of a scoped repository, and needs the scope column to exist.
 - **The tenant is checked in the write.** `update`, `remove` and `increment` carry the tenant of the call in the `WHERE` of their statement (also in the `DO UPDATE` of an `increment` with `create`), so a change made meanwhile cannot slip between a read and the write. A row of another tenant throws `TenantMismatch` and nothing is written; a missing id stays `RepositoryEntityNotFound`; the tenant is checked before the expected version, and also for soft-deleted and expired rows.
