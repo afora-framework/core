@@ -1,6 +1,22 @@
+import { type Spec, validateSpec } from "@afora/codegen";
 import { Type } from "typebox";
+import { type Adapted, adaptCard, namesInScope } from "../adapt";
 import { type DocPage, docsLibrary } from "../docs";
 import { ToolError } from "../extract";
+import { rankCards, wordsOf } from "../rank";
+import {
+	isCardMarker,
+	sectionAt,
+	sectionsOf,
+	sectionText,
+	slugOf,
+} from "../sections";
+import {
+	codegenOptionsOf,
+	type Project,
+	readSpec,
+	validateInProject,
+} from "../spec-file";
 import { textResult } from "../text-result";
 import { json, type ToolDefinition } from "./shared";
 
@@ -33,17 +49,126 @@ export function around(line: string, term: string): string {
 	return `${start > 0 ? "..." : ""}${slice}${end < text.length ? "..." : ""}`;
 }
 
+/** The afora.json of the project, or why a card cannot take its names. */
+async function specOf(
+	project: Project,
+): Promise<{ spec: Spec } | { without: string }> {
+	let spec: unknown;
+	try {
+		spec = await readSpec(project);
+	} catch (error) {
+		if (!(error instanceof ToolError)) throw error;
+		return { without: error.message.replace(/\.$/, "") };
+	}
+	if (spec === undefined) return { without: "there is no afora.json yet" };
+	return typeof spec === "object" && spec !== null && !Array.isArray(spec)
+		? { spec: spec as Spec }
+		: { without: "afora.json is not an object" };
+}
+
+/** What a reader must know of the names in a fragment, in a sentence or two. */
+function noteOf({ asWritten, chosen, others, adds }: Adapted): string {
+	if (asWritten !== undefined) {
+		return `The names are those of the example: ${asWritten.replace(/\.$/, "")}.`;
+	}
+	const said: string[] = [];
+	if (chosen.length > 0) {
+		const other = others.slice(0, 4).join(", ");
+		said.push(
+			`Written for ${chosen.join(" and ")}${other ? `; it could be ${other}${others.length > 4 ? "..." : ""}` : ""}.`,
+		);
+	}
+	if (adds.length > 0) said.push(`Not in the spec yet: ${adds.join(", ")}.`);
+	return said.join(" ");
+}
+
+/** The cards that answer a need, with the names of the spec of the project. */
+async function cardsFor(need: string, project: Project) {
+	const found = await specOf(project);
+	const checked =
+		"spec" in found ? await validateInProject(project, found.spec) : undefined;
+	const extended = checked?.extended ?? {};
+	const known = new Set(
+		"spec" in found
+			? namesInScope(found.spec, extended).flatMap((name) => wordsOf(name))
+			: [],
+	);
+	const ranked = rankCards(docsLibrary().cards(), need, known);
+	if (ranked.length === 0) {
+		return {
+			need,
+			cards: [],
+			note: "No card answers this. Look for a word of it in the pages: afora_docs({ search }).",
+		};
+	}
+	const options = "spec" in found ? await codegenOptionsOf(project) : {};
+	return {
+		need,
+		cards: ranked.map(({ item: card }) => {
+			const adapted: Adapted =
+				"spec" in found
+					? adaptCard(card, {
+							spec: found.spec,
+							extended,
+							validate: (spec) => validateSpec(spec, extended, options),
+						})
+					: {
+							fragment: card.fragment,
+							names: {},
+							chosen: [],
+							others: [],
+							adds: [],
+							asWritten: found.without,
+						};
+			const note = noteOf(adapted);
+			return {
+				id: card.id,
+				page: card.page,
+				rule: card.rule,
+				fragment: adapted.fragment,
+				...(note ? { note } : {}),
+			};
+		}),
+		note: "A fragment is a part of afora.json: merge it in, and keep what the spec has beside it.",
+	};
+}
+
+/** The sections of `page` that hold the lines at `at`, the one with the most first: names for `name`. */
+function sectionsWith(
+	page: DocPage,
+	lines: readonly string[],
+	at: readonly number[],
+): string[] {
+	const sections = sectionsOf(lines);
+	const counts = new Map<string, number>();
+	for (const line of at) {
+		const anchor = sectionAt(sections, line)?.anchor;
+		if (anchor) counts.set(anchor, (counts.get(anchor) ?? 0) + 1);
+	}
+	return [...counts]
+		.sort(([, a], [, b]) => b - a)
+		.slice(0, 3)
+		.map(([anchor]) => `${page.name}#${anchor}`);
+}
+
 export const aforaDocsTool: ToolDefinition = {
 	name: "afora_docs",
 	description:
-		"The documentation of this afora version, read-only: with no arguments the list of pages, with `name` one page as Markdown, with `search` the pages whose lines match. Read it before answering how something works, rather than from memory.",
+		"The documentation of this afora version, read-only. `need` first: what you want to do, in a few words, gives a rule and an afora.json fragment with the names of your spec. Else `search` gives the pages and sections whose lines match, `name` a page or one section of it as Markdown, and no argument the list of pages.",
 	inputSchema: json(
 		Type.Object(
 			{
+				need: Type.Optional(
+					Type.String({
+						minLength: 2,
+						maxLength: 200,
+						description:
+							"Such as `only the owner reads it` or `limit by count`.",
+					}),
+				),
 				name: Type.Optional(
 					Type.String({
-						description:
-							"The name of a page, as the list gives it (afora_docs with no arguments).",
+						description: "A page (`auth`) or a section (`auth#tokens`).",
 					}),
 				),
 				search: Type.Optional(
@@ -51,7 +176,7 @@ export const aforaDocsTool: ToolDefinition = {
 						minLength: 2,
 						maxLength: 200,
 						description:
-							"A term to look for, case-insensitive: the pages that contain it, best first, with the matching lines.",
+							"A term to look for, case-insensitive: a word, not a sentence.",
 					}),
 				),
 			},
@@ -59,7 +184,7 @@ export const aforaDocsTool: ToolDefinition = {
 		),
 	),
 	readOnly: true,
-	async handle(args) {
+	async handle(args, project) {
 		const library = docsLibrary();
 		const listed = (page: DocPage) => ({
 			name: page.name,
@@ -67,19 +192,49 @@ export const aforaDocsTool: ToolDefinition = {
 			section: page.section,
 			type: page.type,
 		});
-		if (args.name !== undefined && args.search !== undefined) {
-			throw new ToolError("Give `name` or `search`, not both.");
+		if (
+			[args.need, args.name, args.search].filter((arg) => arg !== undefined)
+				.length > 1
+		) {
+			throw new ToolError("Give one of `need`, `name` and `search`.");
+		}
+		if (args.need !== undefined) {
+			if (
+				typeof args.need !== "string" ||
+				args.need.trim().length < 2 ||
+				args.need.length > 200
+			) {
+				throw new ToolError("`need` must be 2 to 200 characters.");
+			}
+			return cardsFor(args.need, project);
 		}
 		if (args.name !== undefined) {
+			const [pageName, ...anchor] =
+				typeof args.name === "string" ? args.name.split("#") : [];
 			// Looked up in the closed list: a name is never a path.
-			const page =
-				typeof args.name === "string"
-					? library.pages.find((candidate) => candidate.name === args.name)
-					: undefined;
+			const page = library.pages.find(
+				(candidate) => candidate.name === pageName,
+			);
 			if (!page) {
 				throw new ToolError(
 					`${JSON.stringify(args.name)} is not a page of the documentation. Call afora_docs with no arguments for the list of pages.`,
 				);
+			}
+			if (anchor.length > 0) {
+				const markdown = library.read(page);
+				const slug = slugOf(anchor.join("#"));
+				const text = sectionText(markdown, slug);
+				if (text === undefined) {
+					const sections = sectionsOf(markdown.split("\n"));
+					throw new ToolError(
+						`${JSON.stringify(anchor.join("#"))} is not a section of "${page.name}". Its sections: ${sections.map((section) => section.anchor).join(", ")}.`,
+					);
+				}
+				return textResult({
+					...listed(page),
+					name: `${page.name}#${slug}`,
+					text,
+				});
 			}
 			return textResult({ ...listed(page), text: library.read(page) });
 		}
@@ -94,23 +249,32 @@ export const aforaDocsTool: ToolDefinition = {
 			const term = args.search.trim().toLowerCase();
 			const found = library.pages
 				.map((page) => {
-					const lines = library
-						.read(page)
-						.split("\n")
-						.filter((line) => line.toLowerCase().includes(term));
+					const all = library.read(page).split("\n");
+					const at = [...all.keys()].filter((index) => {
+						const line = all[index] as string;
+						return line.toLowerCase().includes(term) && !isCardMarker(line);
+					});
+					const lines = at.map((index) => all[index] as string);
 					const inTitle =
 						page.title.toLowerCase().includes(term) || page.name.includes(term);
-					return { page, lines, score: lines.length + (inTitle ? 100 : 0) };
+					return {
+						page,
+						all,
+						at,
+						lines,
+						score: lines.length + (inTitle ? 100 : 0),
+					};
 				})
 				.filter((entry) => entry.score > 0)
 				.sort((a, b) => b.score - a.score)
 				.slice(0, 10);
 			return {
 				search: args.search,
-				pages: found.map(({ page, lines }) => ({
+				pages: found.map(({ page, all, at, lines }) => ({
 					...listed(page),
 					matches: lines.length,
 					lines: lines.slice(0, 5).map((line) => around(line, term)),
+					sections: sectionsWith(page, all, at),
 				})),
 				...(found.length === 0
 					? {
@@ -121,7 +285,7 @@ export const aforaDocsTool: ToolDefinition = {
 		}
 		return {
 			pages: library.pages.map(listed),
-			note: 'Read one with afora_docs({ name }). "afora-json" is the format of afora.json; "building-with-an-agent" the workflow.',
+			note: 'Read one with afora_docs({ name }), or one section with "page#section". For one thing to do, afora_docs({ need }) is shorter. "afora-json" is the format of afora.json; "building-with-an-agent" the workflow.',
 		};
 	},
 };

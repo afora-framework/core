@@ -32,7 +32,9 @@ const BUDGET = {
 		afora_spec_write: 250,
 		afora_generate: 215,
 		afora_diagram: 270,
-		afora_docs: 165,
+		// Raised from 165 on purpose: `need` (#465) answers with a card of about
+		// 300 tokens where an agent read a page of thousands.
+		afora_docs: 195,
 	} as Record<string, number>,
 	instructions: 110,
 	/**
@@ -51,15 +53,18 @@ const BUDGET = {
 		"afora://spec/guide": 1_680,
 	} as Record<string, number>,
 	/** Every tool definition together. */
-	totalTools: 2_680,
+	// Raised from 2_680 with afora_docs (#465).
+	totalTools: 2_710,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	firstCall: 10_550,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
-	leanCall: 4_450,
+	// Raised from 4_450 with afora_docs (#465).
+	leanCall: 4_490,
 	/** The lean call of a server started with `--app`. */
-	leanCallWithApp: 4_500,
+	// Raised from 4_500 with afora_docs (#465).
+	leanCallWithApp: 4_530,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
