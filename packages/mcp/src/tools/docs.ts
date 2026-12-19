@@ -180,7 +180,7 @@ function sectionsWith(
 export const aforaDocsTool: ToolDefinition = {
 	name: "afora_docs",
 	description:
-		"The documentation of this afora version, read-only. `need` first: what you want to do, in a few words, gives a rule and an afora.json fragment with the names of your spec. Else `search` gives the pages and sections whose lines match, `name` a page or one section of it as Markdown, and no argument the list of pages.",
+		"The documentation of this afora version, read-only. `need` first: what you want to do, in a few words, gives a rule and an afora.json fragment with the names of your spec. Else `search` gives the pages and sections whose lines match, `name` a page or a section of it as Markdown, no argument the list of pages.",
 	inputSchema: json(
 		Type.Object(
 			{

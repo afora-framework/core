@@ -15,7 +15,9 @@ import {
 	newAsyncStorage,
 	type RuntimeServices,
 } from "../runtime-scope";
+import { Kind } from "../symbols/kind";
 import {
+	InvalidRepositoryDeclaration,
 	RepositoryIsFrozen,
 	RepositoryUsedOutsideApplication,
 	RepositoryWrittenOutsideApplication,
@@ -25,6 +27,7 @@ import type {
 	AnyRepositoryEntity,
 	IRepositoryProvider,
 	RepositoryContext,
+	RepositoryScope,
 } from "./types/repository.interface";
 
 /** What a repository class holds, shared by the classes extending it. */
@@ -49,6 +52,8 @@ export interface RepositoryState {
 	 * a delete of the parent does to its entities.
 	 */
 	readonly parents: Readonly<Record<string, RepositoryParentState>>;
+	/** What keeps its tenants apart, when it declares a `scope`. */
+	readonly scope: RepositoryScope | undefined;
 	/**
 	 * The repositories that declare this one their parent, set by the
 	 * application that bound it (only on a bound state): what its `delete`
@@ -145,9 +150,38 @@ export function contextOf(state: RepositoryState): RepositoryContext {
 		indexes: state.indexes,
 		...(key === undefined ? {} : { expiry: Object.freeze({ key }) }),
 		...(schema === undefined ? {} : { schema }),
+		...(state.scope === undefined
+			? {}
+			: { scope: Object.freeze({ key: state.scope.key }) }),
 		env: loadEnvironments(state.environment, state.environments),
 	});
 	return state.context;
+}
+
+/**
+ * Throws `InvalidRepositoryDeclaration` when the repository `name` is scoped
+ * and `provider` does not say it keeps tenants apart (`capabilities.scopes`).
+ */
+export function assertScopes(
+	name: string,
+	provider: IRepositoryProvider,
+): void {
+	if (provider.capabilities?.scopes === true) return;
+	throw new InvalidRepositoryDeclaration({
+		source: name,
+		details: {
+			reason: `"${name}" declares a scope, and its provider does not keep tenants apart (capabilities.scopes), or is not started yet.`,
+		},
+	});
+}
+
+/** `assertScopes` when an application binds a repository: a provider made on start is checked by the first call. */
+function assertBoundScopes(name: string, provider: IRepositoryProvider): void {
+	if ((provider as { readonly [Kind]?: unknown })[Kind] === "provider-slot") {
+		return;
+	}
+	if ("capabilities" in provider && provider.capabilities === undefined) return;
+	assertScopes(name, provider);
 }
 
 /** What an application reads from a repository, without reaching its state. */
@@ -170,6 +204,8 @@ export interface RepositoryInspection {
 			{ readonly repository: object; readonly onDelete: "cascade" | "restrict" }
 		>
 	>;
+	/** Its declared `scope`: the key holding the tenant and the context key giving it. */
+	readonly scope: RepositoryScope | undefined;
 	/** Identifies the declaration, shared by every repository that extends or is bound from it. */
 	readonly state: object;
 }
@@ -187,6 +223,7 @@ export function inspectRepository(
 		deletion: state.deletion,
 		indexes: state.indexes,
 		scans: state.scans,
+		scope: state.scope,
 		explicitProvider: state.explicitProvider,
 		provider: state.explicitProvider ? state.provider : undefined,
 		environments:
@@ -295,6 +332,7 @@ function bindState(
 			]),
 		),
 	};
+	if (copy.scope !== undefined) assertBoundScopes(copy.name, copy.provider);
 	origins.set(copy, declarationOf(state));
 	bound.set(state, copy);
 	return copy;

@@ -265,6 +265,13 @@ export interface ProviderCapabilities {
 	 * data without `id` and gives `{ id }`, the one assigned.
 	 */
 	readonly generatedIds?: true;
+	/**
+	 * Whether the provider keeps the tenants of a scoped repository apart
+	 * (`context.scope`): unique keys hold per value of `scope.key`, and
+	 * `update`, `remove` and `increment` refuse a stored row of another value
+	 * with `TenantMismatch`. A repository with `scope` needs it.
+	 */
+	readonly scopes?: boolean;
 }
 
 /** Declaration input for a named provider, implemented by providerOf in T10. */

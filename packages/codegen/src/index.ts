@@ -42,6 +42,7 @@ export {
 	generate,
 	InvalidSpecError,
 } from "./generate";
+export { AGENT_INSTRUCTIONS, AGENT_STEPS } from "./instructions";
 export {
 	type LoadedSpec,
 	loadSpec,
@@ -60,6 +61,7 @@ export {
 	remotePinPath,
 	remoteSkippedIssues,
 } from "./remotes";
+export { repairSpec } from "./repair";
 export { declarationSchemas, fieldDefinition, specSchema } from "./spec/schema";
 export type {
 	AccessSpec,

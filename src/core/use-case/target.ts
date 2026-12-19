@@ -22,8 +22,8 @@ import type {
 	UseCaseTargetInfo,
 } from "./types/plugin.interface";
 
-/** Whether a field accepts `undefined`. */
-function isOptionalField(field: BlueprintField): boolean {
+/** Whether a field accepts `undefined`. @internal */
+export function isOptionalField(field: BlueprintField): boolean {
 	if (isProperty(field)) return field.type.optional === true;
 	const record = recordFieldOf(field);
 	if (record) return record.optional;
@@ -128,6 +128,7 @@ export function useCaseTargetOf(
 		entityName: recordNameOf(entity),
 		actions: state.actions,
 		deletion: state.deletion,
+		scope: state.scope,
 		fields,
 		changeKeys: entity.options.change as readonly string[],
 		uniqueKeys: entity.options.unique as readonly string[],

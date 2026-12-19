@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- On Postgres, the index that `drizzleTableOf` declares for an `indexes` entry with `orderBy` now matches the order the provider asks for: `COLLATE "C"` on text columns, `ASC NULLS FIRST`, then `id`. A `findMany` served by it no longer sorts its result, ascending or descending. SQLite is unchanged. Existing databases keep their index until you recreate it; see the README.
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 A candidate of 27.1.0, with no changes since 27.1.0-beta.6. See the [root CHANGELOG](../../CHANGELOG.md).
