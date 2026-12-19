@@ -226,11 +226,17 @@ type RequiredKeys<Expected> = Expected extends { readonly [Meta]: unknown }
 /** The keys of `Value` that `Expected` takes, each checked; the others are excess properties. */
 // The conditional keeps the mapping from being shown under the name of the alias.
 type CheckKeys<Value, Expected, Scope> = Value extends unknown
-	? {
-			readonly [Key in keyof Value as Key extends KnownKeys<Expected>
-				? Key
-				: never]: StepValueCheck<Value[Key], ExpectedAt<Expected, Key>, Scope>;
-		}
+	? [keyof Value & KnownKeys<Expected>] extends [never]
+		? { readonly [Key in keyof Value]: never }
+		: {
+				readonly [Key in keyof Value as Key extends KnownKeys<Expected>
+					? Key
+					: never]: StepValueCheck<
+					Value[Key],
+					ExpectedAt<Expected, Key>,
+					Scope
+				>;
+			}
 	: never;
 
 type CheckMapping<Value, Expected, Scope> = unknown extends Expected
