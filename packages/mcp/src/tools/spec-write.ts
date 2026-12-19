@@ -1,4 +1,5 @@
-import { targetSpec } from "../spec-file";
+import { wholeWriteHint } from "../hints";
+import { readSpec, targetSpec } from "../spec-file";
 import {
 	checkGenerate,
 	GENERATE_INPUT,
@@ -30,9 +31,20 @@ export const aforaSpecWriteTool: ToolDefinition = {
 	async handle(args, project) {
 		checkGenerate(args.generate);
 		const file = await targetSpec(project, args.path, "path");
-		const saved = await saveIfValid(project, file, asSpec(args.spec), {
+		const spec = asSpec(args.spec);
+		// A file that cannot be read is replaced, with nothing to compare.
+		const before = await readSpec(project, file).catch(() => undefined);
+		const saved = await saveIfValid(project, file, spec, {
 			action: "replaced",
 		});
-		return withGeneration(project, file, saved, args.generate);
+		const hint = saved.written
+			? wholeWriteHint(before, spec, file.isRoot ? undefined : file.path)
+			: undefined;
+		return withGeneration(
+			project,
+			file,
+			hint === undefined ? saved : { ...saved, hint },
+			args.generate,
+		);
 	},
 };
