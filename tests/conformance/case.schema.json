@@ -66,7 +66,8 @@
 							"additionalProperties": false,
 							"properties": {
 								"value": {
-									"description": "The JSON of the parsed value. An object with only the key $match is a matcher."
+									"description": "The JSON of the parsed value. An object with only the key $match is a matcher.",
+									"$ref": "#/$defs/value"
 								}
 							}
 						},
@@ -93,12 +94,25 @@
 			"properties": {
 				"code": {
 					"type": "string",
-					"pattern": "^[a-z]+(_[a-z]+)*$"
+					"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
 				},
 				"path": {
 					"description": "Where: the keys and list indexes from the input; [] for the input itself.",
 					"type": "array",
 					"items": { "type": ["string", "integer"] }
+				}
+			}
+		},
+		"value": {
+			"description": "Any JSON value, in which an object with the key $match is one of the matchers.",
+			"if": { "type": "object", "required": ["$match"] },
+			"then": { "$ref": "#/$defs/matcher" },
+			"else": {
+				"if": { "type": "array" },
+				"then": { "items": { "$ref": "#/$defs/value" } },
+				"else": {
+					"if": { "type": "object" },
+					"then": { "additionalProperties": { "$ref": "#/$defs/value" } }
 				}
 			}
 		},

@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import Compile from "typebox/compile";
+import type { IssueCode } from "../../src/core/parse/types/parse.interface";
 
 export const ROOT = resolve(import.meta.dir, "../..");
 export const DIR = import.meta.dir;
@@ -290,21 +291,23 @@ export function outcomeDifference(
 	return `issues differ; missing: ${missing.join(" ") || "none"}; unexpected: ${extra.join(" ") || "none"}`;
 }
 
-/** The codes an `Issue` can have, read from the `IssueCode` type of `@afora/core` (its source of truth). */
-export async function issueCodesOfCore(): Promise<string[]> {
-	const source = await Bun.file(
-		join(ROOT, "src/core/parse/types/parse.interface.ts"),
-	).text();
-	const declaration = /export type IssueCode =([^;]*);/.exec(source)?.[1];
-	if (!declaration)
-		throw new Error("IssueCode not found in parse.interface.ts");
-	const withoutComments = declaration
-		.replace(/\/\*[\s\S]*?\*\//g, "")
-		.replace(/\/\/.*$/gm, "");
-	return [...withoutComments.matchAll(/"([a-z_]+)"/g)].map(
-		(match) => match[1] as string,
-	);
-}
+/**
+ * Every `IssueCode` of `@afora/core`. The type of the record makes `bun check`
+ * fail when a code is added to the core and not here, or removed from it and
+ * not from here.
+ */
+const ISSUE_CODE_MAP: Record<IssueCode, true> = {
+	required: true,
+	invalid_type: true,
+	invalid_value: true,
+	undeclared_key: true,
+	too_few_items: true,
+	too_many_items: true,
+	not_record: true,
+};
+
+/** The codes an `Issue` can have. */
+export const issueCodesOfCore = (): string[] => Object.keys(ISSUE_CODE_MAP);
 
 /** The codes of `codes` that no case of the groups other than `records` expects. */
 export function uncoveredCodes(

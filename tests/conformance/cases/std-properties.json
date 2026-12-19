@@ -290,6 +290,149 @@
 			}
 		},
 		{
+			"id": "std/id/uuid-v4",
+			"description": "Only a UUID v7 is an id: a v4 is rejected.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IdBox",
+			"input": {
+				"value": "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/id/uppercase-v7-is-lowercased",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IdBox",
+			"input": {
+				"value": "019B0000-0000-7000-8000-00000000000A"
+			},
+			"expect": {
+				"value": {
+					"value": "019b0000-0000-7000-8000-00000000000a"
+				}
+			}
+		},
+		{
+			"id": "std/with-min-max/counts-code-points-not-utf16-units",
+			"description": "Four code points, eight UTF-16 units: max 4 holds.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedTextBox",
+			"input": {
+				"value": "😀😀😀😀"
+			},
+			"expect": {
+				"value": {
+					"value": "😀😀😀😀"
+				}
+			}
+		},
+		{
+			"id": "std/with-min-max/counts-code-points-too-many",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedTextBox",
+			"input": {
+				"value": "😀😀😀😀😀"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/with-min-max/one-code-point-is-too-short",
+			"description": "One code point, two UTF-16 units: min 2 does not hold.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedTextBox",
+			"input": {
+				"value": "😀"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/with-min-max/counts-code-points-not-graphemes",
+			"description": "e and a combining accent: one grapheme, two code points, so min 2 holds.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedTextBox",
+			"input": {
+				"value": "é"
+			},
+			"expect": {
+				"value": {
+					"value": "é"
+				}
+			}
+		},
+		{
+			"id": "std/slug/folds-accents",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "SlugBox",
+			"input": {
+				"value": "Olá Mundo!"
+			},
+			"expect": {
+				"value": {
+					"value": "ola-mundo"
+				}
+			}
+		},
+		{
+			"id": "std/slug/folds-several-accents",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "SlugBox",
+			"input": {
+				"value": "Ünïcödé  Crème"
+			},
+			"expect": {
+				"value": {
+					"value": "unicode-creme"
+				}
+			}
+		},
+		{
+			"id": "std/slug/nothing-left-after-folding",
+			"description": "A value with no letter or digit of the Latin alphabet gives an empty slug, which is rejected.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "SlugBox",
+			"input": {
+				"value": "日本語"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
 			"id": "std/string/keeps-spaces",
 			"specFile": "specs/std.afora.json",
 			"operation": "parse",

@@ -793,6 +793,721 @@
 					}
 				]
 			}
+		},
+		{
+			"id": "blueprint/limit/stops-at-100-issues",
+			"description": "A parse gives the first 100 issues found, in order, and stops.",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Counts",
+			"input": {
+				"xs": [
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x",
+					"x"
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["xs", 0]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 1]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 2]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 3]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 4]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 5]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 6]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 7]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 8]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 9]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 10]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 11]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 12]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 13]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 14]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 15]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 16]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 17]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 18]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 19]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 20]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 21]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 22]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 23]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 24]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 25]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 26]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 27]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 28]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 29]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 30]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 31]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 32]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 33]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 34]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 35]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 36]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 37]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 38]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 39]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 40]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 41]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 42]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 43]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 44]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 45]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 46]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 47]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 48]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 49]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 50]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 51]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 52]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 53]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 54]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 55]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 56]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 57]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 58]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 59]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 60]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 61]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 62]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 63]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 64]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 65]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 66]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 67]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 68]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 69]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 70]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 71]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 72]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 73]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 74]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 75]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 76]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 77]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 78]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 79]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 80]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 81]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 82]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 83]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 84]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 85]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 86]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 87]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 88]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 89]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 90]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 91]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 92]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 93]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 94]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 95]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 96]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 97]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 98]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["xs", 99]
+					}
+				]
+			}
 		}
 	]
 }

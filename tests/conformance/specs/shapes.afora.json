@@ -15,6 +15,7 @@
 				}
 			}
 		},
+		"Counts": { "fields": { "xs": "integer[]" } },
 		"Tags": { "fields": { "tags": "string[]" } },
 		"Profile": {
 			"fields": {

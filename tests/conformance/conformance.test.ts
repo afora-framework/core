@@ -50,6 +50,47 @@ describe("the case format", () => {
 		).not.toEqual([]); // a message is not part of an expected issue
 	});
 
+	test("a matcher the format does not have is reported, at any depth (#297)", () => {
+		const file = (value: unknown) => ({
+			format: 1,
+			group: "blueprints",
+			cases: [
+				{
+					id: "a",
+					spec: { version: 1 },
+					operation: "parse",
+					target: "T",
+					expect: { value },
+				},
+			],
+		});
+		expect(schemaErrors(file({ $match: "uuid" }))).toEqual([]);
+		expect(
+			schemaErrors(file({ a: [{ b: { $match: "isoDateTime" } }] })),
+		).toEqual([]);
+		expect(schemaErrors(file({ $match: "uuidd" }))).not.toEqual([]);
+		expect(schemaErrors(file({ a: [{ b: { $match: "nope" } }] }))).not.toEqual(
+			[],
+		);
+	});
+
+	test("an issue code may have digits (#297)", () => {
+		const file = {
+			format: 1,
+			group: "blueprints",
+			cases: [
+				{
+					id: "a",
+					spec: { version: 1 },
+					operation: "parse",
+					target: "T",
+					expect: { issues: [{ code: "too_deep_2", path: [] }] },
+				},
+			],
+		};
+		expect(schemaErrors(file)).toEqual([]);
+	});
+
 	test("case ids are unique (#297)", () => {
 		const ids = files.flatMap((file) => file.cases.map((item) => item.id));
 		expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
@@ -71,13 +112,13 @@ for (const file of files) {
 
 describe("coverage of the issue codes", () => {
 	test("every IssueCode of @afora/core has a case in the std properties or blueprints groups (#297)", async () => {
-		const codes = await issueCodesOfCore();
+		const codes = issueCodesOfCore();
 		expect(codes.length).toBeGreaterThan(0);
 		expect(uncoveredCodes(codes, files)).toEqual([]);
 	});
 
 	test("the check fails for a code that has no case (#297)", async () => {
-		const codes = await issueCodesOfCore();
+		const codes = issueCodesOfCore();
 		const without = (code: string): CaseFile[] =>
 			files.map((file) => ({
 				...file,
@@ -96,7 +137,7 @@ describe("coverage of the issue codes", () => {
 	});
 
 	test("a case names only codes that @afora/core has (#297)", async () => {
-		const codes = new Set(await issueCodesOfCore());
+		const codes = new Set(issueCodesOfCore());
 		const unknown = files.flatMap((file) =>
 			file.cases.flatMap((item) =>
 				"issues" in item.expect

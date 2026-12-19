@@ -26,7 +26,7 @@ The groups that are not covered need operations that run a use case against the 
 
 Two properties are left out of `std-properties`: `file`, whose value is a file and not JSON, and `schema`, which a spec cannot use because it needs a TypeBox schema.
 
-Every `code` of an issue that a property or a blueprint can give is covered at least once. The test does not keep a list of them: it reads the `IssueCode` type of `@afora/core` (`src/core/parse/types/parse.interface.ts`) and fails for a code that no case of `std-properties` or `blueprints` expects, so a code added to the core needs a case in the same change.
+Every `code` of an issue that a property or a blueprint can give is covered at least once. The runner holds them as a `Record<IssueCode, true>`, so `bun check` fails when a code is added to the core or removed from it and not here, and a test fails for a code that no case of `std-properties` or `blueprints` expects: a code added to the core needs a case in the same change.
 
 ## The files
 
@@ -93,13 +93,19 @@ The data is JSON, and nothing in it depends on a language.
   | `uuid`        | a UUID in its text form                                              |
   | `isoDateTime` | an RFC 3339 date and time                                            |
 
-  A case that expects an object whose only key is `$match` as data cannot be written in format 1.
+  A case that expects an object whose only key is `$match` as data cannot be written in format 1. The schema checks the matchers at any depth of `value`.
 - **Objects and arrays.** An object is equal when it has the same keys with equal values, in any order of keys. An array is equal when its items are equal, in order.
 - **Issues.** An expected issue is its `code` and its `path`: the keys and indexes from the input, `[]` for the input itself. The `message` and the `source` of an issue are not compared, since they are words. The issues of an outcome are compared as a set of `(code, path)`: their order does not count, and an issue that is repeated counts once. Every expected issue must be in the outcome and the outcome has no other.
+- **At most 100 issues.** A parse gives the first 100 issues it finds, in order, and stops ([Standard Schema](standard-schema.md)). A case with more problems than that lists the first 100, and the runner compares them as any others, so a runner that does not stop at 100 must cut its issues in the order the core finds them before it compares. `blueprint/limit/stops-at-100-issues` is the case.
+- **Text.** The length of a string, for `min` and `max`, is counted in code points: not UTF-16 units (one emoji is 1) and not graphemes (`e` and a combining accent are 2). A slug folds accents (`Olá Mundo!` is `ola-mundo`). A runner in a language whose strings are UTF-8 or UTF-16 counts as the cases say.
 
 ## Another runner
 
 A runner in another language reads the case files, builds what the spec declares and, for each case, parses `input` with the `target` and compares as above. What it needs is a parser that gives the same value and the same `(code, path)` as `@afora/core` for the specs of the suite; it need not generate TypeScript. It can skip a group it does not implement, and say so.
+
+## How the format grows
+
+New operations and new groups are added within `format` 1, with a new value of `operation` and of `group` in the schema. A runner that meets an `operation` it does not know skips the case and reports it as skipped, never as passed. `format` changes only when the meaning of a key that exists changes, and a runner that does not know the `format` of a file does not run it.
 
 ## Adding a case
 
