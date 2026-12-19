@@ -1,6 +1,8 @@
 # Deliveries
 
-An event stored with [`outboxEvents`](recipes/outbox.md) is a row in your database until something hands it to its publisher. `app.deliveries` does that: it claims each stored delivery, runs it, tries again when it fails, gives up when it cannot succeed and removes it once it is old.
+An event stored with [`outboxEvents`](recipes/outbox.md) is a row in your database until something hands it to its publisher. `app.deliveries` does that: it claims each stored delivery, runs it, tries again when it fails, and removes it some days after it was delivered. One that keeps failing stays stored until you decide what to do with it.
+
+You need it only for events stored that way. When losing an event now and then is fine, [`publishEvents`](commands.md#event-policies) publishes right after the commit, with nothing to store or run.
 
 It is experimental: import from `@afora/core/experimental`, whose exports may change in any release (see [API tiers](api-tiers.md)).
 
@@ -23,7 +25,9 @@ export const App = applicationOf({
 });
 ```
 
-`Deliveries` belongs to no tenant: it holds the events of all of them, and the `scope` of your other repositories ([Tenants](repositories.md#tenants)) does not limit a read of it. A use case that depends on it reads the payloads of every tenant, so keep it to the code that runs the application.
+The provider has to keep versions for the deliveries to run, and to have transactions for `outboxEvents` to store them: `inMemoryProvider` and `@afora/drizzle` have both, and `@afora/dynamodb` has no transactions.
+
+`Deliveries` belongs to no tenant and cannot have a `scope`: it holds the events of all of them, and the `scope` of your other repositories ([Tenants](repositories.md#tenants)) does not limit a read of it. A use case that depends on it reads the payloads of every tenant, so keep it to the code that runs the application.
 
 The table is created and migrated like that of any entity. The engine reads it through one index, `DeliveryIndexes` (`queue` and `status`, in the order of `dueAt`), and never by a scan. With `@afora/drizzle`, give the index to the table: `drizzleTableOf(Delivery, { dialect, indexes: DeliveryIndexes })`.
 
@@ -124,7 +128,7 @@ Give it in `delivery: { repository, queues }`. **To rename a queue**, declare th
 
 ## Keys and retention
 
-A delivery that is done is kept for `retention`, 7 days by default, one day at least and 100 years at most, then removed. A delivery stored with a `key` is stored once for as long as the row exists. A dead one exists until you `discard` it, so its key is held until then. The key of `info.deliveries.write` is global, one for the whole application: with [tenants](repositories.md#tenants), make the tenant a part of it (`` `${projectId}:${orderId}` ``). The repository of `delivery` cannot have a `scope`, as it holds the deliveries of every tenant.
+A delivery that is done is kept for `retention`, 7 days by default, one day at least and 100 years at most, then removed. A delivery stored with a `key` is stored once for as long as the row exists. A dead one exists until you `discard` it, so its key is held until then. The key of `info.deliveries.write` is global, one for the whole application: with [tenants](repositories.md#tenants), make the tenant a part of it (`` `${projectId}:${orderId}` ``).
 
 ## What you can see
 

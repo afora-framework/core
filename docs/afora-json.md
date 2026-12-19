@@ -33,7 +33,7 @@ While you work, `afora dev --run "<command>"` does steps 2 and 3 on each change 
 
 ## What you can leave out
 
-What the declarations already say does not have to be written again. `check`, `generate`, the MCP tools and the functions of `@afora/codegen` fill it in before they read the spec, and the file stays as you wrote it:
+What the declarations already say does not have to be written again. `check`, `generate`, the MCP tools and the functions of `@afora/codegen` fill it in when they read the spec, and the file stays as you wrote it. Write a value out when you want it fixed, such as the commands of a public API, whose names are in its paths:
 
 ```json afora
 {
@@ -75,7 +75,7 @@ What the declarations already say does not have to be written again. `check`, `g
 
 - **What you write wins.** A value in the file is never changed or completed: a repository with `actions` has those and no others. A spec that was valid in 27.1 derives nothing and generates the same code.
 - **An output with no `commands` serves every use case of the spec that no command holds,** except one that others call and that has no `route`. It serves nothing else: not a command the spec declares, and not a use case of a spec it extends. To choose what is served, list `commands`. So removing a declared command may publish the use cases it held.
-- **Read the notes.** They come beside the warnings, in the command line, in the answers of the MCP tools and in the receipt: `served_without_access` is a use case that such an output serves with no `access`, so nothing checks who calls it. Every one with no `access` is told: each on its own when some use case of the spec, or of one it extends, declares an `access`, or a sink has `options.auth`; else once, on the output, naming them all. `"access": { "public": true }` says it is meant, and silences it. The others say what is not served ([notes](reference/spec-issue-codes.md#notes)).
+- **Read the notes.** They come beside the warnings, in the command line, in the answers of the MCP tools and in the receipt. `served_without_access` names each use case such an output serves with no `access`, so nothing checks who calls it; `"access": { "public": true }` says it is meant, and silences it. When nothing in the spec speaks of access or auth, there is one note on the output, naming them all. The other notes are mostly about what is not served ([Notes](reference/spec-issue-codes.md#notes)).
 - **Some `actions` have to be written.** Code does not show which methods it calls, so a repository that a use case in code or with a `run` step depends on lists its `actions`, and so does one that nothing uses (`invalid_option` at its `actions`).
 - **Listing a derived command of a spec you extend** serves what that spec gains later. Its operations with no `access` are noted in your spec too, where the output lists the command.
 - **The names are public.** With no `route`, the path of an operation has the name of its command and its own (`/post-commands/get-post`), and renaming a use case or an entity moves it. Give a `route`, or declare the command, to keep it.
@@ -328,7 +328,7 @@ A command's `events` can name an event policy of the catalog with JSON options, 
 
 `realtime.ts` exports the publisher, any object with a `publish(topic, event)` method, such as `export const hub = wsHub();` of [`@afora/ws`](../packages/ws/README.md), whose `{ "sink": "websocket" }` serves the operations and the subscriptions (`--stages ./stages.ts`, a local module with `export { stages } from "@afora/ws";`). The generated application gets `publishers: { realtime: hub }`, and a spec that extends this one can name `realtime` too. The validator makes a built-in policy with its options, so what it would throw is an `invalid_event_policy_options` issue; a name outside the catalog is `unknown_event_policy`, a `publisher` that is not a key of `publishers` (own or inherited) `unknown_publisher`, and a publisher that is not an import `invalid_import`. Extraction needs `publishers.<key>` in `imports`.
 
-`outboxEvents` (experimental) stores the events in the transaction of the command, to be published later. It needs `"transaction": true` on the command (`policy_requires_transaction`) and the top-level `delivery` (`missing_delivery`):
+`outboxEvents` (experimental) stores the events in the transaction of the command, to be published later by [`app.deliveries`](deliveries.md), which the application has to run. Use it when an event must not be lost; `publishEvents` is simpler when it may be. It needs `"transaction": true` on the command (`policy_requires_transaction`) and the top-level `delivery` (`missing_delivery`):
 
 ```json
 {
@@ -535,7 +535,7 @@ A repository whose rows belong to many tenants names, in `scope`, the key of its
 }
 ```
 
-Every read gives only the rows of the tenant of the call, `create` fills the key, a write never reaches the row of another tenant, and a unique key holds inside each tenant. The tenant comes from the context of the use case, which a route fills from the caller with `"access": { "context": { "site": "claims.site" } }`, and the command that holds the use case declares the same key in its `context` for the calls made in process (`App.commands.Site.run`); over HTTP `access.context` is enough.
+Every read gives only the rows of the tenant of the call, `create` fills the key, a write never reaches the row of another tenant, and a unique key holds inside each tenant. The tenant comes from the context of the use case, which a route fills from the caller with `"access": { "context": { "site": "claims.site" } }`. A call made in process gives it in its options (`{ context: { site } }` of `App.commands.Site.run`); a command that declares a `context` has the key in it too.
 
 Take the tenant from the token. A sink can also give a context key from a header (`"context": { "headers": { "site": "x-site" } }`), and then whoever sends the request chooses the tenant: an operation that reaches a scoped repository so, with no `access.context` for the key, gets the warning `tenant_from_header`. It is right only behind a gateway that always sets the header.
 

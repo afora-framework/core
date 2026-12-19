@@ -1,6 +1,8 @@
 # Conformance suite
 
-What an `afora.json` means is defined by what `@afora/core` and `@afora/codegen` do with it. The conformance suite writes part of that down as data: each case is a JSON document that says "this spec, with this input, gives this value or these issues". A change in behavior that a case covers fails CI until the case is updated on purpose, and another tool, in any language, can read the same files and check that it reads a spec as afora does.
+The conformance suite writes down, as data, part of what an `afora.json` means: each case is a JSON document that says "this spec, with this input, gives this value or these issues". It is for whoever changes what a spec gives, or writes a tool that reads one. A change in behavior that a case covers fails CI until the case is updated on purpose, and a tool in any language can read the same files and check that it reads a spec as afora does.
+
+To test an application of your own you do not need it: see [Testing an application](testing.md).
 
 The suite lives in `tests/conformance/`. Its runner is TypeScript: it generates the application of each spec with `@afora/codegen`, runs the operation of each case against it, and compares the outcome.
 
@@ -8,7 +10,7 @@ The suite lives in `tests/conformance/`. Its runner is TypeScript: it generates 
 bun run test:conformance
 ```
 
-CI runs it with the unit tests. It takes well under a second.
+CI runs it too.
 
 ## What is covered
 

@@ -298,7 +298,7 @@ bunx afora diagram src/domain/application.ts#App --format plantuml --out entitie
 
 ### afora init
 
-Sets up an agent for the project in the current directory: the MCP entry of its client, a short block of instructions, an `afora:check` script, and the packages of afora. `bunx @afora/cli init` (or `npx @afora/cli init`) runs it in a project that has none of them, an empty directory included.
+Sets up an agent for the project in the current directory: the MCP entry of its client, a short block of instructions, an `afora:check` script, and the packages of afora. `bunx @afora/cli init` (or `npx @afora/cli init`) runs it in a project that has none of them, an empty directory included. It installs from the network unless you pass `--no-install`, and `--dry-run` shows everything first. To start from a tested project instead, use [`create-afora`](#start-a-project-create-afora).
 
 | `--agent` | Detected from | MCP entry | Instructions |
 | --- | --- | --- | --- |
@@ -398,9 +398,9 @@ Any MCP client that starts a stdio server takes the same command and arguments; 
 | `afora_spec_write`    | Replaces the whole spec, validated first; `generate: true` as above.                                                                                                                                                           |
 | `afora_generate`      | `dryRun: true` returns the files; otherwise writes them, then runs `tsc --noEmit -p <project>` of the project's `node_modules/typescript` when there is a `tsconfig.json`, and returns the diagnostics of the generated files. |
 | `afora_diagram`       | A diagram of the project as Mermaid or PlantUML text (`view`: `entities`, `operations` or `events`), from `afora.json` or the application; an invalid `afora.json` gives its issues. Writes nothing.                           |
-| `afora_docs`          | The documentation of the installed version: the list of pages, a page by `name`, or the pages that contain a `search` term. Only the pages packaged with the server can be read.                                               |
+| `afora_docs`          | The documentation of the installed version: with `need`, a rule and an `afora.json` fragment for one thing to do; a page or a section by `name`; the pages that contain a `search` term; or the list of pages. Only the pages packaged with the server can be read. |
 
-Three resources are available as well: `afora://spec/schema` (the JSON Schema of `afora.json`), `afora://catalog` and `afora://spec/guide` (a short guide for the agent). The [mcp README](../packages/mcp/README.md) has the details of each tool and of what the server runs.
+Three resources are available as well: `afora://spec/schema` (the JSON Schema of `afora.json`), `afora://catalog` and `afora://spec/guide` (a short guide for the agent), and two prompts, `afora:new` and `afora:change`. The [mcp README](../packages/mcp/README.md) has the details of each tool and of what the server runs.
 
 ### afora --version
 

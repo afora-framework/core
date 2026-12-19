@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.1 — 2026-12-19
 
-- `afora dev` prints the warnings and the notes of the spec, as `warning` events with `--json`, when they change (#466). See the [root CHANGELOG](../../CHANGELOG.md).
-- `afora init` detects the client from the files of the project, sets up Codex (`--agent codex`), and installs the packages of afora the project lacks, unless `--no-install`. `bunx @afora/cli init` runs it in a project that has none. See the [root CHANGELOG](../../CHANGELOG.md).
-- Scripts that call `afora init` now use the network and may change `package.json` and the lockfile, and a failed install exits `1`. `--no-install` keeps what it did before. A later run completes an install that failed or was skipped. On Windows, the package manager is looked for on the `PATH` alone.
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- **`afora init` installs the packages of afora the project lacks.** A script that calls it now uses the network, may change `package.json` and the lockfile, and gets exit `1` when the install fails. `--no-install` keeps what it did before, and a later run completes an install that failed or was skipped. On Windows, the package manager is looked for on the `PATH` alone.
+- `afora init` finds the client by the files of the project, and sets up Codex (`--agent codex`). `bunx @afora/cli init` runs it in a project that has no afora yet.
+- `afora dev` prints the warnings and the notes of the spec when they change, as `warning` events with `--json` (#466).
 
 ## 27.1.0-rc.1 — 2026-12-15
 
