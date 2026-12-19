@@ -837,7 +837,7 @@ describe("repositories", () => {
 			},
 			repositories: {
 				...blogSpec.repositories,
-				Holders: { entity: "Holder", actions: ["findById"] },
+				Holders: { entity: "Holder", actions: ["findById"], relations: [] },
 			},
 		});
 		expectIssue(deep, "missing_relation", "repositories.Holders.relations");

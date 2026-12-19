@@ -71,7 +71,10 @@ export const aforaDiagramTool: ToolDefinition = {
 		}
 		const spec = source === "app" ? undefined : await readSpec(project);
 		if (spec) {
-			const { issues, extended } = await validateInProject(project, spec);
+			const { issues, extended, complete } = await validateInProject(
+				project,
+				spec,
+			);
 			if (issues.length > 0) {
 				return {
 					source: "file",
@@ -83,7 +86,7 @@ export const aforaDiagramTool: ToolDefinition = {
 				source: "file",
 				view,
 				format,
-				diagram: diagramOf(spec, { view, format, extended }),
+				diagram: diagramOf(complete, { view, format, extended }),
 			};
 		}
 		if (source === "file") {

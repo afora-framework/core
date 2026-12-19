@@ -55,7 +55,7 @@ export interface Receipt {
 	readonly masked?: readonly string[];
 	/** The warnings that remain, as `code at path`; their messages are in `warnings`. */
 	readonly warnings?: readonly string[];
-	/** What `afora_project` notes of the outputs, and operations with no `owner` beside others of their entity that have one. */
+	/** What `afora_project` notes of the outputs, operations with no `owner` beside others of their entity that have one, and the notes on the derived commands, as `code at path`. */
 	readonly notes?: readonly string[];
 	/** `"done"`, or the one next step. */
 	readonly next: string;
@@ -71,9 +71,11 @@ export interface WriteOutcome {
 	/** What was generated; absent when no code was. */
 	readonly generated?: {
 		readonly spec: Spec;
-		/** What `spec` extends, loaded. */
+		/** What `spec` extends, loaded; both complete. */
 		readonly extended: Readonly<Record<string, ResolvedSpec>>;
 		readonly warnings: readonly SpecIssue[];
+		/** What `deriveSpec` notes of the commands it derived. */
+		readonly notes?: readonly SpecIssue[];
 		readonly typecheck: TypecheckResult;
 	};
 }
@@ -269,6 +271,12 @@ function ownerNotes(spec: Json, routes: readonly ReceiptRoute[]): string[] {
 		);
 }
 
+/** The notes on derived commands that leave nothing to decide: they say what is not served. */
+const TOLD: ReadonlySet<string> = new Set([
+	"command_not_served",
+	"internal_use_case",
+]);
+
 /** The operations the outputs of `view` serve, with what the spec declares of each. */
 function routesOf(spec: Json, view: ReturnType<typeof projectViewOfSpec>) {
 	const ownerOf = (id: string): { owner?: string } => {
@@ -324,10 +332,16 @@ export function receiptOf(outcome: WriteOutcome): Receipt {
 	const view = viewWith(commands);
 	const routes = routesOf(spec, view);
 	const owners = ownerNotes(spec, routes);
-	const notes = [...view.notes, ...owners];
+	const derived = outcome.generated.notes ?? [];
+	const notes = [
+		...view.notes,
+		...owners,
+		...derived.map(({ code, path }) => `${code} at ${path.join(".")}`),
+	];
 	// A command no output serves is only told: the notes of the served ones ask for a look.
 	const toReview =
 		warnings.length + owners.length > 0 ||
+		derived.some(({ code }) => !TOLD.has(code)) ||
 		viewWith(commands.filter(([name]) => served.has(name))).notes.length > 0;
 	const properties = isObject(spec.properties) ? spec.properties : {};
 	const stored = new Set(

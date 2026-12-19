@@ -23,6 +23,7 @@ import {
 	issuesResult,
 	type Json,
 	json,
+	notesResult,
 	SPEC_PATH_DESCRIPTION,
 	type ToolDefinition,
 } from "./shared";
@@ -49,13 +50,10 @@ export async function generateSpecFile(
 			`There is no ${file.path} to generate from. Create it with afora_spec_write or afora_spec_upsert.`,
 		);
 	}
-	const { extended, issues, warnings } = await validateInProject(
-		project,
-		spec,
-		file,
-	);
+	const checked = await validateInProject(project, spec, file);
+	const { complete, extended, issues, warnings, notes } = checked;
 	if (issues.length > 0)
-		return { result: { generated: false, ...checkedResult(issues, warnings) } };
+		return { result: { generated: false, ...checkedResult(issues, checked) } };
 	// The output.dir of a spec is relative to its own directory.
 	const home = dirname(file.path);
 	// The remotes from their pin only: no MCP tool reads the network.
@@ -76,7 +74,7 @@ export async function generateSpecFile(
 	);
 	let files: ReturnType<typeof generate>;
 	try {
-		files = generate(spec, extended, {
+		files = generate(complete, extended, {
 			...(await codegenOptionsOf(project)),
 			remotes: pinned.documents,
 		}).map((generated) =>
@@ -101,6 +99,7 @@ export async function generateSpecFile(
 				generated: true,
 				dryRun: true,
 				warnings,
+				...notesResult(notes),
 				files,
 				wouldRemove: preview.removed,
 				refused: preview.refused,
@@ -129,13 +128,14 @@ export async function generateSpecFile(
 		result: {
 			generated: true,
 			warnings,
+			...notesResult(notes),
 			written: result.written,
 			unchanged: result.unchanged,
 			removed: result.removed,
 			typecheck: check,
 			...(skipped.length > 0 ? { skipped } : {}),
 		},
-		generated: { spec, extended, warnings, typecheck: check },
+		generated: { spec: complete, extended, warnings, notes, typecheck: check },
 	};
 }
 

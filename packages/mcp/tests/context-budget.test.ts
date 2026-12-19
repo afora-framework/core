@@ -21,7 +21,9 @@ const BUDGET = {
 		// read the catalog by section instead of whole, which saves far more.
 		afora_catalog: 230,
 		afora_schema: 140,
-		afora_spec_read: 140,
+		// Raised from 140 on purpose: `derived` (#466) shows what a spec leaves out,
+		// which is about a sixth of it, when an agent has to see it.
+		afora_spec_read: 170,
 		afora_project: 275,
 		afora_extract: 220,
 		afora_spec_validate: 240,
@@ -61,20 +63,24 @@ const BUDGET = {
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).
-	totalTools: 2_710,
+	// Raised from 2_710 with `derived` of afora_spec_read (#466).
+	totalTools: 2_740,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).
-	firstCall: 10_820,
+	// Raised from 10_820 with `derived` of afora_spec_read (#466).
+	firstCall: 10_850,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
 	// Raised from 4_490 with the list of cards in the guide (#465).
-	leanCall: 4_780,
+	// Raised from 4_780 with `derived` of afora_spec_read (#466).
+	leanCall: 4_810,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
-	leanCallWithApp: 4_820,
+	// Raised from 4_820 with `derived` of afora_spec_read (#466).
+	leanCallWithApp: 4_850,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -202,7 +208,8 @@ const SAMPLE_BUDGET = {
 	// Lowered from 14_300 with the catalog (#464).
 	// Raised from 11_000 with the scope of a repository (#352).
 	// Raised from 11_020 with the list of cards in the guide (#465).
-	leanCallWithCatalog: 11_310,
+	// Raised from 11_310 with `derived` of afora_spec_read (#466).
+	leanCallWithCatalog: 11_335,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

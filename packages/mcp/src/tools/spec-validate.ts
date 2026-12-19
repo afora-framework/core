@@ -33,8 +33,8 @@ export const aforaSpecValidateTool: ToolDefinition = {
 	readOnly: true,
 	async handle(args, project) {
 		if (typeof args.spec === "object" && args.spec !== null) {
-			const { issues, warnings } = await validateInProject(project, args.spec);
-			return checkedResult(issues, warnings);
+			const checked = await validateInProject(project, args.spec);
+			return checkedResult(checked.issues, checked);
 		}
 		const file = await targetSpec(project, args.spec);
 		const spec = await readSpec(project, file);
@@ -43,10 +43,10 @@ export const aforaSpecValidateTool: ToolDefinition = {
 				`There is no ${file.path} to validate; pass \`spec\`.`,
 			);
 		}
-		const { issues, warnings } = await validateInProject(project, spec, file);
+		const checked = await validateInProject(project, spec, file);
 		return checkedResult(
-			[...issues, ...(await dependentIssues(project, file))],
-			warnings,
+			[...checked.issues, ...(await dependentIssues(project, file))],
+			checked,
 		);
 	},
 };

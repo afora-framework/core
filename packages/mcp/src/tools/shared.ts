@@ -61,9 +61,22 @@ export function issuesResult(issues: SpecIssue[]) {
 	return { valid: issues.length === 0, issues };
 }
 
-/** The issues and, beside them, the warnings: advice that leaves `valid` as it is. */
-export function checkedResult(issues: SpecIssue[], warnings: SpecIssue[]) {
-	return { ...issuesResult(issues), warnings };
+/** The `notes` on what was derived, when there are any. */
+export const notesResult = (notes: readonly SpecIssue[]) =>
+	notes.length > 0 ? { notes } : {};
+
+/** The issues and, beside them, the warnings and the notes: advice that leaves `valid` as it is. */
+export function checkedResult(
+	issues: SpecIssue[],
+	{
+		warnings,
+		notes,
+	}: {
+		readonly warnings: readonly SpecIssue[];
+		readonly notes: readonly SpecIssue[];
+	},
+) {
+	return { ...issuesResult(issues), warnings, ...notesResult(notes) };
 }
 
 /** The spec to work on: the file, else the one extracted from the configured application, else an empty one. */
