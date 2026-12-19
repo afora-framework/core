@@ -427,11 +427,33 @@ type EntityResponse<Repository, Options> = {
 	readonly [Key in AsOf<Options>]: EntityOf<Repository>;
 };
 
+/** The context a repository with a `scope` needs: its context key, as the field of its entity. */
+type ScopeContext<Repository> = Repository extends {
+	readonly scope: {
+		readonly key: infer Key extends string;
+		readonly context: infer Name extends string;
+	};
+}
+	? { readonly [Context in Name]: FieldAt<Props<Repository>, Key> }
+	: undefined;
+
+/** The key of the entity a `scope` fills, which no input takes. */
+type ScopeKeyOf<Repository> = Repository extends {
+	readonly scope: { readonly key: infer Key };
+}
+	? Key
+	: never;
+
 type OwnerContext<Repository, Options> = Options extends {
 	readonly owner: { readonly context: infer Key extends string };
 }
-	? { readonly [Name in Key]: IdField<Repository> }
-	: undefined;
+	? {
+			readonly [Name in Key]: IdField<Repository>;
+		} & (ScopeContext<Repository> extends infer Scope extends
+			IBlueprintCollection
+			? Scope
+			: unknown)
+	: ScopeContext<Repository>;
 
 /** The keys the option `where` of `list` names. */
 type WhereKeys<Options> = Options extends {
@@ -479,7 +501,10 @@ type VersionKey<Repository> =
 type CreateInput<Repository, Options> = {
 	readonly [Key in KeyOf<Repository> as Key extends "id"
 		? NaturalIdKey<Repository>
-		: Key extends LeftOut<Options> | VersionKey<Repository>
+		: Key extends
+					| LeftOut<Options>
+					| VersionKey<Repository>
+					| ScopeKeyOf<Repository>
 			? never
 			: Props<Repository>[Key] extends AnyRepositoryEntity
 				? `${Key}Id`
@@ -518,7 +543,7 @@ type UpdateInput<Repository> = {
 		| "id"
 		| Exclude<
 				ChangeKey<Repository>,
-				SensitiveKey<Repository>
+				SensitiveKey<Repository> | ScopeKeyOf<Repository>
 		  > as Key extends "id"
 		? Key
 		: HoldsEntity<Props<Repository>[Key]> extends true
@@ -869,7 +894,8 @@ export type LoginMaker = <
 		readonly password: typeof StringProperty;
 	},
 	EntityResponse<Repository, Options> & TokenResponse<Options>,
-	{ readonly repository: Repository }
+	{ readonly repository: Repository },
+	ScopeContext<Repository>
 >;
 
 /** `refresh`: exchanges a refresh token of `login` for new tokens; needs `findById`. */
@@ -893,7 +919,8 @@ export type RefreshMaker = <Repository extends AnyRepository>(
 		readonly token: typeof StringProperty;
 		readonly refreshToken: typeof StringProperty;
 	},
-	{ readonly repository: Repository }
+	{ readonly repository: Repository },
+	ScopeContext<Repository>
 >;
 
 /**

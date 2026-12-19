@@ -473,9 +473,62 @@ await School.repositories.Courses.delete(course); // its modules (soft) and thei
 - The parents cannot form a cycle: a parent repository whose entity, or the entity of any repository above it, is the entity of the child throws `InvalidRepositoryDeclaration`, as do an unknown key, a key that does not hold a single value, a `repository` not made by `repositoryOf` and an `onDelete` other than `"cascade"` and `"restrict"`. A tree of one entity (a category with a `parentId`) is not covered: delete its branches in a use case written by hand.
 - The children are found through the application: its `delete` knows the registered repositories that declare it their parent, and only those. A registered child whose parent repository is not registered throws `UnregisteredRepositoryDependency`. A declaration called outside an application deletes only its own entity.
 - Within a command with `transaction: true`, the whole delete is one transaction: a failure anywhere rolls back the parent and every child. The children are then reached by the transaction of the command, so they need the provider of the parent; a child on another provider makes the command throw `InvalidCommandDeclaration` (`A transaction needs every repository to share one provider`). Without a transaction the restrictions are still checked before any write, but the writes run one after another, so a failure midway leaves the ones already done.
+- The children of a repository with a `scope` follow its tenant: see [Tenants](#tenants).
 - The cascade does not check who owns the children, as a foreign-key cascade does not: every child holding the parent is deleted (or restricts the delete), whoever owns it. An `owner` on the `delete` use case checks the parent only.
 - `restore` brings back only the entity it is given: the children a soft delete reached stay deleted, to be restored one by one (and a child its own repository removed for good is gone).
 - `describe()` gives the parents of each repository that declares some, `parents: { courseId: { repository: "Courses", onDelete: "cascade" } }`, so a child left out of a cascade can be seen; an `afora.json` writes them as `repositories.<Name>.parents` (see [afora.json](afora-json.md#parents)).
+
+## Tenants
+
+A repository of an application with many tenants declares the key that holds the tenant and the key of the context of the call that gives it. Every use case that depends on it then reads and writes the rows of its own tenant, whether it is written by hand, with steps or made from a standard use case:
+
+```ts
+import { blueprintOf, entityOf, repositoryOf, useCaseOf } from "@afora/core";
+
+class Entry extends entityOf(
+	blueprintOf((ctx) => ({ projectId: ctx.string, slug: ctx.string })),
+	{ unique: ["slug"] },
+) {}
+
+const Entries = repositoryOf({
+	entity: Entry,
+	actions: ["create", "findBySlug", "findMany", "update", "delete"],
+	scope: { key: "projectId", context: "projectId" },
+});
+
+class AddEntry extends useCaseOf({
+	name: "AddEntry",
+	blueprint: blueprintOf((ctx) => ({ slug: ctx.string })),
+	response: blueprintOf(() => ({ entry: Entry })),
+	context: blueprintOf((ctx) => ({ projectId: ctx.string })),
+	dependencies: { entries: Entries },
+}) {
+	override async execute() {
+		// projectId comes from the context; "home" is free in every other project.
+		const entry = await this.dependencies.entries.create(this.input);
+		return { entry };
+	}
+}
+
+await AddEntry.run({ slug: "home" }, { context: { projectId: "p1" } });
+```
+
+- **Reads** match `key = context value`, `findById` included: the row of another tenant is not found. So do `findBy<Key>`, `findManyBy<Key>`, `findMany`, `exists`, `count`, `findPage`, `findCursor` and `forEachPage`. A `where` that names the key only narrows: another tenant gives nothing.
+- **`create`** fills the key when the input leaves it out (its type makes it optional) and throws `TenantMismatch` for a different value. So does the `create` of `increment`.
+- **`update`, `delete`, `restore` and `increment`** throw `TenantMismatch` for a row of another tenant, by entity or by id, and change nothing. An `update` never moves a row: both the value written and the row stored must be of the tenant. The provider checks the stored row in the write itself. `TenantMismatch` (Repository layer) is a bug of the caller, and an output answers it with 500: look an id of a request up with `findById` first, as the standard use cases do, and answer that it is not found.
+- **Unique keys** hold inside each tenant, so `findBy<Key>` and the unique check need no composite key. `id` stays unique in the whole table.
+- **Relations** load inside the tenant: an entity cannot hold one of another tenant (`RepositoryEntityNotFound`, as for an id that does not exist).
+- **The use case** must declare the context key, as a required key: one that depends on a scoped repository, on a repository that holds one in its `relations`, or on a use case that does, throws `InvalidUseCaseDeclaration` without it. The [standard use cases](std-use-cases.md) declare it themselves, and their inputs do not take the key; their `restore` needs the action `exists`. The value is compared as it is, so give the context key the property of the entity key.
+- **Outside a call** (a declaration, `app.repositories.Entries`) there is no tenant, and every method but `explain` throws `RepositoryScopeRequired` instead of reading every row. Seed and inspect through a use case.
+- **Methods written by hand**, `this.provider` and `this.context` in a class that extends [`RepositoryOf`](#repositories), calls through `this`, use cases that call use cases, transactions and repositories given in `execute` or `replace` keep the tenant of the call. A fake given in place of a method answers what it was written to answer.
+- **A cascade** ([Parents](#parents)) from a parent scoped by the same context key reaches the children of its tenant. A parent the tenants share is not deleted while another tenant has children under it: the delete throws `TenantMismatch` with `onDelete: "cascade"` and `RepositoryDeleteRestricted` with `"restrict"`. Deleting the tenant itself (the key of the scope is the key of the parent) scopes the cascade by its id when the call has no tenant.
+- **`app.migrate`** works over the rows of every tenant, and each keeps its own. To scope a repository that already has rows, give them the key first (`fill`, `renamedFrom` or an `upgrade` step, then `app.migrate`): a row without it belongs to no tenant, so no read gives it.
+- **Expired records** are left out inside the tenant, and an expired row of another tenant is still of that tenant: `increment` does not replace it. Purging is up to the database, over every tenant.
+- **Indexes**: the key of the scope is a condition of every query, so start the indexes with it, `{ where: ["projectId", "type"] }`; `explain` counts it too. Without an index, a `findMany` with no `where` is a scan.
+
+`scope.key` is a required key of the entity holding a text or a number, not an identity key. Anything else throws `InvalidRepositoryDeclaration`, and so does a provider that does not say it keeps tenants apart (`capabilities.scopes`), when the repository is declared or when an application binds it; a provider made on start is checked by the first call. `inMemoryProvider` has it.
+
+A provider gets the tenant as `context.scope`, `{ key, value }`, and needs two things for `capabilities.scopes`: each key of `context.unique` but `id` is unique together with `scope.key`, and `update`, `remove` and `increment` throw `TenantMismatch` when the stored row has another `value`, checked in the write. Without `value` the work is over every tenant (`app.migrate`): only the unique keys apply. Reads need nothing, as `query.where` holds the condition; a provider must not add it, since a repository reads the row a write names by its `id` to refuse it.
 
 ## Indexes
 
@@ -619,6 +672,6 @@ declare function myProvider(): IRepositoryProvider; // the provider under test
 providerContract({ describe, it, expect }, () => myProvider());
 ```
 
-It checks `insert`, `findOne`, `findMany`, `update` (which also clears a value that is left out, as `restore` needs), `remove` and `count`; `RepositoryUniqueViolation` (soft-deleted rows keep their unique values) and `RepositoryEntityNotFound`; `where` equality, `in` and AND, and that a missing value matches no row; `orderBy`, `limit` and `offset`; `withDeleted`; that returned data is a copy; when the provider advertises `capabilities.transactions` (or with `{ transactions: true }`), commit, rollback, scoped-provider lifetime and nested savepoints; when it advertises `capabilities.keyset` (or with `{ keyset: true }`), `after`; when it advertises `capabilities.indexes` (or with `{ indexes: true }`), that a query given `index` (with `context.indexes`) answers what the same query without it does, on `findMany`, `count` and `findOne`; and, with `capabilities.expiry` (or `{ expiry: true }`), that `findOne`, `findMany`, `count` and reads after a position leave out rows whose `expiresAt` is at or before `now` (its table needs an `expiresAt` column), that a row without one never expires, that `withExpired` gives them back and that unique keys still count them. Likewise, `capabilities.versioning` (`{ versioning: true }`) runs the cases of `expectedVersion` (a stale version conflicts, two updates with the same one give exactly one conflict, no `expectedVersion` changes nothing), and `capabilities.atomic` (`{ atomic: true }`) those of `increment` (concurrent increments sum up, a missing id with and without `create`, concurrent creates, soft-deleted rows, and an increment of `version` making an update with the old one conflict). The rows of these cases use the columns `version` and `visits` (numbers). `capabilities.generatedIds` (`{ generatedIds: true }`) runs the cases of assigned ids (an insert without `id` gives a positive integer, increasing, that finds the row; unique keys still hold; integer ids order, and page after a position, as numbers) on an entity named `Serials`, whose table has an integer `id` the database assigns and the columns `email` (unique) and `name`.
+It checks `insert`, `findOne`, `findMany`, `update` (which also clears a value that is left out, as `restore` needs), `remove` and `count`; `RepositoryUniqueViolation` (soft-deleted rows keep their unique values) and `RepositoryEntityNotFound`; `where` equality, `in` and AND, and that a missing value matches no row; `orderBy`, `limit` and `offset`; `withDeleted`; that returned data is a copy; when the provider advertises `capabilities.transactions` (or with `{ transactions: true }`), commit, rollback, scoped-provider lifetime and nested savepoints; when it advertises `capabilities.keyset` (or with `{ keyset: true }`), `after`; when it advertises `capabilities.indexes` (or with `{ indexes: true }`), that a query given `index` (with `context.indexes`) answers what the same query without it does, on `findMany`, `count` and `findOne`; and, with `capabilities.expiry` (or `{ expiry: true }`), that `findOne`, `findMany`, `count` and reads after a position leave out rows whose `expiresAt` is at or before `now` (its table needs an `expiresAt` column), that a row without one never expires, that `withExpired` gives them back and that unique keys still count them. Likewise, `capabilities.versioning` (`{ versioning: true }`) runs the cases of `expectedVersion` (a stale version conflicts, two updates with the same one give exactly one conflict, no `expectedVersion` changes nothing), and `capabilities.atomic` (`{ atomic: true }`) those of `increment` (concurrent increments sum up, a missing id with and without `create`, concurrent creates, soft-deleted rows, and an increment of `version` making an update with the old one conflict). The rows of these cases use the columns `version` and `visits` (numbers). `capabilities.scopes` (`{ scopes: true }`) runs the cases of [tenants](#tenants) (a unique value in two tenants, and the writes of another tenant's row refused, in a transaction and with concurrent inserts too) on an entity named `ScopedAccounts`, whose table has the columns `tenantId`, `email` (unique with `tenantId`), `name`, `visits`, `version`, `deletedAt` and `expiresAt`. `capabilities.generatedIds` (`{ generatedIds: true }`) runs the cases of assigned ids (an insert without `id` gives a positive integer, increasing, that finds the row; unique keys still hold; integer ids order, and page after a position, as numbers) on an entity named `Serials`, whose table has an integer `id` the database assigns and the columns `email` (unique) and `name`.
 
 The schema evolution cases (on by default; `{ schemaEvolution: false }` skips them) use only the basic methods, through repositories and `app.migrate`: a row of an older shape read back with its `fill` and `renamedFrom` applied, the backfill in `check` (which writes nothing) and in `apply` (idempotent), and the rows of a previous name moved and then removed with `destructive`. Their entity is named `Accounts` (its previous name `One`; the context of a repository is named `<Name>Repository`, so a provider that finds tables by name finds them under either), with the keys `email`, `name`, `age`, `visits`, `n` and `active` (a boolean). The cases that store the schema version key `$v` (an entity with `schemaVersion`) also run unless `{ schemaVersionKey: false }`, for a provider with no column for it. A provider with a `journal` (or with `{ journal: true }`) runs the journal cases: a plan is applied once recorded, by entity and checksum, only the last plan recorded for an entity counts as applied, and `app.migrate` with a `lock` records an applied plan of `Accounts` and skips it on the next run (`alreadyApplied: true`), while the same changes with `destructive` are another plan. Give each case an empty journal, as the factory gives an empty store.

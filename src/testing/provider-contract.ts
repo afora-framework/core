@@ -18,6 +18,7 @@ import {
 	RepositoryUniqueViolation,
 	repositoryOf,
 	Serial,
+	TenantMismatch,
 } from "../index";
 
 /** The parts of a test runner the kit uses; `bun:test`, vitest and jest fit. */
@@ -68,6 +69,15 @@ export interface ProviderContractOptions {
 	 */
 	readonly generatedIds?: boolean;
 	/**
+	 * Run the cases of scoped repositories (`context.scope`). Their entity is
+	 * named `ScopedAccounts`, with the keys `tenantId`, `email` (unique in
+	 * each tenant, not in the table), `name`, `visits`, `version`,
+	 * `deletedAt` and `expiresAt`; the cases of `increment` and of an expected
+	 * version also need `capabilities.atomic` and `capabilities.versioning`.
+	 * Defaults to `provider.capabilities?.scopes`.
+	 */
+	readonly scopes?: boolean;
+	/**
 	 * Run the cases of schema evolution, through repositories and
 	 * `app.migrate` over the basic methods: an old row read back upgraded,
 	 * the backfill in check and apply, rows moved from a previous name.
@@ -97,7 +107,12 @@ export interface ProviderContractOptions {
 	readonly journal?: boolean;
 }
 
-type GatedCapability = "versioning" | "atomic" | "expiry" | "generatedIds";
+type GatedCapability =
+	| "versioning"
+	| "atomic"
+	| "expiry"
+	| "generatedIds"
+	| "scopes";
 
 type Row = Record<string, unknown>;
 
@@ -113,6 +128,32 @@ function serialContextOf(): RepositoryContext {
 		unique: ["id", "email"],
 		env: {},
 	} as unknown as RepositoryContext;
+}
+
+/**
+ * The context of a scoped repository over one fresh entity class, by
+ * tenant; without one, as `app.migrate` gives it.
+ */
+function scopedContextsOf(): (tenant?: string) => RepositoryContext {
+	class ScopedAccount extends entityOf(
+		blueprintOf((ctx) => ({
+			tenantId: ctx.string,
+			email: ctx.string,
+			name: ctx.string,
+		})),
+		{ name: "ScopedAccounts" },
+	) {}
+	return (tenant) =>
+		({
+			entity: ScopedAccount,
+			name: "ScopedAccounts",
+			unique: ["id", "email"],
+			scope: {
+				key: "tenantId",
+				...(tenant === undefined ? {} : { value: tenant }),
+			},
+			env: {},
+		}) as unknown as RepositoryContext;
 }
 
 /** A fresh entity class (providers may key tables by it) and its context. */
@@ -152,6 +193,16 @@ async function failure(promise: Promise<unknown>): Promise<unknown> {
 }
 
 const ids = (rows: readonly RepositoryData[]) => rows.map((r) => r.id);
+
+/** The `increment` of a provider that advertises `capabilities.atomic`. */
+function increment(
+	provider: IRepositoryProvider,
+): NonNullable<IRepositoryProvider["increment"]> {
+	if (!provider.increment) {
+		throw new Error("the provider advertises atomic but has no increment");
+	}
+	return provider.increment.bind(provider);
+}
 
 /**
  * Registers the behavior every `IRepositoryProvider` v2 must have. Pass the
@@ -1644,6 +1695,256 @@ export function providerContract(
 					),
 				).toEqual(made.slice(9, 11));
 			});
+		});
+
+		describe("scopes", () => {
+			const scoped = gated("scopes");
+			const tenants = async () => {
+				const provider = await makeProvider();
+				const of = scopedContextsOf();
+				const [one, two, every] = [of("one"), of("two"), of()];
+				const a = row({ tenantId: "one", email: "a@example.com", visits: 1 });
+				const b = row({ tenantId: "two", email: "b@example.com", visits: 1 });
+				await provider.insert(one, a);
+				await provider.insert(two, b);
+				const stored = async () =>
+					provider.findMany(every, {
+						orderBy: [{ key: "id" }],
+						withDeleted: true,
+						withExpired: true,
+					});
+				return { provider, one, two, every, a, b, stored };
+			};
+			/** Expects `write` to throw `TenantMismatch` and to change nothing. */
+			const refused = async (
+				{ stored }: Awaited<ReturnType<typeof tenants>>,
+				write: () => Promise<unknown>,
+			) => {
+				const before = await stored();
+				const error = await failure(write());
+				expect(error instanceof TenantMismatch).toBe(true);
+				expect(await stored()).toEqual(before);
+			};
+
+			scoped("a unique value is free in another tenant", async () => {
+				const { provider, two, a, b, stored } = await tenants();
+				const same = row({ tenantId: "two", email: a.email });
+				await provider.insert(two, same);
+				expect(ids(await stored())).toEqual([a.id, b.id, same.id]);
+				const where = { tenantId: "two", email: a.email };
+				expect((await provider.findOne(two, { where }))?.id).toBe(same.id);
+				expect(await provider.count(two, { where })).toBe(1);
+			});
+
+			scoped("a unique value is taken in its own tenant", async () => {
+				const { provider, one, two, a, b, stored } = await tenants();
+				const repeated = await failure(
+					provider.insert(one, row({ tenantId: "one", email: a.email })),
+				);
+				expect(repeated instanceof RepositoryUniqueViolation).toBe(true);
+				expect((repeated as { details: { key: string } }).details.key).toBe(
+					"email",
+				);
+				const c = row({ tenantId: "two" });
+				await provider.insert(two, c);
+				const taken = await failure(
+					provider.update(two, { ...c, email: b.email }),
+				);
+				expect(taken instanceof RepositoryUniqueViolation).toBe(true);
+				// Free in "two", as only "one" holds it.
+				await provider.update(two, { ...c, email: a.email });
+				expect(ids(await stored())).toEqual([a.id, b.id, c.id]);
+			});
+
+			scoped("concurrent inserts keep one value in each tenant", async () => {
+				const { provider, one, two } = await tenants();
+				const insert = (context: RepositoryContext, tenantId: string) =>
+					failure(
+						provider.insert(context, row({ tenantId, email: "c@example.com" })),
+					);
+				const errors = await Promise.all([
+					insert(one, "one"),
+					insert(one, "one"),
+					insert(two, "two"),
+					insert(two, "two"),
+				]);
+				expect(errors.filter((error) => error === undefined).length).toBe(2);
+				expect(
+					errors.filter((error) => error instanceof RepositoryUniqueViolation)
+						.length,
+				).toBe(2);
+			});
+
+			scoped("an id is unique in every tenant", async () => {
+				const { provider, two, a } = await tenants();
+				const error = await failure(
+					provider.insert(two, { ...row({ tenantId: "two" }), id: a.id }),
+				);
+				expect(error instanceof RepositoryUniqueViolation).toBe(true);
+				expect((error as { details: { key: string } }).details.key).toBe("id");
+			});
+
+			scoped("update refuses the row of another tenant", async () => {
+				const kit = await tenants();
+				const { provider, one, b } = kit;
+				await refused(kit, () => provider.update(one, { ...b, name: "taken" }));
+				// Nor a value that says the row is of the tenant of the call.
+				await refused(kit, () =>
+					provider.update(one, { ...b, tenantId: "one" }),
+				);
+			});
+
+			scoped("remove refuses the row of another tenant", async () => {
+				const kit = await tenants();
+				const { provider, one, two, a, b, stored } = kit;
+				await refused(kit, () => provider.remove(one, b.id as string));
+				await provider.remove(two, b.id as string);
+				expect(ids(await stored())).toEqual([a.id]);
+			});
+
+			scoped(
+				"writes of its own tenant, and of a missing id, are as ever",
+				async () => {
+					const { provider, one, a } = await tenants();
+					await provider.update(one, { ...a, name: "changed" });
+					expect(
+						(await provider.findOne(one, { where: { id: a.id } }))?.name,
+					).toBe("changed");
+					for (const write of [
+						provider.update(one, row({ tenantId: "one" })),
+						provider.remove(one, "missing"),
+					]) {
+						expect(
+							(await failure(write)) instanceof RepositoryEntityNotFound,
+						).toBe(true);
+					}
+				},
+			);
+
+			scoped("a read is narrowed by its where alone", async () => {
+				// A repository reads a row to write by its id, and refuses it itself.
+				const { provider, one, b } = await tenants();
+				expect((await provider.findOne(one, { where: { id: b.id } }))?.id).toBe(
+					b.id,
+				);
+				const where = { id: b.id, tenantId: "one" };
+				expect(await provider.findOne(one, { where })).toBe(undefined);
+				expect(await provider.findMany(one, { where })).toEqual([]);
+				expect(await provider.count(one, { where })).toBe(0);
+			});
+
+			scoped("without a value, writes reach every tenant", async () => {
+				const { provider, every, a, b, stored } = await tenants();
+				await provider.update(every, { ...a, name: "x" });
+				await provider.update(every, { ...b, name: "x" });
+				expect((await stored()).map((data) => data.name)).toEqual(["x", "x"]);
+				await provider.insert(
+					every,
+					row({ tenantId: "three", email: a.email }),
+				);
+				const error = await failure(
+					provider.insert(every, row({ tenantId: "one", email: a.email })),
+				);
+				expect(error instanceof RepositoryUniqueViolation).toBe(true);
+			});
+
+			scoped("holds inside a transaction", async () => {
+				if (!(await withTransactions())) return;
+				const kit = await tenants();
+				const { provider, one, a, b } = kit;
+				const transaction = provider.transaction?.bind(provider);
+				if (!transaction) throw new Error("the provider has no transaction");
+				await refused(kit, () =>
+					transaction(async (tx) => {
+						await tx.update(one, { ...a, name: "changed" });
+						await tx.remove(one, b.id as string);
+					}),
+				);
+			});
+
+			const also =
+				(capability: GatedCapability) =>
+				(name: string, body: () => Promise<void>) =>
+					scoped(name, async () => {
+						const enabled =
+							options[capability] ??
+							(await makeProvider()).capabilities?.[capability];
+						if (enabled === true) await body();
+					});
+
+			also("versioning")(
+				"another tenant's row is refused before its version is compared",
+				async () => {
+					const kit = await tenants();
+					const { provider, one, b } = kit;
+					await refused(kit, () =>
+						provider.update(one, { ...b, version: 8 }, { expectedVersion: 7 }),
+					);
+				},
+			);
+
+			also("atomic")(
+				"increment refuses the row of another tenant",
+				async () => {
+					const kit = await tenants();
+					const { provider, one, a, b } = kit;
+					const id = b.id as string;
+					const create = { ...row({ tenantId: "one" }), id, visits: 1 };
+					await refused(kit, () => increment(provider)(one, id, { visits: 1 }));
+					await refused(kit, () =>
+						increment(provider)(one, id, { visits: 1 }, { create }),
+					);
+					const own = await increment(provider)(one, a.id as string, {
+						visits: 2,
+					});
+					expect(own.visits).toBe(3);
+				},
+			);
+
+			also("atomic")(
+				"increment refuses another tenant's row that is deleted or expired",
+				async () => {
+					const kit = await tenants();
+					const { provider, two, b } = kit;
+					const id = b.id as string;
+					const past = "2024-01-01T00:00:00.000Z";
+					const one: RepositoryContext = {
+						...kit.one,
+						expiry: { key: "expiresAt" },
+					};
+					for (const gone of [{ deletedAt: past }, { expiresAt: past }]) {
+						await provider.update(two, { ...b, ...gone });
+						const create = { ...row({ tenantId: "one" }), id, visits: 1 };
+						await refused(kit, () =>
+							increment(provider)(
+								one,
+								id,
+								{ visits: 1 },
+								{ create, now: "2025-01-01T00:00:00.000Z" },
+							),
+						);
+					}
+				},
+			);
+
+			also("atomic")(
+				"increment creates a unique value another tenant holds",
+				async () => {
+					const { provider, two, a } = await tenants();
+					const data = row({ tenantId: "two", email: a.email, visits: 1 });
+					const { id } = data as { readonly id: string };
+					expect(
+						(
+							await increment(provider)(
+								two,
+								id,
+								{ visits: 1 },
+								{ create: data },
+							)
+						).tenantId,
+					).toBe("two");
+				},
+			);
 		});
 
 		describe("schema evolution", () => {

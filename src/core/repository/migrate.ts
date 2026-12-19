@@ -14,6 +14,7 @@ import {
 } from "./exceptions";
 import { resolveReferences } from "./references";
 import { contextOf, type RepositoryState } from "./state";
+import { EVERY_TENANT } from "./tenant";
 import type { ProviderQuery } from "./types/query.interface";
 import type {
 	IRepositoryProvider,
@@ -185,6 +186,8 @@ async function upcastPage(
 			state,
 			items.map((item) => item.current),
 			new Map(),
+			// The rows walked are those of every tenant, and so are what they hold.
+			EVERY_TENANT,
 		);
 	let resolved: readonly (RepositoryData | readonly Issue[])[];
 	try {
@@ -248,7 +251,8 @@ function writtenOf(
  * current version or with a `renamedFrom` or `fill` pending, and moves the
  * rows of each previous name. Keys no longer declared, and the rows of the
  * previous names, are only removed when `destructive`. Idempotent: a second
- * run finds every valid row up to date.
+ * run finds every valid row up to date. The rows of a scoped repository are
+ * walked for every tenant (`context.scope` has no `value`), each keeping its own.
  */
 export async function migrateRepository(
 	state: RepositoryState,

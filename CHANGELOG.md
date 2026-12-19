@@ -6,6 +6,12 @@
 
 - `tests/conformance/` holds cases for what a spec gives, as JSON data that any runner can read: a spec (in place or in a shared file), an operation, an input and the expected value or issues (`code` and `path`, never the message). `case.schema.json` is the JSON Schema of the format, and every case file is validated against it before the cases run. The TypeScript runner generates each spec with `@afora/codegen` and runs the cases against `@afora/core`; `bun run test:conformance` runs it, and CI does too. It starts with the Std properties and blueprints (nested, optional, lists, variants, record fields), with every issue `code` of the core covered, checked against the `IssueCode` type; the records group has a first set of cases, and steps, standard use cases, routes and events are not covered yet. See [Conformance suite](docs/conformance.md).
 
+### Tenants
+
+- `repositoryOf` takes `scope: { key, context }`, the key of the entity that holds the tenant and the context key that gives it (#352). Every read gives only the rows of the tenant of the call, `findById` included; `create` fills the key; `update`, `delete`, `restore` and `increment` throw the new `TenantMismatch` for a row of another tenant; unique keys (but `id`) hold inside each tenant. Use cases, steps, standard use cases, transactions and methods written by hand get the same repository. See [Tenants](docs/repositories.md#tenants).
+- A use case that depends on a scoped repository must declare the context key, or throws `InvalidUseCaseDeclaration`. The standard use cases declare it themselves and do not take the key as input. Outside a call a scoped repository throws the new `RepositoryScopeRequired`.
+- For providers: `RepositoryContext.scope` and `ProviderCapabilities.scopes`, which a scoped repository needs and `inMemoryProvider` has; `providerContract` runs its cases for a provider that advertises it. `UseCaseTargetInfo.scope` gives the scope to use case plugins. All additive.
+
 ### The agent-built evaluation
 
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).

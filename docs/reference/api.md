@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 617 exports.
+Tier: stable. 621 exports.
 
 ### Access
 
@@ -1340,7 +1340,7 @@ A key of the identity of an entity is changed by `set`, or listed in
 
 The provider of `inMemoryProvider`: it runs transactions, reads by cursor,
 honors expected versions, increments atomically, leaves expired records
-out and assigns `Serial` ids.
+out, assigns `Serial` ids and keeps the tenants of scoped repositories apart.
 
 ### IncompatibleRecordPlugin
 
@@ -2567,6 +2567,24 @@ What a repository does with a query that only a scan serves: run it
 (`"allow"`, the default), log `repository-scan` and run it (`"warn"`), or
 throw `InvalidRepositoryQuery` before the provider is called (`"reject"`).
 
+### RepositoryScope
+
+*interface* · tier: stable · `import type { RepositoryScope } from "@afora/core"`
+
+What keeps the tenants of a repository apart: `key`, the key of its
+entity that holds the tenant, and `context`, the key of the context of the
+call that gives it.
+
+### RepositoryScopeRequired
+
+*const* · tier: stable · `import { RepositoryScopeRequired } from "@afora/core"`
+
+A repository declared with `scope` was called without the value of its
+context key: outside a call (`app.repositories`, a declaration), or from a
+use case whose context does not have it. Nothing was read or written.
+`key` is the key of the entity, `context` the context key; `source` is
+the repository name.
+
 ### RepositorySettings
 
 *interface* · tier: stable · `import type { RepositorySettings } from "@afora/core"`
@@ -2794,6 +2812,12 @@ What `app.migrate` gives.
 A TypeBox schema held as a value, e.g. the shape of a content type defined
 at runtime. `serialize` and `SchemaProperty.deserialize` move it to and
 from JSON, and `match`/`errors` validate data against it.
+
+### ScopedRepositoryCreateInput
+
+*type* · tier: stable · `import type { ScopedRepositoryCreateInput } from "@afora/core"`
+
+What `create` of a scoped repository takes: the key of its scope may be left out.
 
 ### SecurityRequirement
 
@@ -3196,6 +3220,15 @@ The schema of an amount that carries its currency.
 *const* · tier: stable · `import { Taggable } from "@afora/core"`
 
 `tags`, with `tag`, `untag` and `hasTag`.
+
+### TenantMismatch
+
+*const* · tier: stable · `import { TenantMismatch } from "@afora/core"`
+
+A repository declared with `scope` was asked to write a row of another
+tenant than the one of the call, or to move a row to another one. A bug of
+the caller, not an error of the request. `key` is the key of the scope,
+`id` the row, when it has one; `source` is the repository name.
 
 ### Text
 
@@ -5763,6 +5796,8 @@ How a repository reads and writes: plain values of its entity, by its
 context. Implement it to store entities somewhere else; `inMemoryProvider`
 is the default, and `providerContract` (from `@afora/core/testing`) checks
 an implementation.
+
+**Throws** {
 
 **Throws** {
 

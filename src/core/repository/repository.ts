@@ -70,6 +70,7 @@ import {
 } from "./references";
 import {
 	actionGetters,
+	assertScopes,
 	assertUnbound,
 	assertWritable,
 	contextOf,
@@ -82,6 +83,16 @@ import {
 	stateOf,
 	states,
 } from "./state";
+import {
+	assertTenant,
+	callContextOf,
+	callProviderOf,
+	hasTenant,
+	type Tenant,
+	tenantOf,
+	tenantWhere,
+	unfilteredProviderOf,
+} from "./tenant";
 import type {
 	ProviderCapabilities,
 	ProviderQuery,
@@ -102,7 +113,9 @@ import type {
 	RepositoryContext,
 	RepositoryData,
 	RepositoryParent,
+	RepositoryScope,
 	RepositoryOf as RepositoryType,
+	ScopedRepositoryOf,
 } from "./types/repository.interface";
 import {
 	fullUpcastPlanOf,
@@ -117,6 +130,9 @@ export interface RepositorySettings<
 	Actions extends readonly RepositoryAction<Entity>[],
 	Environment extends EnvironmentDependencies | undefined,
 	Capabilities extends ProviderCapabilities = ProviderCapabilities,
+	Scope extends RepositoryScope<EntityKeyOf<Entity>> | undefined =
+		| RepositoryScope<EntityKeyOf<Entity>>
+		| undefined,
 > {
 	/** The entity class whose entities it holds. */
 	readonly entity: Entity;
@@ -168,6 +184,18 @@ export interface RepositorySettings<
 	 * `InvalidRepositoryQuery` (`"reject"`).
 	 */
 	readonly scans?: RepositoryScans;
+	/**
+	 * Keeps the rows of each tenant apart: `key` is the required key of the
+	 * entity that holds the tenant, and `context` the key of the context of
+	 * the call that gives it, e.g.
+	 * `{ key: "projectId", context: "projectId" }`. Every read gives only the
+	 * rows of the tenant, `create` fills the key, a write of the row of another
+	 * tenant throws `TenantMismatch`, and unique keys (but `id`) hold inside
+	 * each tenant. A use case depending on the repository must declare the
+	 * context key; outside a call the repository throws
+	 * `RepositoryScopeRequired`. Needs a provider with `capabilities.scopes`.
+	 */
+	readonly scope?: Scope;
 }
 
 /**
@@ -182,6 +210,17 @@ type RepositoryOfProvider<
 > = Keyset extends true
 	? RepositoryType<Entity, Actions, Environment>
 	: RepositoryType<Entity, Actions, Environment, false>;
+
+/** The repository `repositoryOf` gives: `RepositoryOfProvider`, or a scoped one when it declares a `scope`. */
+type DeclaredRepositoryOf<
+	Entity extends AnyRepositoryEntity,
+	Actions extends readonly RepositoryAction<Entity>[],
+	Environment,
+	Keyset extends boolean,
+	Scope,
+> = [Scope] extends [RepositoryScope]
+	? ScopedRepositoryOf<Entity, Actions, Environment, Keyset, Scope>
+	: RepositoryOfProvider<Entity, Actions, Environment, Keyset>;
 
 /**
  * Stores each entity a record holds as its id; throws `UnstoredEntity` for
@@ -252,17 +291,26 @@ export abstract class AbstractRepository<
 
 	/** How it reads and writes. */
 	protected get provider(): IRepositoryProvider<Environment> {
-		return stateOf(this).provider as IRepositoryProvider<Environment>;
+		const state = stateOf(this);
+		// That of a scoped repository only reaches the rows of the call's tenant.
+		return (
+			state.scope === undefined
+				? state.provider
+				: callProviderOf(state, executionScopeOf(this))
+		) as IRepositoryProvider<Environment>;
 	}
 
 	/** What the provider gets with every call. */
 	protected get context(): RepositoryContext<Environment> {
-		return contextOf(stateOf(this)) as RepositoryContext<Environment>;
+		return callContextOf(
+			stateOf(this),
+			executionScopeOf(this),
+		) as RepositoryContext<Environment>;
 	}
 
 	/** The variables of its `environmentDependencies`, merged. */
 	protected get env(): Environment {
-		return this.context.env;
+		return contextOf(stateOf(this)).env as Environment;
 	}
 
 	/**
@@ -280,7 +328,7 @@ export abstract class AbstractRepository<
 		list: readonly RepositoryData[],
 	): Promise<EntityInstanceOf<Entity>[]> {
 		const state = stateOf(this);
-		const scope = (this as { [ScopeKey]?: ExecutionScope })[ScopeKey];
+		const scope = executionScopeOf(this);
 		const resolved = await resolveReferences(
 			state,
 			upcastRows(state, list),
@@ -302,6 +350,16 @@ export abstract class AbstractRepository<
 			recordDataOf(entity as object, REFERENCES),
 		);
 	}
+}
+
+/** What the call carries to `repository`, when it is the view of a use case. */
+function executionScopeOf(repository: object): ExecutionScope | undefined {
+	return (repository as { readonly [ScopeKey]?: ExecutionScope })[ScopeKey];
+}
+
+/** The tenant of the call `self` is in, for a scoped repository. */
+function tenantOfCall(self: object): Tenant | undefined {
+	return tenantOf(stateOf(self), executionScopeOf(self));
 }
 
 type Method = (
@@ -379,11 +437,31 @@ function expiryOf(
 }
 
 /**
+ * `where` with the condition of the tenant of the call, for a scoped
+ * repository; one that asks for another tenant matches nothing.
+ */
+function ownWhere(
+	self: Internal,
+	where: RepositoryQuery["where"],
+): RepositoryQuery["where"] {
+	const tenant = tenantOfCall(self);
+	if (tenant === undefined) return where;
+	return tenantWhere(where, tenant) ?? { ...where, [tenant.key]: undefined };
+}
+
+/** `unscopedQueryOf`, narrowed to the tenant of the call for a scoped repository. */
+function queryOf(self: Internal, query: unknown): ProviderQuery {
+	const prepared = unscopedQueryOf(self, query);
+	if (stateOf(self).scope === undefined) return prepared;
+	return { ...prepared, where: ownWhere(self, prepared.where) };
+}
+
+/**
  * A query validated and normalized for the provider: records as plain data,
  * entities as ids (also inside `in`), `withDeleted` set by the policy, and,
  * for an entity that expires, `withExpired` and `now`.
  */
-function queryOf(self: Internal, query: unknown): ProviderQuery {
+function unscopedQueryOf(self: Internal, query: unknown): ProviderQuery {
 	const prepared = prepareQuery(self.context, query, (key, value) =>
 		queryValueOf(self.context, key, value),
 	);
@@ -422,8 +500,27 @@ function matchesNothing(where: RepositoryQuery["where"]): boolean {
 	return Object.values(where ?? {}).some(isMissingValue);
 }
 
-const equals = (self: Internal, key: string, value: unknown) =>
-	queryOf(self, { where: { [key]: value } });
+/**
+ * The stored row of `id`, for a write given an id; `undefined` when there is
+ * none. Throws `TenantMismatch` for the row of another tenant, which the read
+ * does not leave out: a write must say so, not answer that it is not found.
+ */
+async function rowToWrite(
+	self: Internal,
+	id: IdValue,
+	options: Pick<ProviderQuery, "withDeleted"> = {},
+): Promise<RepositoryData | undefined> {
+	const { context } = self;
+	const state = stateOf(self);
+	const query = { ...unscopedQueryOf(self, { where: { id } }), ...options };
+	if (state.scope === undefined) return self.provider.findOne(context, query);
+	const row = await unfilteredProviderOf(state, executionScopeOf(self)).findOne(
+		context,
+		query,
+	);
+	if (row !== undefined) assertTenant(context.name, tenantOfCall(self), row);
+	return row;
+}
 
 /**
  * The query of `findBy<Key>` and `findManyBy<Key>`: equality on `key` with
@@ -436,7 +533,7 @@ function oneValue(
 	key: string,
 	value: unknown,
 ): ProviderQuery | undefined {
-	const query = equals(self, key, value);
+	const query = unscopedQueryOf(self, { where: { [key]: value } });
 	const one = query.where?.[key];
 	if (one === undefined || one === null) return undefined;
 	if (isMembership(one)) {
@@ -447,7 +544,9 @@ function oneValue(
 			},
 		});
 	}
-	return query;
+	if (stateOf(self).scope === undefined) return query;
+	const where = ownWhere(self, query.where);
+	return matchesNothing(where) ? undefined : { ...query, where };
 }
 
 /**
@@ -480,7 +579,7 @@ function planned<Query extends RepositoryQuery>(
 				} as { reason: string },
 			});
 		}
-		const scope = (self as { [ScopeKey]?: ExecutionScope })[ScopeKey];
+		const scope = executionScopeOf(self);
 		writeLog(
 			resolveLogger(scope?.logger ?? state.logger, undefined),
 			"warn",
@@ -535,13 +634,21 @@ const EXPLAIN_OPTIONS = [
 
 const explain = action(
 	async (self, query: unknown = {}): Promise<RepositoryPlan> => {
+		// It reads nothing, so it needs no tenant: only the key, as reads match it.
+		const state = stateOf(self);
+		const context = contextOf(state);
 		const prepared = prepareQuery(
-			self.context,
+			context,
 			query,
-			(key, value) => queryValueOf(self.context, key, value),
+			(key, value) => queryValueOf(context, key, value),
 			EXPLAIN_OPTIONS,
 		);
-		return planQuery(self.context, prepared);
+		return planQuery(
+			context,
+			state.scope === undefined
+				? prepared
+				: { ...prepared, where: { ...prepared.where, [state.scope.key]: "" } },
+		);
 	},
 );
 
@@ -619,8 +726,10 @@ function cursorReadOf(self: Internal, query: unknown): CursorRead {
 		CURSOR_OPTIONS,
 	);
 	const { limit = 20 } = prepared;
-	const where =
-		prepared.where === undefined ? undefined : presentWhere(prepared.where);
+	const where = ownWhere(
+		self,
+		prepared.where === undefined ? undefined : presentWhere(prepared.where),
+	);
 	if (limit < 1) fail("Expected a positive integer for limit.");
 	const withDeleted = prepared.withDeleted ?? stateOf(self).deletion === "hard";
 	// The id breaks ties, so every row has one position in the order.
@@ -740,13 +849,31 @@ const forEachPage = action(
 	},
 );
 
+/**
+ * `input`, what an entity is made from, with the key of the scope filled
+ * with the tenant of the call when it is absent.
+ */
+function withTenant(self: Internal, input: unknown): unknown {
+	const tenant = tenantOfCall(self);
+	if (tenant === undefined || !isPlainObject(input)) return input;
+	const prototype = Object.getPrototypeOf(input);
+	// A record gives its keys by getters, which a copy would lose.
+	if (prototype !== Object.prototype && prototype !== null) return input;
+	return input[tenant.key] === undefined
+		? { ...input, [tenant.key]: tenant.value }
+		: input;
+}
+
 const create = writeAction(async (self, input: unknown) => {
 	const { entity: Entity } = self.context;
 	const entity =
 		input instanceof Entity
 			? input
-			: new (Entity as unknown as new (value: unknown) => object)(input);
+			: new (Entity as unknown as new (value: unknown) => object)(
+					withTenant(self, input),
+				);
 	const data = self.dataOf(entity);
+	assertTenant(self.context.name, tenantOfCall(self), data);
 	await referencesExist(self, data);
 	if (!assignsIdsOnInsert(Entity)) {
 		await self.provider.insert(self.context, data);
@@ -831,11 +958,7 @@ export function assertGeneratedIds(
  * an id, which every read of the record would then fail to load.
  */
 function referencesExist(self: Internal, data: RepositoryData): Promise<void> {
-	return assertReferences(
-		stateOf(self),
-		data,
-		(self as { [ScopeKey]?: ExecutionScope })[ScopeKey],
-	);
+	return assertReferences(stateOf(self), data, executionScopeOf(self));
 }
 
 /** The current date and time, by the clock of the entity class of `context`. */
@@ -890,6 +1013,7 @@ async function writeEntity(
 ): Promise<void> {
 	const data = self.dataOf(entity);
 	storedIdOf(self, data, action);
+	assertTenant(self.context.name, tenantOfCall(self), data);
 	await referencesExist(self, data);
 	const written = await write(self, data);
 	if (written.version !== undefined && isEntity(entity)) {
@@ -945,7 +1069,14 @@ function deltasOf(
 	>;
 	const issues: Issue[] = [];
 	for (const [key, value] of Object.entries(deltas as object)) {
-		if (!change.includes(key) || !isNumericField(properties[key])) {
+		if (key === context.scope?.key) {
+			issues.push({
+				code: "undeclared_key",
+				path: [key],
+				message: `"${key}" holds the tenant of ${recordNameOf(context.entity)} and never changes.`,
+				source,
+			});
+		} else if (!change.includes(key) || !isNumericField(properties[key])) {
 			issues.push({
 				code: "undeclared_key",
 				path: [key],
@@ -1030,7 +1161,7 @@ async function bringUpRenamed(
 	}
 	if (renamed.length === 0) return;
 	const stored = await self.provider.findOne(context, {
-		where: { id },
+		where: ownWhere(self, { id }),
 		withDeleted: true,
 		...(context.expiry === undefined ? {} : { withExpired: true }),
 	});
@@ -1065,12 +1196,19 @@ async function bringUpRenamed(
 	}
 }
 
+/** `dataOf` of `entity`; throws `TenantMismatch` when it is of another tenant than the call. */
+function ownDataOf(self: Internal, entity: unknown): RepositoryData {
+	const data = self.dataOf(entity);
+	assertTenant(self.context.name, tenantOfCall(self), data);
+	return data;
+}
+
 const increment = writeAction(
 	async (self, target: unknown, deltas: unknown, options: unknown) => {
 		const { context } = self;
 		const id = isIdValue(target)
 			? target
-			: storedIdOf(self, self.dataOf(target), "increment");
+			: storedIdOf(self, ownDataOf(self, target), "increment");
 		const checked = deltasOf(context, deltas);
 		if (options !== undefined && !isPlainObject(options)) {
 			invalid(context.name, "Expected the options of increment as an object.");
@@ -1085,9 +1223,9 @@ const increment = writeAction(
 		const created =
 			create === undefined
 				? undefined
-				: createdOf(context, id, create, checked);
+				: createdOf(context, id, withTenant(self, create), checked);
 		if (created !== undefined)
-			await referencesExist(self, self.dataOf(created));
+			await referencesExist(self, ownDataOf(self, created));
 		await bringUpRenamed(self, id, checked);
 		const stored = await (
 			self.provider.increment as NonNullable<IRepositoryProvider["increment"]>
@@ -1118,9 +1256,13 @@ function viewOf(
 	const view = Object.create(repository) as Internal;
 	if (scope !== undefined) {
 		Object.defineProperty(view, ScopeKey, { value: scope });
-		Object.defineProperty(view, "provider", {
-			value: scopedProvider(scope, stateOf(repository).provider),
-		});
+		const state = stateOf(repository);
+		// That of a scoped repository comes from the scope, with its tenant.
+		if (state.scope === undefined) {
+			Object.defineProperty(view, "provider", {
+				value: scopedProvider(scope, state.provider),
+			});
+		}
 	}
 	return view;
 }
@@ -1136,6 +1278,13 @@ interface Cascade {
  * at any depth, parents before their children, read before anything is
  * written. Throws `RepositoryDeleteRestricted` when a child that restricts
  * the delete holds one of them. An entity reached twice is deleted once.
+ *
+ * The children of a parent scoped by the same context key are those of its
+ * tenant. A parent every tenant shares may have children of another one,
+ * which are neither deleted nor left behind: the delete throws
+ * `TenantMismatch`, or is restricted. `first` is the level of the entity
+ * deleted: when it is the tenant itself (the key of the scope holds its id),
+ * its id scopes the children if the call has no tenant.
  */
 async function cascadeOf(
 	source: string,
@@ -1144,16 +1293,36 @@ async function cascadeOf(
 	scope: ExecutionScope | undefined,
 	plan: Cascade[],
 	seen: Map<RepositoryState, Set<unknown>>,
+	first = true,
 ): Promise<void> {
 	for (const child of state.children ?? []) {
-		const view = viewOf(child.repository, scope);
-		const childState = stateOf(view);
+		const childState = stateOf(child.repository);
+		const childScope =
+			first &&
+			childState.scope?.key === child.key &&
+			!hasTenant(childState, scope)
+				? {
+						...scope,
+						providers: scope?.providers ?? new Map(),
+						context: {
+							...(scope?.context as object | undefined),
+							[childState.scope.context]: ids[0],
+						},
+					}
+				: scope;
+		const view = viewOf(child.repository, childScope);
+		const shared =
+			childState.scope !== undefined &&
+			childState.scope.context !== state.scope?.context;
+		const provider = shared
+			? unfilteredProviderOf(childState, childScope)
+			: view.provider;
 		const query = {
 			where: { [child.key]: { in: ids } },
 			withDeleted: childState.deletion === "hard",
 		};
 		if (child.onDelete === "restrict") {
-			const held = await view.provider.findOne(view.context, {
+			const held = await provider.findOne(view.context, {
 				...query,
 				...expiryOf(view, false),
 			});
@@ -1169,10 +1338,14 @@ async function cascadeOf(
 			}
 			continue;
 		}
-		const rows = await view.provider.findMany(view.context, {
+		const rows = await provider.findMany(view.context, {
 			...query,
 			...expiryOf(view, true),
 		});
+		if (shared) {
+			const tenant = tenantOfCall(view);
+			for (const row of rows) assertTenant(childState.name, tenant, row);
+		}
 		const done = seen.get(childState) ?? new Set<unknown>();
 		seen.set(childState, done);
 		const fresh = rows.filter((row) => !done.has(row.id));
@@ -1184,9 +1357,10 @@ async function cascadeOf(
 			source,
 			childState,
 			fresh.map((row) => row.id as IdValue),
-			scope,
+			childScope,
 			plan,
 			seen,
+			false,
 		);
 	}
 }
@@ -1209,10 +1383,7 @@ const remove = writeAction(async (self, target: unknown) => {
 	const { context } = self;
 	let entity = target;
 	if (isIdValue(target)) {
-		const data = await self.provider.findOne(
-			context,
-			equals(self, "id", target),
-		);
+		const data = await rowToWrite(self, target);
 		if (data === undefined) {
 			throw new RepositoryEntityNotFound({
 				source: context.name,
@@ -1221,7 +1392,7 @@ const remove = writeAction(async (self, target: unknown) => {
 		}
 		entity = await self.hydrate(data);
 	}
-	const data = self.dataOf(entity);
+	const data = ownDataOf(self, entity);
 	// Checked before `destroy`, which would change the entity for nothing.
 	const id = storedIdOf(self, data, "delete");
 	// The children an application gave it: all read, and every restriction
@@ -1233,7 +1404,7 @@ const remove = writeAction(async (self, target: unknown) => {
 			context.name,
 			state,
 			[id],
-			(self as { [ScopeKey]?: ExecutionScope })[ScopeKey],
+			executionScopeOf(self),
 			plan,
 			new Map(),
 		);
@@ -1254,10 +1425,7 @@ const restore = writeAction(async (self, target: unknown) => {
 	const id = isIdValue(target)
 		? target
 		: storedIdOf(self, self.dataOf(target), "restore");
-	const data = await self.provider.findOne(context, {
-		...equals(self, "id", id),
-		withDeleted: true,
-	});
+	const data = await rowToWrite(self, id, { withDeleted: true });
 	if (data === undefined) {
 		throw new RepositoryEntityNotFound({
 			source: context.name,
@@ -1552,6 +1720,70 @@ function parentsOf(
 }
 
 /**
+ * The `scope` of a repository of `entity` named `name`, validated: a
+ * required key of the entity holding a text or a number, and the name of a
+ * context key.
+ */
+function scopeOf(
+	name: string,
+	entity: AnyRepositoryEntity,
+	declared: unknown,
+): RepositoryScope | undefined {
+	if (declared === undefined) return undefined;
+	const { key, context, ...extra } = (
+		isPlainObject(declared) ? declared : {}
+	) as { readonly key?: unknown; readonly context?: unknown };
+	if (
+		typeof key !== "string" ||
+		typeof context !== "string" ||
+		!INDEX_NAME.test(context) ||
+		context === "__proto__" ||
+		Object.keys(extra).length > 0
+	) {
+		invalid(
+			name,
+			'Expected scope to be { key, context }, the key of the entity holding the tenant and the context key giving it, e.g. { key: "projectId", context: "projectId" }.',
+		);
+	}
+	const properties = entity.blueprint.properties as Readonly<
+		Record<string, BlueprintField | undefined>
+	>;
+	const declaredField = Object.hasOwn(properties, key)
+		? properties[key]
+		: undefined;
+	if (declaredField === undefined) {
+		invalid(
+			name,
+			`The scope key "${key}" is not a key of ${recordNameOf(entity)}.`,
+		);
+	}
+	if (identityKeysOf(entity).includes(key)) {
+		invalid(
+			name,
+			`The scope key "${key}" is an identity key; a tenant is held by a key of its own.`,
+		);
+	}
+	const property = fieldOf(declaredField);
+	const type = isProperty(property)
+		? (rawTypeOf(property.type.schema) as { readonly type?: unknown }).type
+		: "object";
+	if (
+		!isProperty(property) ||
+		property.type.optional === true ||
+		(type !== undefined &&
+			type !== "string" &&
+			type !== "number" &&
+			type !== "integer")
+	) {
+		invalid(
+			name,
+			`The scope key "${key}" must be a required key holding a text or a number.`,
+		);
+	}
+	return Object.freeze({ key, context });
+}
+
+/**
  * A repository of `entity` with the methods of `actions`: `findBy<Key>` for a
  * unique key (`id`, `options.unique`, a `unique` property), giving the entity
  * or `undefined`; `findManyBy<Key>` for any other key, giving a list;
@@ -1587,13 +1819,23 @@ export function repositoryOf<
 	const Actions extends readonly RepositoryAction<Entity>[],
 	const Environment extends EnvironmentDependencies | undefined = undefined,
 	const Capabilities extends ProviderCapabilities = { readonly keyset: true },
+	const Scope extends
+		| RepositoryScope<EntityKeyOf<Entity>>
+		| undefined = undefined,
 >(
-	settings: RepositorySettings<Entity, Actions, Environment, Capabilities>,
-): RepositoryOfProvider<
+	settings: RepositorySettings<
+		Entity,
+		Actions,
+		Environment,
+		Capabilities,
+		Scope
+	>,
+): DeclaredRepositoryOf<
 	Entity,
 	Actions,
 	MergedEnvironment<Environment>,
-	ProviderKeyset<{ readonly capabilities: Capabilities }>
+	ProviderKeyset<{ readonly capabilities: Capabilities }>,
+	Scope
 > {
 	const { entity, actions, environmentDependencies } = settings ?? {};
 	if (!isEntityClass(entity) || !(EntityUniqueKeys in entity)) {
@@ -1646,6 +1888,13 @@ export function repositoryOf<
 		}
 	}
 	const indexes = indexesOf(name, entity, settings.indexes);
+	const scope = scopeOf(name, entity, settings.scope);
+	if (
+		scope !== undefined &&
+		(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
+	) {
+		assertScopes(name, provider);
+	}
 	const unique = entity[EntityUniqueKeys];
 	const methods = new Map<string, readonly [string, Method]>();
 	for (const key of Object.keys(entity.blueprint.properties)) {
@@ -1730,6 +1979,11 @@ export function repositoryOf<
 		});
 	}
 	Object.defineProperty(DeclaredRepository, "name", { value: name });
+	if (scope !== undefined) {
+		Object.defineProperty(DeclaredRepository.prototype, "scope", {
+			get: () => scope,
+		});
+	}
 	const state: RepositoryState = {
 		name,
 		entity,
@@ -1742,16 +1996,18 @@ export function repositoryOf<
 		parents,
 		indexes,
 		scans,
+		scope,
 	};
 	states.set(DeclaredRepository, state);
 	const repository = frozenRepository(new DeclaredRepository());
 	declareRepository(state, repository);
 
-	return repository as unknown as RepositoryOfProvider<
+	return repository as unknown as DeclaredRepositoryOf<
 		Entity,
 		Actions,
 		MergedEnvironment<Environment>,
-		ProviderKeyset<{ readonly capabilities: Capabilities }>
+		ProviderKeyset<{ readonly capabilities: Capabilities }>,
+		Scope
 	>;
 }
 
