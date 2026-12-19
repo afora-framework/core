@@ -5,6 +5,17 @@
 ### `@afora/drizzle`
 
 - On Postgres, the index of `drizzleTableOf` for an `indexes` entry with `orderBy` matches the order the provider reads (`COLLATE "C"` on text, `ASC NULLS FIRST`, then `id`), so a `findMany` it serves does not sort its result. Existing databases keep their index until it is recreated; see the [package README](packages/drizzle/README.md#an-index-with-an-orderby-on-postgres).
+### The entry for an agent
+
+- `bunx @afora/cli init` sets up any agent in one command: it finds the client by its files (`CLAUDE.md`, `AGENTS.md`, `.cursor`, `.codex`), writes its MCP entry, its instructions and the `afora:check` script, and then installs `@afora/core`, `typebox`, `@afora/cli` and `@afora/mcp` with the package manager of the project. Several clients found are all set up, or asked about in a terminal. `afora init` is the only command of afora that installs, and `--dry-run` prints what it would run. `afora-codegen init` detects too, and installs nothing.
+- **For scripts that call `afora init`:** it now uses the network, may change `package.json` and the lockfile, and exits `1` when the install fails. `--no-install` keeps what it did before.
+- The MCP entry of `init` runs `npx` on a machine without Bun, and `bunx` otherwise. An empty folder also gets a `tsconfig.json` and `typescript`, so that the first `generate` type-checks.
+- `init` refuses a file that is not UTF-8 or cannot be written, before it writes any, and tells each file once it is written. Without `--app`, it keeps the application an earlier `init --app` put in the `afora:check` script.
+- `init --agent codex` writes the MCP entry of Codex in `.codex/config.toml`, merged as text so that the keys, the comments and the layout of the file stay, and the block of instructions in `AGENTS.md`.
+- The instructions an agent gets are seven lines that say which call to make, from one source (`AGENT_INSTRUCTIONS` of `@afora/codegen`): the MCP server, `CLAUDE.md`, `AGENTS.md`, the Cursor rule and the `llms.txt` of `@afora/mcp`. Running `init` again replaces the block that 27.1 wrote.
+- `afora_spec_read` is the first tool of `@afora/mcp`, and its description says to start there. `afora_spec_write` adds a `hint` of one line when only one declaration changed, which `afora_spec_upsert` does without the whole spec.
+- `@afora/mcp` serves the prompts `afora:new` and `afora:change`, which clients that list prompts show as commands.
+
 ### `@afora/mcp`
 
 - Tool results and the resources `afora://spec/schema` and `afora://catalog` are JSON with no indentation: by the estimate of the context budget, the schema goes from 39,796 to 18,296 tokens and the catalog from 8,700 to 6,007, and no field is lost (#464).

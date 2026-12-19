@@ -34,7 +34,11 @@ const BUDGET = {
 		afora_diagram: 270,
 		afora_docs: 165,
 	} as Record<string, number>,
-	instructions: 110,
+	// Raised from 110 on purpose (#463): the lines are those of CLAUDE.md,
+	// AGENTS.md and the Cursor rule, and say which call to make for a new
+	// application and for a change. The guide shrank by as much, so the lean
+	// call costs what it did.
+	instructions: 122,
 	/**
 	 * The instructions of a server started with `--app`: one sentence more,
 	 * telling an agent to write TypeScript and not an afora.json.
