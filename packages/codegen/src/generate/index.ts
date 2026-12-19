@@ -27,6 +27,7 @@ import {
 	DEFAULT_OUTPUT_DIR,
 	type EventPolicyCatalogEntry,
 	type ProviderCatalogEntry,
+	type RepositoryScopeSpec,
 	type ResolvedSpec,
 	type ServiceCatalogEntry,
 	type Spec,
