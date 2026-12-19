@@ -13,8 +13,9 @@ import {
 	ListToolsRequestSchema,
 	ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { cardList } from "./docs";
 import { ToolError } from "./extract";
-import { GUIDE } from "./guide";
+import { guideOf } from "./guide";
 import { instructionsOf } from "./instructions";
 import { servePrompts } from "./prompts";
 import { openProject, type Project } from "./spec-file";
@@ -64,7 +65,7 @@ const RESOURCES = [
 		description:
 			"A short guide to writing afora.json: workflow, shape, fields and the rules the validator enforces.",
 		mimeType: "text/markdown",
-		read: () => GUIDE,
+		read: () => guideOf(cardList()),
 	},
 ] as const;
 

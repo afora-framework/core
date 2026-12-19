@@ -10,6 +10,7 @@ import {
 	pageNameOf,
 	pagesOfNav,
 } from "../src/docs";
+import { GUIDE, guideOf } from "../src/guide";
 import { type Connected, connect, makeProject, removeProject } from "./project";
 
 const projects: string[] = [];
@@ -319,6 +320,14 @@ describe("afora_docs: a section, a search, a need (#465)", () => {
 		for (const line of lines) expect(line.length).toBeLessThan(80);
 		expect(Math.ceil(cardList().length / 4)).toBeLessThan(400);
 		expect(cardList(libraryAt(join(tmpdir(), "nowhere", "dist")))).toBe("");
+	});
+
+	test("the guide the server gives lists every card, to ask for by its id (#465)", () => {
+		expect(guideOf(cardList())).toStartWith(GUIDE);
+		for (const { item } of docsLibrary().cards().entries) {
+			expect(guideOf(cardList())).toContain(`\n- ${item.id}: `);
+		}
+		expect(guideOf("")).toBe(GUIDE);
 	});
 
 	test("the cards are read once, and shipped as the build parses them (#465)", async () => {

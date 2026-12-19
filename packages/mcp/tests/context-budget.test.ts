@@ -55,21 +55,26 @@ const BUDGET = {
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
 		// every project, so a spec project pays these tokens too.
-		"afora://spec/guide": 1_680,
+		// Raised from 1_680 with the list of cards (#465): a card asked for by its
+		// id costs about 300 tokens, the page it stands for thousands.
+		"afora://spec/guide": 1_960,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).
 	totalTools: 2_710,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
-	firstCall: 10_550,
+	// Raised from 10_550 with the list of cards in the guide (#465).
+	firstCall: 10_820,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
-	leanCall: 4_490,
+	// Raised from 4_490 with the list of cards in the guide (#465).
+	leanCall: 4_780,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
-	leanCallWithApp: 4_530,
+	// Raised from 4_530 with the list of cards in the guide (#465).
+	leanCallWithApp: 4_820,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -196,7 +201,8 @@ const SAMPLE_BUDGET = {
 	/** The lean call, then the whole catalog read through afora_catalog. */
 	// Lowered from 14_300 with the catalog (#464).
 	// Raised from 11_000 with the scope of a repository (#352).
-	leanCallWithCatalog: 11_020,
+	// Raised from 11_020 with the list of cards in the guide (#465).
+	leanCallWithCatalog: 11_310,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {
