@@ -62,6 +62,8 @@ interface MigrationInput {
 	/** The SQL names of the columns the table has in the database. */
 	readonly existing: readonly string[];
 	readonly plan: MigrationPlan;
+	/** The key of the scope of the repository, whose column makes each unique key unique within a tenant. */
+	readonly scope?: string;
 	/** Whether the DDL goes to a file (notes) rather than the database (errors). */
 	readonly file: boolean;
 	/** The key of the Drizzle table holding the schema version, when `context.schema` is set. */
@@ -111,6 +113,13 @@ export function snakeCaseOf(key: string): string {
 	}
 	return words.join("_");
 }
+
+/** The name of the unique index of a key within a scope: (scope column, column). */
+export const scopedUniqueNameOf = (
+	table: string,
+	scope: string,
+	column: string,
+): string => `${table}_${scope}_${column}_unique`;
 
 /** A default of a Drizzle column as an SQL literal, when it is a plain value. */
 function literalOf(value: unknown, postgres: boolean): string | undefined {
@@ -231,6 +240,20 @@ function migrationOf(input: MigrationInput): Migration {
 			}
 			case "unique-added": {
 				const name = nameOf(key);
+				const scope = input.scope;
+				if (scope !== undefined && key !== scope && key !== "id") {
+					// Unique within the tenant: (scope, key), the id staying global.
+					const tenant = nameOf(scope);
+					if (!columns[scope] || !existing.has(tenant)) {
+						invalid(
+							`${plan.entity} is scoped by "${scope}", but its table has no column for it: add it before the unique index of "${key}" (see the README).`,
+						);
+					}
+					statements.push(
+						`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(scopedUniqueNameOf(input.table, tenant, name))} ON ${table} (${quote(tenant)}, ${quote(name)});`,
+					);
+					break;
+				}
 				statements.push(
 					`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(`${input.table}_${name}_unique`)} ON ${table} (${quote(name)});`,
 				);
@@ -238,12 +261,19 @@ function migrationOf(input: MigrationInput): Migration {
 			}
 			case "unique-removed": {
 				// drizzle-kit declares `.unique()` as a constraint on Postgres.
-				const name = quote(`${input.table}_${nameOf(key)}_unique`);
-				if (postgres)
-					statements.push(
-						`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${name};`,
+				const dropped = [`${input.table}_${nameOf(key)}_unique`];
+				if (input.scope !== undefined)
+					dropped.push(
+						scopedUniqueNameOf(input.table, nameOf(input.scope), nameOf(key)),
 					);
-				statements.push(`DROP INDEX IF EXISTS ${name};`);
+				for (const each of dropped) {
+					const name = quote(each);
+					if (postgres)
+						statements.push(
+							`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${name};`,
+						);
+					statements.push(`DROP INDEX IF EXISTS ${name};`);
+				}
 				break;
 			}
 			case "metadata":
@@ -473,6 +503,7 @@ export function migrateOf(
 			columns,
 			existing,
 			plan,
+			...(context.scope === undefined ? {} : { scope: context.scope.key }),
 			...(schema === undefined
 				? {}
 				: {

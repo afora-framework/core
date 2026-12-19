@@ -17,6 +17,7 @@ import {
 	index as pgIndex,
 	pgTable,
 	text as pgText,
+	uniqueIndex as pgUniqueIndex,
 } from "drizzle-orm/pg-core";
 import {
 	integer,
@@ -25,8 +26,9 @@ import {
 	index as sqliteIndex,
 	sqliteTable,
 	text as sqliteText,
+	uniqueIndex as sqliteUniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { snakeCaseOf } from "./migrate";
+import { scopedUniqueNameOf, snakeCaseOf } from "./migrate";
 import { entityNameOf } from "./provider";
 
 /** The SQL dialects `drizzleTableOf` builds a table for. */
@@ -62,6 +64,14 @@ export interface DrizzleTableOptions<Dialect extends DrizzleDialect> {
 	 * its `orderBy` key.
 	 */
 	readonly indexes?: Readonly<Record<string, DrizzleTableIndex>>;
+	/**
+	 * The key of the `scope` of the repository, when it has one. Each unique
+	 * key of the entity other than the id and the scope key itself is then
+	 * unique together with it, as a unique index on both columns
+	 * (`<table>_<scope column>_<column>_unique`), instead of alone; the id
+	 * stays unique in the whole table. Without `scope` nothing changes.
+	 */
+	readonly scope?: string;
 	/**
 	 * The SQL name of the column of the schema version, for an entity
 	 * declared with `schemaVersion`. Defaults to `schema_version`, as the
@@ -266,6 +276,12 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 	);
 	const fields = typed.blueprint?.properties ?? {};
 	const unique = new Set(typed[EntityUniqueKeys] ?? []);
+	const scope = options.scope;
+	if (scope !== undefined && !(scope in properties))
+		invalid(`The scope "${scope}" is not a key of ${entityName}.`);
+	/** Whether the uniqueness of `key` holds within the scope, not in the table. */
+	const scoped = (key: string) =>
+		scope !== undefined && key !== "id" && key !== scope;
 	const identity = new Set<string>(ENTITY_IDENTITY_KEYS);
 	const serial = typed[EntityIdStrategy]?.generatedBy === "database";
 
@@ -333,7 +349,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 				key === "version" ||
 				(!identity.has(key) && schema.readOnly !== true && required.has(key));
 			if (notNull) column = column.notNull();
-			if (unique.has(key)) column = column.unique();
+			if (unique.has(key) && !scoped(key)) column = column.unique();
 			return column;
 		});
 	}
@@ -375,7 +391,7 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 				);
 		}
 	}
-	const extra = (table: Record<string, unknown>) =>
+	const declaredIndexes = (table: Record<string, unknown>) =>
 		indexes.map(([name, { where, orderBy }]) => {
 			const make = dialect === "postgres" ? pgIndex : sqliteIndex;
 			const equal = where.map((key) => table[key]);
@@ -393,6 +409,27 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 				...(orderedColumns(table[orderBy], table.id) as never[]),
 			);
 		});
+	const scopedUnique = (table: Record<string, unknown>) =>
+		scope === undefined
+			? []
+			: [...unique].filter(scoped).map((key) => {
+					const make =
+						dialect === "postgres" ? pgUniqueIndex : sqliteUniqueIndex;
+					const [first, second] = [table[scope], table[key]] as {
+						name: string;
+					}[];
+					return make(
+						scopedUniqueNameOf(
+							tableName,
+							(first as { name: string }).name,
+							(second as { name: string }).name,
+						),
+					).on(...([first, second] as [never, never]));
+				});
+	const extra = (table: Record<string, unknown>) => [
+		...declaredIndexes(table),
+		...scopedUnique(table),
+	];
 	const table =
 		dialect === "postgres"
 			? pgTable(tableName, columns, extra as never)
