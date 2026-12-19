@@ -133,7 +133,7 @@ await users.findPage({
 A key is `NOT NULL` unless it is optional, and a unique key is `.unique()`. Each column is named as its key; the table is named after the entity in snake_case (`BlogPost`: `blog_post`) unless `name` says otherwise.
 
 - `dialect`: `"sqlite"` or `"postgres"`. The same entity gives both, for an application that runs SQLite in development and Postgres in production.
-- `indexes`: the `indexes` of the repository, each one an index named `<table>_<name in snake_case>` on its `where` keys, then its `orderBy` key (see [Indexes](#indexes)).
+- `indexes`: the `indexes` of the repository, each one an index named `<table>_<name in snake_case>` on its `where` keys, then its `orderBy` key (see [Indexes](#indexes)). On Postgres an index with an `orderBy` ends as the query reads it, so that it serves the order without a sort: see [An index with an `orderBy` on Postgres](#an-index-with-an-orderby-on-postgres).
 - `overrides`: by key, `{ name }` for the SQL name of the derived column, or a Drizzle column of your own, for an existing database (`createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull()`). The keys of the table stay those of the entity.
 - `schemaVersionColumn`: the SQL name of the schema version column, as given to `drizzleProvider`.
 
@@ -171,6 +171,21 @@ export const users = sqliteTable(
 ```
 
 With soft deletion, a partial index (``.where(sql`"deletedAt" IS NULL`)``) keeps the deleted rows out of it. `capabilities.indexes` stays unset: the provider does not serve indexes itself, and `providerContract` checks with `{ indexes: true }` that an indexed query answers as the scan does.
+
+### An index with an `orderBy` on Postgres
+
+On Postgres, `drizzleTableOf` declares an index with an `orderBy` as the provider orders: `("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C")`, the `where` keys first, then the `orderBy` key ascending with missing values first, then the `id` that breaks ties. `COLLATE "C"` is on `text`, `varchar` and `char` columns only; a number or a date has no collation (`"rank" NULLS FIRST`). Ascending reads the index forwards; descending reads it backwards (`NULLS LAST`) and puts the ties by `id` in order one group at a time, so a query sorts only the rows tied on the key. This holds when the query holds equality on every `where` key of the index. SQLite is unchanged (its default collation is already bytewise and it reads `rowid`), and MySQL is not a dialect of this package.
+
+Indexes created before 27.2 were `("team", "name")`, which Postgres cannot use for that order when the database collation is not `C`, nor for `NULLS FIRST`. `migrate` never creates, compares or drops indexes that are not for a unique key, so an existing database keeps the old one and nothing reports drift or locks it: to move to the new one, let `drizzle-kit generate` write the change (it shows the old index dropped and the new one created) or write it yourself. `CREATE INDEX CONCURRENTLY` does not block writes while it builds, and the old one can be dropped after. If you use `drizzle-kit generate`, put these statements in the generated migration in place of its `CREATE INDEX` and `DROP INDEX`, and run it outside a transaction: `CONCURRENTLY` cannot run inside one, so the runner of that migration must not wrap it.
+
+<!-- docs:code skip: SQL for a Postgres database that already has the table -->
+```sql
+CREATE INDEX CONCURRENTLY "users_by_team_new" ON "users" ("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C");
+DROP INDEX CONCURRENTLY "users_by_team";
+ALTER INDEX "users_by_team_new" RENAME TO "users_by_team";
+```
+
+A table written by hand declares the same index with `sql` for the collated columns.
 
 ## Unique keys
 

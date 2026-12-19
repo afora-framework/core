@@ -93,6 +93,7 @@ import {
 	setRepositoryChildren,
 	strictWritesOf,
 } from "../repository/state";
+import { scopeLostBy } from "../repository/tenant";
 import type { ProviderDescription } from "../repository/types/query.interface";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import type { SchemaMigrationOptions } from "../repository/types/schema.interface";
@@ -2611,6 +2612,10 @@ export function applicationOf<
 							`repositories.${key}.${method} of app.with is not a method of the repository: a replacement gives some of its methods.`,
 						);
 					}
+				}
+				const lost = scopeLostBy(repository, fake);
+				if (lost !== undefined) {
+					invalid(name, `repositories.${key} of app.with: ${lost}`);
 				}
 				replacedRepositories.set(entry.key, { name: key, value: fake });
 			}

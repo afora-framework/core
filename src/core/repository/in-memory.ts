@@ -5,6 +5,7 @@ import {
 	RepositoryConcurrencyConflict,
 	RepositoryEntityNotFound,
 	RepositoryUniqueViolation,
+	TenantMismatch,
 } from "./exceptions";
 import { providerOf } from "./provider";
 import { matchesQuery, nowOf, sameValue, selectRows } from "./query";
@@ -22,7 +23,7 @@ import type {
 /**
  * The provider of `inMemoryProvider`: it runs transactions, reads by cursor,
  * honors expected versions, increments atomically, leaves expired records
- * out and assigns `Serial` ids.
+ * out, assigns `Serial` ids and keeps the tenants of scoped repositories apart.
  */
 export type InMemoryProvider = IRepositoryProvider & {
 	/**
@@ -42,6 +43,7 @@ export type InMemoryProvider = IRepositoryProvider & {
 		readonly atomic: true;
 		readonly expiry: true;
 		readonly generatedIds: true;
+		readonly scopes: true;
 	};
 };
 
@@ -120,8 +122,13 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
 		context: RepositoryContext,
 		data: RepositoryData,
 	): void => {
+		const scope = context.scope?.key;
 		for (const stored of tableOf(context).values()) {
 			if (idOf(stored) === idOf(data)) continue;
+			// The unique keys of a scoped repository hold inside each tenant.
+			if (scope !== undefined && !sameValue(stored[scope], data[scope])) {
+				continue;
+			}
 			const key = context.unique.find(
 				(key) => data[key] !== undefined && sameValue(stored[key], data[key]),
 			);
@@ -134,6 +141,18 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
 		}
 	};
 
+	/** Throws `TenantMismatch` when `stored` is of another tenant than the call. */
+	const assertTenant = (
+		{ name, scope }: RepositoryContext,
+		stored: RepositoryData,
+	): void => {
+		if (scope?.value === undefined || stored[scope.key] === scope.value) return;
+		throw new TenantMismatch({
+			source: name,
+			details: { key: scope.key, id: idOf(stored) },
+		});
+	};
+
 	const provider: IRepositoryProvider = {
 		capabilities: Object.freeze({
 			transactions: true,
@@ -142,6 +161,7 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
 			atomic: true,
 			expiry: true,
 			generatedIds: true,
+			scopes: true,
 		}),
 		findOne: (context, query = {}) =>
 			whenIdle(() => {
@@ -199,6 +219,7 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
 						details: { id: idOf(data) },
 					});
 				}
+				assertTenant(context, stored);
 				const { expectedVersion: expected } = options;
 				// A row stored before the entity was versioned holds no version:
 				// it reads back as version 1, so 1 matches it.
@@ -222,6 +243,7 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
 			whenIdle(() => {
 				const table = tableOf(context);
 				const found = table.get(id);
+				if (found !== undefined) assertTenant(context, found);
 				const expiry = context.expiry?.key;
 				// An expired row is gone: created again, or not found.
 				const expired =
@@ -259,12 +281,16 @@ function scopeOf(initial: Tables, root: boolean, counters: Counters) {
 			}),
 		remove: (context, id) =>
 			whenIdle(() => {
-				if (!tableOf(context).delete(id)) {
+				const table = tableOf(context);
+				const stored = table.get(id);
+				if (!stored) {
 					throw new RepositoryEntityNotFound({
 						source: context.name,
 						details: { id },
 					});
 				}
+				assertTenant(context, stored);
+				table.delete(id);
 			}),
 		count: (context, query = {}) =>
 			whenIdle(() => {

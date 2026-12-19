@@ -42,13 +42,16 @@ import {
 import { parseField } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
+import { InvalidRepositoryDeclaration } from "../repository/exceptions";
 import { AbstractRepository, isRepository } from "../repository/repository";
 import {
 	actionGetters,
+	findState,
 	repositoryDeclarationOf,
 	type StrictWritesHolder,
 	StrictWritesKey,
 } from "../repository/state";
+import { scopeKeysOf, scopeLostBy } from "../repository/tenant";
 import type { AnyRepository } from "../repository/types/repository.interface";
 import {
 	ApplicationRuntimeKey,
@@ -102,6 +105,7 @@ import { executeSteps } from "./steps/run";
 import type { CheckedSteps } from "./steps/types/check.interface";
 import type { UseCaseStep } from "./steps/types/steps.interface";
 import { validateSteps } from "./steps/validate";
+import { missingScopeContext } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
@@ -508,6 +512,11 @@ interface ExecutionState {
 	span?: ITraceSpan;
 	/** The scope its children get: `scope`, with its span as their parent when traced. */
 	childScope?: ExecutionScope;
+	/** The scope its repositories get (`repositoryScopeOf`), with the one it was made from. */
+	repositoryScope?: {
+		readonly from: ExecutionScope | undefined;
+		readonly scope: ExecutionScope;
+	};
 	/** The status `execute` chose with `withStatus`, once it resolved. */
 	status?: number;
 }
@@ -693,6 +702,55 @@ async function tracedRepositoryCall(
 }
 
 /**
+ * What the repositories of an execution get as its scope: that of the call,
+ * with the context of the use case, which its blueprint validated, as the
+ * one their `scope` reads (the call's may hold keys it does not declare).
+ */
+function repositoryScopeOf(state: ExecutionState): ExecutionScope | undefined {
+	const { scope, context } = state;
+	if (scope?.context === context) return scope;
+	const known = state.repositoryScope;
+	if (known !== undefined && known.from === scope) return known.scope;
+	const made: ExecutionScope = {
+		...scope,
+		providers: scope?.providers ?? new Map(),
+		context,
+	};
+	state.repositoryScope = { from: scope, scope: made };
+	return made;
+}
+
+/**
+ * What the methods of `overrides` get as `this`: `overrides` itself, or, for
+ * a repository that a scope keeps apart, a view of it in this execution.
+ */
+function overridesView(overrides: object, state: ExecutionState): object {
+	const declared = findState(overrides);
+	if (declared === undefined || scopeKeysOf(declared).size === 0) {
+		return overrides;
+	}
+	return writingThrough(overrides, (key, receiver) =>
+		key === ScopeKey
+			? repositoryScopeOf(state)
+			: Reflect.get(overrides, key, receiver),
+	);
+}
+
+/** A view of `target` that reads with `get` and writes to `target` itself. */
+function writingThrough(
+	target: object,
+	get: (key: PropertyKey, receiver: unknown) => unknown,
+): object {
+	return new Proxy(Object.create(target), {
+		get: (_view, key, receiver) => get(key, receiver),
+		set: (_view, key, value) => Reflect.set(target, key, value),
+		defineProperty: (_view, key, descriptor) =>
+			Reflect.defineProperty(target, key, descriptor),
+		deleteProperty: (_view, key) => Reflect.deleteProperty(target, key),
+	});
+}
+
+/**
  * The methods of `repository`, with those of `overrides` in their place, that
  * run only while the use case executes, and hand the events of the entities
  * of the repository they take and give to it. The methods of the repository
@@ -712,22 +770,16 @@ function bindRepository(
 	const bound: Record<string, unknown> = Object.create(null);
 	// What the methods of the repository get as `this`: the bound methods, and the
 	// repository for the rest, as the receiver, so that its getters see the view.
-	const view: object = new Proxy(Object.create(repository), {
-		get: (_target, key, receiver) => {
-			if (typeof key === "string" && Object.hasOwn(bound, key)) {
-				return bound[key];
-			}
-			if (key === ScopeKey) return state.scope;
-			const value = Reflect.get(repository, key, receiver);
-			// The provider of the call, if its scope replaces the declared one.
-			return key === "provider" && state.scope
-				? (state.scope.providers.get(value) ?? value)
-				: value;
-		},
-		set: (_target, key, value) => Reflect.set(repository, key, value),
-		defineProperty: (_target, key, descriptor) =>
-			Reflect.defineProperty(repository, key, descriptor),
-		deleteProperty: (_target, key) => Reflect.deleteProperty(repository, key),
+	const view = writingThrough(repository, (key, receiver) => {
+		if (typeof key === "string" && Object.hasOwn(bound, key)) {
+			return bound[key];
+		}
+		if (key === ScopeKey) return repositoryScopeOf(state);
+		const value = Reflect.get(repository, key, receiver);
+		// The provider of the call, if its scope replaces the declared one.
+		return key === "provider" && state.scope
+			? (state.scope.providers.get(value) ?? value)
+			: value;
 	});
 	// Each method by name, with the span its call is a child of.
 	const calls: Record<
@@ -788,17 +840,20 @@ function bindRepository(
 	};
 	for (const name of methodNamesOf(repository)) bind(repository, name, view);
 	if (overrides) {
+		const receiver = overridesView(overrides, state);
 		for (const name of new Set([
 			...methodNamesOf(repository),
 			...methodNamesOf(overrides),
 		])) {
 			if (typeof (overrides as Record<string, unknown>)[name] === "function") {
-				bind(overrides, name, overrides);
+				bind(overrides, name, receiver);
 			}
 		}
 	}
 	bound.entity = Entity;
 	bound.actions = repository.actions;
+	const declared = findState(repository)?.scope;
+	if (declared !== undefined) bound.scope = declared;
 	return Object.freeze(bound);
 }
 
@@ -880,6 +935,24 @@ function isOverrideOf(dependency: UseCaseDependency, value: unknown): boolean {
 		return typeof value === "object" && value !== null && !Array.isArray(value);
 	}
 	return typeof value === "function";
+}
+
+/**
+ * Throws `InvalidUseCaseDependencies` when `value`, a repository given in
+ * place of `dependency`, would not keep the tenants it keeps apart.
+ */
+function assertKeepsScope(
+	source: string,
+	dependency: unknown,
+	value: unknown,
+): void {
+	if (!isRepository(dependency)) return;
+	const reason = scopeLostBy(dependency, value);
+	if (reason === undefined) return;
+	throw new InvalidUseCaseDependencies({
+		source,
+		cause: new InvalidRepositoryDeclaration({ source, details: { reason } }),
+	});
 }
 
 /** The declared use case each class an application bound comes from. */
@@ -969,6 +1042,7 @@ export function replacementsOf(
 		) {
 			invalid();
 		}
+		assertKeepsScope(source, declaration, replacement);
 		let value = replacement;
 		if (isEnvironment(declaration)) {
 			const parsed = declaration.blueprint.safeParse(replacement);
@@ -1213,6 +1287,9 @@ export abstract class AbstractUseCase<
 					throw new InvalidUseCaseDependencies({ source });
 				}
 				const replaced = overrides as Record<string, unknown>;
+				for (const [key, value] of Object.entries(replaced)) {
+					assertKeepsScope(source, declaration.dependencies[key], value);
+				}
 				const dependencies: Record<string, unknown> = {};
 				// What the `replace` of the call gives for a declaration, checked
 				// already: after the direct overrides, which win.
@@ -1707,6 +1784,8 @@ function declareUseCase(
 	if (context !== undefined && (!isBlueprint(context) || context.optional)) {
 		invalidSetting("Expected context to be a non-optional blueprint.");
 	}
+	const missing = missingScopeContext(context, dependencies);
+	if (missing !== undefined) invalidSetting(missing);
 	if (description !== undefined && typeof description !== "string") {
 		invalidSetting("Expected description to be a string.");
 	}

@@ -15,7 +15,8 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { ToolError } from "./extract";
 import { GUIDE } from "./guide";
-import { CODE_PROJECT, INSTRUCTIONS } from "./instructions";
+import { instructionsOf } from "./instructions";
+import { servePrompts } from "./prompts";
 import { openProject, type Project } from "./spec-file";
 import { renderResult } from "./text-result";
 import { tools } from "./tools";
@@ -87,11 +88,12 @@ export async function createServer(
 	const server = new Server(
 		{ name: "afora", version: "0.0.1" },
 		{
-			capabilities: { tools: {}, resources: {} },
-			instructions:
-				INSTRUCTIONS + (project.app === undefined ? "" : CODE_PROJECT),
+			capabilities: { tools: {}, resources: {}, prompts: {} },
+			instructions: instructionsOf(project.app !== undefined),
 		},
 	);
+
+	servePrompts(server, project.app !== undefined);
 
 	server.setRequestHandler(ListToolsRequestSchema, async () => ({
 		tools: tools.map((tool) => ({

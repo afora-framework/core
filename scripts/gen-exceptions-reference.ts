@@ -144,6 +144,7 @@ const HANDLING: Record<string, string> = {
 	RepositoryEntityNotFound: "An output answers 404.",
 	RepositoryIsFrozen:
 		"Wrap the provider with `spyProvider` from `@afora/core/testing` to observe it, or override the member in `execute` for one call.",
+	RepositoryScopeRequired: `${BUG} Call the repository from a use case that declares the context key of \`details.context\`, and give it with the call.`,
 	RepositoryUniqueViolation:
 		"An output answers 409; `details.key` names the unique key.",
 	RepositoryUsedOutsideApplication:
@@ -164,6 +165,7 @@ const HANDLING: Record<string, string> = {
 	UndeclaredRecordProperty: `${INPUT} The value is rejected, never trimmed: drop the key before building the record.`,
 	UnexpectedEvents:
 		"A failed assertion of `expectEvents` in a test: the message lists the expected and the raised events.",
+	TenantMismatch: `${BUG} Read the entity with the repository of the call (\`findById\` does not find another tenant's) before writing it, and leave the key of the scope as it is.`,
 	UnstoredEntity: `${BUG} Create the entity first: \`create\` gives it the id the database assigns.`,
 	UnsupportedIdentity: `${DECLARATION} Give the repository a provider with \`capabilities.generatedIds\` (in memory, Drizzle), or another id strategy than \`Serial\`.`,
 	UnknownCommandOperation:

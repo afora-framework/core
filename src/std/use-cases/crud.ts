@@ -175,6 +175,20 @@ export function createCompilation(
 
 	for (const plan of target.fields) {
 		const { key } = plan;
+		// The tenant is that of the call, whatever the input says.
+		if (key === target.scope?.key) {
+			if (
+				Object.hasOwn(constants, key) ||
+				omitted.includes(plan) ||
+				computed.includes(plan)
+			) {
+				target.unavailable(
+					`"${key}" is the key of the scope of the repository, which the context gives; leave it out of omit, values and computed`,
+				);
+			}
+			values[key] = `$context.${target.scope.context}`;
+			continue;
+		}
 		// A natural key (an id the entity does not make) comes with the input.
 		if (plan.identity && (key !== "id" || generatesIds(target.entity))) {
 			continue;
@@ -332,7 +346,11 @@ function indexOf(
 		return undefined;
 	}
 	const where: Record<string, unknown> = {};
-	for (const key of [owner?.plan.key, ...filters.map((plan) => plan.key)]) {
+	for (const key of [
+		target.scope?.key,
+		owner?.plan.key,
+		...filters.map((plan) => plan.key),
+	]) {
 		if (key !== undefined) where[key] = true;
 	}
 	if (Object.keys(where).length === 0) return undefined;
@@ -371,6 +389,11 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 			if (owner?.plan.key === plan.key) {
 				target.unavailable(
 					`where "${plan.key}" is the owner key, which owner already matches`,
+				);
+			}
+			if (target.scope?.key === plan.key) {
+				target.unavailable(
+					`where "${plan.key}" is the key of the scope of the repository, which every read already matches`,
 				);
 			}
 			if (plan.key === "limit" || plan.key === "offset") {
@@ -469,6 +492,8 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 		);
 		const changeable = target.changeKeys
 			.map((key) => target.field(key))
+			// An entity never moves to another tenant.
+			.filter((plan) => plan.key !== target.scope?.key)
 			// An entity is changed by a use case that loads it, written by hand.
 			.filter((plan) => plan.kind !== "entity" && plan.kind !== "entity-list");
 		// A sensitive key (a password) is changed only with a proof, such as
@@ -578,12 +603,14 @@ export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 				other: `$context.${owner.context}`,
 				error: notFound,
 			});
-		} else if (owner) {
+		} else if (owner || target.scope) {
 			// findById does not see a deleted entity: `exists` reads it with the
-			// deleted ones, by its id and its owner.
+			// deleted ones, by its id and its owner, in the tenant of the call.
 			if (!target.actions.includes("exists")) {
 				target.unavailable(
-					'with owner, it needs the action "exists", to read the deleted entity and its owner',
+					owner
+						? 'with owner, it needs the action "exists", to read the deleted entity and its owner'
+						: 'for a repository with a scope, it needs the action "exists", to read the deleted entity and its tenant',
 				);
 			}
 			checks.push(
@@ -593,7 +620,9 @@ export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 						{
 							where: {
 								id,
-								[owner.plan.key]: `$context.${owner.context}`,
+								...(owner
+									? { [owner.plan.key]: `$context.${owner.context}` }
+									: {}),
 							},
 							withDeleted: true,
 						},
@@ -613,7 +642,10 @@ export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 				{ repository: target.repository },
 				hooks,
 			),
-			errors: distinct(...(owner ? [notFound] : []), ...hooks.throws),
+			errors: distinct(
+				...(checks.length > 0 ? [notFound] : []),
+				...hooks.throws,
+			),
 			steps: [
 				...hooks.before(),
 				...checks,
