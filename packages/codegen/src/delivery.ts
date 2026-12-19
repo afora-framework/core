@@ -1,0 +1,182 @@
+import { issue, type Scope, usableProviderKeys } from "./scope";
+import { isObject } from "./spec/field";
+import type { DeliverySpec, ResolvedSpec, SpecIssue } from "./spec/types";
+
+/** The names the generated repository of deliveries and its entity are registered under. */
+export const DELIVERIES = "Deliveries";
+export const DELIVERY = "Delivery";
+
+/** The index of `Deliveries`, for the table of a provider that makes its own. */
+export const DELIVERY_INDEXES = {
+	byDue: { where: ["queue", "status"], orderBy: "dueAt" },
+} as const;
+
+/** The built-in event policies that store deliveries in the transaction of the command. */
+const STORING: ReadonlySet<string> = new Set(["outboxEvents"]);
+
+/** The units of a duration, in their canonical order, in seconds. */
+const UNITS = { days: 86_400, hours: 3600, minutes: 60, seconds: 1 } as const;
+
+const KEYS = ["provider", "retention"];
+
+/** The labels of the extended specs that declare `delivery`, at any depth, each once. */
+function inheritedFrom(scope: Scope): string[] {
+	const found = new Map<ResolvedSpec, string>();
+	const seen = new Set<ResolvedSpec>();
+	const visit = (resolved: ResolvedSpec, ref: string): void => {
+		if (seen.has(resolved)) return;
+		seen.add(resolved);
+		for (const [child, spec] of Object.entries(resolved.extends ?? {})) {
+			visit(spec, child);
+		}
+		if (resolved.spec?.delivery !== undefined) {
+			found.set(resolved, resolved.spec.name ?? ref);
+		}
+	};
+	for (const [ref, resolved] of scope.extended) visit(resolved, ref);
+	return [...found.values()];
+}
+
+/** Why `retention` is not a duration of at least one day, or `undefined`. */
+function retentionProblem(retention: unknown): string | undefined {
+	if (!isObject(retention) || Object.keys(retention).length === 0) {
+		return 'Expected a duration, e.g. { "days": 7 }.';
+	}
+	let seconds = 0;
+	for (const [unit, amount] of Object.entries(retention)) {
+		if (!Object.hasOwn(UNITS, unit)) {
+			return `"${unit}" is not a unit of a duration (${Object.keys(UNITS).join(", ")}).`;
+		}
+		if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+			return `${unit} must be a positive number.`;
+		}
+		seconds += amount * UNITS[unit as keyof typeof UNITS];
+	}
+	return seconds < UNITS.days
+		? 'Deliveries are kept for one day at least: { "days": 1 }.'
+		: undefined;
+}
+
+/**
+ * Checks the top-level `delivery` (`{ "provider"?, "retention"? }`), which
+ * generates the repository `Deliveries`, and that every command whose policy
+ * stores deliveries has it and runs in a transaction. Whether its provider is
+ * that of the repositories of the command is only known when the code runs.
+ */
+export function checkDelivery(
+	input: Readonly<Record<string, unknown>>,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const { delivery } = input;
+	const inherited = inheritedFrom(scope);
+	if (delivery !== undefined) checkSetting(delivery, scope, issues);
+	if (inherited.length + (delivery === undefined ? 0 : 1) > 1) {
+		issues.push(
+			issue(
+				delivery === undefined ? ["extends"] : ["delivery"],
+				"delivery_conflict",
+				`An application has one "delivery", and ${inherited.map((name) => `"${name}"`).join(", ")} ${inherited.length > 1 ? "declare" : "declares"} it already: keep one.`,
+			),
+		);
+	}
+	if (delivery !== undefined || inherited.length > 0) {
+		for (const name of [DELIVERIES, DELIVERY]) {
+			const decl = scope.decls.get(name);
+			if (decl === undefined) continue;
+			issues.push(
+				issue(
+					["delivery"],
+					"name_collision",
+					`"delivery" generates ${DELIVERIES} and registers the entity ${DELIVERY}: rename the ${decl.kind} "${name}".`,
+				),
+			);
+		}
+	}
+	for (const decl of scope.decls.values()) {
+		if (decl.kind !== "command" || decl.via !== undefined) continue;
+		const { events, transaction } = decl.spec;
+		if (!isObject(events) || !STORING.has(events.policy as string)) continue;
+		if (transaction !== true) {
+			issues.push(
+				issue(
+					["commands", decl.name, "events"],
+					"policy_requires_transaction",
+					`"${events.policy}" stores the events in the transaction of the call: set "transaction": true on the command.`,
+				),
+			);
+		}
+		if (delivery === undefined && inherited.length === 0) {
+			issues.push(
+				issue(
+					["commands", decl.name, "events"],
+					"missing_delivery",
+					`"${events.policy}" stores deliveries: declare where at the top level, "delivery": {} (the provider of the application) or "delivery": { "provider": "<key of providers>" }.`,
+				),
+			);
+		}
+	}
+}
+
+function checkSetting(
+	delivery: unknown,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	if (!isObject(delivery)) {
+		issues.push(
+			issue(
+				["delivery"],
+				"invalid_delivery",
+				'"delivery" is { "provider"?: "<key of providers>", "retention"?: { "days": 7 } }.',
+			),
+		);
+		return;
+	}
+	for (const key of Object.keys(delivery)) {
+		if (KEYS.includes(key)) continue;
+		issues.push(
+			issue(
+				["delivery", key],
+				"unknown_key",
+				`"${key}" is not valid here. Valid keys: ${KEYS.join(", ")}.`,
+				{ name: key, among: KEYS },
+			),
+		);
+	}
+	const { provider, retention } = delivery;
+	const keys = usableProviderKeys(scope);
+	if (provider !== undefined && !keys.includes(provider as string)) {
+		issues.push(
+			issue(
+				["delivery", "provider"],
+				"unknown_provider",
+				`"delivery" names a key of "providers"${keys.length > 0 ? ` (${keys.join(", ")})` : ""}, the one of the repositories whose commands store deliveries; without "provider" it uses that of the application.`,
+				{ name: provider, among: keys },
+			),
+		);
+	}
+	const problem =
+		retention === undefined ? undefined : retentionProblem(retention);
+	if (problem !== undefined) {
+		issues.push(issue(["delivery", "retention"], "invalid_delivery", problem));
+	}
+}
+
+/** `delivery` in its canonical form: the units of `retention` in order. */
+export function canonicalDelivery(value: unknown): DeliverySpec | undefined {
+	if (!isObject(value)) return undefined;
+	const { provider, retention } = value;
+	return {
+		...(provider === undefined ? {} : { provider: provider as string }),
+		...(isObject(retention)
+			? {
+					retention: Object.fromEntries(
+						Object.keys(UNITS)
+							.filter((unit) => retention[unit] !== undefined)
+							.map((unit) => [unit, retention[unit]]),
+					),
+				}
+			: {}),
+	};
+}

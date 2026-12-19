@@ -1,4 +1,5 @@
 import { catalog, identityKeysOf, recordPlugin } from "./catalog";
+import { canonicalDelivery } from "./delivery";
 import { eventListsOf } from "./entity-events";
 import { canonicalExpires } from "./entity-expires";
 import { canonicalEntitySchema } from "./entity-schema";
@@ -564,6 +565,8 @@ export function normalizeSpec(
 				.map((key) => [key, cloneJson((spec.publishers as Json)[key])]),
 		);
 	}
+	const delivery = canonicalDelivery(spec.delivery);
+	if (delivery !== undefined) out.delivery = delivery;
 	// Services by name in order; a service of the catalog without empty options.
 	if (isObject(spec.services) && Object.keys(spec.services).length > 0) {
 		out.services = Object.fromEntries(
