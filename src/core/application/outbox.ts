@@ -159,6 +159,25 @@ export function deliveryOf(
 	};
 }
 
+/**
+ * Refuses an `app.with` that replaces the repository of `delivery`: what is
+ * stored in a transaction, and what `app.deliveries` runs, would still use
+ * the real one.
+ */
+export function checkDeliveryReplaced(
+	source: string,
+	delivery: ApplicationDelivery | undefined,
+	replaced: ReadonlyMap<object, unknown> | undefined,
+): void {
+	if (delivery === undefined || !replaced?.has(delivery.state)) return;
+	throw new InvalidApplicationDeclaration({
+		source,
+		details: {
+			reason: `app.with cannot replace repositories.${delivery.name}, the repository of \`delivery\`: its rows are written in the transaction of a command. Use testApplicationOf(app), which gives the application a store of its own.`,
+		},
+	});
+}
+
 /** Keeps the `delivery` of `application` for those that extend it. */
 export function setDelivery(
 	application: object,

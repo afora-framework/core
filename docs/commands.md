@@ -218,6 +218,7 @@ import {
 	Delivery,
 	deliveriesOf,
 	outboxEvents,
+	type PublishedDelivery,
 } from "@afora/core/experimental";
 
 const Deliveries = deliveriesOf();
@@ -235,12 +236,20 @@ const StoredApp = applicationOf({
 	repositories: { PostStore, Deliveries },
 	commands: { StoredPosts },
 	provider: inMemoryProvider(),
-	publishers: { broker: { publish: async (topic, event, delivery) => {} } },
+	publishers: {
+		broker: {
+			publish: async (topic, event, delivery?: PublishedDelivery) => {},
+		},
+	},
 	delivery: { repository: Deliveries }, // where the events are stored
 });
 ```
 
 Each event is one row of `Deliveries`, written after the use case and before the commit: a call that rolls back leaves none. The publisher gets the topic and the event `publishEvents` would give it, plus `{ id, attempt }`. An event can arrive more than once, always with the same `id`, so the consumer deduplicates on it. The events of one call keep their order; events of different calls have none.
+
+What is stored is the events the call collected, as for every policy: those of an entity the use case returns count even when it never saved that entity. An event holds its entity as JSON, so one with a value JSON cannot hold, such as a `bigint`, cannot be stored: the call fails and rolls back.
+
+Give the policy directly as `events`. A handler that calls it, `events: (events, info) => outboxEvents({ ... })(events, info)`, runs after the commit, when nothing can be stored any more: the call then rejects with `CommandEventFailed`, whose `cause` is an `InvalidEventPolicy` saying so, but what it wrote stays and its events are not stored. The same holds for every policy with `inTransaction`.
 
 It takes `publisher`, `topic`, `events` and `handle` as `publishEvents` does, and `queue`, the queue the events wait in (`"events"` by default). It has no `onPublishError`: a publish that fails is tried again by the deliveries, not by the call. The events' own handlers still run after the commit; one that fails stops with `CommandEventFailed`, and what was stored stays stored.
 
@@ -254,6 +263,8 @@ It takes `publisher`, `topic`, `events` and `handle` as `publishEvents` does, an
 | A `delivery.repository` that cannot hold deliveries, or a `retention` under one day | `InvalidApplicationDeclaration`                                      |
 
 `delivery: { repository, retention? }` is inherited by the applications that extend it, and `app.describe().delivery` gives the name of the repository and the application that declared it. `retention` is how long a delivery that is done is kept, `{ days: 7 }` by default and one day at least. The recipe [Events that survive a crash](recipes/outbox.md) has a whole application.
+
+`app.with` does not replace the repository of `delivery` (`InvalidApplicationDeclaration`): the events of a call would still go to the real one. For a test, `testApplicationOf(app)` gives the application a store of its own.
 
 **Publishers.** `applicationOf({ publishers: { realtime: hub } })` declares them by key (an identifier; the value an object with a `publish(topic, event)` method, else `InvalidApplicationDeclaration`). An application has those of the applications it extends too, its own winning a key. A command whose policy names a key the application does not have throws `UnregisteredApplicationReference` at `applicationOf`. A call finds the publisher in the application that bound the command, else in the started application, so a command used alone works once an application with the publisher has started. `app.describe().publishers` gives each key with the application that declared it.
 

@@ -916,6 +916,10 @@ function checkDependencies(
 		) {
 			continue;
 		}
+		// The repository `delivery` generates: no step reads it either.
+		if (name === "Deliveries" && target === undefined && scope.delivery) {
+			continue;
+		}
 		if (
 			target?.kind !== "useCase" &&
 			target?.kind !== "repository" &&

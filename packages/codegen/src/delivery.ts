@@ -1,4 +1,5 @@
-import { issue, type Scope, usableProviderKeys } from "./scope";
+import { repositoriesReached } from "./derive";
+import { type Decl, issue, type Scope, usableProviderKeys } from "./scope";
 import { isObject } from "./spec/field";
 import type { DeliverySpec, ResolvedSpec, SpecIssue } from "./spec/types";
 
@@ -58,10 +59,59 @@ function retentionProblem(retention: unknown): string | undefined {
 }
 
 /**
+ * The instance of a provider written as `given`, or by default: a key of
+ * `providers` or the default of the application, which the generated code
+ * makes once; anything else is made in place, for its own repository.
+ */
+function instanceOf(
+	given: unknown,
+	input: Readonly<Record<string, unknown>>,
+	scope: Scope,
+): string | undefined {
+	const provider = given ?? input.provider;
+	if (typeof provider === "string" && scope.providerKeys.has(provider)) {
+		return `"${provider}"`;
+	}
+	if (given !== undefined) return "a provider of its own";
+	// The default may be that of an extended spec.
+	return provider === undefined ? undefined : "the provider of the application";
+}
+
+/** Reports the repositories a command that stores deliveries reaches on another provider than theirs. */
+function checkSameProvider(
+	command: Decl,
+	input: Readonly<Record<string, unknown>>,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	if (!isObject(input.delivery) || !isObject(command.spec.useCases)) return;
+	const stored = instanceOf(input.delivery.provider, input, scope);
+	if (stored === undefined) return;
+	const useCases = Object.values(command.spec.useCases).filter(
+		(name): name is string => typeof name === "string",
+	);
+	for (const repository of repositoriesReached(useCases, scope)) {
+		if (repository.via !== undefined) continue;
+		const used = instanceOf(repository.spec.provider, input, scope);
+		if (used === undefined || used === stored) continue;
+		issues.push(
+			issue(
+				["delivery"],
+				"invalid_delivery",
+				`The command "${command.name}" stores its deliveries in the transaction of its repositories, so both need one provider: "delivery" uses ${stored}, and "${repository.name}" ${used}.`,
+			),
+		);
+		return;
+	}
+}
+
+/**
  * Checks the top-level `delivery` (`{ "provider"?, "retention"? }`), which
  * generates the repository `Deliveries`, and that every command whose policy
- * stores deliveries has it and runs in a transaction. Whether its provider is
- * that of the repositories of the command is only known when the code runs.
+ * stores deliveries has it, runs in a transaction and reaches repositories of
+ * its provider. A provider whose instance the spec does not tell (an inherited
+ * repository or `delivery`), and a policy of the catalog given to codegen, are
+ * checked when the application is declared.
  */
 export function checkDelivery(
 	input: Readonly<Record<string, unknown>>,
@@ -106,6 +156,7 @@ export function checkDelivery(
 				),
 			);
 		}
+		checkSameProvider(decl, input, scope, issues);
 		if (delivery === undefined && inherited.length === 0) {
 			issues.push(
 				issue(

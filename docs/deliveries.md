@@ -23,6 +23,8 @@ export const App = applicationOf({
 });
 ```
 
+`Deliveries` belongs to no tenant: it holds the events of all of them, and nothing limits a read of it to one. A use case that depends on it reads the payloads of every tenant, so keep it to the code that runs the application.
+
 The table is created and migrated like that of any entity. The engine reads it through one index, `DeliveryIndexes` (`queue` and `status`, in the order of `dueAt`), and never by a scan. With `@afora/drizzle`, give the index to the table: `drizzleTableOf(Delivery, { dialect, indexes: DeliveryIndexes })`.
 
 ## Running them
@@ -54,7 +56,7 @@ Several processes may run at once, with no coordinator: each delivery is claimed
 
 ## At least once
 
-A delivery runs **at least once**. A process can stop after the publisher got the event and before that was written down, so the same delivery can come again. The publisher gets `{ id, attempt }` as its third argument, and `id` is the same on every attempt: keep the ids you handled, or hand the id to a service that takes an idempotency key.
+A delivery runs **at least once**. A process can stop after the publisher got the event and before that was written down, so the same delivery can come again. The publisher gets `{ id, attempt }` as its third argument (declare it as `delivery?: PublishedDelivery`), and `id` is the same on every attempt: keep the ids you handled, or hand the id to a service that takes an idempotency key.
 
 A claimed delivery is held for **5 minutes**, its lease, which is not renewed. If the process stops, another one claims the delivery once the lease ends. A handler that takes longer than the lease runs twice at the same time, so keep its worst case under it, with a timeout on what it calls. On a platform that limits how long a function runs, that limit has to be under 5 minutes too.
 

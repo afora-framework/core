@@ -289,6 +289,13 @@ class Emitter {
 		return local;
 	}
 
+	/** `name`, which no declaration of the spec gives, from the generated `file`. */
+	generated(file: string, name: string): string {
+		const names = this.local.get(file) ?? new Set<string>();
+		this.local.set(file, names.add(name));
+		return name;
+	}
+
 	ref(name: string): string {
 		const decl = this.scope.decls.get(name) as Decl;
 		const written = decl.via === undefined ? this.classes.get(name) : undefined;
@@ -1233,6 +1240,9 @@ function useCaseRefDoc(
 	scope: Scope,
 	providers: Providers,
 ): string {
+	if (name === DELIVERIES && !scope.decls.has(name)) {
+		return e.generated("repositories.ts", name);
+	}
 	const decl = scope.decls.get(name) as Decl;
 	if (
 		decl.kind === "useCase" &&
@@ -2032,7 +2042,7 @@ export function generate(
 		]);
 	}
 	if (spec.delivery !== undefined) {
-		app.local.set("repositories.ts", new Set([DELIVERIES]));
+		app.generated("repositories.ts", DELIVERIES);
 		const { retention } = spec.delivery;
 		props.push([
 			"delivery",

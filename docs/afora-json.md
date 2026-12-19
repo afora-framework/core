@@ -295,7 +295,9 @@ A command's `events` can name an event policy of the catalog with JSON options, 
 }
 ```
 
-`delivery` generates the repository `Deliveries` (`deliveriesOf`) and registers it with the entity `Delivery`, so no declaration may take either name (`name_collision`), and a catalog provider that makes tables gets one for it. `provider` is a key of `providers`, the one of the repositories of the command; without it, `"delivery": {}` uses the provider of the application. `retention` is how long a delivery that is done is kept: one day at least, 7 days by default. A spec inherits the `delivery` of one it extends, and has only one (`delivery_conflict`). Extraction gives `delivery` back, not the repository and the entity it generates.
+`delivery` generates the repository `Deliveries` (`deliveriesOf`) and registers it with the entity `Delivery`, so no declaration may take either name (`name_collision`), and a catalog provider that makes tables gets one for it. `provider` is a key of `providers`, the one of the repositories of the command; without it, `"delivery": {}` uses the provider of the application. It has to be one provider for both, or the spec is refused (`invalid_delivery`). `retention` is how long a delivery that is done is kept: one day at least, 7 days by default. A spec inherits the `delivery` of one it extends, and has only one (`delivery_conflict`). Extraction gives `delivery` back, not the repository and the entity it generates.
+
+A use case of the same spec can name `Deliveries` in its `dependencies`, for its code to read; no step can use it, and it holds the events of [every tenant](deliveries.md#where-they-are-stored). What the spec does not tell is checked when the application is declared, with `InvalidCommandDeclaration`: the provider of an inherited repository or `delivery`, and whether a policy given with `--policies` stores deliveries, and so needs `transaction` and `delivery`.
 
 ## Services
 

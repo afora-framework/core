@@ -146,6 +146,7 @@ import { isLock, migrateApplication } from "./migrate";
 import {
 	type ApplicationDelivery,
 	bindOutbox,
+	checkDeliveryReplaced,
 	deliveryDescriptionOf,
 	deliveryOf,
 	setDelivery,
@@ -2043,6 +2044,7 @@ export function applicationOf<
 		extended,
 		(settings as { readonly [ReplacedKey]?: Replaced })[ReplacedKey],
 	);
+	checkDeliveryReplaced(name, delivery, replaced?.repositories);
 	const replacedEnvironments = new Map<
 		object,
 		Readonly<Record<string, unknown>>
@@ -2614,6 +2616,7 @@ export function applicationOf<
 				}
 				replacedRepositories.set(entry.key, { name: key, value: fake });
 			}
+			checkDeliveryReplaced(name, delivery, replacedRepositories);
 			checkComplete(name, options, given.repositories, (key) => {
 				if (!registry.repositories.has(key)) {
 					unregistered(`repository "${key}"`);
