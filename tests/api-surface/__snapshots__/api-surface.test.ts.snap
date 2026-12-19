@@ -6880,14 +6880,14 @@ exports[`afora.json schema 1`] = `
                   "additionalProperties": false,
                   "properties": {
                     "options": {
-                      "description": "JSON options of the policy. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }. outboxEvents (needs transaction and the top-level delivery): no onPublishError; "queue"?: "events".",
+                      "description": "Its JSON options. publishEvents: { "publisher": "<key of publishers>", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" }. outboxEvents (needs transaction and delivery): "queue"? and no onPublishError.",
                       "patternProperties": {
                         "^.*$": {},
                       },
                       "type": "object",
                     },
                     "policy": {
-                      "description": "An event policy of the catalog: "publishEvents", "outboxEvents", or one given to codegen (--policies).",
+                      "description": ""publishEvents", "outboxEvents" or one of --policies.",
                       "type": "string",
                     },
                   },
@@ -6961,15 +6961,14 @@ exports[`afora.json schema 1`] = `
     },
     "delivery": {
       "additionalProperties": false,
-      "description": "Where outboxEvents stores events (experimental).",
+      "description": "Where outboxEvents stores events; provider is a key of providers.",
       "properties": {
         "provider": {
-          "description": "A key of providers.",
           "type": "string",
         },
         "retention": {
           "additionalProperties": false,
-          "description": "One day at least; 7 by default.",
+          "description": "At least 1 day; default 7.",
           "minProperties": 1,
           "patternProperties": {
             "^(days|hours|minutes|seconds)$": {

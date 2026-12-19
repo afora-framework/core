@@ -448,6 +448,24 @@ export async function codeModeOf(
 				isError: result.isError,
 				via: CODE_TOOL,
 			});
+			// A page comes as Markdown with front matter: the code gets the
+			// object it got in 27.1, so the runs stay comparable.
+			const page = /^---\n([\s\S]*?)\n---\n/.exec(result.text);
+			if (!result.isError && page) {
+				const fields = (page[1] as string).split("\n").map((line) => {
+					const at = line.indexOf(": ");
+					const value = line.slice(at + 2);
+					return [
+						line.slice(0, at),
+						value.startsWith('"') ? JSON.parse(value) : value,
+					];
+				});
+				const text = JSON.stringify({
+					...Object.fromEntries(fields),
+					text: result.text.slice(page[0].length),
+				});
+				return { content: [{ type: "text", text }] };
+			}
 			return asMcpResult(result);
 		},
 	});
