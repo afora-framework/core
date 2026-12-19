@@ -1,7 +1,24 @@
-import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { existsSync, constants as fs } from "node:fs";
+import {
+	access,
+	lstat,
+	mkdir,
+	readdir,
+	readFile,
+	realpath,
+	stat,
+	writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
-import { withCodexServer } from "./codex-config";
+import {
+	delimiter,
+	dirname,
+	isAbsolute,
+	join,
+	relative,
+	resolve,
+} from "node:path";
+import { type McpServer, withCodexServer } from "./codex-config";
 import { AGENT_INSTRUCTIONS } from "./instructions";
 import { confinePath } from "./write";
 
@@ -53,6 +70,8 @@ export interface InitOptions {
 	 * linker it has no other binary of afora.
 	 */
 	readonly command?: string;
+	/** Where the command of the MCP entry is looked for: the `PATH` by default. */
+	readonly path?: string;
 }
 
 /** One file `init` writes, and how. */
@@ -77,8 +96,78 @@ const BEGIN =
 	"<!-- afora:begin (written by afora-codegen init --agent; edit outside these lines) -->";
 const END = "<!-- afora:end -->";
 
-/** The MCP server an agent starts for the project. */
-const SERVER = { command: "bunx", args: ["@afora/mcp", "--project", "."] };
+/** The MCP server an agent starts for the project, with Bun and with Node: both are entries of init. */
+const SERVERS: readonly McpServer[] = [
+	{ command: "bunx", args: ["@afora/mcp", "--project", "."] },
+	{ command: "npx", args: ["-y", "@afora/mcp", "--project", "."] },
+];
+
+/** The entries of init, told by what `path` (a `PATH`) has. */
+interface Servers {
+	/** The one to write. */
+	readonly write: McpServer;
+	/** Those left as they are: they run here. */
+	readonly keep: readonly McpServer[];
+	/** Those replaced without `force`: init's own, which do not run here. */
+	readonly replace: readonly McpServer[];
+}
+
+/**
+ * Bun's entry when `bunx` is on `path`, else Node's when `npx` is. With
+ * neither, what runs cannot be told: Bun's is written, and either is kept.
+ */
+function serversOf(path: string): Servers {
+	const runs = ({ command }: McpServer) =>
+		path
+			.split(delimiter)
+			.some(
+				(dir) =>
+					dir !== "" &&
+					["", ".exe", ".cmd"].some((end) =>
+						existsSync(join(dir, `${command}${end}`)),
+					),
+			);
+	const running = SERVERS.filter(runs);
+	const keep = running.length > 0 ? running : SERVERS;
+	return {
+		write: keep[0] as McpServer,
+		keep,
+		replace: SERVERS.filter((server) => !keep.includes(server)),
+	};
+}
+
+/** What an empty folder may hold: the files of a new repository, and those of the clients. */
+const BEFORE_A_PROJECT = new Set([
+	".git",
+	".gitignore",
+	".gitattributes",
+	".DS_Store",
+	"README.md",
+	"LICENSE",
+	".mcp.json",
+	...Object.values(AGENT_FILES),
+]);
+
+/** Whether `root` has no project yet: only then does init write a tsconfig.json. */
+export async function isEmptyFolder(root: string): Promise<boolean> {
+	return (await readdir(root)).every((name) => BEFORE_A_PROJECT.has(name));
+}
+
+/** The tsconfig.json of a new project: the generated code type-checks with it, on Bun and Node. */
+const TSCONFIG = {
+	compilerOptions: {
+		target: "ESNext",
+		module: "Preserve",
+		moduleResolution: "bundler",
+		moduleDetection: "force",
+		allowImportingTsExtensions: true,
+		verbatimModuleSyntax: true,
+		noEmit: true,
+		strict: true,
+		skipLibCheck: true,
+	},
+	include: ["src"],
+};
 
 /** The script `init` owns in `package.json`: never the project's own `check`. */
 const SCRIPT = "afora:check";
@@ -98,6 +187,18 @@ function checkScriptOf(app: string | undefined, command: string): string {
 /** The binaries of afora a script of `init` may run: what it wrote with one, it may rewrite with another. */
 const COMMANDS = ["afora", "afora-codegen"];
 
+/** Whether init wrote `script`, and the application it names, if any. */
+function ownScript(
+	script: unknown,
+): { readonly app: string | undefined } | undefined {
+	if (typeof script !== "string") return undefined;
+	const app = script.match(/ schema check "([^"]*)"$/)?.[1];
+	if (app !== undefined && !APP_REFERENCE.test(app)) return undefined;
+	return COMMANDS.some((command) => script === checkScriptOf(app, command))
+		? { app }
+		: undefined;
+}
+
 /** Whether the package.json `text` lists `@afora/cli` as a dependency. */
 function listsCli(text: string | undefined): boolean {
 	if (text === undefined) return false;
@@ -109,6 +210,16 @@ function listsCli(text: string | undefined): boolean {
 		});
 	} catch {
 		return false;
+	}
+}
+
+/** The `afora:check` script of a package.json text; `undefined` for none, or a text `init` refuses. */
+function scriptOf(text: string): unknown {
+	try {
+		const { scripts } = JSON.parse(text) as Record<string, unknown>;
+		return isObject(scripts) ? scripts[SCRIPT] : undefined;
+	} catch {
+		return undefined;
 	}
 }
 
@@ -152,12 +263,54 @@ async function targetOf(
 	return confinePath(root, inside);
 }
 
-/** The text of `path` under `root`, `undefined` when it does not exist. */
+/** The text of a file, `undefined` when it does not exist; throws when it is not UTF-8 text. */
 async function current(absolute: string): Promise<string | undefined> {
 	const stats = await lstat(absolute).catch(() => undefined);
 	if (!stats) return undefined;
 	if (!stats.isFile()) throw new Error("is not a regular file");
-	return readFile(absolute, "utf8");
+	const bytes = await readFile(absolute);
+	let text: string;
+	try {
+		// The byte order mark is kept: it is the user's.
+		text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+			bytes,
+		);
+	} catch {
+		throw new Error("is not UTF-8");
+	}
+	// UTF-16 without a mark decodes, with a NUL beside each ASCII letter.
+	if (text.includes("\0")) throw new Error("is not UTF-8");
+	return text;
+}
+
+/** Why `absolute`, under `root`, could not be written; `undefined` when it can be. */
+async function unwritable(
+	root: string,
+	absolute: string,
+	exists: boolean,
+): Promise<string | undefined> {
+	const can = (path: string, mode: number) =>
+		access(path, mode).then(
+			() => true,
+			() => false,
+		);
+	if (exists) {
+		return (await can(absolute, fs.W_OK)) ? undefined : "is not writable";
+	}
+	// The deepest directory that is there: the others are made in it.
+	for (let dir = dirname(absolute); ; dir = dirname(dir)) {
+		const stats = await stat(dir).catch(() => undefined);
+		if (!stats) {
+			if (dirname(dir) === dir) return "is in no directory";
+			continue;
+		}
+		if (!stats.isDirectory()) {
+			return `is in ${relative(root, dir)}, which is not a directory`;
+		}
+		return (await can(dir, fs.W_OK | fs.X_OK))
+			? undefined
+			: "is in a directory that is not writable";
+	}
 }
 
 /** `text` with its afora block replaced (or added at the end); `undefined` when the markers are broken. */
@@ -196,7 +349,8 @@ const same = (a: unknown, b: unknown) =>
  * What `init` would write under `root`: the MCP entry of each client, its
  * instruction block and an `afora:check` script, merged into the
  * files that exist. Paths are fixed and checked with `confinePath`: one that
- * resolves outside the project (a symlink, `..`) is refused.
+ * resolves outside the project (a symlink, `..`) is refused, as is one that
+ * could not be written. An empty folder gets a `tsconfig.json` too.
  */
 export async function initPlan(
 	root: string,
@@ -237,6 +391,18 @@ export async function initPlan(
 			refused.push({ path, reason: result.refuse });
 			return;
 		}
+		const reason =
+			text === result
+				? undefined
+				: await unwritable(
+						await realpath(root),
+						confined.absolute,
+						text !== undefined,
+					);
+		if (reason !== undefined) {
+			refused.push({ path, reason });
+			return;
+		}
 		changes.push({
 			path,
 			absolute: confined.absolute,
@@ -257,7 +423,12 @@ export async function initPlan(
 			key: string,
 			value: unknown,
 			label: string,
-			owned: readonly unknown[] = [],
+			own: {
+				/** Values left as they are. */
+				readonly keep?: readonly unknown[];
+				/** Values replaced without `force`. */
+				readonly replace?: readonly unknown[];
+			} = {},
 		) =>
 		(text: string | undefined) => {
 			if (text === undefined) {
@@ -272,8 +443,10 @@ export async function initPlan(
 			if (!isObject(json)) return { refuse: "is not a JSON object" };
 			const inner = json[parent] ?? {};
 			if (!isObject(inner)) return { refuse: `"${parent}" is not an object` };
-			if (same(inner[key], value)) return text;
-			const ours = owned.some((value) => same(inner[key], value));
+			const among = (values: readonly unknown[] = []) =>
+				values.some((item) => same(inner[key], item));
+			if (same(inner[key], value) || among(own.keep)) return text;
+			const ours = among(own.replace);
 			if (inner[key] !== undefined && !ours && !force) {
 				return {
 					refuse: `${label} is already set to something else; pass --force to replace it`,
@@ -295,11 +468,13 @@ export async function initPlan(
 			);
 		};
 
+	const servers = serversOf(options.path ?? process.env.PATH ?? "");
 	const mcpEntry = jsonEntry(
 		"mcpServers",
 		"afora",
-		SERVER,
+		servers.write,
 		'mcpServers "afora"',
+		servers,
 	);
 	const { agents } = options;
 	if (agents.includes("claude")) {
@@ -312,35 +487,52 @@ export async function initPlan(
 	}
 	if (agents.includes("codex")) {
 		await plan(".codex/config.toml", (text) =>
-			withCodexServer(text, SERVER, force),
+			withCodexServer(text, servers.write, force, servers),
 		);
 	}
 	if (agents.includes("codex") || agents.includes("agents")) {
 		await plan("AGENTS.md", instructionFile());
 	}
 
-	const script = checkScriptOf(options.app, command);
+	const empty = await isEmptyFolder(root);
 	await plan("package.json", (text) => {
 		if (text === undefined) {
+			const script = checkScriptOf(options.app, command);
 			return `${JSON.stringify({ private: true, scripts: { [SCRIPT]: script } }, null, "\t")}\n`;
 		}
-		// A script init wrote with another binary of afora is its own to rewrite.
+		// A script init wrote, with any binary of afora and any application, is
+		// its own to rewrite; the application it names stays unless one is given.
+		const written = scriptOf(text);
+		const own = ownScript(written);
 		return jsonEntry(
 			"scripts",
 			SCRIPT,
-			script,
+			checkScriptOf(options.app ?? own?.app, command),
 			`the script "${SCRIPT}"`,
-			COMMANDS.map((other) => checkScriptOf(options.app, other)),
+			own ? { replace: [written] } : {},
 		)(text);
 	});
+	if (empty) {
+		await plan(
+			"tsconfig.json",
+			() => `${JSON.stringify(TSCONFIG, null, "\t")}\n`,
+		);
+	}
 
 	return { changes, refused };
 }
 
-/** Writes a plan; nothing when it refuses a file or a path moved outside the project. */
-export async function applyPlan(root: string, plan: InitPlan): Promise<void> {
+/**
+ * Writes a plan; nothing when it refuses a file or a path moved outside the
+ * project. `done` takes each change once it holds on disk, so that a write
+ * that fails is never told as done.
+ */
+export async function applyPlan(
+	root: string,
+	plan: InitPlan,
+	done: (change: InitChange) => void = () => {},
+): Promise<void> {
 	if (plan.refused.length > 0) return;
-	const writes: { absolute: string; contents: string }[] = [];
 	for (const change of plan.changes) {
 		if (change.action === "unchanged") continue;
 		// Checked again right before writing, as the tree may have moved.
@@ -349,10 +541,18 @@ export async function applyPlan(root: string, plan: InitPlan): Promise<void> {
 		if (confined.absolute !== change.absolute) {
 			throw new Error(`${change.path}: changed while init ran; run it again`);
 		}
-		writes.push({ absolute: confined.absolute, contents: change.contents });
 	}
-	for (const { absolute, contents } of writes) {
-		await mkdir(dirname(absolute), { recursive: true });
-		await writeFile(absolute, contents, "utf8");
+	for (const change of plan.changes) {
+		if (change.action !== "unchanged") {
+			try {
+				await mkdir(dirname(change.absolute), { recursive: true });
+				await writeFile(change.absolute, change.contents, "utf8");
+			} catch (error) {
+				throw new Error(
+					`${change.path}: could not be written (${(error as NodeJS.ErrnoException).code ?? String(error)}); the files told before it are`,
+				);
+			}
+		}
+		done(change);
 	}
 }

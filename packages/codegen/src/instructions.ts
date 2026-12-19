@@ -6,15 +6,15 @@
  * the server has. Not a contract: the text may improve.
  */
 export const AGENT_STEPS = {
-	what: "afora.json describes the application; never edit the code generated from it.",
+	what: "afora.json describes the application; never edit its generated code.",
 	create:
 		"New application: afora_catalog, then afora_spec_write with `generate: true`.",
 	change:
 		"Change: afora_spec_read, then afora_spec_upsert with `generate: true`, one declaration per call.",
 	refused: "`written: false`: fix the `issues` and call again.",
-	code: "A project written in code, without afora.json, stays in code.",
+	code: "A project in code, without afora.json, stays in code.",
 	docs: "Rules: afora://spec/guide. Read afora_docs only when an issue is not enough.",
-	finish: "Before finishing, run the `afora:check` script.",
+	finish: "With afora.json, run the `afora:check` script before finishing.",
 } as const;
 
 /** The lines of `AGENT_STEPS`, in order. */

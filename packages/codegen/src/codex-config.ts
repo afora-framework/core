@@ -254,13 +254,18 @@ const tomlOf = (value: string | readonly string[]) =>
 /**
  * `text` (a `config.toml`, or `undefined` for none) with the MCP server
  * `afora`, or why it is refused. An entry that runs the same command is left
- * as it is, whatever else it sets. One that runs another is refused without
- * `force`; with it, only its `command` and `args` change.
+ * as it is, whatever else it sets, as is one that runs a server of
+ * `own.keep`. One that runs another is refused without `force`, unless it is
+ * of `own.replace`; only its `command` and `args` change.
  */
 export function withCodexServer(
 	text: string | undefined,
 	server: McpServer,
 	force = false,
+	own: {
+		readonly keep?: readonly McpServer[];
+		readonly replace?: readonly McpServer[];
+	} = {},
 ): string | { readonly refuse: string } {
 	const source = text ?? "";
 	const eol = source.includes("\r\n") ? "\r\n" : "\n";
@@ -327,8 +332,10 @@ export function withCodexServer(
 			return false;
 		}
 	};
-	if (set(command, server.command) && set(args, server.args)) return source;
-	if (!force) {
+	const runs = (item: McpServer) =>
+		set(command, item.command) && set(args, item.args);
+	if (runs(server) || own.keep?.some(runs)) return source;
+	if (!force && !own.replace?.some(runs)) {
 		return {
 			refuse: `${NAME} is already set to something else; pass --force to replace it`,
 		};

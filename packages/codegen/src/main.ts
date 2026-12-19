@@ -720,20 +720,21 @@ async function init(args: string[]): Promise<number> {
 		warn("Nothing was written.");
 		return 1;
 	}
-	for (const change of plan.changes) {
-		if (dryRun) {
+	if (dryRun) {
+		for (const change of plan.changes) {
 			say(
 				change.action === "unchanged"
 					? `unchanged ${change.path}`
 					: `would ${change.action} ${change.path}:\n${change.contents}`,
 			);
-		} else {
-			say(
-				`${change.action === "unchanged" ? "unchanged" : change.action === "create" ? "created" : "updated"} ${change.path}`,
-			);
 		}
+		return 0;
 	}
-	if (!dryRun) await applyPlan(root, plan);
+	await applyPlan(root, plan, ({ action, path }) =>
+		say(
+			`${action === "unchanged" ? "unchanged" : action === "create" ? "created" : "updated"} ${path}`,
+		),
+	);
 	return 0;
 }
 
@@ -966,7 +967,7 @@ export interface MainOptions {
 }
 
 /** The clients `init` sets up, and those a directory tells, for a prompt that picks one. */
-export { AGENTS, detectAgents } from "./init";
+export { AGENTS, detectAgents, isEmptyFolder } from "./init";
 
 /** Runs the CLI; returns the exit code. */
 export async function main(

@@ -101,6 +101,21 @@ describe("a whole write where one declaration changed (#463)", () => {
 		expect(again.data).not.toHaveProperty("hint");
 	});
 
+	test("on a spec the root extends, the line names that spec (#463)", async () => {
+		const path = "lib/afora.json";
+		const { client } = await setup({
+			"afora.json": JSON.stringify({ version: 1, extends: [`./${path}`] }),
+			[path]: JSON.stringify(SPEC),
+		});
+		const { data } = await client.call("afora_spec_write", {
+			path,
+			spec: changed(entity({ title: "text", body: "text" })),
+		});
+		expect(data.written).toBe(true);
+		expect(data.hint).toContain(`"spec": "${path}"`);
+		expect(data.hint).not.toContain("\n");
+	});
+
 	test("a new spec and an unreadable one get no hint, and a refused write keeps its own (#463)", async () => {
 		const { client } = await setup();
 		const created = await client.call("afora_spec_write", { spec: SPEC });

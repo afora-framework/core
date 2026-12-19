@@ -71,14 +71,20 @@ export async function installFor(
 	options: {
 		readonly dryRun: boolean;
 		readonly quiet: boolean;
+		/** Whether init started the project, with a tsconfig.json: TypeScript goes with it. */
+		readonly started: boolean;
 		readonly specOf: (name: string) => string;
 		readonly spawn: Spawn;
 		readonly tell: (line: string) => void;
 	},
 ): Promise<InstallReport> {
 	const { cwd, env } = s.io;
-	const manager = projectPackageManager(cwd, env?.npm_config_user_agent);
-	const todo = installCommands(cwd, manager, options.specOf);
+	const userAgent = env?.npm_config_user_agent;
+	const manager = projectPackageManager(cwd, userAgent);
+	const todo = installCommands(cwd, manager, options.specOf, {
+		userAgent,
+		typescript: options.started,
+	});
 	const commands = todo.map(lineOf);
 	if (todo.length === 0) return { commands, status: "up-to-date" };
 	if (options.dryRun) {

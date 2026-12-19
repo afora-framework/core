@@ -37,7 +37,9 @@ export const aforaSpecWriteTool: ToolDefinition = {
 		const saved = await saveIfValid(project, file, spec, {
 			action: "replaced",
 		});
-		const hint = saved.written ? wholeWriteHint(before, spec) : undefined;
+		const hint = saved.written
+			? wholeWriteHint(before, spec, file.isRoot ? undefined : file.path)
+			: undefined;
 		return withGeneration(
 			project,
 			file,

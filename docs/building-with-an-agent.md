@@ -12,20 +12,21 @@ bunx @afora/cli init                  # or: npx @afora/cli init
 
 It finds the client by its files (`CLAUDE.md`, `AGENTS.md`, `.cursor/`, `.codex/`), writes what the client needs, then installs `@afora/core`, `typebox`, `@afora/cli` and `@afora/mcp` with the package manager of the project. With no such file, a terminal asks; a script says it: `--agent claude`, `agents`, `cursor` or `codex`. It prints each of these:
 
-- the MCP entry of the client (`.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor, `.codex/config.toml` for Codex), which starts `bunx @afora/mcp --project .`; `agents` writes no entry, so add the server to that client yourself (below);
+- the MCP entry of the client (`.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor, `.codex/config.toml` for Codex), which starts `bunx @afora/mcp --project .`, or `npx -y @afora/mcp --project .` on a machine without Bun; `agents` writes no entry, so add the server to that client yourself (below);
 - a short block of instructions (`CLAUDE.md`, `AGENTS.md` or a Cursor rule), the same lines the server gives a client that connects;
-- an `afora:check` script in `package.json` that runs `afora check` and `afora generate --check`, which writes nothing and fails when a generated file differs from what the spec gives; add `--app src/domain/application.ts#App` to include `schema check`. A `check` script of your own is never touched.
+- an `afora:check` script in `package.json` that runs `afora check` and `afora generate --check`, which writes nothing and fails when a generated file differs from what the spec gives; add `--app src/domain/application.ts#App` to include `schema check`. A `check` script of your own is never touched;
+- in an empty folder, a `tsconfig.json`, with `typescript` among the packages, so that the first `generate` type-checks. A project that exists never gets one.
 
 The block says what to call, not what to read:
 
 ```text
-- afora.json describes the application; never edit the code generated from it.
+- afora.json describes the application; never edit its generated code.
 - New application: afora_catalog, then afora_spec_write with `generate: true`.
 - Change: afora_spec_read, then afora_spec_upsert with `generate: true`, one declaration per call.
 - `written: false`: fix the `issues` and call again.
-- A project written in code, without afora.json, stays in code.
+- A project in code, without afora.json, stays in code.
 - Rules: afora://spec/guide. Read afora_docs only when an issue is not enough.
-- Before finishing, run the `afora:check` script.
+- With afora.json, run the `afora:check` script before finishing.
 ```
 
 Run it with `--dry-run` first to read what it would write and install, and with `--no-install` to install by hand. A file that exists is merged, not replaced: the other servers of the client stay, and the instructions live between two markers, so a second run changes only that block, and changes nothing when it is up to date. Keep your own text outside the markers, as the block is rewritten on each run. An `afora` entry or an `afora:check` script you changed by hand is refused, and nothing is written, unless you pass `--force`. No afora package has an install script, so installing them runs no script of afora, and this command is the step to audit. See [`afora init`](cli.md#afora-init).

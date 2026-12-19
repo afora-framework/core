@@ -83,7 +83,9 @@ describe("the targets of init (#463)", () => {
 			const dir = await temp();
 			expect((await init(dir, "--agent", agent)).code).toBe(0);
 			const files = await tree(dir);
-			expect(Object.keys(files).sort()).toEqual([...writes].sort());
+			expect(Object.keys(files).sort()).toEqual(
+				[...writes, "tsconfig.json"].sort(),
+			);
 			const again = await init(dir, "--agent", agent);
 			expect(again.code).toBe(0);
 			for (const path of writes) {
@@ -108,7 +110,9 @@ describe("the targets of init (#463)", () => {
 			expect(first.code).toBe(0);
 			expect(first.output).toContain(`setting up ${agent}`);
 			const files = await tree(dir);
-			expect(Object.keys(files).sort()).toEqual([...writes].sort());
+			expect(Object.keys(files).sort()).toEqual(
+				[...writes, "tsconfig.json"].sort(),
+			);
 			expect((await init(dir)).code).toBe(0);
 			const after = await tree(dir);
 			// Once written, AGENTS.md is part of what codex reads: still one agent.
@@ -133,6 +137,7 @@ describe("the targets of init (#463)", () => {
 			"AGENTS.md",
 			"CLAUDE.md",
 			"package.json",
+			"tsconfig.json",
 		]);
 
 		const broken = await temp({

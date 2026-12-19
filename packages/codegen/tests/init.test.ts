@@ -63,6 +63,7 @@ describe("afora-codegen init --agent (#309)", () => {
 			".mcp.json",
 			"CLAUDE.md",
 			"package.json",
+			"tsconfig.json",
 		]);
 		expect(JSON.parse(files[".mcp.json"] as string)).toEqual({
 			mcpServers: { afora: SERVER },
@@ -90,6 +91,7 @@ describe("afora-codegen init --agent (#309)", () => {
 		expect(Object.keys(await tree(agents)).sort()).toEqual([
 			"AGENTS.md",
 			"package.json",
+			"tsconfig.json",
 		]);
 		const cursor = await temp();
 		const result = await init(
@@ -105,6 +107,7 @@ describe("afora-codegen init --agent (#309)", () => {
 			".cursor/mcp.json",
 			".cursor/rules/afora.mdc",
 			"package.json",
+			"tsconfig.json",
 		]);
 		expect(files[".cursor/rules/afora.mdc"]).toStartWith("---\n");
 		expect(

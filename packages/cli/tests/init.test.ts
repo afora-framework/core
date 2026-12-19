@@ -71,7 +71,7 @@ async function init(
 }
 
 const CORE = `bun add @afora/core@${VERSION} typebox@^1`;
-const TOOLS = `bun add -d @afora/cli@${VERSION} @afora/mcp@${VERSION}`;
+const TOOLS = `bun add -d @afora/cli@${VERSION} @afora/mcp@${VERSION} typescript`;
 
 describe("afora init installs what the project lacks (#463)", () => {
 	test("in an empty folder: the files first, then the packages, at the version of afora (#463)", async () => {
@@ -84,6 +84,7 @@ describe("afora init installs what the project lacks (#463)", () => {
 			".codex",
 			"AGENTS.md",
 			"package.json",
+			"tsconfig.json",
 		]);
 		expect(result.stdout).toContain(`running ${CORE}`);
 	});
@@ -133,7 +134,11 @@ describe("afora init installs what the project lacks (#463)", () => {
 		expect(result.stderr).toBe(
 			`bun exited with 7:\nno network\nThe files are written. Install by hand:\n  ${CORE}\n  ${TOOLS}\n`,
 		);
-		expect((await readdir(dir)).sort()).toEqual(["AGENTS.md", "package.json"]);
+		expect((await readdir(dir)).sort()).toEqual([
+			"AGENTS.md",
+			"package.json",
+			"tsconfig.json",
+		]);
 	});
 
 	test("--json tells the install in its one document (#463)", async () => {
@@ -160,6 +165,8 @@ describe("afora init installs what the project lacks (#463)", () => {
 		const of = async (files: Record<string, string>, agent?: string) =>
 			projectPackageManager(await temp({ ".git/HEAD": "", ...files }), agent);
 		expect(await of({ "pnpm-lock.yaml": "" }, npm)).toBe("pnpm");
+		// A pnpm workspace that was never installed has no lockfile yet.
+		expect(await of({ "pnpm-workspace.yaml": "" }, npm)).toBe("pnpm");
 		expect(await of({ "bun.lock": "" }, npm)).toBe("bun");
 		expect(await of({ "yarn.lock": "" }, npm)).toBe("yarn");
 		expect(await of({ "package-lock.json": "" })).toBe("npm");
@@ -173,6 +180,7 @@ describe("afora init installs what the project lacks (#463)", () => {
 		expect(await of({}, undefined)).toBe("bun");
 		// A member of a workspace uses the lockfile of its root.
 		const root = await temp({
+			".git/HEAD": "",
 			"pnpm-lock.yaml": "",
 			"apps/a/package.json": "{}",
 		});
@@ -180,6 +188,10 @@ describe("afora init installs what the project lacks (#463)", () => {
 		// Not a lockfile above the repository.
 		const outer = await temp({ "yarn.lock": "", "repo/.git/HEAD": "" });
 		expect(projectPackageManager(join(outer, "repo"), npm)).toBe("npm");
+		// Without a repository, only the directory itself is the project.
+		const stray = await temp({ "yarn.lock": "", "app/package.json": "{}" });
+		expect(projectPackageManager(join(stray, "app"), npm)).toBe("npm");
+		expect(projectPackageManager(stray, npm)).toBe("yarn");
 	});
 
 	test("npm installs, the others add (#463)", async () => {
@@ -193,6 +205,67 @@ describe("afora init installs what the project lacks (#463)", () => {
 		expect(args("pnpm")).toEqual([["add", "-D", ...tools]]);
 		expect(args("yarn")).toEqual([["add", "-D", ...tools]]);
 		expect(args("bun")).toEqual([["add", "-d", ...tools]]);
+	});
+});
+
+describe("the root of a workspace (#463)", () => {
+	const flags = async (
+		manager: "npm" | "pnpm" | "yarn" | "bun",
+		files: Record<string, string>,
+		agent?: string,
+	) =>
+		installCommands(await temp(files), manager, (name) => name, {
+			userAgent: agent,
+		}).map(({ args }) => args.filter((arg) => arg.startsWith("-")).join(" "));
+	const MEMBERS = { "package.json": '{"workspaces":["apps/*"]}' };
+
+	test("pnpm gets -w where pnpm-workspace.yaml is, and only there (#463)", async () => {
+		expect(
+			await flags("pnpm", { "pnpm-workspace.yaml": "packages: [a]\n" }),
+		).toEqual(["-w", "-w -D"]);
+		expect(await flags("pnpm", MEMBERS)).toEqual(["", "-D"]);
+	});
+
+	test("Yarn 1 gets -W, Yarn 2 and later do not (#463)", async () => {
+		const V1 = "# yarn lockfile v1\n";
+		const berry = "__metadata:\n  version: 8\n";
+		expect(await flags("yarn", { ...MEMBERS, "yarn.lock": V1 })).toEqual([
+			"-W",
+			"-W -D",
+		]);
+		expect(await flags("yarn", MEMBERS, "yarn/1.22.22 npm/? node/v22")).toEqual(
+			["-W", "-W -D"],
+		);
+		for (const files of [
+			{ ...MEMBERS, "yarn.lock": berry },
+			{ ...MEMBERS, "yarn.lock": V1, ".yarnrc.yml": "" },
+			{
+				"package.json": '{"workspaces":["a"],"packageManager":"yarn@4.1.0"}',
+				"yarn.lock": V1,
+			},
+			{ "yarn.lock": V1 },
+		]) {
+			expect(await flags("yarn", files as Record<string, string>)).toEqual([
+				"",
+				"-D",
+			]);
+		}
+		for (const manager of ["npm", "bun"] as const) {
+			expect((await flags(manager, MEMBERS))[0]).toBe("");
+		}
+	});
+
+	test("the lines to run by hand have the flag too (#463)", async () => {
+		const dir = await temp({
+			"pnpm-workspace.yaml": "packages: [a]\n",
+			"package.json": '{"packageManager":"pnpm@10.0.0"}',
+		});
+		const result = await init(dir, ["--agent", "agents"], {
+			code: 1,
+			output: "",
+		});
+		expect(result.stderr).toContain("  pnpm add -w @afora/core@");
+		expect(result.stderr).toContain("  pnpm add -w -D @afora/cli@");
 	});
 });
 
