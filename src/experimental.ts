@@ -6,6 +6,12 @@
  * `docs/api-tiers.md`.
  */
 
+// promote when: with `outboxEvents`, the `delivery` of an application and how
+// `describe` gives it.
+export type {
+	DeliveryDescription,
+	DeliverySettings,
+} from "./core/application/types/application.interface";
 // promote when: an example or a package uses slicing, and the selector (a
 // mask, a blueprint or a record class) has not changed for one release.
 export { sliceOf, sliceValue } from "./core/blueprint/slice";
@@ -16,10 +22,30 @@ export type {
 	SliceMask,
 	ValueMask,
 } from "./core/blueprint/types/slice.interface";
+// promote when: with `outboxEvents`, what the `inTransaction` of a policy
+// made by `eventPolicyOf` gets.
+export type { CommandTransactionInfo } from "./core/command/types/command.interface";
+// promote when: with `outboxEvents`, what `info.deliveries` takes and gives.
+export type {
+	DeliveryDraft,
+	DeliveryKind,
+	DeliveryReceipt,
+	DeliveryWriter,
+} from "./core/delivery/types/delivery.interface";
 // promote when: it gives `{ kind: "opaque" }` for a handler written by hand,
 // as `stageDescriptionOf` and `providerDescriptionOf` do, and a package or a
 // reader of `describe()` outside the core needs it.
 export { eventPolicyDescriptionOf } from "./core/event-policy/event-policy";
+// promote when: the subscriptions and the outgoing webhooks are built on it,
+// and the deliveries of two instances against Postgres have run in CI for a
+// minor release without a change to its shape.
+export { outboxEvents } from "./core/event-policy/outbox";
+// promote when: with `outboxEvents`, the options it takes and what its
+// publisher gets with each event.
+export type {
+	OutboxEventsOptions,
+	PublishedDelivery,
+} from "./core/event-policy/types/event-policy.interface";
 // promote when: a package (codegen, mcp) reads the origin of a use case class
 // instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";

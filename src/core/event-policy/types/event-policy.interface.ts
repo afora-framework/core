@@ -1,6 +1,7 @@
 import type {
 	CommandEventHandler,
 	CommandEventInfo,
+	CommandTransactionInfo,
 } from "../../command/types/command.interface";
 import type { JsonValue } from "../../json";
 import type { Kind } from "../../symbols/kind";
@@ -20,6 +21,21 @@ export interface EventPolicySettings<
 	readonly handle: (
 		events: Parameters<CommandEventHandler>[0],
 		info: CommandEventInfo,
+		options: Options,
+	) => void | Promise<void>;
+	/**
+	 * What the policy stores inside the transaction of the command, after the
+	 * use case and before the commit: what it writes with `info.deliveries`
+	 * commits or rolls back with the call, and a failure here rolls the call
+	 * back. It runs for `run`, not for `execute`. The command then needs
+	 * `transaction: true`, and the application a `delivery` whose repository
+	 * has the provider of the others.
+	 *
+	 * @experimental
+	 */
+	readonly inTransaction?: (
+		events: Parameters<CommandEventHandler>[0],
+		info: CommandTransactionInfo,
 		options: Options,
 	) => void | Promise<void>;
 	/** The keys of the application `publishers` the policy uses, so an application checks them when declared. */
@@ -64,7 +80,30 @@ export interface PublishedEvent {
  * under a key in `applicationOf({ publishers })`.
  */
 export interface IEventPublisher {
-	publish(topic: string, event: PublishedEvent): void | Promise<void>;
+	/**
+	 * `delivery` is given when the event comes from a stored delivery (see
+	 * `outboxEvents`): the same event may then arrive more than once, with the
+	 * same `id`.
+	 */
+	publish(
+		topic: string,
+		event: PublishedEvent,
+		delivery?: PublishedDelivery,
+	): void | Promise<void>;
+}
+
+/** The stored delivery an event is published from. @experimental */
+export interface PublishedDelivery {
+	/** The same on every attempt: what a consumer deduplicates on. */
+	readonly id: string;
+	/** 1 on the first. */
+	readonly attempt: number;
+}
+
+/** The payload of a stored delivery of kind `"publish"`: what its publisher is given. @internal */
+export interface PublishPayload {
+	readonly topic: string;
+	readonly event: PublishedEvent;
 }
 
 /** The options of the `publishEvents` policy. */
@@ -92,4 +131,30 @@ export interface PublishEventsOptions {
 	 * @default "log"
 	 */
 	readonly onPublishError?: "log" | "throw";
+}
+
+/** The options of the `outboxEvents` policy. @experimental */
+export interface OutboxEventsOptions {
+	/** The key of the publisher in `applicationOf({ publishers })`. */
+	readonly publisher: string;
+	/**
+	 * The topic of each event. `{event}`, `{command}`, `{operation}` and
+	 * `{id}` (the id of the entity) are replaced: `"posts/{id}"`.
+	 */
+	readonly topic: string;
+	/** The names of the events to store; all of them by default. */
+	readonly events?: readonly string[];
+	/**
+	 * Whether each event runs its own handler after the commit, as
+	 * `"after-commit"` does.
+	 *
+	 * @default true
+	 */
+	readonly handle?: boolean;
+	/**
+	 * The queue the deliveries wait in.
+	 *
+	 * @default "events"
+	 */
+	readonly queue?: string;
 }

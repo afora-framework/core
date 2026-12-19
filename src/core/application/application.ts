@@ -142,6 +142,13 @@ import {
 } from "./exceptions";
 import { isLock, migrateApplication } from "./migrate";
 import {
+	type ApplicationDelivery,
+	bindOutbox,
+	deliveryDescriptionOf,
+	deliveryOf,
+	setDelivery,
+} from "./outbox";
+import {
 	isProviderSlot,
 	isProviderStorage,
 	type ProviderSlot,
@@ -1303,6 +1310,7 @@ function describeRegistry(
 	traced: boolean,
 	runtime: RuntimeServices | undefined,
 	replaced: Replaced | undefined,
+	delivery: ApplicationDelivery | undefined,
 ): ApplicationDescription {
 	const scope: Scope = {
 		properties: referencesOf(registry, "properties"),
@@ -1473,6 +1481,9 @@ function describeRegistry(
 						Object.entries(publishers).map(([key, from]) => [key, { from }]),
 					),
 				}),
+		...(delivery === undefined
+			? {}
+			: { delivery: deliveryDescriptionOf(delivery) }),
 		...(Object.keys(services).length === 0
 			? {}
 			: {
@@ -2019,6 +2030,12 @@ export function applicationOf<
 			}
 		}
 	}
+	const delivery = deliveryOf(
+		name,
+		settings.delivery,
+		extended,
+		registry.repositories.values(),
+	);
 	// What it replaces, made by `app.with`: its own and inherited.
 	const replaced = replacedOf(
 		extended,
@@ -2046,7 +2063,7 @@ export function applicationOf<
 					environments: replacedEnvironments,
 				};
 	// Use cases, commands and outputs are rebound for a provider, a logger,
-	// publishers or replacements. Repositories are bound for a provider, its
+	// publishers, a delivery or replacements. Repositories are bound for a provider, its
 	// own or one of `providersOf`.
 	const bindsProviders = provider !== undefined || instances.size > 0;
 	// A registered repository that declares parents: the repositories are
@@ -2065,6 +2082,7 @@ export function applicationOf<
 		tracer !== undefined ||
 		runtime !== undefined ||
 		hasPublishers ||
+		delivery !== undefined ||
 		hasServices ||
 		replaced !== undefined;
 
@@ -2286,7 +2304,11 @@ export function applicationOf<
 					events: declared.events,
 					onEventError: declared.onEventError,
 				} as never);
-		if (bindsProviders) verifyCommand(rebuilt);
+		bindOutbox(
+			rebuilt,
+			delivery && (boundByState.get(delivery.state) as object),
+		);
+		if (bindsProviders || delivery !== undefined) verifyCommand(rebuilt);
 		if (hasPublishers) bindPublishers(rebuilt, publishers);
 		boundCommandOf.set(entry.value, rebuilt);
 		commands[entry.name] = rebuilt;
@@ -2694,6 +2716,7 @@ export function applicationOf<
 				tracer !== undefined,
 				runtime,
 				replaced,
+				delivery,
 			),
 		get started() {
 			return started;
@@ -2818,6 +2841,7 @@ export function applicationOf<
 	if (runtime !== undefined) runtimeSettings.set(application, runtime);
 	if (replaced !== undefined) replacedSettings.set(application, replaced);
 	if (test !== undefined) testSettings.set(application, test);
+	setDelivery(application, delivery);
 	publisherOrigins.set(application, Object.freeze(origins));
 	serviceSettings.set(application, services);
 	serviceOrigins.set(application, Object.freeze(serviceFrom));

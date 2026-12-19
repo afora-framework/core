@@ -4,7 +4,10 @@ import type {
 	IBlueprint,
 } from "../../blueprint/types/blueprint.interface";
 import type { AnyCommand } from "../../command/types/command.interface";
-import type { EntityExpires } from "../../entity/types/entity.interface";
+import type {
+	EntityDuration,
+	EntityExpires,
+} from "../../entity/types/entity.interface";
 import type {
 	AnyEnvironment,
 	EnvironmentValue,
@@ -186,6 +189,14 @@ export interface ApplicationSettings<
 	 */
 	readonly publishers?: Readonly<Record<string, IEventPublisher>>;
 	/**
+	 * Where deliveries are stored: what the event policies that write in the
+	 * transaction of a command (`outboxEvents`) need. An application that
+	 * extends it inherits it, unless it declares its own.
+	 *
+	 * @experimental
+	 */
+	readonly delivery?: DeliverySettings;
+	/**
 	 * What gives the services of its use cases (see `serviceOf`), by service
 	 * name: a function of the `ServiceScope` of a call (its context, who
 	 * calls, its logger, its environments, the native request of the sink)
@@ -197,6 +208,32 @@ export interface ApplicationSettings<
 	 * `ServiceOf<typeof App, "cache">` is the value of `cache`.
 	 */
 	readonly services?: Services & ServiceFactories;
+}
+
+/** The `delivery` of an application. @experimental */
+export interface DeliverySettings {
+	/**
+	 * The repository of the deliveries, registered in `repositories` too. A
+	 * command whose policy writes in its transaction needs it on the provider
+	 * of its other repositories.
+	 */
+	readonly repository: AnyRepository;
+	/**
+	 * How long a delivery that is done is kept, one day at least.
+	 *
+	 * @default { days: 7 }
+	 */
+	readonly retention?: EntityDuration;
+}
+
+/** How `describe` gives the `delivery` of an application. @experimental */
+export interface DeliveryDescription {
+	/** The application that declared it. */
+	readonly from: string;
+	/** The name of its repository. */
+	readonly repository: string;
+	/** Present only when declared. */
+	readonly retention?: EntityDuration;
 }
 
 /**
@@ -804,6 +841,8 @@ export interface ApplicationDescription {
 	};
 	/** Its publishers (inherited ones included), by key, with the application that declared each; present only when it has some. */
 	readonly publishers?: Readonly<Record<string, { readonly from: string }>>;
+	/** Its `delivery` (or the one of the last extended application), present only when it has one. */
+	readonly delivery?: DeliveryDescription;
 	/**
 	 * Its services (inherited ones included), by name, with the application
 	 * that declared each; present only when it has some. One made by

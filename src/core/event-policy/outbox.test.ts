@@ -1,0 +1,486 @@
+import { describe, expect, test } from "bun:test";
+import type { IRepositoryProvider } from "../../adapters";
+import { eventPolicyDescriptionOf, outboxEvents } from "../../experimental";
+import {
+	applicationOf,
+	blueprintOf,
+	CommandEventFailed,
+	commandOf,
+	type EventDefinition,
+	ExceptionLayers,
+	entityOf,
+	eventOf,
+	eventPolicyOf,
+	exceptionOf,
+	InvalidApplicationDeclaration,
+	InvalidCommandDeclaration,
+	InvalidEventPolicy,
+	inMemoryProvider,
+	providerFrom,
+	repositoryOf,
+	StdEventPolicies,
+	UnregisteredApplicationReference,
+	useCaseOf,
+} from "../../index";
+import { Delivery, deliveriesOf } from "../../std/delivery";
+import { Password } from "../../std/properties/password";
+import { memoryPublisher } from "../../testing/index";
+
+const handled: string[] = [];
+let failing: string | undefined;
+
+class Order extends entityOf(
+	blueprintOf((ctx) => ({ item: ctx.string, secret: ctx.password })),
+	{ onCreate: () => Placed, onUpdate: () => Changed, change: ["item"] },
+) {}
+const handlerOf = (name: string) => async () => {
+	if (failing === name) throw new Error(`${name} failed`);
+	handled.push(name);
+};
+const Placed: EventDefinition = eventOf("placed", Order, handlerOf("placed"));
+const Changed: EventDefinition = eventOf(
+	"changed",
+	Order,
+	handlerOf("changed"),
+);
+
+const policy = { publisher: "broker", topic: "orders/{id}" };
+
+/** An application whose orders raise `placed`, then `changed` twice. */
+function shop(
+	events: unknown = outboxEvents(policy),
+	{
+		provider = inMemoryProvider() as IRepositoryProvider,
+		deliveries = undefined as IRepositoryProvider | undefined,
+		settings = {} as object,
+	} = {},
+) {
+	const Orders = repositoryOf({
+		entity: Order,
+		actions: ["create", "update", "count"],
+	});
+	const Deliveries = deliveriesOf(
+		deliveries === undefined ? {} : { provider: deliveries },
+	);
+	class Place extends useCaseOf({
+		name: "Place",
+		blueprint: blueprintOf((ctx) => ({
+			item: ctx.string,
+			fail: ctx.optional.boolean,
+			quiet: ctx.optional.boolean,
+		})),
+		response: blueprintOf((ctx) => ({ id: ctx.optional.id })),
+		dependencies: { orders: Orders },
+	}) {
+		override async execute({ orders = this.dependencies.orders } = {}) {
+			if (this.input.quiet) return {};
+			const secret = (await Password.hash("Str0ng!Pass")).value;
+			const order = await orders.create({ item: this.input.item, secret });
+			order.change.item(`${this.input.item}!`);
+			await orders.update(order);
+			order.change.item(`${this.input.item}!!`);
+			await orders.update(order);
+			if (this.input.fail) throw new Error("no stock");
+			return { id: order.id };
+		}
+	}
+	const Shop = commandOf({
+		name: "Shop",
+		useCases: { place: Place },
+		transaction: true,
+		events: events as never,
+	});
+	const broker = memoryPublisher();
+	const declared = {
+		name: "shop",
+		provider,
+		entities: { Order, Delivery },
+		repositories: { Orders, Deliveries },
+		useCases: { Place },
+		commands: { Shop },
+		publishers: { broker },
+		delivery: { repository: Deliveries },
+		...settings,
+	};
+	const build = () => applicationOf(declared);
+	const rows = async (app: ReturnType<typeof build>, queue = "events") => {
+		const found = [];
+		for (const status of ["pending", "held"] as const) {
+			found.push(
+				...(await app.repositories.Deliveries.findMany({
+					where: { queue, status },
+					orderBy: [{ key: "dueAt" }],
+				})),
+			);
+		}
+		// The chain of the call: the one that may run, then what follows each.
+		const chain = found.filter((row) => row.status === "pending");
+		for (const row of chain) {
+			const next = found.find((other) => other.id === row.next);
+			if (next) chain.push(next);
+		}
+		expect(chain).toHaveLength(found.length);
+		return chain;
+	};
+	return { build, rows, broker, declared, Shop, Deliveries, Orders };
+}
+
+const reset = () => {
+	handled.length = 0;
+	failing = undefined;
+};
+const failed = (error: unknown) => error as Error & { details: never };
+const never = () => {
+	throw new Error("should have thrown");
+};
+
+describe("outboxEvents: what a call stores", () => {
+	test("one delivery per event, in order, with the published event as payload (#334)", async () => {
+		reset();
+		const { build, rows, broker } = shop();
+		const app = build();
+		const { id } = await app.commands.Shop.run("place", { item: "pen" });
+		const stored = await rows(app);
+		expect(
+			stored.map((row) => [row.kind, row.target, row.queue, row.status]),
+		).toEqual([
+			["publish", "broker", "events", "pending"],
+			["publish", "broker", "events", "held"],
+			["publish", "broker", "events", "held"],
+		]);
+		const payloads = stored.map(
+			(row) => row.payload as { topic: string; event: { name: string } },
+		);
+		expect(payloads.map((payload) => payload.event.name)).toEqual([
+			"placed",
+			"changed",
+			"changed",
+		]);
+		expect(payloads[0]).toMatchObject({
+			topic: `orders/${id}`,
+			event: {
+				command: "Shop",
+				operation: "place",
+				entity: { id, secret: "********" },
+			},
+		});
+		expect(JSON.stringify(payloads)).not.toContain("argon2");
+		// Stored, not published: the deliveries of the application do that.
+		expect(broker.published).toEqual([]);
+		expect(handled).toEqual(["placed", "changed", "changed"]);
+	});
+
+	test("a call whose use case fails stores nothing (#334)", async () => {
+		reset();
+		const { build, rows } = shop();
+		const app = build();
+		const error = await app.commands.Shop.run("place", {
+			item: "pen",
+			fail: true,
+		}).then(never, failed);
+		expect(error.message).toContain("no stock");
+		expect(await rows(app)).toEqual([]);
+		expect(handled).toEqual([]);
+	});
+
+	test("a commit that fails after the write leaves no row (#334)", async () => {
+		reset();
+		const inner = inMemoryProvider();
+		let written = 0;
+		let commits = false;
+		// Runs the call to its end, writes included, then fails to commit.
+		const provider: IRepositoryProvider = {
+			...inner,
+			transaction: <Result>(
+				work: (scoped: IRepositoryProvider) => Promise<Result>,
+			) =>
+				(inner.transaction as NonNullable<IRepositoryProvider["transaction"]>)(
+					async (scoped) => {
+						const counting: IRepositoryProvider = {
+							...scoped,
+							insert: (context, data) => {
+								written += 1;
+								return scoped.insert(context, data);
+							},
+						};
+						const value = await work(counting);
+						if (!commits) throw new Error("commit failed");
+						return value;
+					},
+				),
+		};
+		const { build, rows } = shop(undefined, { provider });
+		const app = build();
+		const error = await app.commands.Shop.run("place", { item: "pen" }).then(
+			never,
+			failed,
+		);
+		expect(error.message).toContain("commit failed");
+		expect(error).not.toBeInstanceOf(CommandEventFailed);
+		// The order and its three deliveries were written before the commit.
+		expect(written).toBe(4);
+		expect(await rows(app)).toEqual([]);
+		expect(await app.repositories.Orders.count()).toBe(0);
+		expect(handled).toEqual([]);
+
+		commits = true;
+		await app.commands.Shop.run("place", { item: "pen" });
+		expect(await rows(app)).toHaveLength(3);
+		expect(await app.repositories.Orders.count()).toBe(1);
+	});
+
+	test("a failure of inTransaction rolls the call back and passes as it is (#334)", async () => {
+		reset();
+		const Refused = exceptionOf({
+			layer: ExceptionLayers.Event,
+			name: "Refused",
+			message: "refused",
+		});
+		const refusing = eventPolicyOf({
+			name: "refusing",
+			inTransaction: async (events, info) => {
+				await info.deliveries.write(
+					events.map(() => ({
+						kind: "publish",
+						queue: "events",
+						target: "broker",
+						payload: null,
+					})),
+				);
+				throw new Refused({ source: "refusing" });
+			},
+			handle: () => {
+				handled.push("handle");
+			},
+		});
+		const { build, rows } = shop(refusing());
+		const app = build();
+		const error = await app.commands.Shop.run("place", { item: "pen" }).then(
+			never,
+			failed,
+		);
+		expect(error).toBeInstanceOf(Refused);
+		expect(await rows(app)).toEqual([]);
+		expect(await app.repositories.Orders.count()).toBe(0);
+		expect(handled).toEqual([]);
+	});
+
+	test("events limits the names, queue names the queue, handle: false skips the handlers (#334)", async () => {
+		reset();
+		const { build, rows } = shop(
+			outboxEvents({
+				...policy,
+				events: ["placed"],
+				queue: "slow",
+				handle: false,
+			}),
+		);
+		const app = build();
+		await app.commands.Shop.run("place", { item: "pen" });
+		expect(await rows(app)).toEqual([]);
+		const stored = await rows(app, "slow");
+		expect(stored).toHaveLength(1);
+		expect(handled).toEqual([]);
+	});
+
+	test("a call without events writes nothing, and execute stores nothing (#334)", async () => {
+		reset();
+		const { build, rows } = shop();
+		const app = build();
+		await app.commands.Shop.run("place", { item: "pen", quiet: true });
+		expect(await rows(app)).toEqual([]);
+		const { events } = await app.commands.Shop.execute("place", {
+			item: "pen",
+		});
+		expect(events).toHaveLength(3);
+		expect(await rows(app)).toEqual([]);
+	});
+
+	test("a handler that fails after the commit keeps the deliveries (#334)", async () => {
+		reset();
+		failing = "changed";
+		const { build, rows } = shop();
+		const app = build();
+		const error = await app.commands.Shop.run("place", { item: "pen" }).then(
+			never,
+			failed,
+		);
+		expect(error).toBeInstanceOf(CommandEventFailed);
+		expect(error.details).toEqual({
+			operation: "place",
+			event: "changed",
+			handled: 1,
+			remaining: 1,
+		} as never);
+		expect(await rows(app)).toHaveLength(3);
+	});
+
+	test("an application that extends another stores through its delivery (#334)", async () => {
+		reset();
+		const { build, rows } = shop();
+		const base = build();
+		const app = applicationOf({
+			name: "more",
+			extends: [base],
+		}) as unknown as typeof base;
+		expect(app.describe().delivery).toEqual({
+			from: "shop",
+			repository: "Deliveries",
+		});
+		await app.commands.Shop.run("place", { item: "pen" });
+		expect(await rows(app)).toHaveLength(3);
+	});
+});
+
+describe("outboxEvents: what is refused", () => {
+	const reasonOf = (build: () => unknown) => {
+		try {
+			build();
+		} catch (error) {
+			return error as Error;
+		}
+		throw new Error("should have thrown");
+	};
+
+	test("a command without transaction: true (#334)", () => {
+		const { Shop } = shop();
+		const error = reasonOf(() =>
+			commandOf({
+				name: "Shop",
+				useCases: Shop.useCases,
+				events: outboxEvents(policy),
+			}),
+		);
+		expect(error).toBeInstanceOf(InvalidCommandDeclaration);
+		expect(error.message).toContain("needs transaction: true");
+	});
+
+	test("deliveries on another provider than the repositories (#334)", () => {
+		const { build } = shop(undefined, { deliveries: inMemoryProvider() });
+		const error = reasonOf(build);
+		expect(error).toBeInstanceOf(InvalidCommandDeclaration);
+		expect(error.message).toContain("share one provider");
+	});
+
+	test("a provider without transactions (#334)", () => {
+		const { transaction: _, ...rest } = inMemoryProvider();
+		const without = {
+			...rest,
+			capabilities: { ...rest.capabilities, transactions: false },
+		} as IRepositoryProvider;
+		const error = reasonOf(shop(undefined, { provider: without }).build);
+		expect(error).toBeInstanceOf(InvalidCommandDeclaration);
+		expect(error.message).toContain("does not support transactions");
+	});
+
+	test("a provider made on start without transactions, on start (#334)", async () => {
+		const { transaction: _, ...rest } = inMemoryProvider();
+		const without = {
+			...rest,
+			capabilities: { ...rest.capabilities, transactions: false },
+		} as IRepositoryProvider;
+		const { build } = shop(undefined, {
+			provider: providerFrom(() => without) as unknown as IRepositoryProvider,
+		});
+		const error = await build().start({ register: false }).then(never, failed);
+		expect(error).toBeInstanceOf(InvalidCommandDeclaration);
+	});
+
+	test("an application without delivery, and a command outside one (#334)", async () => {
+		const { build, Shop } = shop(undefined, {
+			settings: { delivery: undefined },
+		});
+		const error = reasonOf(build);
+		expect(error).toBeInstanceOf(InvalidCommandDeclaration);
+		expect(error.message).toContain("applicationOf({ delivery");
+		const alone = await Shop.run("place", { item: "pen" }).then(never, failed);
+		expect(alone).toBeInstanceOf(InvalidCommandDeclaration);
+		expect(alone.message).toContain("applicationOf({ delivery })");
+	});
+
+	test("a publisher the application does not declare (#334)", () => {
+		const { build } = shop(undefined, { settings: { publishers: {} } });
+		expect(reasonOf(build)).toBeInstanceOf(UnregisteredApplicationReference);
+	});
+
+	test("a delivery whose repository cannot store deliveries (#334)", () => {
+		const { declared, Orders, Deliveries } = shop();
+		const refused = (delivery: unknown, settings: object = {}) =>
+			reasonOf(() =>
+				applicationOf({ ...declared, ...settings, delivery } as never),
+			);
+		expect(refused({})).toBeInstanceOf(InvalidApplicationDeclaration);
+		expect(refused({ repository: Orders }).message).toContain("not versioned");
+		expect(refused({ repository: deliveriesOf() })).toBeInstanceOf(
+			UnregisteredApplicationReference,
+		);
+		const Partial = repositoryOf({ entity: Delivery, actions: ["create"] });
+		expect(
+			refused(
+				{ repository: Partial },
+				{ repositories: { Orders, Deliveries: Partial } },
+			).message,
+		).toContain("it has no findById");
+		for (const retention of [{ hours: 1 }, { days: -1 }, { weeks: 1 }, 7]) {
+			expect(refused({ repository: Deliveries, retention }).message).toContain(
+				"at least one day",
+			);
+		}
+	});
+
+	test("options it does not take (#334)", () => {
+		const bad = (options: object, message: string) => {
+			const error = reasonOf(() =>
+				outboxEvents({ ...policy, ...options } as never),
+			);
+			expect(error).toBeInstanceOf(InvalidEventPolicy);
+			expect(error.message).toContain(message);
+		};
+		bad({ publisher: "a-b" }, "outboxEvents.publisher");
+		bad({ topic: "{nope}" }, "unknown placeholder {nope}");
+		bad({ queue: "" }, "outboxEvents.queue");
+		bad({ onPublishError: "log" }, 'no option "onPublishError"');
+		expect(() =>
+			eventPolicyOf({
+				name: "bad",
+				handle: () => {},
+				inTransaction: 1 as never,
+			}),
+		).toThrow("inTransaction to be a function");
+	});
+});
+
+describe("outboxEvents: describe", () => {
+	test("the policy by name and options, and the delivery of the application (#334)", () => {
+		const { build } = shop(undefined, {});
+		const description = build().describe();
+		expect(description.commands.Shop?.events).toEqual({
+			kind: "policy",
+			name: "outboxEvents",
+			options: policy,
+		});
+		expect(description.delivery).toEqual({
+			from: "shop",
+			repository: "Deliveries",
+		});
+		const resolved = StdEventPolicies.resolve("outboxEvents", policy);
+		expect(eventPolicyDescriptionOf(resolved)).toEqual({
+			kind: "policy",
+			name: "outboxEvents",
+			options: policy,
+		});
+	});
+
+	test("the retention, when declared (#334)", () => {
+		const { declared, Deliveries } = shop();
+		const app = applicationOf({
+			...declared,
+			delivery: { repository: Deliveries, retention: { days: 30 } },
+		});
+		expect(app.describe().delivery).toEqual({
+			from: "shop",
+			repository: "Deliveries",
+			retention: { days: 30 },
+		});
+	});
+});
