@@ -4067,7 +4067,9 @@ Its options are JSON, checked by `validate` when the policy is made (an
 `InvalidEventPolicy` otherwise), so the policy can be written in an
 `afora.json` and an application describes it by name and options instead
 of `{ kind: "opaque" }`. `handle` gets the events of a call that succeeded,
-what a handler policy gets, and the options.
+what a handler policy gets, and the options. `inTransaction`
+(experimental) runs before it, inside the transaction of the command, to
+store what must commit with the call.
 
 ### exceptionOf
 
@@ -6600,13 +6602,139 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 24 exports.
+Tier: experimental (may change in any release). 47 exports.
+
+### CommandTransactionInfo
+
+*interface* · tier: experimental · `import type { CommandTransactionInfo } from "@afora/core/experimental"`
+
+What the `inTransaction` of an event policy gets next to the events.
+
+### Delivery
+
+*class* · tier: experimental · `import { Delivery } from "@afora/core/experimental"`
+
+Something the application has to deliver, stored until it is: an event for
+a publisher. The engine of `app.deliveries` moves it; your code reads it,
+to list the dead ones for instance.
+
+### DeliveryContractOptions
+
+*interface* · tier: experimental · `import type { DeliveryContractOptions } from "@afora/core/experimental"`
+
+What {@link deliveryContract} takes besides the provider.
+
+### DeliveryDescription
+
+*interface* · tier: experimental · `import type { DeliveryDescription } from "@afora/core/experimental"`
+
+How `describe` gives the `delivery` of an application.
+
+### DeliveryDraft
+
+*interface* · tier: experimental · `import type { DeliveryDraft } from "@afora/core/experimental"`
+
+A delivery to store.
+
+### DeliveryDrainOptions
+
+*interface* · tier: experimental · `import type { DeliveryDrainOptions } from "@afora/core/experimental"`
+
+What `drain` takes.
+
+### DeliveryEngine
+
+*interface* · tier: experimental · `import type { DeliveryEngine } from "@afora/core/experimental"`
+
+Runs the stored deliveries of an application: `app.deliveries`.
+
+### DeliveryIndexes
+
+*const* · tier: experimental · `import { DeliveryIndexes } from "@afora/core/experimental"`
+
+The index of a repository of deliveries, for a table that declares its
+own: `drizzleTableOf(Delivery, { dialect, indexes: DeliveryIndexes })`.
+
+### DeliveryKind
+
+*type* · tier: experimental · `import type { DeliveryKind } from "@afora/core/experimental"`
+
+What a delivery does when its turn comes.
+
+### DeliveryQueueSettings
+
+*interface* · tier: experimental · `import type { DeliveryQueueSettings } from "@afora/core/experimental"`
+
+How many deliveries of a queue run at once, in one process.
+
+### DeliveryReceipt
+
+*interface* · tier: experimental · `import type { DeliveryReceipt } from "@afora/core/experimental"`
+
+What became of a draft.
+
+### DeliveryRejected
+
+*const* · tier: experimental · `import { DeliveryRejected } from "@afora/core/experimental"`
+
+A delivery that cannot succeed on another attempt, such as a payload its
+blueprint no longer accepts: the engine gives up on it at once.
+
+### DeliveryReport
+
+*interface* · tier: experimental · `import type { DeliveryReport } from "@afora/core/experimental"`
+
+What a pass did.
+
+### DeliverySettings
+
+*interface* · tier: experimental · `import type { DeliverySettings } from "@afora/core/experimental"`
+
+The `delivery` of an application.
+
+### DeliveryStartOptions
+
+*interface* · tier: experimental · `import type { DeliveryStartOptions } from "@afora/core/experimental"`
+
+What `start` takes.
+
+### DeliveryStopOptions
+
+*interface* · tier: experimental · `import type { DeliveryStopOptions } from "@afora/core/experimental"`
+
+What `stop` takes.
+
+### DeliveryWriter
+
+*interface* · tier: experimental · `import type { DeliveryWriter } from "@afora/core/experimental"`
+
+Stores deliveries, in the transaction of the call when it was made for one.
 
 ### EntityStorageSettings
 
 *interface* · tier: experimental · `import type { EntityStorageSettings } from "@afora/core/experimental"`
 
 What `entityOf` stores under `EntitySettings`.
+
+### InvalidDeliveryRequest
+
+*const* · tier: experimental · `import { InvalidDeliveryRequest } from "@afora/core/experimental"`
+
+`app.deliveries` was asked for something it cannot do: a queue the
+application does not have, a `retry` or a `discard` of a delivery that is
+not dead, an invalid option; `details.reason` says what.
+
+### OutboxEventsOptions
+
+*interface* · tier: experimental · `import type { OutboxEventsOptions } from "@afora/core/experimental"`
+
+The options of the `outboxEvents` policy.
+
+### PublishedDelivery
+
+*interface* · tier: experimental · `import type { PublishedDelivery } from "@afora/core/experimental"`
+
+The stored delivery an event is published from.
 
 ### RepositoryCount
 
@@ -6731,12 +6859,49 @@ Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives i
 
 A mask for values, which have no blueprint to check its keys against.
 
+### deliveriesOf
+
+*function* · tier: experimental · `import { deliveriesOf } from "@afora/core/experimental"`
+
+The repository of the deliveries of an application, which registers it and
+names it in `delivery`:
+`applicationOf({ entities: { Delivery }, repositories: { Deliveries }, delivery: { repository: Deliveries } })`.
+Without `provider`, it reads and writes through the one of the application.
+
+### deliveryContract
+
+*function* · tier: experimental · `import { deliveryContract } from "@afora/core/experimental"`
+
+Registers the behavior the delivery engine must have over a provider: that
+it claims each delivery once, retries, gives up, cleans and survives a
+worker that stops halfway. Pass the `describe`, `it` and `expect` of your
+runner and a factory of fresh, empty providers (called once per case),
+which store the entity `Delivery`. Time is a `manualClock`: nothing waits.
+
 ### eventPolicyDescriptionOf
 
 *function* · tier: experimental · `import { eventPolicyDescriptionOf } from "@afora/core/experimental"`
 
 The name and options of a policy made by `eventPolicyOf`; `undefined` for
 any other value, such as a handler written by hand.
+
+### outboxEvents
+
+*const* · tier: experimental · `import { outboxEvents } from "@afora/core/experimental"`
+
+An event policy that stores the events of a call in its transaction, for
+the deliveries of the application to publish later:
+`events: outboxEvents({ publisher: "broker", topic: "orders/{id}" })`.
+
+Each event is one delivery, written before the commit: a call that rolls
+back leaves none, and one that commits cannot lose them. The publisher gets
+what `publishEvents` gives it, and the id of the delivery, at least once.
+The events of one call keep their order. The command needs
+`transaction: true`, and the application a `delivery` whose repository has
+the provider of the others. After the commit each event runs its own
+handler, unless `handle: false`; one that fails stops the call with
+`CommandEventFailed`, and the deliveries stay. `execute` applies no policy,
+so it stores nothing.
 
 ### sliceOf
 

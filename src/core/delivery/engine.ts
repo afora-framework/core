@@ -1,0 +1,589 @@
+import { currentTime } from "../clock";
+import { ExceptionLayers } from "../exception/enums/exception-layers";
+import { Exception, errorMessageOf } from "../exception/exception";
+import { clock, elapsed, type LogLevel, writeLog } from "../logger/logger";
+import { RepositoryEntityNotFound } from "../repository/exceptions";
+import { endSpan, failSpan, runInSpan, startSpan } from "../tracing/tracing";
+import { DEFAULT_ATTEMPTS } from "./backoff";
+import { InvalidDeliveryRequest } from "./engine-exceptions";
+import { DeliveryRejected } from "./exceptions";
+import type {
+	DeliveryMessage,
+	DeliveryStatus,
+} from "./types/delivery.interface";
+import type {
+	DeliveryDrainOptions,
+	DeliveryEngine,
+	DeliveryEngineSettings,
+	DeliveryReport,
+	DeliveryRow,
+	DeliveryTarget,
+} from "./types/engine.interface";
+import { timerWait, type Worker, workerOf } from "./worker";
+import { isStale, openDelivery } from "./write";
+
+/** How many deliveries a read takes. */
+const BATCH = 50;
+/** The default milliseconds between two reads of a queue. */
+const EVERY = 1000;
+/** The default milliseconds `stop` waits for what is running. */
+const GRACE = 25_000;
+/** How often a worker looks for finished deliveries to remove, in milliseconds. */
+const CLEAN_EVERY = 60_000;
+/** The longest wait a timer takes; a longer one would end at once. */
+const MAX_TIMER = 2 ** 31 - 1;
+/** The most a failure keeps of its error, in bytes of UTF-8. */
+const MAX_ERROR = 1024;
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+/**
+ * The name and message of `error`, as text any store takes: no NUL, which
+ * Postgres refuses, no broken character, and at most `MAX_ERROR` bytes.
+ */
+function errorTextOf(error: unknown): string {
+	const name = error instanceof Error ? error.name : "Error";
+	const bytes = new TextEncoder().encode(
+		`${name}: ${errorMessageOf(error)}`.replaceAll("\0", ""),
+	);
+	if (bytes.length <= MAX_ERROR) return new TextDecoder().decode(bytes);
+	let end = MAX_ERROR;
+	// Back to the start of a character.
+	while (((bytes[end] as number) & 0xc0) === 0x80) end--;
+	return new TextDecoder().decode(bytes.subarray(0, end));
+}
+
+/** The places of a queue, shared by every pass of the process. */
+class Slots {
+	#used = 0;
+	#waiting: (() => void)[] = [];
+	/** How many chained deliveries were let go: a pass that sees it move reads again. */
+	opened = 0;
+
+	constructor(readonly limit: number) {}
+
+	/** Takes a place once there is one; `false` when `halted` first. */
+	async take(halted: () => boolean): Promise<boolean> {
+		while (!halted()) {
+			if (this.#used < this.limit) {
+				this.#used++;
+				return true;
+			}
+			await new Promise<void>((resolve) => this.#waiting.push(resolve));
+		}
+		return false;
+	}
+
+	release(): void {
+		this.#used--;
+		this.wake();
+	}
+
+	/** Has everyone who waits look again. */
+	wake(): void {
+		const waiting = this.#waiting;
+		this.#waiting = [];
+		for (const resolve of waiting) resolve();
+	}
+}
+
+/** What one call of `drain`, or one tick of the worker, shares among its queues. */
+interface Pass {
+	/** When it started: what becomes due later is for the next one. */
+	readonly now: number;
+	readonly halted: () => boolean;
+	readonly report: {
+		-readonly [Key in keyof DeliveryReport]: DeliveryReport[Key];
+	};
+	readonly running: Set<Promise<void>>;
+	/** The failures of the store, the first of which `drain` rejects with. */
+	readonly failures: unknown[];
+}
+
+/** A delivery this process holds, with what handles it. */
+interface Claimed {
+	readonly row: DeliveryRow;
+	readonly target: DeliveryTarget;
+}
+
+/**
+ * The engine: claims due deliveries by their version, runs each under a
+ * lease and marks it. At least once, never at most once: a process that
+ * stops between the handler and the mark has the delivery run again.
+ * @internal
+ */
+export function deliveryEngineOf(
+	settings: DeliveryEngineSettings,
+): DeliveryEngine {
+	const { source, repository, targetOf, retention, logger, tracer } = settings;
+	const wait = settings.wait ?? timerWait;
+	const queues = Object.keys(settings.queues);
+	const slots = new Map(
+		Object.entries(settings.queues).map(([queue, { concurrency }]) => [
+			queue,
+			new Slots(concurrency),
+		]),
+	);
+	const slotsOf = (queue: string): Slots => slots.get(queue) as Slots;
+
+	/** What runs now: passes and deliveries, for `stop` to wait for. */
+	const active = new Set<Promise<void>>();
+	let deliveriesRunning = 0;
+	/** Replaced by `stop`: the passes of the one before claim nothing more. */
+	let session = { stopped: false };
+	let worker: Worker | undefined;
+	let claimer: string | undefined;
+	/** Made on first use: some platforms give no random values at load. */
+	const claimerOf = (): string => {
+		claimer ??= `${source}:${globalThis.crypto.randomUUID()}`;
+		return claimer;
+	};
+
+	const fail = (reason: string): never => {
+		throw new InvalidDeliveryRequest({ source, details: { reason } });
+	};
+	const chosen = (given: readonly string[] | undefined): readonly string[] => {
+		if (given === undefined) return queues;
+		for (const queue of given) {
+			if (!slots.has(queue)) {
+				fail(`No queue "${queue}": expected ${queues.join(", ")}.`);
+			}
+		}
+		return [...new Set(given)];
+	};
+	const durationOf = (name: string, value: number, least: number): number =>
+		value >= least && value <= MAX_TIMER
+			? value
+			: fail(
+					`Expected ${name} to be milliseconds, from ${least} to ${MAX_TIMER}.`,
+				);
+	const stopperOf = (until: DeliveryDrainOptions["until"]): (() => boolean) => {
+		if (until === undefined) return () => false;
+		if (typeof until === "function") return until;
+		const deadline = until instanceof Date ? until.getTime() : until;
+		if (typeof deadline !== "number" || Number.isNaN(deadline)) {
+			fail("Expected until to be a Date, epoch milliseconds or a function.");
+		}
+		return () => currentTime() >= deadline;
+	};
+
+	const log = (
+		level: LogLevel,
+		event: string,
+		row: DeliveryRow,
+		started: number,
+		more: Readonly<Record<string, unknown>> = {},
+	) =>
+		writeLog(logger, level, event, {
+			id: row.id,
+			kind: row.kind,
+			queue: row.queue,
+			target: row.target,
+			attempt: row.attempts,
+			ms: elapsed(started),
+			...more,
+		});
+	const storeFailed = (pass: Pass, queue: string, error: unknown) => {
+		pass.failures.push(error);
+		writeLog(logger, "error", "delivery-drain-failed", {
+			queue,
+			error: errorTextOf(error),
+		});
+	};
+
+	const read = (queue: string, status: DeliveryStatus) =>
+		repository.findMany({
+			where: { queue, status },
+			orderBy: [{ key: "dueAt" }],
+			limit: BATCH,
+		});
+
+	/** Keeps `work`, which does not reject, in `sets` while it runs. */
+	const track = (work: Promise<void>, ...sets: Set<Promise<void>>[]) => {
+		for (const set of sets) set.add(work);
+		void work.then(() => {
+			for (const set of sets) set.delete(work);
+		});
+	};
+
+	/** Lets the next of the chain go, before the one that ends is marked. */
+	const openNext = async (row: DeliveryRow) => {
+		if (row.next === undefined) return;
+		const next = await openDelivery(repository, row.next);
+		if (next === undefined) return;
+		const places = slots.get(next.queue);
+		if (places !== undefined) places.opened++;
+		worker?.wake();
+	};
+
+	/** Stores `row`; `false` when another worker wrote it since it was read. */
+	const store = async (row: DeliveryRow): Promise<boolean> => {
+		try {
+			await repository.update(row);
+			return true;
+		} catch (error) {
+			if (isStale(error)) return false;
+			throw error;
+		}
+	};
+
+	/** Gives up on `row`; `false` when another worker wrote it first. */
+	const bury = async (
+		pass: Pass,
+		row: DeliveryRow,
+		started: number,
+		error: string,
+	): Promise<boolean> => {
+		await openNext(row);
+		row.change.status("dead");
+		row.change.dueAt(iso(currentTime()));
+		row.change.claimedBy(undefined);
+		row.change.lastError(error);
+		if (!(await store(row))) return false;
+		pass.report.dead++;
+		log("error", "delivery-dead", row, started, { error });
+		return true;
+	};
+
+	/** When a delivery that failed runs again: after this pass, whatever the backoff. */
+	const nextAttempt = (pass: Pass, delay: number): string =>
+		iso(Math.max(currentTime() + delay, pass.now + 1));
+
+	/** Holds `row` for this process; `undefined` when there is nothing to run. */
+	const claim = async (
+		pass: Pass,
+		row: DeliveryRow,
+	): Promise<Claimed | "moved" | undefined> => {
+		const started = clock();
+		const target = targetOf(row.kind, row.target);
+		// Still claimed when due: whoever ran it stopped before the mark. One
+		// that ran out of attempts that way is not run again.
+		if (
+			target !== undefined &&
+			row.claimedBy !== undefined &&
+			row.attempts >= target.maxAttempts
+		) {
+			return (await bury(pass, row, started, "lease expired"))
+				? "moved"
+				: undefined;
+		}
+		row.change.attempts(row.attempts + 1);
+		if (target === undefined) {
+			// Of a version this process is behind, or ahead of: left for another
+			// one, and out of the way of the rest of the queue.
+			const nextAt = nextAttempt(pass, DEFAULT_ATTEMPTS.backoff(row.attempts));
+			row.change.dueAt(nextAt);
+			row.change.claimedBy(undefined);
+			if (!(await store(row))) return undefined;
+			pass.report.failed++;
+			log("warn", "delivery-unknown-target", row, started, { nextAt });
+			return "moved";
+		}
+		row.change.dueAt(iso(currentTime() + target.lease));
+		row.change.claimedBy(claimerOf());
+		return (await store(row)) ? { row, target } : undefined;
+	};
+
+	const handle = async (
+		target: DeliveryTarget,
+		message: DeliveryMessage,
+		queue: string,
+	): Promise<void> => {
+		const run = async () => target.handle(message);
+		const span =
+			tracer === undefined
+				? undefined
+				: startSpan(
+						tracer,
+						`delivery ${message.kind} ${message.target}`,
+						{
+							"afora.delivery.kind": message.kind,
+							"afora.delivery.target": message.target,
+							"afora.delivery.queue": queue,
+							"afora.delivery.attempt": message.attempt,
+						},
+						undefined,
+					);
+		try {
+			await (tracer === undefined || span === undefined
+				? run()
+				: runInSpan(tracer, span, run));
+			endSpan(span);
+		} catch (error) {
+			failSpan(span, error, ExceptionLayers.Event);
+			throw error;
+		}
+	};
+
+	/** Runs a claimed delivery and marks it. Rejects only when the store fails. */
+	const deliver = async (pass: Pass, { row, target }: Claimed) => {
+		const started = clock();
+		const { report } = pass;
+		const lost = () => {
+			report.lost++;
+			log("warn", "delivery-lease-lost", row, started);
+		};
+		let failure: { readonly error: unknown } | undefined;
+		try {
+			await handle(
+				target,
+				{
+					id: row.id,
+					kind: row.kind,
+					target: row.target,
+					payload: row.payload,
+					attempt: row.attempts,
+					maxAttempts: target.maxAttempts,
+					createdAt: row.createdAt,
+				},
+				row.queue,
+			);
+		} catch (error) {
+			failure = { error };
+		}
+		if (failure === undefined) {
+			await openNext(row);
+			row.change.status("done");
+			row.change.dueAt(iso(currentTime() + retention));
+			row.change.claimedBy(undefined);
+			if (!(await store(row))) return lost();
+			report.done++;
+			log("debug", "delivery-done", row, started);
+			return;
+		}
+		const { error } = failure;
+		const text = errorTextOf(error);
+		const rejected = error instanceof Exception && error.is(DeliveryRejected);
+		if (rejected || row.attempts >= target.maxAttempts) {
+			if (!(await bury(pass, row, started, text))) lost();
+			return;
+		}
+		const nextAt = nextAttempt(pass, target.backoff(row.attempts));
+		row.change.dueAt(nextAt);
+		row.change.claimedBy(undefined);
+		row.change.lastError(text);
+		if (!(await store(row))) return lost();
+		report.failed++;
+		log("warn", "delivery-failed", row, started, { error: text, nextAt });
+	};
+
+	/** Claims and runs what is due in `queue`, without waiting for it to end. */
+	const claimDue = async (pass: Pass, queue: string): Promise<void> => {
+		const places = slotsOf(queue);
+		const now = iso(pass.now);
+		while (!pass.halted()) {
+			const seen = places.opened;
+			const rows = await read(queue, "pending");
+			const future = rows.findIndex(({ dueAt }) => dueAt > now);
+			const due = future === -1 ? rows : rows.slice(0, future);
+			let moved = 0;
+			for (const row of due) {
+				// Claimed only with a place to run it, so that the lease covers the
+				// handler and not a wait behind the others.
+				if (!(await places.take(pass.halted))) {
+					pass.report.more = true;
+					return;
+				}
+				let claimed: Claimed | "moved" | undefined;
+				try {
+					claimed = await claim(pass, row);
+				} catch (error) {
+					places.release();
+					throw error;
+				}
+				if (claimed !== undefined) moved++;
+				if (claimed === undefined || claimed === "moved") {
+					places.release();
+					continue;
+				}
+				deliveriesRunning++;
+				track(
+					deliver(pass, claimed)
+						.catch((error: unknown) => storeFailed(pass, queue, error))
+						.finally(() => {
+							deliveriesRunning--;
+							places.release();
+						}),
+					active,
+					pass.running,
+				);
+			}
+			// A read that gives nothing to claim is of rows others took, or late:
+			// reading it again would give the same.
+			const more = moved > 0 && due.length === BATCH;
+			if (!more && places.opened === seen) return;
+		}
+		pass.report.more = true;
+	};
+
+	/** Removes the finished deliveries of `queue` whose retention is over. */
+	const clean = async (pass: Pass, queue: string): Promise<void> => {
+		const now = iso(pass.now);
+		while (!pass.halted()) {
+			const rows = await read(queue, "done");
+			const over = rows.filter(({ dueAt }) => dueAt <= now);
+			let removed = 0;
+			for (const row of over) {
+				try {
+					await repository.delete(row);
+					removed++;
+				} catch (error) {
+					// Another worker removed it.
+					if (!isStale(error)) throw error;
+				}
+			}
+			pass.report.removed += removed;
+			if (removed === 0 || over.length < BATCH) return;
+		}
+		pass.report.more = true;
+	};
+
+	const passOf = (halted: () => boolean): Pass => ({
+		now: currentTime(),
+		halted,
+		report: { done: 0, failed: 0, dead: 0, lost: 0, removed: 0, more: false },
+		running: new Set(),
+		failures: [],
+	});
+
+	/** One queue of a `drain`: until what it ran ended, and let nothing else go. */
+	const drainQueue = async (pass: Pass, queue: string): Promise<void> => {
+		const places = slotsOf(queue);
+		for (;;) {
+			const seen = places.opened;
+			await claimDue(pass, queue);
+			while (pass.running.size > 0 && places.opened === seen) {
+				await Promise.race(pass.running);
+			}
+			if (places.opened === seen || pass.halted()) break;
+		}
+		await clean(pass, queue);
+	};
+
+	const deadOf = async (id: string, action: string): Promise<DeliveryRow> => {
+		const row = await repository.findById(id);
+		if (row === undefined) {
+			throw new RepositoryEntityNotFound({ source, details: { id } });
+		}
+		if (row.status !== "dead") {
+			fail(
+				`Cannot ${action} the delivery ${id}: it is ${row.status}, not dead.`,
+			);
+		}
+		return row;
+	};
+
+	return {
+		async drain(options = {}) {
+			const names = chosen(options.queues);
+			const late = stopperOf(options.until);
+			const own = session;
+			const pass = passOf(() => own.stopped || late());
+			const work = (async () => {
+				try {
+					await settings.beforeDrain?.(pass.now);
+				} catch (error) {
+					storeFailed(pass, names.join(", "), error);
+				}
+				await Promise.all(
+					names.map((queue) =>
+						drainQueue(pass, queue).catch((error: unknown) =>
+							storeFailed(pass, queue, error),
+						),
+					),
+				);
+				while (pass.running.size > 0) await Promise.all(pass.running);
+			})();
+			track(work, active);
+			await work;
+			if (pass.failures.length > 0) throw pass.failures[0];
+			return Object.freeze({ ...pass.report });
+		},
+
+		start(options = {}) {
+			const names = chosen(options.queues);
+			const every = durationOf("every", options.every ?? EVERY, 1);
+			if (worker !== undefined) {
+				fail("The worker runs already: stop it before starting another.");
+			}
+			const own = session;
+			const halted = () => own.stopped;
+			/** The queues whose pass has not ended: a full one does not hold the others. */
+			const busy = new Set<string>();
+			let cleaned = Number.NEGATIVE_INFINITY;
+			worker = workerOf({
+				every,
+				wait,
+				tick: async () => {
+					const pass = passOf(halted);
+					try {
+						await settings.beforeDrain?.(pass.now);
+					} catch (error) {
+						storeFailed(pass, names.join(", "), error);
+					}
+					const cleans = pass.now - cleaned >= CLEAN_EVERY;
+					if (cleans) cleaned = pass.now;
+					for (const queue of names) {
+						if (busy.has(queue) || halted()) continue;
+						busy.add(queue);
+						track(
+							(async () => {
+								try {
+									await claimDue(pass, queue);
+									if (cleans) await clean(pass, queue);
+								} catch (error) {
+									storeFailed(pass, queue, error);
+								} finally {
+									busy.delete(queue);
+								}
+							})(),
+							active,
+						);
+					}
+				},
+			});
+		},
+
+		async stop(options = {}) {
+			const grace = durationOf("grace", options.grace ?? GRACE, 0);
+			session.stopped = true;
+			session = { stopped: false };
+			worker?.stop();
+			worker = undefined;
+			for (const each of slots.values()) each.wake();
+			if (active.size === 0) return;
+			const timer = new AbortController();
+			const ended = await Promise.race([
+				(async () => {
+					while (active.size > 0) await Promise.all(active);
+					return true;
+				})(),
+				wait(grace, timer.signal).then(() => false),
+			]);
+			timer.abort();
+			if (!ended) {
+				writeLog(logger, "warn", "delivery-stop-timeout", {
+					running: deliveriesRunning,
+				});
+			}
+		},
+
+		async retry(id) {
+			const row = await deadOf(id, "retry");
+			row.change.status("pending");
+			row.change.attempts(0);
+			row.change.dueAt(iso(currentTime()));
+			await repository.update(row);
+			worker?.wake();
+		},
+
+		async discard(id) {
+			const row = await deadOf(id, "discard");
+			// Marked, not deleted: a delete does not check the version, and could
+			// take a delivery that was just retried.
+			row.change.status("done");
+			row.change.dueAt(iso(currentTime()));
+			await repository.update(row);
+		},
+	};
+}

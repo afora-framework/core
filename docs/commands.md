@@ -126,14 +126,14 @@ In an application, register commands under `commands: { Users }` (keyed by `comm
 2. With a command `context`, `options.context` is validated by that blueprint (`InvalidCommandContext`, `details.issues`) and each use case gets it narrowed to its own context keys; a use case without a context gets none. Without a command `context`, `options.context` goes to the use case as is, typed and validated by it.
 3. A fresh use case is built and executed. Input errors stay use case errors.
 4. With `transaction: true`, `execute()` runs inside the `transaction` of the provider of the repositories, which therefore see the transaction (relations and child use cases included). A rejection rolls back and propagates. Every repository reachable from the use cases (through child use cases and relations) must share one provider, and it must support `transaction`; otherwise `InvalidCommandDeclaration` lists the repositories. At declaration `commandOf` checks the providers the repositories declared; repositories without one are bound by an application later, so all of them are checked when an application binds the command, or on the first call of a command used alone. A command with no repository ignores the flag. Concurrent calls are as isolated as the provider makes its transactions: `inMemoryProvider()` and the Drizzle provider on a synchronous SQLite driver run them one at a time, so a use case that reads and then writes on what it read (seats sold against a capacity) cannot interleave with another call; the Drizzle provider on Postgres or MySQL runs them at the default isolation of the database (read committed, repeatable read), where two calls can read the same count, so a limit there needs a unique key (one row per seat) or a use case written in code; on an asynchronous SQLite driver (libsql) it uses the driver's `db.transaction`, which it does not run one at a time, so a limit there is held the same way; the DynamoDB provider (`@afora/dynamodb`) has no transactions, so a command with the flag is refused (see [Repositories](repositories.md) and [Transactions](../packages/drizzle/README.md#transactions) of the Drizzle provider).
-5. The events are drained **after** the transaction resolves, so a call that rolled back handles none.
-6. The event policy applies, in `run` only:
+5. The events are drained as soon as the use case ends, inside the transaction. What an event policy stores in the transaction (`inTransaction`, as [`outboxEvents`](#event-policies) does) is written then, in `run` only, and a failure there rolls the call back. Nothing is handled before the transaction commits, so a call that rolled back handles no event and stores none.
+6. After the commit, the event policy applies, in `run` only:
    - `"after-commit"`: awaits `event.handle()` in emission order. On the first failure, `onEventError(error, event, info)` is awaited (`info` as a handler gets it, below) and the next event runs; without it, `run` throws `CommandEventFailed` (`cause`, `details: { operation, event, handled, remaining }`). The commit already happened, so the data is saved even when this error is thrown.
    - `"manual"`: `run` drops the events; use `execute` to get them.
    - a function: awaited with `(events, { command, operation, context, env, logger, publisher })`; a rejection is a `CommandEventFailed`, and a `CommandEventFailed` the function throws itself (saying which event failed) is passed up as it is. `logger` is the one of the application that bound the command (see [Logging](logging.md)), and an event handled by `"after-commit"` gets it too. `publisher(name)` gives a publisher of the application (see [Event policies](#event-policies)).
 7. The validated response is returned.
 
-`execute` performs steps 1 to 5 and returns `{ value, events }` without applying the policy, for outboxes and tests. The whole call runs under a `Command` guard, so errors gain the frame `command @ Users.register`. Concurrent calls are independent; each builds its own use case.
+`execute` performs steps 1 to 5 and returns `{ value, events }` without applying the policy, for tests and for code that handles the events itself. It stores nothing in an outbox either. The whole call runs under a `Command` guard, so errors gain the frame `command @ Users.register`. Concurrent calls are independent; each builds its own use case.
 
 <!-- card: count-transaction | keywords: transaction, concurrent, race, read then write, count, capacity, limit, oversell, sold out, atomic, warning, read_then_write_without_transaction | names: TicketCommands=command, BuyTicket=useCase -->
 A use case that reads and then writes on what it read needs `transaction: true` on each command that holds it, or the validator warns. On Postgres and MySQL a unique key must hold the limit too.
@@ -209,9 +209,66 @@ What fails:
 
 `onEventError` only applies to `"after-commit"`, so a command with a policy cannot have it. Invalid options throw `InvalidEventPolicy` (`Event` layer, `details.reason`) when the policy is made.
 
+**`outboxEvents`** (experimental, from `@afora/core/experimental`) stores the events of a call in its transaction instead, for [`app.deliveries`](deliveries.md) to publish later; nothing is published until its `start()` or `drain()` is called. Use it when an event must not be lost: `publishEvents` publishes from the memory of the process, so an event is lost when the process stops between the commit and the publish, or when the publish fails.
+
+<!-- docs:code continue -->
+```ts
+import { inMemoryProvider } from "@afora/core";
+import {
+	Delivery,
+	deliveriesOf,
+	outboxEvents,
+	type PublishedDelivery,
+} from "@afora/core/experimental";
+
+const Deliveries = deliveriesOf();
+
+const StoredPosts = commandOf({
+	name: "StoredPosts",
+	useCases: { create: CreatePost },
+	transaction: true,
+	events: outboxEvents({ publisher: "broker", topic: "posts/{id}" }),
+});
+
+const StoredApp = applicationOf({
+	name: "StoredBlog",
+	entities: { Post, Delivery },
+	repositories: { PostStore, Deliveries },
+	commands: { StoredPosts },
+	provider: inMemoryProvider(),
+	publishers: {
+		broker: {
+			publish: async (topic, event, delivery?: PublishedDelivery) => {},
+		},
+	},
+	delivery: { repository: Deliveries }, // where the events are stored
+});
+```
+
+Each event is one row of `Deliveries`, written after the use case and before the commit: a call that rolls back leaves none. The publisher gets the topic and the event `publishEvents` would give it, plus `{ id, attempt }`. An event can arrive more than once, always with the same `id`, so the consumer deduplicates on it. The events of one call keep their order; events of different calls have none.
+
+What is stored is the events the call collected, as for every policy: those of an entity the use case returns count even when it never saved that entity. An event holds its entity as JSON, so one with a value JSON cannot hold, such as a `bigint`, cannot be stored: the call fails and rolls back.
+
+Give the policy directly as `events`. A handler that calls it, `events: (events, info) => outboxEvents({ ... })(events, info)`, runs after the commit, when nothing can be stored any more: the call then rejects with `CommandEventFailed`, whose `cause` is an `InvalidEventPolicy` saying so, but what it wrote stays and its events are not stored. The same holds for every policy with `inTransaction`.
+
+It takes `publisher`, `topic`, `events` and `handle` as `publishEvents` does, and `queue`, the queue the events wait in (`"events"` by default). It has no `onPublishError`: a publish that fails is tried again by the deliveries, not by the call. The events' own handlers still run after the commit; one that fails stops with `CommandEventFailed`, and what was stored stays stored.
+
+| Refused                                                                        | With                                                                      |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| A command without `transaction: true`                                          | `InvalidCommandDeclaration`, at `commandOf`                               |
+| `Deliveries` on another provider than the repositories of the command          | `InvalidCommandDeclaration`, at `applicationOf`                           |
+| A provider without transactions (`@afora/dynamodb`)                            | `InvalidCommandDeclaration`, at `applicationOf`, or at `app.start()` for a provider of `providerFrom` |
+| An application without `delivery`                                              | `InvalidCommandDeclaration`, at `applicationOf`                           |
+| A `delivery.repository` that is not in `repositories`                          | `UnregisteredApplicationReference`                                        |
+| A `delivery.repository` that cannot hold deliveries, a `retention` under one day, or a queue with a `concurrency` that is not a whole number of at least 1 | `InvalidApplicationDeclaration`                                      |
+
+`delivery: { repository, retention?, queues? }` is inherited by the applications that extend it, and `app.describe().delivery` gives the name of the repository and the application that declared it. `retention` is how long a delivery that is done is kept, `{ days: 7 }` by default and one day at least. `queues: { events: { concurrency: 2 } }` sets how many deliveries of a queue run at once in each process; a queue without an entry has the default. The recipe [Events that survive a crash](recipes/outbox.md) has a whole application.
+
+`app.with` does not replace the repository of `delivery` (`InvalidApplicationDeclaration`): the events of a call would still go to the real one. For a test, `testApplicationOf(app)` gives the application a store of its own.
+
 **Publishers.** `applicationOf({ publishers: { realtime: hub } })` declares them by key (an identifier; the value an object with a `publish(topic, event)` method, else `InvalidApplicationDeclaration`). An application has those of the applications it extends too, its own winning a key. A command whose policy names a key the application does not have throws `UnregisteredApplicationReference` at `applicationOf`. A call finds the publisher in the application that bound the command, else in the started application, so a command used alone works once an application with the publisher has started. `app.describe().publishers` gives each key with the application that declared it.
 
-**Your own policies.** `eventPolicyOf({ name, validate?, handle, publishers? })` makes a factory: `validate(options)` returns why the options cannot be used (or `undefined`), `handle(events, info, options)` is the handler, and `publishers(options)` names the publisher keys it uses, so an application checks them. `eventPolicyDescriptionOf(handler)` (from `@afora/core/experimental`) gives `{ kind: "policy", name, options }` or `undefined`, and `eventPolicyCatalogOf(...factories)` (from `@afora/core/adapters`) groups factories by name, as codegen resolves them (`StdEventPolicies` holds `publishEvents`; `--policies` adds yours, see [afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services)).
+**Your own policies.** `eventPolicyOf({ name, validate?, handle, publishers?, inTransaction? })` makes a factory: `validate(options)` returns why the options cannot be used (or `undefined`), `handle(events, info, options)` is the handler, and `publishers(options)` names the publisher keys it uses, so an application checks them. `inTransaction(events, info, options)` (experimental) runs inside the transaction of the call, before the commit, with `info.deliveries.write(drafts)` to store deliveries; a policy that has it needs what `outboxEvents` needs, above. `eventPolicyDescriptionOf(handler)` (from `@afora/core/experimental`) gives `{ kind: "policy", name, options }` or `undefined`, and `eventPolicyCatalogOf(...factories)` (from `@afora/core/adapters`) groups factories by name, as codegen resolves them (`StdEventPolicies` holds `publishEvents` and `outboxEvents`; `--policies` adds yours, see [afora.json](afora-json.md#catalogs-providers-stages-event-policies-and-services)).
 
 `memoryPublisher()` from `@afora/core/testing` keeps each `{ topic, event }` in `published`, for tests.
 

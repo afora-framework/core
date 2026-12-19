@@ -390,7 +390,7 @@ const calledBy = ({ spec }: Decl): string[] => [
 ];
 
 /** Every repository a call of `useCases` reaches: through the use cases they call, relations and parents. */
-function repositoriesReached(
+export function repositoriesReached(
 	useCases: readonly string[],
 	scope: Scope,
 ): Decl[] {
