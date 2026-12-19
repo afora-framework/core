@@ -179,6 +179,7 @@ On Postgres, `drizzleTableOf` declares an index with an `orderBy` as the provide
 
 Indexes created before 27.2 were `("team", "name")`, which Postgres cannot use for that order when the database collation is not `C`, nor for `NULLS FIRST`. `migrate` never creates, compares or drops indexes that are not for a unique key, so an existing database keeps the old one and nothing reports drift or locks it: to move to the new one, let `drizzle-kit generate` write the change (it shows the old index dropped and the new one created) or write it yourself. `CREATE INDEX CONCURRENTLY` does not block writes while it builds, and the old one can be dropped after. If you use `drizzle-kit generate`, put these statements in the generated migration in place of its `CREATE INDEX` and `DROP INDEX`, and run it outside a transaction: `CONCURRENTLY` cannot run inside one, so the runner of that migration must not wrap it.
 
+<!-- docs:code skip: SQL for a Postgres database that already has the table -->
 ```sql
 CREATE INDEX CONCURRENTLY "users_by_team_new" ON "users" ("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C");
 DROP INDEX CONCURRENTLY "users_by_team";

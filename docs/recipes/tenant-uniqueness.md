@@ -33,4 +33,57 @@ export const createPage = (tenantId: string, slug: string) =>
 
 A duplicate in the same tenant throws `RepositoryUniqueViolation` with `details.key` set to `"slugKey"`, which an output answers with 409. `findManyByTenantId` lists the pages of one tenant: `findManyBy<Key>` exists for any key.
 
+<!-- card: tenant-uniqueness | keywords: tenant, uniqueness, unique per, scoped, composite, slug per tenant, multi-tenant, organization, slugKey, unique across | names: Page=entity, Pages=repository, CreatePage=useCase -->
+A key unique per tenant is built on the server (`<tenantId>:<slug>`), never taken from the input: `computed` plus a `before` import, with the tenant from `access.context`, and marked `unique`.
+
+```json afora:partial
+{
+	"entities": {
+		"Page": {
+			"fields": {
+				"tenantId": "id",
+				"slug": "string",
+				"slugKey": "string"
+			},
+			"unique": [
+				"slugKey"
+			]
+		}
+	},
+	"repositories": {
+		"Pages": {
+			"entity": "Page",
+			"actions": [
+				"create",
+				"findBySlugKey"
+			]
+		}
+	},
+	"useCases": {
+		"CreatePage": {
+			"generic": "create",
+			"repository": "Pages",
+			"options": {
+				"owner": {
+					"key": "tenantId",
+					"context": "tenantId"
+				},
+				"computed": [
+					"slugKey"
+				],
+				"before": {
+					"import": "../hooks#slugKeyOf"
+				}
+			},
+			"access": {
+				"context": {
+					"tenantId": "claims.tenantId"
+				}
+			}
+		}
+	}
+}
+```
+<!-- /card -->
+
 More: [Records](../records.md) (`unique`), [Repositories](../repositories.md), [Access](../auth.md) (`owner`, to take the tenant from the caller instead of the input).
