@@ -1762,16 +1762,15 @@
 							"properties": {
 								"key": {
 									"type": "string",
-									"description": "The required text or number key holding the tenant."
+									"description": "A required text or number."
 								},
 								"context": {
 									"type": "string",
-									"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-									"description": "The context key giving it."
+									"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
 								}
 							},
 							"additionalProperties": false,
-							"description": "Keeps tenants apart: reads, writes and unique keys (but id) stay in the tenant of the context. A use case depending on the repository declares the context key; standard ones add it."
+							"description": "Keeps tenants apart: reads, writes and unique keys stay in the tenant the context gives. A use case depending on it declares the context key."
 						}
 					},
 					"additionalProperties": false

@@ -716,17 +716,16 @@ const RepositoryDeclaration = Type.Object(
 			Type.Object(
 				{
 					key: Type.String({
-						description: "The required text or number key holding the tenant.",
+						description: "A required text or number.",
 					}),
 					context: Type.String({
 						pattern: KEY,
-						description: "The context key giving it.",
 					}),
 				},
 				{
 					additionalProperties: false,
 					description:
-						"Keeps tenants apart: reads, writes and unique keys (but id) stay in the tenant of the context. A use case depending on the repository declares the context key; standard ones add it.",
+						"Keeps tenants apart: reads, writes and unique keys stay in the tenant the context gives. A use case depending on it declares the context key.",
 				},
 			),
 		),
