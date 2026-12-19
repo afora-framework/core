@@ -88,6 +88,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `invalid_provider`         | A provider is not `"inMemory"`, `{ "use", "options"? }` or `{ "import" }`; or has other keys, bad `options`, or a non-finite number. |
 | `invalid_provider_key`     | A key of `providers` is not camelCase, or is `inMemory`, the built-in provider.                                                        |
 | `invalid_relations`        | Two repositories listed in `relations` are of the same entity; list one per entity.                                                    |
+| `invalid_scope`            | `scope` is not `{ "key", "context" }`, its `context` is not an identifier, or its `key` is an identity key, optional, or does not hold a text or a number. |
 | `invalid_trace`            | `trace` is not an import of a tracer.                                                                                                  |
 | `missing_provider_tables`  | A provider with several dialects needs `tables`, because codegen writes one schema per dialect and cannot choose.                      |
 | `missing_relation`         | The repository's entity holds an entity (in its fields, or inside the records, blueprints, nested objects and variants they hold) whose repository is not listed in `relations`. |
@@ -100,6 +101,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `unknown_provider`         | A provider name is not `"inMemory"` or a key of `providers`, or `use` is not a provider of the catalog.                                |
 | `unknown_relation`         | A name in `relations` is not a declared repository.                                                                                    |
 | `unknown_repository`       | A name is not a declared repository (a parent of `parents`, or the repository of a standard use case).                                 |
+| `unknown_scope_key`        | The `key` of a `scope` is not a key of the entity.                                                                                     |
 
 ## Exceptions
 
@@ -115,7 +117,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | Code                       | When                                                                                                                          |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `contract_only`            | A use case without `implementation` (a contract) is called by a command or a dependency, or has keys only an implementation takes. |
-| `generic_requires_action`  | A standard use case needs an action the repository does not list.                                                             |
+| `generic_requires_action`  | A standard use case needs an action the repository does not list (`restore` needs `exists` when the repository has a `scope`).                                                             |
 | `generic_requires_plugin`  | A standard use case needs a plugin the entity does not have.                                                                  |
 | `generic_unavailable`      | A standard use case cannot be built for this entity or repository; the message says why.                                      |
 | `invalid_access`           | The `access` of a route is not `{ public?, scopes?, owner?, context? }`, or one of them is malformed.                         |
@@ -123,6 +125,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `invalid_dependencies`     | `dependencies` is not an object of key to declaration name.                                                                   |
 | `invalid_generic_option`   | An option of a standard use case is not valid for it; the message says which.                                                 |
 | `invalid_route`            | A `route` is not `{ method, path?, status?, statuses?, query?, headers?, cookie?, setCookie?, body? }` or one of its values is malformed. |
+| `missing_scope_context`    | A use case depends on a repository with a `scope`, directly, through its `relations` or through a use case it calls, and does not declare its context key as a required key. |
 | `unknown_blueprint`        | A name given as a blueprint is not a declared blueprint.                                                                      |
 | `unknown_generic`          | `generic` is not a standard use case.                                                                                         |
 

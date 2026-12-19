@@ -421,6 +421,27 @@ A repository names the [parents](repositories.md#parents) of its entities as in 
 
 They are generated as `parents` of `repositoryOf` (the parent repository is declared first), given by `describe()` and extracted back; normalization orders them by key and leaves out an empty `parents`. A malformed parent, a key that is not a key of the entity, an identity key or a key that does not hold a single value is `invalid_parents`; a repository that is not declared is `unknown_repository`; a parent whose repository, or one above it, stores the entity of the child is `parent_cycle`.
 
+## Tenants
+
+A repository whose rows belong to many tenants names, in `scope`, the key of its entity that holds the tenant and the context key that gives it, as [in TypeScript](repositories.md#tenants):
+
+```json afora:repositories
+"Pages": {
+	"entity": "Page",
+	"actions": ["create", "findById", "findPage", "update"],
+	"scope": { "key": "siteId", "context": "site" }
+}
+```
+
+Every read gives only the rows of the tenant of the call, `create` fills the key, a write never reaches the row of another tenant, and a unique key holds inside each tenant. The tenant comes from the context of the use case, which a route fills from the caller with `"access": { "context": { "site": "claims.site" } }`, and the command that holds the use case declares the same key in its `context`.
+
+- `key` is a required key of the entity holding a text or a number, its own or of a plugin (`ownerId`), not an identity key: else `invalid_scope`, or `unknown_scope_key` for a key the entity does not have. `context` is an identifier.
+- A use case that depends on the repository, on one that lists it in `relations`, or on a use case that does, declares the context key as a required one: else `missing_scope_context`.
+- A [standard use case](#standard-use-cases) adds the context key itself and never takes the key of the scope as input: naming it in `omit`, `values` or `computed` of `create` and `register`, or in `where` of `list`, is `invalid_generic_option`. `update` leaves it out of what it changes, and `restore` needs the action `exists`.
+- The provider must keep tenants apart (`capabilities.scopes`), as `inMemory` and those of `@afora/drizzle` and `@afora/dynamodb` do. A spec does not say what a provider can do, so one that does not is refused when the application is declared, or when it starts for a provider made on start.
+
+It is generated as `scope` of `repositoryOf`, given by `describe()` and extracted back. The [tenant recipe](recipes/tenant-uniqueness.md) shows a whole example.
+
 ## Records that expire
 
 An entity (not a record) declares when its records expire with `expires`, generated as the [option of `entityOf`](entities.md#records-that-expire) and extracted back from `describe()`:
