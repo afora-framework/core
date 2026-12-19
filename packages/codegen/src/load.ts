@@ -2,14 +2,15 @@ import { readFile, realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { boundaryIssues, isInside, specFileOf } from "./boundary";
-import type { ResolvedSpec, Spec } from "./spec/types";
+import { deriveSpec } from "./derive";
+import type { CodegenOptions, ResolvedSpec, Spec } from "./spec/types";
 
 /** Thrown when a spec file cannot be read, parsed, or one it extends cannot be found. */
 export class SpecLoadError extends Error {
 	override readonly name = "SpecLoadError";
 }
 
-/** A spec read from disk, with the specs it extends (recursively), by the reference it uses. */
+/** A spec as it is on disk, with the specs it extends (recursively), by the reference it uses, each completed by `deriveSpec`. */
 export interface LoadedSpec {
 	readonly spec: Spec;
 	readonly path: string;
@@ -238,7 +239,10 @@ class Loader {
 	 * With `root`, a spec reached by a path must stay inside it, and so must
 	 * what it names; a package is one of `<root>/node_modules` only.
 	 */
-	constructor(private readonly root?: string) {}
+	constructor(
+		private readonly root?: string,
+		private readonly catalogs: CodegenOptions = {},
+	) {}
 
 	/** How a message names `file`: from the root when there is one, never by an absolute path. */
 	private shown(file: string): string {
@@ -354,20 +358,34 @@ class Loader {
 		}
 		const extended = await this.extended(spec, file, scope);
 		this.loading.delete(file);
-		const resolved: ResolvedSpec = { spec, extends: extended };
+		// What extends it sees it complete; its own specs already are.
+		const resolved: ResolvedSpec = {
+			spec: deriveSpec(spec, extended, this.catalogs).spec,
+			extends: extended,
+		};
 		this.cache.set(file, resolved);
 		return resolved;
+	}
+
+	/** The spec at `file` as it is written, and what it extends. */
+	async entry(file: string): Promise<LoadedSpec> {
+		this.loading.add(file);
+		const spec = (await read(file)) as Spec;
+		return { spec, path: file, extended: await this.extended(spec, file) };
 	}
 }
 
 /**
  * Reads an `afora.json` and the specs it extends, recursively. A spec reached
- * twice is the same object, so `validateSpec` and `generate` dedupe it.
+ * twice is the same object, so `validateSpec` and `generate` dedupe it. The
+ * spec comes as it is written; those it extends have what they leave out
+ * derived, with the `catalogs` of the project.
  */
-export async function loadSpec(path: string): Promise<LoadedSpec> {
-	const absolute = resolve(path);
-	const root = await new Loader().load(absolute);
-	return { spec: root.spec, path: absolute, extended: root.extends ?? {} };
+export function loadSpec(
+	path: string,
+	catalogs: CodegenOptions = {},
+): Promise<LoadedSpec> {
+	return new Loader(undefined, catalogs).entry(resolve(path));
 }
 
 /**
@@ -385,8 +403,12 @@ export async function loadSpec(path: string): Promise<LoadedSpec> {
 export function resolveExtended(
 	spec: unknown,
 	file: string,
-	options: { readonly root?: string } = {},
+	options: {
+		readonly root?: string;
+		/** The catalogs of the project, for what the extended specs leave out. */
+		readonly catalogs?: CodegenOptions;
+	} = {},
 ): Promise<Record<string, ResolvedSpec>> {
 	const root = options.root === undefined ? undefined : resolve(options.root);
-	return new Loader(root).extended(spec, resolve(file));
+	return new Loader(root, options.catalogs).extended(spec, resolve(file));
 }

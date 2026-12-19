@@ -227,13 +227,13 @@ export function checkException(decl: Decl, issues: SpecIssue[]): void {
 	const path = ["exceptions", decl.name];
 	const { spec } = decl;
 	for (const key of Object.keys(spec)) {
-		if (key !== "layer" && key !== "message") {
+		if (key !== "layer" && key !== "message" && key !== "status") {
 			issues.push(
 				issue(
 					[...path, key],
 					"unknown_key",
-					`"${key}" is not valid here. Valid keys: layer, message.`,
-					{ name: key, among: ["layer", "message"] },
+					`"${key}" is not valid here. Valid keys: layer, message, status.`,
+					{ name: key, among: ["layer", "message", "status"] },
 				),
 			);
 		}
@@ -258,6 +258,19 @@ export function checkException(decl: Decl, issues: SpecIssue[]): void {
 				[...path, "message"],
 				"invalid_message",
 				'"message" must be a non-empty string.',
+			),
+		);
+	}
+	const { status } = spec;
+	if (
+		status !== undefined &&
+		(!Number.isInteger(status) || Number(status) < 400 || Number(status) > 599)
+	) {
+		issues.push(
+			issue(
+				[...path, "status"],
+				"invalid_status",
+				`The status of "${decl.name}" must be an integer from 400 to 599.`,
 			),
 		);
 	}
@@ -492,7 +505,8 @@ function checkGenericUseCase(
 			? repository.spec.actions
 			: [];
 		for (const action of info.actions) {
-			if (!actions.includes(action)) {
+			// A repository with no "actions" is told once, where they go.
+			if (repository.spec.actions !== undefined && !actions.includes(action)) {
 				issues.push(
 					issue(
 						[...path, "repository"],
@@ -1504,6 +1518,8 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				);
 				return;
 			}
+			// Told once, at the repository.
+			if (dependency.spec.actions === undefined) return;
 			const actions = Array.isArray(dependency.spec.actions)
 				? dependency.spec.actions
 				: [];

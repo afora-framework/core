@@ -119,11 +119,20 @@ export function checkOutput(
 
 	const { commands } = spec;
 	if (!Array.isArray(commands) || commands.length === 0) {
+		const declared = [...scope.decls.values()]
+			.filter(({ kind }) => kind === "command")
+			.map(({ name }) => `"${name}"`);
+		const list =
+			declared.length > 0
+				? `List the commands it serves, of those declared: ${declared.join(", ")}.`
+				: "Declare a command in commands first, then list it.";
 		issues.push(
 			issue(
 				[...path, "commands"],
 				"invalid_commands",
-				'"commands" is required: a non-empty list of command names.',
+				commands === undefined
+					? `No command can be derived for this output: each use case of the spec is in a command, is only called by others, is a contract, or would be in a command with a name that is taken. ${list}`
+					: `"commands" must be a non-empty list of command names. ${list}`,
 			),
 		);
 	} else {

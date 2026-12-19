@@ -1,7 +1,8 @@
 import { catalog, pluginKeyTypesOf, recordPlugin } from "./catalog";
+import { completeSpec } from "./complete";
 import { flagOf, parentRepositoriesOf, typesIn, useCaseNamesOf } from "./graph";
 import { type Field, parseFields } from "./model";
-import { normalizeSpec } from "./normalize";
+import { normalizeComplete } from "./normalize";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
 import type { ResolvedSpec, Spec, SpecIssue } from "./spec/types";
@@ -622,11 +623,11 @@ export function diagramOf(spec: Spec, options: DiagramOptions = {}): string {
 			`Unknown diagram view "${String(view)}": use ${DIAGRAM_VIEWS.join(", ")}.`,
 		);
 	}
-	const extended = options.extended ?? {};
-	const normalized = normalizeSpec(spec, extended) as unknown as Record<
-		string,
-		unknown
-	>;
+	const { spec: complete, extended } = completeSpec(spec, options.extended);
+	const normalized = normalizeComplete(
+		complete as Spec,
+		extended,
+	) as unknown as Record<string, unknown>;
 	const sink: SpecIssue[] = [];
 	const scope = scopeOf(normalized, extended, sink);
 	const graph =

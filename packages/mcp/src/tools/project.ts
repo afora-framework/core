@@ -5,7 +5,7 @@ import {
 	projectViewOfDescription,
 	projectViewOfSpec,
 } from "../project-view";
-import { readSpec } from "../spec-file";
+import { readSpec, validateInProject } from "../spec-file";
 import { json, type ToolDefinition } from "./shared";
 
 export const aforaProjectTool: ToolDefinition = {
@@ -80,7 +80,10 @@ export const aforaProjectTool: ToolDefinition = {
 				? await describedApp().catch(() => undefined)
 				: undefined;
 		const fromFile = spec
-			? projectViewOfSpec(spec, knownApplication)
+			? projectViewOfSpec(
+					(await validateInProject(project, spec)).complete,
+					knownApplication,
+				)
 			: undefined;
 		/** The differences between the two, when the project has both and they can be read. */
 		const driftOf = async (

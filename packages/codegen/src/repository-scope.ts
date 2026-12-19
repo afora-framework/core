@@ -247,35 +247,36 @@ function scopeContextOf(
  * the scoped repositories under it by `parents`, at any depth, each with the
  * child that has it. The core reads the children of a delete in the tenant
  * of the call. A child whose parent is the tenant itself (its scope key
- * holds the id of the parent) needs none.
+ * holds the id of the parent) needs none. A repository is walked once for
+ * each set of keys already given, however many paths lead to it.
  */
 function cascadeContextOf(repository: Decl, scope: Scope): Map<string, string> {
 	const required = new Map<string, string>();
-	const visit = (
-		parent: Decl,
-		given: ReadonlySet<string>,
-		above: readonly Decl[],
-	): void => {
+	const seen = new Set<string>();
+	const visit = (parent: Decl, given: ReadonlySet<string>): void => {
+		const state = JSON.stringify([parent.name, ...given]);
+		if (seen.has(state)) return;
+		seen.add(state);
 		for (const child of scope.decls.values()) {
-			if (child.kind !== "repository" || above.includes(child)) continue;
+			if (child.kind !== "repository" || child === repository) continue;
 			if (!isObject(child.spec.parents)) continue;
 			for (const [key, link] of Object.entries(child.spec.parents)) {
 				if (!isObject(link) || link.repository !== parent.name) continue;
 				const tenant = scopeOfRepository(child);
 				let known = given;
 				if (tenant !== undefined && !given.has(tenant.context)) {
-					if (above.length === 1 && key === tenant.key) {
+					if (parent === repository && key === tenant.key) {
 						known = new Set([...given, tenant.context]);
 					} else required.set(tenant.context, child.name);
 				}
 				if (link.onDelete === "cascade") {
-					visit(child, known, [...above, child]);
+					visit(child, known);
 				}
 			}
 		}
 	};
 	const own = scopeOfRepository(repository)?.context;
-	visit(repository, new Set(own === undefined ? [] : [own]), [repository]);
+	visit(repository, new Set(own === undefined ? [] : [own]));
 	return required;
 }
 
@@ -459,6 +460,7 @@ export function checkGenericScope(
 	if (
 		generic === "restore" &&
 		options.owner === undefined &&
+		repository.spec.actions !== undefined &&
 		!stringsIn(repository.spec.actions).includes("exists")
 	) {
 		issues.push(

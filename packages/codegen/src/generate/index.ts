@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import { ExceptionLayers } from "@afora/core";
 import { catalog, stdProperty } from "../catalog";
+import { completeSpec } from "../complete";
 import { DELIVERIES, DELIVERY, DELIVERY_INDEXES } from "../delivery";
 import {
 	EVENT_KEYS,
@@ -12,7 +13,7 @@ import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
 import { fieldsOfDecl, orderOf } from "../graph";
 import { type Field, parseField, parseFields } from "../model";
-import { defaultMessageOf, normalizeSpec } from "../normalize";
+import { defaultMessageOf, normalizeComplete } from "../normalize";
 import { pipeKindOf } from "../output";
 import { POLICY_MODULES } from "../policy";
 import { dialectsOf, isImportObject, parseImportRef } from "../provider";
@@ -52,7 +53,7 @@ import {
 	schemaFileOf,
 	useCaseFiles,
 } from "../use-case-files";
-import { validateSpec } from "../validate";
+import { issuesOfComplete } from "../validate";
 import {
 	choice,
 	type Doc,
@@ -1612,17 +1613,20 @@ function pascalOf(text: string): string {
  * file for each kind of declaration (merged when kinds depend on each other),
  * a `<kebab-name>.use-case.ts` for each use case a hand-written class needs
  * (re-exported by `use-cases.ts`), `application.ts` with the `App`, and `index.ts`. Throws `InvalidSpecError`
- * if the spec does not validate. `extended` holds the specs it extends.
+ * if the spec does not validate. `given` holds the specs it extends. What
+ * any of them leaves out is derived first.
  */
 export function generate(
 	original: Spec,
-	extended: Readonly<Record<string, ResolvedSpec>> = {},
+	given: Readonly<Record<string, ResolvedSpec>> = {},
 	options: CodegenOptions = {},
 ): GeneratedFile[] {
-	const issues = validateSpec(original, extended, options);
+	const complete = completeSpec(original, given, options);
+	const issues = issuesOfComplete(complete, options);
 	if (issues.length > 0) throw new InvalidSpecError(issues);
+	const { extended } = complete;
 	// The canonical form leaves out what a property or plugin already implies.
-	const spec = normalizeSpec(original, extended);
+	const spec = normalizeComplete(complete.spec as Spec, extended);
 	const input = spec as unknown as Record<string, unknown>;
 	// Each remote from its pinned document: generate reads nothing itself.
 	const remotes = remotesOf(spec);

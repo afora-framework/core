@@ -2,6 +2,7 @@ import { extractFromApp, ToolError } from "../extract";
 import { readSpec, targetSpec, validateInProject } from "../spec-file";
 import {
 	issuesResult,
+	notesResult,
 	SPEC_PATH_DESCRIPTION,
 	type ToolDefinition,
 } from "./shared";
@@ -14,15 +15,44 @@ export const aforaSpecReadTool: ToolDefinition = {
 		type: "object",
 		properties: {
 			spec: { type: "string", description: SPEC_PATH_DESCRIPTION },
+			derived: {
+				type: "boolean",
+				description:
+					"Fill in what the spec leaves out, and say where each value came from.",
+			},
 		},
 		additionalProperties: false,
 	},
 	readOnly: true,
 	async handle(args, project) {
+		if (args.derived !== undefined && typeof args.derived !== "boolean") {
+			throw new ToolError("`derived` must be a boolean.");
+		}
 		const file = await targetSpec(project, args.spec);
 		const spec = await readSpec(project, file);
 		if (spec) {
-			const { issues } = await validateInProject(project, spec, file);
+			const { issues, notes, complete, derived } = await validateInProject(
+				project,
+				spec,
+				file,
+			);
+			if (args.derived === true) {
+				return {
+					source: "file",
+					path: file.path,
+					// Each value is in `spec`, at its path.
+					derived: Object.fromEntries(
+						derived.map((value) => [
+							value.path.join("."),
+							value.from.map((from) => from.join(".")),
+						]),
+					),
+					spec: complete,
+					...issuesResult(issues),
+					...notesResult(notes),
+					note: "`derived` gives each path of `spec` that the file leaves out, with the paths it came from. Leave them out when you write, unless one must say otherwise.",
+				};
+			}
 			return {
 				source: "file",
 				path: file.path,

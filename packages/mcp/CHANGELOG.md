@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A spec may leave out what its declarations say (#466). The tools read the complete spec and write the one given; `afora_spec_read` takes `derived: true`; `notes` on derived commands come beside `warnings` and in the receipt. See the [root CHANGELOG](../../CHANGELOG.md).
 - The tools that write take turns on a project and refuse a spec file that changed on disk during the call; `afora_spec_remove` looks only at the declarations of the spec. See the [root CHANGELOG](../../CHANGELOG.md).
 - `afora_project` gives the `scope` of each repository that declares one, and `drift` compares it (#352). See the [root CHANGELOG](../../CHANGELOG.md).
 - `afora_spec_write` and `afora_spec_upsert` apply the safe fixes of the issues and answer them under `repaired`. See the [root CHANGELOG](../../CHANGELOG.md) (#464).

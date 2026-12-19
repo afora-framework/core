@@ -43,7 +43,7 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
   anyone may call, else \`{ "scopes": [...] }\`, \`{ "owner": { "input": "userId" } }\` or \`{}\` for any authenticated caller.
 - **Repository actions follow the keys.** \`findBy<Key>\` only for unique keys (id, \`unique\`, slug fields, unique plugin keys);
   \`findManyBy<Key>\` only for keys that are not unique; \`findMany\`, \`exists\`, \`count\` and \`findPage\` need no key.
-  \`relations\` lists one repository for each entity the entity holds.
+  \`actions\` and \`relations\` may be left out: they are derived.
 - **Prefer a standard use case** (\`{ "generic": "create", "repository": "Posts" }\`: create, get, list, update, delete, restore,
   publish, archive, tag, register, login, changePassword; \`useCases\` of \`afora_catalog\`) to steps, and steps to code. A rule that
   branches or loops goes in code: \`"implementation": { "import": "../handlers/x.ts#Name" }\`.

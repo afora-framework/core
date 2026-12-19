@@ -485,6 +485,56 @@ export interface AdaptInput {
 	validate(spec: unknown): readonly SpecIssue[];
 }
 
+/** What an adaptation that was not possible has beside its fragment and the reason. */
+const AS_WRITTEN = {
+	names: {},
+	chosen: [],
+	others: [],
+	adds: [],
+	kept: [],
+} as const;
+
+/** Whether an output of `spec` serves the commands derived, and not a list. */
+const leavesCommandsOut = (spec: unknown): boolean =>
+	Object.values(objectAt(spec, "outputs")).some(
+		(output) => isObject(output) && output.commands === undefined,
+	);
+
+/**
+ * `card` for a spec whose commands are derived: its use cases get theirs the
+ * same way, as a declared command would be served by no output. `undefined`
+ * when the card is about what a command says.
+ */
+function withoutCommands(card: Card): Card | undefined {
+	const { commands, outputs, ...rest } = card.fragment as Json;
+	const says = Object.values(isObject(commands) ? commands : {}).some(
+		(command) =>
+			at(command, "transaction") !== undefined ||
+			at(command, "events") !== undefined,
+	);
+	if (says) return undefined;
+	return {
+		...card,
+		names: Object.fromEntries(
+			Object.entries(card.names).filter(([, kind]) => kind !== "command"),
+		),
+		fragment: {
+			...rest,
+			...(isObject(outputs)
+				? {
+						outputs: Object.fromEntries(
+							Object.entries(outputs).map(([name, output]) => {
+								if (!isObject(output)) return [name, output];
+								const { commands: _commands, ...kept } = output;
+								return [name, kept];
+							}),
+						),
+					}
+				: {}),
+		},
+	};
+}
+
 /**
  * The fragment of `card` for `spec`. A repository of the card becomes the one
  * of that name, else each other in the order of the spec; its entity follows
@@ -500,8 +550,17 @@ export interface AdaptInput {
  * that adds an issue each refuse the combination too;
  * with none left, the fragment is as it is written, with the reason.
  */
-export function adaptCard(card: Card, input: AdaptInput): Adapted {
+export function adaptCard(given: Card, input: AdaptInput): Adapted {
 	const { spec, validate } = input;
+	const card = leavesCommandsOut(spec) ? withoutCommands(given) : given;
+	if (card === undefined) {
+		return {
+			...AS_WRITTEN,
+			fragment: given.fragment,
+			asWritten:
+				"the commands of this spec are derived, and the card sets what only a declared one has",
+		};
+	}
 	const scope = scopeOf(spec, input.extended ?? {});
 	const shapeOf = (entity: Json | undefined) =>
 		keysOfEntity(entity, input.plugins);
@@ -1062,6 +1121,14 @@ export function adaptCard(card: Card, input: AdaptInput): Adapted {
 			const more = missingIn(mine.statuses, statuses);
 			return grown(mine, { statuses: more }, name, kind) as Json;
 		}
+		if (kind === "repository") {
+			// A list the spec leaves out is derived whole: one written in part would replace it.
+			const said = Object.entries(given).filter(
+				([key]) =>
+					(key !== "actions" && key !== "relations") || mine[key] !== undefined,
+			);
+			return grown(mine, Object.fromEntries(said), name, kind) as Json;
+		}
 		if (kind !== "entity") return grown(mine, given, name, kind) as Json;
 		const fields = objectAt(mine, "fields");
 		const { fields: shown, change, ...rest } = given;
@@ -1302,13 +1369,5 @@ export function adaptCard(card: Card, input: AdaptInput): Adapted {
 	};
 	const adapted = search(repositories, new Map());
 	if (adapted) return adapted;
-	return {
-		fragment: card.fragment,
-		names: {},
-		chosen: [],
-		others: [],
-		adds: [],
-		kept: [],
-		asWritten: reason,
-	};
+	return { ...AS_WRITTEN, fragment: given.fragment, asWritten: reason };
 }

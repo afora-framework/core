@@ -332,19 +332,19 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		);
 	});
 
-	test("declare-business-error: the error is the mapped 404, and a 422 where the output does not map it (#465)", async () => {
+	test("declare-business-error: the error answers its status, and a 422 without one (#465, #466)", async () => {
 		const [card] = frag("declare-business-error") as [
-			{ outputs: { Api: { statuses: Record<string, number> } } },
+			{ exceptions: { PostNotFound: { status?: number } } },
 		];
 		const mapped = await serve([
 			card,
 			commandOf({ get: "GetPost" }),
-			{ outputs: { Api: { commands: ["C"] } } },
+			sinkOf(["C"]),
 		]);
 		const t1 = await token(U1);
 		expect((await mapped("POST", "/c/get", { id: U1 }, t1)).status).toBe(404);
 		const bare = structuredClone(card);
-		bare.outputs.Api.statuses = {};
+		delete bare.exceptions.PostNotFound.status;
 		const unmapped = await serve([
 			bare,
 			{
@@ -353,7 +353,7 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 				},
 			},
 			commandOf({ get: "GetPost" }),
-			{ outputs: { Api: { commands: ["C"] } } },
+			sinkOf(["C"]),
 		]);
 		expect((await unmapped("POST", "/c/get", { id: U1 }, t1)).status).toBe(422);
 	});

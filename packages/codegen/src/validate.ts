@@ -6,11 +6,14 @@ import {
 	recordPlugin,
 } from "./catalog";
 import { checkCommand } from "./command";
+import { type CompleteSpec, completeSpec, issuesOnRaw } from "./complete";
 import { checkDelivery } from "./delivery";
+import { whyNoActions } from "./derive";
 import { checkEntityEvents } from "./entity-events";
 import { checkEntityExpires } from "./entity-expires";
 import { checkEntitySchema } from "./entity-schema";
 import {
+	entitiesIn,
 	fieldsOfDecl,
 	flagOf,
 	orderOf,
@@ -576,44 +579,6 @@ function uniqueKeysOf(decl: Decl, scope: Scope): Set<string> {
 		}
 	}
 	return unique;
-}
-
-/**
- * The entities `fields` hold, at any depth (inline fields, blueprints and
- * records that are not entities), stopping at each entity.
- */
-function entitiesIn(
-	fields: Readonly<Record<string, Field>>,
-	scope: Scope,
-): Set<string> {
-	const found = new Set<string>();
-	const seen = new Set<string>();
-	const walk = (list: Readonly<Record<string, Field>>): void => {
-		const named = (type: string): void => {
-			const decl = /^[A-Z]/.test(type) ? scope.decls.get(type) : undefined;
-			if (!decl) return;
-			if (decl.kind === "entity") found.add(decl.name);
-			else if (
-				(decl.kind === "blueprint" || decl.kind === "record") &&
-				!seen.has(decl.name)
-			) {
-				seen.add(decl.name);
-				walk(fieldsOfDecl(decl) ?? {});
-			}
-		};
-		for (const field of Object.values(list)) {
-			if (field.kind === "inline") walk(field.fields);
-			else if (field.kind === "type") named(field.type);
-			else if (field.kind === "variant") {
-				for (const target of Object.values(field.variants)) {
-					if ("type" in target) named(target.type);
-					else walk(target.fields);
-				}
-			}
-		}
-	};
-	walk(fields);
-	return found;
 }
 
 function checkStringList(
@@ -1320,7 +1285,7 @@ function checkRepository(
 			issue(
 				[...path, "actions"],
 				"invalid_option",
-				'"actions" is required: the repository only gets the methods listed.',
+				whyNoActions(decl.name, scope),
 			),
 		);
 	}
@@ -1633,20 +1598,33 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
 	"entity",
 ]);
 
-/** Everything that makes `input` an invalid `afora.json`, never throwing. */
+/**
+ * Everything that makes `input` an invalid `afora.json`, never throwing. What
+ * `input` leaves out is derived first (see `deriveSpec`); an issue of a
+ * derived value has the path of the declaration it came from.
+ */
 export function validateSpec(
 	input: unknown,
 	extended: Readonly<Record<string, ResolvedSpec>> = {},
 	options: CodegenOptions = {},
 ): SpecIssue[] {
+	return issuesOfComplete(completeSpec(input, extended, options), options);
+}
+
+/** The issues of a complete spec, on the one the author wrote. */
+export function issuesOfComplete(
+	complete: CompleteSpec,
+	options: CodegenOptions,
+): SpecIssue[] {
 	const issues: SpecIssue[] = [];
-	if (!isObject(input)) {
+	const { spec } = complete;
+	if (!isObject(spec)) {
 		return [issue([], "invalid_spec", "The spec must be a JSON object.")];
 	}
 	try {
 		check(
-			input,
-			extended,
+			spec,
+			complete.extended,
 			options.providers ?? [],
 			options.stages ?? [],
 			options.policies ?? [],
@@ -1662,8 +1640,15 @@ export function validateSpec(
 			),
 		);
 	}
-	return issues;
+	return complete.derived.length === 0
+		? issues
+		: issuesOnRaw(issues, complete).sort(byPathThenCode);
 }
+
+/** Stable output: by path, then code. */
+const byPathThenCode = (a: SpecIssue, b: SpecIssue): number =>
+	a.path.join("/").localeCompare(b.path.join("/")) ||
+	a.code.localeCompare(b.code);
 
 function check(
 	input: Record<string, unknown>,
@@ -1849,10 +1834,5 @@ function check(
 	) {
 		issues.push(...generatedFileIssues(input, files, dir));
 	}
-	// Stable output: by path, then code.
-	issues.sort(
-		(a, b) =>
-			a.path.join("/").localeCompare(b.path.join("/")) ||
-			a.code.localeCompare(b.code),
-	);
+	issues.sort(byPathThenCode);
 }

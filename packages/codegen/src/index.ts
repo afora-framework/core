@@ -12,11 +12,13 @@ export {
 	type StdPropertyInfo,
 } from "./catalog";
 export { type CatalogKey, loadCatalog } from "./catalog-module";
+export { type CheckedSpec, checkSpec } from "./check";
 export {
 	type GenerateClientOptions,
 	type GeneratedClient,
 	generateClient,
 } from "./client";
+export { specWarnings } from "./complete";
 export { deriveSpec } from "./derive";
 export {
 	DIAGRAM_FORMATS,
@@ -131,7 +133,6 @@ export type {
 	WithOptions,
 } from "./spec/types";
 export { COLLECTIONS as COLLECTION_KEYS } from "./spec/types";
-export { specWarnings } from "./spec-warnings";
 export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export { validateSpec } from "./validate";
 export {

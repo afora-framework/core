@@ -4,6 +4,8 @@
 
 The `code` values are part of the contract ([VERSIONING.md](../../VERSIONING.md)): a new code is an additive change, so match on a code with a fallback for one you do not know. The text of `message` is not part of the contract. When the name given was most likely meant to be one name, the issue also has `suggestion`, that name (`"email"` for a field typed `"emial"`), and its message ends with `Did you mean "email"?`. The format of the file is in [afora.json](../afora-json.md); the issue codes of a value parsed at runtime are in [Issue codes](issue-codes.md).
 
+An issue, a warning or a note about a value the spec leaves out and codegen derives ([what you can leave out](../afora-json.md#what-you-can-leave-out)) has the path of the declaration the value came from, and its message says so. A `fix` never touches a derived value.
+
 ## Fixes
 
 An issue whose fix is known also has `fix`: `{ safety, ops }`, where `ops` is a JSON Patch ([RFC 6902](https://www.rfc-editor.org/rfc/rfc6902)) on the spec that was checked.
@@ -46,7 +48,7 @@ There is no fix when no repository is involved, or when the new name is already 
 | `duplicate_environment` | An environment is listed twice in the `environments` of a repository or a use case.                             |
 | `invalid_collection`    | A collection (`blueprints`, `records`, `entities`, `useCases`...) is not an object of declarations by name.     |
 | `invalid_declaration`   | A declaration is not an object.                                                                                 |
-| `invalid_option`        | A key of a declaration holds a value of the wrong kind (a `description` that is not a string, `tags` that are not distinct strings, an unknown `id` strategy...); the message says what is expected. |
+| `invalid_option`        | A key of a declaration holds a value of the wrong kind (a `description` that is not a string, `tags` that are not distinct strings, an unknown `id` strategy...); the message says what is expected. Also at the `actions` of a repository that leaves them out when none can be derived: list the methods it gets. |
 | `name_collision`        | A name is already taken: by another declaration (names are shared by every kind), by one of an extended spec, by the generated `<Name>Base` of a declaration or by the holder of its events. |
 | `reserved_name`         | A declaration is named like an export of `@afora/core`, or `App` or `Providers`, which the generated code imports or exports. |
 | `unknown_environment`   | A name in `environments` is not a declared environment.                                                         |
@@ -129,6 +131,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `duplicate_error`   | An exception is listed twice in the `errors` of a use case.                                           |
 | `invalid_layer`     | The `layer` of an exception is not one of the layers listed in the message.                           |
 | `invalid_message`   | The `message` of an exception is not a non-empty string.                                              |
+| `invalid_status`    | The `status` of an exception is not an integer from 400 to 599.                                       |
 | `unknown_exception` | A name in `errors`, `statuses` or `ensure.error` is neither a declared exception nor a core one (see `coreExceptions` in `afora_catalog`). |
 
 ## Use cases
@@ -207,7 +210,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | Code                  | When                                                                                                        |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `duplicate_command`   | A command is listed twice in the `commands` of an output.                                                   |
-| `invalid_commands`    | The `commands` of an output are missing or are not a non-empty list of command names.                       |
+| `invalid_commands`    | The `commands` of an output are not a non-empty list of command names, or are left out where no command can be derived. The message lists the declared commands. |
 | `invalid_pipe`        | `pipe` is missing or is not a list of stages (it may be empty).                                             |
 | `invalid_stage`       | A stage is not `{ "transform" }`, `{ "sink" }` or `{ "import" }` with `options?`.                           |
 | `invalid_stage_options` | The `options` of a stage are not a JSON object (no functions or imports), or its `auth.check` names a repository with a `scope`. |
@@ -279,7 +282,19 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 
 | Code                                  | When                                                                                                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
+| `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, itself or through a `call` to a use case of steps or a standard one, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
 | `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
 
 `afora_project` also gives advice, as `{ path, code, message }` apart from the warnings: `scans_allowed` (a repository that lists, with `scans: "allow"` and no `indexes`), `update_not_versioned` (a repository with `update` whose entity is not `versioned`) and `use_case_wraps_client` (a hand-written use case that only wraps a client, which a `serviceOf` fits better).
+
+## Notes
+
+A note has the shape of an issue and is about the commands derived for an output that leaves `commands` out ([what you can leave out](../afora-json.md#what-you-can-leave-out)). It never makes a spec invalid. `afora check` prints notes with the warnings; the MCP tools give them as `notes`, only when there are any.
+
+| Code | When |
+| --- | --- |
+| `command_not_served` | A declared command is listed by no output. An output that leaves `commands` out serves the derived ones only. |
+| `derived_commands_shared` | Several outputs leave `commands` out, and each serves every derived command. List `commands` where they should differ. |
+| `derived_name_taken` | The spec, or one it extends, already uses the name a derived command would take (`PostCommands`), so the use cases it would hold are not served. Put them in a command of another name and list it in an output, or rename a declaration of yours. |
+| `internal_use_case` | A use case that others call has no `route`, so it is not served. Give it a `route` to serve it. |
+| `served_without_access` | An operation is served by a derived command with no `access`, so nothing checks who calls it. When some use case of the spec, or of one it extends, declares an `access`, or a sink has `options.auth`, there is a note for each, at its use case, or at the entry of `commands` for a derived command of an extended spec. When nothing speaks of access or auth there is one, at the output, naming the operations. Say the `access` of the use case: `{ "public": true }` where anyone may call it. |

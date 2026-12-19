@@ -11,8 +11,10 @@ import {
 } from "node:path";
 import {
 	boundaryIssues,
+	type CheckedSpec,
 	COLLECTION_KEYS,
 	type CodegenOptions,
+	checkSpec,
 	confinePath,
 	discoverCatalog,
 	type EventPolicyCatalogEntry,
@@ -30,8 +32,6 @@ import {
 	type SpecIssue,
 	SpecLoadError,
 	type StageCatalogEntry,
-	specWarnings,
-	validateSpec,
 } from "@afora/codegen";
 import { ToolError } from "./extract";
 
@@ -446,6 +446,7 @@ async function extendedOf(
 	project: Project,
 	spec: Spec,
 	file: SpecFile,
+	catalogs: CodegenOptions,
 ): Promise<{ extended: Record<string, ResolvedSpec>; issues: SpecIssue[] }> {
 	const extended: Record<string, ResolvedSpec> = {};
 	const issues: SpecIssue[] = [];
@@ -457,6 +458,7 @@ async function extendedOf(
 				extended,
 				await resolveExtended({ ...spec, extends: [ref] }, file.absolute, {
 					root: project.root,
+					catalogs,
 				}),
 			);
 		} catch (error) {
@@ -479,7 +481,10 @@ async function extendedOf(
 
 /**
  * Validates `spec` as the project's spec `file` (the root afora.json by
- * default), resolving what it extends from the directory of that file.
+ * default), resolving what it extends from the directory of that file. What
+ * it leaves out is derived first: the issues, warnings and notes are on `spec`
+ * as given, which is what a tool writes, and the complete one comes back as
+ * `complete`, which is what a tool reads the project from.
  */
 export async function validateInProject(
 	project: Project,
@@ -489,7 +494,13 @@ export async function validateInProject(
 	issues: SpecIssue[];
 	/** What `specWarnings` finds: advice, which never makes the spec invalid. */
 	warnings: SpecIssue[];
-	extended: Record<string, ResolvedSpec>;
+	/** What `deriveSpec` says of the commands it derived: what they serve, and what they leave out. */
+	notes: readonly SpecIssue[];
+	/** The specs it extends, complete. */
+	extended: Readonly<Record<string, ResolvedSpec>>;
+	/** `spec` with what it leaves out filled in: never written. */
+	complete: Spec;
+	derived: CheckedSpec["derived"];
 }> {
 	// The spec comes from an agent: nothing it names may leave the project. A
 	// spec the root extends is held to the rules of one, from its directory.
@@ -498,20 +509,21 @@ export async function validateInProject(
 		: boundaryIssues(spec, project.root, dirname(file.absolute));
 	// A spec that extends a file outside the project is not followed there.
 	const leaves = boundary.some((issue) => issue.path[0] === "extends");
+	const catalogs = await catalogsOf(project);
 	const loaded =
 		typeof spec === "object" && spec !== null && !leaves
-			? await extendedOf(project, spec as Spec, file)
+			? await extendedOf(project, spec as Spec, file, catalogs.options)
 			: { extended: {}, issues: [] };
 	// When what it extends could not be resolved (a spec that leaves the
 	// project, as spelled, through a link or a package path, a cycle, a missing
 	// file), the reason is told once, on the entry: neither the "not loaded" of
 	// validateSpec nor the declarations missing for it.
 	const failed = leaves || loaded.issues.length > 0;
-	const catalogs = await catalogsOf(project);
+	const checked = checkSpec(spec, loaded.extended, catalogs.options);
 	const issues = [
 		...boundary,
 		...catalogs.issues,
-		...validateSpec(spec, loaded.extended, catalogs.options).filter(
+		...checked.issues.filter(
 			(issue) =>
 				!failed ||
 				(issue.code !== "unresolved_extends" && issue.code !== "unknown_type"),
@@ -521,8 +533,11 @@ export async function validateInProject(
 		issues.map((issue) => `${issue.code}@${issue.path.join(".")}`),
 	);
 	return {
-		extended: loaded.extended,
-		warnings: specWarnings(spec, loaded.extended, catalogs.options),
+		extended: checked.extended,
+		complete: checked.spec,
+		derived: checked.derived,
+		warnings: checked.warnings,
+		notes: checked.notes,
 		issues: [
 			...issues,
 			...loaded.issues.filter(

@@ -128,21 +128,21 @@ export async function saveIfValid(
 	extra: Json = {},
 ) {
 	let checked = await validateInProject(project, spec, file);
-	const { warnings } = checked;
+	const given = checked;
 	let toWrite = spec;
 	let repaired: readonly SpecIssue[] = [];
 	if (checked.issues.length > 0) {
-		const given = await withReviewedFixes(project, file, checked.issues);
-		const repair = repairSpec(spec, given);
-		let issues = { fixed: [] as SpecIssue[], left: given };
+		const reviewed = await withReviewedFixes(project, file, checked.issues);
+		const repair = repairSpec(spec, reviewed);
+		let issues = { fixed: [] as SpecIssue[], left: reviewed };
 		if (repair.repaired.length > 0) {
 			checked = await validateInProject(project, repair.spec, file);
-			issues = issuesAsGiven(given, repair.repaired, checked.issues);
+			issues = issuesAsGiven(reviewed, repair.repaired, checked.issues);
 		}
 		if (issues.left.length > 0) {
 			return {
 				written: false,
-				...checkedResult([...issues.fixed, ...issues.left], warnings),
+				...checkedResult([...issues.fixed, ...issues.left], given),
 				hint: `Nothing was written. Fix the issues (declare what a declaration uses first) and retry.${
 					issues.fixed.length > 0
 						? ' Leave those whose `fix` is "safe": the next write applies it.'
@@ -161,7 +161,7 @@ export async function saveIfValid(
 	return {
 		written: true,
 		path: file.path,
-		...checkedResult(broken, checked.warnings),
+		...checkedResult(broken, checked),
 		...(broken.length > 0 ? { note: brokenNote(file) } : {}),
 		...(repaired.length > 0 ? { repaired } : {}),
 		...extra,
