@@ -1,0 +1,798 @@
+{
+	"$schema": "../case.schema.json",
+	"format": 1,
+	"group": "blueprints",
+	"description": "Blueprints: nested, optional, lists (of blueprints and of properties), variants and record fields, with the path of every issue.",
+	"cases": [
+		{
+			"id": "blueprint/nested/valid",
+			"description": "Optional keys left out stay absent in the value.",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Profile",
+			"input": {
+				"address": {
+					"street": "Rua A",
+					"zip": "01000"
+				}
+			},
+			"expect": {
+				"value": {
+					"address": {
+						"street": "Rua A",
+						"zip": "01000"
+					}
+				}
+			}
+		},
+		{
+			"id": "blueprint/nested/optional-present",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Profile",
+			"input": {
+				"nickname": "ana",
+				"address": {
+					"street": "Rua A",
+					"zip": "01000"
+				},
+				"previous": {
+					"street": "Rua B"
+				},
+				"labels": ["x"]
+			},
+			"expect": {
+				"value": {
+					"nickname": "ana",
+					"address": {
+						"street": "Rua A",
+						"zip": "01000"
+					},
+					"previous": {
+						"street": "Rua B"
+					},
+					"labels": ["x"]
+				}
+			}
+		},
+		{
+			"id": "blueprint/nested/normalizes-inside",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Profile",
+			"input": {
+				"address": {
+					"street": "  Rua A  "
+				}
+			},
+			"expect": {
+				"value": {
+					"address": {
+						"street": "Rua A"
+					}
+				}
+			}
+		},
+		{
+			"id": "blueprint/nested/missing-required",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Profile",
+			"input": {},
+			"expect": {
+				"issues": [
+					{
+						"code": "required",
+						"path": ["address"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/nested/invalid-field-at-depth",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Profile",
+			"input": {
+				"address": {
+					"street": ""
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["address", "street"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/nested/missing-field-at-depth",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Profile",
+			"input": {
+				"address": {
+					"zip": "01000"
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "required",
+						"path": ["address", "street"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/nested/not-an-object",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Profile",
+			"input": {
+				"address": "Rua A"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_type",
+						"path": ["address"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/nested/undeclared-key-at-depth",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Profile",
+			"input": {
+				"address": {
+					"street": "Rua A",
+					"floor": 2
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "undeclared_key",
+						"path": ["address", "floor"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/nested/optional-wrong-type",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Profile",
+			"input": {
+				"address": {
+					"street": "Rua A",
+					"zip": "01000"
+				},
+				"previous": 7
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_type",
+						"path": ["previous"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/nested/optional-null",
+			"description": "null is not the same as absent: an optional key accepts absence, not null.",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Profile",
+			"input": {
+				"address": {
+					"street": "Rua A",
+					"zip": "01000"
+				},
+				"nickname": null
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["nickname"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/root/not-an-object",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Address",
+			"input": "Rua A",
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_type",
+						"path": []
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/root/array",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Address",
+			"input": [],
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_type",
+						"path": []
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/root/undefined",
+			"description": "An omitted input is undefined.",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Address",
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_type",
+						"path": []
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/root/every-issue-is-collected",
+			"description": "All issues are reported, not the first; their order is not part of the case.",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Signup",
+			"input": {
+				"email": "ana",
+				"plan": "pro",
+				"addresses": []
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "required",
+						"path": ["name"]
+					},
+					{
+						"code": "invalid_value",
+						"path": ["email"]
+					},
+					{
+						"code": "undeclared_key",
+						"path": ["plan"]
+					},
+					{
+						"code": "too_few_items",
+						"path": ["addresses"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/list/valid",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Signup",
+			"input": {
+				"name": "Ana",
+				"email": "ana@example.com",
+				"addresses": [
+					{
+						"street": "Rua A",
+						"zip": "01000"
+					},
+					{
+						"street": "Rua B"
+					}
+				]
+			},
+			"expect": {
+				"value": {
+					"name": "Ana",
+					"email": "ana@example.com",
+					"addresses": [
+						{
+							"street": "Rua A",
+							"zip": "01000"
+						},
+						{
+							"street": "Rua B"
+						}
+					]
+				}
+			}
+		},
+		{
+			"id": "blueprint/list/too-few",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Signup",
+			"input": {
+				"name": "Ana",
+				"email": "ana@example.com",
+				"addresses": []
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "too_few_items",
+						"path": ["addresses"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/list/too-many",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Signup",
+			"input": {
+				"name": "Ana",
+				"email": "ana@example.com",
+				"addresses": [
+					{
+						"street": "Rua A",
+						"zip": "01000"
+					},
+					{
+						"street": "Rua A",
+						"zip": "01000"
+					},
+					{
+						"street": "Rua A",
+						"zip": "01000"
+					}
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "too_many_items",
+						"path": ["addresses"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/list/missing",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Signup",
+			"input": {
+				"name": "Ana",
+				"email": "ana@example.com"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "required",
+						"path": ["addresses"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/list/not-an-array",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Signup",
+			"input": {
+				"name": "Ana",
+				"email": "ana@example.com",
+				"addresses": {
+					"street": "Rua A",
+					"zip": "01000"
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_type",
+						"path": ["addresses"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/list/item-not-an-object",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Signup",
+			"input": {
+				"name": "Ana",
+				"email": "ana@example.com",
+				"addresses": [
+					{
+						"street": "Rua A",
+						"zip": "01000"
+					},
+					"Rua B"
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_type",
+						"path": ["addresses", 1]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/list/item-field-path-has-the-index",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Signup",
+			"input": {
+				"name": "Ana",
+				"email": "ana@example.com",
+				"addresses": [
+					{
+						"street": "Rua A",
+						"zip": "01000"
+					},
+					{
+						"street": "Rua B",
+						"zip": 9
+					}
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["addresses", 1, "zip"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/list/item-undeclared-key",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Signup",
+			"input": {
+				"name": "Ana",
+				"email": "ana@example.com",
+				"addresses": [
+					{
+						"street": "Rua A",
+						"floor": 1
+					}
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "undeclared_key",
+						"path": ["addresses", 0, "floor"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/list/of-properties",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Tags",
+			"input": {
+				"tags": ["a", "b"]
+			},
+			"expect": {
+				"value": {
+					"tags": ["a", "b"]
+				}
+			}
+		},
+		{
+			"id": "blueprint/list/of-properties-item-invalid",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Tags",
+			"input": {
+				"tags": ["a", 1]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["tags", 1]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/list/of-properties-empty-is-valid",
+			"description": "A list without minItems accepts no items.",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Tags",
+			"input": {
+				"tags": []
+			},
+			"expect": {
+				"value": {
+					"tags": []
+				}
+			}
+		},
+		{
+			"id": "blueprint/variant/card",
+			"description": "The key that tells the variants apart is part of the value.",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Payment",
+			"input": {
+				"method": {
+					"kind": "card",
+					"last4": "4242"
+				}
+			},
+			"expect": {
+				"value": {
+					"method": {
+						"kind": "card",
+						"last4": "4242"
+					}
+				}
+			}
+		},
+		{
+			"id": "blueprint/variant/pix",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Payment",
+			"input": {
+				"method": {
+					"kind": "pix",
+					"key": "ana-key"
+				}
+			},
+			"expect": {
+				"value": {
+					"method": {
+						"kind": "pix",
+						"key": "ana-key"
+					}
+				}
+			}
+		},
+		{
+			"id": "blueprint/variant/unknown-tag",
+			"description": "A key that names no variant is one issue, at the key.",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Payment",
+			"input": {
+				"method": {
+					"kind": "cash"
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["method", "kind"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/variant/missing-tag",
+			"description": "A missing key is also a key that names no variant: invalid_value, not required.",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Payment",
+			"input": {
+				"method": {
+					"last4": "4242"
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["method", "kind"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/variant/field-of-the-chosen-variant",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Payment",
+			"input": {
+				"method": {
+					"kind": "card"
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "required",
+						"path": ["method", "last4"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/variant/field-of-another-variant",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Payment",
+			"input": {
+				"method": {
+					"kind": "card",
+					"last4": "4242",
+					"key": "x"
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "undeclared_key",
+						"path": ["method", "key"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/variant/not-an-object",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Payment",
+			"input": {
+				"method": "card"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_type",
+						"path": ["method"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/variant/list-valid",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Batch",
+			"input": {
+				"payments": [
+					{
+						"kind": "card",
+						"last4": "1"
+					},
+					{
+						"kind": "pix",
+						"key": "k"
+					}
+				]
+			},
+			"expect": {
+				"value": {
+					"payments": [
+						{
+							"kind": "card",
+							"last4": "1"
+						},
+						{
+							"kind": "pix",
+							"key": "k"
+						}
+					]
+				}
+			}
+		},
+		{
+			"id": "blueprint/variant/list-too-many",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Batch",
+			"input": {
+				"payments": [
+					{
+						"kind": "pix",
+						"key": "k"
+					},
+					{
+						"kind": "pix",
+						"key": "k"
+					},
+					{
+						"kind": "pix",
+						"key": "k"
+					}
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "too_many_items",
+						"path": ["payments"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/variant/list-item-unknown-tag",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Batch",
+			"input": {
+				"payments": [
+					{
+						"kind": "pix",
+						"key": "k"
+					},
+					{
+						"kind": "cash"
+					}
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["payments", 1, "kind"]
+					}
+				]
+			}
+		},
+		{
+			"id": "blueprint/record-field/plain-value-of-its-blueprint",
+			"description": "A record field takes a valid value of the record's blueprint; the parsed value is masked as the record is.",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Order",
+			"input": {
+				"billing": {
+					"holder": "Ana",
+					"taxId": "123"
+				}
+			},
+			"expect": {
+				"value": {
+					"billing": {
+						"holder": "Ana",
+						"taxId": "********"
+					}
+				}
+			}
+		},
+		{
+			"id": "blueprint/record-field/neither-instance-nor-value",
+			"specFile": "specs/shapes.afora.json",
+			"operation": "parse",
+			"target": "Order",
+			"input": {
+				"billing": 5
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "not_record",
+						"path": ["billing"]
+					}
+				]
+			}
+		}
+	]
+}

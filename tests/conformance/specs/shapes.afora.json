@@ -1,0 +1,64 @@
+{
+	"version": 1,
+	"name": "conformance-shapes",
+	"blueprints": {
+		"Address": {
+			"fields": { "street": "text", "zip": "string?" }
+		},
+		"Signup": {
+			"fields": {
+				"name": "text",
+				"email": "email",
+				"addresses": {
+					"type": "Address",
+					"list": { "minItems": 1, "maxItems": 2 }
+				}
+			}
+		},
+		"Tags": { "fields": { "tags": "string[]" } },
+		"Profile": {
+			"fields": {
+				"nickname": "string?",
+				"address": "Address",
+				"previous": { "type": "Address", "optional": true },
+				"labels": { "type": "string", "list": true, "optional": true }
+			}
+		},
+		"Payment": {
+			"fields": {
+				"method": {
+					"variant": {
+						"key": "kind",
+						"of": {
+							"card": { "fields": { "last4": "string" } },
+							"pix": { "fields": { "key": "string" } }
+						}
+					}
+				}
+			}
+		},
+		"Batch": {
+			"fields": {
+				"payments": {
+					"variant": {
+						"key": "kind",
+						"of": {
+							"card": { "fields": { "last4": "string" } },
+							"pix": { "fields": { "key": "string" } }
+						}
+					},
+					"list": { "maxItems": 2 }
+				}
+			}
+		},
+		"Order": {
+			"fields": { "billing": "Billing" }
+		}
+	},
+	"records": {
+		"Billing": {
+			"fields": { "holder": "text", "taxId": "string" },
+			"sensitive": ["taxId"]
+		}
+	}
+}
