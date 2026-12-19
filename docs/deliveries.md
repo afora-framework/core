@@ -23,7 +23,7 @@ export const App = applicationOf({
 });
 ```
 
-`Deliveries` belongs to no tenant: it holds the events of all of them, and nothing limits a read of it to one. A use case that depends on it reads the payloads of every tenant, so keep it to the code that runs the application.
+`Deliveries` belongs to no tenant: it holds the events of all of them, and the `scope` of your other repositories ([Tenants](repositories.md#tenants)) does not limit a read of it. A use case that depends on it reads the payloads of every tenant, so keep it to the code that runs the application.
 
 The table is created and migrated like that of any entity. The engine reads it through one index, `DeliveryIndexes` (`queue` and `status`, in the order of `dueAt`), and never by a scan. With `@afora/drizzle`, give the index to the table: `drizzleTableOf(Delivery, { dialect, indexes: DeliveryIndexes })`.
 
@@ -97,7 +97,7 @@ A delivery to a publisher this process does not have, as happens while a new ver
 
 The events of one call go to a publisher in the order they were raised: the next waits until the one before it is delivered or dead. Deliveries of different calls have no order between them.
 
-Each queue runs up to 5 deliveries at once **in each process**: three processes run up to 15. A queue whose places are all taken does not hold the others.
+Each queue runs up to 5 deliveries at once **in each process**: three processes run up to 15. `delivery: { repository, queues: { events: { concurrency: 2 } } }` sets another number for a queue. A queue whose places are all taken does not hold the others.
 
 ## Keys and retention
 

@@ -534,6 +534,16 @@ const Delivery = Type.Object(
 				},
 			),
 		),
+		queues: Type.Optional(
+			Type.Record(
+				Type.String({ pattern: "^.+$" }),
+				Type.Object(
+					{ concurrency: Type.Optional(Type.Integer({ minimum: 1 })) },
+					{ additionalProperties: false },
+				),
+				{ additionalProperties: false },
+			),
+		),
 	},
 	{
 		additionalProperties: false,

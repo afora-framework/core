@@ -18,7 +18,7 @@ const STORING: ReadonlySet<string> = new Set(["outboxEvents"]);
 /** The units of a duration, in their canonical order, in seconds. */
 const UNITS = { days: 86_400, hours: 3600, minutes: 60, seconds: 1 } as const;
 
-const KEYS = ["provider", "retention"];
+const KEYS = ["provider", "retention", "queues"];
 
 /** The labels of the extended specs that declare `delivery`, at any depth, each once. */
 function inheritedFrom(scope: Scope): string[] {
@@ -106,7 +106,7 @@ function checkSameProvider(
 }
 
 /**
- * Checks the top-level `delivery` (`{ "provider"?, "retention"? }`), which
+ * Checks the top-level `delivery` (`{ "provider"?, "retention"?, "queues"? }`), which
  * generates the repository `Deliveries`, and that every command whose policy
  * stores deliveries has it, runs in a transaction and reaches repositories of
  * its provider. A provider whose instance the spec does not tell (an inherited
@@ -179,7 +179,7 @@ function checkSetting(
 			issue(
 				["delivery"],
 				"invalid_delivery",
-				'"delivery" is { "provider"?: "<key of providers>", "retention"?: { "days": 7 } }.',
+				'"delivery" is { "provider"?: "<key of providers>", "retention"?: { "days": 7 }, "queues"?: { "events": { "concurrency": 5 } } }.',
 			),
 		);
 		return;
@@ -212,12 +212,56 @@ function checkSetting(
 	if (problem !== undefined) {
 		issues.push(issue(["delivery", "retention"], "invalid_delivery", problem));
 	}
+	if (delivery.queues !== undefined) checkQueues(delivery.queues, issues);
+}
+
+/** Checks `queues`. A policy may name a queue that is not here: it has the defaults. */
+function checkQueues(queues: unknown, issues: SpecIssue[]): void {
+	const path = ["delivery", "queues"];
+	const invalid = (at: readonly string[], message: string) =>
+		issues.push(issue([...path, ...at], "invalid_delivery", message));
+	if (!isObject(queues)) {
+		invalid(
+			[],
+			'Expected settings by name: { "events": { "concurrency": 2 } }.',
+		);
+		return;
+	}
+	for (const [name, settings] of Object.entries(queues)) {
+		if (name === "") {
+			invalid([name], "A queue needs a name.");
+		} else if (!isObject(settings)) {
+			invalid([name], 'Expected the settings of a queue: { "concurrency"? }.');
+		} else {
+			for (const key of Object.keys(settings)) {
+				if (key === "concurrency") continue;
+				issues.push(
+					issue(
+						[...path, name, key],
+						"unknown_key",
+						`"${key}" is not valid here. Valid keys: concurrency.`,
+						{ name: key, among: ["concurrency"] },
+					),
+				);
+			}
+			const { concurrency } = settings;
+			if (
+				concurrency !== undefined &&
+				!(Number.isSafeInteger(concurrency) && (concurrency as number) > 0)
+			) {
+				invalid(
+					[name, "concurrency"],
+					"concurrency must be a whole number of at least 1.",
+				);
+			}
+		}
+	}
 }
 
 /** `delivery` in its canonical form: the units of `retention` in order. */
 export function canonicalDelivery(value: unknown): DeliverySpec | undefined {
 	if (!isObject(value)) return undefined;
-	const { provider, retention } = value;
+	const { provider, retention, queues } = value;
 	return {
 		...(provider === undefined ? {} : { provider: provider as string }),
 		...(isObject(retention)
@@ -226,6 +270,15 @@ export function canonicalDelivery(value: unknown): DeliverySpec | undefined {
 						Object.keys(UNITS)
 							.filter((unit) => retention[unit] !== undefined)
 							.map((unit) => [unit, retention[unit]]),
+					),
+				}
+			: {}),
+		...(isObject(queues)
+			? {
+					queues: Object.fromEntries(
+						Object.keys(queues)
+							.sort()
+							.map((name) => [name, { ...(queues[name] as object) }]),
 					),
 				}
 			: {}),

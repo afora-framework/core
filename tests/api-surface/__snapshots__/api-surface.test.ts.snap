@@ -178,7 +178,7 @@ exports[`exports of the package and their declarations 1`] = `
     "DeletedAt_base: DateTimeClass<true>",
   ],
   "(internal) DeliveryDescription": [
-    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
+    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; readonly queues?: DeliverySettings["queues"]; }",
   ],
   "(internal) DeliveryDraft": [
     "export interface DeliveryDraft { readonly kind: DeliveryKind; readonly queue: string; readonly target: string; readonly payload: JsonValue; readonly dueAt?: string; readonly key?: string; readonly chain?: string; }",
@@ -199,7 +199,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface DeliveryReport { readonly done: number; readonly failed: number; readonly dead: number; readonly lost: number; readonly removed: number; readonly more: boolean; }",
   ],
   "(internal) DeliverySettings": [
-    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; }",
+    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; readonly queues?: { readonly [name: string]: { readonly concurrency?: number; }; }; }",
   ],
   "(internal) DeliveryStartOptions": [
     "export interface DeliveryStartOptions { readonly queues?: readonly string[]; readonly every?: number; }",
@@ -562,9 +562,6 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) PublishableRecord_base": [
     "PublishableRecord_base: import("../index.js").RecordConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ publishedAt: import("../index.js").CallableProperty<Omit<typeof import("../index.js").DateTime, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DateTime, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }>; }>, [ ], never, unknown, never, never>",
-  ],
-  "(internal) PublishedDelivery": [
-    "export interface PublishedDelivery { readonly id: string; readonly attempt: number; }",
   ],
   "(internal) QueryKey": [
     "type QueryKey<Entity> = unknown extends Entity ? string : EntityKeyOf<Entity>;",
@@ -1444,7 +1441,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface IEventPolicyCatalog { readonly [Kind]: "event-policy-catalog"; readonly policies: Readonly<Record<string, EventPolicyFactory<never>>>; resolve(name: string, options?: EventPolicyOptions): CommandEventHandler; }",
   ],
   "IEventPublisher": [
-    "export interface IEventPublisher { publish(topic: string, event: PublishedEvent, delivery?: PublishedDelivery): void | Promise<void>; }",
+    "export interface IEventPublisher { publish(topic: string, event: PublishedEvent): void | Promise<void>; }",
   ],
   "ILogProvider": [
     "export interface ILogProvider { write(entry: LogEntry): void | Promise<void>; flush?(): Promise<void>; }",
@@ -3573,7 +3570,10 @@ exports[`adapters entry (contract) 1`] = `
     "export interface DeclaredExceptionClass<Details = undefined> { new (args: ExceptionArgs<Details>): Exception<Details>; readonly prototype: Exception<Details>; readonly layer: ExceptionLayers; from: typeof Exception.from; }",
   ],
   "(internal) DeliveryDescription": [
-    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
+    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; readonly queues?: DeliverySettings["queues"]; }",
+  ],
+  "(internal) DeliverySettings": [
+    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; readonly queues?: { readonly [name: string]: { readonly concurrency?: number; }; }; }",
   ],
   "(internal) DependencyOf": [
     "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
@@ -3699,7 +3699,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface IEventPolicyCatalog { readonly [Kind]: "event-policy-catalog"; readonly policies: Readonly<Record<string, EventPolicyFactory<never>>>; resolve(name: string, options?: EventPolicyOptions): CommandEventHandler; }",
   ],
   "(internal) IEventPublisher": [
-    "export interface IEventPublisher { publish(topic: string, event: PublishedEvent, delivery?: PublishedDelivery): void | Promise<void>; }",
+    "export interface IEventPublisher { publish(topic: string, event: PublishedEvent): void | Promise<void>; }",
   ],
   "(internal) ILogger": [
     "export interface ILogger { debug(event: string, fields?: LogFields): void; info(event: string, fields?: LogFields): void; warn(event: string, fields?: LogFields): void; error(event: string, fields?: LogFields): void; }",
@@ -3846,9 +3846,6 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) ProviderOptions": [
     "export type ProviderOptions = Readonly<Record<string, ProviderOption>>;",
-  ],
-  "(internal) PublishedDelivery": [
-    "export interface PublishedDelivery { readonly id: string; readonly attempt: number; }",
   ],
   "(internal) PublishedEvent": [
     "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; }",
@@ -4774,7 +4771,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface IEnvironment<Properties extends IBlueprintCollection> { readonly [Kind]: "environment"; readonly blueprint: IBlueprint<Properties>; load(): Readonly<BlueprintValue<Properties>>; }",
   ],
   "(internal) IEventPublisher": [
-    "export interface IEventPublisher { publish(topic: string, event: PublishedEvent, delivery?: PublishedDelivery): void | Promise<void>; }",
+    "export interface IEventPublisher { publish(topic: string, event: PublishedEvent): void | Promise<void>; }",
   ],
   "(internal) ILogger": [
     "export interface ILogger { debug(event: string, fields?: LogFields): void; info(event: string, fields?: LogFields): void; warn(event: string, fields?: LogFields): void; error(event: string, fields?: LogFields): void; }",
@@ -5247,7 +5244,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface DeliveryContractOptions { readonly transactions?: boolean; readonly rows?: number; }",
   ],
   "DeliveryDescription": [
-    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
+    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; readonly queues?: DeliverySettings["queues"]; }",
   ],
   "DeliveryDraft": [
     "export interface DeliveryDraft { readonly kind: DeliveryKind; readonly queue: string; readonly target: string; readonly payload: JsonValue; readonly dueAt?: string; readonly key?: string; readonly chain?: string; }",
@@ -5277,7 +5274,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface DeliveryReport { readonly done: number; readonly failed: number; readonly dead: number; readonly lost: number; readonly removed: number; readonly more: boolean; }",
   ],
   "DeliverySettings": [
-    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; }",
+    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; readonly queues?: { readonly [name: string]: { readonly concurrency?: number; }; }; }",
   ],
   "DeliveryStartOptions": [
     "export interface DeliveryStartOptions { readonly queues?: readonly string[]; readonly every?: number; }",
@@ -5585,7 +5582,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface DeclaredExceptionClass<Details = undefined> { new (args: ExceptionArgs<Details>): Exception<Details>; readonly prototype: Exception<Details>; readonly layer: ExceptionLayers; from: typeof Exception.from; }",
   ],
   "(internal) DeliveryDescription": [
-    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; }",
+    "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; readonly queues?: DeliverySettings["queues"]; }",
   ],
   "(internal) DeliveryDrainOptions": [
     "export interface DeliveryDrainOptions { readonly queues?: readonly string[]; readonly until?: Date | number | (() => boolean); }",
@@ -5595,6 +5592,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) DeliveryReport": [
     "export interface DeliveryReport { readonly done: number; readonly failed: number; readonly dead: number; readonly lost: number; readonly removed: number; readonly more: boolean; }",
+  ],
+  "(internal) DeliverySettings": [
+    "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; readonly queues?: { readonly [name: string]: { readonly concurrency?: number; }; }; }",
   ],
   "(internal) DeliveryStartOptions": [
     "export interface DeliveryStartOptions { readonly queues?: readonly string[]; readonly every?: number; }",
@@ -5744,7 +5744,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface IEnvironment<Properties extends IBlueprintCollection> { readonly [Kind]: "environment"; readonly blueprint: IBlueprint<Properties>; load(): Readonly<BlueprintValue<Properties>>; }",
   ],
   "(internal) IEventPublisher": [
-    "export interface IEventPublisher { publish(topic: string, event: PublishedEvent, delivery?: PublishedDelivery): void | Promise<void>; }",
+    "export interface IEventPublisher { publish(topic: string, event: PublishedEvent): void | Promise<void>; }",
   ],
   "(internal) ILogger": [
     "export interface ILogger { debug(event: string, fields?: LogFields): void; info(event: string, fields?: LogFields): void; warn(event: string, fields?: LogFields): void; error(event: string, fields?: LogFields): void; }",
@@ -5972,9 +5972,6 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) ProviderUpdateOptions": [
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
-  ],
-  "(internal) PublishedDelivery": [
-    "export interface PublishedDelivery { readonly id: string; readonly attempt: number; }",
   ],
   "(internal) PublishedEvent": [
     "export interface PublishedEvent { readonly name: string; readonly command: string; readonly operation: string; readonly entity: JsonValue; }",
@@ -6995,6 +6992,22 @@ exports[`afora.json schema 1`] = `
       "properties": {
         "provider": {
           "type": "string",
+        },
+        "queues": {
+          "additionalProperties": false,
+          "patternProperties": {
+            "^.+$": {
+              "additionalProperties": false,
+              "properties": {
+                "concurrency": {
+                  "minimum": 1,
+                  "type": "integer",
+                },
+              },
+              "type": "object",
+            },
+          },
+          "type": "object",
         },
         "retention": {
           "additionalProperties": false,

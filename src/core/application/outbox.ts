@@ -30,6 +30,8 @@ export interface ApplicationDelivery {
 	readonly retention: EntityDuration | undefined;
 	/** How long a delivery that is done is kept, in milliseconds. */
 	readonly retentionMs: number;
+	/** The settings of its queues, as declared. */
+	readonly queues: DeliverySettings["queues"];
 }
 
 /** The `delivery` of each application (inherited or its own), for `extends`. */
@@ -76,6 +78,37 @@ function retentionOf(retention: unknown): number | undefined {
 		total += amount * size;
 	}
 	return total >= DAY ? total : undefined;
+}
+
+/** A copy of `queues`, or why they cannot be used. */
+function queuesOf(queues: unknown): DeliverySettings["queues"] | string {
+	const isObject = (value: unknown): value is Record<string, unknown> =>
+		typeof value === "object" && value !== null && !Array.isArray(value);
+	if (queues === undefined) return undefined;
+	if (!isObject(queues)) {
+		return "Expected delivery.queues to be settings by name, e.g. { events: { concurrency: 2 } }.";
+	}
+	const copy: [string, { readonly concurrency?: number }][] = [];
+	for (const [name, settings] of Object.entries(queues)) {
+		if (name === "") {
+			return "Expected delivery.queues to have no empty name.";
+		}
+		const { concurrency, ...others } = isObject(settings)
+			? settings
+			: { concurrency: null };
+		if (
+			Object.keys(others).length > 0 ||
+			(concurrency !== undefined &&
+				!(Number.isSafeInteger(concurrency) && (concurrency as number) > 0))
+		) {
+			return `Expected delivery.queues.${name} to be { concurrency? }, a whole number of at least 1.`;
+		}
+		copy.push([
+			name,
+			concurrency === undefined ? {} : { concurrency: concurrency as number },
+		]);
+	}
+	return Object.fromEntries(copy);
 }
 
 /** Why the repository cannot store deliveries, or `undefined`. */
@@ -150,12 +183,15 @@ export function deliveryOf(
 			"Expected delivery.retention to be a duration of at least one day, e.g. { days: 7 }.",
 		);
 	}
+	const queues = queuesOf(declared.queues);
+	if (typeof queues === "string") return invalid(queues);
 	return {
 		state: inspection.state,
 		name: entry.name,
 		from: source,
 		retention: declared.retention,
 		retentionMs,
+		queues,
 	};
 }
 
@@ -196,6 +232,9 @@ export function deliveryDescriptionOf(
 		...(delivery.retention === undefined
 			? {}
 			: { retention: { ...delivery.retention } }),
+		...(delivery.queues === undefined
+			? {}
+			: { queues: structuredClone(delivery.queues) }),
 	};
 }
 

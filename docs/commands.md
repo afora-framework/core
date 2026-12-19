@@ -260,9 +260,9 @@ It takes `publisher`, `topic`, `events` and `handle` as `publishEvents` does, an
 | A provider without transactions (`@afora/dynamodb`)                            | `InvalidCommandDeclaration`, at `applicationOf`, or at `app.start()` for a provider of `providerFrom` |
 | An application without `delivery`                                              | `InvalidCommandDeclaration`, at `applicationOf`                           |
 | A `delivery.repository` that is not in `repositories`                          | `UnregisteredApplicationReference`                                        |
-| A `delivery.repository` that cannot hold deliveries, or a `retention` under one day | `InvalidApplicationDeclaration`                                      |
+| A `delivery.repository` that cannot hold deliveries, a `retention` under one day, or a queue with a `concurrency` that is not a whole number of at least 1 | `InvalidApplicationDeclaration`                                      |
 
-`delivery: { repository, retention? }` is inherited by the applications that extend it, and `app.describe().delivery` gives the name of the repository and the application that declared it. `retention` is how long a delivery that is done is kept, `{ days: 7 }` by default and one day at least. The recipe [Events that survive a crash](recipes/outbox.md) has a whole application.
+`delivery: { repository, retention?, queues? }` is inherited by the applications that extend it, and `app.describe().delivery` gives the name of the repository and the application that declared it. `retention` is how long a delivery that is done is kept, `{ days: 7 }` by default and one day at least. `queues: { events: { concurrency: 2 } }` sets how many deliveries of a queue run at once in each process; a queue without an entry has the default. The recipe [Events that survive a crash](recipes/outbox.md) has a whole application.
 
 `app.with` does not replace the repository of `delivery` (`InvalidApplicationDeclaration`): the events of a call would still go to the real one. For a test, `testApplicationOf(app)` gives the application a store of its own.
 

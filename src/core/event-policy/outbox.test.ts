@@ -593,6 +593,99 @@ describe("outboxEvents: no silent way around it", () => {
 	});
 });
 
+describe("outboxEvents: tenants and queues", () => {
+	test("a use case on a scoped repository stores the events of its tenant (#334)", async () => {
+		class Entry extends entityOf(
+			blueprintOf((ctx) => ({ projectId: ctx.string, slug: ctx.string })),
+			{ unique: ["slug"], onCreate: () => Added },
+		) {}
+		const Added: EventDefinition = eventOf("added", Entry);
+		const Entries = repositoryOf({
+			entity: Entry,
+			actions: ["create", "count"],
+			scope: { key: "projectId", context: "projectId" },
+		});
+		const Deliveries = deliveriesOf();
+		const context = blueprintOf((ctx) => ({ projectId: ctx.string }));
+		class AddEntry extends useCaseOf({
+			name: "AddEntry",
+			blueprint: blueprintOf((ctx) => ({ slug: ctx.string })),
+			response: blueprintOf(() => ({ entry: Entry })),
+			context,
+			dependencies: { entries: Entries },
+		}) {
+			override async execute() {
+				return { entry: await this.dependencies.entries.create(this.input) };
+			}
+		}
+		const Blog = commandOf({
+			name: "Blog",
+			useCases: { add: AddEntry },
+			context,
+			transaction: true,
+			events: outboxEvents(policy),
+		});
+		const broker = memoryPublisher();
+		const app = applicationOf({
+			name: "blog",
+			provider: inMemoryProvider(),
+			entities: { Entry, Delivery },
+			repositories: { Entries, Deliveries },
+			useCases: { AddEntry },
+			commands: { Blog },
+			publishers: { broker },
+			delivery: { repository: Deliveries },
+		});
+		const add = (projectId: string) =>
+			app.commands.Blog.run(
+				"add",
+				{ slug: "home" },
+				{ context: { projectId } },
+			);
+		await add("p1");
+		await add("p2");
+		// The unique key of the tenant refuses the row: its event goes with it.
+		await add("p1").then(never, failed);
+		const stored = await app.repositories.Deliveries.findMany({
+			where: { queue: "events", status: "pending" },
+			orderBy: [{ key: "dueAt" }],
+		});
+		const tenants = stored.map(
+			(row) =>
+				(row.payload as { event: { entity: { projectId: string } } }).event
+					.entity.projectId,
+		);
+		expect(tenants.sort()).toEqual(["p1", "p2"]);
+		expect((await app.deliveries.drain()).done).toBe(2);
+		expect(broker.published).toHaveLength(2);
+	});
+
+	test("queues takes a concurrency by name, inherited and described (#334)", () => {
+		const { declared, Deliveries } = shop();
+		const withQueues = (queues: unknown) =>
+			applicationOf({
+				...declared,
+				delivery: { repository: Deliveries, queues },
+			} as never);
+		const queues = { events: { concurrency: 2 }, mail: {} };
+		const app = withQueues(queues);
+		expect(app.describe().delivery?.queues).toEqual(queues);
+		expect(app.extend().describe().delivery?.queues).toEqual(queues);
+		for (const bad of [
+			[],
+			{ "": {} },
+			{ events: 2 },
+			{ events: { concurrency: 0 } },
+			{ events: { concurrency: 1.5 } },
+			{ events: { limit: 1 } },
+		]) {
+			const error = reasonOf(() => withQueues(bad));
+			expect(error).toBeInstanceOf(InvalidApplicationDeclaration);
+			expect(error.message).toContain("delivery.queues");
+		}
+	});
+});
+
 describe("outboxEvents: describe", () => {
 	test("the policy by name and options, and the delivery of the application (#334)", () => {
 		const { build } = shop(undefined, {});

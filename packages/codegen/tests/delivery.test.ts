@@ -135,6 +135,32 @@ describe("delivery: validation", () => {
 			"name_collision@delivery",
 		],
 	];
+	for (const [name, queues, at] of [
+		["that is not an object", ["events"], "delivery.queues"],
+		["with no name", { "": {} }, "delivery.queues."],
+		["that is not settings", { events: 2 }, "delivery.queues.events"],
+		[
+			"with a concurrency of 0",
+			{ events: { concurrency: 0 } },
+			"delivery.queues.events.concurrency",
+		],
+		[
+			"with a fraction",
+			{ events: { concurrency: 1.5 } },
+			"delivery.queues.events.concurrency",
+		],
+	] as const) {
+		table.push([
+			`a queue ${name}`,
+			(c) => (c.delivery.queues = queues),
+			`invalid_delivery@${at}`,
+		]);
+	}
+	table.push([
+		"an unknown key of a queue",
+		(c) => (c.delivery.queues = { events: { limit: 1 } }),
+		"unknown_key@delivery.queues.events.limit",
+	]);
 	const other = (c: Any) => {
 		c.providers.other = "inMemory";
 	};
@@ -325,6 +351,16 @@ describe("delivery: round trip", () => {
 	for (const [name, spec] of [
 		["with a provider and a retention", shop],
 		["with neither", edit((c) => (c.delivery = {}))],
+		[
+			"with queues, one that no policy names",
+			edit(
+				(c) =>
+					(c.delivery.queues = {
+						mail: {},
+						"order-events": { concurrency: 2 },
+					}),
+			),
+		],
 	] as const) {
 		test(`JSON -> generate -> run -> extract is equal, ${name} (#334)`, async () => {
 			const dir = await makeProject(generate(spec), {

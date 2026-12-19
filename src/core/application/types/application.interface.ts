@@ -225,6 +225,14 @@ export interface DeliverySettings {
 	 * @default { days: 7 }
 	 */
 	readonly retention?: EntityDuration;
+	/**
+	 * The settings of its queues, by name. `concurrency` is how many
+	 * deliveries of the queue run at once in each process, 5 by default. A
+	 * queue an event policy names needs no entry here.
+	 */
+	readonly queues?: {
+		readonly [name: string]: { readonly concurrency?: number };
+	};
 }
 
 /** How `describe` gives the `delivery` of an application. @experimental */
@@ -235,6 +243,8 @@ export interface DeliveryDescription {
 	readonly repository: string;
 	/** Present only when declared. */
 	readonly retention?: EntityDuration;
+	/** Present only when declared. */
+	readonly queues?: DeliverySettings["queues"];
 }
 
 /**

@@ -2043,7 +2043,7 @@ export function generate(
 	}
 	if (spec.delivery !== undefined) {
 		app.generated("repositories.ts", DELIVERIES);
-		const { retention } = spec.delivery;
+		const { retention, queues } = spec.delivery;
 		props.push([
 			"delivery",
 			objectDoc([
@@ -2051,6 +2051,7 @@ export function generate(
 				...(retention === undefined
 					? []
 					: [["retention", literal(retention)] as const]),
+				...(queues === undefined ? [] : [["queues", literal(queues)] as const]),
 			]),
 		]);
 	}
