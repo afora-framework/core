@@ -242,7 +242,13 @@ function checkScope(context: RepositoryContext, mapping: Mapping): void {
 			`The column of the scope "${scope}" of "${context.name}" compares without regard to case (citext): the tenant must compare exactly.`,
 		);
 	const derived = scopeOfTable.get(mapping.table);
-	if (derived !== undefined && derived !== scope)
+	// Only a unique key makes the scope of the table matter: without one, any key
+	// of the table may stand for a tenant.
+	if (
+		derived !== undefined &&
+		derived !== scope &&
+		context.unique.some((key) => key !== "id" && key !== scope)
+	)
 		invalid(
 			`The table of "${context.name}" was derived for the scope "${derived}", not "${scope}".`,
 		);
