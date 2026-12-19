@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { run } from "./process";
 
@@ -19,6 +19,8 @@ export type TypecheckResult =
 			readonly diagnostics: readonly Diagnostic[];
 			/** How many errors the rest of the project has (not listed). */
 			readonly otherErrors: number;
+			/** The tsconfig.json includes none of the generated files: they were not checked. */
+			readonly uncovered?: true;
 	  }
 	| { readonly ran: false; readonly reason: string };
 
@@ -128,6 +130,29 @@ function projectTsc(root: string): string | undefined {
 	return file;
 }
 
+const real = (path: string) => {
+	try {
+		return realpathSync(path);
+	} catch {
+		return path;
+	}
+};
+
+/**
+ * Whether the files `--listFiles` printed hold one of `files`; also true when
+ * there is nothing to tell it from (no file generated, or no list printed).
+ */
+function covers(
+	output: string,
+	root: string,
+	files: readonly string[],
+): boolean {
+	const listed = output.split(/\r?\n/).filter((line) => isAbsolute(line));
+	if (files.length === 0 || listed.length === 0) return true;
+	const generated = new Set(files.map((file) => real(resolve(root, file))));
+	return listed.some((line) => generated.has(real(resolve(line))));
+}
+
 /**
  * Runs the project's `tsc --noEmit -p <root>` when the project has a
  * tsconfig.json, and keeps only the diagnostics of `files` (paths relative
@@ -155,7 +180,7 @@ export async function typecheck(
 	// of any file of the project) is not what parseDiagnostics reads.
 	const result = await run(
 		process.execPath,
-		[tsc, "--noEmit", "--pretty", "false", "-p", root],
+		[tsc, "--noEmit", "--pretty", "false", "--listFiles", "-p", root],
 		{
 			cwd: root,
 			timeoutMs: 180_000,
@@ -186,5 +211,6 @@ export async function typecheck(
 		ok: diagnostics.length === 0,
 		diagnostics,
 		otherErrors: all.length - diagnostics.length,
+		...(covers(result.output, root, files) ? {} : { uncovered: true as const }),
 	};
 }
