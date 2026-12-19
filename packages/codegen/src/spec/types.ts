@@ -273,6 +273,12 @@ export interface ProviderCatalogEntry {
 	 * Without it, the tables are written by hand.
 	 */
 	readonly tables?: ProviderTablesEntry;
+	/**
+	 * `true` when its transactions never interleave, so that what a use case
+	 * read still holds when it writes, whatever options it is given.
+	 * `deriveSpec` asks for a transaction only then (and for `inMemory`).
+	 */
+	readonly isolatesTransactions?: boolean;
 }
 
 /**
@@ -764,6 +770,11 @@ export interface DerivedValue {
 export interface DerivedSpec {
 	readonly spec: Spec;
 	readonly derived: readonly DerivedValue[];
+	/**
+	 * What the author should know of the commands derived, in the shape of the
+	 * issues: what is left out of them, and what they serve with no `access`.
+	 */
+	readonly notes: readonly SpecIssue[];
 }
 
 export const COLLECTIONS = [
