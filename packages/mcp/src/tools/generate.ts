@@ -8,6 +8,7 @@ import {
 } from "@afora/codegen";
 import { Type } from "typebox";
 import { ToolError } from "../extract";
+import type { WriteOutcome } from "../receipt";
 import {
 	codegenOptionsOf,
 	type Project,
@@ -26,12 +27,21 @@ import {
 	type ToolDefinition,
 } from "./shared";
 
+/** What a generation answers, and what it generated from when it did. */
+interface Generation {
+	readonly result: Json;
+	readonly generated?: WriteOutcome["generated"];
+}
+
 /**
  * What afora_generate does for the spec file `args.spec` names (afora.json
  * by default): validate it, generate its files and, unless `dryRun`, write
  * them and type-check them.
  */
-export async function generateSpecFile(project: Project, args: Json) {
+export async function generateSpecFile(
+	project: Project,
+	args: Json,
+): Promise<Generation> {
 	const file = await targetSpec(project, args.spec);
 	const spec = await readSpec(project, file);
 	if (!spec) {
@@ -45,16 +55,18 @@ export async function generateSpecFile(project: Project, args: Json) {
 		file,
 	);
 	if (issues.length > 0)
-		return { generated: false, ...checkedResult(issues, warnings) };
+		return { result: { generated: false, ...checkedResult(issues, warnings) } };
 	// The output.dir of a spec is relative to its own directory.
 	const home = dirname(file.path);
 	// The remotes from their pin only: no MCP tool reads the network.
 	const pinned = await remoteDocumentsOf(project, file, spec);
 	if (pinned.issues.length > 0) {
 		return {
-			generated: false,
-			...issuesResult(pinned.issues),
-			hint: "The remotes are read and pinned by `afora generate` in a terminal (the only command that reads the network); this tool generates from the pin.",
+			result: {
+				generated: false,
+				...issuesResult(pinned.issues),
+				hint: "The remotes are read and pinned by `afora generate` in a terminal (the only command that reads the network); this tool generates from the pin.",
+			},
 		};
 	}
 	// What a client cannot call is left out of the services: said, as afora client says it.
@@ -74,7 +86,9 @@ export async function generateSpecFile(project: Project, args: Json) {
 		);
 	} catch (error) {
 		if (error instanceof InvalidSpecError) {
-			return { generated: false, ...issuesResult([...error.issues]) };
+			return {
+				result: { generated: false, ...issuesResult([...error.issues]) },
+			};
 		}
 		throw error;
 	}
@@ -83,21 +97,25 @@ export async function generateSpecFile(project: Project, args: Json) {
 			dryRun: true,
 		});
 		return {
-			generated: true,
-			dryRun: true,
-			warnings,
-			files,
-			wouldRemove: preview.removed,
-			refused: preview.refused,
-			...(skipped.length > 0 ? { skipped } : {}),
+			result: {
+				generated: true,
+				dryRun: true,
+				warnings,
+				files,
+				wouldRemove: preview.removed,
+				refused: preview.refused,
+				...(skipped.length > 0 ? { skipped } : {}),
+			},
 		};
 	}
 	const result = await writeGenerated(project.root, files);
 	if (result.refused.length > 0) {
 		return {
-			generated: false,
-			refused: result.refused,
-			hint: "Nothing was written. These files exist and are not generated ones (no banner), or are outside the project. Change output.dir or move them.",
+			result: {
+				generated: false,
+				refused: result.refused,
+				hint: "Nothing was written. These files exist and are not generated ones (no banner), or are outside the project. Change output.dir or move them.",
+			},
 		};
 	}
 	const check =
@@ -108,13 +126,16 @@ export async function generateSpecFile(project: Project, args: Json) {
 					files.map((file) => file.path),
 				);
 	return {
-		generated: true,
-		warnings,
-		written: result.written,
-		unchanged: result.unchanged,
-		removed: result.removed,
-		typecheck: check,
-		...(skipped.length > 0 ? { skipped } : {}),
+		result: {
+			generated: true,
+			warnings,
+			written: result.written,
+			unchanged: result.unchanged,
+			removed: result.removed,
+			typecheck: check,
+			...(skipped.length > 0 ? { skipped } : {}),
+		},
+		generated: { spec, extended, warnings, typecheck: check },
 	};
 }
 
@@ -143,5 +164,6 @@ export const aforaGenerateTool: ToolDefinition = {
 		),
 	),
 	readOnly: false,
-	handle: (args, project) => generateSpecFile(project, args),
+	handle: async (args, project) =>
+		(await generateSpecFile(project, args)).result,
 };

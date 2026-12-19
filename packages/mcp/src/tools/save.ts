@@ -1,5 +1,6 @@
 import type { Spec } from "@afora/codegen";
 import { ToolError } from "../extract";
+import { receiptOf } from "../receipt";
 import {
 	dependentIssues,
 	type Project,
@@ -55,7 +56,8 @@ export function checkGenerate(generate: unknown): void {
 /**
  * The result of a write, with `generation` beside it when `generate: true`:
  * the files generated from the spec just written, as afora_generate gives
- * them, so one call writes and generates.
+ * them, so one call writes and generates. `receipt` says what the spec
+ * declares and the next step.
  */
 export async function withGeneration(
 	project: Project,
@@ -68,12 +70,22 @@ export async function withGeneration(
 		return {
 			...saved,
 			generation: { skipped: "Nothing was written, so nothing was generated." },
+			receipt: receiptOf({ written: false, valid: false }),
 		};
 	}
+	const valid = saved.valid === true;
 	try {
+		const { result, generated } = await generateSpecFile(project, {
+			spec: file.path,
+		});
 		return {
 			...saved,
-			generation: await generateSpecFile(project, { spec: file.path }),
+			generation: result,
+			receipt: receiptOf({
+				written: true,
+				valid,
+				...(generated ? { generated } : {}),
+			}),
 		};
 	} catch (error) {
 		// The spec was written: say why the generation failed, keep the write.
@@ -83,6 +95,7 @@ export async function withGeneration(
 				generated: false,
 				error: error instanceof Error ? error.message : String(error),
 			},
+			receipt: receiptOf({ written: true, valid }),
 		};
 	}
 }
