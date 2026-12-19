@@ -166,18 +166,36 @@ export type Spawn = (
 ) => Promise<{ readonly code: number; readonly output: string }>;
 
 /**
+ * How a package manager is spawned. On Windows `cmd.exe` looks for a command
+ * in the current directory before the `PATH`; the variable stops it, so that
+ * a file of the project is not taken for the package manager.
+ */
+export function spawnOptions(
+	{ cwd, quiet }: { readonly cwd: string; readonly quiet: boolean },
+	platform: string = process.platform,
+) {
+	const windows = platform === "win32";
+	return {
+		cwd,
+		stdio: quiet
+			? (["ignore", "pipe", "pipe"] as ["ignore", "pipe", "pipe"])
+			: ("inherit" as const),
+		shell: windows,
+		env: windows
+			? { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" }
+			: process.env,
+	};
+}
+
+/**
  * Runs `command args` in `cwd`, without a shell except on Windows (where
  * `npm` is `npm.cmd`; every word is one of this module, never text of the
  * caller). Quiet keeps the output to give it on a failure; otherwise it goes
  * to the terminal.
  */
-export const spawnPackageManager: Spawn = (command, args, { cwd, quiet }) =>
+export const spawnPackageManager: Spawn = (command, args, options) =>
 	new Promise((done) => {
-		const child = spawn(command, [...args], {
-			cwd,
-			stdio: quiet ? ["ignore", "pipe", "pipe"] : "inherit",
-			shell: process.platform === "win32",
-		});
+		const child = spawn(command, [...args], spawnOptions(options));
 		let output = "";
 		const keep = (chunk: unknown) => {
 			output += String(chunk);
