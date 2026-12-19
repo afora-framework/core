@@ -428,6 +428,18 @@ describe("outboxEvents: what is refused", () => {
 				{ repositories: { Orders, Deliveries: Partial } },
 			).message,
 		).toContain("it has no findById");
+		const Scoped = repositoryOf({
+			entity: Delivery,
+			actions: deliveriesOf().actions,
+			indexes: { byDue: { where: ["queue", "status"], orderBy: "dueAt" } },
+			scope: { key: "target", context: "projectId" },
+		});
+		expect(
+			refused(
+				{ repository: Scoped },
+				{ repositories: { Orders, Deliveries: Scoped } },
+			).message,
+		).toContain("it has a scope");
 		for (const retention of [{ hours: 1 }, { days: -1 }, { weeks: 1 }, 7]) {
 			expect(refused({ repository: Deliveries, retention }).message).toContain(
 				"at least one day",

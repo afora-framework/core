@@ -133,7 +133,9 @@ export const RepositoryWrittenOutsideApplication = exceptionOf({
 /**
  * A repository declared with `scope` was called without the value of its
  * context key: outside a call (`app.repositories`, a declaration), or from a
- * use case whose context does not have it. Nothing was read or written.
+ * use case whose context does not have it, or has an empty text or one that
+ * not every database stores as it is (a lone surrogate, a NUL). Nothing was
+ * read or written.
  * `key` is the key of the entity, `context` the context key; `source` is
  * the repository name.
  */
