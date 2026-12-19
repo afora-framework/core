@@ -1,7 +1,7 @@
 /**
  * `afora dev [afora.json] [--out dir] [--run "<command>"]`: watches the spec,
  * the specs it extends and the files that give its catalogs, and on each
- * change loads, validates and generates with `loadSpec`, `validateSpec`,
+ * change loads, validates and generates with `loadSpec`, `checkSpec`,
  * `generate` and `writeGenerated` of `@afora/codegen` (no generation logic
  * of its own). With `--run`, it runs a command and restarts it after a
  * generate that changed a file. `node:fs` `watch` and `node:child_process`
@@ -23,6 +23,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
 	type CodegenOptions,
+	checkSpec,
 	discoverCatalog,
 	type EventPolicyCatalogEntry,
 	generate,
@@ -37,10 +38,9 @@ import {
 	type ServiceCatalogEntry,
 	type SpecIssue,
 	type StageCatalogEntry,
-	validateSpec,
 	writeGenerated,
 } from "@afora/codegen";
-import { symbols } from "./ui/screens";
+import { symbols, warningLines } from "./ui/screens";
 import type { Session } from "./ui/session";
 import { safeText } from "./ui/theme";
 
@@ -77,6 +77,8 @@ type DevEvent =
 			readonly reason: string;
 	  }
 	| { readonly event: "issue"; readonly issue: SpecIssue }
+	/** A warning or a note of `checkSpec`: advice, which stops nothing. */
+	| { readonly event: "warning"; readonly issue: SpecIssue }
 	| { readonly event: "invalid"; readonly problems: number }
 	| { readonly event: "unchanged" }
 	| { readonly event: "note"; readonly text: string }
@@ -118,6 +120,10 @@ function printerOf(s: Session): (event: DevEvent) => void {
 				case "issue":
 					return err(
 						`${event.issue.path.join(".") || "(root)"}: [${event.issue.code}] ${event.issue.message}`,
+					);
+				case "warning":
+					return err(
+						`warning ${event.issue.path.join(".") || "(root)"}: [${event.issue.code}] ${event.issue.message}`,
 					);
 				case "invalid":
 					return err(
@@ -170,6 +176,8 @@ function printerOf(s: Session): (event: DevEvent) => void {
 				return err(
 					`${bad} ${e.role("amber", event.issue.path.join(".") || "(root)")} ${e.role("muted", `[${event.issue.code}]`)} ${e.role("ink", safeText(event.issue.message))}`,
 				);
+			case "warning":
+				return s.io.err(`${warningLines(e, s.m, [event.issue]).join("\n")}\n`);
 			case "invalid":
 				return err(`${bad} ${e.role("orange", w.invalid(event.problems))}`);
 			case "unchanged":
@@ -476,6 +484,9 @@ export async function dev(
 	/** The files the loop watches: the spec, what it extends, the catalog modules, package.json and the remote pin. */
 	let watched = new Set<string>([specFile]);
 
+	/** The warnings and notes told last: told again only when they change. */
+	let told = "[]";
+
 	/** One round: load, validate, generate. */
 	const round = async (): Promise<Outcome> => {
 		const outer = await extendedFiles(specFile, new Set([specFile]));
@@ -498,19 +509,6 @@ export async function dev(
 			show({ event: "invalid", problems: issues.length });
 			return "invalid";
 		};
-		let loadedSpec: Awaited<ReturnType<typeof loadSpec>>;
-		try {
-			loadedSpec = await loadSpec(specFile);
-		} catch (error) {
-			return invalid([
-				{
-					path: [],
-					code: "load_failed",
-					message: error instanceof Error ? error.message : String(error),
-				},
-			]);
-		}
-		const { spec, extended } = loadedSpec;
 		let catalogs: CodegenOptions;
 		const catalogIssues: SpecIssue[] = [];
 		try {
@@ -543,10 +541,29 @@ export async function dev(
 				},
 			]);
 		}
-		const issues = [
-			...catalogIssues,
-			...validateSpec(spec, extended, catalogs),
-		];
+		let loadedSpec: Awaited<ReturnType<typeof loadSpec>>;
+		try {
+			loadedSpec = await loadSpec(specFile, catalogs);
+		} catch (error) {
+			return invalid([
+				{
+					path: [],
+					code: "load_failed",
+					message: error instanceof Error ? error.message : String(error),
+				},
+			]);
+		}
+		const { spec, extended, ...checked } = checkSpec(
+			loadedSpec.spec,
+			loadedSpec.extended,
+			catalogs,
+		);
+		const advice = [...checked.warnings, ...checked.notes];
+		if (JSON.stringify(advice) !== told) {
+			told = JSON.stringify(advice);
+			for (const issue of advice) show({ event: "warning", issue });
+		}
+		const issues = [...catalogIssues, ...checked.issues];
 		if (issues.length > 0) return invalid(issues);
 		// The remotes come from their pin, never from the network: `afora generate` reads and pins them.
 		const remotes = (spec as { remotes?: Record<string, never> }).remotes ?? {};

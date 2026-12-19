@@ -630,3 +630,145 @@ describe("scope and delivery are kept", () => {
 		expect(derived?.transaction).toBeUndefined();
 	});
 });
+
+describe("what the sinks and the messages say", () => {
+	const users = (change: (spec: Any) => void = () => {}): Any => {
+		const spec: Any = {
+			version: 1,
+			provider: "inMemory",
+			entities: {
+				User: {
+					fields: { name: "text", version: "integer" },
+					plugins: ["authenticatable"],
+					change: ["version"],
+				},
+			},
+			repositories: { Users: { entity: "User" } },
+			useCases: {
+				SignUp: {
+					generic: "register",
+					repository: "Users",
+					options: { values: { version: 0 } },
+					access: { public: true },
+				},
+			},
+			outputs: {
+				Api: {
+					pipe: [
+						{
+							sink: "hono",
+							options: {
+								auth: {
+									jwt: { secret: { env: "AFORA_DERIVED_SECRET" } },
+									check: { repository: "Users", versionFrom: "version" },
+								},
+							},
+						},
+					],
+				},
+			},
+		};
+		change(spec);
+		return spec;
+	};
+	const hono = {
+		stages: [
+			{
+				name: "hono",
+				module: resolve(import.meta.dir, "../../hono/src/index.ts"),
+				export: "hono",
+				kind: "sink" as const,
+			},
+		],
+	};
+
+	test("the repository auth.check reads gets findById, so the sink is built (#466)", async () => {
+		const spec = users();
+		expect(validateSpec(spec, {}, hono)).toEqual([]);
+		const { derived } = deriveSpec(spec, {}, hono);
+		expect(
+			derived.find(
+				({ path }) => path.join(".") === "repositories.Users.actions",
+			),
+		).toEqual({
+			path: ["repositories", "Users", "actions"],
+			value: ["findById", "findByEmail", "create"],
+			from: [
+				["useCases", "SignUp"],
+				["outputs", "Api", "pipe", 0, "options", "auth", "check"],
+			],
+		});
+		const dir = await makeProject(generate(spec, {}, hono));
+		projects.push(dir);
+		process.env.AFORA_DERIVED_SECRET = "s".repeat(40);
+		const { App } = (await import(join(dir, "src/domain/index.ts"))) as Any;
+		const app = App.outputs.Api.build();
+		expect((await app.request("/nothing")).status).toBe(404);
+	});
+
+	const missing = (spec: Any) =>
+		validateSpec(spec).filter(({ path }) => path[0] === "repositories");
+
+	test("a repository with no actions is told why none can be derived (#466)", () => {
+		const unused = bare((spec) => {
+			spec.entities.Tag = { fields: { label: "text" } };
+			spec.repositories.Tags = { entity: "Tag" };
+		});
+		expect(missing(unused)[0]?.message).toContain("Nothing in this spec uses");
+		const code = bare((spec) => {
+			spec.useCases.Scan = {
+				input: { fields: { id: "id" } },
+				response: { fields: { id: "id" } },
+				dependencies: { posts: "Posts" },
+				implementation: { import: "../scan.ts#Scan" },
+			};
+		});
+		const told = validateSpec(code);
+		expect(at(told)).toEqual(["invalid_option@repositories.Posts.actions"]);
+		expect(told[0]?.message).toContain('"Scan" is code');
+		const typo = bare((spec) => {
+			spec.entities.Tag = { fields: { label: "text" } };
+			spec.repositories.Tags = { entity: "Tag" };
+			spec.useCases.Tagged = {
+				input: { fields: { id: "id" } },
+				response: { fields: { id: "id" } },
+				dependencies: { tags: "Tags" },
+				implementation: {
+					steps: [
+						{ find: "tags.findMnay", as: "all" },
+						{ return: { id: "$input.id" } },
+					],
+				},
+			};
+		});
+		expect(missing(typo)[0]?.message).toContain('"tags.findMnay"');
+		expect(missing(typo)[0]?.message).not.toContain("Nothing in this spec");
+	});
+
+	test("a name an extended spec took is told as such (#466)", () => {
+		const lib = bare((spec) => {
+			spec.name = "lib";
+			spec.outputs = { LibApi: spec.outputs.Api };
+		});
+		const app = {
+			version: 1,
+			name: "app",
+			extends: ["./lib"],
+			useCases: {
+				Mine: {
+					generic: "list",
+					repository: "Posts",
+					access: { public: true },
+				},
+			},
+			outputs: { Api: { pipe: [] } },
+		} as unknown as Spec;
+		const { notes, issues } = checkSpec(app, { "./lib": { spec: lib } });
+		expect(at([...notes])).toEqual(["derived_name_taken@useCases.Mine"]);
+		expect(notes[0]?.message).toContain("a spec it extends");
+		expect(notes[0]?.message).not.toContain("rename");
+		const invalid = issues.find(({ code }) => code === "invalid_commands");
+		expect(invalid?.message).not.toContain("is in a declared command or");
+		expect(invalid?.message).toContain("a name that is taken");
+	});
+});

@@ -198,6 +198,44 @@ describe("validation", () => {
 			"invalid_generic_option@useCases.GetPost.options.maxLimit",
 		],
 		[
+			"where on the key of owner (#465)",
+			(c) => {
+				c.entities.Post.fields.authorId = "id";
+				c.useCases.ListPosts.options = {
+					owner: { key: "authorId", context: "userId" },
+					where: ["authorId"],
+				};
+			},
+			"invalid_generic_option@useCases.ListPosts.options.where",
+		],
+		[
+			"where on the default key of owner (#465)",
+			(c) => {
+				c.entities.Post.plugins = ["ownable"];
+				c.useCases.ListPosts.options = {
+					owner: { context: "userId" },
+					where: ["ownerId"],
+				};
+			},
+			"invalid_generic_option@useCases.ListPosts.options.where",
+		],
+		[
+			"where on a sensitive key (#465)",
+			(c) => {
+				c.entities.Post.sensitive = ["title"];
+				c.useCases.ListPosts.options.where = ["title"];
+			},
+			"invalid_generic_option@useCases.ListPosts.options.where",
+		],
+		[
+			"where on a key the page takes (#465)",
+			(c) => {
+				c.entities.Post.fields.limit = "integer";
+				c.useCases.ListPosts.options.where = ["limit"];
+			},
+			"invalid_generic_option@useCases.ListPosts.options.where",
+		],
+		[
 			"relations that are not an object",
 			(c) => (c.useCases.CreatePostAnywhere.options.relations = ["folder"]),
 			"invalid_generic_option@useCases.CreatePostAnywhere.options.relations",

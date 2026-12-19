@@ -102,6 +102,30 @@ describe("a spec that leaves out what can be derived", () => {
 		]);
 	}, 60_000);
 
+	test("an application that says nothing of access gets one note, which does not change next (#466)", async () => {
+		const { client } = await setup();
+		const quiet = bare((spec) => {
+			delete spec.useCases.ListPosts.access;
+			spec.useCases.AddAuthor.route = { method: "post", path: "/authors" };
+		});
+		const { data } = await client.call("afora_spec_write", {
+			spec: quiet,
+			generate: true,
+		});
+		expect(at(data.notes)).toEqual(["served_without_access@outputs.Api"]);
+		expect(data.receipt.notes).toEqual([
+			"served_without_access at outputs.Api",
+		]);
+		expect(data.receipt.next).toBe("done");
+		quiet.useCases.ListPosts.access = {};
+		const asked = await client.call("afora_spec_write", {
+			spec: quiet,
+			generate: true,
+		});
+		expect(at(asked.data.notes)).toEqual([NOTE]);
+		expect(asked.data.receipt.next).toContain("`notes`");
+	}, 60_000);
+
 	test("every tool that writes keeps it, and tells the notes (#466)", async () => {
 		const { dir, client } = await setup({ "afora.json": bare() });
 		const tag = { fields: { label: "text" } };

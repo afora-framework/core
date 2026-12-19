@@ -282,7 +282,7 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 
 | Code                                  | When                                                                                                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
+| `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, itself or through a `call` to a use case of steps or a standard one, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
 | `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
 
 `afora_project` also gives advice, as `{ path, code, message }` apart from the warnings: `scans_allowed` (a repository that lists, with `scans: "allow"` and no `indexes`), `update_not_versioned` (a repository with `update` whose entity is not `versioned`) and `use_case_wraps_client` (a hand-written use case that only wraps a client, which a `serviceOf` fits better).
@@ -295,6 +295,6 @@ A note has the shape of an issue and is about the commands derived for an output
 | --- | --- |
 | `command_not_served` | A declared command is listed by no output. An output that leaves `commands` out serves the derived ones only. |
 | `derived_commands_shared` | Several outputs leave `commands` out, and each serves every derived command. List `commands` where they should differ. |
-| `derived_name_taken` | The spec already uses the name a derived command would take (`PostCommands`), so the use cases it would hold are not served. Add them to a command of yours, or rename the declaration. |
+| `derived_name_taken` | The spec, or one it extends, already uses the name a derived command would take (`PostCommands`), so the use cases it would hold are not served. Put them in a command of another name and list it in an output, or rename a declaration of yours. |
 | `internal_use_case` | A use case that others call has no `route`, so it is not served. Give it a `route` to serve it. |
-| `served_without_access` | A use case is served by a derived command with no `access`: nothing checks who calls it. Told of every one when some use case of the spec, or of one it extends, declares an `access`; when none does, only of those with no `route` either. Say its `access`, `{ "public": true }` where that is meant. |
+| `served_without_access` | An operation is served by a derived command with no `access`, so nothing checks who calls it. When some use case of the spec, or of one it extends, declares an `access`, or a sink has `options.auth`, there is a note for each, at its use case, or at the entry of `commands` for a derived command of an extended spec. When nothing speaks of access or auth there is one, at the output, naming the operations. Say the `access` of the use case: `{ "public": true }` where anyone may call it. |

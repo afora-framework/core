@@ -460,6 +460,7 @@ export function checkGenericScope(
 	if (
 		generic === "restore" &&
 		options.owner === undefined &&
+		repository.spec.actions !== undefined &&
 		!stringsIn(repository.spec.actions).includes("exists")
 	) {
 		issues.push(

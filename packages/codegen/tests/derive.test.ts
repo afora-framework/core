@@ -10,6 +10,7 @@ import type {
 	Spec,
 } from "../src";
 import {
+	checkSpec,
 	deriveSpec,
 	generate,
 	normalizeSpec,
@@ -460,6 +461,38 @@ describe("derived transactions", () => {
 		expect(specWarnings(out as unknown as Spec)).toEqual([]);
 	});
 
+	const through = (spec: Draft) => {
+		spec.useCases.Outer = {
+			input: limited.input,
+			response: limited.response,
+			dependencies: { add: "AddAuthor" },
+			errors: ["PostFull"],
+			implementation: {
+				steps: [
+					{ call: "add", input: { name: "$input.name" }, as: "added" },
+					{ return: { author: "$added.author" } },
+				],
+			},
+		};
+	};
+
+	test("a check and a write reached through a call get it too (#466)", () => {
+		const out = derivedOf(spec(through));
+		expect(out.commands.AuthorCommands).toEqual({
+			useCases: { outer: "Outer" },
+			transaction: true,
+		});
+		const unknown = spec((spec) => {
+			through(spec);
+			spec.provider = { import: "./db.ts#provider" };
+		});
+		expect(
+			specWarnings(unknown as unknown as Spec).map(
+				({ code, path }) => `${code}@${path.join(".")}`,
+			),
+		).toEqual(["read_then_write_without_transaction@useCases.Outer"]);
+	});
+
 	test("a declared command keeps the warning (#466)", () => {
 		const out = derivedOf(
 			spec((spec) => {
@@ -657,6 +690,46 @@ describe("a spec made to be slow to read", () => {
 		).toHaveLength(82);
 	});
 
+	test("the calls of the steps are followed once each, and a loop ends (#466)", () => {
+		const useCases = layers(40, (next) => ({
+			input: ids,
+			response: ids,
+			dependencies: next.length > 0 ? called(next) : { posts: "Posts" },
+			implementation: {
+				steps:
+					next.length > 0
+						? next.map((_, i) => ({ call: `d${i}`, input: {} }))
+						: [{ delete: "posts", id: "$input.id" }],
+			},
+		}));
+		const count = counted(useCases, "implementation", 20_000);
+		specWarnings({
+			version: 1,
+			useCases,
+			commands: {
+				All: {
+					useCases: Object.fromEntries(
+						Object.keys(useCases).map((name) => [name.toLowerCase(), name]),
+					),
+				},
+			},
+		});
+		expect(count.reads).toBeLessThan(20_000);
+		const loop = {
+			input: ids,
+			response: ids,
+			dependencies: { me: "Loop" },
+			implementation: { steps: [{ call: "me", input: {} }] },
+		};
+		expect(
+			specWarnings({
+				version: 1,
+				useCases: { Loop: loop },
+				commands: { C: { useCases: { loop: "Loop" } } },
+			}),
+		).toEqual([]);
+	});
+
 	test("use cases that call each other get the entity they share, in any order (#466)", () => {
 		const useCase = (dependencies: Draft) => ({
 			input: ids,
@@ -748,8 +821,58 @@ describe("served_without_access", () => {
 		expect(noted(open(true))).toEqual(["served_without_access@useCases.Purge"]);
 	});
 
-	test("is not told of one with a route when no use case says any (#466)", () => {
-		expect(noted(open(false))).toEqual([]);
+	test("is told of each when a sink has auth, though no use case says its access (#466)", () => {
+		const spec = open(false);
+		spec.outputs.Api.pipe = [
+			{ sink: "hono", options: { auth: { jwt: { secret: { env: "S" } } } } },
+		];
+		expect(noted(spec)).toEqual([
+			"served_without_access@useCases.Clean",
+			"served_without_access@useCases.Purge",
+		]);
+	});
+
+	test("is told once, on the output, when nothing speaks of access nor auth (#466)", () => {
+		const { notes } = derive(open(false));
+		expect(noted(open(false))).toEqual(["served_without_access@outputs.Api"]);
+		expect(notes[0]?.message).toContain("PostCommands.clean");
+		expect(notes[0]?.message).toContain("PostCommands.purge");
+	});
+
+	test("is silenced by a public access, use case by use case (#466)", () => {
+		const spec = open(false);
+		spec.useCases.Purge.access = { public: true };
+		expect(noted(spec)).toEqual(["served_without_access@useCases.Clean"]);
+		spec.useCases.Clean.access = { public: true };
+		expect(noted(spec)).toEqual([]);
+	});
+
+	test("is told of the derived commands of an extended spec that an output lists (#466)", () => {
+		const lib = open(true);
+		lib.name = "lib";
+		lib.outputs = { LibApi: { pipe: [] } };
+		const app = {
+			version: 1,
+			name: "app",
+			extends: ["./lib"],
+			outputs: { Api: { commands: ["PostCommands"], pipe: [] } },
+		} as unknown as Spec;
+		const extended = { "./lib": { spec: lib as Spec } };
+		const { notes, extended: complete } = checkSpec(app, extended, options);
+		expect(notes.map(({ code, path }) => `${code}@${path.join(".")}`)).toEqual([
+			"served_without_access@outputs.Api.commands.0",
+		]);
+		expect(notes[0]?.message).toContain('"PostCommands.purge"');
+		// The same from the specs a loader gives, which are complete.
+		expect(checkSpec(app, complete, options).notes).toEqual([...notes]);
+		// A command the extended spec declares is its author's, as in 27.1.
+		lib.commands = { Posts: { useCases: { purge: "Purge" } } };
+		lib.outputs.LibApi.commands = ["Posts"];
+		const declared = {
+			...app,
+			outputs: { Api: { commands: ["Posts"], pipe: [] } },
+		} as unknown as Spec;
+		expect(checkSpec(declared, extended, options).notes).toEqual([]);
 	});
 
 	test("counts the access of a spec it extends (#466)", () => {
@@ -768,8 +891,8 @@ describe("served_without_access", () => {
 			},
 		} as unknown as Spec;
 		expect(noted(spec, { "./base": { spec: base } })).toEqual([
-			"served_without_access@useCases.Purge",
 			"served_without_access@useCases.Clean",
+			"served_without_access@useCases.Purge",
 		]);
 	});
 });

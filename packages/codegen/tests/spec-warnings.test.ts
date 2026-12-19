@@ -56,6 +56,43 @@ describe("specWarnings", () => {
 		]);
 	});
 
+	const calling = (steps: unknown[], more: Draft = {}) =>
+		draft((spec) => {
+			spec.useCases.Outer = {
+				input: { fields: { eventId: "id" } },
+				response: { fields: { ok: "boolean" } },
+				dependencies: {
+					buy: "BuyTicket",
+					tickets: "Tickets",
+					add: "AddTicket",
+				},
+				implementation: { steps },
+			};
+			spec.useCases.AddTicket = { generic: "create", repository: "Tickets" };
+			spec.commands.Sales.useCases = { outer: "Outer" };
+			Object.assign(spec, more);
+		});
+	const OUTER =
+		"read_then_write_without_transaction@commands.Sales.useCases.outer";
+	const count = [
+		{ find: "tickets.count", as: "sold" },
+		{ ensure: "lessThan", value: "$sold", other: 3, error: "SoldOut" },
+	];
+
+	test("specWarnings follows a call into a use case of steps (#466)", () => {
+		const spec = calling([{ call: "buy", input: {}, as: "bought" }]);
+		expect(at(spec)).toEqual([OUTER]);
+		expect(specWarnings(spec)[0]?.message).toContain('"BuyTicket"');
+	});
+
+	test("specWarnings flags a check followed by a call that writes (#466)", () => {
+		expect(at(calling([...count, { call: "add", input: {} }]))).toEqual([
+			OUTER,
+		]);
+		// The write comes first, so the check holds nothing it wrote.
+		expect(at(calling([{ call: "add", input: {} }, ...count]))).toEqual([]);
+	});
+
 	test("specWarnings is silent for findBy + ensure absent + create (unique key) (#425)", () => {
 		const spec = draft((spec) => {
 			spec.commands.Accounts.transaction = false;

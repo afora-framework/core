@@ -3,6 +3,7 @@
  * does not do what its author meant. They never make a spec invalid:
  * `validateSpec` and its exit codes ignore them.
  */
+import { genericUseCase } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
@@ -77,16 +78,70 @@ function useCaseOf(
 	return undefined;
 }
 
+/** What a call of a use case does, as far as its steps show it. */
+interface Effects {
+	/** Whether what it answers may come from a `find`. */
+	readonly reads: boolean;
+	/** The first write, with the use case called for it when it is another. */
+	readonly write?: string;
+	/** The first check on a value a `find` read that a write follows. */
+	readonly race?: { readonly ensure: string; readonly write: string };
+}
+
 /**
- * The first check on a value a `find` read that a write follows, in the
- * steps of a use case: `undefined` when there is none.
+ * The effects of each use case, read once however many call it, following
+ * each `call` to a use case of steps or a standard one. What code does is
+ * not known, and a use case that calls itself adds nothing.
  */
-function readThenWrite(
+function effectsFinder(
+	find: (name: string) => Json | undefined,
+): (name: string) => Effects {
+	const known = new Map<string, Effects>();
+	const effectsOf = (name: string): Effects => {
+		const found = known.get(name);
+		if (found !== undefined) return found;
+		known.set(name, { reads: false });
+		const useCase = find(name);
+		const { implementation, dependencies, generic } = useCase ?? {};
+		let effects: Effects = { reads: false };
+		if (typeof generic === "string") {
+			const actions = genericUseCase(generic)?.actions ?? [];
+			const write = WRITE_STEPS.find((kind) => actions.includes(kind));
+			effects = {
+				reads: actions.some((action) => action.startsWith("find")),
+				...(write === undefined ? {} : { write }),
+			};
+		} else if (
+			isObject(implementation) &&
+			Array.isArray(implementation.steps)
+		) {
+			effects = effectsOfSteps(implementation.steps, (key) => {
+				const called = isObject(dependencies) ? dependencies[key] : undefined;
+				return typeof called === "string"
+					? { name: called, ...effectsOf(called) }
+					: undefined;
+			});
+		}
+		known.set(name, effects);
+		return effects;
+	};
+	return effectsOf;
+}
+
+/** The effects of `steps`; `callOf` gives those of the dependency a `call` names. */
+function effectsOfSteps(
 	steps: readonly unknown[],
-): { readonly ensure: string; readonly write: string } | undefined {
+	callOf: (key: string) => (Effects & { readonly name: string }) | undefined,
+): Effects {
 	// The names bound to what a find read, or to a value made from it.
 	const read = new Set<string>();
 	let check: string | undefined;
+	let first: string | undefined;
+	let race: Effects["race"];
+	const wrote = (write: string): void => {
+		first ??= write;
+		if (check !== undefined) race ??= { ensure: check, write };
+	};
 	for (const step of steps) {
 		if (!isObject(step)) continue;
 		if (typeof step.find === "string") {
@@ -108,8 +163,19 @@ function readThenWrite(
 		}
 		const write = WRITE_STEPS.find((kind) => Object.hasOwn(step, kind));
 		if (write !== undefined) {
-			if (check !== undefined) return { ensure: check, write };
+			wrote(write);
 			continue;
+		}
+		const called =
+			typeof step.call === "string" ? callOf(step.call) : undefined;
+		if (called !== undefined) {
+			const through = (what: string) =>
+				what.includes(" in ") ? what : `${what} in "${called.name}"`;
+			if (called.race !== undefined) {
+				race ??= { ...called.race, write: through(called.race.write) };
+			}
+			if (called.write !== undefined) wrote(through(called.write));
+			if (called.reads && typeof step.as === "string") read.add(step.as);
 		}
 		// A value made from what was read is still what was read.
 		if (typeof step.as === "string") {
@@ -119,7 +185,11 @@ function readThenWrite(
 			}
 		}
 	}
-	return undefined;
+	return {
+		reads: read.size > 0,
+		...(first === undefined ? {} : { write: first }),
+		...(race === undefined ? {} : { race }),
+	};
 }
 
 /**
@@ -185,16 +255,13 @@ export function warningsOf(
 	}
 	try {
 		if (!isObject(input) || !isObject(input.commands)) return warnings;
+		const effectsOf = effectsFinder((name) => useCaseOf(input, extended, name));
 		for (const [command, spec] of Object.entries(input.commands)) {
 			if (!isObject(spec) || spec.transaction === true) continue;
 			if (!isObject(spec.useCases)) continue;
 			for (const [operation, name] of Object.entries(spec.useCases)) {
 				if (typeof name !== "string") continue;
-				const useCase = useCaseOf(input, extended, name);
-				const implementation = useCase?.implementation;
-				if (!isObject(implementation)) continue;
-				if (!Array.isArray(implementation.steps)) continue;
-				const found = readThenWrite(implementation.steps);
+				const found = effectsOf(name).race;
 				if (found === undefined) continue;
 				warnings.push({
 					path: ["commands", command, "useCases", operation],

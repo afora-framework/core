@@ -276,7 +276,7 @@ function keysAsked(useCase: unknown): string[] {
 	);
 }
 
-/** The repositories a use case writes to or answers from: those its access is about. */
+/** The repositories a use case of a card writes to or answers from: those its names follow. */
 function repositoriesOf(
 	useCase: unknown,
 	entityOf: (repository: string) => unknown,
@@ -299,6 +299,79 @@ function repositoriesOf(
 					answered.includes(String(entityOf(repository)))),
 		)
 		.map(([, repository]) => String(repository));
+}
+
+/** Every text in a value, at any depth. */
+const textsIn = (value: unknown): string[] =>
+	isText(value)
+		? [value]
+		: isObject(value) || Array.isArray(value)
+			? Object.values(value).flatMap(textsIn)
+			: [];
+const ofCaller = (value: unknown) =>
+	isText(value) && value.startsWith("$context.");
+
+/** What a use case compares with its caller before it reaches the rows of a repository. */
+interface Guard {
+	/** The key of the entity that holds the caller. */
+	readonly owner?: string;
+	/** The caller counts for something the spec does not show: code, or steps read here as no owner. */
+	readonly unclear?: boolean;
+}
+
+/** The guard of a use case written by hand on `repository`, whose entity is `entity`. */
+function guardOf(useCase: Json, repository: string, entity: unknown): Guard {
+	if (isText(useCase.repository)) {
+		const owner = ownerKeyOf(useCase);
+		return owner === undefined || useCase.repository !== repository
+			? {}
+			: { owner };
+	}
+	if (!Array.isArray(at(useCase, "implementation", "steps"))) {
+		// Code: with a caller to look at, what it does with it is not known.
+		const knowsCaller =
+			useCase.context !== undefined ||
+			at(useCase, "access", "context") !== undefined;
+		return knowsCaller ? { unclear: true } : {};
+	}
+	const dependencies = objectAt(useCase, "dependencies");
+	const isHere = (call: unknown) =>
+		dependencies[String(call).split(".")[0] as string] === repository;
+	/** Whether the entity each name is bound to is one of the repository. */
+	const bound = new Map<string, boolean>();
+	const owners = new Set<string>();
+	let unclear = false;
+	for (const step of stepsOf(useCase)) {
+		const here = isText(step.build)
+			? step.build === entity
+			: isHere(step.find ?? step.create ?? step.update ?? step.delete);
+		if (isText(step.as)) bound.set(step.as, here);
+		// What it answers is not a check.
+		if (step.return !== undefined || !textsIn(step).some(ofCaller)) continue;
+		if (step.ensure === "equals") {
+			const other = ofCaller(step.other) ? step.value : step.other;
+			const [, root = "", key = ""] =
+				/^\$([A-Za-z0-9]+)\.([A-Za-z0-9]+)$/.exec(String(other)) ?? [];
+			if (bound.get(root) === true) owners.add(key);
+			else if (!bound.has(root)) unclear = true;
+			continue;
+		}
+		const matched = isText(step.build)
+			? [step.values]
+			: isText(step.find) && Array.isArray(step.args)
+				? step.args.map((arg) => at(arg, "where"))
+				: [];
+		const keys = matched.flatMap((where) =>
+			Object.entries(isObject(where) ? where : {})
+				.filter(([, value]) => ofCaller(value))
+				.map(([key]) => key),
+		);
+		if (keys.length === 0) unclear ||= here || !isText(step.find);
+		else if (here) for (const key of keys) owners.add(key);
+	}
+	const [owner] = owners;
+	if (unclear || owners.size > 1) return { unclear: true };
+	return owner === undefined ? {} : { owner };
 }
 
 /** The keys of an entity, and those a new one must be given; `undefined` when its shape is not in the spec. */
@@ -348,8 +421,22 @@ class Refused extends Error {}
 
 /** At most this many combinations of names are validated. */
 const TRIES = 12;
+/** And at most this many are written to be looked at: two repositories make a pair of each two. */
+const ATTEMPTS = 60;
 /** How long, in characters, a card may be with its rule: about 300 tokens. */
 const LENGTH = 1_200;
+
+/**
+ * The lists a card may add names to. More actions, relations, unique or
+ * sensitive keys take nothing from what the spec says; more change keys,
+ * scopes or keys of a `where` would.
+ */
+const GROWS = new Set([
+	"repository.actions",
+	"repository.relations",
+	"entity.unique",
+	"entity.sensitive",
+]);
 
 /** The standard use cases anyone may call: they make the caller known. */
 const ENTERS = new Set(["register", "login"]);
@@ -454,11 +541,13 @@ function withoutCommands(card: Card): Card | undefined {
  * it, and so do the names made from it (`CreatePost`, `/posts`), the key of
  * the owner and the one of the context.
  *
- * What the spec says stays: the access, the owner, the route and the options
- * of a use case, the options of a sink, a status, a message. A new use case on
- * a repository whose other ones have an owner or an access takes theirs. A
- * name that is taken, a field the entity has not got, an access a card would
- * have to decide and a merge that adds an issue each refuse the combination;
+ * What the spec says stays, whatever it is: a card adds keys, and a value it
+ * would change refuses the combination, but for those it only has as an
+ * example (a path, a status, a message), where the one of the spec is kept. A
+ * new use case that reaches a repository whose other ones have an owner or an
+ * access takes theirs. A name that is taken, a field the entity has not got,
+ * an access a card would have to decide, a caller checked in code and a merge
+ * that adds an issue each refuse the combination too;
  * with none left, the fragment is as it is written, with the reason.
  */
 export function adaptCard(given: Card, input: AdaptInput): Adapted {
@@ -517,13 +606,40 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 	};
 	const entityOfRepository = (repository: string) =>
 		scope.get(repository)?.spec.entity;
-	/** The use cases of the spec on a repository. */
+	/**
+	 * Every repository a use case can reach: its own, the one of its sessions,
+	 * its dependencies and those of the use cases it calls. What it does with
+	 * each is not asked: code does not say.
+	 */
+	const reachedBy = (
+		useCase: Json,
+		seen: Set<unknown> = new Set(),
+	): Set<string> => {
+		const reached = new Set<string>();
+		if (seen.has(useCase)) return reached;
+		seen.add(useCase);
+		for (const name of [
+			useCase.repository,
+			at(useCase, "options", "sessions"),
+			...Object.values(objectAt(useCase, "dependencies")),
+		]) {
+			const found = scope.get(String(name));
+			if (found?.kind === "repository") reached.add(String(name));
+			if (found?.kind !== "useCase") continue;
+			for (const other of reachedBy(found.spec, seen)) reached.add(other);
+		}
+		return reached;
+	};
+	const reaching = ofKind("useCase").map(
+		([, { spec: useCase }]) => [useCase, reachedBy(useCase)] as const,
+	);
+	/** The use cases of the spec that reach a repository. */
 	const useCasesOn = (repository: string): Json[] =>
-		ofKind("useCase")
-			.map(([, found]) => found.spec)
-			.filter((useCase) =>
-				repositoriesOf(useCase, entityOfRepository).includes(repository),
-			);
+		reaching
+			.filter(([, reached]) => reached.has(repository))
+			.map(([useCase]) => useCase);
+	const guardOn = (useCase: Json, repository: string) =>
+		guardOf(useCase, repository, entityOfRepository(repository));
 
 	let reason = "";
 	const refuse = (why: string): never => {
@@ -615,7 +731,7 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 				const isOwner = asked === ownerKeyOf(declared);
 				const owners = new Set(
 					useCasesOn(repository ?? "")
-						.map(ownerKeyOf)
+						.map((useCase) => guardOn(useCase, repository ?? "").owner)
 						.filter(isText),
 				);
 				const [mine] = owners.size === 1 ? owners : [];
@@ -793,35 +909,43 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 	const refuseField = (name: string, key: string) =>
 		refuse(`"${name}" has no "${key}"`);
 
-	/** What the use cases of a repository have in common, for a new one on it. */
+	/** What the use cases of a repository have in common, for a new one that reaches it. */
 	const protect = (name: string, useCase: Json) => {
 		if (ENTERS.has(String(useCase.generic))) return;
-		for (const repository of repositoriesOf(useCase, entityOfRepository)) {
-			const others = useCasesOn(repository).filter(
-				({ generic }) => !ENTERS.has(String(generic)),
-			);
-			const owned = others.filter((other) => ownerKeyOf(other) !== undefined);
+		const taken = new Set<string | undefined>();
+		for (const repository of reachedBy(useCase)) {
+			const unsure = `the other use cases of "${repository}" have an owner or an access, and "${name}" would not have the same`;
+			const others = useCasesOn(repository)
+				.filter(({ generic }) => !ENTERS.has(String(generic)))
+				.map((other) => ({ other, guard: guardOn(other, repository) }));
+			const owned = others.filter(({ guard }) => guard.owner !== undefined);
+			if (owned.length === 0 && others.some(({ guard }) => guard.unclear)) {
+				refuse(
+					`a use case of "${repository}" checks its caller in a way the spec does not show, and "${name}" would not`,
+				);
+			}
 			const closed =
 				owned.length > 0
 					? owned
 					: others.filter(
-							({ access }) => access !== undefined && !isPublic(access),
+							({ other: { access } }) =>
+								access !== undefined && !isPublic(access),
 						);
 			if (closed.length === 0) continue;
-			const unsure = `the other use cases of "${repository}" have an owner or an access, and "${name}" would not have the same`;
 			const [access, ...more] = new Set(
-				closed.map((other) => JSON.stringify(other.access)),
+				closed.map(({ other }) => JSON.stringify(other.access)),
 			);
-			if (opens(useCase) || more.length > 0) refuse(unsure);
+			taken.add(access);
+			if (opens(useCase) || more.length > 0 || taken.size > 1) refuse(unsure);
 			if (owned.length > 0) {
-				const keys = new Set(owned.map(ownerKeyOf));
-				const key = ownerKeyOf(useCase);
+				const keys = new Set(owned.map(({ guard }) => guard.owner));
+				const key = guardOn(useCase, repository).owner;
 				if (keys.size > 1 || (key !== undefined && !keys.has(key))) {
 					refuse(unsure);
 				}
 				if (useCase.generic !== undefined) {
 					const owners = owned
-						.map((other) => at(other, "options", "owner"))
+						.map(({ other }) => at(other, "options", "owner"))
 						.filter(isObject);
 					const where = at(useCase, "options", "where");
 					const [ownerKey] = keys;
@@ -839,13 +963,18 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			if (access === undefined) delete useCase.access;
 			else useCase.access = JSON.parse(access);
 		}
-		const caller = at(useCase, "options", "owner", "context");
-		if (
-			isText(caller) &&
-			useCase.access !== undefined &&
-			at(useCase, "access", "context", caller) === undefined
-		) {
-			refuse(`the access of "${name}" would not fill "${caller}"`);
+		const callers = [
+			at(useCase, "options", "owner", "context"),
+			...Object.keys(objectAt(useCase, "context", "fields")),
+		];
+		for (const caller of callers) {
+			if (
+				isText(caller) &&
+				useCase.access !== undefined &&
+				at(useCase, "access", "context", caller) === undefined
+			) {
+				refuse(`the access of "${name}" would not fill "${caller}"`);
+			}
 		}
 	};
 
@@ -863,14 +992,8 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 					String(dependencies[String(call).split(".")[0] as string]),
 				),
 			);
-		const references = (value: unknown): string[] =>
-			isText(value)
-				? [value]
-				: isObject(value) || Array.isArray(value)
-					? Object.values(value).flatMap(references)
-					: [];
 		for (const step of stepsOf(useCase)) {
-			for (const text of references(step)) {
+			for (const text of textsIn(step)) {
 				const [, root = "", key = ""] =
 					/^\$([A-Za-z0-9]+)\.([A-Za-z0-9]+)/.exec(text) ?? [];
 				const entity = held.get(root);
@@ -902,39 +1025,84 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 		}
 	};
 
-	/** The declaration of the spec with what the card adds, and nothing it says changed. */
+	/**
+	 * `mine` with what `given` has and it has not. A value both have is the one
+	 * of the spec or the card is refused: a card changes nothing, whatever the
+	 * key. Only the lists of `GROWS` take more names.
+	 */
+	const grown = (
+		mine: unknown,
+		given: unknown,
+		name: string,
+		path: string,
+	): unknown => {
+		if (mine === undefined) return given;
+		if (given === undefined || equal(mine, given)) return mine;
+		if (isObject(mine) && isObject(given)) {
+			const all: Json = { ...mine };
+			for (const [key, value] of Object.entries(given)) {
+				const own = Object.hasOwn(mine, key) ? mine[key] : undefined;
+				all[key] = grown(own, value, name, `${path}.${key}`);
+			}
+			return all;
+		}
+		if (GROWS.has(path) && Array.isArray(mine) && Array.isArray(given)) {
+			return [...new Set([...mine, ...given])];
+		}
+		return refuse(
+			`"${name}" already says its "${path.split(".").slice(1).join(".")}"`,
+		);
+	};
+	/** `given` without the keys the spec has: for the values a card has only as an example. */
+	const missingIn = (mine: unknown, given: Json): Json =>
+		Object.fromEntries(
+			Object.entries(given).filter(
+				([key]) => !Object.hasOwn(isObject(mine) ? mine : {}, key),
+			),
+		);
+
+	/** The type the card gives a field the spec has: an enum or a declared property for a plain text, and nothing else. */
+	const refines = (entity: Json, field: string, to: unknown, card: Json) => {
+		const from = objectAt(entity, "fields")[field];
+		if (from !== "text" && from !== "string") return false;
+		const { sensitive } = entity;
+		if (Array.isArray(sensitive) && sensitive.includes(field)) return false;
+		if (isObject(to)) return equal(Object.keys(to), ["enum"]);
+		const property =
+			scope.get(String(to)) === undefined
+				? at(card, "properties", String(to))
+				: scope.get(String(to))?.spec;
+		return at(property, "base") === from;
+	};
+
+	/**
+	 * The declaration of the spec with what the card adds. Each key taken out of
+	 * `given` first is a value that is only an example in a card, so the one of
+	 * the spec stays and the rest of the card still holds.
+	 */
 	const complete = (
 		kind: Kind,
 		name: string,
 		given: Json,
 		mine: Json,
+		card: Json,
 	): Json => {
+		// The rule of the card is about its use, not about what it is.
 		if (kind === "property" || kind === "exception") return mine;
 		if (kind === "useCase") {
-			const { options, owner, access } = {
-				options: objectAt(given, "options"),
-				owner: at(mine, "options", "owner"),
-				access: mine.access,
-			};
-			if (opens(given) && !equal(given.access, access)) {
+			if (opens(given) && !equal(given.access, mine.access)) {
 				refuse(`who may call "${name}" is for the spec to say`);
 			}
-			// Its response key, its owner and its route are its own.
-			const extra = Object.entries(options).filter(
-				([key]) =>
-					!["as", "owner"].includes(key) &&
-					!Object.hasOwn(objectAt(mine, "options"), key),
-			);
-			if (extra.length > 0) {
-				return {
-					...mine,
-					options: {
-						...objectAt(mine, "options"),
-						...Object.fromEntries(extra),
-					},
-				};
+			const { as: _as, owner: _owner, ...options } = objectAt(given, "options");
+			const where = Array.isArray(options.where) ? options.where : [];
+			const owner = ownerKeyOf(mine);
+			if (owner !== undefined && where.includes(owner)) {
+				refuse(`"${owner}" is the owner, which a caller does not choose`);
 			}
-			if (ownerKeyOf(given) && owner === undefined) {
+			if (Object.keys(options).length > 0) {
+				return grown(mine, { options }, name, kind) as Json;
+			}
+			if (ownerKeyOf(given) && at(mine, "options", "owner") === undefined) {
 				refuse(
 					`"${name}" has no owner, and who may call it is for the spec to say`,
 				);
@@ -942,80 +1110,51 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			return mine;
 		}
 		if (kind === "command") {
-			const { context: _context, transaction, events, useCases } = given;
-			return {
-				...mine,
-				...(transaction === true ? { transaction } : {}),
-				...(events !== undefined && mine.events === undefined
-					? { events }
-					: {}),
-				useCases: {
-					...(isObject(useCases) ? useCases : {}),
-					...objectAt(mine, "useCases"),
-				},
-			};
+			const { context: _context, ...rest } = given;
+			return grown(mine, rest, name, kind) as Json;
 		}
 		if (kind === "output") {
 			const statuses = objectAt(given, "statuses");
 			if (Object.keys(statuses).length === 0) {
 				refuse(`"${name}" already has its sink, whose options are its own`);
 			}
-			return {
-				...mine,
-				statuses: { ...statuses, ...objectAt(mine, "statuses") },
-			};
+			const more = missingIn(mine.statuses, statuses);
+			return grown(mine, { statuses: more }, name, kind) as Json;
 		}
-		if (kind === "entity") {
-			const fields = objectAt(mine, "fields");
-			const change = mine.change ?? given.change;
-			const added: Json = {};
-			for (const [field, type] of Object.entries(objectAt(given, "fields"))) {
-				const has = Object.hasOwn(fields, field) ? fields[field] : undefined;
-				if (has === undefined) {
-					// A plain field of the example is there to show a shape.
-					if (type !== "text") added[field] = type;
-				} else if (!equal(has, type)) {
-					if (type === "text") continue;
-					const refines =
-						isText(has) &&
-						/^[a-z]+$/.test(has) &&
-						(!isText(type) || /^[A-Z]/.test(type));
-					if (!refines) refuse(`"${name}" already has a "${field}"`);
-					added[field] = type;
-				}
-			}
-			if (Array.isArray(given.change) && mine.change === undefined) {
-				const { keys } =
-					shapeOf(mine) ??
-					refuse(`the fields of "${name}" are not in the spec`);
-				for (const key of given.change) {
-					if (!keys.has(String(key))) refuseField(name, String(key));
-				}
-			}
-			const { fields: _fields, change: _change, ...rest } = given;
-			return {
-				...(mergeFragment(rest, mine) as Json),
-				fields: { ...fields, ...added },
-				...(change === undefined ? {} : { change }),
-			};
+		if (kind === "repository") {
+			// A list the spec leaves out is derived whole: one written in part would replace it.
+			const said = Object.entries(given).filter(
+				([key]) =>
+					(key !== "actions" && key !== "relations") || mine[key] !== undefined,
+			);
+			return grown(mine, Object.fromEntries(said), name, kind) as Json;
 		}
-		for (const key of ["deletion", "provider", "entity"]) {
-			if (
-				mine[key] !== undefined &&
-				given[key] !== undefined &&
-				!equal(mine[key], given[key])
-			) {
-				refuse(`"${name}" already says its "${key}"`);
+		if (kind !== "entity") return grown(mine, given, name, kind) as Json;
+		const fields = objectAt(mine, "fields");
+		const { fields: shown, change, ...rest } = given;
+		const added: Json = {};
+		for (const [field, type] of Object.entries(isObject(shown) ? shown : {})) {
+			// A plain field of the example is there to show a shape.
+			if (type === "text") continue;
+			const has = Object.hasOwn(fields, field) ? fields[field] : undefined;
+			if (equal(has, type)) continue;
+			if (has !== undefined && !refines(mine, field, type, card)) {
+				refuse(`"${name}" already has a "${field}"`);
+			}
+			added[field] = type;
+		}
+		if (Array.isArray(change) && mine.change === undefined) {
+			const { keys } =
+				shapeOf(mine) ?? refuse(`the fields of "${name}" are not in the spec`);
+			for (const key of change) {
+				if (!keys.has(String(key))) refuseField(name, String(key));
 			}
 		}
-		// A list the spec leaves out is derived whole: one written in part would replace it.
-		const added = Object.entries(given).filter(
-			([key]) =>
-				kind !== "repository" ||
-				(key !== "actions" && key !== "relations") ||
-				mine[key] !== undefined,
-		);
-		return mergeFragment(mine, Object.fromEntries(added)) as Json;
+		return {
+			...(grown(mine, rest, name, kind) as Json),
+			...(shown === undefined ? {} : { fields: { ...fields, ...added } }),
+			...(change === undefined || mine.change !== undefined ? {} : { change }),
+		};
 	};
 
 	/** Every declaration the card gives, as the spec would have it: the new ones, and its own completed. */
@@ -1046,7 +1185,7 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 						}
 						if (!found.own)
 							refuse(`"${name}" is declared in a spec it extends`);
-						return [name, complete(kind, name, declaration, found.spec)];
+						return [name, complete(kind, name, declaration, found.spec, given)];
 					}),
 				);
 			}
@@ -1164,6 +1303,7 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 	};
 
 	let tries = 0;
+	let attempts = 0;
 	const search = (
 		left: readonly string[],
 		chosen: ReadonlyMap<string, string>,
@@ -1177,12 +1317,13 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 				reason ||= `this spec has no repository for "${name}"`;
 			}
 			for (const other of open) {
+				if (tries >= TRIES || attempts >= ATTEMPTS) return undefined;
 				const found = search(rest, new Map([...chosen, [name, other]]));
 				if (found) return found;
 			}
 			return undefined;
 		}
-		if (tries >= TRIES) return undefined;
+		attempts++;
 		let made: ReturnType<typeof attempt>;
 		try {
 			made = attempt(chosen);

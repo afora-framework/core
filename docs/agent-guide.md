@@ -204,7 +204,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   per seat) or the use case goes in code; an asynchronous SQLite driver (libsql) goes through the driver's `db.transaction`, which the
   provider does not run one at a time, so hold a limit there as on Postgres and MySQL; DynamoDB has no transactions and refuses the flag.
   The validator warns about it: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`,
-  and not an `equals`/`notEquals` owner check against `$context`; a limit from `$context` counts) and then writes, held by a command without `transaction: true`, comes back in `warnings` beside `issues`
+  and not an `equals`/`notEquals` owner check against `$context`; a limit from `$context` counts) and then writes, itself or through a `call`, held by a command without `transaction: true`, comes back in `warnings` beside `issues`
   (`read_then_write_without_transaction`, path `commands.<Name>.useCases.<op>`); `valid` stays true and the spec is written. `events` is `"after-commit"` (default), `"manual"`, a policy of the catalog or `{ "import": "./events.ts#dispatch" }` (a handler);
   `onEventError` is an import and only with `after-commit`. The built-in policy `publishEvents` publishes each event (the entity masked) to a publisher:
   `{ "policy": "publishEvents", "options": { "publisher": "realtime", "topic": "posts/{id}", "events"?: [names], "handle"?: true, "onPublishError"?: "log" | "throw" } }`;
@@ -214,7 +214,8 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   on an entity (not a record), with `"emits": [names]` for the events its methods raise (`this.emit`); a name alone is an event with no handler, raised to be published. They are generated as `<Name>Events`, so no declaration may take that name. Defaults (`transaction: false`, `events: "after-commit"`, no tags) are not written.
 - `outputs`: `commands` are declared commands. Left out, the output serves every use case of the spec that no command holds, in derived
   commands by entity (`PostCommands.createPost`), and no declared command: read `notes`, where `served_without_access` is a use case
-  served with no `access`, so nothing checks who calls it (one that has a `route` is told when some use case declares an `access`). `afora_spec_read` with `derived: true` shows them. `statuses` maps an exception name (declared or exported by @afora/core) to a status from 400 to 599;
+  served with no `access`, so nothing checks who calls it: one note each when some use case declares an `access` or a sink has `auth`, else one on
+  the output. `"access": { "public": true }` says it is meant. Removing a declared command may publish the use cases it held. `afora_spec_read` with `derived: true` shows them. `statuses` maps an exception name (declared or exported by @afora/core) to a status from 400 to 599;
   `pipe` is transforms and, last, at most one sink, each `{ "transform" | "sink": name, "options"?: {...JSON} }` with a name from the `stages` of
   `afora_catalog` (`select`, `openapi`, plus the ones given to the server with `--stages`), or `{ "import": "./stages.ts#auth" }` for a stage written by hand.
 - `afora_extract` needs `imports` for `publishers.<key>`, `services.<name>` (one written by hand; a service of the catalog comes back as its `use`), `commands.<Name>.events` (a handler, not a policy), `commands.<Name>.onEventError` and `outputs.<Name>.pipe.<index>` (hand-written ones).
