@@ -55,7 +55,7 @@ export interface Receipt {
 	readonly masked?: readonly string[];
 	/** The warnings that remain, as `code at path`; their messages are in `warnings`. */
 	readonly warnings?: readonly string[];
-	/** What `afora_project` notes of the outputs, when it notes something. */
+	/** What `afora_project` notes of the outputs, and operations with no `owner` beside others of their entity that have one. */
 	readonly notes?: readonly string[];
 	/** `"done"`, or the one next step. */
 	readonly next: string;
@@ -66,6 +66,8 @@ export interface WriteOutcome {
 	readonly written: boolean;
 	/** Whether the spec, and the specs that extend it, have no issue. */
 	readonly valid: boolean;
+	/** The specs that extend the one written, whose code was generated before it. */
+	readonly dependents?: readonly string[];
 	/** What was generated; absent when no code was. */
 	readonly generated?: {
 		readonly spec: Spec;
@@ -161,7 +163,8 @@ function keysWith(
 			// A blueprint declared in place; a unique key is one of the entity's own.
 			if (flag === "sensitive" && isObject(field)) {
 				visit(field.fields, `${prefix}${key}.`);
-				for (const [, variant] of objects(field.variants))
+				const variants = isObject(field.variant) ? field.variant.of : undefined;
+				for (const [, variant] of objects(variants))
 					visit(variant.fields, `${prefix}${key}.`);
 			}
 		}
@@ -173,8 +176,15 @@ function keysWith(
 	return [...keys];
 }
 
-/** The one next step of a write, `"done"` when there is none. */
-function nextOf({ written, valid, generated }: WriteOutcome): string {
+/**
+ * The one next step of a write, `"done"` when there is none. `review` is
+ * whether a warning or a note asks for a decision: the step says when to
+ * stop, since what is meant stays in the receipt of every later write.
+ */
+function nextOf(
+	{ written, valid, generated, dependents = [] }: WriteOutcome,
+	review = false,
+): string {
 	if (!written) return "Fix the issues and write again: nothing was written.";
 	if (!generated) {
 		return "The spec was written and no code was generated: fix what `generation` says, then call afora_generate.";
@@ -189,24 +199,80 @@ function nextOf({ written, valid, generated }: WriteOutcome): string {
 	if (typecheck.diagnostics.length > 0) {
 		return "Fix the spec for the diagnostics in generation.typecheck, then write again.";
 	}
+	if (typecheck.uncovered) {
+		return "Include output.dir in the tsconfig.json of the project: its type check covered none of the generated files.";
+	}
 	if (typecheck.otherErrors > 0) {
 		return `Run tsc in the project: it reports ${typecheck.otherErrors} error(s) outside the generated files.`;
 	}
-	return "done";
+	const steps: string[] = [];
+	if (review) {
+		steps.push("fix or, if meant, leave each of `warnings` and `notes`");
+	}
+	if (dependents.length > 0) {
+		const calls = dependents.map((path) => JSON.stringify({ spec: path }));
+		steps.push(
+			`call afora_generate with ${calls.join(", then ")}, whose code is older than this spec`,
+		);
+	}
+	if (steps.length === 0) return "done";
+	const text = `${steps.join("; then ")}; then it is done.`;
+	return `${text[0]?.toUpperCase()}${text.slice(1)}`;
+}
+
+/** The use case an operation (`Command.operation`) runs: declared, or standard in place. */
+function useCaseOf(spec: Json, id: string): Json {
+	const [command, operation] = id.split(".") as [string, string];
+	const commands = isObject(spec.commands) ? spec.commands : {};
+	const useCases = isObject(spec.useCases) ? spec.useCases : {};
+	const held = isObject(commands[command])
+		? commands[command].useCases
+		: undefined;
+	const named = isObject(held) ? held[operation] : undefined;
+	const useCase = typeof named === "string" ? useCases[named] : named;
+	return isObject(useCase) ? useCase : {};
+}
+
+/** The standard use cases that take no `owner`, or not always. */
+const OWNERLESS = new Set(["login", "refresh", "logout"]);
+
+/**
+ * A note per entity some of whose standard operations declare an `owner`
+ * while others, that only ask for an authenticated caller, declare none. An
+ * operation that asks for scopes says who may call it, and is left out.
+ */
+function ownerNotes(spec: Json, routes: readonly ReceiptRoute[]): string[] {
+	const repositories = isObject(spec.repositories) ? spec.repositories : {};
+	const byEntity = new Map<
+		string,
+		{ owned: Set<string>; without: Set<string> }
+	>();
+	for (const { operation, access, owner } of routes) {
+		const { generic, repository } = useCaseOf(spec, operation);
+		if (typeof generic !== "string" || OWNERLESS.has(generic)) continue;
+		const stored =
+			typeof repository === "string" ? repositories[repository] : undefined;
+		if (!isObject(stored) || typeof stored.entity !== "string") continue;
+		const entity = byEntity.get(stored.entity) ?? {
+			owned: new Set(),
+			without: new Set(),
+		};
+		byEntity.set(stored.entity, entity);
+		if (owner !== undefined) entity.owned.add(operation);
+		else if (access === "authenticated") entity.without.add(operation);
+	}
+	return [...byEntity]
+		.filter(([, { owned, without }]) => owned.size > 0 && without.size > 0)
+		.map(
+			([entity, { owned, without }]) =>
+				`${entity}: ${[...without].join(", ")} declare(s) no "owner", and ${[...owned].join(", ")} do(es).`,
+		);
 }
 
 /** The operations the outputs of `view` serve, with what the spec declares of each. */
 function routesOf(spec: Json, view: ReturnType<typeof projectViewOfSpec>) {
-	const commands = isObject(spec.commands) ? spec.commands : {};
-	const useCases = isObject(spec.useCases) ? spec.useCases : {};
 	const ownerOf = (id: string): { owner?: string } => {
-		const [command, operation] = id.split(".") as [string, string];
-		const held = isObject(commands[command])
-			? commands[command].useCases
-			: undefined;
-		const named = isObject(held) ? held[operation] : undefined;
-		const useCase = typeof named === "string" ? useCases[named] : named;
-		const options = isObject(useCase) ? useCase.options : undefined;
+		const { options } = useCaseOf(spec, id);
 		const owner = isObject(options) ? options.owner : undefined;
 		if (!isObject(owner)) return {};
 		// Without `key`, the key of the `ownable` plugin.
@@ -238,8 +304,7 @@ function routesOf(spec: Json, view: ReturnType<typeof projectViewOfSpec>) {
  * that remain and the next step. Only `next` when no code was generated.
  */
 export function receiptOf(outcome: WriteOutcome): Receipt {
-	const next = nextOf(outcome);
-	if (!outcome.generated) return { next };
+	if (!outcome.generated) return { next: nextOf(outcome) };
 	const { extended, warnings } = outcome.generated;
 	const own = outcome.generated.spec as unknown as Json;
 	const spec = withInherited(outcome.generated.spec, extended);
@@ -251,10 +316,19 @@ export function receiptOf(outcome: WriteOutcome): Receipt {
 			served.has(name) ||
 			(isObject(own.commands) && Object.hasOwn(own.commands, name)),
 	);
-	const view = projectViewOfSpec({
-		...spec,
-		commands: Object.fromEntries(commands),
-	} as unknown as Spec);
+	const viewWith = (held: typeof commands) =>
+		projectViewOfSpec({
+			...spec,
+			commands: Object.fromEntries(held),
+		} as unknown as Spec);
+	const view = viewWith(commands);
+	const routes = routesOf(spec, view);
+	const owners = ownerNotes(spec, routes);
+	const notes = [...view.notes, ...owners];
+	// A command no output serves is only told: the notes of the served ones ask for a look.
+	const toReview =
+		warnings.length + owners.length > 0 ||
+		viewWith(commands.filter(([name]) => served.has(name))).notes.length > 0;
 	const properties = isObject(spec.properties) ? spec.properties : {};
 	const stored = new Set(
 		objects(spec.repositories).map(([, repository]) => repository.entity),
@@ -287,7 +361,7 @@ export function receiptOf(outcome: WriteOutcome): Receipt {
 			),
 	);
 	return {
-		routes: routesOf(spec, view),
+		routes,
 		transaction: Object.fromEntries(
 			commands.map(([name, command]) => [name, command.transaction === true]),
 		),
@@ -296,7 +370,7 @@ export function receiptOf(outcome: WriteOutcome): Receipt {
 		warnings: warnings.map(
 			(warning) => `${warning.code} at ${warning.path.join(".")}`,
 		),
-		...(view.notes.length > 0 ? { notes: view.notes } : {}),
-		next,
+		...(notes.length > 0 ? { notes } : {}),
+		next: nextOf(outcome, toReview),
 	};
 }

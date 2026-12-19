@@ -6,7 +6,7 @@
 
 - Tool results and the resources `afora://spec/schema` and `afora://catalog` are JSON with no indentation: by the estimate of the context budget, the schema goes from 39,796 to 18,296 tokens and the catalog from 8,700 to 6,007, and no field is lost (#464).
 - `afora_docs` with `name` answers the page as Markdown, with `name`, `title`, `section` and `type` in front matter, instead of a JSON object. A client that parsed that result as JSON reads the front matter now; the list and `search` are still JSON. In code mode, a tool that answers a text gives the code the text (#464).
-- `afora_spec_write` and `afora_spec_upsert` with `generate: true` answer a `receipt` beside `generation`: what the spec declares (routes with their access and owner, transactions, 409s of unique keys, masked keys), the warnings that remain and `next`, `"done"` or the one step left. The default of `generate` does not change. See [the README](packages/mcp/README.md#tools-in-detail) (#464).
+- `afora_spec_write` and `afora_spec_upsert` with `generate: true` answer a `receipt` beside `generation`: what the spec declares (routes with their access and owner, transactions, 409s of unique keys, masked keys), the warnings that remain and `next`, `"done"` or the step left, which asks for a look at the warnings and notes that remain. The `typecheck` of a generation says `uncovered: true` when the tsconfig includes none of the generated files. The default of `generate` does not change. See [the README](packages/mcp/README.md#tools-in-detail) (#464).
 
 ### `@afora/codegen`
 

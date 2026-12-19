@@ -3,6 +3,7 @@ import { ToolError } from "../extract";
 import { receiptOf } from "../receipt";
 import {
 	dependentIssues,
+	dependentsOf,
 	type Project,
 	type SpecFile,
 	validateInProject,
@@ -73,31 +74,27 @@ export async function withGeneration(
 			receipt: receiptOf({ written: false, valid: false }),
 		};
 	}
-	const valid = saved.valid === true;
-	try {
-		const { result, generated } = await generateSpecFile(project, {
-			spec: file.path,
-		});
-		return {
-			...saved,
-			generation: result,
-			receipt: receiptOf({
-				written: true,
-				valid,
-				...(generated ? { generated } : {}),
-			}),
-		};
-	} catch (error) {
+	const { result, generated } = await generateSpecFile(project, {
+		spec: file.path,
+	}).catch((error: unknown) => ({
 		// The spec was written: say why the generation failed, keep the write.
-		return {
-			...saved,
-			generation: {
-				generated: false,
-				error: error instanceof Error ? error.message : String(error),
-			},
-			receipt: receiptOf({ written: true, valid }),
-		};
-	}
+		result: {
+			generated: false,
+			error: error instanceof Error ? error.message : String(error),
+		},
+		generated: undefined,
+	}));
+	const dependents = await dependentsOf(project, file).catch(() => []);
+	return {
+		...saved,
+		generation: result,
+		receipt: receiptOf({
+			written: true,
+			valid: saved.valid === true,
+			dependents: dependents.map((dependent) => dependent.path),
+			...(generated ? { generated } : {}),
+		}),
+	};
 }
 
 /** The `generate` argument of the tools that write a spec. */

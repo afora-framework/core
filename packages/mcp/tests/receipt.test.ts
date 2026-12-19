@@ -161,6 +161,12 @@ describe("the receipt lists what the spec declares (#464)", () => {
 						old: "password[]?",
 						handles: "Handle[]",
 						profile: { fields: { code: { type: "Secret" } } },
+						method: {
+							variant: {
+								key: "kind",
+								of: { card: { fields: { pin: "password" } }, pix: "Pix" },
+							},
+						},
 					},
 					plugins: ["authenticatable"],
 				},
@@ -171,6 +177,7 @@ describe("the receipt lists what the spec declares (#464)", () => {
 		expect(given.masked).toEqual([
 			"User.old",
 			"User.profile.code",
+			"User.method.pin",
 			"User.password",
 			"Note.body",
 			"Card.pin",
@@ -288,6 +295,82 @@ describe("`next` is done only when there is nothing left to do (#464)", () => {
 	});
 });
 
+describe("`next` asks for a look at what the receipt reports (#464)", () => {
+	const REVIEW =
+		"Fix or, if meant, leave each of `warnings` and `notes`; then it is done.";
+	// biome-ignore lint/suspicious/noExplicitAny: a spec the tests change
+	const changed = (change: (spec: any) => void) => {
+		const spec = structuredClone(specAt("afora.json"));
+		change(spec);
+		return receipt(spec);
+	};
+
+	test("guarded operations with no auth in the output (#464)", () => {
+		const given = changed((spec) => {
+			delete spec.outputs.Api.pipe[0].options.auth;
+		});
+		expect(given.notes?.[0]).toContain('have no "auth"');
+		expect(given.next).toBe(REVIEW);
+	});
+
+	test("an operation that lost its access (#464)", () => {
+		const given = changed((spec) => {
+			delete spec.useCases.GetEvent.access;
+		});
+		expect(given.notes?.[0]).toContain("BoxOffice.getEvent declare no access");
+		expect(given.next).toBe(REVIEW);
+	});
+
+	test("a warning that remains (#464)", () => {
+		const given = receipt(ticketSalesSpec);
+		expect(given.warnings).toHaveLength(1);
+		expect(given.next).toBe(REVIEW);
+	});
+
+	test("an operation with no owner beside others of its entity that have one, unless it asks for scopes (#464)", () => {
+		const given = changed((spec) => {
+			delete spec.useCases.GetEvent.options.owner;
+		});
+		expect(given.notes).toEqual([
+			'Event: BoxOffice.getEvent declare(s) no "owner", and BoxOffice.createEvent, BoxOffice.updateEvent do(es).',
+		]);
+		expect(given.next).toBe(REVIEW);
+		const scoped = changed((spec) => {
+			delete spec.useCases.GetEvent.options.owner;
+			spec.useCases.GetEvent.access = { scopes: ["admin"] };
+		});
+		expect(scoped).not.toHaveProperty("notes");
+		expect(scoped.next).toBe("done");
+	});
+
+	test("a command no output serves is noted and is done (#464)", () => {
+		const given = changed((spec) => {
+			spec.outputs.Api.commands = ["BoxOffice"];
+		});
+		expect(given.notes?.[0]).toContain("No output serves");
+		expect(given.next).toBe("done");
+	});
+
+	test("the specs that extend the one written are generated next (#464)", () => {
+		const generated = {
+			spec: specAt("afora.json"),
+			extended: {},
+			warnings: [],
+			typecheck: CHECKED,
+		};
+		expect(
+			receiptOf({
+				written: true,
+				valid: true,
+				generated,
+				dependents: ["afora.json"],
+			}).next,
+		).toBe(
+			'Call afora_generate with {"spec":"afora.json"}, whose code is older than this spec; then it is done.',
+		);
+	});
+});
+
 describe("the receipt of a write (#464)", () => {
 	let opened: { dir: string; client: Connected }[] = [];
 	afterEach(async () => {
@@ -315,13 +398,48 @@ describe("the receipt of a write (#464)", () => {
 			generate: true,
 		});
 		expect(data.generation.typecheck.ok).toBe(true);
-		expect(data.receipt.next).toBe("done");
+		// The fixture checks a limit with no transaction: its warning remains.
+		expect(data.receipt.next).toStartWith("Fix or, if meant, leave");
 		expect(data.receipt.conflicts.unique).toEqual(["User.email"]);
 		const alone = await client.call("afora_generate", {
 			typecheck: false,
 		});
 		expect(alone.data).not.toHaveProperty("receipt");
 	}, 30_000);
+
+	test("a type check that covers no generated file, and a spec another one extends, are not done (#464)", async () => {
+		const lib = { version: 1, entities: { Note: { fields: { a: "text" } } } };
+		const other = { version: 1, entities: { Tag: { fields: { a: "text" } } } };
+		const client = await setup({
+			"afora.json": JSON.stringify({
+				version: 1,
+				extends: ["./lib/afora.json", "./src/lib/afora.json"],
+			}),
+			"lib/afora.json": JSON.stringify(lib),
+			"src/lib/afora.json": JSON.stringify(other),
+			"src/a.ts": "export {};\n",
+		});
+		// The tsconfig of the project includes src, and not lib/src.
+		const outside = await client.call("afora_spec_write", {
+			spec: lib,
+			path: "lib/afora.json",
+			generate: true,
+		});
+		expect(outside.data.generation.typecheck).toEqual({
+			...CHECKED,
+			uncovered: true,
+		});
+		expect(outside.data.receipt.next).toContain("Include output.dir");
+		const covered = await client.call("afora_spec_write", {
+			spec: other,
+			path: "src/lib/afora.json",
+			generate: true,
+		});
+		expect(covered.data.generation.typecheck).not.toHaveProperty("uncovered");
+		expect(covered.data.receipt.next).toBe(
+			'Call afora_generate with {"spec":"afora.json"}, whose code is older than this spec; then it is done.',
+		);
+	}, 60_000);
 
 	test("says the next step when nothing was written or the generation is refused (#464)", async () => {
 		const client = await setup({ "src/domain/index.ts": "export {};\n" });
