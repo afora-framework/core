@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_spec_write` and `afora_spec_upsert` apply the safe fixes of the issues and answer them under `repaired`. See the [root CHANGELOG](../../CHANGELOG.md) (#464).
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 - `afora_spec_write` and `afora_spec_upsert` refuse a `generate` that is not a boolean before they write, so the spec on disk stays as it was. See the [root CHANGELOG](../../CHANGELOG.md).
