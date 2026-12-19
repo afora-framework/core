@@ -8,6 +8,7 @@
 import { appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
+import Ajv from "ajv";
 import { baseParams, type ModelOptions } from "./claude.ts";
 import type { RecordedCall, ToolResult } from "./mcp.ts";
 import { type TranscriptEntry, usageReport, writeUsageJson } from "./usage.ts";
@@ -42,8 +43,74 @@ export interface LoopResult {
 	readonly stop: string;
 }
 
+/**
+ * Whether `error` is the SDK's failure to parse the JSON of a tool input, which
+ * ends the stream: the response is cut at the block that did not parse.
+ */
+export const isToolInputParseError = (error: unknown): error is Error =>
+	error instanceof Error &&
+	error.message.startsWith("Unable to parse tool parameter JSON");
+
+/**
+ * What the model is told when an input does not parse: the SDK's message
+ * without the JSON it echoes (the model wrote it and has it in its context).
+ */
+const parseMessage = (error: Error): string =>
+	error.message.split(". JSON: ")[0] ?? error.message;
+
+/**
+ * A check of the input of each tool against its input schema, by tool name,
+ * before the tool is called. A schema that does not compile is not checked
+ * here: the tool answers for its own input.
+ */
+export function inputCheckers(
+	tools: readonly Anthropic.Beta.BetaTool[],
+): Map<string, (input: unknown) => string | undefined> {
+	const ajv = new Ajv({ strict: false, allErrors: true });
+	const checkers = new Map<string, (input: unknown) => string | undefined>();
+	for (const tool of tools) {
+		try {
+			const { $schema: _, ...schema } = tool.input_schema as Record<
+				string,
+				unknown
+			>;
+			const validate = ajv.compile(schema);
+			checkers.set(tool.name, (input) =>
+				validate(input) ? undefined : ajv.errorsText(validate.errors),
+			);
+		} catch {}
+	}
+	return checkers;
+}
+
+/**
+ * The response the SDK had when a tool input did not parse: the blocks up to
+ * and including the one that did not (the last), its input empty in the
+ * block, and the id of that block. The API requires a tool_use block for each
+ * tool_result, so the loop answers the blocks it has.
+ */
+function cutAtParseError(
+	snapshot: Anthropic.Beta.BetaMessage | undefined,
+): { content: Anthropic.Beta.BetaContentBlock[]; badId: string } | undefined {
+	const blocks = snapshot?.content;
+	const last = blocks?.at(-1);
+	if (!blocks || last?.type !== "tool_use") return undefined;
+	const content = blocks.map((block) =>
+		block.type === "tool_use"
+			? {
+					type: "tool_use" as const,
+					id: block.id,
+					name: block.name,
+					input: block === last ? {} : block.input,
+				}
+			: block,
+	) as Anthropic.Beta.BetaContentBlock[];
+	return { content, badId: last.id };
+}
+
 export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 	const { client, options, system, tools, brief, maxTurns, dir, call } = input;
+	const checkers = inputCheckers(tools);
 	const calls: RecordedCall[] = [];
 	const entries: TranscriptEntry[] = [];
 	// the calls each execute_code made, by tool_use id (usage.json)
@@ -68,34 +135,56 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 				tools,
 				messages,
 			});
-			// what the stream reported before a failure: the request is billed all the same
-			let seen: { usage: Anthropic.Beta.BetaUsage; model: string } | undefined;
+			// what the stream reported before a failure: the request is billed all
+			// the same (the snapshot is the SDK's own, changed as the response streams)
+			let seen: Anthropic.Beta.BetaMessage | undefined;
 			if (typeof stream.on === "function") {
 				stream.on("streamEvent", (_event, snapshot) => {
-					seen = { usage: snapshot.usage, model: snapshot.model };
+					seen = snapshot;
 				});
 			}
 			let message: Anthropic.Beta.BetaMessage;
+			// the tool_use whose input did not parse, and what the model is told
+			const unparsed = new Map<string, string>();
 			try {
 				message = await stream.finalMessage();
 			} catch (error) {
-				if (seen) {
-					await log({
-						role: "assistant",
-						error: error instanceof Error ? error.message : String(error),
-						model: seen.model,
-						usage: seen.usage,
-					});
+				const cut = isToolInputParseError(error)
+					? cutAtParseError(seen)
+					: undefined;
+				if (!seen || !cut || !isToolInputParseError(error)) {
+					if (seen) {
+						await log({
+							role: "assistant",
+							error: error instanceof Error ? error.message : String(error),
+							model: seen.model,
+							usage: seen.usage,
+						});
+					}
+					throw error;
 				}
-				throw error;
+				// The stream ended at the block that did not parse: the response has
+				// no stop reason and nothing after that block, and its usage is what
+				// the stream had reported. Its tool_use blocks are answered below.
+				unparsed.set(cut.badId, parseMessage(error));
+				await log({
+					role: "assistant",
+					content: cut.content,
+					error: error.message,
+					model: seen.model,
+					usage: seen.usage,
+				});
+				message = { ...seen, content: cut.content, stop_reason: "tool_use" };
 			}
-			await log({
-				role: "assistant",
-				content: message.content,
-				stop_reason: message.stop_reason,
-				usage: message.usage,
-				model: message.model,
-			});
+			if (unparsed.size === 0) {
+				await log({
+					role: "assistant",
+					content: message.content,
+					stop_reason: message.stop_reason,
+					usage: message.usage,
+					model: message.model,
+				});
+			}
 			if (message.stop_reason === "refusal") {
 				stop = "refusal";
 				break;
@@ -118,6 +207,25 @@ export async function toolLoop(input: LoopInput): Promise<LoopResult> {
 			const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
 			for (const use of uses) {
 				const args = (use.input ?? {}) as Record<string, unknown>;
+				// an input that does not parse, or does not match the schema of its
+				// tool, never reaches the tool: the model is told, and goes on
+				const detail = unparsed.has(use.id)
+					? undefined
+					: checkers.get(use.name)?.(use.input ?? {});
+				const problem =
+					unparsed.get(use.id) ??
+					(detail
+						? `The input does not match the input schema of ${use.name}: ${detail}`
+						: undefined);
+				if (problem !== undefined) {
+					results.push({
+						type: "tool_result",
+						tool_use_id: use.id,
+						content: problem,
+						is_error: true,
+					});
+					continue;
+				}
 				const result = await call(use.name, args);
 				if (result.recorded) {
 					calls.push(...result.recorded);

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import { CURRENT_HARNESS } from "../eval/harness.ts";
 import { CURRENT_CHECKS } from "../eval/invariants.ts";
 import { USAGE_FILE, type Usage, type UsageReport } from "./usage.ts";
 
@@ -237,6 +238,6 @@ export async function writeRunJson(
 			: {};
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, harness: CURRENT_HARNESS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(context ? { context } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
 	);
 }

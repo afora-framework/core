@@ -4,6 +4,7 @@
 
 ### The agent-built evaluation
 
+- A tool input the model sent and the SDK could not parse used to end the run (#441). The loop of `examples/agent-built`, shared by both sides, now answers it with an error `tool_result` and goes on, and does the same for an input that does not match the input schema of its tool, which is then not called. A run that fails for another reason than the API keeps the hash of its transcript and its stop in its `run.json`. Each run records the version of the harness that made it (`"harness"`), shown as a column of `eval/RESULTS.md` next to the checks; a run that names none is shown as harness 1, and no published run was scored again.
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
 
 ## 27.1.0-rc.1 — 2026-12-15

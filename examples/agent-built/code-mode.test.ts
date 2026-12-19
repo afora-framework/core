@@ -452,10 +452,10 @@ describe("the plan and the results of code mode runs", () => {
 			run(3, "code", { modelCalls: 8, toolCalls: 30, codeModeProblems: 0 }),
 		]);
 		expect(markdown).toContain(
-			"| m | high | 2 | 2 | memory | afora | code | 27.1.0-rc.1 | 2 |",
+			"| m | high | 2 | 1 | 2 | memory | afora | code | 27.1.0-rc.1 | 2 |",
 		);
 		expect(markdown).toMatch(
-			/\| m \| high \| 2 \| 2 \| memory \| afora \| code \| 27\.1\.0-rc\.1 \| 2 \|[^\n]*\| 7 \| 35 \|\n/,
+			/\| m \| high \| 2 \| 1 \| 2 \| memory \| afora \| code \| 27\.1\.0-rc\.1 \| 2 \|[^\n]*\| 7 \| 35 \|\n/,
 		);
 		expect(markdown).toMatch(/\| afora \| c-2 \|[^\n]*\| 6 \| 40 \| 1 \|\n/);
 		expect(markdown).toMatch(/\| afora \| c-1 \|[^\n]*\| 30 \| 29 \| — \|\n/);

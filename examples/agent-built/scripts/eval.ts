@@ -24,6 +24,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import { CURRENT_HARNESS } from "../eval/harness.ts";
 import { holdsAll, writeResults } from "../eval/run.ts";
 import { buildBaselineRun } from "./build-baseline.ts";
 import { buildAgentRun, systemPrompt, toolsOf } from "./build-with-agent.ts";
@@ -31,6 +32,7 @@ import {
 	aforaVersion,
 	clientOrExit,
 	stampOf,
+	transcriptSha256,
 	usageFields,
 	usedSecret,
 } from "./claude.ts";
@@ -149,7 +151,8 @@ export const isApiError = (error: unknown): boolean =>
 
 /**
  * Adds `"error"` to the run.json of a run that failed for another reason than
- * the API, with the usage and cost of the requests it recorded before it did.
+ * the API, with the usage and cost of the requests it recorded before it did,
+ * the hash of its transcript and its stop (`error`, unless it recorded one).
  */
 async function markFailed(dir: string, reason: string): Promise<void> {
 	const file = join(dir, "run.json");
@@ -158,9 +161,10 @@ async function markFailed(dir: string, reason: string): Promise<void> {
 		json = JSON.parse(await readFile(file, "utf8"));
 	} catch {}
 	await mkdir(dir, { recursive: true });
+	const sha = await transcriptSha256(dir);
 	await writeFile(
 		file,
-		`${JSON.stringify({ ...json, ...(await usageFields(dir)), error: reason })}\n`,
+		`${JSON.stringify({ harness: CURRENT_HARNESS, stop: "error", ...json, ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)), error: reason })}\n`,
 	);
 }
 

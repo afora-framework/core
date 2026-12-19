@@ -998,10 +998,10 @@ describe("RESULTS.md", () => {
 		const markdown = resultsMarkdown(results);
 		expect(markdown).toContain("## Scripted runs");
 		expect(markdown).toContain(
-			"| m-a | high | 1 | 3 | sqlite | baseline | — | — | 2 | — | — | — | 2/2 (100%; 34%–100%) | 1/2 (50%; 9%–91%) |",
+			"| m-a | high | 1 | 1 | 3 | sqlite | baseline | — | — | 2 | — | — | — | 2/2 (100%; 34%–100%) | 1/2 (50%; 9%–91%) |",
 		);
 		expect(markdown).toContain(
-			"| m-a | high | 2 | 3 | sqlite | afora | full | unknown | 1 | — | — | — | 1/1 (100%; 21%–100%) |",
+			"| m-a | high | 2 | 1 | 3 | sqlite | afora | full | unknown | 1 | — | — | — | 1/1 (100%; 21%–100%) |",
 		);
 		expect(markdown).not.toContain("None yet");
 	});
@@ -1044,13 +1044,13 @@ describe("RESULTS.md", () => {
 		expect(formatDuration(undefined)).toBe("—");
 		const markdown = resultsMarkdown(results);
 		expect(markdown).toContain(
-			"| m | high | 2 | 2 | memory | afora | full | unknown | 2 | 1m 30s |",
+			"| m | high | 2 | 1 | 2 | memory | afora | full | unknown | 2 | 1m 30s |",
 		);
 		expect(markdown).toContain(
-			"| m | high | 2 | 2 | memory | afora | lean | unknown | 3 | 40s |",
+			"| m | high | 2 | 1 | 2 | memory | afora | lean | unknown | 3 | 40s |",
 		);
 		expect(markdown).toContain(
-			"| afora | d-5 | yes | m | high | 2 | 2 | memory | lean | unknown | — | — |",
+			"| afora | d-5 | yes | m | high | 2 | 1 | 2 | memory | lean | unknown | — | — |",
 		);
 	});
 
@@ -1106,17 +1106,17 @@ describe("RESULTS.md", () => {
 		]);
 		const markdown = resultsMarkdown(results);
 		expect(markdown).toContain(
-			"| m | high | 2 | 2 | memory | afora | full | 27.1.0-beta.5 | 3 | — | $0.350 | $0.700 |",
+			"| m | high | 2 | 1 | 2 | memory | afora | full | 27.1.0-beta.5 | 3 | — | $0.350 | $0.700 |",
 		);
 		expect(markdown).toContain(
-			"| m | high | 2 | 2 | memory | afora | full | 27.1.0-rc.1 | 1 | — | $0.200 | $0.200 |",
+			"| m | high | 2 | 1 | 2 | memory | afora | full | 27.1.0-rc.1 | 1 | — | $0.200 | $0.200 |",
 		);
 		expect(markdown).toContain("## Cost by tool");
 		expect(markdown).toContain(
-			"| m | high | 2 | 2 | memory | afora | full | 27.1.0-beta.5 | afora_docs | 3 | $0.030 | $0.090 |",
+			"| m | high | 2 | 1 | 2 | memory | afora | full | 27.1.0-beta.5 | afora_docs | 3 | $0.030 | $0.090 |",
 		);
 		expect(markdown).toContain(
-			"| afora | v-3 | yes | m | high | 2 | 2 | memory | full | 27.1.0-beta.5 | — | — |",
+			"| afora | v-3 | yes | m | high | 2 | 1 | 2 | memory | full | 27.1.0-beta.5 | — | — |",
 		);
 		expect(resultsMarkdown([run(7, undefined)])).toContain(
 			"None: no scripted run records its usage.",
@@ -1452,4 +1452,203 @@ describe("failures of the harness", () => {
 		expect(result.error).toBe("The evaluation timed out after 3 seconds.");
 		expect(Object.values(result.passed).every((ok) => ok === false)).toBe(true);
 	}, 30_000);
+});
+
+describe("a tool input that does not reach a tool (#441)", () => {
+	const root = resolve(".tmp/test-441");
+	const job = {
+		side: "baseline" as const,
+		model: "claude-sonnet-5-5",
+		brief: 2 as const,
+		db: "memory" as const,
+		index: 1,
+	};
+	const plan = { effort: "high" as const, maxTurns: 6 };
+	const usage = (output: number) => ({
+		input_tokens: 10,
+		output_tokens: output,
+		cache_creation_input_tokens: 0,
+		cache_read_input_tokens: 0,
+	});
+	const toolUse = (id: string, name: string, input: unknown) => ({
+		type: "tool_use",
+		id,
+		name,
+		input,
+	});
+	type Step =
+		| { message: unknown }
+		| { snapshot: unknown; error: Error }
+		| { fail: Error };
+	/** A client that answers each request with the next step, and keeps the messages it was sent. */
+	function scripted(steps: Step[]) {
+		const sent: unknown[][] = [];
+		const client = {
+			beta: {
+				messages: {
+					stream: (params: { messages: unknown[] }) => {
+						sent.push(structuredClone(params.messages));
+						const step = steps.shift() as Step;
+						const listeners: ((event: unknown, snapshot: unknown) => void)[] =
+							[];
+						return {
+							on: (
+								event: string,
+								listener: (e: unknown, s: unknown) => void,
+							) => {
+								if (event === "streamEvent") listeners.push(listener);
+							},
+							finalMessage: async () => {
+								if ("message" in step) return step.message;
+								if ("snapshot" in step) {
+									for (const listener of listeners) {
+										listener({ type: "content_block_delta" }, step.snapshot);
+									}
+									throw step.error;
+								}
+								throw step.fail;
+							},
+						};
+					},
+				},
+			},
+		} as unknown as Parameters<typeof makeRun>[0];
+		return { client, sent };
+	}
+	const parseError = new Anthropic.AnthropicError(
+		'Unable to parse tool parameter JSON from model. Please retry your request or adjust your prompt. Error: SyntaxError: JSON Parse error: Expected \'}\'.. JSON: {"path": "app.ts", "content": ',
+	);
+	const done = {
+		message: {
+			content: [{ type: "text", text: "Done." }],
+			stop_reason: "end_turn",
+			usage: usage(5),
+			model: "claude-sonnet-5-5",
+		},
+	};
+
+	test("an input that does not parse is answered with an error tool_result and the run goes on (#441)", async () => {
+		await rm(root, { recursive: true, force: true });
+		const { client, sent } = scripted([
+			{
+				snapshot: {
+					model: "claude-sonnet-5-5",
+					usage: usage(1),
+					content: [
+						toolUse("t1", "list_files", {}),
+						toolUse("t2", "write_file", {}),
+					],
+				},
+				error: parseError,
+			},
+			done,
+		]);
+		const outcome = await makeRun(client, plan, job, "parse", {
+			root,
+			backoffMs: 1,
+		});
+		expect(outcome).toContain("stopped on end_turn");
+		// the second request holds the assistant message and a tool_result for each tool_use
+		const second = sent[1] as { role: string; content: unknown[] }[];
+		const asked = (second.at(-2)?.content ?? []) as { id?: string }[];
+		expect(asked.map((block) => block.id)).toEqual(["t1", "t2"]);
+		const results = second.at(-1)?.content as {
+			tool_use_id: string;
+			is_error?: boolean;
+			content: string;
+		}[];
+		expect(results.map((r) => r.tool_use_id)).toEqual(["t1", "t2"]);
+		expect(results[0]?.is_error).toBeUndefined();
+		expect(results[1]?.is_error).toBe(true);
+		expect(results[1]?.content).toContain("Unable to parse tool parameter");
+		const dir = join(root, "baseline/runs/parse");
+		// only the call that reached a tool is a call of the run
+		const calls = JSON.parse(
+			await readFile(join(dir, "tool-calls.json"), "utf8"),
+		);
+		expect(calls.map((c: { tool: string }) => c.tool)).toEqual(["list_files"]);
+		// the request that failed to parse is billed all the same
+		const report = JSON.parse(await readFile(join(dir, "usage.json"), "utf8"));
+		expect(report.usage.requests).toBe(2);
+		const run = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+		expect(run.error).toBeUndefined();
+		expect(run.harness).toBe(2);
+	});
+
+	test("an input that does not match the input schema of its tool is not run, and is answered the same way (#441)", async () => {
+		await rm(root, { recursive: true, force: true });
+		const { client, sent } = scripted([
+			{
+				message: {
+					content: [toolUse("t1", "read_file", { path: 5 })],
+					stop_reason: "tool_use",
+					usage: usage(3),
+					model: "claude-sonnet-5-5",
+				},
+			},
+			done,
+		]);
+		await makeRun(client, plan, job, "schema", { root, backoffMs: 1 });
+		const results = (sent[1] as { content: unknown[] }[]).at(-1)?.content as {
+			is_error?: boolean;
+			content: string;
+		}[];
+		expect(results[0]?.is_error).toBe(true);
+		expect(results[0]?.content).toContain("input schema");
+		const calls = JSON.parse(
+			await readFile(
+				join(root, "baseline/runs/schema/tool-calls.json"),
+				"utf8",
+			),
+		);
+		expect(calls).toEqual([]);
+	});
+
+	test("a run that fails for another reason than the API keeps the hash of its transcript and its stop (#441)", async () => {
+		await rm(root, { recursive: true, force: true });
+		const { client } = scripted([
+			{
+				message: {
+					content: [toolUse("t1", "list_files", {})],
+					stop_reason: "tool_use",
+					usage: usage(3),
+					model: "claude-sonnet-5-5",
+				},
+			},
+			{ fail: new TypeError("the harness broke") },
+		]);
+		await makeRun(client, plan, job, "failed", { root, backoffMs: 1 });
+		const dir = join(root, "baseline/runs/failed");
+		const run = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+		expect(run.error).toBe("the harness broke");
+		expect(run.stop).toBe("error");
+		expect(run.transcriptSha256).toBe(
+			new Bun.CryptoHasher("sha256")
+				.update(await readFile(join(dir, "transcript.jsonl")))
+				.digest("hex"),
+		);
+	});
+
+	test("runs with no harness version are shown as the earlier harness, and never share a row with the current one (#441)", async () => {
+		const base = {
+			implementation: "afora" as const,
+			scripted: true,
+			model: "m",
+			effort: "high",
+			checksVersion: 2 as const,
+			brief: 2 as const,
+			db: "memory" as const,
+			checks: [],
+			passed: {},
+		};
+		const results: RunResult[] = [
+			{ ...base, run: "old" },
+			{ ...base, run: "new", harnessVersion: 2 },
+		];
+		expect(groupsOf(results).map((g) => g.harnessVersion)).toEqual([1, 2]);
+		expect(resultsMarkdown(results)).toContain("| Harness |");
+		expect(await metaOf(resolve("runs/claude-code-2"))).toMatchObject({
+			harnessVersion: 1,
+		});
+	});
 });
