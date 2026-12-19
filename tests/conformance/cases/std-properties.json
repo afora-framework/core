@@ -1,0 +1,1107 @@
+{
+	"$schema": "../case.schema.json",
+	"format": 1,
+	"group": "std-properties",
+	"description": "Each Std property of a spec, through a blueprint with one field named value: a valid value (with what it normalizes to) and an invalid one.",
+	"cases": [
+		{
+			"id": "std/id/uuid-v7",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IdBox",
+			"input": {
+				"value": "019b0000-0000-7000-8000-000000000000"
+			},
+			"expect": {
+				"value": {
+					"value": "019b0000-0000-7000-8000-000000000000"
+				}
+			}
+		},
+		{
+			"id": "std/id/not-a-uuid",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IdBox",
+			"input": {
+				"value": "abc"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/id/number",
+			"description": "A property checks the type first: a wrong type is invalid_value.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IdBox",
+			"input": {
+				"value": 7
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/slug/normalizes",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "SlugBox",
+			"input": {
+				"value": "Hello World"
+			},
+			"expect": {
+				"value": {
+					"value": "hello-world"
+				}
+			}
+		},
+		{
+			"id": "std/slug/empty",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "SlugBox",
+			"input": {
+				"value": ""
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/slug/number",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "SlugBox",
+			"input": {
+				"value": 1
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/email/trims-and-lowercases",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "EmailBox",
+			"input": {
+				"value": "  Ana@Example.COM "
+			},
+			"expect": {
+				"value": {
+					"value": "ana@example.com"
+				}
+			}
+		},
+		{
+			"id": "std/email/no-at",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "EmailBox",
+			"input": {
+				"value": "ana.example.com"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/email/null",
+			"description": "null is a value, not an absent key.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "EmailBox",
+			"input": {
+				"value": null
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/phone/e164",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "PhoneBox",
+			"input": {
+				"value": "+5511999999999"
+			},
+			"expect": {
+				"value": {
+					"value": "+5511999999999"
+				}
+			}
+		},
+		{
+			"id": "std/phone/letters",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "PhoneBox",
+			"input": {
+				"value": "call me"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/url/https",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "UrlBox",
+			"input": {
+				"value": "https://example.com/a?b=1"
+			},
+			"expect": {
+				"value": {
+					"value": "https://example.com/a?b=1"
+				}
+			}
+		},
+		{
+			"id": "std/url/no-scheme",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "UrlBox",
+			"input": {
+				"value": "example.com"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/ip/v4",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IpBox",
+			"input": {
+				"value": "10.0.0.1"
+			},
+			"expect": {
+				"value": {
+					"value": "10.0.0.1"
+				}
+			}
+		},
+		{
+			"id": "std/ip/v6",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IpBox",
+			"input": {
+				"value": "::1"
+			},
+			"expect": {
+				"value": {
+					"value": "::1"
+				}
+			}
+		},
+		{
+			"id": "std/ip/invalid",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IpBox",
+			"input": {
+				"value": "999.1.1.1"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/password/accepts-a-hash",
+			"description": "ctx.password holds a hash: the plain password is hashed before it gets here.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "PasswordBox",
+			"input": {
+				"value": "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$RdescudvJCsgt3ub+b+dWRWJTmaaJObG"
+			},
+			"expect": {
+				"value": {
+					"value": "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$RdescudvJCsgt3ub+b+dWRWJTmaaJObG"
+				}
+			}
+		},
+		{
+			"id": "std/password/rejects-a-plain-password",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "PasswordBox",
+			"input": {
+				"value": "Secret@123"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/id/uuid-v4",
+			"description": "Only a UUID v7 is an id: a v4 is rejected.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IdBox",
+			"input": {
+				"value": "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/id/uppercase-v7-is-lowercased",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IdBox",
+			"input": {
+				"value": "019B0000-0000-7000-8000-00000000000A"
+			},
+			"expect": {
+				"value": {
+					"value": "019b0000-0000-7000-8000-00000000000a"
+				}
+			}
+		},
+		{
+			"id": "std/with-min-max/counts-code-points-not-utf16-units",
+			"description": "Four code points, eight UTF-16 units: max 4 holds.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedTextBox",
+			"input": {
+				"value": "😀😀😀😀"
+			},
+			"expect": {
+				"value": {
+					"value": "😀😀😀😀"
+				}
+			}
+		},
+		{
+			"id": "std/with-min-max/counts-code-points-too-many",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedTextBox",
+			"input": {
+				"value": "😀😀😀😀😀"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/with-min-max/one-code-point-is-too-short",
+			"description": "One code point, two UTF-16 units: min 2 does not hold.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedTextBox",
+			"input": {
+				"value": "😀"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/with-min-max/counts-code-points-not-graphemes",
+			"description": "e and a combining accent: one grapheme, two code points, so min 2 holds.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedTextBox",
+			"input": {
+				"value": "é"
+			},
+			"expect": {
+				"value": {
+					"value": "é"
+				}
+			}
+		},
+		{
+			"id": "std/slug/folds-accents",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "SlugBox",
+			"input": {
+				"value": "Olá Mundo!"
+			},
+			"expect": {
+				"value": {
+					"value": "ola-mundo"
+				}
+			}
+		},
+		{
+			"id": "std/slug/folds-several-accents",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "SlugBox",
+			"input": {
+				"value": "Ünïcödé  Crème"
+			},
+			"expect": {
+				"value": {
+					"value": "unicode-creme"
+				}
+			}
+		},
+		{
+			"id": "std/slug/nothing-left-after-folding",
+			"description": "A value with no letter or digit of the Latin alphabet gives an empty slug, which is rejected.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "SlugBox",
+			"input": {
+				"value": "日本語"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/string/keeps-spaces",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "StringBox",
+			"input": {
+				"value": "  a b  "
+			},
+			"expect": {
+				"value": {
+					"value": "  a b  "
+				}
+			}
+		},
+		{
+			"id": "std/string/empty-is-valid",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "StringBox",
+			"input": {
+				"value": ""
+			},
+			"expect": {
+				"value": {
+					"value": ""
+				}
+			}
+		},
+		{
+			"id": "std/string/number",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "StringBox",
+			"input": {
+				"value": 1
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/text/trims",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "TextBox",
+			"input": {
+				"value": "  a b  "
+			},
+			"expect": {
+				"value": {
+					"value": "a b"
+				}
+			}
+		},
+		{
+			"id": "std/text/empty",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "TextBox",
+			"input": {
+				"value": ""
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/text/blank",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "TextBox",
+			"input": {
+				"value": "   "
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/number/decimal",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "NumberBox",
+			"input": {
+				"value": 1.5
+			},
+			"expect": {
+				"value": {
+					"value": 1.5
+				}
+			}
+		},
+		{
+			"id": "std/number/string",
+			"description": "No coercion: a string is not a number.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "NumberBox",
+			"input": {
+				"value": "1"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/integer/whole",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IntegerBox",
+			"input": {
+				"value": 3
+			},
+			"expect": {
+				"value": {
+					"value": 3
+				}
+			}
+		},
+		{
+			"id": "std/integer/decimal",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "IntegerBox",
+			"input": {
+				"value": 1.5
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/boolean/true",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BooleanBox",
+			"input": {
+				"value": true
+			},
+			"expect": {
+				"value": {
+					"value": true
+				}
+			}
+		},
+		{
+			"id": "std/boolean/string",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BooleanBox",
+			"input": {
+				"value": "true"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/date/day",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "DateBox",
+			"input": {
+				"value": "2026-12-19"
+			},
+			"expect": {
+				"value": {
+					"value": "2026-12-19"
+				}
+			}
+		},
+		{
+			"id": "std/date/with-time",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "DateBox",
+			"input": {
+				"value": "2026-12-19T10:00:00Z"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/date/impossible",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "DateBox",
+			"input": {
+				"value": "2026-02-30"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/dateTime/utc",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "DateTimeBox",
+			"input": {
+				"value": "2026-12-19T10:00:00Z"
+			},
+			"expect": {
+				"value": {
+					"value": "2026-12-19T10:00:00Z"
+				}
+			}
+		},
+		{
+			"id": "std/dateTime/offset",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "DateTimeBox",
+			"input": {
+				"value": "2026-12-19T10:00:00-03:00"
+			},
+			"expect": {
+				"value": {
+					"value": "2026-12-19T10:00:00-03:00"
+				}
+			}
+		},
+		{
+			"id": "std/dateTime/day-only",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "DateTimeBox",
+			"input": {
+				"value": "2026-12-19"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/createdAt/utc",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "CreatedAtBox",
+			"input": {
+				"value": "2026-12-19T10:00:00Z"
+			},
+			"expect": {
+				"value": {
+					"value": "2026-12-19T10:00:00Z"
+				}
+			}
+		},
+		{
+			"id": "std/createdAt/not-a-date",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "CreatedAtBox",
+			"input": {
+				"value": "yesterday"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/updatedAt/utc",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "UpdatedAtBox",
+			"input": {
+				"value": "2026-12-19T10:00:00Z"
+			},
+			"expect": {
+				"value": {
+					"value": "2026-12-19T10:00:00Z"
+				}
+			}
+		},
+		{
+			"id": "std/updatedAt/number",
+			"description": "Epoch milliseconds are not a date on the wire.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "UpdatedAtBox",
+			"input": {
+				"value": 1766138400000
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/deletedAt/utc",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "DeletedAtBox",
+			"input": {
+				"value": "2026-12-19T10:00:00Z"
+			},
+			"expect": {
+				"value": {
+					"value": "2026-12-19T10:00:00Z"
+				}
+			}
+		},
+		{
+			"id": "std/deletedAt/not-a-date",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "DeletedAtBox",
+			"input": {
+				"value": "never"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/json/object",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "JsonBox",
+			"input": {
+				"value": {
+					"a": [
+						1,
+						{
+							"b": null
+						}
+					]
+				}
+			},
+			"expect": {
+				"value": {
+					"value": {
+						"a": [
+							1,
+							{
+								"b": null
+							}
+						]
+					}
+				}
+			}
+		},
+		{
+			"id": "std/json/required",
+			"description": "Any JSON value is valid, null included; only an absent key is not.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "JsonBox",
+			"input": {},
+			"expect": {
+				"issues": [
+					{
+						"code": "required",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/json/null",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "JsonBox",
+			"input": {
+				"value": null
+			},
+			"expect": {
+				"value": {
+					"value": null
+				}
+			}
+		},
+		{
+			"id": "std/with-min-max/inside",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedTextBox",
+			"input": {
+				"value": "abc"
+			},
+			"expect": {
+				"value": {
+					"value": "abc"
+				}
+			}
+		},
+		{
+			"id": "std/with-min-max/too-short",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedTextBox",
+			"input": {
+				"value": "a"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/with-min-max/too-long",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedTextBox",
+			"input": {
+				"value": "abcde"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/with-min-max/integer-at-bound",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedIntegerBox",
+			"input": {
+				"value": 10
+			},
+			"expect": {
+				"value": {
+					"value": 10
+				}
+			}
+		},
+		{
+			"id": "std/with-min-max/integer-over",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "BoundedIntegerBox",
+			"input": {
+				"value": 11
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/enum/member",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "EnumBox",
+			"input": {
+				"value": "draft"
+			},
+			"expect": {
+				"value": {
+					"value": "draft"
+				}
+			}
+		},
+		{
+			"id": "std/enum/not-a-member",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "EnumBox",
+			"input": {
+				"value": "archived"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/money/minor-units",
+			"description": "An amount in one currency is an integer of minor units.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "MoneyBox",
+			"input": {
+				"value": 1999
+			},
+			"expect": {
+				"value": {
+					"value": 1999
+				}
+			}
+		},
+		{
+			"id": "std/money/negative",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "MoneyBox",
+			"input": {
+				"value": -1
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/money/decimal",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "MoneyBox",
+			"input": {
+				"value": 19.99
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_value",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/required/missing-key",
+			"description": "An absent key and an undefined value are the same: the key is omitted from the input.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "EmailBox",
+			"input": {},
+			"expect": {
+				"issues": [
+					{
+						"code": "required",
+						"path": ["value"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/undeclared-key/extra",
+			"description": "The value is rejected, not trimmed.",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "EmailBox",
+			"input": {
+				"value": "ana@example.com",
+				"role": "admin"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "undeclared_key",
+						"path": ["role"]
+					}
+				]
+			}
+		},
+		{
+			"id": "std/invalid-type/not-an-object",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "EmailBox",
+			"input": "x",
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_type",
+						"path": []
+					}
+				]
+			}
+		},
+		{
+			"id": "std/invalid-type/array",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "EmailBox",
+			"input": [],
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_type",
+						"path": []
+					}
+				]
+			}
+		},
+		{
+			"id": "std/invalid-type/null",
+			"specFile": "specs/std.afora.json",
+			"operation": "parse",
+			"target": "EmailBox",
+			"input": null,
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_type",
+						"path": []
+					}
+				]
+			}
+		}
+	]
+}
