@@ -68,7 +68,7 @@ export const aforaSpecUpsertTool: ToolDefinition = {
 			[collection]: { ...(existing ?? {}), [name]: declaration },
 		} as unknown as Spec;
 		const saved = await saveIfValid(project, file, next, {
-			action: existing && name in existing ? "replaced" : "added",
+			action: existing && Object.hasOwn(existing, name) ? "replaced" : "added",
 			kind,
 			name,
 			...(source === "app"

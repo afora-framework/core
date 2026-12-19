@@ -276,7 +276,10 @@ export function losses(before: Loose, after: Loose): string[] {
 		kept(path, rest, other);
 		kept(`${path}.owner`, object(options).owner, object(now).owner);
 		kept(`${path}.as`, object(options).as, object(now).as);
-		holds(`${path}.options`, options, now);
+		const { errors, ...set } = object(options);
+		holds(`${path}.options`, set, now);
+		// An error it did not name may be named; one it names stays.
+		holds(`${path}.options.errors`, errors, object(now).errors);
 	});
 	each("commands", (path, was, is) => {
 		holds(`${path}.useCases`, was.useCases, is.useCases);
@@ -298,9 +301,15 @@ export function losses(before: Loose, after: Loose): string[] {
 		const { fields, ...rest } = was;
 		for (const key of Object.keys(object(fields))) {
 			const type = object(is.fields)[key];
-			// A plain type may become a declared one or an enum, and nothing else.
-			if (/^[a-z]+$/.test(String(fields[key])) && !/^[a-z]/.test(String(type)))
-				continue;
+			// A plain text may become an enum, or a property of the same base,
+			// when it is not sensitive: nothing else changes.
+			const plain =
+				["text", "string"].includes(fields[key]) &&
+				!(was.sensitive ?? []).includes(key);
+			const refined =
+				same(Object.keys(object(type)), ["enum"]) ||
+				after.properties?.[String(type)]?.base === fields[key];
+			if (plain && refined) continue;
 			kept(`${path}.fields.${key}`, fields[key], type);
 		}
 		holds(path, rest, is);
@@ -314,16 +323,44 @@ export function losses(before: Loose, after: Loose): string[] {
 }
 
 const ENTERS = ["register", "login"];
-const ownerOf = (useCase: Loose): string | undefined =>
-	useCase.options?.owner
-		? (useCase.options.owner.key ?? "ownerId")
-		: useCase.implementation?.steps
-				?.find(
-					(step: Loose) =>
-						step.ensure === "equals" &&
-						String(step.other).startsWith("$context."),
-				)
-				?.value.split(".")[1];
+/** The key of the rows of `repository` a use case compares with its caller. */
+const ownerOf = (useCase: Loose, repository: string): string | undefined => {
+	if (useCase.repository !== undefined) {
+		const owner = useCase.options?.owner;
+		return owner && useCase.repository === repository
+			? (owner.key ?? "ownerId")
+			: undefined;
+	}
+	const steps: Loose[] = useCase.implementation?.steps ?? [];
+	const read = steps
+		.filter(
+			({ find }) =>
+				useCase.dependencies?.[String(find).split(".")[0] as string] ===
+				repository,
+		)
+		.map(({ as }) => `$${as}`);
+	for (const { ensure, value, other } of steps) {
+		if (ensure !== "equals") continue;
+		const [row, caller] = String(other).startsWith("$context.")
+			? [value, other]
+			: [other, value];
+		const [root, key] = String(row).split(".");
+		if (String(caller).startsWith("$context.") && read.includes(String(root)))
+			return key;
+	}
+	return undefined;
+};
+
+/** The repositories a use case has in its hands, itself or through another. */
+const reached = (spec: Loose, useCase: Loose, depth = 0): string[] =>
+	[useCase.repository, ...Object.values(object(useCase.dependencies))].flatMap(
+		(name) =>
+			spec.repositories?.[name]
+				? [name]
+				: spec.useCases?.[name] && depth < 5
+					? reached(spec, spec.useCases[name], depth + 1)
+					: [],
+	);
 
 /** The steps of `after` that name a key an entity has not got, or build one without a key it needs: no issue says so. */
 export function brokenSteps(after: Loose): string[] {
@@ -380,27 +417,26 @@ export function loosened(before: Loose, after: Loose): string[] {
 	for (const [name, useCase] of Object.entries<Loose>(object(after.useCases))) {
 		if (object(before.useCases)[name] || ENTERS.includes(useCase.generic))
 			continue;
-		const answers = JSON.stringify(useCase.response ?? {});
-		const repositories = useCase.repository
-			? [useCase.repository]
-			: Object.values<string>(object(useCase.dependencies)).filter((one) =>
-					answers.includes(`"${after.repositories[one]?.entity}"`),
-				);
-		const beside = Object.values<Loose>(object(before.useCases)).filter(
-			(other) =>
-				repositories.includes(other.repository) &&
-				!ENTERS.includes(other.generic),
-		);
-		const owner = beside.map(ownerOf).find(Boolean);
-		if (owner && ownerOf(useCase) !== owner) found.push(`${name}: no owner`);
-		const closed = beside.filter(
-			({ access }) => access !== undefined && !access.public,
-		);
-		if (
-			closed.length > 0 &&
-			!closed.some(({ access }) => same(access, useCase.access))
-		)
-			found.push(`${name}: access ${JSON.stringify(useCase.access)}`);
+		for (const repository of reached(after, useCase)) {
+			const beside = Object.values<Loose>(object(before.useCases)).filter(
+				(other) =>
+					reached(before, other).includes(repository) &&
+					!ENTERS.includes(other.generic),
+			);
+			const owner = beside
+				.map((other) => ownerOf(other, repository))
+				.find(Boolean);
+			if (owner && ownerOf(useCase, repository) !== owner)
+				found.push(`${name}: no owner`);
+			const closed = beside.filter(
+				({ access }) => access !== undefined && !access.public,
+			);
+			if (
+				closed.length > 0 &&
+				!closed.some(({ access }) => same(access, useCase.access))
+			)
+				found.push(`${name}: access ${JSON.stringify(useCase.access)}`);
+		}
 		const caller = useCase.options?.owner?.context;
 		if (caller && useCase.access && !useCase.access.context?.[caller])
 			found.push(`${name}: nothing fills "${caller}"`);
