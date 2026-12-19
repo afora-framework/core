@@ -157,7 +157,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `delivery_conflict`                   | The spec and one it extends, or two it extends, declare `delivery`: an application has one.                               |
 | `event_error_requires_after_commit`   | `onEventError` is set on a command whose `events` is not the `"after-commit"` policy.                                     |
-| `invalid_delivery`                    | `delivery` is not `{ provider?, retention? }`, or its `retention` is not a duration of at least one day.                  |
+| `invalid_delivery`                    | `delivery` is not `{ provider?, retention?, queues? }`, its `retention` is not a duration of at least one day, a queue has no name or a `concurrency` that is not a whole number of at least 1, or a command that stores deliveries uses repositories on another provider. |
 | `invalid_event_policy_options`        | The `options` of an event policy are not a JSON object, or the policy refuses them; the message carries the reason.       |
 | `invalid_events`                      | The `events` of a command are not `"after-commit"`, `"manual"`, `{ "policy", "options"? }` or an import; the `events` of an entity are not `{ onCreate?, onUpdate?, onDelete?, emits? }` of event names, or a cycle lists none. |
 | `invalid_operation`                   | An operation name in `useCases` is not an identifier.                                                                     |

@@ -81,15 +81,12 @@ export interface PublishedEvent {
  */
 export interface IEventPublisher {
 	/**
-	 * `delivery` is given when the event comes from a stored delivery (see
-	 * `outboxEvents`): the same event may then arrive more than once, with the
-	 * same `id`.
+	 * An event that comes from a stored delivery (see `outboxEvents`) may
+	 * arrive more than once: it is given with a third argument, a
+	 * `PublishedDelivery` whose `id` is the same each time. Declare
+	 * `delivery?: PublishedDelivery` to read it.
 	 */
-	publish(
-		topic: string,
-		event: PublishedEvent,
-		delivery?: PublishedDelivery,
-	): void | Promise<void>;
+	publish(topic: string, event: PublishedEvent): void | Promise<void>;
 }
 
 /** The stored delivery an event is published from. @experimental */

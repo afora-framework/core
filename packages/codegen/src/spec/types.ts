@@ -602,6 +602,10 @@ export interface DeliverySpec {
 		readonly minutes?: number;
 		readonly seconds?: number;
 	};
+	/** The settings of its queues, by name: `concurrency` is how many deliveries run at once in each process, 5 by default. */
+	readonly queues?: {
+		readonly [name: string]: { readonly concurrency?: number };
+	};
 }
 
 /** An event policy of the catalog with its JSON options: `{ "policy": "publishEvents", "options": {...} }`. */

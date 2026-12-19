@@ -4,6 +4,7 @@ import { Value } from "typebox/value";
 import {
 	catalog,
 	compactSpec,
+	deriveSpec,
 	extractSpec,
 	generate,
 	normalizeSpec,
@@ -134,11 +135,106 @@ describe("delivery: validation", () => {
 			"name_collision@delivery",
 		],
 	];
+	for (const [name, queues, at] of [
+		["that is not an object", ["events"], "delivery.queues"],
+		["with no name", { "": {} }, "delivery.queues."],
+		["that is not settings", { events: 2 }, "delivery.queues.events"],
+		[
+			"with a concurrency of 0",
+			{ events: { concurrency: 0 } },
+			"delivery.queues.events.concurrency",
+		],
+		[
+			"with a fraction",
+			{ events: { concurrency: 1.5 } },
+			"delivery.queues.events.concurrency",
+		],
+	] as const) {
+		table.push([
+			`a queue ${name}`,
+			(c) => (c.delivery.queues = queues),
+			`invalid_delivery@${at}`,
+		]);
+	}
+	table.push([
+		"an unknown key of a queue",
+		(c) => (c.delivery.queues = { events: { limit: 1 } }),
+		"unknown_key@delivery.queues.events.limit",
+	]);
+	const other = (c: Any) => {
+		c.providers.other = "inMemory";
+	};
+	table.push(
+		[
+			"a delivery on another provider than the repository",
+			(c) => {
+				other(c);
+				c.delivery.provider = "other";
+			},
+			"invalid_delivery@delivery",
+		],
+		[
+			"a repository on another provider than the delivery",
+			(c) => {
+				other(c);
+				c.repositories.Orders.provider = "other";
+				c.delivery = {};
+			},
+			"invalid_delivery@delivery",
+		],
+		[
+			"a repository reached through another use case",
+			(c) => {
+				other(c);
+				c.delivery.provider = "other";
+				c.useCases.Outer = {
+					input: { fields: {} },
+					response: { fields: {} },
+					dependencies: { place: "Place" },
+					implementation: { import: "../outer#Outer" },
+				};
+				c.commands.Shop.useCases = { outer: "Outer" };
+			},
+			"invalid_delivery@delivery",
+		],
+		[
+			"Deliveries as a dependency without delivery",
+			(c) => {
+				delete c.delivery;
+				c.useCases.Place.dependencies.stored = "Deliveries";
+			},
+			"unknown_dependency@useCases.Place.dependencies.stored",
+		],
+	);
 	for (const [name, change, expected] of table) {
 		test(`${name} (#334)`, () => {
 			expect(codes(edit(change))).toContain(expected);
 		});
 	}
+
+	test("a provider named or by default is the same one, and a command that stores nothing is free (#334)", () => {
+		expect(
+			codes(edit((c) => (c.repositories.Orders.provider = "main"))),
+		).toEqual([]);
+		expect(
+			codes(
+				edit((c) => {
+					c.providers.other = "inMemory";
+					c.delivery.provider = "other";
+					delete c.commands.Shop.events;
+				}),
+			),
+		).toEqual([]);
+	});
+
+	test("outboxEvents without transaction says what to set, derived or not (#334)", () => {
+		const spec = edit((c) => delete c.commands.Shop.transaction);
+		const { spec: derived } = deriveSpec(spec);
+		const found = validateSpec(derived).find(
+			({ code }) => code === "policy_requires_transaction",
+		);
+		expect(found?.message).toContain('set "transaction": true on the command');
+	});
 
 	test("a delivery may come from an extended spec, and only one (#334)", () => {
 		const base: Spec = {
@@ -234,9 +330,37 @@ describe("delivery: generation", () => {
 });
 
 describe("delivery: round trip", () => {
+	test("a use case may depend on Deliveries (#334)", async () => {
+		const spec = edit((c) => {
+			c.useCases.Place.dependencies.stored = "Deliveries";
+		});
+		expect(validateSpec(spec)).toEqual([]);
+		const dir = await makeProject(generate(spec), {
+			"src/broker.ts": BROKER_TS,
+		});
+		projects.push(dir);
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.output).toBe("");
+		const { App } = (await import(join(dir, "src/domain/index.ts"))) as Any;
+		const extracted = extractSpec(App, {
+			imports: { "publishers.broker": "../broker#broker" },
+		});
+		expect(canonical(extracted)).toEqual(canonical(spec));
+	}, 120_000);
+
 	for (const [name, spec] of [
 		["with a provider and a retention", shop],
 		["with neither", edit((c) => (c.delivery = {}))],
+		[
+			"with queues, one that no policy names",
+			edit(
+				(c) =>
+					(c.delivery.queues = {
+						mail: {},
+						"order-events": { concurrency: 2 },
+					}),
+			),
+		],
 	] as const) {
 		test(`JSON -> generate -> run -> extract is equal, ${name} (#334)`, async () => {
 			const dir = await makeProject(generate(spec), {

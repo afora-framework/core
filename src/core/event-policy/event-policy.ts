@@ -90,8 +90,16 @@ export function eventPolicyOf<Options extends object = EventPolicyOptions>(
 	const { handle, validate, publishers, inTransaction } = settings;
 	const factory = (given?: Options): CommandEventHandler => {
 		const options = optionsOf(name, given, validate);
-		const handler: CommandEventHandler = (events, info) =>
-			handle(events, info, options);
+		const handler: CommandEventHandler = (events, info) => {
+			// Called by a handler, only this part would run: nothing is stored.
+			if (inTransaction !== undefined && info.command.events !== handler) {
+				invalid(
+					name,
+					`The event policy ${name} stores the events in the transaction of the call, and a handler that calls it runs after the commit, so these events were not stored: give it directly as \`events\` of the command.`,
+				);
+			}
+			return handle(events, info, options);
+		};
 		Object.defineProperty(handler, "name", { value: name });
 		described.set(handler, {
 			description: Object.freeze({

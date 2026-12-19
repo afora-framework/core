@@ -33,10 +33,11 @@
 ### Events stored with the change
 
 - `outboxEvents({ publisher, topic, events?, handle?, queue? })` (experimental, `@afora/core/experimental`, #334): an event policy that stores the events of a call in its transaction, one delivery per event, for the application to publish later. A call that rolls back stores nothing, and one that commits cannot lose its events. The command needs `transaction: true` and the repository of deliveries the provider of its other repositories; a provider without transactions is refused (`InvalidCommandDeclaration`). See [Event policies](docs/commands.md#event-policies) and the recipe [Events that survive a crash](docs/recipes/outbox.md).
-- `applicationOf({ delivery: { repository, retention? } })` (experimental) says where deliveries are stored. It is inherited by `extends`, and `app.describe().delivery` gives it.
+- `applicationOf({ delivery: { repository, retention?, queues? } })` (experimental) says where deliveries are stored. It is inherited by `extends`, and `app.describe().delivery` gives it.
 - `eventPolicyOf` takes `inTransaction(events, info, options)` (experimental): it runs after the use case and before the commit, with `info.deliveries` to store deliveries, and a failure rolls the call back. `execute` applies no policy, so it does not run it.
-- `IEventPublisher.publish` gets an optional third argument, `{ id, attempt }`, when the event comes from a stored delivery. A publisher that takes two arguments works as before.
-- `afora.json` has the top-level `delivery` (`{ "provider"?, "retention"? }`), and a command can name `outboxEvents`. New issue codes: `delivery_conflict`, `invalid_delivery`, `missing_delivery` and `policy_requires_transaction`.
+- A publisher gets a third argument, `{ id, attempt }` (`PublishedDelivery`, experimental), with an event that comes from a stored delivery. The type `IEventPublisher` is unchanged, so every publisher written before still compiles: declare `delivery?: PublishedDelivery` to read it.
+- `app.with` refuses to replace the repository of `delivery`, whose rows are written in the transaction of a command; `testApplicationOf` gives an application a store of its own.
+- `afora.json` has the top-level `delivery` (`{ "provider"?, "retention"?, "queues"? }`), and a command can name `outboxEvents`. New issue codes: `delivery_conflict`, `invalid_delivery`, `missing_delivery` and `policy_requires_transaction`.
 - The docs say when the events of a command are drained: inside the transaction, as soon as the use case ends. They are still handled only after the commit.
 
 ### Running the deliveries
@@ -46,6 +47,7 @@
 - `Delivery`, `DeliveryIndexes` and `deliveriesOf` (experimental) are the entity, its index and its repository; `DeliveryRejected` is what a publisher throws when an event can never be published.
 - Each attempt writes a log line (`delivery-done`, `delivery-failed`, `delivery-dead`...) and, with a `trace`, makes a span `delivery <kind> <target>`. Neither holds the payload.
 - `deliveryContract` (experimental) runs the deliveries over a provider of your own. The in-memory, Drizzle (SQLite and PGlite) and DynamoDB providers pass it.
+
 ### Tenants
 
 - `repositoryOf` takes `scope: { key, context }`, the key of the entity that holds the tenant and the context key that gives it (#352). Every read gives only the rows of the tenant of the call, `findById` included; `create` fills the key; `update`, `delete`, `restore` and `increment` throw the new `TenantMismatch` for a row of another tenant; unique keys (but `id`) hold inside each tenant. Use cases, steps, standard use cases, transactions and methods written by hand get the same repository. See [Tenants](docs/repositories.md#tenants).

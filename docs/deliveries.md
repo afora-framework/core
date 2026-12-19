@@ -23,6 +23,8 @@ export const App = applicationOf({
 });
 ```
 
+`Deliveries` belongs to no tenant: it holds the events of all of them, and the `scope` of your other repositories ([Tenants](repositories.md#tenants)) does not limit a read of it. A use case that depends on it reads the payloads of every tenant, so keep it to the code that runs the application.
+
 The table is created and migrated like that of any entity. The engine reads it through one index, `DeliveryIndexes` (`queue` and `status`, in the order of `dueAt`), and never by a scan. With `@afora/drizzle`, give the index to the table: `drizzleTableOf(Delivery, { dialect, indexes: DeliveryIndexes })`.
 
 ## Running them
@@ -60,7 +62,7 @@ Several processes may run at once, with no coordinator: each delivery is claimed
 
 ## At least once
 
-A delivery runs **at least once**. A process can stop after the publisher got the event and before that was written down, so the same delivery can come again. The publisher gets `{ id, attempt }` as its third argument, and `id` is the same on every attempt: keep the ids you handled, or hand the id to a service that takes an idempotency key.
+A delivery runs **at least once**. A process can stop after the publisher got the event and before that was written down, so the same delivery can come again. The publisher gets `{ id, attempt }` as its third argument (declare it as `delivery?: PublishedDelivery`), and `id` is the same on every attempt: keep the ids you handled, or hand the id to a service that takes an idempotency key.
 
 A claimed delivery is held for **5 minutes**, its lease, which is not renewed. If the process stops, another one claims the delivery once the lease ends. The process that runs a delivery does not claim it again, even after the lease: it logs `delivery-overdue` once, and marks the delivery when the handler ends. Another process can claim it, and then both run it at the same time, so keep the worst case of a handler under the lease, with a timeout on what it calls. On a platform that limits how long a function runs, that limit has to be under 5 minutes too.
 
@@ -101,7 +103,7 @@ A delivery to a publisher this process does not have, as happens while a new ver
 
 The events of one call go to a publisher in the order they were raised: the next waits until the one before it is delivered or dead. The exception is a lease that ends while its handler still runs: two processes then run the same delivery, the first to end lets the next go, and the other may publish the earlier event again after it. Deliveries of different calls have no order between them.
 
-Each queue runs up to 5 deliveries at once **in each process**: three processes run up to 15. A queue whose places are all taken does not hold the others.
+Each queue runs up to 5 deliveries at once **in each process**: three processes run up to 15. `delivery: { repository, queues: { events: { concurrency: 2 } } }` sets another number for a queue. A queue whose places are all taken does not hold the others.
 
 An application works the queues `default` and `events` and those its event policies name. `queues` adds others and sets how many run at once:
 

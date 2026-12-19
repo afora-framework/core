@@ -318,6 +318,22 @@
 					"additionalProperties": false,
 					"minProperties": 1,
 					"description": "At least 1 day; default 7."
+				},
+				"queues": {
+					"type": "object",
+					"patternProperties": {
+						"^.+$": {
+							"type": "object",
+							"properties": {
+								"concurrency": {
+									"type": "integer",
+									"minimum": 1
+								}
+							},
+							"additionalProperties": false
+						}
+					},
+					"additionalProperties": false
 				}
 			},
 			"additionalProperties": false,

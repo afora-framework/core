@@ -46,7 +46,7 @@ const BUDGET = {
 	instructionsWithApp: 150,
 	resources: {
 		// Lowered from 40_000 and 8_800: the JSON resources carry no indentation (#464).
-		"afora://spec/schema": 18_400,
+		"afora://spec/schema": 18_500,
 		"afora://catalog": 6_100,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,

@@ -31,33 +31,6 @@ export interface ApplicationDeliveriesSettings
 	readonly runtime: RuntimeServices | undefined;
 }
 
-/** Why `queues` cannot be the `queues` of a `delivery`, or `undefined`. */
-export function deliveryQueuesProblem(queues: unknown): string | undefined {
-	if (queues === undefined) return undefined;
-	const plain = (value: unknown): value is object =>
-		typeof value === "object" && value !== null && !Array.isArray(value);
-	if (!plain(queues)) {
-		return "Expected delivery.queues to be an object of queues by name, e.g. { mail: { concurrency: 2 } }.";
-	}
-	for (const [name, queue] of Object.entries(queues)) {
-		if (name === "") return "Expected the name of a queue in delivery.queues.";
-		const unknown = plain(queue)
-			? Object.keys(queue).find((key) => key !== "concurrency")
-			: undefined;
-		if (!plain(queue) || unknown !== undefined) {
-			return `Expected delivery.queues.${name} to be { concurrency? }.`;
-		}
-		const { concurrency } = queue as { readonly concurrency?: unknown };
-		if (
-			concurrency !== undefined &&
-			(!Number.isSafeInteger(concurrency) || (concurrency as number) < 1)
-		) {
-			return `Expected delivery.queues.${name}.concurrency to be a positive integer.`;
-		}
-	}
-	return undefined;
-}
-
 /** The queues every application has, those its event policies store in, and those it declares. */
 function queuesOf({
 	commands,

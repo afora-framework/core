@@ -1,4 +1,5 @@
-import { issue, type Scope, usableProviderKeys } from "./scope";
+import { repositoriesReached } from "./derive";
+import { type Decl, issue, type Scope, usableProviderKeys } from "./scope";
 import { isObject } from "./spec/field";
 import type { DeliverySpec, ResolvedSpec, SpecIssue } from "./spec/types";
 
@@ -17,7 +18,7 @@ const STORING: ReadonlySet<string> = new Set(["outboxEvents"]);
 /** The units of a duration, in their canonical order, in seconds. */
 const UNITS = { days: 86_400, hours: 3600, minutes: 60, seconds: 1 } as const;
 
-const KEYS = ["provider", "retention"];
+const KEYS = ["provider", "retention", "queues"];
 
 /** The labels of the extended specs that declare `delivery`, at any depth, each once. */
 function inheritedFrom(scope: Scope): string[] {
@@ -58,10 +59,59 @@ function retentionProblem(retention: unknown): string | undefined {
 }
 
 /**
- * Checks the top-level `delivery` (`{ "provider"?, "retention"? }`), which
+ * The instance of a provider written as `given`, or by default: a key of
+ * `providers` or the default of the application, which the generated code
+ * makes once; anything else is made in place, for its own repository.
+ */
+function instanceOf(
+	given: unknown,
+	input: Readonly<Record<string, unknown>>,
+	scope: Scope,
+): string | undefined {
+	const provider = given ?? input.provider;
+	if (typeof provider === "string" && scope.providerKeys.has(provider)) {
+		return `"${provider}"`;
+	}
+	if (given !== undefined) return "a provider of its own";
+	// The default may be that of an extended spec.
+	return provider === undefined ? undefined : "the provider of the application";
+}
+
+/** Reports the repositories a command that stores deliveries reaches on another provider than theirs. */
+function checkSameProvider(
+	command: Decl,
+	input: Readonly<Record<string, unknown>>,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	if (!isObject(input.delivery) || !isObject(command.spec.useCases)) return;
+	const stored = instanceOf(input.delivery.provider, input, scope);
+	if (stored === undefined) return;
+	const useCases = Object.values(command.spec.useCases).filter(
+		(name): name is string => typeof name === "string",
+	);
+	for (const repository of repositoriesReached(useCases, scope)) {
+		if (repository.via !== undefined) continue;
+		const used = instanceOf(repository.spec.provider, input, scope);
+		if (used === undefined || used === stored) continue;
+		issues.push(
+			issue(
+				["delivery"],
+				"invalid_delivery",
+				`The command "${command.name}" stores its deliveries in the transaction of its repositories, so both need one provider: "delivery" uses ${stored}, and "${repository.name}" ${used}.`,
+			),
+		);
+		return;
+	}
+}
+
+/**
+ * Checks the top-level `delivery` (`{ "provider"?, "retention"?, "queues"? }`), which
  * generates the repository `Deliveries`, and that every command whose policy
- * stores deliveries has it and runs in a transaction. Whether its provider is
- * that of the repositories of the command is only known when the code runs.
+ * stores deliveries has it, runs in a transaction and reaches repositories of
+ * its provider. A provider whose instance the spec does not tell (an inherited
+ * repository or `delivery`), and a policy of the catalog given to codegen, are
+ * checked when the application is declared.
  */
 export function checkDelivery(
 	input: Readonly<Record<string, unknown>>,
@@ -106,6 +156,7 @@ export function checkDelivery(
 				),
 			);
 		}
+		checkSameProvider(decl, input, scope, issues);
 		if (delivery === undefined && inherited.length === 0) {
 			issues.push(
 				issue(
@@ -128,7 +179,7 @@ function checkSetting(
 			issue(
 				["delivery"],
 				"invalid_delivery",
-				'"delivery" is { "provider"?: "<key of providers>", "retention"?: { "days": 7 } }.',
+				'"delivery" is { "provider"?: "<key of providers>", "retention"?: { "days": 7 }, "queues"?: { "events": { "concurrency": 5 } } }.',
 			),
 		);
 		return;
@@ -161,12 +212,56 @@ function checkSetting(
 	if (problem !== undefined) {
 		issues.push(issue(["delivery", "retention"], "invalid_delivery", problem));
 	}
+	if (delivery.queues !== undefined) checkQueues(delivery.queues, issues);
+}
+
+/** Checks `queues`. A policy may name a queue that is not here: it has the defaults. */
+function checkQueues(queues: unknown, issues: SpecIssue[]): void {
+	const path = ["delivery", "queues"];
+	const invalid = (at: readonly string[], message: string) =>
+		issues.push(issue([...path, ...at], "invalid_delivery", message));
+	if (!isObject(queues)) {
+		invalid(
+			[],
+			'Expected settings by name: { "events": { "concurrency": 2 } }.',
+		);
+		return;
+	}
+	for (const [name, settings] of Object.entries(queues)) {
+		if (name === "") {
+			invalid([name], "A queue needs a name.");
+		} else if (!isObject(settings)) {
+			invalid([name], 'Expected the settings of a queue: { "concurrency"? }.');
+		} else {
+			for (const key of Object.keys(settings)) {
+				if (key === "concurrency") continue;
+				issues.push(
+					issue(
+						[...path, name, key],
+						"unknown_key",
+						`"${key}" is not valid here. Valid keys: concurrency.`,
+						{ name: key, among: ["concurrency"] },
+					),
+				);
+			}
+			const { concurrency } = settings;
+			if (
+				concurrency !== undefined &&
+				!(Number.isSafeInteger(concurrency) && (concurrency as number) > 0)
+			) {
+				invalid(
+					[name, "concurrency"],
+					"concurrency must be a whole number of at least 1.",
+				);
+			}
+		}
+	}
 }
 
 /** `delivery` in its canonical form: the units of `retention` in order. */
 export function canonicalDelivery(value: unknown): DeliverySpec | undefined {
 	if (!isObject(value)) return undefined;
-	const { provider, retention } = value;
+	const { provider, retention, queues } = value;
 	return {
 		...(provider === undefined ? {} : { provider: provider as string }),
 		...(isObject(retention)
@@ -175,6 +270,15 @@ export function canonicalDelivery(value: unknown): DeliverySpec | undefined {
 						Object.keys(UNITS)
 							.filter((unit) => retention[unit] !== undefined)
 							.map((unit) => [unit, retention[unit]]),
+					),
+				}
+			: {}),
+		...(isObject(queues)
+			? {
+					queues: Object.fromEntries(
+						Object.keys(queues)
+							.sort()
+							.map((name) => [name, { ...(queues[name] as object) }]),
 					),
 				}
 			: {}),

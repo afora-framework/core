@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { Type } from "typebox";
 import type { IRepositoryProvider } from "../../adapters";
-import { eventPolicyDescriptionOf, outboxEvents } from "../../experimental";
+import {
+	eventPolicyDescriptionOf,
+	outboxEvents,
+	type PublishedDelivery,
+} from "../../experimental";
 import {
 	applicationOf,
 	blueprintOf,
@@ -12,10 +17,12 @@ import {
 	eventOf,
 	eventPolicyOf,
 	exceptionOf,
+	type IEventPublisher,
 	InvalidApplicationDeclaration,
 	InvalidCommandDeclaration,
 	InvalidEventPolicy,
 	inMemoryProvider,
+	propertyOf,
 	providerFrom,
 	repositoryOf,
 	StdEventPolicies,
@@ -131,6 +138,15 @@ const reset = () => {
 };
 const failed = (error: unknown) => error as Error & { details: never };
 const never = () => {
+	throw new Error("should have thrown");
+};
+
+const reasonOf = (build: () => unknown) => {
+	try {
+		build();
+	} catch (error) {
+		return error as Error;
+	}
 	throw new Error("should have thrown");
 };
 
@@ -333,15 +349,6 @@ describe("outboxEvents: what a call stores", () => {
 });
 
 describe("outboxEvents: what is refused", () => {
-	const reasonOf = (build: () => unknown) => {
-		try {
-			build();
-		} catch (error) {
-			return error as Error;
-		}
-		throw new Error("should have thrown");
-	};
-
 	test("a command without transaction: true (#334)", () => {
 		const { Shop } = shop();
 		const error = reasonOf(() =>
@@ -447,6 +454,235 @@ describe("outboxEvents: what is refused", () => {
 				inTransaction: 1 as never,
 			}),
 		).toThrow("inTransaction to be a function");
+	});
+});
+
+describe("outboxEvents: no silent way around it", () => {
+	test("a policy called from a handler throws instead of losing the events (#334)", async () => {
+		reset();
+		const { build } = shop(async (events: never, info: never) => {
+			await outboxEvents(policy)(events, info);
+		});
+		const error = await build()
+			.commands.Shop.run("place", { item: "pen" })
+			.then(never, failed);
+		expect(error).toBeInstanceOf(CommandEventFailed);
+		const cause = error.cause as Error;
+		expect(cause).toBeInstanceOf(InvalidEventPolicy);
+		expect(cause.message).toContain("give it directly as `events`");
+		expect(handled).toEqual([]);
+	});
+
+	test("so does any policy with inTransaction, and not one without (#334)", async () => {
+		reset();
+		const ran: string[] = [];
+		const storing = eventPolicyOf({
+			name: "storing",
+			inTransaction: () => {},
+			handle: () => void ran.push("storing"),
+		});
+		const plain = eventPolicyOf({
+			name: "plain",
+			handle: () => void ran.push("plain"),
+		});
+		const wrapped = (inner: typeof plain) =>
+			shop((events: never, info: never) => inner()(events, info)).build();
+		const error = await wrapped(storing)
+			.commands.Shop.run("place", { item: "pen" })
+			.then(never, failed);
+		expect(error.cause).toBeInstanceOf(InvalidEventPolicy);
+		await wrapped(plain).commands.Shop.run("place", { item: "pen" });
+		await shop(storing()).build().commands.Shop.run("place", { item: "pen" });
+		expect(ran).toEqual(["plain", "storing"]);
+	});
+
+	test("app.with refuses to replace the repository of delivery (#334)", async () => {
+		reset();
+		const { build, rows, declared } = shop();
+		const app = build();
+		const fake = { create: async () => never() } as never;
+		const every = Object.fromEntries(
+			[
+				"findById",
+				"findByKey",
+				"findMany",
+				"count",
+				"create",
+				"update",
+				"delete",
+			].map((action) => [action, async () => never()]),
+		) as never;
+		for (const replace of [
+			() => app.with({ repositories: { Deliveries: fake } }),
+			() =>
+				app.with({ repositories: { Deliveries: every } }, { complete: true }),
+			() => app.extend().with({ repositories: { Deliveries: fake } }),
+			// Replaced before it became the repository of a delivery.
+			() =>
+				applicationOf({
+					name: "later",
+					extends: [
+						applicationOf({
+							...declared,
+							delivery: undefined,
+							commands: {},
+						} as never).with({
+							repositories: { Deliveries: fake },
+						} as never),
+					],
+					delivery: declared.delivery,
+				} as never),
+		]) {
+			const error = reasonOf(replace);
+			expect(error).toBeInstanceOf(InvalidApplicationDeclaration);
+			expect(error.message).toContain("testApplicationOf");
+		}
+		const other = app.with({ repositories: { Orders: {} } });
+		await other.commands.Shop.run("place", { item: "pen" });
+		expect(await rows(app)).toHaveLength(3);
+	});
+
+	test("a publisher with a third parameter of its own still implements IEventPublisher (#334)", () => {
+		class Mqtt implements IEventPublisher {
+			publish(_topic: string, _event: object, _options?: { qos: number }) {}
+		}
+		class Once implements IEventPublisher {
+			publish(_topic: string, _event: object, delivery?: PublishedDelivery) {
+				return void delivery?.id;
+			}
+		}
+		const { declared } = shop();
+		for (const broker of [new Mqtt(), new Once()]) {
+			expect(() =>
+				applicationOf({ ...declared, publishers: { broker } }),
+			).not.toThrow();
+		}
+	});
+
+	test("an entity JSON cannot hold rolls the call back (#334)", async () => {
+		const Size = propertyOf({ name: "size", schema: Type.BigInt() });
+		class Big extends entityOf(
+			blueprintOf(() => ({ size: Size })),
+			{
+				onCreate: () => Grown,
+			},
+		) {}
+		const Grown: EventDefinition = eventOf("grown", Big);
+		const Bigs = repositoryOf({ entity: Big, actions: ["create", "count"] });
+		const Deliveries = deliveriesOf();
+		const Grow = commandOf({
+			name: "Grow",
+			useCases: (ctx) => ({ grow: ctx.create(Bigs) }),
+			transaction: true,
+			events: outboxEvents(policy),
+		});
+		const app = applicationOf({
+			name: "bigs",
+			provider: inMemoryProvider(),
+			entities: { Big, Delivery },
+			repositories: { Bigs, Deliveries },
+			commands: { Grow },
+			publishers: { broker: memoryPublisher() },
+			delivery: { repository: Deliveries },
+		});
+		await app.commands.Grow.run("grow", { size: 1n } as never).then(
+			never,
+			failed,
+		);
+		expect(await app.repositories.Bigs.count()).toBe(0);
+	});
+});
+
+describe("outboxEvents: tenants and queues", () => {
+	test("a use case on a scoped repository stores the events of its tenant (#334)", async () => {
+		class Entry extends entityOf(
+			blueprintOf((ctx) => ({ projectId: ctx.string, slug: ctx.string })),
+			{ unique: ["slug"], onCreate: () => Added },
+		) {}
+		const Added: EventDefinition = eventOf("added", Entry);
+		const Entries = repositoryOf({
+			entity: Entry,
+			actions: ["create", "count"],
+			scope: { key: "projectId", context: "projectId" },
+		});
+		const Deliveries = deliveriesOf();
+		const context = blueprintOf((ctx) => ({ projectId: ctx.string }));
+		class AddEntry extends useCaseOf({
+			name: "AddEntry",
+			blueprint: blueprintOf((ctx) => ({ slug: ctx.string })),
+			response: blueprintOf(() => ({ entry: Entry })),
+			context,
+			dependencies: { entries: Entries },
+		}) {
+			override async execute() {
+				return { entry: await this.dependencies.entries.create(this.input) };
+			}
+		}
+		const Blog = commandOf({
+			name: "Blog",
+			useCases: { add: AddEntry },
+			context,
+			transaction: true,
+			events: outboxEvents(policy),
+		});
+		const broker = memoryPublisher();
+		const app = applicationOf({
+			name: "blog",
+			provider: inMemoryProvider(),
+			entities: { Entry, Delivery },
+			repositories: { Entries, Deliveries },
+			useCases: { AddEntry },
+			commands: { Blog },
+			publishers: { broker },
+			delivery: { repository: Deliveries },
+		});
+		const add = (projectId: string) =>
+			app.commands.Blog.run(
+				"add",
+				{ slug: "home" },
+				{ context: { projectId } },
+			);
+		await add("p1");
+		await add("p2");
+		// The unique key of the tenant refuses the row: its event goes with it.
+		await add("p1").then(never, failed);
+		const stored = await app.repositories.Deliveries.findMany({
+			where: { queue: "events", status: "pending" },
+			orderBy: [{ key: "dueAt" }],
+		});
+		const tenants = stored.map(
+			(row) =>
+				(row.payload as { event: { entity: { projectId: string } } }).event
+					.entity.projectId,
+		);
+		expect(tenants.sort()).toEqual(["p1", "p2"]);
+		expect((await app.deliveries.drain()).done).toBe(2);
+		expect(broker.published).toHaveLength(2);
+	});
+
+	test("queues takes a concurrency by name, inherited and described (#334)", () => {
+		const { declared, Deliveries } = shop();
+		const withQueues = (queues: unknown) =>
+			applicationOf({
+				...declared,
+				delivery: { repository: Deliveries, queues },
+			} as never);
+		const queues = { events: { concurrency: 2 }, mail: {} };
+		const app = withQueues(queues);
+		expect(app.describe().delivery?.queues).toEqual(queues);
+		expect(app.extend().describe().delivery?.queues).toEqual(queues);
+		for (const bad of [
+			[],
+			{ "": {} },
+			{ events: 2 },
+			{ events: { concurrency: 0 } },
+			{ events: { concurrency: 1.5 } },
+			{ events: { limit: 1 } },
+		]) {
+			const error = reasonOf(() => withQueues(bad));
+			expect(error).toBeInstanceOf(InvalidApplicationDeclaration);
+			expect(error.message).toContain("delivery.queues");
+		}
 	});
 });
 

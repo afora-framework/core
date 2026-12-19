@@ -4,10 +4,7 @@ import type {
 	IBlueprint,
 } from "../../blueprint/types/blueprint.interface";
 import type { AnyCommand } from "../../command/types/command.interface";
-import type {
-	DeliveryEngine,
-	DeliveryQueueSettings,
-} from "../../delivery/types/engine.interface";
+import type { DeliveryEngine } from "../../delivery/types/engine.interface";
 import type {
 	EntityDuration,
 	EntityExpires,
@@ -229,11 +226,14 @@ export interface DeliverySettings {
 	 */
 	readonly retention?: EntityDuration;
 	/**
-	 * The queues it works besides `default`, `events` and those its event
-	 * policies name, such as one that was renamed and still holds deliveries;
-	 * and how many deliveries of each run at once.
+	 * The settings of its queues, by name. `concurrency` is how many
+	 * deliveries of the queue run at once in each process, 5 by default. A
+	 * queue an event policy names needs no entry here; one that was renamed
+	 * does, while it holds deliveries.
 	 */
-	readonly queues?: Readonly<Record<string, DeliveryQueueSettings>>;
+	readonly queues?: {
+		readonly [name: string]: { readonly concurrency?: number };
+	};
 }
 
 /** How `describe` gives the `delivery` of an application. @experimental */
@@ -245,7 +245,7 @@ export interface DeliveryDescription {
 	/** Present only when declared. */
 	readonly retention?: EntityDuration;
 	/** Present only when declared. */
-	readonly queues?: Readonly<Record<string, DeliveryQueueSettings>>;
+	readonly queues?: DeliverySettings["queues"];
 }
 
 /**
