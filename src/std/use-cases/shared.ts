@@ -212,6 +212,14 @@ export function ownerOf(
 			reference: "$item.id",
 		};
 	}
+	if (
+		target.scope?.key === plan.key &&
+		target.scope.context !== owner.context
+	) {
+		target.unavailable(
+			`owner.key "${plan.key}" is the key of the scope of the repository, which the context key "${target.scope.context}" gives: "${owner.context}" cannot say who owns it`,
+		);
+	}
 	if (plan.identity || plan.optional) {
 		target.unavailable(`owner.key "${plan.key}" must be a required key`);
 	}
