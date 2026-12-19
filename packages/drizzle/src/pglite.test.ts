@@ -17,11 +17,13 @@ import {
 } from "@afora/core/adapters";
 import { providerContract } from "@afora/core/testing";
 import { PGlite } from "@electric-sql/pglite";
+import { is, SQL } from "drizzle-orm";
 import {
 	boolean,
 	getTableConfig,
 	integer,
 	jsonb,
+	PgDialect,
 	pgTable,
 	serial,
 	text,
@@ -444,6 +446,28 @@ describe("migrate on Postgres", () => {
 
 // Tables derived from entities (drizzleTableOf).
 
+/**
+ * One column of an index as drizzle-kit writes it: a column with its order
+ * and nulls, an expression as it is (ascending, nulls last left unsaid).
+ */
+function indexColumnOf(column: unknown): string {
+	if (is(column, SQL))
+		return new PgDialect().sqlToQuery(column, "indexes" as never).sql;
+	const { name, indexConfig } = column as {
+		name: string;
+		indexConfig?: { order?: string; nulls?: string; opClass?: string };
+	};
+	// As drizzle-kit writes it: an operator class stands in for order and nulls.
+	if (indexConfig?.opClass) return `"${name}" ${indexConfig.opClass}`;
+	const order = indexConfig?.order === "desc" ? " DESC" : "";
+	const nulls =
+		indexConfig?.nulls === undefined ||
+		(indexConfig.nulls === "last" && order === "")
+			? ""
+			: ` NULLS ${indexConfig.nulls.toUpperCase()}`;
+	return `"${name}"${order}${nulls}`;
+}
+
 /** The CREATE TABLE and CREATE INDEX statements of a derived Postgres table. */
 function createStatementsOf(table: unknown): string[] {
 	const config = getTableConfig(table as never);
@@ -463,7 +487,7 @@ function createStatementsOf(table: unknown): string[] {
 		...config.indexes.map(
 			(index) =>
 				`CREATE INDEX "${index.config.name}" ON "${config.name}" (${index.config.columns
-					.map((column) => `"${(column as { name: string }).name}"`)
+					.map(indexColumnOf)
 					.join(", ")})`,
 		),
 	];
@@ -877,5 +901,139 @@ describe("SEC-57: driver errors on Postgres", () => {
 		expect(logged).toContain("check constraint");
 		expect(logged).not.toContain(SECRET);
 		expect(memory.entries.some((entry) => entry.level === "error")).toBe(true);
+	});
+});
+
+describe("the index of a declared orderBy on Postgres", () => {
+	class Row extends entityOf(
+		blueprintOf((ctx) => ({
+			team: ctx.string,
+			name: ctx.optionalOf(ctx.string),
+			rank: ctx.optionalOf(ctx.integer),
+		})),
+		{ name: "Row" },
+	) {}
+
+	/** 3000 rows over a few teams, some with missing values, and the SQL the provider sends. */
+	async function setup(orderBy: "name" | "rank") {
+		round += 1;
+		const name = `ordered_${round}`;
+		const table = drizzleTableOf(Row, {
+			dialect: "postgres",
+			name,
+			indexes: { byTeam: { where: ["team"], orderBy } },
+		});
+		for (const statement of createStatementsOf(table))
+			await client.exec(statement);
+		await client.exec(
+			`INSERT INTO "${name}" ("id", "createdAt", "updatedAt", "team", "name", "rank") SELECT '01900000-0000-7000-8000-' || lpad(i::text, 12, '0'), '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', CASE WHEN i % 3 = 0 THEN 'a' ELSE 'b' END, CASE WHEN i % 7 = 0 THEN NULL ELSE 'n' || (i * 7919 % 1000) END, CASE WHEN i % 7 = 0 THEN NULL ELSE i * 7919 % 1000 END FROM generate_series(1, 3000) AS i`,
+		);
+		await client.exec(`ANALYZE "${name}"`);
+		const sent: { query: string; params: unknown[] }[] = [];
+		const provider = drizzleProvider({
+			db: drizzle(client, {
+				logger: { logQuery: (query, params) => sent.push({ query, params }) },
+			}),
+			tables: { Row: table },
+		});
+		const Rows = repositoryOf({
+			entity: Row,
+			provider,
+			actions: ["findMany"],
+			indexes: { byTeam: { where: ["team"], orderBy } },
+		});
+		return { name, sent, Rows };
+	}
+
+	/** The plan of the last statement the provider sent, with its own parameters. */
+	async function planOf(sent: { query: string; params: unknown[] }[]) {
+		const last = sent[sent.length - 1];
+		if (!last) throw new Error("the provider sent nothing");
+		const plan = await client.query<{ "QUERY PLAN": string }>(
+			`EXPLAIN ${last.query}`,
+			last.params,
+		);
+		return plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+	}
+
+	for (const [key, direction] of [
+		["name", "asc"],
+		["name", "desc"],
+		["rank", "asc"],
+		["rank", "desc"],
+	] as const) {
+		it(`serves ${key} ${direction} from the index, without a full sort (#500)`, async () => {
+			const { sent, Rows } = await setup(key);
+			await client.exec(
+				"SET enable_seqscan = off; SET enable_bitmapscan = off",
+			);
+			try {
+				const rows = await Rows.findMany({
+					where: { team: "b" },
+					orderBy: [{ key, direction }],
+					limit: 20,
+				});
+				expect(rows.length).toBe(20);
+				const plan = await planOf(sent);
+				expect(plan).toContain("by_team");
+				expect(plan).not.toMatch(/\n\s*->\s*Sort|^Sort/);
+				// Descending reads the same index backwards; its ties by id ascending
+				// are put in order a group at a time, never the whole result.
+				if (direction === "desc") {
+					expect(plan).toContain("Index Scan Backward");
+					expect(plan).toContain(`Presorted Key: ${key}`);
+				} else expect(plan).not.toContain("Incremental Sort");
+			} finally {
+				await client.exec("RESET enable_seqscan; RESET enable_bitmapscan");
+			}
+		});
+	}
+
+	it("keeps the planner on the index without forcing it (#500)", async () => {
+		const { sent, Rows } = await setup("name");
+		await Rows.findMany({
+			where: { team: "b" },
+			orderBy: [{ key: "name" }],
+			limit: 20,
+		});
+		const plan = await planOf(sent);
+		expect(plan).toContain("by_team");
+		expect(plan).not.toMatch(/\n\s*->\s*Sort|^Sort/);
+	});
+
+	it('puts COLLATE "C" on text columns only, and NULLS FIRST on the order (#500)', async () => {
+		const sorted = createStatementsOf(
+			drizzleTableOf(Row, {
+				dialect: "postgres",
+				name: "shape_a",
+				indexes: { byTeam: { where: ["team"], orderBy: "name" } },
+			}),
+		)[1];
+		expect(sorted).toBe(
+			'CREATE INDEX "shape_a_by_team" ON "shape_a" ("team", "name" COLLATE "C" ASC NULLS FIRST, "id" COLLATE "C")',
+		);
+		const numeric = createStatementsOf(
+			drizzleTableOf(Row, {
+				dialect: "postgres",
+				name: "shape_b",
+				indexes: { byTeam: { where: ["team"], orderBy: "rank" } },
+			}),
+		)[1];
+		expect(numeric).toBe(
+			'CREATE INDEX "shape_b_by_team" ON "shape_b" ("team", "rank" NULLS FIRST, "id" COLLATE "C")',
+		);
+	});
+
+	it("writes the id once when it is the orderBy (#500)", () => {
+		const statement = createStatementsOf(
+			drizzleTableOf(Row, {
+				dialect: "postgres",
+				name: "shape_c",
+				indexes: { byTeam: { where: ["team"], orderBy: "id" } },
+			}),
+		)[1];
+		expect(statement).toBe(
+			'CREATE INDEX "shape_c_by_team" ON "shape_c" ("team", "id" COLLATE "C" ASC NULLS FIRST)',
+		);
 	});
 });

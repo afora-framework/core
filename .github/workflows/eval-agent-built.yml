@@ -54,9 +54,9 @@ on:
         type: string
         default: "60"
       context:
-        description: What an afora run gets in its prompt besides the instructions (full is the guide and the catalog, lean the guide, code the guide with execute_code as the one tool)
+        description: What an afora run gets in its prompt besides the instructions (full is the guide and the catalog, lean the guide, code the guide with execute_code as the one tool, cold only the server's own instructions and the brief with one line)
         type: choice
-        options: [full, lean, code]
+        options: [full, lean, code, cold]
         default: full
       afora_version:
         description: The version of afora the runs are labelled with in eval/RESULTS.md (a release candidate measured on dev before its version bump, like 27.1.0-rc.1); empty for the version of the checkout

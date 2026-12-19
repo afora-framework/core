@@ -6,6 +6,7 @@ import { Kind } from "../symbols/kind";
 import { InvalidUseCasePlugin, UseCaseUnavailable } from "./exceptions";
 import { isPlain } from "./steps/references";
 import { useCaseTargetOf } from "./target";
+import { withScopeContext } from "./tenant";
 import type {
 	AnyUseCasePlugin,
 	IUseCasePlugin,
@@ -176,7 +177,15 @@ export function useCasePluginOf<
 			});
 		}
 		const { index, ...settings } = compile(target, options);
-		const UseCase = useCaseOf(settings as never) as unknown as AnyUseCaseClass;
+		// The repositories with a scope take its value from the context.
+		const context = withScopeContext(
+			settings.context,
+			settings.dependencies ?? {},
+		);
+		const UseCase = useCaseOf({
+			...settings,
+			...(context === undefined ? {} : { context }),
+		} as never) as unknown as AnyUseCaseClass;
 		Object.defineProperty(UseCase, UseCaseOrigin, {
 			value: Object.freeze({
 				plugin,

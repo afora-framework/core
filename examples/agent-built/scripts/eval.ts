@@ -24,13 +24,22 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import { CURRENT_HARNESS } from "../eval/harness.ts";
 import { holdsAll, writeResults } from "../eval/run.ts";
 import { buildBaselineRun } from "./build-baseline.ts";
-import { buildAgentRun, systemPrompt, toolsOf } from "./build-with-agent.ts";
+import {
+	buildAgentRun,
+	systemPrompt,
+	toolsOf,
+	userPrompt,
+} from "./build-with-agent.ts";
 import {
 	aforaVersion,
+	checkoutCommit,
 	clientOrExit,
+	serverRepairs,
 	stampOf,
+	transcriptSha256,
 	usageFields,
 	usedSecret,
 } from "./claude.ts";
@@ -110,11 +119,13 @@ async function rowsOf(plan: Plan): Promise<PlanRow[]> {
 	for (const brief of plan.briefs) {
 		for (const db of plan.dbs) {
 			const text = await briefText(brief, db);
+			// a cold run's first message holds one line more
+			const first = userPrompt(text, plan.context);
 			for (const side of plan.sides) {
 				const shape: RunShape =
 					side === "afora"
 						? {
-								fixed: (fixedAfora.get(db) ?? 0) + text.length,
+								fixed: (fixedAfora.get(db) ?? 0) + first.length,
 								turns: plan.context === "code" ? codeTurns(turns) : turns,
 							}
 						: {
@@ -149,7 +160,8 @@ export const isApiError = (error: unknown): boolean =>
 
 /**
  * Adds `"error"` to the run.json of a run that failed for another reason than
- * the API, with the usage and cost of the requests it recorded before it did.
+ * the API, with the usage and cost of the requests it recorded before it did,
+ * the hash of its transcript and its stop (`error`, unless it recorded one).
  */
 async function markFailed(dir: string, reason: string): Promise<void> {
 	const file = join(dir, "run.json");
@@ -158,9 +170,10 @@ async function markFailed(dir: string, reason: string): Promise<void> {
 		json = JSON.parse(await readFile(file, "utf8"));
 	} catch {}
 	await mkdir(dir, { recursive: true });
+	const sha = await transcriptSha256(dir);
 	await writeFile(
 		file,
-		`${JSON.stringify({ ...json, ...(await usageFields(dir)), error: reason })}\n`,
+		`${JSON.stringify({ harness: CURRENT_HARNESS, stop: "error", ...json, ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)), error: reason })}\n`,
 	);
 }
 
@@ -257,7 +270,9 @@ async function main(): Promise<void> {
 		process.exit(2);
 	}
 	if (plan.dryRun) {
-		console.log(planText(plan, await rowsOf(plan)));
+		const repairs = await serverRepairs();
+		const build = `afora ${aforaVersion() ?? "unknown"}, commit ${checkoutCommit() ?? "unknown"}, repairs ${repairs ? "yes" : "no"}`;
+		console.log(planText(plan, await rowsOf(plan), build));
 		console.log("\nDry run: no model was called and nothing was written.");
 		return;
 	}
