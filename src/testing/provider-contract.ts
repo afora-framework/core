@@ -1811,11 +1811,11 @@ export function providerContract(
 						(await provider.findOne(one, { where: { id: a.id } }))?.name,
 					).toBe("changed");
 					for (const write of [
-						provider.update(one, row({ tenantId: "one" })),
-						provider.remove(one, "missing"),
+						() => provider.update(one, row({ tenantId: "one" })),
+						() => provider.remove(one, "missing"),
 					]) {
 						expect(
-							(await failure(write)) instanceof RepositoryEntityNotFound,
+							(await failure(write())) instanceof RepositoryEntityNotFound,
 						).toBe(true);
 					}
 				},
@@ -1847,6 +1847,55 @@ export function providerContract(
 				);
 				expect(error instanceof RepositoryUniqueViolation).toBe(true);
 			});
+
+			scoped(
+				"a value of another type than the key is another tenant",
+				async () => {
+					// A database may compare "1" and 1 as equal: the provider must not.
+					const provider = await makeProvider();
+					const { capabilities } = provider;
+					const base = scopedContextsOf()();
+					const typed = (key: string, value: string | number) =>
+						({
+							...base,
+							unique: ["id"],
+							scope: { key, value },
+						}) as RepositoryContext;
+					const data = row({ tenantId: "1", visits: 1, version: 1 });
+					const id = data.id as string;
+					await provider.insert(typed("tenantId", "1"), data);
+					for (const [key, value, counter] of [
+						["visits", "1", "version"],
+						["tenantId", 1, "visits"],
+					] as const) {
+						const context = typed(key, value);
+						const where = { [key]: value };
+						expect(await provider.findOne(context, { where })).toBe(undefined);
+						expect(await provider.findMany(context, { where })).toEqual([]);
+						expect(await provider.count(context, { where })).toBe(0);
+						const writes = [
+							() => provider.update(context, { ...data, name: "taken" }),
+							() => provider.remove(context, id),
+							...((options.atomic ?? capabilities?.atomic)
+								? [() => increment(provider)(context, id, { [counter]: 1 })]
+								: []),
+						];
+						for (const write of writes) {
+							expect((await failure(write())) instanceof TenantMismatch).toBe(
+								true,
+							);
+						}
+					}
+					const stored = await provider.findOne(typed("tenantId", "1"), {
+						where: { id },
+					});
+					expect([stored?.name, stored?.visits, stored?.version]).toEqual([
+						data.name,
+						1,
+						1,
+					]);
+				},
+			);
 
 			scoped("holds inside a transaction", async () => {
 				if (!(await withTransactions())) return;

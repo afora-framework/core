@@ -6,9 +6,12 @@ import {
 	commandOf,
 	entityOf,
 	type IdValue,
+	InvalidApplicationDeclaration,
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryIncrement,
+	InvalidSchemaMigration,
 	InvalidUseCaseDeclaration,
+	InvalidUseCaseDependencies,
 	inMemoryProvider,
 	optionalOf,
 	RepositoryDeleteRestricted,
@@ -685,6 +688,47 @@ describe("scoped repositories: calls", () => {
 		}
 	});
 
+	it("app.migrate goes through the scoped repository of an entity (#352)", async () => {
+		const seen: unknown[] = [];
+		const provider = wrapProvider(inMemoryProvider(), {
+			around: ({ context }, next) => {
+				seen.push(context.scope);
+				return next();
+			},
+		});
+		const of = (key?: "projectId" | "kind") =>
+			repositoryOf({
+				entity: Entry,
+				actions: ["findMany"],
+				provider,
+				...(key === undefined ? {} : { scope: { key, context: key } }),
+			} as never);
+		const migrate = (...repositories: object[]) =>
+			applicationOf({
+				name: "mixed",
+				entities: { Entry },
+				repositories: Object.fromEntries(
+					repositories.map((item, index) => [`R${index}`, item]),
+				),
+			} as never).migrate({ mode: "check" });
+		for (const order of [
+			[of(), of("projectId")],
+			[of("projectId"), of()],
+			[of("projectId"), of("projectId")],
+		]) {
+			seen.length = 0;
+			await migrate(...order);
+			expect(seen.length).toBeGreaterThan(0);
+			expect(new Set(seen.map((item) => JSON.stringify(item)))).toEqual(
+				new Set(['{"key":"projectId"}']),
+			);
+		}
+		await expectFailure(
+			migrate(of(), of("projectId"), of("kind")),
+			InvalidSchemaMigration,
+		);
+	});
+
 	it("expired rows stay out of reads and of other tenants (#352)", async () => {
 		class Token extends entityOf(
 			blueprintOf((ctx) => ({ projectId: ctx.string, hits: ctx.integer })),
@@ -909,5 +953,264 @@ describe("scoped repositories: declaration", () => {
 			});
 		};
 		expect(typeof types).toBe("function");
+	});
+});
+
+describe("scoped repositories: refused before any effect", () => {
+	class Folder extends entityOf(
+		blueprintOf((ctx) => ({ projectId: ctx.string, title: ctx.string })),
+		{ name: "Folder", change: ["title"] },
+	) {}
+	class Comment extends entityOf(
+		blueprintOf((ctx) => ({ folderId: ctx.string })),
+		{ name: "Comment" },
+	) {}
+
+	for (const deletion of ["hard", "soft"] as const) {
+		for (const onDelete of ["cascade", "restrict"] as const) {
+			it(`a refused ${deletion} delete leaves the children alone, with ${onDelete} (#352)`, async () => {
+				const Folders = repositoryOf({
+					entity: Folder,
+					actions: ["create", "delete", "count"],
+					deletion,
+					scope,
+				});
+				const Comments = repositoryOf({
+					entity: Comment,
+					actions: ["create", "count"],
+					parents: { folderId: { repository: Folders, onDelete } },
+				});
+				const app = applicationOf({
+					name: "refused",
+					provider: inMemoryProvider(),
+					entities: { Folder, Comment },
+					repositories: { Folders, Comments },
+				}).repositories;
+				const stored = await within(app.Folders, "b", (folders) =>
+					folders.create({ title: "t" } as never),
+				);
+				await app.Comments.create({ folderId: stored.id });
+				const claimed = new Folder({
+					id: stored.id,
+					projectId: "a",
+					title: "t",
+				} as never);
+				await expectFailure(
+					within(app.Folders, "a", (folders) => folders.delete(claimed)),
+					TenantMismatch,
+				);
+				expect(claimed.isDeleted).toBe(false);
+				expect(await app.Comments.count()).toBe(1);
+				// Nor for an id stored nowhere.
+				await expectFailure(
+					within(app.Folders, "a", (folders) =>
+						folders.delete(new Folder({ projectId: "a", title: "t" })),
+					),
+					RepositoryEntityNotFound,
+				);
+				expect(
+					await within(app.Folders, "b", (folders) => folders.count()),
+				).toBe(1);
+			});
+		}
+	}
+
+	it("a delete reaches a row already deleted or expired, of its tenant alone (#352)", async () => {
+		const { Entries, a, b } = await seeded();
+		for (const [entity, tenant] of [
+			[a, "a"],
+			[b, "b"],
+		] as const) {
+			await within(Entries, tenant, (entries) => entries.delete(entity));
+		}
+		await within(Entries, "a", (entries) => entries.delete(a));
+		const { deletedAt: _, ...values } = b.toJSON() as Record<string, unknown>;
+		await expectFailure(
+			within(Entries, "a", (entries) =>
+				entries.delete(new Entry({ ...values, projectId: "a" } as never)),
+			),
+			TenantMismatch,
+		);
+	});
+});
+
+describe("scoped repositories: replacements", () => {
+	const actions = ["create", "count"] as const;
+	const Total = blueprintOf((ctx) => ({ total: ctx.integer }));
+
+	function setup() {
+		const provider = inMemoryProvider();
+		const Scoped = repositoryOf({ entity: Entry, actions, provider, scope });
+		class Count extends useCaseOf({
+			name: "Count",
+			blueprint: Nothing,
+			response: Total,
+			context: blueprintOf((ctx) => ({
+				projectId: ctx.string,
+				kind: ctx.string,
+			})),
+			dependencies: { entries: Scoped },
+		}) {
+			override async execute({ entries } = this.dependencies) {
+				return { total: await entries.count() };
+			}
+		}
+		const app = applicationOf({
+			name: "replaced",
+			entities: { Entry },
+			repositories: { Entries: Scoped },
+			useCases: { Count },
+		});
+		/** Counts through `given` at each of the three entry points. */
+		const entries = (given: unknown): (() => Promise<unknown>)[] => {
+			const context = { projectId: "a", kind: "post" };
+			return [
+				() =>
+					Count.run({}, { context, dependencies: { entries: given } } as never),
+				() => Count.run({}, { context, replace: [[Scoped, given]] } as never),
+				async () =>
+					app
+						.with({ repositories: { Entries: given } } as never)
+						.run(Count, {}, { context }),
+			];
+		};
+		return { provider, Scoped, entries };
+	}
+
+	it("refuse a repository that would not keep the scope (#352)", async () => {
+		const { provider, entries } = setup();
+		const Open = repositoryOf({ entity: Entry, actions, provider });
+		const others = [
+			Open,
+			new (class extends RepositoryOf(Open) {})(),
+			repositoryOf({
+				entity: Entry,
+				actions,
+				provider,
+				scope: { key: "kind", context: "projectId" },
+			}),
+			repositoryOf({
+				entity: Entry,
+				actions,
+				provider,
+				scope: { key: "projectId", context: "kind" },
+			}),
+		];
+		for (const other of others) {
+			const [execute, replace, withApp] = entries(other) as [
+				() => Promise<unknown>,
+				() => Promise<unknown>,
+				() => Promise<unknown>,
+			];
+			await expectFailure(execute(), InvalidUseCaseDependencies);
+			await expectFailure(execute(), InvalidRepositoryDeclaration);
+			await expectFailure(replace(), InvalidUseCaseDependencies);
+			await expectFailure(withApp(), InvalidApplicationDeclaration);
+		}
+	});
+
+	it("refuse one whose relation would not keep it (#352)", async () => {
+		const provider = inMemoryProvider();
+		class Note extends entityOf(
+			blueprintOf(() => ({ entry: Entry })),
+			{ name: "Note" },
+		) {}
+		const notesOf = (Entries: object) =>
+			repositoryOf({
+				entity: Note,
+				actions: ["count"],
+				relations: [Entries as never],
+				provider,
+			});
+		const Open = repositoryOf({ entity: Entry, actions, provider });
+		await expectFailure(
+			within(
+				notesOf(entriesOf(provider)),
+				"a",
+				(notes) => notes.count(),
+				notesOf(Open),
+			),
+			InvalidUseCaseDependencies,
+		);
+	});
+
+	it("take a fake, and a repository of the same scope (#352)", async () => {
+		const { entries } = setup();
+		for (const call of entries({ count: async () => 7 })) {
+			expect(await call()).toEqual({ total: 7 });
+		}
+		const Same = repositoryOf({ entity: Entry, actions, scope });
+		await within(Same, "a", (same) =>
+			same.create({ slug: "x", kind: "post", views: 0 }),
+		);
+		const [execute, replace] = entries(Same);
+		expect(await execute?.()).toEqual({ total: 1 });
+		expect(await replace?.()).toEqual({ total: 1 });
+	});
+
+	it("a class given in place keeps what it writes on itself (#352)", async () => {
+		const { Scoped, entries } = setup();
+		class Counting extends RepositoryOf(Scoped) {
+			calls = 0;
+			override count(query?: never) {
+				this.calls++;
+				return super.count(query);
+			}
+		}
+		const fake = new Counting();
+		const [execute, replace] = entries(fake);
+		await execute?.();
+		await replace?.();
+		expect(fake.calls).toBe(2);
+	});
+});
+
+describe("scoped repositories: the provider of a class", () => {
+	it("gives only what keeps the tenants apart (#352)", async () => {
+		const provider = inMemoryProvider();
+		const Base = entriesOf(provider);
+		class Custom extends RepositoryOf(Base) {
+			async member(name: string) {
+				return (this.provider as unknown as Record<string, unknown>)[name];
+			}
+			async inTransaction(name: string) {
+				return this.provider.transaction?.(
+					async (tx) => (tx as unknown as Record<string, unknown>)[name],
+				);
+			}
+		}
+		const Entries = new Custom();
+		await within(Entries, "b", (entries) =>
+			entries.create({ slug: "x", kind: "post", views: 0 }),
+		);
+		const error = within(Entries, "a", (entries) => entries.member("clear"));
+		await expectFailure(error, InvalidRepositoryDeclaration);
+		// The provider of a transaction in memory has no "clear" to refuse.
+		expect(
+			await within(Entries, "a", (entries) => entries.inTransaction("clear")),
+		).toBeUndefined();
+		const full = wrapProvider(
+			Object.assign(Object.create(provider), {
+				migrate: async () => ({ deferred: true }),
+				close: async () => {},
+			}) as IRepositoryProvider,
+			{ around: (_operation, next) => next() },
+		);
+		const Wrapped = new (class extends RepositoryOf(entriesOf(full)) {
+			async member(name: string) {
+				return (this.provider as unknown as Record<string, unknown>)[name];
+			}
+		})();
+		for (const name of ["migrate", "close", "clear"]) {
+			await expectFailure(
+				within(Wrapped, "a", (entries) => entries.member(name)),
+				InvalidRepositoryDeclaration,
+			);
+		}
+		await within(Wrapped, "a", async (entries) => {
+			expect(await entries.member("absent")).toBeUndefined();
+			expect(await entries.member("capabilities")).toBeDefined();
+		});
+		expect(await within(Entries, "b", (entries) => entries.count())).toBe(1);
 	});
 });

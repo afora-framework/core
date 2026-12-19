@@ -42,6 +42,7 @@ import {
 import { parseField } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
+import { InvalidRepositoryDeclaration } from "../repository/exceptions";
 import { AbstractRepository, isRepository } from "../repository/repository";
 import {
 	actionGetters,
@@ -50,7 +51,7 @@ import {
 	type StrictWritesHolder,
 	StrictWritesKey,
 } from "../repository/state";
-import { scopeKeysOf } from "../repository/tenant";
+import { scopeKeysOf, scopeLostBy } from "../repository/tenant";
 import type { AnyRepository } from "../repository/types/repository.interface";
 import {
 	ApplicationRuntimeKey,
@@ -728,9 +729,25 @@ function overridesView(overrides: object, state: ExecutionState): object {
 	if (declared === undefined || scopeKeysOf(declared).size === 0) {
 		return overrides;
 	}
-	return Object.create(overrides, {
-		[ScopeKey]: { get: () => repositoryScopeOf(state) },
-	}) as object;
+	return writingThrough(overrides, (key, receiver) =>
+		key === ScopeKey
+			? repositoryScopeOf(state)
+			: Reflect.get(overrides, key, receiver),
+	);
+}
+
+/** A view of `target` that reads with `get` and writes to `target` itself. */
+function writingThrough(
+	target: object,
+	get: (key: PropertyKey, receiver: unknown) => unknown,
+): object {
+	return new Proxy(Object.create(target), {
+		get: (_view, key, receiver) => get(key, receiver),
+		set: (_view, key, value) => Reflect.set(target, key, value),
+		defineProperty: (_view, key, descriptor) =>
+			Reflect.defineProperty(target, key, descriptor),
+		deleteProperty: (_view, key) => Reflect.deleteProperty(target, key),
+	});
 }
 
 /**
@@ -753,22 +770,16 @@ function bindRepository(
 	const bound: Record<string, unknown> = Object.create(null);
 	// What the methods of the repository get as `this`: the bound methods, and the
 	// repository for the rest, as the receiver, so that its getters see the view.
-	const view: object = new Proxy(Object.create(repository), {
-		get: (_target, key, receiver) => {
-			if (typeof key === "string" && Object.hasOwn(bound, key)) {
-				return bound[key];
-			}
-			if (key === ScopeKey) return repositoryScopeOf(state);
-			const value = Reflect.get(repository, key, receiver);
-			// The provider of the call, if its scope replaces the declared one.
-			return key === "provider" && state.scope
-				? (state.scope.providers.get(value) ?? value)
-				: value;
-		},
-		set: (_target, key, value) => Reflect.set(repository, key, value),
-		defineProperty: (_target, key, descriptor) =>
-			Reflect.defineProperty(repository, key, descriptor),
-		deleteProperty: (_target, key) => Reflect.deleteProperty(repository, key),
+	const view = writingThrough(repository, (key, receiver) => {
+		if (typeof key === "string" && Object.hasOwn(bound, key)) {
+			return bound[key];
+		}
+		if (key === ScopeKey) return repositoryScopeOf(state);
+		const value = Reflect.get(repository, key, receiver);
+		// The provider of the call, if its scope replaces the declared one.
+		return key === "provider" && state.scope
+			? (state.scope.providers.get(value) ?? value)
+			: value;
 	});
 	// Each method by name, with the span its call is a child of.
 	const calls: Record<
@@ -926,6 +937,24 @@ function isOverrideOf(dependency: UseCaseDependency, value: unknown): boolean {
 	return typeof value === "function";
 }
 
+/**
+ * Throws `InvalidUseCaseDependencies` when `value`, a repository given in
+ * place of `dependency`, would not keep the tenants it keeps apart.
+ */
+function assertKeepsScope(
+	source: string,
+	dependency: unknown,
+	value: unknown,
+): void {
+	if (!isRepository(dependency)) return;
+	const reason = scopeLostBy(dependency, value);
+	if (reason === undefined) return;
+	throw new InvalidUseCaseDependencies({
+		source,
+		cause: new InvalidRepositoryDeclaration({ source, details: { reason } }),
+	});
+}
+
 /** The declared use case each class an application bound comes from. */
 const boundFrom = new WeakMap<object, AnyUseCaseClass>();
 
@@ -1013,6 +1042,7 @@ export function replacementsOf(
 		) {
 			invalid();
 		}
+		assertKeepsScope(source, declaration, replacement);
 		let value = replacement;
 		if (isEnvironment(declaration)) {
 			const parsed = declaration.blueprint.safeParse(replacement);
@@ -1257,6 +1287,9 @@ export abstract class AbstractUseCase<
 					throw new InvalidUseCaseDependencies({ source });
 				}
 				const replaced = overrides as Record<string, unknown>;
+				for (const [key, value] of Object.entries(replaced)) {
+					assertKeepsScope(source, declaration.dependencies[key], value);
+				}
 				const dependencies: Record<string, unknown> = {};
 				// What the `replace` of the call gives for a declaration, checked
 				// already: after the direct overrides, which win.

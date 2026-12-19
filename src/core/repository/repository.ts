@@ -130,9 +130,7 @@ export interface RepositorySettings<
 	Actions extends readonly RepositoryAction<Entity>[],
 	Environment extends EnvironmentDependencies | undefined,
 	Capabilities extends ProviderCapabilities = ProviderCapabilities,
-	Scope extends RepositoryScope<EntityKeyOf<Entity>> | undefined =
-		| RepositoryScope<EntityKeyOf<Entity>>
-		| undefined,
+	Scope extends RepositoryScope | undefined = RepositoryScope | undefined,
 > {
 	/** The entity class whose entities it holds. */
 	readonly entity: Entity;
@@ -195,32 +193,25 @@ export interface RepositorySettings<
 	 * context key; outside a call the repository throws
 	 * `RepositoryScopeRequired`. Needs a provider with `capabilities.scopes`.
 	 */
-	readonly scope?: Scope;
+	readonly scope?: Scope & { readonly key: EntityKeyOf<Entity> };
 }
 
 /**
- * The repository `repositoryOf` gives: without `findCursor` when its provider
- * cannot read by cursor (`Keyset` is `false`).
+ * The repository `repositoryOf` gives: a scoped one when it declares a
+ * `scope`, and without `findCursor` when its provider cannot read by cursor
+ * (`Keyset` is `false`).
  */
-type RepositoryOfProvider<
-	Entity extends AnyRepositoryEntity,
-	Actions extends readonly RepositoryAction<Entity>[],
-	Environment,
-	Keyset extends boolean,
-> = Keyset extends true
-	? RepositoryType<Entity, Actions, Environment>
-	: RepositoryType<Entity, Actions, Environment, false>;
-
-/** The repository `repositoryOf` gives: `RepositoryOfProvider`, or a scoped one when it declares a `scope`. */
 type DeclaredRepositoryOf<
 	Entity extends AnyRepositoryEntity,
 	Actions extends readonly RepositoryAction<Entity>[],
 	Environment,
 	Keyset extends boolean,
 	Scope,
-> = [Scope] extends [RepositoryScope]
+> = Scope extends RepositoryScope
 	? ScopedRepositoryOf<Entity, Actions, Environment, Keyset, Scope>
-	: RepositoryOfProvider<Entity, Actions, Environment, Keyset>;
+	: Keyset extends true
+		? RepositoryType<Entity, Actions, Environment>
+		: RepositoryType<Entity, Actions, Environment, false>;
 
 /**
  * Stores each entity a record holds as its id; throws `UnstoredEntity` for
@@ -508,7 +499,7 @@ function matchesNothing(where: RepositoryQuery["where"]): boolean {
 async function rowToWrite(
 	self: Internal,
 	id: IdValue,
-	options: Pick<ProviderQuery, "withDeleted"> = {},
+	options: Pick<ProviderQuery, "withDeleted" | "withExpired"> = {},
 ): Promise<RepositoryData | undefined> {
 	const { context } = self;
 	const state = stateOf(self);
@@ -520,6 +511,26 @@ async function rowToWrite(
 	);
 	if (row !== undefined) assertTenant(context.name, tenantOfCall(self), row);
 	return row;
+}
+
+/**
+ * Throws, for a scoped repository, when the row stored as `id`, deleted or
+ * expired too, is not of the tenant of the call, or there is none. The
+ * provider checks it again in its write: this one is for a write that does
+ * something else first, as a delete does with the children.
+ */
+async function assertStoredTenant(self: Internal, id: IdValue): Promise<void> {
+	if (stateOf(self).scope === undefined) return;
+	const row = await rowToWrite(self, id, {
+		withDeleted: true,
+		...(self.context.expiry === undefined ? {} : { withExpired: true }),
+	});
+	if (row === undefined) {
+		throw new RepositoryEntityNotFound({
+			source: self.context.name,
+			details: { id },
+		});
+	}
 }
 
 /**
@@ -1395,6 +1406,7 @@ const remove = writeAction(async (self, target: unknown) => {
 	const data = ownDataOf(self, entity);
 	// Checked before `destroy`, which would change the entity for nothing.
 	const id = storedIdOf(self, data, "delete");
+	if (entity === target) await assertStoredTenant(self, id);
 	// The children an application gave it: all read, and every restriction
 	// checked, before anything is written; then deleted, the deepest first.
 	const state = stateOf(self);
@@ -1819,9 +1831,7 @@ export function repositoryOf<
 	const Actions extends readonly RepositoryAction<Entity>[],
 	const Environment extends EnvironmentDependencies | undefined = undefined,
 	const Capabilities extends ProviderCapabilities = { readonly keyset: true },
-	const Scope extends
-		| RepositoryScope<EntityKeyOf<Entity>>
-		| undefined = undefined,
+	const Scope extends RepositoryScope | undefined = undefined,
 >(
 	settings: RepositorySettings<
 		Entity,
