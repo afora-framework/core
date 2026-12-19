@@ -15,6 +15,14 @@ Tier: stable. 621 exports.
 Says who may call a use case, on the class itself:
 
 ```ts
+@Access({ scopes: ["posts:write"], context: { userId: "subject" } })
+class PublishPost extends useCaseOf({ name: "PublishPost", blueprint, response, context }) {}
+```
+
+The same as the `access` setting of `useCaseOf` (see `AccessDeclaration`).
+Throws `InvalidUseCaseDeclaration` on a class that is not a use case, on
+one that already declares another access (the same one again is accepted),
+and for a declaration that does not fit the input of the use case.
 
 ### AccessDeclaration
 
@@ -2725,6 +2733,16 @@ with `owner`, also `exists` (but for `owner.key: "id"`).
 Says where a use case is served over HTTP, on the class itself:
 
 ```ts
+@Route("GET", "/posts/{slug}", { query: ["page"], cookie: { session: "sid" } })
+class ListPosts extends useCaseOf({ name: "ListPosts", blueprint, response }) {}
+```
+
+The same as the `route` setting of `useCaseOf` (see `RouteDeclaration`), so
+`describe()`, the sinks and `afora.json` see one declaration. It names no
+server: the sink of an output does. Throws `InvalidUseCaseDeclaration` on
+a class that is not a use case, on one that already has another route
+(the same one again is accepted), and for a route that does not fit the
+input of the use case.
 
 ### RouteBody
 
