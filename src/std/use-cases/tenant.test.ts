@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
 	blueprintOf,
 	commandOf,
@@ -7,6 +7,7 @@ import {
 	resourceOf,
 	StdUseCases,
 	UseCaseEntityNotFound,
+	UseCaseInvalidCredentials,
 	UseCaseUnavailable,
 } from "../../index";
 
@@ -94,4 +95,151 @@ describe("standard use cases of a scoped repository", () => {
 			StdUseCases.context.list(Pages, { where: ["projectId"] }),
 		).toThrow(UseCaseUnavailable);
 	});
+});
+
+describe("authentication of a scoped repository", () => {
+	beforeAll(() => {
+		process.env.AFORA_TENANT_SECRET =
+			"a-secret-of-at-least-thirty-two-characters";
+	});
+	afterAll(() => {
+		delete process.env.AFORA_TENANT_SECRET;
+	});
+
+	class Member extends entityOf(
+		blueprintOf((ctx) => ({ projectId: ctx.string })),
+		{ name: "Member", plugins: (ctx) => [ctx.authenticatable] },
+	) {}
+	const token = {
+		secret: { env: "AFORA_TENANT_SECRET" },
+		issuer: "tests",
+		expiresIn: 60,
+		refresh: { expiresIn: 3600 },
+	};
+	const email = "x@example.com";
+	const passwords = { a: "S3nha!forteA", b: "S3nha!forteB" };
+
+	const membersOf = () =>
+		repositoryOf({
+			entity: Member,
+			actions: ["findById", "findByEmail", "create", "update"],
+			scope,
+		});
+	const failureOf = async (promise: Promise<unknown>): Promise<unknown> =>
+		promise.then(
+			() => undefined,
+			(error: unknown) => {
+				let root = error;
+				while (root instanceof Error && root.cause !== undefined) {
+					root = root.cause;
+				}
+				return root;
+			},
+		);
+
+	function sessionsRepository(scoped: boolean) {
+		const actions = ["create", "findById", "increment", "delete"] as const;
+		if (!scoped) {
+			class Session extends entityOf(
+				blueprintOf(() => ({})),
+				{ name: "Session", plugins: (ctx) => [ctx.session] },
+			) {}
+			return repositoryOf({ entity: Session, actions });
+		}
+		class Session extends entityOf(
+			blueprintOf((ctx) => ({ projectId: ctx.string })),
+			{ name: "Session", plugins: (ctx) => [ctx.session] },
+		) {}
+		return repositoryOf({ entity: Session, actions, scope });
+	}
+
+	for (const scoped of [true, false]) {
+		it(`register, login, refresh and logout stay in the tenant, with ${scoped ? "scoped" : "shared"} sessions (#352)`, async () => {
+			const Members = membersOf();
+			const sessions = sessionsRepository(scoped);
+			const std = StdUseCases.context;
+			const Register = std.register(Members);
+			const Login = std.login(Members, { token, sessions } as never);
+			const Refresh = std.refresh(Members, { token, sessions } as never);
+			const Logout = std.logout(Members, { sessions } as never);
+			const run = (UseCase: unknown, input: object, tenant: string) =>
+				(
+					UseCase as {
+						run(input: object, options: object): Promise<never>;
+					}
+				).run(input, as(tenant)) as Promise<{
+					refreshToken: string;
+					item: { projectId: string };
+				}>;
+
+			for (const tenant of ["a", "b"] as const) {
+				await run(Register, { email, password: passwords[tenant] }, tenant);
+			}
+			// Taken in its own tenant.
+			expect(
+				await failureOf(run(Register, { email, password: passwords.a }, "a")),
+			).toBeDefined();
+			expect(
+				await failureOf(run(Login, { email, password: passwords.a }, "b")),
+			).toBeInstanceOf(UseCaseInvalidCredentials);
+
+			const { refreshToken } = await run(
+				Login,
+				{ email, password: passwords.a },
+				"a",
+			);
+			expect(
+				await failureOf(run(Refresh, { refreshToken }, "b")),
+			).toBeInstanceOf(UseCaseInvalidCredentials);
+			if (scoped) {
+				// Another tenant does not see the session, so it cannot end it.
+				await run(Logout, { refreshToken }, "b");
+				const next = await run(Refresh, { refreshToken }, "a");
+				await run(Logout, { refreshToken: next.refreshToken }, "a");
+				expect(
+					await failureOf(
+						run(Refresh, { refreshToken: next.refreshToken }, "a"),
+					),
+				).toBeInstanceOf(UseCaseInvalidCredentials);
+			}
+		}, 60_000);
+	}
+
+	it("changePassword changes it in the tenant of the call (#352)", async () => {
+		const Members = membersOf();
+		const std = StdUseCases.context;
+		const { item } = (await std
+			.register(Members, { as: "item" })
+			.run({ email, password: passwords.a }, as("a"))) as {
+			item: { id: string };
+		};
+		const Change = std.changePassword(Members, {
+			owner: { key: "id", context: "userId" },
+		} as never) as unknown as {
+			readonly blueprint: { readonly properties: object };
+			run(input: object, options: object): Promise<unknown>;
+		};
+		expect(Object.keys(Change.blueprint.properties)).not.toContain("projectId");
+		const values: Record<string, string> = {
+			id: item.id,
+			currentPassword: passwords.a,
+			password: passwords.b,
+		};
+		const input = Object.fromEntries(
+			Object.keys(Change.blueprint.properties).map((key) => [key, values[key]]),
+		);
+		const context = (projectId: string) => ({
+			context: { projectId, userId: item.id },
+		});
+		expect(await failureOf(Change.run(input, context("b")))).toBeDefined();
+		const Login = std.login(Members) as unknown as {
+			run(input: object, options: object): Promise<unknown>;
+		};
+		await Login.run({ email, password: passwords.a }, as("a"));
+		await Change.run(input, context("a"));
+		await Login.run({ email, password: passwords.b }, as("a"));
+		expect(
+			await failureOf(Login.run({ email, password: passwords.a }, as("a"))),
+		).toBeInstanceOf(UseCaseInvalidCredentials);
+	}, 60_000);
 });

@@ -150,7 +150,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type CookieKeysOf<Contract extends AnyContract> = Contract["route"] extends { readonly setCookie: infer Cookies; } ? keyof Cookies : never;",
   ],
   "(internal) CreateInput": [
-    "type CreateInput<Repository, Options> = { readonly [Key in KeyOf<Repository> as Key extends "id" ? NaturalIdKey<Repository> : Key extends LeftOut<Options> | VersionKey<Repository> | ScopeKeyOf<Repository> ? never : Props<Repository>[Key] extends AnyRepositoryEntity ? \`\${Key}Id\` : HoldsEntity<Props<Repository>[Key]> extends true ? never : Key]: Props<Repository>[Key] extends AnyRepositoryEntity ? FieldAt<PropertiesOf<Props<Repository>[Key]>, "id"> : Props<Repository>[Key]; };",
+    "type CreateInput<Repository, Options> = { readonly [Key in KeyOf<Repository> as Key extends "id" ? NaturalIdKey<Repository> : Key extends LeftOut<Options> | VersionKey<Repository> ? never : Props<Repository>[Key] extends AnyRepositoryEntity ? \`\${Key}Id\` : HoldsEntity<Props<Repository>[Key]> extends true ? never : Key]: Props<Repository>[Key] extends AnyRepositoryEntity ? FieldAt<PropertiesOf<Props<Repository>[Key]>, "id"> : Props<Repository>[Key]; };",
   ],
   "(internal) CreatedAt_base": [
     "CreatedAt_base: DateTimeClass<false>",
@@ -169,7 +169,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type Declaration = { readonly blueprint: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly dependencies: UseCaseCollection; };",
   ],
   "(internal) DeclaredRepositoryOf": [
-    "type DeclaredRepositoryOf<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment, Keyset extends boolean, Scope> = [ Scope ] extends [ RepositoryScope ] ? ScopedRepositoryOf<Entity, Actions, Environment, Keyset, Scope> : RepositoryOfProvider<Entity, Actions, Environment, Keyset>;",
+    "type DeclaredRepositoryOf<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment, Keyset extends boolean, Scope> = Scope extends RepositoryScope ? ScopedRepositoryOf<Entity, Actions, Environment, Keyset, Scope> : Keyset extends true ? RepositoryType<Entity, Actions, Environment> : RepositoryType<Entity, Actions, Environment, false>;",
   ],
   "(internal) DeletedAt_base": [
     "DeletedAt_base: DateTimeClass<true>",
@@ -425,7 +425,7 @@ exports[`exports of the package and their declarations 1`] = `
     "OwnableRecord_base: import("../index.js").RecordConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ ownerId: typeof OwnerId; }>, [ ], never, unknown, never, never>",
   ],
   "(internal) OwnerContext": [
-    "type OwnerContext<Repository, Options> = Options extends { readonly owner: { readonly context: infer Key extends string; }; } ? { readonly [Name in Key]: IdField<Repository>; } & (ScopeContext<Repository> extends infer Scope extends IBlueprintCollection ? Scope : unknown) : ScopeContext<Repository>;",
+    "type OwnerContext<Repository, Options> = Options extends { readonly owner: { readonly context: infer Key extends string; }; } ? { readonly [Name in Key | ScopeNameOf<Repository>]: Name extends Key ? IdField<Repository> : FieldAt<Props<Repository>, ScopeKeyOf<Repository>>; } : Repository extends { readonly scope: { readonly context: infer Name extends string; readonly key: infer Held extends string; }; } ? { readonly [Context in Name]: FieldAt<Props<Repository>, Held>; } : undefined;",
   ],
   "(internal) OwnerId_base": [
     "OwnerId_base: import("../../index.js").PropertyClass<Type.TUnion<[ Type.TString, Type.TInteger ]>, string | number>",
@@ -579,7 +579,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type RecordValueOf<Record extends AnyRecordClass, Mode extends FieldMode> = Mode extends "value" ? InstanceType<Record> : Mode extends "input" ? InstanceType<Record> | RecordInput<Record> | AcceptedBy<Record> : Record["blueprint"] extends IBlueprint<infer Properties, boolean> ? CollectionValue<Properties, "data"> : never;",
   ],
   "(internal) RefreshMaker": [
-    "export type RefreshMaker = <Repository extends AnyRepository>(repository: Repository & UseCaseTarget<Repository, "findById">, options: StdUseCaseOptions & { readonly token: StdTokenOptions & { readonly refresh: { readonly expiresIn: number; }; }; readonly sessions?: AnyRepository; } & StdNoHookOptions) => StepsUseCaseConstructor<{ readonly refreshToken: typeof StringProperty; }, { readonly token: typeof StringProperty; readonly refreshToken: typeof StringProperty; }, { readonly repository: Repository; }, ScopeContext<Repository>>;",
+    "export type RefreshMaker = <Repository extends AnyRepository>(repository: Repository & UseCaseTarget<Repository, "findById">, options: StdUseCaseOptions & { readonly token: StdTokenOptions & { readonly refresh: { readonly expiresIn: number; }; }; readonly sessions?: AnyRepository; } & StdNoHookOptions) => StepsUseCaseConstructor<{ readonly refreshToken: typeof StringProperty; }, { readonly token: typeof StringProperty; readonly refreshToken: typeof StringProperty; }, { readonly repository: Repository; }, OwnerContext<Repository, None>>;",
   ],
   "(internal) ReplacedDeclaration": [
     "type ReplacedDeclaration<Declaration> = Declaration extends UseCaseDependency ? Declaration : UseCaseDependency;",
@@ -628,9 +628,6 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) RepositoryOf": [
     "export type RepositoryOf<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment = Readonly<Record<never, never>>, Keyset extends boolean = true> = AbstractRepository<Entity, Actions, Environment> & RepositoryMethods<Entity, Keyset extends true ? Actions[number] : Exclude<Actions[number], "findCursor">>;",
-  ],
-  "(internal) RepositoryOfProvider": [
-    "type RepositoryOfProvider<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment, Keyset extends boolean> = Keyset extends true ? RepositoryType<Entity, Actions, Environment> : RepositoryType<Entity, Actions, Environment, false>;",
   ],
   "(internal) RepositoryRestore": [
     "export interface RepositoryRestore<Entity> { restore(entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>): Promise<EntityInstanceOf<Entity>>; }",
@@ -693,11 +690,11 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ScopeAfter": [
     "type ScopeAfter<Step, Result, Scope> = [ Step ] extends [ { readonly as: infer Name extends string; } ] ? Scope & { readonly [Key in Name]: Result; } : [ Step ] extends [ { readonly ensure: "exists"; readonly value: \`$\${infer Name}\`; } ] ? Name extends keyof Scope ? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]>; } : Scope : Scope;",
   ],
-  "(internal) ScopeContext": [
-    "type ScopeContext<Repository> = Repository extends { readonly scope: { readonly key: infer Key extends string; readonly context: infer Name extends string; }; } ? { readonly [Context in Name]: FieldAt<Props<Repository>, Key>; } : undefined;",
-  ],
   "(internal) ScopeKeyOf": [
-    "type ScopeKeyOf<Repository> = Repository extends { readonly scope: { readonly key: infer Key; }; } ? Key : never;",
+    "type ScopeKeyOf<Repository> = Repository extends { readonly scope: { readonly key: infer Key extends string; }; } ? Key : never;",
+  ],
+  "(internal) ScopeNameOf": [
+    "type ScopeNameOf<Repository> = Repository extends { readonly scope: RepositoryScope; } ? Repository["scope"]["context"] : never;",
   ],
   "(internal) ScopedRepositoryCreate": [
     "interface ScopedRepositoryCreate<Entity, Key extends string> { create(entity: ScopedRepositoryCreateInput<Entity, Key>): Promise<EntityInstanceOf<Entity>>; }",
@@ -709,7 +706,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ScopedRepositoryOf<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment, Keyset extends boolean, Scope extends RepositoryScope> = AbstractRepository<Entity, Actions, Environment> & RepositoryMethods<Entity, Exclude<Actions[number], "create" | "increment" | (Keyset extends true ? never : "findCursor")>> & ("create" extends Actions[number] ? ScopedRepositoryCreate<Entity, Scope["key"]> : unknown) & ("increment" extends Actions[number] ? ScopedRepositoryIncrement<Entity, Scope["key"]> : unknown) & { readonly scope: Scope; };",
   ],
   "(internal) SensitiveKey": [
-    "type SensitiveKey<Repository> = (EntityOf<Repository> extends { readonly [RecordSensitiveKeys]?: infer Key; } ? Extract<Key, string> : never) | { [Key in KeyOf<Repository>]: Props<Repository>[Key] extends { readonly type: { readonly sensitive: true; }; } ? Key : never; }[KeyOf<Repository>];",
+    "type SensitiveKey<Repository> = ScopeKeyOf<Repository> | (EntityOf<Repository> extends { readonly [RecordSensitiveKeys]?: infer Key; } ? Extract<Key, string> : never) | { [Key in KeyOf<Repository>]: Props<Repository>[Key] extends { readonly type: { readonly sensitive: true; }; } ? Key : never; }[KeyOf<Repository>];",
   ],
   "(internal) SensitiveKeysOf": [
     "type SensitiveKeysOf<Class> = Class extends { readonly [RecordSensitiveKeys]?: infer Keys; } ? unknown extends Keys ? never : Keys : never;",
@@ -808,7 +805,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type UniqueTypeOf<Property> = Property extends { readonly type: { readonly unique: true; }; } ? { readonly unique: true; } : unknown;",
   ],
   "(internal) UpdateInput": [
-    "type UpdateInput<Repository> = { readonly [Key in "id" | Exclude<ChangeKey<Repository>, SensitiveKey<Repository> | ScopeKeyOf<Repository>> as Key extends "id" ? Key : HoldsEntity<Props<Repository>[Key]> extends true ? never : Key]: Key extends "id" ? IdField<Repository> : Optional<Props<Repository>[Key]>; };",
+    "type UpdateInput<Repository> = { readonly [Key in "id" | Exclude<ChangeKey<Repository>, SensitiveKey<Repository>> as Key extends "id" ? Key : HoldsEntity<Props<Repository>[Key]> extends true ? never : Key]: Key extends "id" ? IdField<Repository> : Optional<Props<Repository>[Key]>; };",
   ],
   "(internal) UpdatedAt_base": [
     "UpdatedAt_base: DateTimeClass<true>",
@@ -868,7 +865,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type VariantValue<Key extends string, Variants, Mode extends FieldMode> = 0 extends 1 & Variants ? any : { [Tag in keyof Variants & string]: VariantMember<Key, Tag, Variants[Tag], Mode>; }[keyof Variants & string];",
   ],
   "(internal) VersionKey": [
-    "type VersionKey<Repository> = Props<Repository> extends { readonly version: typeof EntityVersion; } ? "version" : never;",
+    "type VersionKey<Repository> = EntityOf<Repository> extends { readonly blueprint: { readonly properties: { readonly version: typeof EntityVersion; }; }; } ? "version" | ScopeKeyOf<Repository> : ScopeKeyOf<Repository>;",
   ],
   "(internal) Walk": [
     "type Walk<Value, Path extends readonly string[]> = Path extends readonly [ infer Key extends string, ...infer Rest extends string[] ] ? Walk<Get<Value, Key>, Rest> : Value;",
@@ -1672,7 +1669,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface LoggerDeclaration { readonly [Kind]: "logger"; }",
   ],
   "LoginMaker": [
-    "export type LoginMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly as?: string; readonly token?: StdTokenOptions; readonly sessions?: AnyRepository; } & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options?: Options) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; readonly password: typeof StringProperty; }, EntityResponse<Repository, Options> & TokenResponse<Options>, { readonly repository: Repository; }, ScopeContext<Repository>>;",
+    "export type LoginMaker = <Repository extends AnyRepository, const Options extends StdUseCaseOptions & { readonly as?: string; readonly token?: StdTokenOptions; readonly sessions?: AnyRepository; } & StdNoHookOptions = None>(repository: Repository & UseCaseTarget<Repository, "findByEmail", Authenticatable, "authenticatable">, options?: Options) => StepsUseCaseConstructor<{ readonly email: FieldAt<Props<Repository>, "email">; readonly password: typeof StringProperty; }, EntityResponse<Repository, Options> & TokenResponse<Options>, { readonly repository: Repository; }, OwnerContext<Repository, None>>;",
   ],
   "MASK": [
     "MASK = "********"",
@@ -2021,7 +2018,7 @@ exports[`exports of the package and their declarations 1`] = `
     "RepositoryScopeRequired: import("../../index.js").DeclaredExceptionClass<{ readonly key: string; readonly context: string; }>",
   ],
   "RepositorySettings": [
-    "export interface RepositorySettings<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment extends EnvironmentDependencies | undefined, Capabilities extends ProviderCapabilities = ProviderCapabilities, Scope extends RepositoryScope<EntityKeyOf<Entity>> | undefined = RepositoryScope<EntityKeyOf<Entity>> | undefined> { readonly entity: Entity; readonly actions: Actions; readonly deletion?: "hard" | "soft"; readonly provider?: IRepositoryProvider<MergedEnvironment<Environment>> & { readonly capabilities?: Capabilities; }; readonly environmentDependencies?: Environment; readonly relations?: readonly AnyRepository[]; readonly parents?: Readonly<Partial<Record<EntityKeyOf<Entity>, RepositoryParent>>>; readonly indexes?: Readonly<Record<string, RepositoryIndex<EntityKeyOf<Entity>>>>; readonly scans?: RepositoryScans; readonly scope?: Scope; }",
+    "export interface RepositorySettings<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment extends EnvironmentDependencies | undefined, Capabilities extends ProviderCapabilities = ProviderCapabilities, Scope extends RepositoryScope | undefined = RepositoryScope | undefined> { readonly entity: Entity; readonly actions: Actions; readonly deletion?: "hard" | "soft"; readonly provider?: IRepositoryProvider<MergedEnvironment<Environment>> & { readonly capabilities?: Capabilities; }; readonly environmentDependencies?: Environment; readonly relations?: readonly AnyRepository[]; readonly parents?: Readonly<Partial<Record<EntityKeyOf<Entity>, RepositoryParent>>>; readonly indexes?: Readonly<Record<string, RepositoryIndex<EntityKeyOf<Entity>>>>; readonly scans?: RepositoryScans; readonly scope?: Scope & { readonly key: EntityKeyOf<Entity>; }; }",
   ],
   "RepositoryUniqueViolation": [
     "RepositoryUniqueViolation: import("../../index.js").DeclaredExceptionClass<{ readonly key: string; }>",
@@ -2712,7 +2709,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export declare function remoteServiceOf<const Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>>(name: string, contracts: Contracts, options: RemoteServiceOptions): RemoteService<Contracts>;",
   ],
   "repositoryOf": [
-    "export declare function repositoryOf<Entity extends AnyRepositoryEntity, const Actions extends readonly RepositoryAction<Entity>[], const Environment extends EnvironmentDependencies | undefined = undefined, const Capabilities extends ProviderCapabilities = { readonly keyset: true; }, const Scope extends RepositoryScope<EntityKeyOf<Entity>> | undefined = undefined>(settings: RepositorySettings<Entity, Actions, Environment, Capabilities, Scope>): DeclaredRepositoryOf<Entity, Actions, MergedEnvironment<Environment>, ProviderKeyset<{ readonly capabilities: Capabilities; }>, Scope>;",
+    "export declare function repositoryOf<Entity extends AnyRepositoryEntity, const Actions extends readonly RepositoryAction<Entity>[], const Environment extends EnvironmentDependencies | undefined = undefined, const Capabilities extends ProviderCapabilities = { readonly keyset: true; }, const Scope extends RepositoryScope | undefined = undefined>(settings: RepositorySettings<Entity, Actions, Environment, Capabilities, Scope>): DeclaredRepositoryOf<Entity, Actions, MergedEnvironment<Environment>, ProviderKeyset<{ readonly capabilities: Capabilities; }>, Scope>;",
   ],
   "resetApplication": [
     "export declare function resetApplication(): void;",
