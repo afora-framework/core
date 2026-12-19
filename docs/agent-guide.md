@@ -214,7 +214,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   on an entity (not a record), with `"emits": [names]` for the events its methods raise (`this.emit`); a name alone is an event with no handler, raised to be published. They are generated as `<Name>Events`, so no declaration may take that name. Defaults (`transaction: false`, `events: "after-commit"`, no tags) are not written.
 - `outputs`: `commands` are declared commands. Left out, the output serves every use case of the spec that no command holds, in derived
   commands by entity (`PostCommands.createPost`), and no declared command: read `notes`, where `served_without_access` is a use case
-  anyone may call because it says no `access`. `afora_spec_read` with `derived: true` shows them. `statuses` maps an exception name (declared or exported by @afora/core) to a status from 400 to 599;
+  served with no `access`, so nothing checks who calls it (one that has a `route` is told when some use case declares an `access`). `afora_spec_read` with `derived: true` shows them. `statuses` maps an exception name (declared or exported by @afora/core) to a status from 400 to 599;
   `pipe` is transforms and, last, at most one sink, each `{ "transform" | "sink": name, "options"?: {...JSON} }` with a name from the `stages` of
   `afora_catalog` (`select`, `openapi`, plus the ones given to the server with `--stages`), or `{ "import": "./stages.ts#auth" }` for a stage written by hand.
 - `afora_extract` needs `imports` for `publishers.<key>`, `services.<name>` (one written by hand; a service of the catalog comes back as its `use`), `commands.<Name>.events` (a handler, not a policy), `commands.<Name>.onEventError` and `outputs.<Name>.pipe.<index>` (hand-written ones).

@@ -315,23 +315,23 @@ function deriveActions(draft: Draft): void {
 // ------------------------------------------------------------------ commands
 
 /**
- * The entity a use case is about: of the repository of a standard one; of the
- * first write of its steps, else of the first `find`; else, as for one in
- * code, the only entity among the repositories it declares, then among the
- * use cases it calls. `undefined` when that names none, or several.
+ * The entity a use case names itself: of the repository of a standard one; of
+ * the first write of its steps, else of the first `find`; else the only one
+ * among the repositories it declares. `decided` is false when it names none
+ * and the use cases it calls may tell.
  */
-function entityOf(
+function ownEntityOf(
 	useCase: Decl,
 	scope: Scope,
-	seen: ReadonlySet<Decl> = new Set(),
-): string | undefined {
-	if (seen.has(useCase)) return undefined;
+): { readonly decided: boolean; readonly entity?: string } {
 	const { spec } = useCase;
 	const stored = (name: unknown): string | undefined => {
 		const entity = declOf(scope, name, "repository")?.spec.entity;
 		return declOf(scope, entity, "entity")?.name;
 	};
-	if (isGeneric(spec)) return stored(spec.repository);
+	if (isGeneric(spec)) {
+		return { decided: true, entity: stored(spec.repository) };
+	}
 	const dependencies = isObject(spec.dependencies) ? spec.dependencies : {};
 	const steps = stepsOf(useCase);
 	const at = (key: unknown): string | undefined =>
@@ -341,27 +341,67 @@ function entityOf(
 	for (const step of steps) {
 		const kind = WRITE_STEPS.find((name) => Object.hasOwn(step, name));
 		const entity = kind && at(step[kind]);
-		if (entity !== undefined) return entity;
+		if (entity !== undefined) return { decided: true, entity };
 	}
 	for (const step of steps) {
 		if (typeof step.find !== "string") continue;
 		const entity = at(step.find.split(".")[0]);
-		if (entity !== undefined) return entity;
+		if (entity !== undefined) return { decided: true, entity };
 	}
-	const only = (entities: readonly (string | undefined)[]) => {
-		const found = new Set(entities.filter((name) => name !== undefined));
-		return { count: found.size, entity: [...found][0] };
-	};
-	const names = namesIn(dependencies);
-	const direct = only(names.map(stored));
-	if (direct.count > 0) return direct.count === 1 ? direct.entity : undefined;
-	const called = only(
-		names.map((name) => {
-			const child = declOf(scope, name, "useCase");
-			return child && entityOf(child, scope, new Set([...seen, useCase]));
-		}),
+	const direct = new Set(
+		namesIn(dependencies)
+			.map(stored)
+			.filter((name) => name !== undefined),
 	);
-	return called.count === 1 ? called.entity : undefined;
+	return { decided: direct.size > 0, entity: onlyOf(direct) };
+}
+
+const onlyOf = (names: ReadonlySet<string>): string | undefined =>
+	names.size === 1 ? [...names][0] : undefined;
+
+/**
+ * The entity each use case is about: the one it names itself, else the only
+ * one among the use cases it calls; `undefined` when that gives none, or
+ * several. Each use case is read once, however many call it. Those that call
+ * each other in a loop have one answer, from what they call outside it
+ * (Tarjan's strongly connected components).
+ */
+function entityFinder(scope: Scope): (useCase: Decl) => string | undefined {
+	const found = new Map<Decl, string | undefined>();
+	const order = new Map<Decl, number>();
+	const open: { decl: Decl; entities: Set<string> }[] = [];
+	/** The order of the first use case of the loop `useCase` is in. */
+	const visit = (useCase: Decl): number => {
+		const at = order.size;
+		order.set(useCase, at);
+		const own = ownEntityOf(useCase, scope);
+		if (own.decided) {
+			found.set(useCase, own.entity);
+			return at;
+		}
+		let first = at;
+		const entities = new Set<string>();
+		const start = open.push({ decl: useCase, entities }) - 1;
+		for (const name of namesIn(useCase.spec.dependencies)) {
+			const called = declOf(scope, name, "useCase");
+			if (called === undefined) continue;
+			const reached = order.get(called) ?? visit(called);
+			if (found.has(called)) {
+				const entity = found.get(called);
+				if (entity !== undefined) entities.add(entity);
+			} else first = Math.min(first, reached);
+		}
+		if (first === at) {
+			const loop = open.splice(start);
+			const entity = onlyOf(new Set(loop.flatMap((one) => [...one.entities])));
+			for (const { decl } of loop) found.set(decl, entity);
+		}
+		return first;
+	};
+	return (useCase) => {
+		if (!found.has(useCase)) visit(useCase);
+		return found.get(useCase);
+	};
 }
 
 /** `"CreatePost"` is the operation `createPost`: one per use case, so two never collide. */
@@ -472,8 +512,9 @@ function isolates(
  * command stay so. Every own use case that no command holds goes to
  * `<Entity>Commands`, or `AppCommands` when it is about no one entity, and
  * the output serves those commands only: nothing the author declared and did
- * not list. What is left out, or served with no `access` nor `route`, is in
- * the notes.
+ * not list. What is left out is in the notes, and so is what is served with no
+ * `access`: every one when some use case in scope declares its own, else only
+ * those with no `route` either.
  */
 function deriveCommands(
 	draft: Draft,
@@ -508,6 +549,8 @@ function deriveCommands(
 		declsOf(before, "command").flatMap(({ spec }) => namesIn(spec.useCases)),
 	);
 	const internal = new Set(useCases.flatMap(calledBy));
+	const guards = useCases.some(({ spec }) => spec.access !== undefined);
+	const entityOf = entityFinder(before);
 	const groups = new Map<string, string[]>();
 	for (const useCase of useCases) {
 		const { name, spec } = useCase;
@@ -523,7 +566,7 @@ function deriveCommands(
 			continue;
 		}
 		// No entity is named "App": the name is reserved.
-		const command = `${entityOf(useCase, before) ?? "App"}Commands`;
+		const command = `${entityOf(useCase) ?? "App"}Commands`;
 		// Another name would move the path of its operations, so none is made up.
 		if (before.decls.has(command) || before.serviceNames.has(command)) {
 			note(
@@ -533,11 +576,11 @@ function deriveCommands(
 			);
 			continue;
 		}
-		if (spec.access === undefined && spec.route === undefined) {
+		if (spec.access === undefined && (guards || spec.route === undefined)) {
 			note(
 				["useCases", name],
 				"served_without_access",
-				`"${name}" is served as "${command}.${operationOf(name)}" and has neither "access" nor "route". Say who may call it in "access".`,
+				`"${name}" is served as "${command}.${operationOf(name)}" and has no "access", so nothing checks who calls it. Say who may call it in "access".`,
 			);
 		}
 		groups.set(command, [...(groups.get(command) ?? []), name]);

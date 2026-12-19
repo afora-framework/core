@@ -297,4 +297,4 @@ A note has the shape of an issue and is about the commands derived for an output
 | `derived_commands_shared` | Several outputs leave `commands` out, and each serves every derived command. List `commands` where they should differ. |
 | `derived_name_taken` | The spec already uses the name a derived command would take (`PostCommands`), so the use cases it would hold are not served. Add them to a command of yours, or rename the declaration. |
 | `internal_use_case` | A use case that others call has no `route`, so it is not served. Give it a `route` to serve it. |
-| `served_without_access` | A use case is served by a derived command and says neither its `access` nor its `route`: anyone may call it. Say its `access`, `{ "public": true }` where that is meant. |
+| `served_without_access` | A use case is served by a derived command with no `access`: nothing checks who calls it. Told of every one when some use case of the spec, or of one it extends, declares an `access`; when none does, only of those with no `route` either. Say its `access`, `{ "public": true }` where that is meant. |

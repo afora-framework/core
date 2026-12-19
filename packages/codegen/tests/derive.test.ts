@@ -603,6 +603,177 @@ describe("a spec that extends another", () => {
 	});
 });
 
+describe("a spec made to be slow to read", () => {
+	/** `depth` layers of two, each given both of the next: 2^depth paths. */
+	const layers = (depth: number, made: (next: string[]) => Draft): Draft =>
+		Object.fromEntries(
+			Array.from({ length: depth + 1 }, (_, i) =>
+				["A", "B"].map((side) => [
+					`L${i}${side}`,
+					made(i < depth ? [`L${i + 1}A`, `L${i + 1}B`] : []),
+				]),
+			).flat(),
+		);
+	const code = { import: "../x.ts#X" };
+	const ids = { fields: { id: "id" } };
+	const called = (next: string[]): Draft =>
+		Object.fromEntries(next.map((name, i) => [`d${i}`, name]));
+	/** Counts the reads of `key` in each declaration, and stops a walk that repeats them. */
+	const counted = (decls: Draft, key: string, limit: number) => {
+		const count = { reads: 0 };
+		for (const decl of Object.values<Draft>(decls)) {
+			const value = decl[key];
+			Object.defineProperty(decl, key, {
+				enumerable: true,
+				get() {
+					if (++count.reads > limit) throw new Error("too many reads");
+					return value;
+				},
+			});
+		}
+		return count;
+	};
+
+	test("the entity of each use case in code is found once, however many paths lead to it (#466)", () => {
+		const useCases = layers(40, (next) => ({
+			input: ids,
+			response: ids,
+			dependencies: next.length > 0 ? called(next) : { posts: "Posts" },
+			implementation: code,
+		}));
+		for (const useCase of Object.values(useCases)) {
+			useCase.route = { method: "post", path: "/x" };
+		}
+		const count = counted(useCases, "dependencies", 5_000);
+		const { spec } = derive(
+			bare((spec) => {
+				spec.useCases = useCases;
+			}),
+		);
+		expect(count.reads).toBeLessThan(5_000);
+		expect(Object.keys(spec.commands ?? {})).toEqual(["PostCommands"]);
+		expect(
+			Object.keys(spec.commands?.PostCommands?.useCases ?? {}),
+		).toHaveLength(82);
+	});
+
+	test("use cases that call each other get the entity they share, in any order (#466)", () => {
+		const useCase = (dependencies: Draft) => ({
+			input: ids,
+			response: ids,
+			route: { method: "post", path: "/x" },
+			dependencies,
+			implementation: code,
+		});
+		const loop: [string, Draft][] = [
+			["One", useCase({ a: "Two" })],
+			["Two", useCase({ a: "Three" })],
+			["Three", useCase({ a: "One", b: "Ends" })],
+			["Ends", useCase({ posts: "Posts" })],
+			["Alone", useCase({ a: "Alone" })],
+		];
+		for (const order of [loop, loop.toReversed()]) {
+			const { spec } = derive(
+				bare((spec) => {
+					spec.useCases = Object.fromEntries(order);
+				}),
+			);
+			expect(spec.commands).toEqual({
+				AppCommands: { useCases: { alone: "Alone" } },
+				PostCommands: {
+					useCases: { ends: "Ends", one: "One", three: "Three", two: "Two" },
+				},
+			});
+		}
+	});
+
+	test("the children a delete reaches are read once for each tenant known (#466)", () => {
+		const repositories = layers(40, (next) => ({
+			actions: ["findById", "delete", "findManyByUp", "findManyByOther"],
+			scope: { key: "tenant", context: "tenantId" },
+			...(next.length > 0
+				? {
+						parents: {
+							up: { repository: next[0], onDelete: "cascade" },
+							other: { repository: next[1], onDelete: "cascade" },
+						},
+					}
+				: {}),
+		}));
+		const entities: Draft = {};
+		for (const [name, repository] of Object.entries(repositories)) {
+			repository.entity = `${name}Node`;
+			entities[repository.entity] = {
+				fields: { up: "id", other: "id", tenant: "string" },
+			};
+		}
+		const count = counted(repositories, "parents", 200_000);
+		const issues = validateSpec({
+			version: 1,
+			provider: "inMemory",
+			entities,
+			repositories,
+			useCases: { Remove: { generic: "delete", repository: "L40A" } },
+		} as unknown as Spec);
+		expect(count.reads).toBeLessThan(200_000);
+		expect(issues).toEqual([]);
+	});
+});
+
+describe("served_without_access", () => {
+	const open = (access: boolean) =>
+		bare((spec) => {
+			spec.useCases = {
+				Purge: {
+					generic: "delete",
+					repository: "Posts",
+					route: { method: "post", path: "/purge/{id}" },
+				},
+				Clean: {
+					input: { fields: { id: "id" } },
+					response: { fields: { id: "id" } },
+					...(access ? { access: { scopes: ["admin"] } } : {}),
+					route: { method: "post", path: "/clean" },
+					dependencies: { purge: "Purge" },
+					implementation: { import: "../c.ts#C" },
+				},
+			};
+		});
+	const noted = (spec: Draft, extended?: Record<string, ResolvedSpec>) =>
+		derive(spec, extended).notes.map(
+			({ code, path }) => `${code}@${path.join(".")}`,
+		);
+
+	test("is told of a use case with a route when another says its access (#466)", () => {
+		expect(noted(open(true))).toEqual(["served_without_access@useCases.Purge"]);
+	});
+
+	test("is not told of one with a route when no use case says any (#466)", () => {
+		expect(noted(open(false))).toEqual([]);
+	});
+
+	test("counts the access of a spec it extends (#466)", () => {
+		const spec = open(false);
+		spec.extends = ["./base"];
+		const base = {
+			version: 1,
+			name: "base",
+			useCases: {
+				Ping: {
+					input: { fields: {} },
+					response: { fields: {} },
+					access: {},
+					implementation: { import: "./p.ts#P" },
+				},
+			},
+		} as unknown as Spec;
+		expect(noted(spec, { "./base": { spec: base } })).toEqual([
+			"served_without_access@useCases.Purge",
+			"served_without_access@useCases.Clean",
+		]);
+	});
+});
+
 const all = [
 	...examples,
 	...runs,
