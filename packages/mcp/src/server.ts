@@ -18,6 +18,7 @@ import { GUIDE } from "./guide";
 import { instructionsOf } from "./instructions";
 import { servePrompts } from "./prompts";
 import { openProject, type Project } from "./spec-file";
+import { renderResult } from "./text-result";
 import { tools } from "./tools";
 
 export interface ServerOptions {
@@ -47,7 +48,7 @@ const RESOURCES = [
 		name: "afora.json JSON Schema",
 		description: "The JSON Schema of afora.json (version 1).",
 		mimeType: "application/json",
-		read: () => JSON.stringify(specSchema, null, 2),
+		read: () => JSON.stringify(specSchema),
 	},
 	{
 		uri: "afora://catalog",
@@ -55,7 +56,7 @@ const RESOURCES = [
 		description:
 			"Std properties and their `with` options, record plugins, reserved keys and repository rules, read from @afora/core.",
 		mimeType: "application/json",
-		read: () => JSON.stringify(catalog(), null, 2),
+		read: () => JSON.stringify(catalog()),
 	},
 	{
 		uri: "afora://spec/guide",
@@ -125,7 +126,7 @@ export async function createServer(
 				project,
 			);
 			return {
-				content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+				content: [{ type: "text", text: renderResult(result) }],
 			};
 		} catch (error) {
 			const message =

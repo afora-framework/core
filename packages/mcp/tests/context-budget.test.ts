@@ -45,8 +45,9 @@ const BUDGET = {
 	 */
 	instructionsWithApp: 150,
 	resources: {
-		"afora://spec/schema": 40_000,
-		"afora://catalog": 8_800,
+		// Lowered from 40_000 and 8_800: the JSON resources carry no indentation (#464).
+		"afora://spec/schema": 18_400,
+		"afora://catalog": 6_100,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -56,7 +57,8 @@ const BUDGET = {
 	/** Every tool definition together. */
 	totalTools: 2_680,
 	/** The tools, the instructions, the guide and the catalog. */
-	firstCall: 13_300,
+	// Lowered from 13_300 with the catalog (#464).
+	firstCall: 10_550,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	leanCall: 4_450,
@@ -177,15 +179,17 @@ describe("the context the server costs an agent on a project written in code (--
 // hono, ws and mail (see writeSample): a change to their `afora` catalog field
 // changes these measures, and afora_catalog has about 1% of headroom.
 const SAMPLE_BUDGET = {
+	// Lowered from 9_850, 420, 100, 950 and 230: results carry no indentation (#464).
 	calls: {
-		afora_catalog: 9_850,
-		'afora_catalog {"section":"index"}': 420,
-		'afora_catalog {"section":"providers"}': 100,
-		'afora_catalog {"section":"services"}': 950,
-		afora_spec_read: 230,
+		afora_catalog: 6_560,
+		'afora_catalog {"section":"index"}': 260,
+		'afora_catalog {"section":"providers"}': 65,
+		'afora_catalog {"section":"services"}': 390,
+		afora_spec_read: 120,
 	} as Record<string, number>,
 	/** The lean call, then the whole catalog read through afora_catalog. */
-	leanCallWithCatalog: 14_300,
+	// Lowered from 14_300 with the catalog (#464).
+	leanCallWithCatalog: 11_000,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {
