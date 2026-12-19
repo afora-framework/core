@@ -3,6 +3,7 @@ import type {
 	AnyRepository,
 	AnyRepositoryEntity,
 	EntityInstanceOf,
+	RepositoryScope,
 } from "../../repository/types/repository.interface";
 import type { Kind } from "../../symbols/kind";
 import type { AnyUseCaseClass, UseCaseStepsSettings } from "../use-case";
@@ -61,6 +62,13 @@ export interface UseCaseTargetInfo {
 	readonly entityName: string;
 	readonly actions: readonly string[];
 	readonly deletion: "hard" | "soft";
+	/**
+	 * The key that keeps its tenants apart and the context key that gives it,
+	 * when the repository declares a `scope`: the repository fills and checks
+	 * the key, so an input must not take it. The context of the use case gets
+	 * the context key without `compile` declaring it.
+	 */
+	readonly scope?: RepositoryScope | undefined;
 	/** Every key of the entity, in the order of its blueprint. */
 	readonly fields: readonly UseCaseFieldPlan[];
 	readonly changeKeys: readonly string[];

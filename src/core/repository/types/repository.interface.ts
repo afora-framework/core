@@ -309,6 +309,73 @@ export interface RepositoryParent {
 	readonly onDelete: "cascade" | "restrict";
 }
 
+/**
+ * What keeps the tenants of a repository apart: `key`, the key of its
+ * entity that holds the tenant, and `context`, the key of the context of the
+ * call that gives it.
+ */
+export interface RepositoryScope<Key extends string = string> {
+	readonly key: Key;
+	readonly context: string;
+}
+
+/** What `create` of a scoped repository takes: the key of its scope may be left out. */
+export type ScopedRepositoryCreateInput<Entity, Key extends string> =
+	| EntityInstanceOf<Entity>
+	| (Entity extends new (
+			value: infer Input,
+	  ) => unknown
+			? Omit<Input, Key> & {
+					readonly [Name in Key & keyof Input]?: Input[Name];
+				}
+			: never);
+
+/** `create` of a scoped repository: fills the key of its scope from the context of the call. */
+interface ScopedRepositoryCreate<Entity, Key extends string> {
+	create(
+		entity: ScopedRepositoryCreateInput<Entity, Key>,
+	): Promise<EntityInstanceOf<Entity>>;
+}
+
+/** `increment` of a scoped repository: its `create` may leave out the key of the scope. */
+interface ScopedRepositoryIncrement<Entity, Key extends string> {
+	increment(
+		entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>,
+		deltas: RepositoryIncrementDeltas<Entity>,
+		options?: {
+			readonly create?: Omit<
+				NonNullable<RepositoryIncrementOptions<Entity>["create"]>,
+				Key
+			>;
+		},
+	): Promise<EntityInstanceOf<Entity>>;
+}
+
+/**
+ * A repository declared with `scope`: `RepositoryOf`, with its `scope` and
+ * the key of the scope optional in what `create` takes.
+ */
+export type ScopedRepositoryOf<
+	Entity extends AnyRepositoryEntity,
+	Actions extends readonly RepositoryAction<Entity>[],
+	Environment,
+	Keyset extends boolean,
+	Scope extends RepositoryScope,
+> = AbstractRepository<Entity, Actions, Environment> &
+	RepositoryMethods<
+		Entity,
+		Exclude<
+			Actions[number],
+			"create" | "increment" | (Keyset extends true ? never : "findCursor")
+		>
+	> &
+	("create" extends Actions[number]
+		? ScopedRepositoryCreate<Entity, Scope["key"]>
+		: unknown) &
+	("increment" extends Actions[number]
+		? ScopedRepositoryIncrement<Entity, Scope["key"]>
+		: unknown) & { readonly scope: Scope };
+
 /** A value of an entity as a provider stores it: plain, unmasked. */
 export type RepositoryData = Readonly<Record<string, unknown>>;
 
@@ -374,6 +441,18 @@ export interface RepositoryContext<Environment = unknown> {
 	 * that key), and the names the entity had before.
 	 */
 	readonly schema?: RepositorySchema;
+	/**
+	 * For a repository declared with `scope`, the key of each row holding its
+	 * tenant, and the tenant of the call as `value`; without `value`, the work
+	 * is over every tenant (`app.migrate`). Only given to a provider with
+	 * `capabilities.scopes`, which must: hold each key of `unique` other than
+	 * `id` (and than `scope.key` itself) unique together with `scope.key`,
+	 * with or without `value`; and, with `value`, refuse in `update`,
+	 * `remove` and `increment` a stored row whose `scope.key` is another one
+	 * with `TenantMismatch`, writing nothing. Reads need nothing: `query.where`
+	 * holds the condition whenever the rows must be those of the tenant.
+	 */
+	readonly scope?: { readonly key: string; readonly value?: IdValue };
 	/** The variables of the `environmentDependencies` of the repository. */
 	readonly env: Environment;
 }
@@ -393,6 +472,7 @@ export type ProviderMigrationResult = { readonly deferred: true };
  *
  * @throws {@link RepositoryUniqueViolation} from `insert` and `update`, when they would break `context.unique`.
  * @throws {@link RepositoryEntityNotFound} from `update` and `remove`, for an unknown id.
+ * @throws {@link TenantMismatch} from `update`, `remove` and `increment`, for a stored row of another tenant than `context.scope.value`.
  */
 export interface IRepositoryProvider<Environment = unknown> {
 	findOne(

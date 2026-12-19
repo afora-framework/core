@@ -27,7 +27,8 @@ export interface MigrationSource {
 /**
  * `app.migrate(options)`: for each entity with a repository (or those of
  * `options.entities`), the backfill of `migrateRepository` through the
- * provider of its first repository, one entity after the other. In `apply`,
+ * provider of its first repository (the first with a `scope`, if any has one;
+ * scopes with different keys throw), one entity after the other. In `apply`,
  * a provider with a `journal` is asked whether a plan with changes was
  * applied (by its checksum), and records it once applied and not deferred.
  */
@@ -59,9 +60,23 @@ export async function migrateApplication(
 	}
 
 	const byEntity = new Map<object, RepositoryState>();
+	const disagreeing = new Map<object, readonly [string, string]>();
 	for (const repository of source.repositories) {
 		const state = findState(repository);
-		if (state && !byEntity.has(state.entity)) byEntity.set(state.entity, state);
+		if (state === undefined) continue;
+		const known = byEntity.get(state.entity);
+		// The scoped one, when there is one: its unique keys are those of a
+		// tenant, which an unscoped one would make unique in every tenant.
+		if (known?.scope === undefined) {
+			if (known === undefined || state.scope !== undefined) {
+				byEntity.set(state.entity, state);
+			}
+		} else if (
+			state.scope !== undefined &&
+			state.scope.key !== known.scope.key
+		) {
+			disagreeing.set(state.entity, [known.scope.key, state.scope.key]);
+		}
 	}
 	const names =
 		options.entities ??
@@ -78,6 +93,12 @@ export async function migrateApplication(
 		const state = byEntity.get(entity as object);
 		if (state === undefined) {
 			fail(`The entity "${name}" has no repository to migrate it through.`);
+		}
+		const keys = disagreeing.get(entity as object);
+		if (keys !== undefined) {
+			fail(
+				`Two repositories of the entity "${name}" have scopes with different keys, "${keys[0]}" and "${keys[1]}", so its unique keys cannot hold for both: give them the same key.`,
+			);
 		}
 		targets.push([name, state as RepositoryState]);
 	}

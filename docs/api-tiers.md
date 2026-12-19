@@ -640,6 +640,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 
 ## Added after 0.0.9
 
+- **`@afora/core`** (#352): the exceptions `TenantMismatch` and `RepositoryScopeRequired`, and the types `RepositoryScope` and `ScopedRepositoryCreateInput`, for `repositoryOf({ scope })`; stable, shown in [Tenants](repositories.md#tenants). `RepositorySettings` takes a fifth type parameter, with a default. `RepositoryContext` gains the optional `scope` and `ProviderCapabilities` the optional `scopes`. Additive.
 - **`@afora/core/testing`** (#323): `propertyContract` and `useCasePluginContract`, with the types `PropertyContractOptions` and `UseCasePluginContractOptions`, the contract tests of a property and of a use case plugin, with the calling convention of `providerContract`. Testing tier: a case added later is a minor change, listed in the CHANGELOG. See [Properties and use case plugins](testing.md#properties-and-use-case-plugins).
 - **`@afora/core`** (#314): `remoteServiceOf` and the types `RemoteService` and `RemoteServiceOptions`, a service made from the contracts of another afora application; stable, shown in [Another application as a service](use-cases.md#another-application-as-a-service). It is a thin layer over `clientOf` and `serviceOf`, which are stable, and adds no layer: what fails goes through `ExceptionLayers.Service`.
 
