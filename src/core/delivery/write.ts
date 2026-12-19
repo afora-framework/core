@@ -5,8 +5,9 @@ import {
 	RepositoryEntityNotFound,
 	RepositoryUniqueViolation,
 } from "../repository/exceptions";
-import { providerOfRepository } from "../repository/state";
+import { providerOfRepository, runtimeOfRepository } from "../repository/state";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
+import { withApplicationRuntime } from "../runtime-scope";
 import {
 	type ExecutionScope,
 	ScopeKey,
@@ -118,49 +119,54 @@ export function deliveryWriterOf(
 	scope?: ExecutionScope,
 ): DeliveryWriter {
 	const target = scope === undefined ? repository : scopedTo(repository, scope);
+	const write: DeliveryWriter["write"] = async (drafts) => {
+		const now = new Date(currentTime()).toISOString();
+		const receipts: DeliveryReceipt[] = [];
+		const chains = new Map<unknown, (readonly [number, DeliveryDraft])[]>();
+		for (const [index, draft] of drafts.entries()) {
+			const chain = draft.chain ?? Symbol("alone");
+			const links = chains.get(chain) ?? [];
+			links.push([index, draft]);
+			chains.set(chain, links);
+		}
+		for (const links of chains.values()) {
+			let next: string | undefined;
+			let first: DeliveryReceipt | undefined;
+			for (const [position, [index, draft]] of [...links.entries()].reverse()) {
+				const { kind, queue, target: name, payload, dueAt, key } = draft;
+				const input: DeliveryRowInput = {
+					kind,
+					queue,
+					target: name,
+					payload,
+					status: position === 0 ? "pending" : "held",
+					// Dates are compared as text: one form for all of them.
+					dueAt: dueAt === undefined ? now : new Date(dueAt).toISOString(),
+					attempts: 0,
+					...(next === undefined ? {} : { next }),
+				};
+				const { row, stored } =
+					key === undefined
+						? { row: await target.create(input), stored: true }
+						: await createOnce(target, scope, { ...input, key });
+				first = { id: row.id, stored };
+				receipts[index] = first;
+				if (stored) next = row.id;
+			}
+			// The first was there already: what follows it has nothing to wait for.
+			if (first?.stored === false && next !== undefined) {
+				await openDelivery(target, next);
+			}
+		}
+		return receipts;
+	};
+	// The clock of the application says when a delivery is due, as it does for
+	// the engine that reads it.
+	const runtime = runtimeOfRepository(repository);
 	return {
-		async write(drafts) {
-			const now = new Date(currentTime()).toISOString();
-			const receipts: DeliveryReceipt[] = [];
-			const chains = new Map<unknown, (readonly [number, DeliveryDraft])[]>();
-			for (const [index, draft] of drafts.entries()) {
-				const chain = draft.chain ?? Symbol("alone");
-				const links = chains.get(chain) ?? [];
-				links.push([index, draft]);
-				chains.set(chain, links);
-			}
-			for (const links of chains.values()) {
-				let next: string | undefined;
-				let first: DeliveryReceipt | undefined;
-				for (const [position, [index, draft]] of [
-					...links.entries(),
-				].reverse()) {
-					const { kind, queue, target: name, payload, dueAt, key } = draft;
-					const input: DeliveryRowInput = {
-						kind,
-						queue,
-						target: name,
-						payload,
-						status: position === 0 ? "pending" : "held",
-						// Dates are compared as text: one form for all of them.
-						dueAt: dueAt === undefined ? now : new Date(dueAt).toISOString(),
-						attempts: 0,
-						...(next === undefined ? {} : { next }),
-					};
-					const { row, stored } =
-						key === undefined
-							? { row: await target.create(input), stored: true }
-							: await createOnce(target, scope, { ...input, key });
-					first = { id: row.id, stored };
-					receipts[index] = first;
-					if (stored) next = row.id;
-				}
-				// The first was there already: what follows it has nothing to wait for.
-				if (first?.stored === false && next !== undefined) {
-					await openDelivery(target, next);
-				}
-			}
-			return receipts;
-		},
+		write: (drafts) =>
+			runtime === undefined
+				? write(drafts)
+				: withApplicationRuntime(runtime, () => write(drafts)),
 	};
 }

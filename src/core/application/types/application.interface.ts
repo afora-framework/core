@@ -4,6 +4,7 @@ import type {
 	IBlueprint,
 } from "../../blueprint/types/blueprint.interface";
 import type { AnyCommand } from "../../command/types/command.interface";
+import type { DeliveryEngine } from "../../delivery/types/engine.interface";
 import type {
 	EntityDuration,
 	EntityExpires,
@@ -434,7 +435,17 @@ export interface IApplication<
 		options?: ApplicationStartOptions,
 	): Promise<IApplication<Name, Collections, Services>>;
 	/**
-	 * Closes its provider (`close`, if it has one); a provider of
+	 * Runs what is stored in its `delivery`, such as the events of
+	 * `outboxEvents`: `drain()` for one pass, `start()` for a process that
+	 * stays up. Nothing runs until one is called. Without a `delivery` they
+	 * throw `InvalidDeliveryRequest`.
+	 *
+	 * @experimental
+	 */
+	readonly deliveries: DeliveryEngine;
+	/**
+	 * Stops the worker of its `deliveries`, waiting for what it runs, then
+	 * closes its provider (`close`, if it has one); a provider of
 	 * `providerFrom` is made again by the next `start()`. It stops being the
 	 * started application of the process.
 	 */

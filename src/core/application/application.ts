@@ -17,6 +17,7 @@ import {
 	verifyCommand,
 } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
+import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import {
 	EntityIdStrategy,
 	EntitySettings,
@@ -129,6 +130,7 @@ import {
 	isUseCaseClass,
 	markBoundUseCase,
 } from "../use-case/use-case";
+import { applicationDeliveriesOf, withoutDeliveries } from "./deliveries";
 import {
 	ApplicationAlreadyStarted,
 	ApplicationConflict,
@@ -2343,6 +2345,21 @@ export function applicationOf<
 	const registeredEnvironments = new Set<unknown>(
 		environmentEntries.map((entry) => entry.value),
 	);
+	const deliveries =
+		delivery === undefined
+			? withoutDeliveries(name)
+			: applicationDeliveriesOf({
+					source: name,
+					repository: boundByState.get(delivery.state) as DeliveryRepository,
+					retention: delivery.retentionMs,
+					publishers,
+					commands: [...registry.commands.values()].map(
+						(entry) => entry.value as AnyCommand,
+					),
+					logger,
+					tracer,
+					runtime,
+				});
 	const context: ApplicationContext = Object.freeze({
 		name,
 		env(environment: AnyEnvironment) {
@@ -2460,6 +2477,7 @@ export function applicationOf<
 		provider,
 		logger: logger ?? silentLogger,
 		context,
+		deliveries,
 		...(logger ? { [ApplicationLoggerKey]: logger } : {}),
 		...(tracer ? { [ApplicationTracerKey]: tracer } : {}),
 		...(hasPublishers ? { [ApplicationPublishersKey]: publishers } : {}),
@@ -2789,6 +2807,8 @@ export function applicationOf<
 			return starting;
 		},
 		async stop() {
+			// First, while the providers it marks its deliveries in are open.
+			if (delivery !== undefined) await deliveries.stop();
 			const wasStarting = starting;
 			starting = undefined;
 			started = false;
