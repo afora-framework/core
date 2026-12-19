@@ -306,24 +306,12 @@
 			"properties": {
 				"provider": {
 					"type": "string",
-					"description": "A key of providers, that of the repositories of the commands."
+					"description": "A key of providers."
 				},
 				"retention": {
 					"type": "object",
-					"properties": {
-						"days": {
-							"type": "number",
-							"exclusiveMinimum": 0
-						},
-						"hours": {
-							"type": "number",
-							"exclusiveMinimum": 0
-						},
-						"minutes": {
-							"type": "number",
-							"exclusiveMinimum": 0
-						},
-						"seconds": {
+					"patternProperties": {
+						"^(days|hours|minutes|seconds)$": {
 							"type": "number",
 							"exclusiveMinimum": 0
 						}
@@ -2955,7 +2943,7 @@
 									"properties": {
 										"policy": {
 											"type": "string",
-											"description": "The name of an event policy of the catalog: \"publishEvents\" and \"outboxEvents\" are built in; others come from the policies given to codegen (--policies)."
+											"description": "An event policy of the catalog: \"publishEvents\", \"outboxEvents\", or one given to codegen (--policies)."
 										},
 										"options": {
 											"type": "object",

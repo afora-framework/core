@@ -6887,7 +6887,7 @@ exports[`afora.json schema 1`] = `
                       "type": "object",
                     },
                     "policy": {
-                      "description": "The name of an event policy of the catalog: "publishEvents" and "outboxEvents" are built in; others come from the policies given to codegen (--policies).",
+                      "description": "An event policy of the catalog: "publishEvents", "outboxEvents", or one given to codegen (--policies).",
                       "type": "string",
                     },
                   },
@@ -6964,27 +6964,15 @@ exports[`afora.json schema 1`] = `
       "description": "Where outboxEvents stores events (experimental).",
       "properties": {
         "provider": {
-          "description": "A key of providers, that of the repositories of the commands.",
+          "description": "A key of providers.",
           "type": "string",
         },
         "retention": {
           "additionalProperties": false,
           "description": "One day at least; 7 by default.",
           "minProperties": 1,
-          "properties": {
-            "days": {
-              "exclusiveMinimum": 0,
-              "type": "number",
-            },
-            "hours": {
-              "exclusiveMinimum": 0,
-              "type": "number",
-            },
-            "minutes": {
-              "exclusiveMinimum": 0,
-              "type": "number",
-            },
-            "seconds": {
+          "patternProperties": {
+            "^(days|hours|minutes|seconds)$": {
               "exclusiveMinimum": 0,
               "type": "number",
             },
