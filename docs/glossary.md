@@ -86,6 +86,8 @@ The terms afora uses, in alphabetical order. Each entry is short and points to t
 
 **step.** One element of the `steps` of a use case: plain data (`find`, `ensure`, `build`, `create`, `run`...) that the use case interprets instead of a hand-written `execute`. The same steps are valid in TypeScript and in JSON. See [Use cases](use-cases.md#steps).
 
+**tenant.** One of the customers, projects or sites whose rows share a table and must not see each other's. A repository keeps them apart with `scope: { key, context }`: the key of the entity that holds the tenant and the context key that gives it. See [Repositories](repositories.md#tenants).
+
 **tier.** The group an export belongs to, which says where to import it from and whether semver covers it: stable, adapters, testing, experimental, internal. See [API tiers](api-tiers.md).
 
 **trace.** The list of steps an exception went through, from its origin, which grows as it crosses layers. See [Exceptions](exceptions.md).

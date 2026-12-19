@@ -175,7 +175,7 @@ export function assertScopes(
 	});
 }
 
-/** `assertScopes` when an application binds a repository: a provider made on start is checked by the first call. */
+/** `assertScopes` when an application binds a repository: a provider made on start is checked by `app.start()`. */
 function assertBoundScopes(name: string, provider: IRepositoryProvider): void {
 	if ((provider as { readonly [Kind]?: unknown })[Kind] === "provider-slot") {
 		return;

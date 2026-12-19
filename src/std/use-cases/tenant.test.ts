@@ -97,6 +97,18 @@ describe("standard use cases of a scoped repository", () => {
 	});
 });
 
+describe("an owner on the key of the scope", () => {
+	it("is refused from another context key (#352)", () => {
+		const { get } = StdUseCases.context;
+		expect(() =>
+			get(pagesOf(), { owner: { key: "projectId", context: "userId" } }),
+		).toThrow(UseCaseUnavailable);
+		expect(() =>
+			get(pagesOf(), { owner: { key: "projectId", context: "projectId" } }),
+		).not.toThrow();
+	});
+});
+
 describe("authentication of a scoped repository", () => {
 	beforeAll(() => {
 		process.env.AFORA_TENANT_SECRET =

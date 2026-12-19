@@ -728,6 +728,9 @@ export function extractSpec(
 						),
 					),
 				}),
+		...(value.scope === undefined
+			? {}
+			: { scope: { key: value.scope.key, context: value.scope.context } }),
 	}));
 
 	const exceptions = entries(description.exceptions, (value, name) => ({

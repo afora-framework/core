@@ -48,7 +48,8 @@ const BUDGET = {
 	instructionsWithApp: 150,
 	resources: {
 		// Lowered from 40_000 and 8_800: the JSON resources carry no indentation (#464).
-		"afora://spec/schema": 18_500,
+		// Raised from 18_500 with the scope of a repository (#352).
+		"afora://spec/schema": 18_600,
 		"afora://catalog": 6_100,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
@@ -194,7 +195,8 @@ const SAMPLE_BUDGET = {
 	} as Record<string, number>,
 	/** The lean call, then the whole catalog read through afora_catalog. */
 	// Lowered from 14_300 with the catalog (#464).
-	leanCallWithCatalog: 11_000,
+	// Raised from 11_000 with the scope of a repository (#352).
+	leanCallWithCatalog: 11_020,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

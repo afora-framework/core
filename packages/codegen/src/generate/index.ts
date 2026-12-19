@@ -22,6 +22,7 @@ import {
 	remoteModule,
 	remotesOf,
 } from "../remotes";
+import { scopeOfRepository } from "../repository-scope";
 import { type Decl, type Scope, scopeOf } from "../scope";
 import { isIdentifier, isListResponseSpec, isObject } from "../spec/field";
 import {
@@ -29,6 +30,7 @@ import {
 	DEFAULT_OUTPUT_DIR,
 	type EventPolicyCatalogEntry,
 	type ProviderCatalogEntry,
+	type RepositoryScopeSpec,
 	type ResolvedSpec,
 	type ServiceCatalogEntry,
 	type Spec,
@@ -884,6 +886,10 @@ function repositoryDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 				]),
 			),
 		]);
+	}
+	if (spec.scope !== undefined) {
+		const { key, context } = spec.scope as RepositoryScopeSpec;
+		props.push(["scope", literal({ key, context })]);
 	}
 	return [
 		"export const ",
@@ -1865,12 +1871,17 @@ export function generate(
 		const tables = entry.tables as NonNullable<ProviderCatalogEntry["tables"]>;
 		// The entities stored through it, with the indexes of their repositories.
 		const stored = new Map<string, Record<string, unknown>>();
+		// The key of their scope: one per entity, also when only some of its
+		// repositories have one.
+		const scopeKeys = new Map<string, string>();
 		for (const decl of repositoriesDecls) {
 			if (tablesEntryOf(decl.spec.provider ?? spec.provider) !== entry)
 				continue;
 			const entity = decl.spec.entity as string;
 			const indexes = isObject(decl.spec.indexes) ? decl.spec.indexes : {};
 			stored.set(entity, { ...stored.get(entity), ...indexes });
+			const scopeKey = scopeOfRepository(decl)?.key;
+			if (scopeKey !== undefined) scopeKeys.set(entity, scopeKey);
 		}
 		if (
 			spec.delivery !== undefined &&
@@ -1902,6 +1913,8 @@ export function generate(
 				if (Object.keys(indexes).length > 0) {
 					props.push(["indexes", literal(indexes as Json)]);
 				}
+				const scopeKey = scopeKeys.get(entity);
+				if (scopeKey !== undefined) props.push(["scope", literal(scopeKey)]);
 				body.push([
 					"export const ",
 					local,

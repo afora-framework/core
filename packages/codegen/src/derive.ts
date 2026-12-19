@@ -8,6 +8,7 @@ import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { fieldsOfDecl, parentRepositoriesOf, typesIn } from "./graph";
 import type { Field } from "./model";
 import { isImportObject } from "./provider";
+import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
 import {
@@ -220,7 +221,7 @@ class Uses {
 }
 
 /** The actions a standard use case calls: those its plugin requires, and those its options add. */
-function usesOfGeneric(spec: Json, path: Path, uses: Uses): void {
+function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 	const info =
 		typeof spec.generic === "string" ? genericUseCase(spec.generic) : undefined;
 	if (info === undefined) return;
@@ -231,6 +232,13 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses): void {
 	const { owner, token, sessions } = options;
 	if (info.name === "restore" && isObject(owner) && owner.key !== "id") {
 		own("exists", [...path, "options", "owner"]);
+	} else if (
+		info.name === "restore" &&
+		typeof spec.repository === "string" &&
+		scopeOfRepository(scope.decls.get(spec.repository)) !== undefined
+	) {
+		// The deleted entity is read in its tenant first.
+		own("exists");
 	}
 	// The token version goes up by one when a session ends, or at each refresh.
 	const raises =
@@ -296,7 +304,7 @@ function deriveActions(draft: Draft): void {
 	for (const useCase of declsOf(scope, "useCase")) {
 		const path = pathOf(useCase, draft.spec);
 		if (!isOwn(useCase)) continue;
-		if (isGeneric(useCase.spec)) usesOfGeneric(useCase.spec, path, uses);
+		if (isGeneric(useCase.spec)) usesOfGeneric(useCase.spec, path, uses, scope);
 		else usesOfUseCase(useCase, path, uses);
 	}
 	// What holds an entity, or the id of a parent, reads it by id.

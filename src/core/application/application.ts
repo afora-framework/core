@@ -81,6 +81,7 @@ import { RepositoryDeleteRestricted } from "../repository/exceptions";
 import { providerDescriptionOf } from "../repository/provider";
 import { assertGeneratedIds, isRepository } from "../repository/repository";
 import {
+	assertScopes,
 	bindRepository,
 	findState,
 	inspectRepository,
@@ -1551,6 +1552,7 @@ function describeRegistry(
 								]),
 							),
 						}),
+				...(info.scope === undefined ? {} : { scope: info.scope }),
 				environments: info.environments.map(
 					(environment) => environmentRefs.get(environment) as string,
 				),
@@ -2459,16 +2461,15 @@ export function applicationOf<
 					)
 					.map(([key]) => key),
 			);
-			for (const repository of Object.values(repositories)) {
+			for (const [key, repository] of Object.entries(repositories)) {
+				if (providerOfRepository(repository) !== instance) continue;
 				const inspection = inspectRepository(
 					repository,
 				) as RepositoryInspection;
-				if (
-					providerOfRepository(repository) === instance &&
-					inspection.actions.includes("create")
-				) {
+				if (inspection.actions.includes("create")) {
 					assertGeneratedIds(name, inspection.entity, made);
 				}
+				if (inspection.scope !== undefined) assertScopes(key, made);
 			}
 		}
 		started = true;

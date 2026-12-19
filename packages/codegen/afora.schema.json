@@ -1793,6 +1793,22 @@
 								}
 							},
 							"description": "The parents of its entities, by the key of the entity holding the id of the parent (a single value, not an entity). The delete of a parent repository walks them, at any depth, once the application registers them; they cannot form a cycle."
+						},
+						"scope": {
+							"type": "object",
+							"required": ["key", "context"],
+							"properties": {
+								"key": {
+									"type": "string",
+									"description": "A required text or number."
+								},
+								"context": {
+									"type": "string",
+									"pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+								}
+							},
+							"additionalProperties": false,
+							"description": "Keeps tenants apart: reads, writes and unique keys stay in the tenant the context gives. A use case depending on it declares the context key."
 						}
 					},
 					"additionalProperties": false

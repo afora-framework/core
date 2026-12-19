@@ -549,31 +549,32 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		expect(published[0]).toContain("Blog");
 	});
 
-	test("tenant-uniqueness: the key is the server's, per tenant, and the client cannot send it (#465)", async () => {
-		const call = await serve(
-			[
-				...frag("tenant-uniqueness"),
-				commandOf({ create: "CreatePage" }),
-				sinkOf(["C"]),
-			],
-			{
-				"src/hooks.ts":
-					"export const slugKeyOf = ({ input, context }: { input: Record<string, unknown>; context: { tenantId: string } }) => ({ ...input, slugKey: context.tenantId + ':' + input.slug });",
-			},
-		);
+	test("tenant-uniqueness: a slug is unique per tenant, and a tenant never reaches the pages of another (#465) (#352)", async () => {
+		const call = await serve([
+			...frag("tenant-uniqueness"),
+			commandOf({ create: "CreatePage", get: "GetPage" }),
+			sinkOf(["C"]),
+		]);
 		const a = await token(U1, { claims: { tenantId: T1 } });
 		const b = await token(U2, { claims: { tenantId: T2 } });
 		const page = { slug: "home" };
 		expect((await call("POST", "/c/create", page)).status).toBe(401);
-		expect((await call("POST", "/c/create", page, a)).status).toBe(200);
+		const made = await call("POST", "/c/create", page, a);
+		expect(made.status).toBe(200);
 		expect((await call("POST", "/c/create", page, a)).status).toBe(409);
 		expect((await call("POST", "/c/create", page, b)).status).toBe(200);
 		const forged = await call(
 			"POST",
 			"/c/create",
-			{ slug: "other", slugKey: "x" },
+			{ slug: "other", tenantId: T2 },
 			a,
 		);
 		expect(forged.status).toBe(400);
+		const { id } = made.body.item;
+		expect((await call("POST", "/c/get", { id }, a)).status).toBe(200);
+		expect((await call("POST", "/c/get", { id }, b)).status).toBe(404);
+		// A token that says no tenant reads nothing.
+		const none = await call("POST", "/c/get", { id }, await token(U1));
+		expect(none.status).toBe(400);
 	});
 });

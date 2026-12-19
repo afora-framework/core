@@ -32,6 +32,7 @@ import type {
 import type {
 	AnyRepository,
 	IRepositoryProvider,
+	RepositoryScope,
 } from "../../repository/types/repository.interface";
 import type {
 	SchemaLock,
@@ -928,6 +929,11 @@ export interface ApplicationDescription {
 						}
 					>
 				>;
+				/**
+				 * Its scope, present only when it declares one: the key of its
+				 * entity holding the tenant and the context key giving it.
+				 */
+				readonly scope?: RepositoryScope;
 				/** The names of its `environmentDependencies`. */
 				readonly environments: readonly string[];
 				/** Its own provider, present only when it declared one; a provider of `providersOf` by its key. */

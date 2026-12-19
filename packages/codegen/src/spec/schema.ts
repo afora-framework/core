@@ -743,6 +743,23 @@ const RepositoryDeclaration = Type.Object(
 				},
 			),
 		),
+		scope: Type.Optional(
+			Type.Object(
+				{
+					key: Type.String({
+						description: "A required text or number.",
+					}),
+					context: Type.String({
+						pattern: KEY,
+					}),
+				},
+				{
+					additionalProperties: false,
+					description:
+						"Keeps tenants apart: reads, writes and unique keys stay in the tenant the context gives. A use case depending on it declares the context key.",
+				},
+			),
+		),
 	},
 	{ additionalProperties: false },
 );
