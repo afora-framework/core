@@ -9,7 +9,7 @@ import {
 export const aforaSpecReadTool: ToolDefinition = {
 	name: "afora_spec_read",
 	description:
-		"Reads afora.json (or, with `spec`, a spec it extends) with its validation issues; with no afora.json and an --app, the spec extracted from that code, not written. Use it before editing.",
+		"Start here: afora.json (or, with `spec`, a spec it extends) with its validation issues, or how to create it when there is none; with no file and an --app, the spec extracted from that code, not written.",
 	inputSchema: {
 		type: "object",
 		properties: {
@@ -43,7 +43,7 @@ export const aforaSpecReadTool: ToolDefinition = {
 		return {
 			source: "none",
 			spec: null,
-			note: 'There is no afora.json yet. Start with afora_spec_upsert (it creates one) or afora_spec_write with { "version": 1, ... }.',
+			note: 'There is no afora.json yet. Read the names you need with afora_catalog { "section": "index" }, then create it with afora_spec_write { "spec": { "version": 1, ... }, "generate": true }.',
 		};
 	},
 };
