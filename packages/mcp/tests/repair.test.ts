@@ -72,6 +72,12 @@ describe("a write that repairs itself", () => {
 			useCases: { GetPost: { generic: "get", repository: "PostsRepository" } },
 		});
 		expect(data.generation.generated).toBe(true);
+		// the receipt reads the spec that was written, whose command kept its name
+		expect(
+			data.receipt.routes.map(
+				(route: { operation: string }) => route.operation,
+			),
+		).toEqual(["Posts.get"]);
 	}, 120_000);
 
 	test("a valid spec is written as given, without repaired (#464)", async () => {

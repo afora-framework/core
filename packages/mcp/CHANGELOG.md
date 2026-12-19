@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `afora_spec_write` and `afora_spec_upsert` apply the safe fixes of the issues and answer them under `repaired`. See the [root CHANGELOG](../../CHANGELOG.md) (#464).
+- Results and JSON resources carry no indentation, `afora_docs` gives a page as Markdown with front matter, and a write with `generate: true` answers a `receipt` (#464). See the [root CHANGELOG](../../CHANGELOG.md).
 
 ## 27.1.0-rc.1 — 2026-12-15
 
