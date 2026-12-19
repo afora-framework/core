@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_project` gives the `scope` of each repository that declares one, and `drift` compares it (#352). See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 - `afora_spec_write` and `afora_spec_upsert` refuse a `generate` that is not a boolean before they write, so the spec on disk stays as it was. See the [root CHANGELOG](../../CHANGELOG.md).

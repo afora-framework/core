@@ -43,6 +43,7 @@ import {
 	isImportObject,
 } from "./provider";
 import { checkRemotes } from "./remotes";
+import { checkRepositoryScope } from "./repository-scope";
 import { isRooted } from "./rooted";
 import {
 	checkEnvironmentNames,
@@ -1220,13 +1221,14 @@ function checkRepository(
 				"indexes",
 				"scans",
 				"parents",
+				"scope",
 			].includes(key)
 		) {
 			issues.push(
 				issue(
 					[...path, key],
 					"unknown_key",
-					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, indexes, scans, parents.`,
+					`"${key}" is not valid here. Valid keys: entity, actions, provider, deletion, relations, environments, indexes, scans, parents, scope.`,
 					{
 						name: key,
 						among: [
@@ -1239,6 +1241,7 @@ function checkRepository(
 							"indexes",
 							"scans",
 							"parents",
+							"scope",
 						],
 					},
 				),
@@ -1485,6 +1488,12 @@ function checkRepository(
 		issues,
 	);
 	checkParents(
+		decl,
+		target?.kind === "entity" ? target : undefined,
+		scope,
+		issues,
+	);
+	checkRepositoryScope(
 		decl,
 		target?.kind === "entity" ? target : undefined,
 		scope,

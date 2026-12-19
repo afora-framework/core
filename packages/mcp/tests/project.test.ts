@@ -553,6 +553,46 @@ export const App`,
 		expect(skipped.data).not.toHaveProperty("drift");
 	});
 
+	test("the scope of a repository is shown, and compared in drift (#352)", async () => {
+		const { dir, client } = await setup(
+			{
+				"src/app.ts": `import { applicationOf, blueprintOf, entityOf, repositoryOf } from "@afora/core";
+class Page extends entityOf(blueprintOf((ctx) => ({ siteId: ctx.string }))) {}
+const Pages = repositoryOf({
+	entity: Page,
+	actions: ["create"],
+	scope: { key: "siteId", context: "site" },
+});
+export const App = applicationOf({ name: "sites", entities: { Page }, repositories: { Pages } });
+`,
+			},
+			{ app: "src/app.ts#App" },
+		);
+		const scope = { key: "siteId", context: "site" };
+		const spec = {
+			version: 1,
+			name: "sites",
+			entities: { Page: { fields: { siteId: "string" } } },
+			repositories: { Pages: { entity: "Page", actions: ["create"], scope } },
+		};
+		const write = (value: unknown) =>
+			writeFile(join(dir, "afora.json"), JSON.stringify(value));
+		await write(spec);
+		for (const source of ["app", "file"]) {
+			const { data } = await client.call("afora_project", { source });
+			expect(data.repositories).toEqual([
+				{ name: "Pages", entity: "Page", actions: ["create"], scope },
+			]);
+			expect(data.drift.inSync).toBe(true);
+		}
+		const { scope: _scope, ...plain } = spec.repositories.Pages;
+		await write({ ...spec, repositories: { Pages: plain } });
+		const { data } = await client.call("afora_project");
+		expect(data.drift.differences).toEqual([
+			'The repository "Pages" has the scope {"key":"siteId","context":"site"} in the application and none in afora.json.',
+		]);
+	}, 30_000);
+
 	test("drift is left out with only one of them, and an application that fails does not hide the file", async () => {
 		const only = await setup(
 			{ "src/app.ts": APP_TS },

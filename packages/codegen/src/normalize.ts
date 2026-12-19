@@ -175,6 +175,12 @@ function canonicalParents(parents: unknown): { parents?: unknown } {
 	return entries.length > 0 ? { parents: Object.fromEntries(entries) } : {};
 }
 
+/** The scope of a repository: its key and the context key, in that order. */
+function canonicalScope(scope: unknown): { scope?: unknown } {
+	if (!isObject(scope)) return {};
+	return { scope: { key: scope.key, context: scope.context } };
+}
+
 function canonicalRecord(
 	name: string,
 	value: Json,
@@ -637,6 +643,7 @@ export function normalizeSpec(
 									? { scans: value.scans }
 									: {}),
 								...canonicalParents(value.parents),
+								...canonicalScope(value.scope),
 							},
 						];
 					}

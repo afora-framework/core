@@ -1,0 +1,328 @@
+/**
+ * The `scope` of a repository: the key of its entity that holds the tenant
+ * and the context key that gives it. Not the scope of `./scope`, which holds
+ * the names of the declarations.
+ */
+import { identityKeysOf, recordPlugin, scalarPluginKeys } from "./catalog";
+import { fieldsOfDecl, rootOf } from "./graph";
+import type { Field } from "./model";
+import { type Decl, issue, type Scope } from "./scope";
+import { isIdentifier, isObject } from "./spec/field";
+import type { RepositoryScopeSpec, SpecIssue } from "./spec/types";
+import { suggestionOf } from "./suggest";
+
+const SCOPE_KEYS = ["key", "context"];
+
+/** The `scope` of a repository declaration, when it is well formed. */
+export function scopeOfRepository(
+	decl: Pick<Decl, "spec"> | undefined,
+): RepositoryScopeSpec | undefined {
+	const given = decl?.spec.scope;
+	return isObject(given) &&
+		typeof given.key === "string" &&
+		typeof given.context === "string" &&
+		isIdentifier(given.context)
+		? { key: given.key, context: given.context }
+		: undefined;
+}
+
+const stringsIn = (value: unknown): string[] =>
+	(Array.isArray(value) ? value : isObject(value) ? Object.values(value) : [])
+		// A dependency or a relation is a name; anything else is reported apart.
+		.filter((item): item is string => typeof item === "string");
+
+/** The declarations of properties `type` is made from, itself first. */
+function propertyChain(type: string, scope: Scope): Decl[] {
+	const chain: Decl[] = [];
+	for (let name: unknown = type; typeof name === "string"; ) {
+		const decl = scope.decls.get(name);
+		if (decl?.kind !== "property" || chain.includes(decl)) break;
+		chain.push(decl);
+		name = decl.spec.base;
+	}
+	return chain;
+}
+
+/** Whether a field may be absent: by its own modifier, or by its property. */
+function isOptional(field: Field, scope: Scope): boolean {
+	if (field.optional) return true;
+	if (field.kind !== "type" || field.list !== undefined) return false;
+	if (
+		propertyChain(field.type, scope).some((decl) => decl.spec.optional === true)
+	) {
+		return true;
+	}
+	const root = rootOf(field.type, scope);
+	return root?.kind === "std" && root.info.optional;
+}
+
+/** Whether a field holds one text or number; a type that is not known, or opaque, is not refused here. */
+function holdsTextOrNumber(field: Field, scope: Scope): boolean {
+	if (field.list !== undefined) return false;
+	if (field.kind === "enum") return true;
+	// An amount in one currency is an integer; any other is an object.
+	if (field.kind === "money") return typeof field.currency === "string";
+	if (field.kind !== "type") return false;
+	const decl = scope.decls.get(field.type);
+	if (decl !== undefined && decl.kind !== "property") return false;
+	const last = propertyChain(field.type, scope).at(-1);
+	if (last?.spec.file !== undefined) return false;
+	if (last?.spec.money !== undefined) {
+		return (
+			isObject(last.spec.money) && typeof last.spec.money.currency === "string"
+		);
+	}
+	const root = rootOf(field.type, scope);
+	return (
+		root?.kind !== "std" ||
+		["string", "number", "integer"].includes(root.info.schemaType)
+	);
+}
+
+/** Checks the `scope` of a repository of `entity`, as `repositoryOf` does. */
+export function checkRepositoryScope(
+	decl: Decl,
+	entity: Decl | undefined,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const given = decl.spec.scope;
+	if (given === undefined) return;
+	const path = ["repositories", decl.name, "scope"];
+	const invalid = (message: string, key?: string): void => {
+		issues.push(
+			issue(
+				key === undefined ? path : [...path, key],
+				"invalid_scope",
+				message,
+			),
+		);
+	};
+	if (!isObject(given)) {
+		invalid(
+			'Expected { "key", "context" }: the key of the entity holding the tenant and the context key giving it, e.g. { "key": "projectId", "context": "projectId" }.',
+		);
+		return;
+	}
+	const unknown = Object.keys(given).filter((key) => !SCOPE_KEYS.includes(key));
+	for (const key of unknown) {
+		issues.push(
+			issue(
+				[...path, key],
+				"unknown_key",
+				`"${key}" is not valid here. Valid keys: key, context.`,
+				{ name: key, among: SCOPE_KEYS.filter((name) => !(name in given)) },
+			),
+		);
+	}
+	const { key, context } = given;
+	if (
+		typeof context !== "string" ||
+		!isIdentifier(context) ||
+		context === "__proto__"
+	) {
+		invalid(
+			'"context" is required: an identifier, the key of the context of the call that gives the tenant.',
+			"context",
+		);
+	}
+	if (typeof key !== "string") {
+		invalid(
+			'"key" is required: the key of the entity that holds the tenant.',
+			"key",
+		);
+		return;
+	}
+	if (entity === undefined) return;
+	if (identityKeysOf(entity.spec).includes(key)) {
+		invalid(
+			`"${key}" is an identity key of "${entity.name}"; a tenant is held by a key of its own.`,
+			"key",
+		);
+		return;
+	}
+	const fields = fieldsOfDecl(entity) ?? {};
+	const plugins = stringsIn(entity.spec.plugins);
+	const pluginKeys = plugins.flatMap((name) => recordPlugin(name)?.keys ?? []);
+	const scalars = new Set([
+		...Object.entries(fields)
+			.filter(
+				([, field]) =>
+					!isOptional(field, scope) && holdsTextOrNumber(field, scope),
+			)
+			.map(([name]) => name),
+		...plugins.flatMap(scalarPluginKeys),
+	]);
+	if (scalars.has(key)) return;
+	if (Object.hasOwn(fields, key) || pluginKeys.includes(key)) {
+		invalid(
+			`"${key}" must be a required key of "${entity.name}" holding a text or a number, not an optional one, an entity, a record or a list.`,
+			"key",
+		);
+		return;
+	}
+	// A malformed field is left out of `fields`, and reported where it is.
+	if (isObject(entity.spec.fields) && Object.hasOwn(entity.spec.fields, key)) {
+		return;
+	}
+	issues.push(
+		issue(
+			[...path, "key"],
+			"unknown_scope_key",
+			`"${key}" is not a key of "${entity.name}". Keys that can hold a tenant: ${[...scalars].join(", ") || "none"}.`,
+			{ name: key, among: scalars },
+		),
+	);
+}
+
+/** The dependencies a use case declaration has, by name of declaration. */
+function dependenciesOf(decl: Decl): string[] {
+	const { spec } = decl;
+	if (spec.generic === undefined) return stringsIn(spec.dependencies);
+	const options = isObject(spec.options) ? spec.options : {};
+	const token = isObject(options.token) ? options.token : {};
+	return [
+		// `logout` reads its repository only to end the sessions of a version.
+		...(typeof spec.repository === "string" &&
+		(spec.generic !== "logout" || token.versionFrom !== undefined)
+			? [spec.repository]
+			: []),
+		...(typeof options.sessions === "string" ? [options.sessions] : []),
+		...stringsIn(options.dependencies),
+	];
+}
+
+/**
+ * The context keys `dependencies` need, each with the dependency that brings
+ * it: those of the scoped repositories among them, of their relations and of
+ * the use cases they call, at any depth, as the core finds them.
+ */
+function scopeContextOf(
+	dependencies: ReadonlyMap<string, Decl>,
+	scope: Scope,
+): Map<string, string> {
+	const required = new Map<string, string>();
+	const seen = new Set<Decl>();
+	const visit = (decl: Decl | undefined, from: string): void => {
+		if (decl === undefined || seen.has(decl)) return;
+		seen.add(decl);
+		let next: string[] = [];
+		if (decl.kind === "repository") {
+			const context = scopeOfRepository(decl)?.context;
+			if (context !== undefined && !required.has(context)) {
+				required.set(context, from);
+			}
+			next = stringsIn(decl.spec.relations);
+		} else if (decl.kind === "useCase") next = dependenciesOf(decl);
+		for (const name of next) visit(scope.decls.get(name), from);
+	};
+	for (const [name, decl] of dependencies) visit(decl, name);
+	return required;
+}
+
+/**
+ * Checks that a use case with these `dependencies` declares, as required
+ * keys of its context, the ones their scoped repositories need.
+ */
+export function checkScopeContext(
+	decl: Decl,
+	dependencies: ReadonlyMap<string, Decl>,
+	context: Readonly<Record<string, Field>> | undefined,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const required = scopeContextOf(dependencies, scope);
+	const declared = context ?? {};
+	const path = ["useCases", decl.name, "context"];
+	// Where a key of the context is written: a blueprint by name has it elsewhere.
+	const at = (key: string): string[] =>
+		isObject(decl.spec.context) ? [...path, "fields", key] : path;
+	for (const [key, dependency] of required) {
+		const field = Object.hasOwn(declared, key) ? declared[key] : undefined;
+		if (field !== undefined && !isOptional(field, scope)) continue;
+		const needs = `"${dependency}" needs the context key "${key}", which scopes a repository`;
+		if (field !== undefined) {
+			issues.push(
+				issue(
+					at(key),
+					"missing_scope_context",
+					`${needs}: make it a required key, as it may be absent here.`,
+				),
+			);
+			continue;
+		}
+		const close = suggestionOf(
+			key,
+			Object.keys(declared).filter((name) => !required.has(name)),
+		);
+		issues.push(
+			close === undefined
+				? issue(
+						path,
+						"missing_scope_context",
+						`${needs}: declare it in "context" as a required key.`,
+					)
+				: {
+						path: at(close),
+						code: "missing_scope_context",
+						message: `${needs}, and the context declares "${close}". Did you mean "${key}"?`,
+						suggestion: key,
+					},
+		);
+	}
+}
+
+/** The options of a standard use case that name keys of the entity, which cannot name the one of the scope. */
+const KEYED_OPTIONS: Readonly<Record<string, readonly string[]>> = {
+	create: ["omit", "values", "computed"],
+	register: ["omit", "values", "computed"],
+	list: ["where"],
+};
+
+/**
+ * What a standard use case of a scoped repository refuses when it is
+ * declared: an option that says where the tenant comes from, which is always
+ * the context, and `restore` without the action that reads a deleted entity.
+ */
+export function checkGenericScope(
+	decl: Decl,
+	repository: Decl | undefined,
+	issues: SpecIssue[],
+): void {
+	const tenant = scopeOfRepository(repository);
+	if (repository?.kind !== "repository" || tenant === undefined) return;
+	const path = ["useCases", decl.name];
+	const generic = String(decl.spec.generic);
+	const options = isObject(decl.spec.options) ? decl.spec.options : {};
+	const keyed = Object.hasOwn(KEYED_OPTIONS, generic)
+		? (KEYED_OPTIONS[generic] as readonly string[])
+		: [];
+	for (const option of keyed) {
+		const value = options[option];
+		const named = Array.isArray(value)
+			? value.includes(tenant.key)
+			: isObject(value) && Object.hasOwn(value, tenant.key);
+		if (!named) continue;
+		issues.push(
+			issue(
+				[...path, "options", option],
+				"invalid_generic_option",
+				`"${tenant.key}" is the scope key of "${repository.name}", which the context key "${tenant.context}" always gives: leave it out of "${option}".`,
+			),
+		);
+	}
+	// With an owner, the options check the same action.
+	if (
+		generic === "restore" &&
+		options.owner === undefined &&
+		!stringsIn(repository.spec.actions).includes("exists")
+	) {
+		issues.push(
+			issue(
+				[...path, "repository"],
+				"generic_requires_action",
+				`"restore" needs the action "exists" in the actions of "${repository.name}", which has a scope, to read the deleted entity in its tenant.`,
+			),
+		);
+	}
+}

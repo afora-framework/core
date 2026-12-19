@@ -115,6 +115,8 @@ export interface ProjectView {
 		readonly name: string;
 		readonly entity?: string;
 		readonly actions: readonly string[];
+		/** What keeps its tenants apart: the key of the entity and the context key giving it. */
+		readonly scope?: { readonly key: string; readonly context: string };
 	}[];
 	readonly operations: readonly {
 		readonly id: string;
@@ -205,6 +207,17 @@ function accessText(access: Json | undefined): string {
 	if (isObject(access.owner))
 		parts.push(`owner: ${String(access.owner.input)}`);
 	return parts.join("; ");
+}
+
+/** The scope of a repository, when it declares a whole one. */
+function scopeViewOf(
+	scope: unknown,
+): Pick<ProjectView["repositories"][number], "scope"> {
+	return isObject(scope) &&
+		typeof scope.key === "string" &&
+		typeof scope.context === "string"
+		? { scope: { key: scope.key, context: scope.context } }
+		: {};
 }
 
 /** The repository actions that list: they read many rows. */
@@ -387,6 +400,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				actions: Array.isArray(repository.actions)
 					? (repository.actions as string[])
 					: [],
+				...scopeViewOf(repository.scope),
 			}),
 		),
 		operations,
@@ -695,6 +709,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			actions: value.actions,
 			scans: value.scans,
 			indexes: value.indexes,
+			scope: value.scope,
 		};
 	}
 	return viewOf({
@@ -732,7 +747,7 @@ const shown = (value: unknown): string =>
 /**
  * Where the application and its `afora.json` say different things, one line
  * each; empty when they agree. Compared: which entities, repositories (and
- * their actions), operations and outputs exist, how each operation is
+ * their actions and scope), operations and outputs exist, how each operation is
  * implemented, the route and the access it declares, the route each
  * output serves it at, and the id strategy of each entity. Fields are not compared: a plugin adds keys the spec
  * does not list. What a spec inherits with `extends` is in the application
@@ -792,6 +807,11 @@ export function projectDifferences(
 		if (a !== b) {
 			differences.push(
 				`The repository "${inApp?.name}" has the actions [${a}] in the application and [${b}] in afora.json.`,
+			);
+		}
+		if (canonical(inApp?.scope) !== canonical(inFile?.scope)) {
+			differences.push(
+				`The repository "${inApp?.name}" has the scope ${shown(inApp?.scope)} in the application and ${shown(inFile?.scope)} in afora.json.`,
 			);
 		}
 	}

@@ -1,5 +1,6 @@
 import { genericUseCase, type IdWireType, idWireTypeOf } from "./catalog";
 import { type Field, parseField, parseFields } from "./model";
+import { scopeOfRepository } from "./repository-scope";
 import { isListResponseSpec, isObject } from "./spec/field";
 import type { Spec, SpecIssue } from "./spec/types";
 
@@ -157,12 +158,17 @@ function genericIdsOf(walk: IdWalk, spec: Json, value: Json): UseCaseIds {
 			? options.owner.key
 			: "ownerId"
 		: undefined;
+	// The tenant comes from the context, never from the input.
+	const scopeKey = isObject(repository)
+		? scopeOfRepository({ spec: repository })?.key
+		: undefined;
 	if (CREATING.has(generic)) {
 		const left = new Set([
 			...strings(options.omit),
 			...strings(options.values),
 			...strings(options.computed),
 			...(owner === undefined ? [] : [owner]),
+			...(scopeKey === undefined ? [] : [scopeKey]),
 		]);
 		// A natural key is an id the entity does not make: the input gives it.
 		if (entity.id === "key") input.id = idWireTypeOf(entity);
@@ -185,6 +191,7 @@ function genericIdsOf(walk: IdWalk, spec: Json, value: Json): UseCaseIds {
 					? strings(options.where)
 					: [];
 		for (const key of keys) {
+			if (key === scopeKey) continue;
 			const field = fields[key];
 			if (field?.kind === "type" && field.type === ID_PROPERTY) {
 				input[key] = "string";

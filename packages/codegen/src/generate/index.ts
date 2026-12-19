@@ -873,6 +873,10 @@ function repositoryDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 			),
 		]);
 	}
+	if (spec.scope !== undefined) {
+		const { key, context } = spec.scope as RepositoryScopeSpec;
+		props.push(["scope", literal({ key, context })]);
+	}
 	return [
 		"export const ",
 		decl.name,

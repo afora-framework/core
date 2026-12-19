@@ -195,14 +195,19 @@ interface RuntimeProperty {
 	};
 }
 
-function schemaKindOf(schema: unknown): SchemaKind {
+/** The JSON types a schema, or each side of a union of them, validates. */
+function schemaTypesOf(schema: unknown): Set<unknown> {
 	const { type, anyOf } = schema as {
 		type?: unknown;
 		anyOf?: readonly { type?: unknown }[];
 	};
-	const types = new Set(
+	return new Set(
 		typeof type === "string" ? [type] : (anyOf ?? []).map((s) => s.type),
 	);
+}
+
+function schemaKindOf(schema: unknown): SchemaKind {
+	const types = schemaTypesOf(schema);
 	if (types.size !== 1) return "other";
 	const [only] = [...types];
 	return only === "string" ||
@@ -505,6 +510,33 @@ export function numericPluginChangeKeys(name: string): readonly string[] {
 		if (typeof property?.type?.schema?.type?.Type !== "function") return false;
 		const kind = schemaKindOf(property.type.schema.type.Type());
 		return kind === "integer" || kind === "number";
+	});
+}
+
+/**
+ * The keys the Std record plugin `name` adds that always hold one text or
+ * number (the `ownerId` of `ownable`), which can scope a repository.
+ */
+export function scalarPluginKeys(name: string): readonly string[] {
+	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	if (!plugin) return [];
+	const { properties } = (
+		plugin.record as unknown as {
+			readonly blueprint: { readonly properties: Record<string, unknown> };
+		}
+	).blueprint;
+	return Object.keys(properties).filter((key) => {
+		const property = properties[key] as RuntimeProperty | undefined;
+		if (typeof property?.type?.schema?.type?.Type !== "function") return false;
+		if (property.type.optional === true) return false;
+		// The id of another entity (`ownerId`) is a text or an integer.
+		const types = [...schemaTypesOf(property.type.schema.type.Type())];
+		return (
+			types.length > 0 &&
+			types.every((type) =>
+				["string", "number", "integer"].includes(type as string),
+			)
+		);
 	});
 }
 

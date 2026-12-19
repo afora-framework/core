@@ -9,6 +9,11 @@ import { ENSURE_KINDS } from "./ensure-kinds";
 import { fieldsOfDecl, flagOf } from "./graph";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
+import {
+	checkGenericScope,
+	checkScopeContext,
+	scopeOfRepository,
+} from "./repository-scope";
 import { checkAccess, checkRoute } from "./route";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isListResponseSpec, isObject } from "./spec/field";
@@ -366,13 +371,15 @@ function sensitiveKeysOf(decl: Decl, scope: Scope): Set<string> {
 function checkUpdate(
 	entity: Decl,
 	ownerKey: string | undefined,
+	scopeKey: string | undefined,
 	scope: Scope,
 	refuse: (key: string | undefined, message: string) => void,
 ): void {
 	const held = entityHoldingKeysOf(entity, scope);
 	const sensitive = sensitiveKeysOf(entity, scope);
 	const changeable = [...new Set(changeKeysOf(entity))].filter(
-		(key) => !held.has(key),
+		// An entity never moves to another tenant.
+		(key) => !held.has(key) && key !== scopeKey,
 	);
 	const taken = changeable.filter((key) => !sensitive.has(key));
 	if (taken.length === 0) {
@@ -381,7 +388,7 @@ function checkUpdate(
 			undefined,
 			changeable.length > 0
 				? `"update" has no change key of "${entity.name}" an input can take: ${listed} is sensitive, and the standard use cases never take a sensitive key as input. Change a password with "changePassword" (it asks for the current one), and leave "update" out.`
-				: `"update" has no change key of "${entity.name}" an input can take: add a key that holds no entity to its "change".`,
+				: `"update" has no change key of "${entity.name}" an input can take: add a key that holds no entity${scopeKey === undefined ? "" : `, other than the scope key "${scopeKey}",`} to its "change".`,
 		);
 	}
 	if (ownerKey !== undefined && taken.includes(ownerKey)) {
@@ -512,6 +519,8 @@ function checkGenericUseCase(
 		}
 	}
 
+	const scopeKey = scopeOfRepository(repository)?.key;
+	checkGenericScope(decl, repository, issues);
 	const { options } = spec;
 	const invalid = (key: string | undefined, message: string): void => {
 		issues.push(
@@ -535,7 +544,7 @@ function checkGenericUseCase(
 					? "ownerId"
 					: undefined
 			: undefined;
-		checkUpdate(entity, ownerKey, scope, (key, message) =>
+		checkUpdate(entity, ownerKey, scopeKey, scope, (key, message) =>
 			issues.push(
 				issue(
 					key === undefined ? [...path, "generic"] : [...path, "options", key],
@@ -1106,6 +1115,15 @@ export function checkUseCase(
 		scope,
 		issues,
 	);
+
+	// A contract runs nothing, so it depends on nothing; a context that is
+	// not valid is reported on its own.
+	if (
+		spec.implementation !== undefined &&
+		(spec.context === undefined || contextFields !== undefined)
+	) {
+		checkScopeContext(decl, dependencies, contextFields, scope, issues);
+	}
 
 	// errors
 	const errors: string[] = [];
