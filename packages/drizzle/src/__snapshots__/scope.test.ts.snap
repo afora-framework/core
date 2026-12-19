@@ -1,0 +1,18 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`the SQL of a repository without scope (#352) is what it was before scopes existed 1`] = `
+[
+  "select "id" from "plain" where "plain"."id" = ? limit ?",
+  "select "id" from "plain" where "plain"."email" = ? limit ?",
+  "insert into "plain" ("id", "email", "name", "visits", "version", "deletedAt", "expiresAt") values (?, ?, ?, ?, ?, ?, ?)",
+  "select "id" from "plain" where "plain"."id" = ? limit ?",
+  "select "id" from "plain" where ("plain"."email" = ? and "plain"."id" <> ?) limit ?",
+  "update "plain" set "email" = ?, "name" = ?, "visits" = ?, "version" = ?, "deletedAt" = ?, "expiresAt" = ? where "plain"."id" = ? returning "id"",
+  "select "id" from "plain" where "plain"."id" = ? limit ?",
+  "select "id" from "plain" where ("plain"."email" = ? and "plain"."id" <> ?) limit ?",
+  "update "plain" set "email" = ?, "name" = ?, "visits" = ?, "version" = ?, "deletedAt" = ?, "expiresAt" = ? where ("plain"."id" = ? and "plain"."version" = ?) returning "id"",
+  "update "plain" set "visits" = coalesce("plain"."visits", 0) + ? where ("plain"."id" = ? and "plain"."deletedAt" is null) returning "id", "email", "name", "visits", "version", "deletedAt", "expiresAt"",
+  "insert into "plain" ("id", "email", "name", "visits", "version", "deletedAt", "expiresAt") values (?, ?, ?, ?, ?, ?, ?) on conflict ("plain"."id") do update set "visits" = coalesce("plain"."visits", 0) + ? where "plain"."deletedAt" is null returning "id", "email", "name", "visits", "version", "deletedAt", "expiresAt"",
+  "delete from "plain" where "plain"."id" = ? returning "id"",
+]
+`;
