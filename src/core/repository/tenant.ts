@@ -2,16 +2,25 @@ import type { BlueprintField } from "../blueprint/types/blueprint.interface";
 import { isIdValue } from "../entity/id";
 import type { IdValue } from "../entity/types/id.interface";
 import { type ExecutionScope, scopedProvider } from "../use-case/scope";
-import { RepositoryScopeRequired, TenantMismatch } from "./exceptions";
+import {
+	InvalidRepositoryDeclaration,
+	RepositoryScopeRequired,
+	TenantMismatch,
+} from "./exceptions";
 import { isMembership } from "./query";
-import { assertScopes, contextOf, type RepositoryState } from "./state";
+import {
+	assertScopes,
+	contextOf,
+	findState,
+	type RepositoryState,
+} from "./state";
 import type { ProviderQuery } from "./types/query.interface";
 import type {
 	IRepositoryProvider,
 	RepositoryContext,
 	RepositoryData,
 } from "./types/repository.interface";
-import { forwardProvider } from "./wrap";
+import { membersOf } from "./wrap";
 
 /** The key that scopes a repository, with its value in the call. */
 export interface Tenant {
@@ -170,7 +179,10 @@ export function unfilteredProviderOf(
  * `provider` as a call of `tenant` uses it, the methods written by hand
  * included: every read gets the condition of the tenant, and every write
  * checks the row it is given and carries the tenant in `context.scope`, by
- * which the provider checks the row it holds.
+ * which the provider checks the row it holds. Its other members (`migrate`,
+ * `close`, those of its class) work over the rows of every tenant, so reading
+ * one throws: a class that needs them uses the provider it was declared with,
+ * by its own reference.
  */
 function tenantProvider(
 	name: string,
@@ -245,8 +257,67 @@ function tenantProvider(
 				}
 			: {}),
 	} satisfies Partial<IRepositoryProvider>;
-	forwardProvider(target as Record<PropertyKey, unknown>, provider);
+	Object.defineProperty(target, "capabilities", {
+		get: () => provider.capabilities,
+		enumerable: true,
+	});
+	for (const [member, descriptor] of membersOf(provider)) {
+		if (
+			typeof member !== "string" ||
+			member === "constructor" ||
+			Object.hasOwn(target, member) ||
+			(descriptor.get === undefined && descriptor.value === undefined)
+		) {
+			continue;
+		}
+		Object.defineProperty(target, member, {
+			get: () => {
+				throw new InvalidRepositoryDeclaration({
+					source: name,
+					details: {
+						reason: `"${member}" of the provider does not keep tenants apart, so a repository with a scope does not give it: to work over every tenant, use the provider itself, by the reference it was declared with.`,
+					},
+				});
+			},
+		});
+	}
 	return Object.freeze(target) as IRepositoryProvider;
+}
+
+/**
+ * Why `given` cannot take the place of the repository `declared`: it is a
+ * repository (not a fake, a plain object of methods) and does not keep apart
+ * the tenants `declared`, or a repository of its relations at any depth,
+ * does. `undefined` when it can.
+ */
+export function scopeLostBy(
+	declared: object,
+	given: unknown,
+): string | undefined {
+	const seen = new Set<RepositoryState>();
+	const visit = (
+		own: RepositoryState,
+		other: RepositoryState,
+	): string | undefined => {
+		if (own === other || seen.has(own)) return undefined;
+		seen.add(own);
+		const { scope } = own;
+		if (
+			scope !== undefined &&
+			(other.scope?.key !== scope.key || other.scope.context !== scope.context)
+		) {
+			return `"${own.name}" has the scope { key: "${scope.key}", context: "${scope.context}" }, and the repository given in its place does not: give one of the same scope, or an object of some of its methods.`;
+		}
+		for (const [entity, related] of own.relations) {
+			const otherRelated = other.relations.get(entity);
+			const lost = otherRelated && visit(related, otherRelated);
+			if (lost !== undefined) return lost;
+		}
+		return undefined;
+	};
+	const own = findState(declared);
+	const other = findState(given);
+	return own && other && visit(own, other);
 }
 
 /**
