@@ -17,6 +17,8 @@
 - **For scripts that call `afora init`:** it now uses the network, may change `package.json` and the lockfile, and exits `1` when the install fails. `--no-install` keeps what it did before.
 - The MCP entry of `init` runs `npx` on a machine without Bun, and `bunx` otherwise. An empty folder also gets a `tsconfig.json` and `typescript`, so that the first `generate` type-checks.
 - `init` refuses a file that is not UTF-8 or cannot be written, before it writes any, and tells each file once it is written. Without `--app`, it keeps the application an earlier `init --app` put in the `afora:check` script.
+- `init` writes each file whole or not at all, edits JSON as text (the rest of the file keeps its bytes), and refuses a file that changed while it ran or whose `afora:begin` and `afora:end` markers are not one pair. An `afora` entry with an `env` or a `type` is kept, also with `--force`. A later run completes an install that failed or was skipped, `typescript` included. The home directory is recognized through a link.
+- `init --dry-run` prints what it would set in a file that exists, not the whole file.
 - `init --agent codex` writes the MCP entry of Codex in `.codex/config.toml`, merged as text so that the keys, the comments and the layout of the file stay, and the block of instructions in `AGENTS.md`.
 - The instructions an agent gets are seven lines that say which call to make, from one source (`AGENT_INSTRUCTIONS` of `@afora/codegen`): the MCP server, `CLAUDE.md`, `AGENTS.md`, the Cursor rule and the `llms.txt` of `@afora/mcp`. Running `init` again replaces the block that 27.1 wrote.
 - `afora_spec_read` is the first tool of `@afora/mcp`, and its description says to start there. `afora_spec_write` adds a `hint` of one line when only one declaration changed, which `afora_spec_upsert` does without the whole spec.
@@ -24,6 +26,8 @@
 
 ### `@afora/mcp`
 
+- The tools that write (`afora_spec_write`, `afora_spec_upsert`, `afora_spec_remove`, `afora_generate`) take turns on a project, so calls sent in parallel each keep what the others wrote. A call that finds its spec file changed on disk since it read it writes nothing and says so.
+- `afora_spec_remove` answers that there is no such declaration for a name every object has, such as `toString`, instead of saying it was removed.
 - Tool results and the resources `afora://spec/schema` and `afora://catalog` are JSON with no indentation: by the estimate of the context budget, the schema goes from 39,796 to 18,296 tokens and the catalog from 8,700 to 6,007, and no field is lost (#464).
 - `afora_docs` with `name` answers the page as Markdown, with `name`, `title`, `section` and `type` in front matter, instead of a JSON object. A client that parsed that result as JSON reads the front matter now; the list and `search` are still JSON. In code mode, a tool that answers a text gives the code the text (#464).
 - `afora_spec_write` and `afora_spec_upsert` with `generate: true` answer a `receipt` beside `generation`: what the spec declares (routes with their access and owner, transactions, 409s of unique keys, masked keys), the warnings that remain and `next`, `"done"` or the step left, which asks for a look at the warnings and notes that remain. The `typecheck` of a generation says `uncovered: true` when the tsconfig includes none of the generated files. The default of `generate` does not change. See [the README](packages/mcp/README.md#tools-in-detail) (#464).
@@ -32,6 +36,8 @@
 
 ### `@afora/codegen`
 
+- `validateSpec` refuses in the `where` of `list` what the use case refuses when declared: the key of `owner`, a sensitive key, `limit` and `offset` (`invalid_generic_option`) (#465).
+- A `suggestion` for a very long name costs time in proportion to its length, not to its square.
 - `deriveSpec(spec, extended?, options?)` fills in what a spec leaves out and its declarations already say: the `actions` and `relations` of the repositories, the `commands` of an output that names none, grouped by entity, with `transaction: true` where a provider known to isolate needs it, and the `statuses` of the exceptions. `notes` says what the derived commands leave out or serve with no `access`. A provider of the catalog may say `"isolatesTransactions": true`. An explicit value always wins, each derived value says where it came from, and a spec valid in 27.1 derives nothing. See [the README](packages/codegen/README.md#api) (#466).
 
 ### A spec without what it already says
@@ -72,6 +78,7 @@
 - `afora.json`: a repository takes `scope`, generated, given by `describe()` and extracted back (#352). The validator refuses what the core refuses when it declares the repository and its use cases, with the codes `invalid_scope`, `unknown_scope_key` and `missing_scope_context`, and an option of a standard use case that would set the tenant. The tables generated for `@afora/drizzle` have the scope, `deriveSpec` adds the `exists` that `restore` needs, and the new warning `tenant_from_header` says when a sink lets the client choose the tenant. `afora_project` shows the scope of each repository and lists it in `drift`. See [Tenants in afora.json](docs/afora-json.md#tenants).
 - `app.start()` refuses a provider made on start (`providerFrom`) that does not keep tenants apart when a scoped repository uses it, instead of the first call. A standard use case refuses an `owner` on the key of the scope from another context key. The [tenant recipe](docs/recipes/tenant-uniqueness.md) is rewritten around `scope`: no composite key.
 - `@afora/dynamodb` has `capabilities.scopes`: the markers of unique values include the tenant, and the tenant of a stored row is checked in the condition of the write. Repositories without a `scope` write the same items as before; one with data that becomes scoped needs `app.migrate({ mode: "apply" })`, and refuses its writes and its reads by a unique key until then. See [Tenants](packages/dynamodb/README.md#tenants) in its README.
+- A repository given in place of a scoped one is compared on every path of its relations. A tenant must be a text every database stores as it is, or the call throws `RepositoryScopeRequired`. `applicationOf({ delivery })` refuses a repository with a `scope`, which holds the deliveries of every tenant.
 
 ### The agent-built evaluation
 

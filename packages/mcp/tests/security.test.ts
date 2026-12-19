@@ -11,7 +11,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { validateInProject } from "../src/spec-file";
+import type { Spec } from "@afora/codegen";
+import { readSpec, validateInProject, writeSpec } from "../src/spec-file";
+import { takingTurns } from "../src/turns";
 import { redactMessage, typecheck } from "../src/typecheck";
 import { type Connected, connect, makeProject, removeProject } from "./project";
 
@@ -472,5 +474,120 @@ describe("SEC-55: the messages of invalid_extends", () => {
 			expect(JSON.stringify(issues), ref).not.toContain(base);
 			expect(JSON.stringify(issues), ref).not.toContain(tmpdir());
 		}
+	});
+});
+
+describe("SEC-71: the tools that write take turns on a project", () => {
+	const text = { fields: { title: "text" } };
+	const base = {
+		version: 1,
+		provider: "inMemory",
+		entities: { Device: { fields: { token: "text" } } },
+	};
+	const open = async (files: Record<string, string>) => {
+		const dir = await makeProject(files);
+		dirs.push(dir);
+		const [one, two] = [
+			await connect({ project: dir }),
+			await connect({ project: dir }),
+		];
+		clients.push(one, two);
+		return { dir, one, two };
+	};
+	const onDisk = async (dir: string) =>
+		JSON.parse(await Bun.file(join(dir, "afora.json")).text());
+
+	test("SEC-71: parallel writes keep every declaration they say they wrote, from two servers too", async () => {
+		const { dir, one, two } = await open({
+			"afora.json": JSON.stringify(base),
+		});
+		const upsert = (client: Connected, name: string, declaration: object) =>
+			client.call("afora_spec_upsert", { kind: "entity", name, declaration });
+		const names = ["A", "B", "C", "D", "E", "F"].map((name) => `Thing${name}`);
+		const written = await Promise.all([
+			upsert(one, "Device", {
+				fields: { token: "text" },
+				sensitive: ["token"],
+			}),
+			...names.map((name, at) => upsert(at % 2 ? one : two, name, text)),
+		]);
+		expect(written.map(({ data }) => data.written)).not.toContain(false);
+		const { entities } = await onDisk(dir);
+		expect(Object.keys(entities).sort()).toEqual(["Device", ...names].sort());
+		expect(entities.Device.sensitive).toEqual(["token"]);
+	});
+
+	test("SEC-71: a removal, a write and a generation are in the same line, and a failed call does not hold it", async () => {
+		const { dir, one } = await open({ "afora.json": JSON.stringify(base) });
+		const results = await Promise.all([
+			one.call("afora_spec_remove", { kind: "entity", name: "Nothing" }),
+			one.call("afora_spec_write", {
+				spec: { ...base, entities: { ...base.entities, Other: text } },
+			}),
+			one.call("afora_spec_remove", { kind: "entity", name: "Device" }),
+			one.call("afora_spec_upsert", {
+				kind: "entity",
+				name: "Last",
+				declaration: text,
+			}),
+			one.call("afora_generate", { typecheck: false }),
+		]);
+		expect(results.map(({ isError }) => isError)).toEqual([
+			true,
+			false,
+			false,
+			false,
+			false,
+		]);
+		expect(Object.keys((await onDisk(dir)).entities).sort()).toEqual([
+			"Last",
+			"Other",
+		]);
+		expect(results[4]?.data.generated).toBe(true);
+		const code = await Bun.file(join(dir, "src/domain/entities.ts")).text();
+		expect(code).toContain("Last");
+		expect(code).not.toContain("Device");
+	});
+
+	test("SEC-71: a file something else changed during the call is not written over", async () => {
+		const { dir } = await open({ "afora.json": JSON.stringify(base) });
+		const path = join(dir, "afora.json");
+		const theirs = JSON.stringify({ ...base, name: "theirs" });
+		const during = (change: () => Promise<unknown>) =>
+			takingTurns({
+				name: "write",
+				description: "",
+				inputSchema: {},
+				readOnly: false,
+				async handle(_args, project) {
+					await readSpec(project);
+					await change();
+					await writeSpec(project, base as unknown as Spec);
+				},
+			}).handle({}, { root: dir });
+		await expect(during(() => writeFile(path, theirs))).rejects.toThrow(
+			"changed on disk during this call",
+		);
+		expect(await Bun.file(path).text()).toBe(theirs);
+		await expect(during(() => rm(path))).rejects.toThrow("changed on disk");
+		// And one that was not there.
+		await expect(during(() => writeFile(path, theirs))).rejects.toThrow(
+			"changed on disk",
+		);
+		await during(async () => {});
+		expect(await onDisk(dir)).toEqual(base);
+	});
+
+	test("SEC-71: a name every object has is no declaration to remove or replace", async () => {
+		const { dir, one } = await open({ "afora.json": JSON.stringify(base) });
+		for (const name of ["toString", "constructor", "__proto__"]) {
+			const removed = await one.call("afora_spec_remove", {
+				kind: "entity",
+				name,
+			});
+			expect(removed.isError).toBe(true);
+			expect(removed.data).toContain(`There is no entity named "${name}"`);
+		}
+		expect(await onDisk(dir)).toEqual(base);
 	});
 });

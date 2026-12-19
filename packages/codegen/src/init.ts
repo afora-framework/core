@@ -3,11 +3,13 @@ import {
 	access,
 	lstat,
 	mkdir,
+	open,
 	readdir,
 	readFile,
 	realpath,
+	rename,
+	rm,
 	stat,
-	writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import {
@@ -18,8 +20,9 @@ import {
 	relative,
 	resolve,
 } from "node:path";
-import { type McpServer, withCodexServer } from "./codex-config";
+import { codexConfigOf, type McpServer, withCodexServer } from "./codex-config";
 import { AGENT_INSTRUCTIONS } from "./instructions";
+import { JsonRefusal, jsonValue, withJsonValue } from "./json-edit";
 import { confinePath } from "./write";
 
 /** The clients `init --agent` sets up. */
@@ -43,7 +46,9 @@ export async function detectAgents(
 	root: string,
 	home: string = homedir(),
 ): Promise<Agent[]> {
-	if (resolve(root) === resolve(home)) return [];
+	// By their real paths: either may be spelled through a link.
+	const real = (path: string) => realpath(path).catch(() => resolve(path));
+	if ((await real(root)) === (await real(home))) return [];
 	const found: Agent[] = [];
 	for (const agent of AGENTS) {
 		const stats = await lstat(resolve(root, AGENT_FILES[agent])).catch(
@@ -81,6 +86,10 @@ interface InitChange {
 	readonly absolute: string;
 	readonly action: "create" | "update" | "unchanged";
 	readonly contents: string;
+	/** What `init` sets in it, without the text of the user around it. */
+	readonly sets: string;
+	/** The text it had when it was read; `undefined` when it was not there. */
+	readonly before: string | undefined;
 }
 
 export interface InitPlan {
@@ -148,10 +157,15 @@ const BEFORE_A_PROJECT = new Set([
 	...Object.values(AGENT_FILES),
 ]);
 
-/** Whether `root` has no project yet: only then does init write a tsconfig.json. */
-export async function isEmptyFolder(root: string): Promise<boolean> {
-	return (await readdir(root)).every((name) => BEFORE_A_PROJECT.has(name));
-}
+/** What a package manager leaves beside the package.json of a first install. */
+const INSTALLED = new Set([
+	"node_modules",
+	"bun.lock",
+	"bun.lockb",
+	"package-lock.json",
+	"pnpm-lock.yaml",
+	"yarn.lock",
+]);
 
 /** The tsconfig.json of a new project: the generated code type-checks with it, on Bun and Node. */
 const TSCONFIG = {
@@ -168,6 +182,7 @@ const TSCONFIG = {
 	},
 	include: ["src"],
 };
+const TSCONFIG_TEXT = `${JSON.stringify(TSCONFIG, null, "\t")}\n`;
 
 /** The script `init` owns in `package.json`: never the project's own `check`. */
 const SCRIPT = "afora:check";
@@ -222,6 +237,72 @@ function scriptOf(text: string): unknown {
 		return undefined;
 	}
 }
+
+/** The packages `afora init` installs. */
+const PACKAGES = new Set([
+	"@afora/core",
+	"typebox",
+	"@afora/cli",
+	"@afora/mcp",
+	"typescript",
+]);
+
+/** Whether a package.json holds what `init` and its install wrote, and nothing else. */
+function isOwnManifest(text: string): boolean {
+	try {
+		const { private: hidden, scripts, ...rest } = JSON.parse(text);
+		return (
+			hidden === true &&
+			isObject(scripts) &&
+			Object.keys(scripts).length === 1 &&
+			ownScript(scripts[SCRIPT]) !== undefined &&
+			Object.entries(rest).every(
+				([key, value]) =>
+					// Corepack and pnpm write the first one.
+					key === "packageManager" ||
+					((key === "dependencies" || key === "devDependencies") &&
+						isObject(value) &&
+						Object.keys(value).every((name) => PACKAGES.has(name))),
+			)
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * What tells a project that `init` started from one that was there: in the
+ * first, `init` writes a tsconfig.json and TypeScript is installed, also by a
+ * later run when the first install failed or was skipped.
+ */
+async function startOf(root: string): Promise<{
+	/** Nothing but what `init` writes is there, and no tsconfig.json. */
+	readonly lacksTsconfig: boolean;
+	readonly started: boolean;
+}> {
+	const read = (path: string) =>
+		readFile(resolve(root, path), "utf8").catch(() => undefined);
+	const names = await readdir(root);
+	const has = (name: string) => names.includes(name);
+	const manifest = has("package.json") ? await read("package.json") : undefined;
+	const own = manifest !== undefined && isOwnManifest(manifest);
+	if (has("tsconfig.json")) {
+		return {
+			lacksTsconfig: false,
+			started: own || (await read("tsconfig.json")) === TSCONFIG_TEXT,
+		};
+	}
+	const empty = names.every(
+		(name) =>
+			BEFORE_A_PROJECT.has(name) ||
+			(own && (name === "package.json" || INSTALLED.has(name))),
+	);
+	return { lacksTsconfig: empty, started: empty };
+}
+
+/** Whether `root` is a project that `init` starts, or started: an empty folder, or what it made of one. */
+export const isStartedByInit = async (root: string): Promise<boolean> =>
+	(await startOf(root)).started;
 
 /** The block of instructions, the same in every file: a heading and one item per line. */
 const BLOCK = `${BEGIN}\n## afora\n${AGENT_INSTRUCTIONS.map((line) => `- ${line}\n`).join("")}${END}\n`;
@@ -294,9 +375,7 @@ async function unwritable(
 			() => true,
 			() => false,
 		);
-	if (exists) {
-		return (await can(absolute, fs.W_OK)) ? undefined : "is not writable";
-	}
+	if (exists && !(await can(absolute, fs.W_OK))) return "is not writable";
 	// The deepest directory that is there: the others are made in it.
 	for (let dir = dirname(absolute); ; dir = dirname(dir)) {
 		const stats = await stat(dir).catch(() => undefined);
@@ -313,11 +392,12 @@ async function unwritable(
 	}
 }
 
-/** `text` with its afora block replaced (or added at the end); `undefined` when the markers are broken. */
+/** `text` with its afora block replaced (or added at the end); `undefined` unless its markers are none or one pair, in order. */
 function withBlock(text: string): string | undefined {
-	const begin = text.indexOf(BEGIN);
-	const end = text.indexOf(END);
-	if (begin === -1 && end === -1) {
+	// Counted by how they start, so that an edited one is not taken for text.
+	const begins = text.split("<!-- afora:begin").length - 1;
+	const ends = text.split("<!-- afora:end").length - 1;
+	if (begins === 0 && ends === 0) {
 		const separator =
 			text === "" || text.endsWith("\n\n")
 				? ""
@@ -326,24 +406,49 @@ function withBlock(text: string): string | undefined {
 					: "\n\n";
 		return `${text}${separator}${BLOCK}`;
 	}
-	if (begin === -1 || end === -1 || end < begin) return undefined;
+	const begin = text.indexOf(BEGIN);
+	const end = text.indexOf(END);
+	if (begins !== 1 || ends !== 1 || begin === -1 || end < begin) {
+		return undefined;
+	}
 	const after = text.slice(end + END.length).replace(/^\r?\n/, "");
 	return `${text.slice(0, begin)}${BLOCK}${after}`;
-}
-
-/** The indentation of a JSON text: a tab, or its number of spaces (a tab by default). */
-function indentOf(text: string): string | number {
-	const line = text.split("\n")[1] ?? "";
-	const match = line.match(/^(\t|\s+)/);
-	if (!match) return "\t";
-	return match[1] === "\t" ? "\t" : (match[1] as string).length;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
-const same = (a: unknown, b: unknown) =>
-	JSON.stringify(a) === JSON.stringify(b);
+/** Whether `entry` starts `server`, whatever else it sets and in any order. */
+const runsServer = (entry: unknown, { command, args }: McpServer) =>
+	isCommand(entry) &&
+	entry.command === command &&
+	JSON.stringify(entry.args) === JSON.stringify(args);
+
+/** Whether an MCP entry is a command, not a server reached by URL. */
+const isCommand = (entry: unknown): entry is Record<string, unknown> =>
+	isObject(entry) &&
+	entry.url === undefined &&
+	(entry.type === undefined || entry.type === "stdio");
+
+type Next = string | { readonly refuse: string };
+
+/** What `init` does to a file that is there: `edit` may throw a `JsonRefusal`. */
+const editing =
+	(edit: (text: string) => Next) =>
+	(text: string): Next => {
+		try {
+			return edit(text);
+		} catch (error) {
+			if (error instanceof JsonRefusal) return { refuse: error.message };
+			throw error;
+		}
+	};
+
+const changedByHand = (label: string) => ({
+	refuse: `${label} is already set to something else; pass --force to replace it`,
+});
+
+const json = (value: unknown) => `${JSON.stringify(value, null, "\t")}\n`;
 
 /**
  * What `init` would write under `root`: the MCP entry of each client, its
@@ -369,7 +474,11 @@ export async function initPlan(
 
 	const plan = async (
 		path: string,
-		next: (text: string | undefined) => string | { refuse: string },
+		/** The whole file when it is not there. */
+		created: string,
+		/** What it is when it is there. */
+		edited: (text: string) => Next,
+		sets = created,
 	) => {
 		const confined = await targetOf(root, path);
 		if (!confined.ok) {
@@ -386,7 +495,7 @@ export async function initPlan(
 			});
 			return;
 		}
-		const result = next(text);
+		const result = text === undefined ? created : edited(text);
 		if (typeof result !== "string") {
 			refused.push({ path, reason: result.refuse });
 			return;
@@ -413,119 +522,162 @@ export async function initPlan(
 						? "unchanged"
 						: "update",
 			contents: result,
+			sets: text === undefined ? created : sets,
+			before: text,
 		});
 	};
 
-	/** A JSON file whose key `key` of the object at `parent` this command owns. */
-	const jsonEntry =
-		(
-			parent: string,
-			key: string,
-			value: unknown,
-			label: string,
-			own: {
-				/** Values left as they are. */
-				readonly keep?: readonly unknown[];
-				/** Values replaced without `force`. */
-				readonly replace?: readonly unknown[];
-			} = {},
-		) =>
-		(text: string | undefined) => {
-			if (text === undefined) {
-				return `${JSON.stringify({ [parent]: { [key]: value } }, null, "\t")}\n`;
-			}
-			let json: unknown;
-			try {
-				json = JSON.parse(text);
-			} catch {
-				return { refuse: "is not valid JSON; fix it, then run init again" };
-			}
-			if (!isObject(json)) return { refuse: "is not a JSON object" };
-			const inner = json[parent] ?? {};
-			if (!isObject(inner)) return { refuse: `"${parent}" is not an object` };
-			const among = (values: readonly unknown[] = []) =>
-				values.some((item) => same(inner[key], item));
-			if (same(inner[key], value) || among(own.keep)) return text;
-			const ours = among(own.replace);
-			if (inner[key] !== undefined && !ours && !force) {
-				return {
-					refuse: `${label} is already set to something else; pass --force to replace it`,
-				};
-			}
-			const merged = { ...json, [parent]: { ...inner, [key]: value } };
-			return `${JSON.stringify(merged, null, indentOf(text))}\n`;
-		};
-
-	const instructionFile =
-		(head = "") =>
-		(text: string | undefined) => {
-			const next = withBlock(text ?? head);
-			return (
-				next ?? {
-					refuse:
-						"has an afora:begin or afora:end marker without the other; fix the markers",
-				}
-			);
-		};
-
 	const servers = serversOf(options.path ?? process.env.PATH ?? "");
-	const mcpEntry = jsonEntry(
-		"mcpServers",
-		"afora",
-		servers.write,
-		'mcpServers "afora"',
-		servers,
-	);
+	const planJson = async (path: string) => {
+		const at = ["mcpServers", "afora"];
+		const { command, args } = servers.write;
+		await plan(
+			path,
+			json({ mcpServers: { afora: servers.write } }),
+			editing((text) => {
+				const entry = jsonValue(text, at);
+				const runs = (server: McpServer) => runsServer(entry, server);
+				if (servers.keep.some(runs)) return text;
+				if (entry !== undefined && !force && !servers.replace.some(runs)) {
+					return changedByHand('mcpServers "afora"');
+				}
+				// The rest of a command is the user's: its env, its type, its cwd.
+				if (isCommand(entry)) {
+					return withJsonValue(
+						withJsonValue(text, [...at, "command"], command),
+						[...at, "args"],
+						args,
+					);
+				}
+				const env = isObject(entry) ? entry.env : undefined;
+				return withJsonValue(text, at, {
+					command,
+					args,
+					...(isObject(env) ? { env } : {}),
+				});
+			}),
+		);
+	};
+	const planInstructions = (path: string, head = "") =>
+		plan(
+			path,
+			`${head}${BLOCK}`,
+			(text) =>
+				withBlock(text) ?? {
+					refuse:
+						"has an afora:begin or afora:end marker that is not one pair, in order; fix the markers",
+				},
+			BLOCK,
+		);
+
 	const { agents } = options;
 	if (agents.includes("claude")) {
-		await plan(".mcp.json", mcpEntry);
-		await plan("CLAUDE.md", instructionFile());
+		await planJson(".mcp.json");
+		await planInstructions("CLAUDE.md");
 	}
 	if (agents.includes("cursor")) {
-		await plan(".cursor/mcp.json", mcpEntry);
-		await plan(".cursor/rules/afora.mdc", instructionFile(CURSOR_RULE_HEAD));
+		await planJson(".cursor/mcp.json");
+		await planInstructions(".cursor/rules/afora.mdc", CURSOR_RULE_HEAD);
 	}
 	if (agents.includes("codex")) {
-		await plan(".codex/config.toml", (text) =>
+		await plan(".codex/config.toml", codexConfigOf(servers.write), (text) =>
 			withCodexServer(text, servers.write, force, servers),
 		);
 	}
 	if (agents.includes("codex") || agents.includes("agents")) {
-		await plan("AGENTS.md", instructionFile());
+		await planInstructions("AGENTS.md");
 	}
 
-	const empty = await isEmptyFolder(root);
-	await plan("package.json", (text) => {
-		if (text === undefined) {
-			const script = checkScriptOf(options.app, command);
-			return `${JSON.stringify({ private: true, scripts: { [SCRIPT]: script } }, null, "\t")}\n`;
-		}
-		// A script init wrote, with any binary of afora and any application, is
-		// its own to rewrite; the application it names stays unless one is given.
-		const written = scriptOf(text);
-		const own = ownScript(written);
-		return jsonEntry(
-			"scripts",
-			SCRIPT,
-			checkScriptOf(options.app ?? own?.app, command),
-			`the script "${SCRIPT}"`,
-			own ? { replace: [written] } : {},
-		)(text);
-	});
-	if (empty) {
-		await plan(
-			"tsconfig.json",
-			() => `${JSON.stringify(TSCONFIG, null, "\t")}\n`,
-		);
+	const { lacksTsconfig } = await startOf(root);
+	const written = scriptOf(
+		(await readFile(resolve(root, "package.json"), "utf8").catch(
+			() => undefined,
+		)) ?? "",
+	);
+	// A script init wrote, with any binary of afora and any application, is
+	// its own to rewrite; the application it names stays unless one is given.
+	const own = ownScript(written);
+	const script = checkScriptOf(options.app ?? own?.app, command);
+	await plan(
+		"package.json",
+		json({ private: true, scripts: { [SCRIPT]: script } }),
+		editing((text) => {
+			const at = ["scripts", SCRIPT];
+			const value = jsonValue(text, at);
+			if (value === script) return text;
+			return value === undefined || ownScript(value) || force
+				? withJsonValue(text, at, script)
+				: changedByHand(`the script "${SCRIPT}"`);
+		}),
+		json({ scripts: { [SCRIPT]: script } }),
+	);
+	if (lacksTsconfig) {
+		await plan("tsconfig.json", TSCONFIG_TEXT, (text) => text);
 	}
 
 	return { changes, refused };
 }
 
 /**
- * Writes a plan; nothing when it refuses a file or a path moved outside the
- * project. `done` takes each change once it holds on disk, so that a write
- * that fails is never told as done.
+ * Throws unless `change.path` still leads where it did, to the text the plan
+ * was made from (or to the one it gives, when two paths lead to one file).
+ */
+async function unmoved(root: string, change: InitChange): Promise<void> {
+	const confined = await targetOf(root, change.path);
+	if (!confined.ok) throw new Error(`${change.path}: ${confined.reason}`);
+	const text = await current(change.absolute).catch(() => null);
+	if (
+		confined.absolute !== change.absolute ||
+		(text !== change.before && text !== change.contents)
+	) {
+		throw new Error(`${change.path}: changed while init ran; run it again`);
+	}
+}
+
+/**
+ * Writes a change beside its target, then renames it over it, so that the
+ * target is at any time the old file or the new one, whole.
+ */
+async function replace(root: string, change: InitChange): Promise<void> {
+	const { absolute, contents, path } = change;
+	const beside = join(
+		dirname(absolute),
+		`.afora-${globalThis.crypto.randomUUID()}.tmp`,
+	);
+	const failed = (error: unknown) =>
+		new Error(
+			`${path}: could not be written (${(error as NodeJS.ErrnoException).code ?? String(error)}); the files told before it are`,
+		);
+	try {
+		try {
+			await mkdir(dirname(absolute), { recursive: true });
+			const mode = (await stat(absolute).catch(() => undefined))?.mode;
+			// Exclusive: it never opens, or follows, what is there.
+			const file = await open(beside, "wx");
+			try {
+				await file.writeFile(contents, "utf8");
+				if (mode !== undefined) await file.chmod(mode & 0o7777);
+				await file.sync();
+			} finally {
+				await file.close();
+			}
+		} catch (error) {
+			throw failed(error);
+		}
+		await unmoved(root, change);
+		await rename(beside, absolute).catch((error) => {
+			throw failed(error);
+		});
+	} catch (error) {
+		await rm(beside, { force: true }).catch(() => {});
+		throw error;
+	}
+}
+
+/**
+ * Writes a plan; nothing when it refuses a file, or when one moved or changed
+ * since it was read. `done` takes each change once it holds on disk, so that
+ * a write that fails is never told as done.
  */
 export async function applyPlan(
 	root: string,
@@ -534,25 +686,10 @@ export async function applyPlan(
 ): Promise<void> {
 	if (plan.refused.length > 0) return;
 	for (const change of plan.changes) {
-		if (change.action === "unchanged") continue;
-		// Checked again right before writing, as the tree may have moved.
-		const confined = await targetOf(root, change.path);
-		if (!confined.ok) throw new Error(`${change.path}: ${confined.reason}`);
-		if (confined.absolute !== change.absolute) {
-			throw new Error(`${change.path}: changed while init ran; run it again`);
-		}
+		if (change.action !== "unchanged") await unmoved(root, change);
 	}
 	for (const change of plan.changes) {
-		if (change.action !== "unchanged") {
-			try {
-				await mkdir(dirname(change.absolute), { recursive: true });
-				await writeFile(change.absolute, change.contents, "utf8");
-			} catch (error) {
-				throw new Error(
-					`${change.path}: could not be written (${(error as NodeJS.ErrnoException).code ?? String(error)}); the files told before it are`,
-				);
-			}
-		}
+		if (change.action !== "unchanged") await replace(root, change);
 		done(change);
 	}
 }
