@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `afora_project` gives the `scope` of each repository that declares one, and `drift` compares it (#352). See the [root CHANGELOG](../../CHANGELOG.md).
+- The server instructions are the lines `init` writes; `afora_spec_read` is listed first; `afora_spec_write` gives a `hint` when only one declaration changed; the prompts `afora:new` and `afora:change` are served; `llms.txt` carries the instructions. See the [root CHANGELOG](../../CHANGELOG.md).
 - Results and JSON resources carry no indentation, `afora_docs` gives a page as Markdown with front matter, and a write with `generate: true` answers a `receipt` (#464). See the [root CHANGELOG](../../CHANGELOG.md).
 
 ## 27.1.0-rc.1 — 2026-12-15

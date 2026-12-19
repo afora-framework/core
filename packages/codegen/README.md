@@ -19,7 +19,7 @@ afora-codegen schema check src/app.ts#App [--lock afora.lock.json]              
 afora-codegen validators [afora.json | src/app.ts#App] [--out dir] [--allow-skipped]     # validators for a client
 afora-codegen client --from <url | afora.json> [--out dir] [--max-bytes n] [--timeout ms] [--allow-skipped] # a typed client of the contracts
 afora-codegen diagram [afora.json | src/app.ts#App] [--view operations] [--format plantuml] # draw it
-afora-codegen init --agent claude|agents|cursor [--app src/app.ts#App] [--dry-run] [--force] # set up an agent
+afora-codegen init [--agent claude|agents|cursor|codex] [--app src/app.ts#App] [--dry-run] [--force] # set up an agent
 ```
 
 `extract` imports the file, so use Bun (or Node >= 22.18, type stripping on by default) for TypeScript files. The CLI runs on Node >= 22 or Bun.

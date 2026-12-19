@@ -4,27 +4,46 @@ An agent can write an afora application the way a person does, in TypeScript. It
 
 ## 1. Install
 
-```bash
-bun add @afora/core typebox
-bun add -d @afora/codegen @afora/mcp
-# or: npm install @afora/core typebox && npm install -D @afora/codegen @afora/mcp
-```
-
-The server speaks MCP on standard input and output, so the agent's client starts it. One command sets the client up, inside the project:
+One command, in the directory of the project (an empty one too):
 
 ```bash
-bunx afora-codegen init --agent claude   # or: agents, cursor
+bunx @afora/cli init                  # or: npx @afora/cli init
 ```
 
-It writes these, and prints each:
+It finds the client by its files (`CLAUDE.md`, `AGENTS.md`, `.cursor/`, `.codex/`), writes what the client needs, then installs `@afora/core`, `typebox`, `@afora/cli` and `@afora/mcp` with the package manager of the project. With no such file, a terminal asks; a script says it: `--agent claude`, `agents`, `cursor` or `codex`. It prints each of these:
 
-- the MCP entry of the client (`.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor), which starts `bunx @afora/mcp --project .`; `agents` writes no entry, so add the server to that client yourself (below);
-- a short block of instructions (`CLAUDE.md`, `AGENTS.md` or a Cursor rule): change `afora.json` through the server, never edit a generated file, read the documentation with `afora_docs`, and run the checks before finishing;
-- an `afora:check` script in `package.json` that runs `afora-codegen check` and `afora-codegen generate --check`, which writes nothing and fails when a generated file differs from what the spec gives; add `--app src/domain/application.ts#App` to include `schema check`. A `check` script of your own is never touched.
+- the MCP entry of the client (`.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor, `.codex/config.toml` for Codex), which starts `bunx @afora/mcp --project .`, or `npx -y @afora/mcp --project .` on a machine without Bun; `agents` writes no entry, so add the server to that client yourself (below);
+- a short block of instructions (`CLAUDE.md`, `AGENTS.md` or a Cursor rule), the same lines the server gives a client that connects;
+- an `afora:check` script in `package.json` that runs `afora check` and `afora generate --check`, which writes nothing and fails when a generated file differs from what the spec gives; add `--app src/domain/application.ts#App` to include `schema check`. A `check` script of your own is never touched;
+- in an empty folder, a `tsconfig.json`, with `typescript` among the packages, so that the first `generate` type-checks. A project that exists never gets one.
 
-Run it with `--dry-run` first to read what it would write. A file that exists is merged, not replaced: the other servers of `.mcp.json` stay, and the instructions live between two markers, so a second run changes only that block, and changes nothing when it is up to date. Keep your own text outside the markers, as the block is rewritten on each run. An `afora` entry or an `afora:check` script you changed by hand is refused, and nothing is written, unless you pass `--force`. No afora package has an install script, so installing them runs no script of afora, and this command is the step to audit. See [`afora-codegen init`](cli.md#afora-init).
+The block says what to call, not what to read:
 
-By hand, with Claude Code:
+```text
+- afora.json describes the application; never edit its generated code.
+- New application: afora_catalog, then afora_spec_write with `generate: true`.
+- Change: afora_spec_read, then afora_spec_upsert with `generate: true`, one declaration per call.
+- `written: false`: fix the `issues` and call again.
+- A project in code, without afora.json, stays in code.
+- Rules: afora://spec/guide. Read afora_docs only when an issue is not enough.
+- With afora.json, run the `afora:check` script before finishing.
+```
+
+Run it with `--dry-run` first to read what it would write and install, and with `--no-install` to install by hand. A file that exists is merged, not replaced: the other servers of the client stay, and the instructions live between two markers, so a second run changes only that block, and changes nothing when it is up to date. Keep your own text outside the markers, as the block is rewritten on each run. An `afora` entry or an `afora:check` script you changed by hand is refused, and nothing is written, unless you pass `--force`. No afora package has an install script, so installing them runs no script of afora, and this command is the step to audit. See [`afora init`](cli.md#afora-init).
+
+### With Codex
+
+Codex reads the `.codex/config.toml` of a project only once you trust the project. To check the setup:
+
+1. In the project, run `bunx @afora/cli init --agent codex`.
+2. Start `codex` there and trust the project when it asks.
+3. Type `/mcp`: the server `afora` is listed, with its tools.
+4. Ask for a small application, such as "with afora, notes with a title, created and listed over HTTP". The first calls are `afora_spec_read` and `afora_catalog`, then one `afora_spec_write`, and `afora.json` and the generated code are there.
+5. Run `bun run afora:check`: it exits `0`.
+
+### By hand
+
+With Claude Code:
 
 ```bash
 claude mcp add afora -- bunx @afora/mcp --project .
@@ -44,16 +63,17 @@ The server runs on Node (`npx @afora/mcp`) as well. Importing your TypeScript ne
 
 ## 2. Ask for a change
 
-Ask in domain terms: "a blog with users who sign up with an email and a password, posts with a unique slug, only the author may publish a post, served over HTTP with an OpenAPI document". The server's guide (the resource `afora://spec/guide`) tells the agent the workflow and the rules that keep an application correct, and points to [afora.json for an agent](agent-guide.md) for the rest; the tools keep it on that path:
+Ask in domain terms: "a blog with users who sign up with an email and a password, posts with a unique slug, only the author may publish a post, served over HTTP with an OpenAPI document". In a client that lists the prompts of a server as commands, `afora:new` and `afora:change` start the same way: each takes what you want in one argument and tells the agent the calls to make. The server's guide (the resource `afora://spec/guide`) tells the agent the workflow and the rules that keep an application correct, and points to [afora.json for an agent](agent-guide.md) for the rest; the tools keep it on that path:
 
-| Step | Tool                                     | What the agent gets                                                                                                       |
-| ---- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| 1    | `afora_catalog`                          | What a spec can use: the std properties and record plugins, reserved keys, repository rules, the providers and stages.    |
-| 2    | `afora_spec_read`, `afora_project`       | The spec as it is, with its issues, and the project as a map: entities, operations, their routes and who may call them.   |
-| 3    | `afora_spec_upsert`, `afora_spec_remove` | One declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the JSON Schema of a kind of declaration when the agent needs it. |
-| 4    | `afora_spec_validate`                    | Every issue, each with a path and a stable `code`.                                                                        |
-| 5    | `afora_generate`                         | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
-| 6    | `afora_diagram`                          | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did.                 |
+| Step | Tool | What the agent gets |
+| ---- | ---- | ------------------- |
+| 1 | `afora_spec_read` | The spec as it is, with its issues, or how to create it. `afora_project` gives the project as a map: entities, operations, their routes and who may call them. |
+| 2 | `afora_catalog` | What a spec can use, by section: the std properties and record plugins, reserved keys, repository rules, the providers and stages. |
+| 3 | `afora_spec_write` for a new application, `afora_spec_upsert` for a change | The whole spec at once, or one declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the JSON Schema of a kind of declaration when the agent needs it. |
+| 4 | `generate: true` on the write, or `afora_generate` | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
+| 5 | `afora_diagram` | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did. |
+
+A refused write answers every issue, each with a path and a stable `code`; `afora_spec_validate` gives them for a draft, without writing. When a whole write changed one declaration only, the answer says in one line (`hint`) that `afora_spec_upsert` does it without sending the rest.
 
 Steps 3 to 5 fit in one call: with `generate: true`, a write that is valid also generates and type-checks, and answers a `receipt` of what the spec declares (the routes with their access and owner, the commands in a transaction, the unique keys, the masked fields, the warnings that remain) and `next`, which is `"done"` or the one step left. It lists declarations; your tests still say how the application behaves.
 

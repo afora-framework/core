@@ -68,6 +68,8 @@ export interface Messages {
 	readonly staleCount: (n: number) => string;
 	readonly nothingWritten: string;
 	readonly whichAgent: string;
+	/** The choice of `init` that sets up every client found. */
+	readonly allAgents: string;
 	readonly keys: string;
 	readonly filter: string;
 	readonly noMatch: string;
@@ -153,6 +155,7 @@ export const en: Messages = {
 	staleCount: (n) => `${n} stale`,
 	nothingWritten: "nothing was written",
 	whichAgent: "Which agent do you use?",
+	allAgents: "all of these",
 	keys: "↑↓ move · type to filter · enter choose · esc cancel",
 	filter: "type to filter",
 	noMatch: "nothing matches",
@@ -235,6 +238,7 @@ export const pt: Messages = {
 	staleCount: (n) => plural(n, "desatualizado", "desatualizados"),
 	nothingWritten: "nada foi escrito",
 	whichAgent: "Qual agente você usa?",
+	allAgents: "todos estes",
 	keys: "↑↓ mover · digite para filtrar · enter escolher · esc cancelar",
 	filter: "digite para filtrar",
 	noMatch: "nenhum resultado",
