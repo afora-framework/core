@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The entry for an agent
+
+- `bunx @afora/cli init` sets up any agent in one command: it finds the client by its files (`CLAUDE.md`, `AGENTS.md`, `.cursor`, `.codex`), writes its MCP entry, its instructions and the `afora:check` script, and then installs `@afora/core`, `typebox`, `@afora/cli` and `@afora/mcp` with the package manager of the project. Several clients found are all set up, or asked about in a terminal. `afora init` is the only command of afora that installs; `--no-install` skips it, and `--dry-run` prints what it would run. `afora-codegen init` detects too, and installs nothing.
+- `init --agent codex` writes the MCP entry of Codex in `.codex/config.toml`, merged as text so that the keys, the comments and the layout of the file stay, and the block of instructions in `AGENTS.md`.
+- The instructions an agent gets are seven lines that say which call to make, from one source (`AGENT_INSTRUCTIONS` of `@afora/codegen`): the MCP server, `CLAUDE.md`, `AGENTS.md`, the Cursor rule and the `llms.txt` of `@afora/mcp`. Running `init` again replaces the block that 27.1 wrote.
+- `afora_spec_read` is the first tool of `@afora/mcp`, and its description says to start there. `afora_spec_write` adds a `hint` of one line when only one declaration changed, which `afora_spec_upsert` does without the whole spec.
+- `@afora/mcp` serves the prompts `afora:new` and `afora:change`, which clients that list prompts show as commands.
+
 ### The agent-built evaluation
 
 - The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).

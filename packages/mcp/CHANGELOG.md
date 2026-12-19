@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The server instructions are the lines `init` writes; `afora_spec_read` is listed first; `afora_spec_write` gives a `hint` when only one declaration changed; the prompts `afora:new` and `afora:change` are served; `llms.txt` carries the instructions. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 - `afora_spec_write` and `afora_spec_upsert` refuse a `generate` that is not a boolean before they write, so the spec on disk stays as it was. See the [root CHANGELOG](../../CHANGELOG.md).

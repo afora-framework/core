@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { AGENT_INSTRUCTIONS } from "@afora/codegen";
 
 /** One page of the documentation the package ships. */
 export interface DocPage {
@@ -70,12 +71,16 @@ export function pagesOfNav(nav: Nav): DocPage[] {
 	return pages;
 }
 
-/** The `llms.txt` of the shipped pages: a title, a line, then each page under its section. */
+/** The `llms.txt` of the shipped pages: a title, a line, what an agent does with the server, then each page under its section. */
 export function llmsTxtOf(pages: readonly DocPage[], version: string): string {
 	const lines = [
 		"# afora",
 		"",
 		`> afora is domain modeling on TypeBox: properties, blueprints, records, entities, repositories, use cases and outputs, with Standard Schema on every field. These are the pages of its documentation for version ${version}, as @afora/mcp ships them; an agent reads one with the afora_docs tool of the afora MCP server, by the name given on its line.`,
+		"",
+		"With the afora MCP server (`bunx @afora/cli init` sets it up):",
+		"",
+		...AGENT_INSTRUCTIONS.map((line) => `- ${line}`),
 	];
 	let section: string | undefined;
 	for (const page of pages) {
