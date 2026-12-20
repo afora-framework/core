@@ -16,6 +16,15 @@ export type {
 	SubscriptionDescription,
 	SubscriptionSettings,
 } from "./core/application/types/application.interface";
+// promote when: with `jobOf`, the `jobs` and `queues` of an application and how
+// `describe` gives them.
+export type {
+	JobCollection,
+	JobDescription,
+	JobSettings,
+	QueueDescription,
+	QueueSettings,
+} from "./core/application/types/jobs.interface";
 // promote when: an example or a package uses slicing, and the selector (a
 // mask, a blueprint or a record class) has not changed for one release.
 export { sliceOf, sliceValue } from "./core/blueprint/slice";
@@ -35,6 +44,14 @@ export {
 	type CurrentDeliveryDeclaration,
 	type CurrentDeliveryInfo,
 } from "./core/delivery/current";
+// promote when: another backend of the queues and the jobs of `@afora/mvc` are
+// built on the jobs without a change to their shape.
+export {
+	type JobEnqueueOptions,
+	type JobHandle,
+	type JobReference,
+	jobOf,
+} from "./core/delivery/job";
 // promote when: with `outboxEvents`, what `info.deliveries` takes and gives.
 export type {
 	DeliveryDraft,

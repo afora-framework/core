@@ -7,10 +7,11 @@ import type { DeliveryDraft } from "./types/delivery.interface";
 /** What the subscriptions of an application have to do with one of its commands. @internal */
 export interface CommandSubscriptions {
 	/**
-	 * Whether the command may raise an event they listen to, as far as the
-	 * declarations tell: its transaction then has to hold the deliveries.
+	 * Whether the transaction of the command has to hold deliveries: it may
+	 * raise an event they listen to, as far as the declarations tell, or its
+	 * event policy or its jobs store some.
 	 */
-	readonly reached: boolean;
+	readonly stores: boolean;
 	/** Whether a subscription listens to `event`. */
 	hears(event: EntityEvent): boolean;
 	/** The deliveries of `events`, raised by a call of `operation`: one for each subscription to each. */

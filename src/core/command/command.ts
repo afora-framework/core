@@ -426,8 +426,10 @@ function declareCommand<
 	const providerOfCall = (): IRepositoryProvider | undefined => {
 		if (!transaction) return undefined;
 		if (resolved === undefined) {
+			// Those of its event policy, of the jobs its use cases enqueue or of
+			// the subscriptions to what it may raise.
 			const deliveries =
-				inTransaction === undefined && !subscriptionsOfCommand(command)?.reached
+				subscriptionsOfCommand(command)?.stores === false
 					? undefined
 					: boundDeliveries(command);
 			if (inTransaction !== undefined && deliveries === undefined) {

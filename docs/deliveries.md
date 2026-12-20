@@ -2,9 +2,9 @@
 
 An event stored with [`outboxEvents`](recipes/outbox.md) is a row in your database until something hands it to its publisher. `app.deliveries` does that: it claims each stored delivery, runs it, tries again when it fails, and removes it some days after it was delivered. One that keeps failing stays stored until you decide what to do with it.
 
-The events a [subscription](subscriptions.md) listens to are stored and run the same way: an operation of the application takes the place of the publisher.
+The events a [subscription](subscriptions.md) listens to are stored and run the same way, an operation of the application taking the place of the publisher, and so are [jobs](jobs.md): a use case that runs later. What this page says of a delivery holds for the three.
 
-You need it only for events stored that way. When losing an event now and then is fine, [`publishEvents`](commands.md#event-policies) publishes right after the commit, with nothing to store or run.
+For events, you need it only for those stored that way. When losing an event now and then is fine, [`publishEvents`](commands.md#event-policies) publishes right after the commit, with nothing to store or run.
 
 It is experimental: import from `@afora/core/experimental`, whose exports may change in any release (see [API tiers](api-tiers.md)).
 
@@ -76,7 +76,7 @@ A claimed delivery is held for **5 minutes**, its lease, which is not renewed. I
 
 ## Failing
 
-A delivery that fails waits 10 seconds, then 20, then 40, up to an hour between two attempts. After 10 attempts it is dead: it is logged as an error, stays stored with its last error, and nothing removes it.
+A delivery that fails waits 10 seconds, then 20, then 40, up to an hour between two attempts. A [job](jobs.md) may say otherwise. After 10 attempts it is dead: it is logged as an error, stays stored with its last error, and nothing removes it.
 
 <!-- docs:code continue -->
 ```ts
@@ -115,7 +115,7 @@ When the store fails to let the next one go, or cannot read it, the one before i
 
 Each queue runs up to 5 deliveries at once **in each process**: three processes run up to 15. `delivery: { repository, queues: { events: { concurrency: 2 } } }` sets another number for a queue. A queue whose places are all taken does not hold the others.
 
-An application works the queues `default` and `events` and those its event policies and [subscriptions](subscriptions.md) name. `queues` adds others and sets how many run at once:
+An application works the queues `default` and `events`, those its event policies and [subscriptions](subscriptions.md) name and those of its top-level [`queues`](jobs.md#queues). `delivery.queues` adds others and sets how many run at once:
 
 ```ts
 import type { DeliverySettings } from "@afora/core/experimental";
@@ -148,4 +148,4 @@ import { deliveryContract } from "@afora/core/experimental";
 deliveryContract({ describe, it, expect }, () => inMemoryProvider());
 ```
 
-More: [Subscriptions](subscriptions.md), [Events that survive a crash](recipes/outbox.md), [Commands](commands.md#event-policies), [Applications](applications.md), [Logging](logging.md).
+More: [Subscriptions](subscriptions.md), [Jobs](jobs.md), [Events that survive a crash](recipes/outbox.md), [Commands](commands.md#event-policies), [Applications](applications.md), [Logging](logging.md).

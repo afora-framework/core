@@ -11,7 +11,7 @@ import type {
 import { isBlueprintVariant } from "../blueprint/variant";
 import type { AnyCommand } from "../command/types/command.interface";
 import { DEFAULT_ATTEMPTS } from "../delivery/backoff";
-import { bindDeliveries } from "../delivery/bound";
+import { bindDeliveries, boundDeliveries } from "../delivery/bound";
 import { DeliveryRejected } from "../delivery/exceptions";
 import { eventFromStored, storedEventOf } from "../delivery/payload";
 import { bindSubscriptions } from "../delivery/subscribed";
@@ -100,7 +100,7 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const KEYS = ["on", "run", "input", "context", "queue"];
 const DEFAULT_QUEUE = "default";
 /** The steps that raise no event: a `call` is read in the use case it calls. */
-const READING_STEPS = ["find", "ensure", "return", "call"];
+const READING_STEPS = ["find", "ensure", "return", "call", "enqueue"];
 /** The actions of a repository that write: one with none of them raises no event. */
 const WRITING_ACTIONS = ["create", "update", "delete", "restore", "increment"];
 /** The steps that cannot stop a use case by a rule of its own. */
@@ -748,9 +748,11 @@ export function subscribeCommand(
 			(each) =>
 				each.event === name && isKindOf(entity.constructor, each.entity),
 		);
+	// `bindOutbox` bound it already when its policy or its jobs store some.
+	const stores = heard !== undefined || boundDeliveries(command) !== undefined;
 	bindDeliveries(command, deliveries as DeliveryRepository);
 	bindSubscriptions(command, {
-		reached: heard !== undefined,
+		stores,
 		hears: (event) => listeningTo(event).length > 0,
 		draftsOf: (events, operation) =>
 			events.flatMap((event: EntityEvent) => {

@@ -1,7 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { Type } from "typebox";
 import type { IRepositoryProvider } from "../../adapters";
-import { outboxEvents, type SubscriptionSettings } from "../../experimental";
+import {
+	jobOf,
+	outboxEvents,
+	type SubscriptionSettings,
+} from "../../experimental";
 import {
 	applicationOf,
 	blueprintOf,
@@ -537,6 +541,84 @@ describe("the tenant of a stored event (#202)", () => {
 		});
 		await run();
 		expect(await deliveries()).toBe(1);
+	});
+});
+
+describe("subscriptions beside jobs (#202)", () => {
+	const ran: string[] = [];
+	class Print extends useCaseOf({
+		name: "Print",
+		blueprint: blueprintOf((ctx) => ({ status: ctx.string })),
+		response: done,
+	}) {
+		override async execute() {
+			ran.push(this.input.status);
+			return { done: true };
+		}
+	}
+	class Ask extends useCaseOf({
+		name: "Ask",
+		blueprint: nothing,
+		response: done,
+		dependencies: { print: jobOf("print", Print), sales: Sales },
+		steps: [
+			{ enqueue: "print", input: { status: { literal: "asked" } } },
+			{ return: { done: true } },
+		],
+	}) {}
+	class Pay extends useCaseOf({
+		name: "Pay",
+		blueprint: nothing,
+		response: done,
+		dependencies: { print: jobOf("print", Print), sales: Sales },
+	}) {
+		override async execute({
+			sales = this.dependencies.sales,
+			print = this.dependencies.print,
+		} = {}) {
+			const sale = new Sale(given);
+			sale.paid();
+			await sales.create(sale);
+			await print.enqueue({ status: "paid" });
+			return { done: true };
+		}
+	}
+
+	test("a call stores both in its transaction, and a drain runs both (#202)", async () => {
+		ran.length = 0;
+		const App = applicationOf({
+			name: "both",
+			provider: inMemoryProvider(),
+			records: { Home },
+			entities: { Sale, Delivery },
+			repositories: { Sales, Deliveries },
+			useCases: { Print },
+			commands: {
+				// Its steps raise no event, so it needs no transaction.
+				Asks: commandOf({ name: "Asks", useCases: { ask: Ask } }),
+				Pays: commandOf({
+					name: "Pays",
+					useCases: { pay: Pay },
+					transaction: true,
+				}),
+				Prints: commandOf({ name: "Prints", useCases: { print: Print } }),
+			},
+			delivery: { repository: Deliveries },
+			queues: { slow: { concurrency: 1 } },
+			jobs: { print: { run: Print, queue: "slow" } },
+			subscriptions: {
+				printOnPaid: {
+					on: "Sale.paid",
+					run: "Prints.print",
+					input: { status: "$event.status" },
+					queue: "mail",
+				},
+			},
+		});
+		await App.commands.Asks.run("ask", {});
+		await App.commands.Pays.run("pay", {});
+		expect(await App.deliveries.drain()).toMatchObject({ done: 3, dead: 0 });
+		expect(ran.sort()).toEqual(["asked", "open", "paid"]);
 	});
 });
 

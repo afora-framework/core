@@ -56,6 +56,12 @@ import type {
 } from "../../use-case/use-case";
 import type { ProviderSlot, ProviderStorage } from "../providers";
 import type { LogFactory, ProviderFactory } from "../start";
+import type {
+	JobCollection,
+	JobDescription,
+	QueueDescription,
+	QueueSettings,
+} from "./jobs.interface";
 
 type Named<Value> = Readonly<Record<string, Value>>;
 
@@ -124,6 +130,7 @@ export interface ApplicationSettings<
 	Extended extends readonly AnyApplication[],
 	Collections extends ApplicationCollections,
 	Services extends ServiceFactories = ServiceFactories,
+	Jobs extends JobCollection = JobCollection,
 > {
 	/** The name of the application; the `from` of each declaration it registers. */
 	readonly name: Name;
@@ -210,6 +217,25 @@ export interface ApplicationSettings<
 	 * @experimental
 	 */
 	readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>;
+	/**
+	 * Its named queues: how many deliveries of each run at once in a process,
+	 * so that a slow job does not hold the others. `default` and `events` are
+	 * always there. One named in `delivery.queues` too must say the same. An
+	 * application that extends it inherits them, its own winning a name. Needs
+	 * `delivery`.
+	 *
+	 * @experimental
+	 */
+	readonly queues?: Readonly<Record<string, QueueSettings>>;
+	/**
+	 * Its jobs: use cases, or operations of its commands, run outside the
+	 * request by the engine of `deliveries`. `app.jobs.<name>.enqueue(input)`
+	 * stores one, as does a use case that depends on it (`jobOf`). An
+	 * application that extends it inherits them. Needs `delivery`.
+	 *
+	 * @experimental
+	 */
+	readonly jobs?: Jobs;
 	/**
 	 * What gives the services of its use cases (see `serviceOf`), by service
 	 * name: a function of the `ServiceScope` of a call (its context, who
@@ -382,6 +408,7 @@ export interface IApplication<
 	Name extends string,
 	Collections extends ApplicationCollections,
 	Services extends ServiceFactories = ServiceFactories,
+	Jobs = unknown,
 > {
 	readonly [Kind]: "application";
 	/** @internal The types of its service factories, inherited ones included. */
@@ -459,7 +486,8 @@ export interface IApplication<
 	): IApplication<
 		Name,
 		MergedCollections<Collections, Others>,
-		Services & InheritedServices<Others>
+		Services & InheritedServices<Others>,
+		Jobs & InheritedJobs<Others>
 	>;
 	/**
 	 * A new application that extends this one with the registrations of
@@ -477,7 +505,7 @@ export interface IApplication<
 	with(
 		replacements: ApplicationReplacementSettings<Collections>,
 		options?: ApplicationReplacementOptions<Collections>,
-	): IApplication<Name, Collections, Services>;
+	): IApplication<Name, Collections, Services, Jobs>;
 	/** A format-neutral, JSON-serializable graph of its declarations. */
 	describe(): ApplicationDescription;
 	/**
@@ -488,7 +516,7 @@ export interface IApplication<
 	 */
 	start(
 		options?: ApplicationStartOptions,
-	): Promise<IApplication<Name, Collections, Services>>;
+	): Promise<IApplication<Name, Collections, Services, Jobs>>;
 	/**
 	 * Runs what is stored in its `delivery`, such as the events of
 	 * `outboxEvents`: `drain()` for one pass, `start()` for a process that
@@ -498,6 +526,15 @@ export interface IApplication<
 	 * @experimental
 	 */
 	readonly deliveries: DeliveryEngine;
+	/**
+	 * Its jobs by name, inherited ones included:
+	 * `app.jobs.sendReceipt.enqueue(input, { delay, at, key })` checks the
+	 * input and stores the job on its own. A use case depends on `jobOf`
+	 * instead, which stores it in the transaction of the call.
+	 *
+	 * @experimental
+	 */
+	readonly jobs: Jobs;
 	/**
 	 * Stops the worker of its `deliveries`, waiting for what it runs, then
 	 * closes its provider (`close`, if it has one); a provider of
@@ -551,6 +588,14 @@ export type ApplicationServices<Application extends AnyApplication> =
  */
 export type InheritedServices<Extended extends readonly AnyApplication[]> =
 	UnionToIntersection<ApplicationServices<Extended[number]>>;
+
+/** The commands of the applications of `Extended`, merged. @internal */
+export type InheritedCommands<Extended extends readonly AnyApplication[]> =
+	UnionToIntersection<Extended[number]["commands"]>;
+
+/** The jobs of the applications of `Extended`, merged. @internal */
+export type InheritedJobs<Extended extends readonly AnyApplication[]> =
+	UnionToIntersection<Extended[number]["jobs"]>;
 
 /**
  * `Own` with the services of `Extended` merged in, its own winning a name.
@@ -743,7 +788,8 @@ export interface RecordDescription {
 export interface UseCaseDependencyDescription {
 	/**
 	 * `logger` is the core's `Logger`, whose `ref` is always `"Logger"`; the
-	 * `ref` of a `service` is its name, a key of `services`.
+	 * `ref` of a `service` is its name, a key of `services`, and that of a
+	 * `job` a key of `jobs`.
 	 */
 	readonly kind:
 		| "use-case"
@@ -751,6 +797,7 @@ export interface UseCaseDependencyDescription {
 		| "environment"
 		| "logger"
 		| "delivery"
+		| "job"
 		| "service";
 	readonly ref: string;
 }
@@ -910,6 +957,10 @@ export interface ApplicationDescription {
 	};
 	/** Its publishers (inherited ones included), by key, with the application that declared each; present only when it has some. */
 	readonly publishers?: Readonly<Record<string, { readonly from: string }>>;
+	/** Its `queues` (inherited ones included), by name; present only when it has some. */
+	readonly queues?: Readonly<Record<string, QueueDescription>>;
+	/** Its jobs (inherited ones included), by name; present only when it has some. */
+	readonly jobs?: Readonly<Record<string, JobDescription>>;
 	/** Its `delivery` (or the one of the last extended application), present only when it has one. */
 	readonly delivery?: DeliveryDescription;
 	/** Its subscriptions (inherited ones included), by name; present only when it has some. */

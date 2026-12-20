@@ -29,7 +29,7 @@ type Path = readonly (string | number)[];
 
 const KEYS = ["on", "run", "input", "context", "queue"];
 /** The steps that raise no event: a `call` is read in the use case it calls. */
-const READING_STEPS = ["find", "ensure", "return", "call"];
+const READING_STEPS = ["find", "ensure", "return", "call", "enqueue"];
 /** The standard use cases whose steps only read. */
 const READING_USE_CASES = ["get", "list"];
 /** The identity keys an entity may lack: only a change, or a delete, sets them. */

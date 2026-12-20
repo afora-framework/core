@@ -18,6 +18,15 @@ import {
 	isCurrentDeliveryDeclaration,
 	isCurrentDeliveryInfo,
 } from "../delivery/current";
+import {
+	isJobHandle,
+	isJobReference,
+	type JobEnqueueOptions,
+	type JobHandleOf,
+	type JobReference,
+	jobEnqueuerOf,
+} from "../delivery/job";
+import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
 import { isEntity } from "../entity/entity";
 import type { EntityEvent } from "../entity/event";
 import { keepEventStates } from "../entity/event-state";
@@ -123,6 +132,7 @@ import {
 	StepsEngineKey,
 	stepsEngineOf,
 } from "./steps/engine";
+import { setStepHost } from "./steps/host";
 import { freezeData } from "./steps/references";
 import { executeSteps } from "./steps/run";
 import type { CheckedSteps } from "./steps/types/check.interface";
@@ -165,8 +175,8 @@ export type AnyExceptionClass = DeclaredExceptionClass<any>;
 
 /**
  * What a use case can depend on: another use case, a repository made by
- * `repositoryOf`, an environment made by `environmentOf`, `Logger`, or a
- * service made by `serviceOf`.
+ * `repositoryOf`, an environment made by `environmentOf`, `Logger`, a job
+ * made by `jobOf`, or a service made by `serviceOf`.
  */
 export type UseCaseDependency =
 	| AnyUseCaseClass
@@ -174,6 +184,7 @@ export type UseCaseDependency =
 	| AnyEnvironment
 	| LoggerDeclaration
 	| CurrentDeliveryDeclaration
+	| JobReference
 	| AnyService;
 
 /**
@@ -244,9 +255,11 @@ export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass
 			? ILogger
 			: Dependency extends CurrentDeliveryDeclaration
 				? CurrentDeliveryInfo | undefined
-				: Dependency extends ServiceDeclaration<infer Value>
-					? Value
-					: Dependency;
+				: Dependency extends JobReference<infer UseCase>
+					? JobHandleOf<UseCase>
+					: Dependency extends ServiceDeclaration<infer Value>
+						? Value
+						: Dependency;
 
 /**
  * A collection of dependencies as a use case receives them: each one as {@link
@@ -521,6 +534,7 @@ export const InvalidUseCaseDependencies = exceptionOf({
 interface RuntimeDeclaration extends Declaration {
 	readonly useCaseName: string;
 	readonly context: AnyBlueprint | undefined;
+	readonly steps?: unknown;
 }
 interface ExecutionState {
 	readonly context: object | undefined;
@@ -553,12 +567,23 @@ function loggerOfCall(state: ExecutionState): ILogger | undefined {
 }
 const states = new WeakMap<object, ExecutionState>();
 
+/** Stores a job of the application that bound the use case, in the scope of the call. */
+async function enqueueJob(
+	state: ExecutionState,
+	source: string,
+	job: string,
+	input: unknown,
+	options: JobEnqueueOptions | undefined,
+): Promise<DeliveryReceipt> {
+	return jobEnqueuerOf(state.owner, source)(job, input, options, state.scope);
+}
+
 /**
  * `: "user.email" must match format "email" (and 2 more).` for the first of
  * `issues`, or `.` when there are none: the end of the message of an
- * invalid input, context or response.
+ * invalid input, context or response. @internal
  */
-function issuesSummaryOf(issues: readonly Issue[]): string {
+export function issuesSummaryOf(issues: readonly Issue[]): string {
 	const [first] = issues;
 	if (first === undefined) return ".";
 	const path = first.path.join(".");
@@ -566,7 +591,8 @@ function issuesSummaryOf(issues: readonly Issue[]): string {
 	return `: ${path === "" ? "" : `"${path}" `}${first.message}${more}.`;
 }
 
-function invalidValue(
+/** Throws what an invalid input, context or response of `source` is. @internal */
+export function invalidUseCaseValue(
 	issues: readonly Issue[],
 	source: string,
 	phase: string,
@@ -1040,6 +1066,7 @@ function isOverrideOf(dependency: UseCaseDependency, value: unknown): boolean {
 		// `undefined` is what it gives outside a delivery.
 		return value === undefined || isCurrentDeliveryInfo(value);
 	}
+	if (isJobReference(dependency)) return isJobHandle(value);
 	if (isRepository(dependency) || isEnvironment(dependency)) {
 		return typeof value === "object" && value !== null && !Array.isArray(value);
 	}
@@ -1097,6 +1124,7 @@ function replacementKeyOf(dependency: unknown): object | undefined {
 	return isEnvironment(dependency) ||
 		isLoggerDeclaration(dependency) ||
 		isCurrentDeliveryDeclaration(dependency) ||
+		isJobReference(dependency) ||
 		isService(dependency)
 		? (dependency as object)
 		: undefined;
@@ -1112,6 +1140,7 @@ function replacementNameOf(dependency: UseCaseDependency): string {
 	if (isService(dependency)) return `the service "${dependency.name}"`;
 	if (isLoggerDeclaration(dependency)) return "Logger";
 	if (isCurrentDeliveryDeclaration(dependency)) return "CurrentDelivery";
+	if (isJobReference(dependency)) return `the job "${dependency.name}"`;
 	return `the environment of ${Object.keys(
 		(dependency as AnyEnvironment).blueprint.properties,
 	).join(", ")}`;
@@ -1244,7 +1273,7 @@ export abstract class AbstractUseCase<
 		const declaration = this.constructor as unknown as RuntimeDeclaration;
 		const source = declaration.useCaseName;
 		const parsed = declaration.blueprint.safeParse(input);
-		if (parsed.issues) invalidValue(parsed.issues, source, "input");
+		if (parsed.issues) invalidUseCaseValue(parsed.issues, source, "input");
 		this.input = parsed.value as BlueprintValue<Input>;
 		const options = args[0] as
 			| { context?: unknown; [ScopeKey]?: ExecutionScope }
@@ -1266,7 +1295,8 @@ export abstract class AbstractUseCase<
 				"blueprint",
 				true,
 			);
-			if (checked.issues) invalidValue(checked.issues, source, "context");
+			if (checked.issues)
+				invalidUseCaseValue(checked.issues, source, "context");
 			context = checked.value as object;
 			assertTenantOfCall(source, scope?.origin?.tenant, context);
 		}
@@ -1337,6 +1367,16 @@ export abstract class AbstractUseCase<
 				Object.defineProperty(state.dependencies, key, {
 					get: () => state.scope?.delivery,
 					enumerable: true,
+				});
+				continue;
+			}
+			if (isJobReference(dependency)) {
+				const { name } = dependency;
+				state.dependencies[key] = Object.freeze({
+					enqueue: async (value?: unknown, options?: JobEnqueueOptions) => {
+						if (!state.active) throw new InvalidUseCaseDependencies({ source });
+						return enqueueJob(state, source, name, value, options);
+					},
 				});
 				continue;
 			}
@@ -1459,6 +1499,7 @@ export abstract class AbstractUseCase<
 					if (
 						isLoggerDeclaration(dependency) ||
 						isCurrentDeliveryDeclaration(dependency) ||
+						isJobReference(dependency) ||
 						isService(dependency)
 					) {
 						dependencies[key] = substitute;
@@ -1479,7 +1520,8 @@ export abstract class AbstractUseCase<
 						if (!state.active) throw new InvalidUseCaseDependencies({ source });
 						const childSource = Child.useCaseName;
 						const input = Child.blueprint.safeParse(value);
-						if (input.issues) invalidValue(input.issues, childSource, "input");
+						if (input.issues)
+							invalidUseCaseValue(input.issues, childSource, "input");
 						const given = await guard(
 							{ layer: ExceptionLayers.UseCase, source: childSource },
 							() => (substitute as (input: unknown) => unknown)(input.value),
@@ -1490,7 +1532,7 @@ export abstract class AbstractUseCase<
 							takeStatus(given).body,
 						);
 						if (output.issues)
-							invalidValue(output.issues, childSource, "response");
+							invalidUseCaseValue(output.issues, childSource, "response");
 						collectEvents(Child.response, output.value, state);
 						return output.value;
 					};
@@ -1511,6 +1553,13 @@ export abstract class AbstractUseCase<
 					(resolved as Record<string, unknown>)[key] = await value;
 				}
 				state.resolved = Object.freeze(resolved);
+				if (declaration.steps !== undefined) {
+					setStepHost(this, {
+						delivery: state.scope?.delivery,
+						enqueue: (name, value, options) =>
+							enqueueJob(state, source, name, value, options),
+					});
+				}
 				return implementation.call(
 					this,
 					state.resolved as DependencyOverrides<Dependencies>,
@@ -1527,7 +1576,8 @@ export abstract class AbstractUseCase<
 				// The view `withStatus` made carries the status of this call.
 				const { status, body } = takeStatus(returned);
 				const parsed = parseResponse(declaration.response, body);
-				if (parsed.issues) invalidValue(parsed.issues, source, "response");
+				if (parsed.issues)
+					invalidUseCaseValue(parsed.issues, source, "response");
 				collectEvents(declaration.response, parsed.value, state);
 				writeLog(loggerOfCall(state), "debug", "use-case", {
 					useCase: source,
@@ -2009,6 +2059,7 @@ function isDependency(value: unknown): value is UseCaseDependency {
 		isEnvironment(value) ||
 		isLoggerDeclaration(value) ||
 		isCurrentDeliveryDeclaration(value) ||
+		isJobReference(value) ||
 		isService(value)
 	);
 }

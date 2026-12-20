@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Jobs and queues
+
+All of it is experimental, and the new exports come from `@afora/core/experimental`.
+
+- `applicationOf({ jobs, queues })` declares use cases, or operations of a command, that run later on the deliveries of the application (#486). Each job has its queue, `maxAttempts`, `lease`, `backoff` and `context`, and each queue how many run at once in a process. `extends` inherits both, and `app.describe()` gives them. A queue, use case or operation that is not there, a job with a sensitive input, a missing `delivery` or a required context key nobody gives is refused when the application is declared. See [Jobs](docs/jobs.md).
+- `jobOf("sendReceipt", SendReceipt)` is a dependency whose `enqueue(input, { delay, at, key })` stores the job, in the transaction of the command when it has one. `app.jobs.<name>.enqueue` does it from outside a use case. The input is checked when it is enqueued and again when the job runs (#486).
+- The step `{ enqueue, input, delay?, at?, key?, as? }` does the same, and a step reads `$delivery.id` and `$delivery.attempt`. `CurrentDelivery` gives them to a use case written by hand (#486).
+- The `context` of a job takes `"$input.<key>"`, a required key of its input, such as the tenant of a scoped repository (#486). See [Who it runs as](docs/jobs.md#who-it-runs-as).
+- `deliveryContract` runs a job over the provider too (#486).
+
 - `stepsOf`, from the new entry `@afora/core/steps`, runs the steps of a use case on a step engine, [`@esteira/core`](https://www.npmjs.com/package/@esteira/core): `steps: stepsOf([...])` (#362). The steps, their checks, `describe()`, results, errors, events, transactions and spans are those of a plain list, which `@afora/core` runs by itself as before. Experimental. See [Running on the step engine](docs/use-cases.md#running-on-the-step-engine).
 - `@esteira/core` `^1.0.1` is the first runtime dependency of `@afora/core`. It has no dependencies of its own, and only `@afora/core/steps` loads it: a bundle that does not import that entry does not contain it (#362).
 - The documentation no longer says that steps will never have conditions, loops and expressions. [What steps have, and when to write code](docs/use-cases.md#what-steps-have-and-when-to-write-code) says what there is today, where the forms to come take their meaning from, and that a hand-written `execute` stays a supported way out. `afora.json` and the code generated from it do not change (#362).

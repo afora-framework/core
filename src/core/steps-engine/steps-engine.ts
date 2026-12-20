@@ -40,7 +40,7 @@ export function compileSteps(
 ): StepsRun {
 	const nodeOf = new Map<string, string>();
 	const frameOf = (state: State): StepFrame =>
-		state.input((name) => state[nodeOf.get(name) as string]?.result);
+		state.input((name) => state[nodeOf.get(name) as string]);
 	const stages = steps.map((step, index): Record<string, Node> => {
 		const node = `step-${index}`;
 		if (typeof step.as === "string") nodeOf.set(step.as, node);

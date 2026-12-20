@@ -175,6 +175,7 @@
 					"path": "docs/subscriptions.md",
 					"type": "concept"
 				},
+				{ "title": "Jobs", "path": "docs/jobs.md", "type": "concept" },
 				{ "title": "Logging", "path": "docs/logging.md", "type": "concept" },
 				{ "title": "Tracing", "path": "docs/tracing.md", "type": "concept" },
 				{

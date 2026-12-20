@@ -3515,8 +3515,8 @@ environment or an {@link ILogger} (see {@link DependencyOf}).
 *type* · tier: stable · `import type { UseCaseDependency } from "@afora/core"`
 
 What a use case can depend on: another use case, a repository made by
-`repositoryOf`, an environment made by `environmentOf`, `Logger`, or a
-service made by `serviceOf`.
+`repositoryOf`, an environment made by `environmentOf`, `Logger`, a job
+made by `jobOf`, or a service made by `serviceOf`.
 
 ### UseCaseEntityConflict
 
@@ -6612,7 +6612,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 52 exports.
+Tier: experimental (may change in any release). 61 exports.
 
 ### CommandTransactionInfo
 
@@ -6755,6 +6755,43 @@ What `entityOf` stores under `EntitySettings`.
 application does not have, a `retry` or a `discard` of a delivery that is
 not dead, an invalid option; `details.reason` says what.
 
+### JobCollection
+
+*type* · tier: experimental · `import type { JobCollection } from "@afora/core/experimental"`
+
+The `jobs` of `applicationOf`, by name.
+
+### JobDescription
+
+*interface* · tier: experimental · `import type { JobDescription } from "@afora/core/experimental"`
+
+How `describe` gives a job: what it runs by name, and only what it declares.
+
+### JobEnqueueOptions
+
+*interface* · tier: experimental · `import type { JobEnqueueOptions } from "@afora/core/experimental"`
+
+When a job runs, and what keeps it from being stored twice.
+
+### JobHandle
+
+*interface* · tier: experimental · `import type { JobHandle } from "@afora/core/experimental"`
+
+Asks for a job: what a use case gets for `jobOf`, and `app.jobs.<name>`.
+
+### JobReference
+
+*interface* · tier: experimental · `import type { JobReference } from "@afora/core/experimental"`
+
+A job a use case depends on, made by {@link jobOf}.
+
+### JobSettings
+
+*interface* · tier: experimental · `import type { JobSettings } from "@afora/core/experimental"`
+
+A job of `applicationOf({ jobs })`: a use case, or an operation of a
+command, run outside the request.
+
 ### OutboxEventsOptions
 
 *interface* · tier: experimental · `import type { OutboxEventsOptions } from "@afora/core/experimental"`
@@ -6766,6 +6803,18 @@ The options of the `outboxEvents` policy.
 *interface* · tier: experimental · `import type { PublishedDelivery } from "@afora/core/experimental"`
 
 The stored delivery an event is published from.
+
+### QueueDescription
+
+*interface* · tier: experimental · `import type { QueueDescription } from "@afora/core/experimental"`
+
+How `describe` gives a queue of the top level `queues`.
+
+### QueueSettings
+
+*interface* · tier: experimental · `import type { QueueSettings } from "@afora/core/experimental"`
+
+A queue: how many of its deliveries run at once in each process.
 
 ### RepositoryCount
 
@@ -6927,6 +6976,16 @@ which store the entity `Delivery`. Time is a `manualClock`: nothing waits.
 
 The name and options of a policy made by `eventPolicyOf`; `undefined` for
 any other value, such as a handler written by hand.
+
+### jobOf
+
+*function* · tier: experimental · `import { jobOf } from "@afora/core/experimental"`
+
+A dependency on the job `name` of the application, which runs `useCase`:
+`dependencies: { receipts: jobOf("sendReceipt", SendReceipt) }` makes
+`receipts.enqueue(input, { delay, at, key })` store the job, in the
+transaction of the call when it has one. `applicationOf` refuses a name
+that is not in its `jobs`, or a job that runs another use case.
 
 ### outboxEvents
 

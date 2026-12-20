@@ -255,6 +255,18 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `DeliveryQueueSettings` | type | experimental | `@afora/core/experimental` | How many deliveries of a queue run at once. |
 | `deliveryContract` | value | experimental | `@afora/core/experimental` | Contract kit of the deliveries over a provider. Not in `@afora/core/testing`, whose exports follow semver: its cases rest on experimental names. |
 | `DeliveryContractOptions` | type | experimental | `@afora/core/experimental` | Options of `deliveryContract`. |
+| `jobOf` | value | experimental | `@afora/core/experimental` | The dependency on a job, whose `enqueue` stores it. |
+| `JobReference` | type | experimental | `@afora/core/experimental` | What `jobOf` gives. |
+| `JobHandle` | type | experimental | `@afora/core/experimental` | The type of `app.jobs.<name>`. |
+| `JobEnqueueOptions` | type | experimental | `@afora/core/experimental` | Options of `enqueue`. |
+| `JobCollection` | type | experimental | `@afora/core/experimental` | The `jobs` of `applicationOf`. |
+| `JobSettings` | type | experimental | `@afora/core/experimental` | One job of `applicationOf`. |
+| `JobDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a job. |
+| `QueueSettings` | type | experimental | `@afora/core/experimental` | One queue of `applicationOf`. |
+| `QueueDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a queue. |
+| `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
+| `CurrentDeliveryDeclaration` | type | experimental | `@afora/core/experimental` | The type of `CurrentDelivery`. |
+| `CurrentDeliveryInfo` | type | experimental | `@afora/core/experimental` | What `CurrentDelivery` gives. |
 | `eventPolicyOf`                    | value | stable       | `@afora/core`              | Reader path: [Commands (event policies)](commands.md).                                                                 |
 | `InvalidEventPolicy`               | value | stable       | `@afora/core`              | Exception users catch ([Commands (event policies)](commands.md)).                                                      |
 | `PublisherNotBound`                | value | stable       | `@afora/core`              | Exception users catch ([Commands (event policies)](commands.md)).                                                      |
@@ -745,6 +757,18 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `DeliveryQueueSettings` | type | How many deliveries of a queue run at once. | With `Delivery`. |
 | `deliveryContract` | value | Contract kit of the deliveries over a provider. Not in `@afora/core/testing`, whose exports follow semver: its cases rest on experimental names. | With `Delivery`, to `@afora/core/testing`, once a provider outside this repository runs it. |
 | `DeliveryContractOptions` | type | Options of `deliveryContract`. | With `deliveryContract`. |
+| `jobOf` | value | The dependency on a job, whose `enqueue` stores it. | The queues have another backend, and the jobs of `@afora/mvc` are built on it without a change to its shape. |
+| `JobReference` | type | What `jobOf` gives. | With `jobOf`. |
+| `JobHandle` | type | The type of `app.jobs.<name>`. | With `jobOf`. |
+| `JobEnqueueOptions` | type | Options of `enqueue`. | With `jobOf`. |
+| `JobCollection` | type | The `jobs` of `applicationOf`. | With `jobOf`. |
+| `JobSettings` | type | One job of `applicationOf`. | With `jobOf`. |
+| `JobDescription` | type | How `app.describe()` gives a job. | With `jobOf`. |
+| `QueueSettings` | type | One queue of `applicationOf`. | With `jobOf`. |
+| `QueueDescription` | type | How `app.describe()` gives a queue. | With `jobOf`. |
+| `CurrentDelivery` | value | The dependency that tells a use case which delivery it runs for. | With `jobOf`. |
+| `CurrentDeliveryDeclaration` | type | The type of `CurrentDelivery`. | With `CurrentDelivery`. |
+| `CurrentDeliveryInfo` | type | What `CurrentDelivery` gives. | With `CurrentDelivery`. |
 | `useCaseOriginOf`          | value | Introspection of use case plugins; its info holds live objects. `app.describe()` covers it.                           | A package (codegen, mcp) reads the origin of a use case class instead of `app.describe()`.                                        |
 | `UseCaseOriginInfo`        | type  | Type of `useCaseOriginOf`.                                                                                            | With `useCaseOriginOf`.                                                                                                           |
 | `useCaseTargetOf`          | value | Introspection of use case plugins; plugins get the target in `compile`.                                               | A use case plugin outside the core needs the target outside `compile`, and its second parameter (`source`) has been reviewed.     |
