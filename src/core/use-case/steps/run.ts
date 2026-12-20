@@ -1,14 +1,16 @@
 import { runStep, type Step, type StepFrame } from "./actions";
+import { type Bound, type CompiledSteps, StepsEngineKey } from "./engine";
 import { stepHostOf } from "./host";
 import { followPath, type ParsedReference, resolveValue } from "./references";
 
-/** What the interpreter reads of the use case it runs for. */
+/** What running the steps reads of the use case they belong to. */
 interface Host {
 	readonly input: unknown;
 	readonly context: unknown;
 	readonly constructor: {
 		readonly useCaseName: string;
 		readonly steps?: readonly Step[];
+		readonly [StepsEngineKey]?: CompiledSteps;
 	};
 }
 
@@ -16,39 +18,48 @@ interface Host {
  * The `execute` of a use case declared with `steps`: runs them in order, each
  * awaited, over the dependencies `execute` resolved, so that scope, events and
  * trace frames work as in a hand-written `execute`. The wrapper of the
- * constructor validates the response `return` gives.
+ * constructor validates the response `return` gives. A list made by `stepsOf`
+ * runs on its engine, over the same frame and the same `runStep`; the `steps`
+ * a subclass declares in its place are interpreted.
  */
 export async function executeSteps(
 	this: Host,
 	dependencies: Readonly<Record<string, unknown>> = {},
 ): Promise<unknown> {
-	const { useCaseName, steps = [] } = this.constructor;
-	const named = new Map<string, unknown>();
-	const host = stepHostOf(this);
-	const lookup = ({ root, path }: ParsedReference): unknown => {
-		if (root === "input") return followPath(this.input, path);
-		if (root === "context") return followPath(this.context, path);
-		if (root === "env")
-			return followPath(dependencies[path[0] as string], path.slice(1));
-		// A name a step binds before, as a use case may call a delivery of its own.
-		if (root === "delivery" && !named.has(root))
-			return followPath(host?.delivery, path);
-		return followPath(named.get(root), path);
-	};
-	const value = (raw: unknown): unknown => resolveValue(raw, lookup);
-
-	const frame: StepFrame = {
+	const {
 		useCaseName,
-		context: this.context,
-		dependencies,
-		value,
-		enqueue: host?.enqueue,
+		steps = [],
+		[StepsEngineKey]: compiled,
+	} = this.constructor;
+	const host = stepHostOf(this);
+	const frameOf = (bound: Bound): StepFrame => {
+		const lookup = ({ root, path }: ParsedReference): unknown => {
+			if (root === "input") return followPath(this.input, path);
+			if (root === "context") return followPath(this.context, path);
+			if (root === "env")
+				return followPath(dependencies[path[0] as string], path.slice(1));
+			const named = bound(root);
+			// A name a step binds before wins, as a use case may call a delivery of its own.
+			if (root === "delivery" && named === undefined)
+				return followPath(host?.delivery, path);
+			return followPath(named?.result, path);
+		};
+		return {
+			useCaseName,
+			context: this.context,
+			dependencies,
+			value: (raw) => resolveValue(raw, lookup),
+			enqueue: host?.enqueue,
+		};
 	};
+	if (compiled?.steps === steps) return compiled.run(frameOf);
 
+	const named = new Map<string, { readonly result: unknown }>();
+	const frame = frameOf((name) => named.get(name));
 	for (const [index, step] of steps.entries()) {
-		if (Object.hasOwn(step, "return")) return value(step.return);
-		const { result } = await runStep(step, index, frame);
-		if (typeof step.as === "string") named.set(step.as, result);
+		if (Object.hasOwn(step, "return")) return frame.value(step.return);
+		const output = await runStep(step, index, frame);
+		if (typeof step.as === "string") named.set(step.as, output);
 	}
 	return undefined;
 }

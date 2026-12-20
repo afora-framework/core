@@ -42,6 +42,7 @@ import {
 	type ParseResult,
 } from "@afora/core/client";
 import { type SliceMask, sliceOf } from "@afora/core/experimental";
+import { stepsOf } from "@afora/core/steps";
 import { type ContractRunner, providerContract } from "@afora/core/testing";
 import { Type } from "typebox";
 
@@ -489,6 +490,23 @@ const SlicedAddress = sliceOf(Address, { zip: true });
 export const slicedKeys: Equals<keyof typeof SlicedAddress.properties, "zip"> =
 	true;
 export type AddressMask = SliceMask<typeof Address.properties>;
+
+// stepsOf gives the list it takes, so the checks of strictSteps reach into it.
+export class OnTheEngine extends useCaseOf({
+	name: "OnTheEngine",
+	blueprint: blueprintOf((ctx) => ({ name: ctx.string })),
+	response: blueprintOf((ctx) => ({ name: ctx.string })),
+	strictSteps: true,
+	steps: stepsOf([{ return: { name: "$input.name" } }]),
+}) {}
+export class OffTheEngine extends useCaseOf({
+	name: "OffTheEngine",
+	blueprint: blueprintOf((ctx) => ({ name: ctx.string })),
+	response: blueprintOf((ctx) => ({ name: ctx.string })),
+	strictSteps: true,
+	// @ts-expect-error the input has no such key
+	steps: stepsOf([{ return: { name: "$input.nope" } }]),
+}) {}
 
 // The provider contract kit is runner-agnostic.
 declare const runner: ContractRunner;

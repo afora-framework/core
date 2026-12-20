@@ -18,6 +18,7 @@ const entry = join(root, "dist/index.d.ts");
 const clientEntry = join(root, "dist/client.d.ts");
 const adaptersEntry = join(root, "dist/adapters.d.ts");
 const experimentalEntry = join(root, "dist/experimental.d.ts");
+const stepsEntry = join(root, "dist/steps.d.ts");
 const testingEntry = join(root, "dist/testing/index.d.ts");
 
 if (
@@ -25,6 +26,7 @@ if (
 	!existsSync(clientEntry) ||
 	!existsSync(adaptersEntry) ||
 	!existsSync(experimentalEntry) ||
+	!existsSync(stepsEntry) ||
 	!existsSync(testingEntry)
 )
 	throw new Error("dist/ is missing: run `bun run test:api`.");
@@ -56,6 +58,16 @@ test("adapters entry (contract)", () => {
 test("experimental entry (not contract)", () => {
 	const surface = apiSurface(experimentalEntry);
 	expect(Object.keys(surface).length).toBeGreaterThan(0);
+	expect(surface).toMatchSnapshot();
+});
+
+// Not the contract yet: `@afora/core/steps` is experimental (see
+// VERSIONING.md). Snapshotted only so a change is seen and reviewed.
+test("steps entry (not contract)", () => {
+	const surface = apiSurface(stepsEntry);
+	expect(
+		Object.keys(surface).filter((name) => !name.startsWith("(internal)")),
+	).toEqual(["stepsOf"]);
 	expect(surface).toMatchSnapshot();
 });
 

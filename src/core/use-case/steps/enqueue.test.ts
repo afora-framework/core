@@ -8,10 +8,11 @@ import {
 	exceptionOf,
 	inMemoryProvider,
 	repositoryOf,
-	useCaseOf,
+	type useCaseOf,
 } from "../../..";
 import { Delivery, deliveriesOf } from "../../../std/delivery";
 import { manualClock } from "../../../testing/index";
+import { RUNNERS } from "./steps.fixtures";
 
 const Missing = exceptionOf({
 	layer: ExceptionLayers.UseCase,
@@ -26,10 +27,10 @@ class Mark extends entityOf(
 	})),
 ) {}
 
-function shop() {
+function shopOf(declare: typeof useCaseOf) {
 	const Marks = repositoryOf({ entity: Mark, actions: ["create", "findMany"] });
 	const Deliveries = deliveriesOf();
-	const SendReceipt = useCaseOf({
+	const SendReceipt = declare({
 		name: "SendReceipt",
 		blueprint: blueprintOf((ctx) => ({ orderId: ctx.string })),
 		response: blueprintOf(() => ({})),
@@ -46,7 +47,7 @@ function shop() {
 			{ return: {} },
 		],
 	});
-	const Place = useCaseOf({
+	const Place = declare({
 		name: "Place",
 		blueprint: blueprintOf((ctx) => ({
 			orderId: ctx.optionalOf(ctx.string),
@@ -88,7 +89,9 @@ function shop() {
 }
 const waiting = { where: { queue: "default", status: "pending" } } as const;
 
-describe("the enqueue step", () => {
+describe.each(RUNNERS)("the enqueue step, on %s", (_, { useCaseOf }) => {
+	const shop = () => shopOf(useCaseOf);
+
 	test("stores the job in the transaction, with its delay and key (#486)", async () => {
 		const { App, clock } = shop();
 		const { Deliveries, Marks } = App.repositories;

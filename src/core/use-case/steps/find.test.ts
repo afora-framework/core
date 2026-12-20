@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { blueprintOf } from "../../../index";
 import {
 	invalidStep,
+	RUNNERS,
 	sample,
 	seedUser,
-	stepsCase,
 	usersRepository,
 } from "./steps.fixtures";
 
-describe("find", () => {
+describe.each(RUNNERS)("find, on %s", (_, { stepsCase }) => {
 	test("calls a read action with the resolved args and binds the result", async () => {
 		const Users = usersRepository();
 		const saved = await seedUser(Users);
