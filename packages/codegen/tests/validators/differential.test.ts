@@ -19,13 +19,13 @@ import {
 	quickstartSpec,
 } from "../fixtures";
 import { run } from "../project";
-import { BOOKING_CLASS, bookingsSpec } from "../roundtrip/fixtures/bookings";
-import { flowsSpec, GREET_HANDLER } from "../roundtrip/fixtures/flows";
 import {
 	authSpec,
 	libraryContext,
 	librarySpec,
 } from "../roundtrip/fixtures/library";
+import { BOOKING_CLASS, bookingsSpec } from "../roundtrip/fixtures/bookings";
+import { GREET_HANDLER, flowsSpec } from "../roundtrip/fixtures/flows";
 import { SHOP_OPTIONS, shopSpec } from "../roundtrip/fixtures/shop";
 import { variantSpec } from "../roundtrip/fixtures/variant";
 import { type Any, buildProject, cleanProjects } from "../roundtrip/harness";
