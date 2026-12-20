@@ -128,7 +128,7 @@ await App.deliveries.drain();
 
 ## Who it runs as
 
-Nobody: a schedule has no user, and neither has its job. The `context` is the one [the job declares](jobs.md#who-it-runs-as).
+Nobody: a schedule has no user, and neither has its job. The `context` is the one [the job declares](jobs.md#who-it-runs-as). When it takes the tenant from the input, the `input` of the schedule names one tenant. For all of them, schedule a use case that enqueues the job for each.
 
 ## Several applications
 

@@ -530,6 +530,15 @@ const contextFor = (job: Job, input: unknown): unknown =>
 		? undefined
 		: resolveValue(job.context, ({ path }) => followPath(input, path));
 
+/** What `job` refuses of `input`, as JSON: its keys, or the context it gives. */
+export function jobInputIssuesOf(
+	job: Job,
+	input: JsonValue,
+): readonly Issue[] | undefined {
+	const parsed = job.useCase.blueprint.safeParse(input as never);
+	return parsed.issues ?? contextIssuesOf(job, contextFor(job, parsed.value));
+}
+
 /** The steps of `UseCase` that enqueue, with their index. */
 function enqueueStepsOf(UseCase: unknown): (readonly [number, string])[] {
 	return [...(interpretedStepsOf(UseCase) ?? []).entries()]

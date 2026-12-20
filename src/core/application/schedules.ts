@@ -8,7 +8,7 @@ import {
 	InvalidApplicationDeclaration,
 	UnregisteredApplicationReference,
 } from "./exceptions";
-import type { ApplicationJobs, JobRunner } from "./jobs";
+import { type ApplicationJobs, type JobRunner, jobInputIssuesOf } from "./jobs";
 import type {
 	ScheduleDescription,
 	ScheduleHandle,
@@ -164,7 +164,7 @@ export function schedulesOf(given: {
 			});
 		}
 		const input = frozenJson(value.input ?? {}, `${at}.input`, invalid);
-		const { issues } = job.useCase.blueprint.safeParse(input as never);
+		const issues = jobInputIssuesOf(job, input);
 		if (issues) {
 			invalid(
 				`${at}.input is not what the job "${job.name}" takes${issuesSummaryOf(issues)}`,

@@ -337,6 +337,39 @@ describe("declaring schedules", () => {
 		).toThrow("month");
 	});
 
+	test("an input has to give the context of its job too (#198)", () => {
+		class Close extends useCaseOf({
+			name: "Close",
+			blueprint: blueprintOf((ctx) => ({ project: ctx.string })),
+			context: blueprintOf((ctx) => ({ projectId: ctx.id })),
+			response: Nothing,
+		}) {
+			async execute() {
+				void this.context.projectId;
+				return {};
+			}
+		}
+		const closing = (project: string) => {
+			const Deliveries = deliveriesOf();
+			return applicationOf({
+				name: "billing",
+				provider: inMemoryProvider(),
+				entities: { Delivery },
+				repositories: { Deliveries },
+				useCases: { Close },
+				delivery: { repository: Deliveries },
+				jobs: {
+					close: { run: Close, context: { projectId: "$input.project" } },
+				},
+				schedules: {
+					monthly: { job: "close", cron: "0 0 1 * *", input: { project } },
+				},
+			});
+		};
+		expect(() => closing("one")).toThrow("schedules.monthly.input");
+		expect(() => closing("0190a0f0-0000-7000-8000-000000000001")).not.toThrow();
+	});
+
 	test("takes amounts whose sum is a whole number of seconds (#198)", () => {
 		for (const amount of [
 			{ minutes: 1 },
