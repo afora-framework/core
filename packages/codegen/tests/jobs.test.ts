@@ -398,6 +398,21 @@ describe("jobs: derivation", () => {
 			}),
 		);
 	});
+
+	test("is not told as left out when every output lists its commands (#486)", () => {
+		const { notes } = deriveSpec(
+			edit((c) => {
+				c.jobs = { sendReceipt: { run: "SendReceipt" } };
+				delete c.useCases.Place;
+				c.commands = { Reminders: { useCases: { remind: "Remind" } } };
+				c.outputs = { Api: { commands: ["Reminders"], pipe: [] } };
+			}),
+		);
+		const left = notes.filter(({ code }) => code === "use_case_not_served");
+		expect(left.map(({ path }) => path.join("."))).not.toContain(
+			"useCases.SendReceipt",
+		);
+	});
 });
 
 describe("jobs: generation", () => {

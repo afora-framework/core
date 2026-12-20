@@ -5,6 +5,10 @@
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - `afora_project` gives the `queues` and `jobs` of a project that declares them, and `drift` compares them (#486).
+- **`afora_schema` answers an outline;** `full: true` gives the JSON Schema it gave before (#466).
+- **`afora_catalog` with no arguments answers the names by section;** `section: "all"` gives the whole catalog (#466).
+- **`afora_docs` with `search` answers three pages with bounded excerpts,** and leaves the changelog out (#466).
+- The guide and the cards no longer show what a spec derives, and the guide no longer lists pages to read (#466).
 
 ## 27.2.0-beta.1 — 2026-12-19
 

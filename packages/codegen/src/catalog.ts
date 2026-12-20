@@ -101,7 +101,7 @@ export interface GenericUseCaseInfo {
 	readonly actions: readonly string[];
 	/** The record plugins the entity must have. */
 	readonly plugins: readonly string[];
-	/** The options it takes, beside name, description, tags, deprecated and errors. */
+	/** The options it takes, beside name, description, tags and deprecated. */
 	readonly options: readonly string[];
 	/**
 	 * The paths of its input and response that hold the id of its entity
@@ -314,7 +314,7 @@ function build(): Catalog {
 				...(description === undefined ? {} : { description }),
 				actions: requires.actions,
 				plugins: requires.plugins,
-				options: GENERIC_OPTIONS[name] ?? [],
+				options: [...(GENERIC_OPTIONS[name] ?? []), "errors"],
 				...(GENERIC_IDS[name] === undefined ? {} : { ids: GENERIC_IDS[name] }),
 			};
 		}),
