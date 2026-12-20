@@ -553,13 +553,38 @@ function isolates(
 }
 
 /**
+ * The own use cases in no command, a contract aside: those an output with no
+ * `commands` serves, and the `internal` ones, which others call and whose
+ * `route` does not say that they are served too.
+ */
+function useCasesToServe(scope: Scope): { served: Decl[]; internal: Decl[] } {
+	const useCases = declsOf(scope, "useCase");
+	const held = new Set(
+		declsOf(scope, "command").flatMap(({ spec }) => namesIn(spec.useCases)),
+	);
+	const called = new Set(useCases.flatMap(calledBy));
+	const served: Decl[] = [];
+	const internal: Decl[] = [];
+	for (const useCase of useCases) {
+		const { name, spec } = useCase;
+		if (!isOwn(useCase) || isContractUseCase(useCase) || held.has(name)) {
+			continue;
+		}
+		(called.has(name) && spec.route === undefined ? internal : served).push(
+			useCase,
+		);
+	}
+	return { served, internal };
+}
+
+/**
  * The commands of an output that leaves `commands` out, which no valid spec
  * did before they were derived: without such an output, use cases in no
  * command stay so. Every own use case that no command holds goes to
  * `<Entity>Commands`, or `AppCommands` when it is about no one entity, and
  * the output serves those commands only: nothing the author declared and did
- * not list. What is left out is in the notes, and so is a use case with a
- * `route` that no command holds when every output lists its commands.
+ * not list. What is left out is in the notes. When every output lists its
+ * commands none is derived, and the notes say what would have been served.
  */
 function deriveCommands(
 	draft: Draft,
@@ -574,27 +599,13 @@ function deriveCommands(
 	const note = (path: Path, code: string, message: string): void => {
 		draft.notes.push(issue(path, code, message));
 	};
-	const useCases = declsOf(before, "useCase");
-	const held = new Set(
-		declsOf(before, "command").flatMap(({ spec }) => namesIn(spec.useCases)),
-	);
+	const { served, internal } = useCasesToServe(before);
 	if (open.length === 0) {
-		// A `route` says it is meant to be served. One without may be called by
-		// code or by another use case, which is no mistake.
-		for (const useCase of outputs.length === 0 ? [] : useCases) {
-			const { name, spec } = useCase;
-			if (
-				!isOwn(useCase) ||
-				spec.route === undefined ||
-				isContractUseCase(useCase) ||
-				held.has(name)
-			) {
-				continue;
-			}
+		for (const { name } of outputs.length === 0 ? [] : served) {
 			note(
 				["useCases", name],
 				"use_case_not_served",
-				`"${name}" has a "route" and is in no command, so nothing serves it: an output that lists commands serves only those, and none is derived for it. Put "${name}" in a command that an output lists.`,
+				`"${name}" is in no command, so nothing serves it: an output that lists commands serves only those, and none is derived for it. Put "${name}" in a command that an output lists.`,
 			);
 		}
 		return;
@@ -612,22 +623,17 @@ function deriveCommands(
 		);
 	}
 
-	const internal = new Set(useCases.flatMap(calledBy));
+	for (const { name } of internal) {
+		note(
+			["useCases", name],
+			"internal_use_case",
+			`"${name}" is called by another use case and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
+		);
+	}
 	const entityOf = entityFinder(before);
 	const groups = new Map<string, string[]>();
-	for (const useCase of useCases) {
-		const { name, spec } = useCase;
-		if (!isOwn(useCase) || isContractUseCase(useCase) || held.has(name)) {
-			continue;
-		}
-		if (internal.has(name) && spec.route === undefined) {
-			note(
-				["useCases", name],
-				"internal_use_case",
-				`"${name}" is called by another use case and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
-			);
-			continue;
-		}
+	for (const useCase of served) {
+		const { name } = useCase;
 		// No entity is named "App": the name is reserved.
 		const command = `${entityOf(useCase) ?? "App"}Commands`;
 		// Another name would move the path of its operations, so none is made up.
@@ -917,8 +923,8 @@ function deriveStatuses(draft: Draft): void {
  * - the `statuses` of an output, from the `status` of the exceptions.
  *
  * `notes` says what the author should know of what is served: what the derived
- * commands leave out or serve with no `access`, and a use case with a `route`
- * that no command holds when every output lists its commands.
+ * commands leave out or serve with no `access`, and, when every output
+ * lists its commands, a use case that no command holds.
  *
  * What the spec gives always wins. It is pure, changes nothing of its input
  * and never throws: what it cannot read stays as it was, for `validateSpec`
