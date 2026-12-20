@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `deriveSpec` and `checkSpec` give the note `use_case_not_served`: a use case that no command holds, when every output lists its `commands`, unless others call it and it has no `route` (#466).
+- `catalog().useCases` lists `errors` among the `options` of each (#466).
 - `idempotent` on a use case and the top-level `idempotency` are validated, generated and extracted back (#371). Issues: `idempotency_conflict`, `invalid_idempotency`, `invalid_idempotent` and `missing_idempotency`.
 
 ## 27.2.0-beta.1 — 2026-12-19

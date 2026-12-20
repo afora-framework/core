@@ -37,7 +37,7 @@ export const aforaSpecUpsertTool: ToolDefinition = {
 			},
 			declaration: {
 				description:
-					"The declaration, as JSON. Its JSON Schema: afora_schema with this `kind`; the shapes by kind: afora_docs packages/mcp.",
+					"The declaration, as JSON. Its shape: afora_schema with this `kind`.",
 				type: "object",
 			},
 			spec: { type: "string", description: SPEC_PATH_DESCRIPTION },

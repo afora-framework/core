@@ -572,7 +572,7 @@ function checkGenericUseCase(
 		);
 	}
 	if (options === undefined) return;
-	const known = ["errors", ...(info?.options ?? [])];
+	const known = info?.options ?? [];
 	const keys = entity?.kind === "entity" ? entityKeysOf(entity) : undefined;
 	const isKey = (key: unknown): boolean =>
 		typeof key === "string" && (keys === undefined || keys.includes(key));

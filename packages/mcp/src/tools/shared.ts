@@ -49,12 +49,12 @@ export interface ToolDefinition {
 /**
  * The `spec` of the tools that take a whole afora.json. Its JSON Schema is
  * not inlined: it would go with every request an agent makes, and the server
- * validates what it receives anyway. `afora_schema` gives it on demand.
+ * validates what it receives anyway. `afora_schema` gives its shape on demand.
  */
 export const SPEC_OBJECT_INPUT = {
 	type: "object",
 	description:
-		"The contents of afora.json. Its JSON Schema: afora_schema, or the resource afora://spec/schema.",
+		"The contents of afora.json. Its shape: afora_schema. Its JSON Schema: the resource afora://spec/schema.",
 } as const;
 
 export function issuesResult(issues: SpecIssue[]) {

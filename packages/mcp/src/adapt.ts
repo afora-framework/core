@@ -581,9 +581,15 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 		const entity = entityOf(repository);
 		return declares(repository) && entity !== undefined && declares(entity);
 	};
-	const repositories = listed
-		.filter(([name, kind]) => kind === "repository" && !isNew(name))
-		.map(([name]) => name);
+	const repositories = listed.flatMap(([name, kind]) => {
+		if (kind === "repository") return isNew(name) ? [] : [name];
+		// An entity the card only refers to follows a repository of the spec,
+		// which the card does not name when it can be derived.
+		const stored = listed.some(
+			([other, of]) => of === "repository" && isPluralOf(other, name),
+		);
+		return kind === "entity" && !declares(name) && !stored ? [`${name}s`] : [];
+	});
 
 	const entitySignsIn = (entity: Json | undefined) => {
 		const plugins = at(entity, "plugins");
@@ -1088,7 +1094,18 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 		card: Json,
 	): Json => {
 		// The rule of the card is about its use, not about what it is.
-		if (kind === "property" || kind === "exception") return mine;
+		if (kind === "property") return mine;
+		if (kind === "exception") {
+			// A status it has, or an output gives it, is the one it answers.
+			const answers =
+				mine.status !== undefined ||
+				ofKind("output").some(
+					([, output]) => at(output.spec, "statuses", name) !== undefined,
+				);
+			return answers || given.status === undefined
+				? mine
+				: { ...mine, status: given.status };
+		}
 		if (kind === "useCase") {
 			if (opens(given) && !equal(given.access, mine.access)) {
 				refuse(`who may call "${name}" is for the spec to say`);
@@ -1181,6 +1198,16 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 							if (kind === "exception" && from !== name) {
 								delete declaration.message;
 							}
+							// In a spec that declares its commands none is derived: it serves one of them.
+							const [served] = ofKind("command").filter(([, { own }]) => own);
+							if (kind === "output" && declaration.commands === undefined) {
+								if (served) {
+									return [name, { commands: [served[0]], ...declaration }];
+								}
+								if (ofKind("useCase").length === 0) {
+									refuse("this spec has no use case to serve");
+								}
+							}
 							return [name, declaration];
 						}
 						if (!found.own)
@@ -1231,14 +1258,24 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 		return withActions(merged);
 	};
 
-	/** The actions the standard use cases of the card need, where the repository has not got them. */
+	/** The actions the use cases of the card call, where the repository lists its own and has not got them. */
 	const withActions = (merged: Json): Json => {
-		for (const issue of validate(mergeFragment(spec, merged))) {
-			if (issue.code !== "generic_requires_action") continue;
-			const [collection, name] = issue.path;
+		for (const { code, path, message } of validate(
+			mergeFragment(spec, merged),
+		)) {
+			const [collection, name] = path;
 			if (collection !== "useCases" || !isText(name)) continue;
-			const repository = at(merged, "useCases", name, "repository");
-			const action = /needs the action "([A-Za-z]+)"/.exec(issue.message)?.[1];
+			const useCase = at(merged, "useCases", name);
+			if (useCase === undefined) continue;
+			// A standard use case tells its action, also for an option of it; a step its repository too.
+			const needed = /needs the action "([A-Za-z]+)"/.exec(message)?.[1];
+			const [, repository, action] =
+				needed !== undefined
+					? ["", at(useCase, "repository"), needed]
+					: code === "unknown_action"
+						? (/\(([A-Za-z0-9]+)\) has no "([A-Za-z]+)" action/.exec(message) ??
+							[])
+						: [];
 			if (!isText(repository) || !action) continue;
 			const mine = scope.get(repository);
 			if (mine?.own !== true) continue;
