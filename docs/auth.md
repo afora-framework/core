@@ -91,6 +91,24 @@ Without `access` anyone may call; `{ "public": true }` says so on purpose, `{}` 
 ```
 <!-- /card -->
 
+## Refusing an operation with no access
+
+An operation with no `access` is open, and forgetting the declaration opens it. `outputOf` takes `access: { required: true }` to make that an error:
+
+<!-- docs:code skip: a fragment, over a command Notes and the hono sink -->
+```ts
+const Api = outputOf({
+	name: "Api",
+	commands: [Notes],
+	access: { required: true },
+	pipe: [hono()],
+});
+```
+
+When an operation of the output declares no `access`, `outputOf` throws `InvalidOutputStage`, and its `details.reason` names every such operation. `{ public: true }` is how to say that anyone may call it. The default does not change: without the setting nothing is refused, and the option is a choice of the output, not of a sink, so `hono`, `websocket`, `mcpTools` and any other sink are covered.
+
+The check runs on the operations that are left after the transforms of the pipe, and only what the use case declared counts. One that a transform removes (`select`, say) does not count. A transform cannot add an operation, and an `access` it writes on an operation whose use case declared none does not count either, since the guard is made from the use case: that operation is undeclared. `.pipe(...)` on a declared output keeps the requirement and checks the operations it makes, with or without a sink; an output that an application serves again keeps it too, and `app.describe().outputs.<name>.access` shows `{ required: true }`. The requirement covers operations only. The topics of a WebSocket sink are not operations: they rely on `topics` and `authorize`, which the setting does not check. In `afora.json` it is the `access` of the output ([Required access](afora-json.md#required-access)).
+
 ## Enforcement
 
 The check is made once per operation, when the output is declared, and runs inside `invoke` of the [operation](outputs.md), so every sink enforces it: `hono`, `websocket`, `mcpTools` and any sink written later.

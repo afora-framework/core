@@ -53,7 +53,10 @@ const BUDGET = {
 	resources: {
 		// Lowered from 40_000 and 8_800: the JSON resources carry no indentation (#464).
 		// Raised from 18_500 with the scope of a repository (#352).
-		"afora://spec/schema": 18_600,
+		// Raised once, to 21_000, for the whole of 27.2.0 beta 2: jobs, queues,
+		// schedules, subscriptions, idempotency and tenant access enter the schema.
+		// Agents read the outline of a spec and not the schema since #466.
+		"afora://spec/schema": 21_000,
 		"afora://catalog": 6_100,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,

@@ -62,6 +62,8 @@ interface ProjectFacts {
 			string,
 			{
 				readonly commands: readonly string[];
+				/** The output has `access: { required: true }`. */
+				readonly requiresAccess?: true;
 				readonly stages: readonly {
 					readonly kind: string;
 					readonly name?: string;
@@ -284,6 +286,9 @@ export const HTTP_SINKS: readonly string[] = [
 	"openapi",
 ];
 
+/** What the note on operations with no access at all says: `afora_spec_write` leaves it out when `served_without_access` covers them. */
+export const NO_ACCESS_AT_ALL = "declare no access, so anyone may call them";
+
 function viewOf(facts: ProjectFacts): ProjectView {
 	const notes: string[] = [];
 	const operations: ProjectView["operations"][number][] = [];
@@ -351,10 +356,29 @@ function viewOf(facts: ProjectFacts): ProjectView {
 						: `Output "${name}": ${guarded.length} operation(s) declare an access and its sink options have no "auth". Unless the stage is given an authenticator in code (its hooks), they answer 401.`,
 				);
 			}
-			const open = routes.filter((route) => route.access === "open");
-			if (open.length > 0 && guarded.length > 0) {
+			// The operations a `select` removes are not served; one that picks by
+			// tag cannot be read here, so nothing is said of what it may keep.
+			const selects = output.stages.filter((stage) => stage.name === "select");
+			const byTag = selects.some((stage) => stage.options?.tags !== undefined);
+			const served = (id: string) =>
+				selects.every((stage) => {
+					const { operations, exclude } = stage.options ?? {};
+					return (
+						(!Array.isArray(operations) || operations.includes(id)) &&
+						!(Array.isArray(exclude) && exclude.includes(id))
+					);
+				});
+			const open = byTag
+				? []
+				: routes.filter(
+						(route) => route.access === "open" && served(route.operation),
+					);
+			if (open.length > 0 && !output.requiresAccess) {
+				const ids = open.map((route) => route.operation).join(", ");
 				notes.push(
-					`Output "${name}": ${open.map((route) => route.operation).join(", ")} declare no access beside operations that do; say { "public": true } where anyone may call.`,
+					guarded.length > 0
+						? `Output "${name}": ${ids} declare no access beside operations that do; say { "public": true } where anyone may call.`
+						: `Output "${name}": ${ids} ${NO_ACCESS_AT_ALL}; say { "public": true } where that is meant, or set access: { "required": true } on the output to refuse them.`,
 				);
 			}
 		}
@@ -506,6 +530,9 @@ export function projectViewOfSpec(
 			commands: Array.isArray(value.commands)
 				? (value.commands as string[])
 				: [],
+			...(isObject(value.access) && value.access.required === true
+				? { requiresAccess: true as const }
+				: {}),
 			stages: (Array.isArray(value.pipe) ? value.pipe : []).map(
 				(stage, index) => {
 					const entry = isObject(stage) ? stage : {};
@@ -687,6 +714,9 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			commands: Array.isArray(value.commands)
 				? (value.commands as string[])
 				: [],
+			...(isObject(value.access) && value.access.required === true
+				? { requiresAccess: true as const }
+				: {}),
 			stages: (Array.isArray(value.pipe) ? value.pipe : []).map((stage) => {
 				const entry = isObject(stage) ? stage : {};
 				return {
