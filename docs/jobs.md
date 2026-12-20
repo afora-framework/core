@@ -89,7 +89,7 @@ export const App = applicationOf({
 | `maxAttempts` | How many times it is tried before it is dead.                                                     | `10`                                                         |
 | `lease`       | How long one attempt may take.                                                                    | `{ minutes: 5 }`                                             |
 | `backoff`     | The wait after a failure: `first`, then `factor` times the one before it, up to `max`.            | `{ first: { seconds: 10 }, factor: 2, max: { hours: 1 } }`   |
-| `context`     | The context of what it runs.                                                                      | None                                                         |
+| `context`     | The context of what it runs, fixed or [taken from the input](#who-it-runs-as).                    | None                                                         |
 
 Prefer an operation in `run` when the job writes or raises events: it runs with the `transaction` and the `events` of its command. A use case given alone has neither, and nothing handles the events it raises.
 
@@ -100,7 +100,7 @@ Prefer an operation in `run` when the job writes or raises events: it runs with 
 | Option  | What it does                                                                                              |
 | ------- | --------------------------------------------------------------------------------------------------------- |
 | `delay` | Waits before it may run: `{ minutes: 5 }`.                                                                |
-| `at`    | Runs from a date on: a `Date`, or ISO 8601 text with its offset. Not with `delay`. A past date means now. |
+| `at`    | Runs from a date on: a `Date`, or ISO 8601 text with its offset. Not with `delay`. A past date means now, and a day that does not exist is refused. |
 | `key`   | Stores it once: while a job of the same name and key is stored, `enqueue` gives that one, `stored: false`. |
 
 There are three places to call it from:
@@ -133,7 +133,23 @@ The input is checked again when the job runs, since the code may have changed si
 
 ### Who it runs as
 
-Nobody. A job has no user: the `access` of the operation is not checked, and the context of the call that enqueued it is not kept. `context` gives what the use case needs, the same for every run, and a required context key that is not there is refused when the application is declared. What depends on the call, such as a tenant, belongs in the input. A sensitive context key cannot be given: `app.describe()` shows `context`.
+Nobody. A job has no user: the `access` of the operation is not checked, and the context of the call that enqueued it is not kept. `context` gives what the use case needs, and a required context key that is not there is refused when the application is declared. A sensitive context key cannot be given: `app.describe()` shows `context`.
+
+What depends on the call, such as a tenant, is taken from the input: `"$input.<key>"` in `context` is the value of that key, once parsed. The key has to be a required one of the input of `run`. A text that starts with `$` is written `{ literal: "$5" }`.
+
+<!-- docs:code skip: the jobs of an application, shown alone -->
+```ts
+jobs: {
+	closeMonth: {
+		run: "Billing.close",
+		context: { actor: "system", projectId: "$input.projectId" },
+	},
+},
+```
+
+A [scoped repository](repositories.md#tenants) then reads and writes in the project of each job. A value the context refuses throws `InvalidUseCaseContext` at `enqueue`.
+
+**Whoever enqueues the job chooses the tenant,** and nothing checks it again when the job runs. Take it from a checked context, as `receipts.enqueue({ projectId: this.context.projectId })` does, or `"$context.projectId"` in a step, and never from what a user sent.
 
 ## Failing
 
@@ -151,7 +167,7 @@ Each queue runs up to `concurrency` jobs at once **in each process**, 5 unless i
 
 ## Several applications
 
-`extends` inherits jobs and queues. Two jobs with one name throw `ApplicationConflict`, and a queue of the application wins over an inherited one. A job keeps its `run`, so replacing what it depends on with `app.with` reaches it too.
+`extends` inherits jobs and queues. An inherited job keeps its queue, also when the application has a `delivery` of its own. Two jobs with one name throw `ApplicationConflict`, and a queue of the application wins over an inherited one. A job keeps its `run`, so replacing what it depends on with `app.with` reaches it too.
 
 ## Testing
 
