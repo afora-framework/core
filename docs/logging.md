@@ -111,6 +111,8 @@ Which application's logger: the one that bound the use case or command (`App.use
 | `command`         | debug         | `command` (`Name.operation`), `ms`      | A command operation returned (after its transaction).        |
 | `use-case-failed` | warn or error | `useCase`, `ms`, `exception`            | A use case threw.                                            |
 | `command-failed`  | warn or error | `command`, `ms`, `exception`            | A command threw outside any use case (its context, its env). |
+| `subscription-not-atomic` | warn | `command`, `subscriptions` | An event a [subscription](subscriptions.md) listens to was stored after the commit, since no transaction held it. |
+| `subscription-event-undeclared` | warn | `subscription`, `on` | On start: the entity does not declare the event a subscription listens to. |
 
 The [deliveries](deliveries.md) of an application write one line per attempt, with `id`, `kind`, `queue`, `target`, `attempt` and `ms`, never the payload:
 

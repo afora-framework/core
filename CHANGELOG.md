@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Subscriptions
+
+All of it is experimental, and the new types come from `@afora/core/experimental`.
+
+- `applicationOf({ subscriptions: { confirmOnPaid: { on: "Payment.paid", run: "Bookings.confirm", input, context, queue } } })` runs an operation when an event is raised (#202). The event is stored in the transaction of the command that raised it, and `app.deliveries` runs the operation, at least once, with the retries of any delivery. `input` and `context` take values of the entity as `"$event.<key>"`, so a scoped repository gets its tenant from the event. `extends` inherits subscriptions, and `app.describe()` gives them. See [Subscriptions](docs/subscriptions.md).
+- A subscription that cannot work is refused when the application is declared (#202): an unknown event key, entity, command or operation, a required key nobody gives, a sensitive value, a missing `delivery`, a command that may raise the event without `transaction: true`, or operations of steps that always start one another. Two warnings are logged for an event its entity does not declare: `subscription-event-undeclared` on start and `subscription-not-atomic` when it is stored after the commit.
+- `afora.json` has the top-level `subscriptions`, validated, generated, extracted back and drawn in the diagram of events, and a use case can name `CurrentDelivery` in its `dependencies` (#202). New issue codes: `invalid_subscription`, `subscription_conflict`, `subscription_cycle`, `subscription_requires_transaction`, `unknown_event` and `unknown_operation`, and the warning `subscription_event_undeclared`. See [Subscriptions in afora.json](docs/afora-json.md#subscriptions).
+- `afora_project` gives the subscriptions and compares them in `drift` (#202).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The first beta of 27.2. A repository can keep the rows of each tenant apart, the events of a command can be stored with its change and delivered afterwards, an `afora.json` leaves out what its declarations already say and has a name collision repaired on write, and one command sets up an agent. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 do not have to change; what behaves differently comes first.

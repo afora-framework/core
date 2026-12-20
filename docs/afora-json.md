@@ -353,6 +353,34 @@ A command's `events` can name an event policy of the catalog with JSON options, 
 
 A use case of the same spec can name `Deliveries` in its `dependencies`, for its code to read; no step can use it, and it holds the events of [every tenant](deliveries.md#where-they-are-stored). What the spec does not tell is checked when the application is declared, with `InvalidCommandDeclaration`: the provider of an inherited repository or `delivery`, and whether a policy given with `--policies` stores deliveries, and so needs `transaction` and `delivery`.
 
+## Subscriptions
+
+`subscriptions` (experimental) runs an operation when an event is raised, through the deliveries of the application ([Subscriptions](subscriptions.md)). It needs the top-level `delivery`, and `"transaction": true` on each command that may raise the event:
+
+```json
+{
+	"delivery": {},
+	"subscriptions": {
+		"confirmOnPaid": {
+			"on": "Payment.paid",
+			"run": "Bookings.confirm",
+			"input": { "bookingId": "$event.bookingId" },
+			"context": { "shopId": "$event.shopId" }
+		}
+	},
+	"commands": {
+		"Cashier": { "useCases": { "pay": "CreatePayment" }, "transaction": true },
+		"Bookings": { "useCases": { "confirm": "ConfirmBooking" } }
+	}
+}
+```
+
+`"$event.<key>"` is a key of the entity that raised the event, also inside a record or a list (`$event.address.city`); `{ "literal": "$5" }` is a text that starts with `$`. `context` gives what no user does, such as the tenant of a [scoped repository](#tenants). `queue` is `"default"` unless said. Keep a name between deploys: it is stored with each delivery.
+
+The validator checks what the application does: the entity, the event, the command and the operation exist (`unknown_entity`, `unknown_event`, `unknown_command`, `unknown_operation`), the input and the context have the required keys, no sensitive value is taken from the event (`invalid_subscription`), the commands have a transaction (`subscription_requires_transaction`), and no operations start one another without end (`subscription_cycle`). Left to the application, when it is declared: whether a constant is a value the operation takes, and the keys of an operation made by a standard use case. An entity with a [class written by hand](#entities-with-methods) may raise an event that its `events` do not name, which is the warning `subscription_event_undeclared`.
+
+A use case written by hand can name `CurrentDelivery` in its `dependencies`, for the id of the delivery it runs for: `"dependencies": { "delivery": "CurrentDelivery" }`.
+
 ## Services
 
 A use case that needs what is not a repository (a cache, a storage, a client of another API) names a service in its `dependencies`, a key of the top-level `services`, whose value is the factory written by hand that makes it once per call (see [Services](use-cases.md#services)):

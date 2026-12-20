@@ -236,6 +236,8 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `DeliveryWriter`                   | type  | experimental | `@afora/core/experimental` | The type of `info.deliveries`.                                                                                         |
 | `DeliveryDescription`              | type  | experimental | `@afora/core/experimental` | How `app.describe()` gives `delivery`.                                                                                 |
 | `DeliverySettings`                 | type  | experimental | `@afora/core/experimental` | The `delivery` of `applicationOf`.                                                                                     |
+| `SubscriptionSettings` | type | experimental | `@afora/core/experimental` | One of the `subscriptions` of `applicationOf`. |
+| `SubscriptionDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a subscription. |
 | `Delivery` | value | experimental | `@afora/core/experimental` | What an application has to deliver: an entity, one row per destination. |
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
@@ -724,6 +726,8 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `DeliveryWriter`           | type  | The type of `info.deliveries`.                                                                                        | With `outboxEvents`.                                                                                                              |
 | `DeliveryDescription`      | type  | How `app.describe()` gives `delivery`.                                                                                | With `outboxEvents`.                                                                                                              |
 | `DeliverySettings`         | type  | The `delivery` of `applicationOf`.                                                                                    | With `outboxEvents`.                                                                                                              |
+| `SubscriptionSettings` | type | One of the `subscriptions` of `applicationOf`. | With the `delivery` of an application, once the declared payload of an event (#417) is what `$event` reads. |
+| `SubscriptionDescription` | type | How `app.describe()` gives a subscription. | With `SubscriptionSettings`. |
 | `Delivery` | value | What an application has to deliver: an entity, one row per destination. | The outbox, jobs and schedules run on it, and two instances against a Postgres server have run in CI for a minor release without a change to the stored shape. |
 | `DeliveryIndexes` | value | The index the engine reads `Delivery` by, for `drizzleTableOf`. | With `Delivery`. |
 | `deliveriesOf` | value | The repository of `Delivery`. | With `Delivery`. |

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_project` gives the `subscriptions` of the project, when it has any, and `drift` compares them (#202).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

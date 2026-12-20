@@ -186,10 +186,16 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_event_policy_options`        | The `options` of an event policy are not a JSON object, or the policy refuses them; the message carries the reason.       |
 | `invalid_events`                      | The `events` of a command are not `"after-commit"`, `"manual"`, `{ "policy", "options"? }` or an import; the `events` of an entity are not `{ onCreate?, onUpdate?, onDelete?, emits? }` of event names, or a cycle lists none. |
 | `invalid_operation`                   | An operation name in `useCases` is not an identifier.                                                                     |
+| `invalid_subscription` | A subscription is not `{ on, run, input?, context?, queue? }`, its `input` or `context` lacks a required key, or it takes a sensitive value from the event. |
 | `invalid_use_cases`                   | `useCases` is missing or is not a non-empty object of operation name to use case name.                                    |
-| `missing_delivery`                    | A command uses `outboxEvents` and neither the spec nor one it extends declares `delivery`.                                |
+| `missing_delivery`                    | A command uses `outboxEvents`, or the spec has `subscriptions`, and neither the spec nor one it extends declares `delivery`. |
 | `policy_requires_transaction`         | A command uses `outboxEvents` without `"transaction": true`.                                                              |
+| `subscription_conflict` | Two subscriptions have one name, across the spec and those it extends. |
+| `subscription_cycle` | The operations of some subscriptions, made of steps, always start one another. |
+| `subscription_requires_transaction` | A command may raise an event a subscription listens to, without `"transaction": true`. |
+| `unknown_event` | A subscription listens to an event its entity does not declare. |
 | `unknown_event_policy`                | The policy of `events` is not an event policy of the catalog.                                                             |
+| `unknown_operation` | A subscription runs an operation its command does not have. |
 | `unknown_use_case`                    | A use case named in `useCases` is not a declared use case (`wrong_kind` when the name is another kind of declaration).    |
 
 ## Publishers and services
@@ -283,6 +289,7 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 | Code                                  | When                                                                                                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, itself or through a `call` to a use case of steps or a standard one, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
+| `subscription_event_undeclared` | A subscription listens to an event that its entity, with a class written by hand, does not name in `events`. It is stored after the commit, and a misspelled one never runs. |
 | `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
 
 `afora_project` also gives advice, as `{ path, code, message }` apart from the warnings: `scans_allowed` (a repository that lists, with `scans: "allow"` and no `indexes`), `update_not_versioned` (a repository with `update` whose entity is not `versioned`) and `use_case_wraps_client` (a hand-written use case that only wraps a client, which a `serviceOf` fits better).
