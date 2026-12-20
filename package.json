@@ -61,6 +61,11 @@
 			"import": "./dist/experimental.js",
 			"default": "./dist/experimental.js"
 		},
+		"./steps": {
+			"types": "./dist/steps.d.ts",
+			"import": "./dist/steps.js",
+			"default": "./dist/steps.js"
+		},
 		"./testing": {
 			"types": "./dist/testing/index.d.ts",
 			"import": "./dist/testing/index.js",
@@ -133,6 +138,9 @@
 		"test:packages": "bun test ./scripts/packages.test.ts",
 		"test:examples-index": "bun test ./scripts/examples.test.ts",
 		"release:version": "bun scripts/release-channel.ts version"
+	},
+	"dependencies": {
+		"@esteira/core": "^1.0.1"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.9",

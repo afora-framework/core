@@ -9,6 +9,7 @@ import {
 	repositoryOf,
 	useCaseOf,
 } from "../../../index";
+import { stepsOf } from "../../../steps";
 
 /** Shared declarations of the tests of the steps DSL: a user who registers and logs in. */
 export const UserAlreadyExists = exceptionOf({
@@ -83,8 +84,11 @@ export function usersRepository() {
 }
 
 /** The Register use case of the design, over `Users`. */
-export function registerOf(Users: ReturnType<typeof usersRepository>) {
-	return class Register extends useCaseOf({
+function registerOf(
+	Users: ReturnType<typeof usersRepository>,
+	declare: typeof useCaseOf = useCaseOf,
+) {
+	return class Register extends declare({
 		name: "Register",
 		blueprint: RegisterInput,
 		response: UserResponse,
@@ -120,8 +124,11 @@ export function registerOf(Users: ReturnType<typeof usersRepository>) {
 }
 
 /** The Login use case over `Users`. */
-export function loginOf(Users: ReturnType<typeof usersRepository>) {
-	return class Login extends useCaseOf({
+function loginOf(
+	Users: ReturnType<typeof usersRepository>,
+	declare: typeof useCaseOf = useCaseOf,
+) {
+	return class Login extends declare({
 		name: "Login",
 		blueprint: LoginInput,
 		response: UserResponse,
@@ -143,15 +150,18 @@ export function loginOf(Users: ReturnType<typeof usersRepository>) {
 }
 
 /** A use case class built from `steps` and loosely typed settings, for tests that try many shapes. */
-export function stepsCase(config: {
-	readonly steps: readonly unknown[];
-	readonly dependencies?: Record<string, unknown>;
-	readonly errors?: readonly unknown[];
-	readonly blueprint?: unknown;
-	readonly response?: unknown;
-	readonly context?: unknown;
-}) {
-	return useCaseOf({
+function stepsCase(
+	config: {
+		readonly steps: readonly unknown[];
+		readonly dependencies?: Record<string, unknown>;
+		readonly errors?: readonly unknown[];
+		readonly blueprint?: unknown;
+		readonly response?: unknown;
+		readonly context?: unknown;
+	},
+	declare: typeof useCaseOf = useCaseOf,
+) {
+	return declare({
 		name: "Case",
 		blueprint: RegisterInput,
 		response: Empty,
@@ -192,3 +202,39 @@ export function seedUser(Users: ReturnType<typeof usersRepository>) {
 		new User({ name: "Ana", email: sample.email, password: "h" }),
 	);
 }
+
+/** What declares a use case of steps in a test, for one way of running them. */
+export interface StepsRunner {
+	readonly useCaseOf: typeof useCaseOf;
+	readonly stepsCase: (
+		config: Parameters<typeof stepsCase>[0],
+	) => ReturnType<typeof stepsCase>;
+	readonly registerOf: (
+		Users: ReturnType<typeof usersRepository>,
+	) => ReturnType<typeof registerOf>;
+	readonly loginOf: (
+		Users: ReturnType<typeof usersRepository>,
+	) => ReturnType<typeof loginOf>;
+}
+
+function runnerOf(declare: typeof useCaseOf): StepsRunner {
+	return {
+		useCaseOf: declare,
+		stepsCase: (config) => stepsCase(config, declare),
+		registerOf: (Users) => registerOf(Users, declare),
+		loginOf: (Users) => loginOf(Users, declare),
+	};
+}
+
+/** `useCaseOf` with its `steps` given through `stepsOf`. */
+const onEngine = ((settings: { readonly steps?: readonly never[] }) =>
+	useCaseOf({
+		...settings,
+		...(settings.steps === undefined ? {} : { steps: stepsOf(settings.steps) }),
+	} as never)) as unknown as typeof useCaseOf;
+
+/** Both ways of running steps: a suite given to `describe.each` must pass on each. */
+export const RUNNERS: [name: string, runner: StepsRunner][] = [
+	["the interpreter", runnerOf(useCaseOf)],
+	["the step engine", runnerOf(onEngine)],
+];

@@ -529,7 +529,7 @@ The types are `RemoteService<Contracts>` (the declaration, its `contracts` and i
 
 ## Steps
 
-Instead of writing `execute`, a use case can declare `steps`: plain data that the use case interprets. The class is concrete, so it needs no body, and `describe()` reports the steps (a hand-written `execute` is `{ kind: "opaque" }`). Steps are a sequence, with no branching, loops or expressions; a rule that needs them is written in code (see [What steps will never have](#what-steps-will-never-have)).
+Instead of writing `execute`, a use case can declare `steps`: plain data that the use case interprets. The class is concrete, so it needs no body, and `describe()` reports the steps (a hand-written `execute` is `{ kind: "opaque" }`). Steps are a sequence, with no branching, loops or expressions; a rule that needs them is written in code (see [What steps have, and when to write code](#what-steps-have-and-when-to-write-code)).
 
 ```ts
 import {
@@ -703,11 +703,13 @@ Checking costs the editor about 11,000 more type instantiations per edit (20%) o
 
 So write hand-written steps with `strictSteps: true`. The code generated from `afora.json` always declares it, and there the spec is the source: rename the key in `afora.json`, and `afora-codegen check` reports every reference that still names the old key. This is a known cost of steps against a hand-written `execute`, whose property accesses the editor renames; afora does not ship a language service plugin or typed references for it, so that steps stay the same plain data in TypeScript, in `afora.json` and in `describe()`.
 
-### What steps will never have
+### What steps have, and when to write code
 
 Steps are for a rule that is a sequence: read, check, build, change, store, call and return, in order. Each step names declared things (a repository action, a record class, an exception, a dependency) and values that are references or literals, so the whole rule is data that a spec, a reviewer or an agent can govern: `useCaseOf` and the `afora.json` validator check every name and path, `describe()` reports the rule, and [`afora.json`](afora-json.md) generates it and extracts it back unchanged.
 
-Steps have no branching (`if`, `switch`), no loops (`forEach`, `while`) and no expressions (operators, interpolation, conditions on values), and will not get them. Each would turn the list into a small programming language inside JSON, with its own scoping, evaluation order and errors, that the validator, the types of [strict steps](#strict-steps) and the round trip would all have to follow. And from 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version. The vocabulary is the table above. Ordering checks are not expressions: `ensure` compares two values, as `equals` does.
+The vocabulary is the table above. It has no branching (`if`, `switch`), no loops (`forEach`, `while`) and no expressions (operators, interpolation, conditions on values). Ordering checks are not expressions: `ensure` compares two values, as `equals` does. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
+
+Forms for conditions, cases, lists and retries are planned. They are not part of the vocabulary yet, and will start as experimental ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). Their meaning (scope, order of evaluation, errors) will come from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
 
 What does not fit leaves the steps in one of two ways, and neither changes the declaration:
 
@@ -715,6 +717,31 @@ What does not fit leaves the steps in one of two ways, and neither changes the d
 - **A rule that branches, loops over a list with effects, or reads better as code**: implement the use case in code. In TypeScript, the class drops `steps` and overrides `execute`. In `afora.json`, `implementation` becomes `{ "import": "../handlers/reserve#Reserve" }`: the generator writes `export abstract class ReserveBase extends useCaseOf({...}) {}` with the same declaration (in `reserve.use-case.ts`), and the hand-written `Reserve` extends it and implements `execute`. The input, response, context, dependencies, errors, route and access stay declared, so the response is still validated, the errors are still listed, and every use case that depends on it stays as it is, a steps use case that `call`s it included. [When steps are not enough](afora-json.md#when-steps-are-not-enough) shows the move, before and after.
 
 Bending a rule into steps with flags and `ensure` tricks to avoid code is not the intent: a use case implemented in code is the supported way out, not a failure of the spec.
+
+### Running on the step engine
+
+A plain list of steps is interpreted by `@afora/core`. `stepsOf`, from `@afora/core/steps`, gives the same list to run on a step engine, [`@esteira/core`](https://www.npmjs.com/package/@esteira/core):
+
+```ts
+import { blueprintOf, useCaseOf } from "@afora/core";
+import { stepsOf } from "@afora/core/steps";
+
+class Greet extends useCaseOf({
+	name: "Greet",
+	blueprint: blueprintOf((ctx) => ({ name: ctx.text })),
+	response: blueprintOf((ctx) => ({ name: ctx.string })),
+	strictSteps: true,
+	steps: stepsOf([{ return: { name: "$input.name" } }]),
+}) {}
+```
+
+- **The use case is the same.** The validation at declaration, `strictSteps`, `describe()`, the response, the errors with their details and trace frames, the events, the transaction, the overrides of `execute` and the spans do not change. The engine adds no error and no span of its own, and captures no value. When a `run` step calls a pipe of your own and it fails, `failureOf` of `@esteira/core` describes the outer pipe, the one of the use case; give it `error.cause` when what your pipe threw was not an afora exception, since the use case wraps it.
+- **Today there is no need to choose it.** It runs the vocabulary above and nothing more. It is the base for the forms to come; a plain list keeps working with no new import.
+- **The choice belongs to the list.** Nothing is registered when the entry is imported, and a copy (`[...steps]`) is a plain list again. `afora.json` has no field for it: the generated code declares plain lists, and extraction gives the same steps for both.
+- **Only this entry loads the engine**, about 28 kB gzipped by itself. An application that does not import `@afora/core/steps` does not ship it, although the package is installed with `@afora/core`.
+- **With `stepsOf`, the editor helps less.** It does not know the dependencies of the use case, so it does not complete their names, and a wrong one is reported on `steps`, not on the step.
+
+The entry is experimental (see [API tiers](api-tiers.md)).
 
 ## Plugins
 

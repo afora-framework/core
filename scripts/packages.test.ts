@@ -10,6 +10,7 @@ const ENTRIES: Record<string, string> = {
 	"@afora/core/client": "src/client.ts",
 	"@afora/core/adapters": "src/adapters.ts",
 	"@afora/core/experimental": "src/experimental.ts",
+	"@afora/core/steps": "src/steps.ts",
 	"@afora/core/testing": "src/testing/index.ts",
 };
 const KINDS = [
