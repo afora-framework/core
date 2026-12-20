@@ -37,7 +37,10 @@ an authenticated caller (`{}` asks for nothing more), and may add:
 - `owner`: the input key `input` equals the subject of the caller, or its
   claim `claim`;
 - `context`: keys of the context of the call filled from the caller, over
-  whatever the request sent.
+  whatever the request sent;
+- `tenant`: the `scopes` may be held in the tenant the context key
+  `tenant.context` names in the call, or everywhere. A call that names no
+  tenant is refused. Needs `scopes`.
 
 ### AnyApplication
 
@@ -1089,8 +1092,9 @@ Any file (a `File` or a `Blob`), of any type and size; `fileOf` for limits.
 
 The caller is authenticated but may not call the operation: it lacks a
 scope the `access` of the operation asks for (`details.reason` is
-`"scope"`, with the missing `scopes`), or is not the owner (`"owner"`). A
-403.
+`"scope"`, with the missing `scopes`), the call names no tenant to hold it
+in, or a use case it runs would work in another one than the one checked
+(`"tenant"`), or is not the owner (`"owner"`). A 403.
 
 ### GetMaker
 
@@ -2083,7 +2087,8 @@ The keys the record classes of the plugins list in `options.unique`.
 *interface* · tier: stable · `import type { Principal } from "@afora/core"`
 
 Who is calling: what an authenticator made of the credentials of a request.
-`subject` identifies the caller (a user id), `scopes` is what it may do.
+`subject` identifies the caller (a user id), `scopes` is what it may do
+everywhere and `tenants` what it may do in each tenant.
 
 ### PropertyClass
 
@@ -3127,7 +3132,9 @@ The `ensure` kinds that compare `value` with `other`: structural equality
 
 *type* · tier: stable · `import type { StepEnsureKind } from "@afora/core"`
 
-What an `ensure` checks.
+What an `ensure` checks. `holds` asks whether the caller has the scope
+`value`: in the tenant of the call when the use case declares
+`access.tenant`, everywhere otherwise. Without a caller it fails.
 
 ### StepErrorDescription
 

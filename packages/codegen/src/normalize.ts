@@ -407,6 +407,7 @@ function canonicalRouting(value: Json): Json {
 						...(access.context === undefined
 							? {}
 							: { context: access.context }),
+						...(access.tenant === undefined ? {} : { tenant: access.tenant }),
 					};
 	} else if (access !== undefined) out.access = access;
 	return out;

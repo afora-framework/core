@@ -862,10 +862,11 @@ const Step = Type.Union(
 						Type.Literal("greaterThan"),
 						Type.Literal("true"),
 						Type.Literal("false"),
+						Type.Literal("holds"),
 					],
 					{
 						description:
-							"What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). The comparing kinds require `other`; the others refuse it.",
+							"What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). `holds`: the caller has the scope `value`, in the tenant of `access.tenant` or everywhere. The comparing kinds require `other`; the others refuse it.",
 					},
 				),
 				value: StepValue,
@@ -1116,6 +1117,16 @@ const UseCaseAccess = Type.Union(
 						{
 							description:
 								'Context keys filled from the caller, over what the request sent: "subject", "scopes" or "claims.<name>".',
+						},
+					),
+				),
+				tenant: Type.Optional(
+					Type.Object(
+						{ context: Type.String({ pattern: KEY }) },
+						{
+							additionalProperties: false,
+							description:
+								"The scopes may be held in the tenant this context key gives, or everywhere. Needs scopes.",
 						},
 					),
 				),

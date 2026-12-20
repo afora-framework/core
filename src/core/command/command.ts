@@ -548,6 +548,8 @@ function declareCommand<
 				: inTransaction !== undefined
 					? () => true
 					: subscribed?.hears;
+			// Who calls: for the services, and for the steps that check a scope.
+			const origin = options?.[OriginKey];
 			if (
 				!environmentsOfCall &&
 				!logger &&
@@ -555,6 +557,7 @@ function declareCommand<
 				!services &&
 				!delivery &&
 				!storesEvent &&
+				!origin &&
 				!replacements
 			) {
 				return scope;
@@ -568,15 +571,8 @@ function declareCommand<
 				...(tracer ? { tracer, ...(span ? { span } : {}) } : {}),
 				...(delivery ? { delivery } : {}),
 				...(storesEvent ? { storesEvent } : {}),
-				...(services
-					? {
-							services: new Map(),
-							context: callContext,
-							...(options?.[OriginKey] === undefined
-								? {}
-								: { origin: options[OriginKey] }),
-						}
-					: {}),
+				...(origin ? { origin } : {}),
+				...(services ? { services: new Map(), context: callContext } : {}),
 			};
 		};
 		const env = () =>

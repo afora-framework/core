@@ -29,6 +29,13 @@ All of it is experimental, and the new types come from `@afora/core/experimental
 - `afora.json` has the top-level `subscriptions`, validated, generated, extracted back and drawn in the diagram of events, and a use case can name `CurrentDelivery` in its `dependencies` (#202). New issue codes: `invalid_subscription`, `subscription_conflict`, `subscription_cycle`, `subscription_requires_transaction`, `unknown_event` and `unknown_operation`, and the warning `subscription_event_undeclared`. See [Subscriptions in afora.json](docs/afora-json.md#subscriptions).
 - `afora_project` gives the subscriptions and compares them in `drift`, which no longer reports the repository and the entity that `delivery` generates as missing from `afora.json` (#202).
 
+### Access per tenant
+
+- `access: { scopes, tenant: { context } }` checks the scopes the caller holds in the tenant that context key names, or everywhere (#363). It is the value a repository with a `scope` reads in the same call. A call that names no tenant is a 403 `Forbidden` with the new `details.reason` `"tenant"`. `tenant` needs `scopes`. A use case of the call whose context gives another tenant than the one checked is refused with the same error, before it runs. See [Access per tenant](docs/auth.md#access-per-tenant).
+- `Principal.tenants` holds the scopes of each tenant, `{ "<tenant>": [scopes] }` (#363). An authenticator of your own returns it; `jwt.authenticator({ tenants })`, and `auth.jwt.tenants` in the options of a sink, name the claim of the token that has it, and refuse a token whose claim has another shape.
+- A step checks a scope of the caller with `{ ensure: "holds", value, error }`, in the tenant when the use case declares `access.tenant` and everywhere otherwise (#363). Without a caller, as in a job or a call in process, it fails. See [A scope of the caller](docs/use-cases.md#a-scope-of-the-caller).
+- `afora.json` takes both, validated, generated and extracted back; `afora_project`, the diagram and the tools of `mcpTools` say the tenant (#363). `tenant_from_header` is not given for an operation whose access checks the caller in the tenant of the header.
+
 ### Access
 
 - `outputOf` takes `access: { required: true }` (#270). An operation with no `access` then makes the declaration throw `InvalidOutputStage`, naming each one; `{ public: true }` still says anyone. The default does not change. The check follows the transforms of the pipe, holds for `.pipe(...)`, for an output an application serves and for every sink, and `describe()` shows it. See [Access](docs/auth.md#refusing-an-operation-with-no-access).

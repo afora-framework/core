@@ -142,7 +142,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `generic_requires_action`  | A standard use case needs an action the repository does not list (`restore` needs `exists` when the repository has a `scope`).                                                             |
 | `generic_requires_plugin`  | A standard use case needs a plugin the entity does not have.                                                                  |
 | `generic_unavailable`      | A standard use case cannot be built for this entity or repository; the message says why.                                      |
-| `invalid_access`           | The `access` of a route is not `{ public?, scopes?, owner?, context? }`, or one of them is malformed.                         |
+| `invalid_access`           | The `access` of a route is not `{ public?, scopes?, owner?, context?, tenant? }`, one of them is malformed, or `tenant` comes without `scopes`.                         |
 | `invalid_blueprint`        | An `input`, a `response` or a similar key is not the name of a blueprint or `{ "fields": {...} }`.                            |
 | `invalid_dependencies`     | `dependencies` is not an object of key to declaration name.                                                                   |
 | `invalid_generic_option`   | An option of a standard use case is not valid for it; the message says which.                                                 |
@@ -292,7 +292,8 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `read_then_write_without_transaction` | A use case of steps checks a value it read (`ensure`) and then writes, itself or through a `call` to a use case of steps or a standard one, and its command does not set `"transaction": true`, so two concurrent calls can both pass the check. |
 | `subscription_event_undeclared` | A subscription listens to an event that its entity, with a class written by hand, does not name in `events`. It is stored after the commit, and a misspelled one never runs. |
-| `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
+| `holds_without_caller` | An output serves an operation whose own steps ask for a scope of the caller (`ensure: "holds"`), and its use case has no `access`, or a public one. No sink authenticates the call, so the step always fails. `"access": {}` is enough. |
+| `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace and its `access.tenant` does not check, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
 
 `afora_project` also gives advice, as `{ path, code, message }` apart from the warnings: `scans_allowed` (a repository that lists, with `scans: "allow"` and no `indexes`), `update_not_versioned` (a repository with `update` whose entity is not `versioned`) and `use_case_wraps_client` (a hand-written use case that only wraps a client, which a `serviceOf` fits better).
 

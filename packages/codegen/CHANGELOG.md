@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- The `access` of a use case takes `tenant: { context }`, beside `scopes`, and `ensure` takes `holds`, a scope of the caller (#363). Both round-trip. `tenant_from_header` is not given when the access checks the caller in that tenant. The new warning `holds_without_caller` is for an operation whose steps use `holds` while its access is absent or public.
 - `subscriptions` in `afora.json` (`{ "<name>": { "on", "run", "input"?, "context"?, "queue"? } }`, experimental): the operations that run when an event is raised. Validated, generated, extracted back and drawn in the diagram of events. New issue codes: `invalid_subscription`, `subscription_conflict`, `subscription_cycle`, `subscription_requires_transaction`, `unknown_event` and `unknown_operation`, and the warning `subscription_event_undeclared`. `SubscriptionSpec` is exported (#202).
 - A use case can name `CurrentDelivery` in its `dependencies`, so a service cannot take that name (`invalid_name`), as with `Logger` (#202).
 - `deriveSpec` and `checkSpec` give the note `use_case_not_served`: a use case that no command holds, when every output lists its `commands`, unless others call it and it has no `route` (#466).
