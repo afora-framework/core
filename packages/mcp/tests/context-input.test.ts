@@ -136,9 +136,11 @@ describe("afora_schema", () => {
 		"output",
 	];
 
-	test("without kind, the JSON Schema of afora.json, as the resource gives it", async () => {
+	test("full, the JSON Schema of afora.json, as the resource gives it", async () => {
 		const client = await setup();
-		const { isError, data } = await client.call("afora_schema");
+		const { isError, data } = await client.call("afora_schema", {
+			full: true,
+		});
 		expect(isError).toBe(false);
 		const resource = (
 			await client.client.readResource({ uri: "afora://spec/schema" })
@@ -148,10 +150,13 @@ describe("afora_schema", () => {
 		expect(Object.keys(data.$defs)).toEqual(["Field"]);
 	});
 
-	test("with kind, the schema of one declaration, with each $defs it references once", async () => {
+	test("full with kind, the schema of one declaration, with each $defs it references once", async () => {
 		const client = await setup();
 		for (const kind of KINDS) {
-			const { isError, data } = await client.call("afora_schema", { kind });
+			const { isError, data } = await client.call("afora_schema", {
+				kind,
+				full: true,
+			});
 			expect(isError).toBe(false);
 			const text = JSON.stringify(data);
 			const refs = new Set(
@@ -164,7 +169,10 @@ describe("afora_schema", () => {
 			const { $defs: _defs, ...rest } = data;
 			expect(JSON.stringify(rest)).not.toContain('"$defs"');
 		}
-		const entity = await client.call("afora_schema", { kind: "entity" });
+		const entity = await client.call("afora_schema", {
+			kind: "entity",
+			full: true,
+		});
 		expect(JSON.stringify(entity.data)).toContain('"variant"');
 	});
 

@@ -1,6 +1,6 @@
 # afora.json for an agent
 
-The reference an agent reads while it writes an `afora.json` through the [MCP server](../packages/mcp/README.md): the shape of the file, its fields, the rules the validator enforces, and how use cases, commands, outputs, routes and access are declared. The server's own guide (the resource `afora://spec/guide`) is short: the workflow and the rules that keep an application correct, with an index into this page, which `afora_docs` serves as `agent-guide`. The blocks of Shape, Exceptions and use cases, and Commands and outputs are one spec of a blog put together, which the validator accepts. The format itself is described for people in [afora.json](afora-json.md), and every issue code in [Spec issue codes](reference/spec-issue-codes.md).
+The reference an agent reads while it writes an `afora.json` through the [MCP server](../packages/mcp/README.md): the shape of the file, its fields, the rules the validator enforces, and how use cases, commands, outputs, routes and access are declared. The server's own guide (the resource `afora://spec/guide`) is short: the workflow and the rules that keep an application correct, and what a spec leaves out. `afora_docs` serves this page as `agent-guide`, by section too (`agent-guide#steps-or-code`). The blocks of Shape, Exceptions and use cases, and Commands and outputs are one spec of a blog put together, which the validator accepts. The format itself is described for people in [afora.json](afora-json.md), and every issue code in [Spec issue codes](reference/spec-issue-codes.md).
 
 ## Shape
 

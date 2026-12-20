@@ -49,6 +49,32 @@ export function around(line: string, term: string): string {
 	return `${start > 0 ? "..." : ""}${slice}${end < text.length ? "..." : ""}`;
 }
 
+/** A search answers at most this many pages, with this many lines of each. */
+const PAGES_FOUND = 3;
+const LINES_FOUND = 3;
+/** Every release mentions every subject, so a search does not read it; `name` does. */
+const NOT_SEARCHED = "CHANGELOG.md";
+/** The pages that mention everything once: after the ones about the term, whatever they count. */
+const LAST_FOUND: ReadonlySet<string> = new Set([
+	"docs/reference/api.md",
+	"docs/agent-guide.md",
+]);
+
+/** The lines at `at`, those of the text before those of a code block: a sentence says more than a call. */
+function textFirst(lines: readonly string[], at: readonly number[]): number[] {
+	const code = new Set<number>();
+	let fenced = false;
+	for (const [index, line] of lines.entries()) {
+		const fence = /^\s*(?:`{3,}|~{3,})/.test(line);
+		if (fenced || fence) code.add(index);
+		if (fence) fenced = !fenced;
+	}
+	return [
+		...at.filter((index) => !code.has(index)),
+		...at.filter((index) => code.has(index)),
+	];
+}
+
 /** The afora.json of the project, or why a card cannot take its names. */
 async function specOf(
 	project: Project,
@@ -180,7 +206,7 @@ function sectionsWith(
 export const aforaDocsTool: ToolDefinition = {
 	name: "afora_docs",
 	description:
-		"The documentation of this afora version, read-only. `need` first: what you want to do, in a few words, gives a rule and an afora.json fragment with the names of your spec. Else `search` gives the pages and sections whose lines match, `name` a page or a section of it as Markdown, no argument the list of pages.",
+		"The documentation of this afora version, read-only. `need` first: what you want to do, in a few words, gives a rule and an afora.json fragment with the names of your spec. Else `search` gives the 3 pages that match most and their sections, `name` a page or a section of it as Markdown, no argument the list of pages.",
 	inputSchema: json(
 		Type.Object(
 			{
@@ -273,14 +299,15 @@ export const aforaDocsTool: ToolDefinition = {
 				throw new ToolError("`search` must be a term of 2 to 200 characters.");
 			}
 			const term = args.search.trim().toLowerCase();
-			const found = library.pages
+			const matching = library.pages
+				.filter((page) => page.source !== NOT_SEARCHED)
 				.map((page) => {
 					const all = library.read(page).split("\n");
 					const at = [...all.keys()].filter((index) => {
 						const line = all[index] as string;
 						return line.toLowerCase().includes(term) && !isCardMarker(line);
 					});
-					const lines = at.map((index) => all[index] as string);
+					const lines = textFirst(all, at).map((index) => all[index] as string);
 					const inTitle =
 						page.title.toLowerCase().includes(term) || page.name.includes(term);
 					return {
@@ -292,21 +319,29 @@ export const aforaDocsTool: ToolDefinition = {
 					};
 				})
 				.filter((entry) => entry.score > 0)
-				.sort((a, b) => b.score - a.score)
-				.slice(0, 10);
+				.sort(
+					(a, b) =>
+						Number(LAST_FOUND.has(a.page.source)) -
+							Number(LAST_FOUND.has(b.page.source)) || b.score - a.score,
+				);
+			const found = matching.slice(0, PAGES_FOUND);
+			const more = matching.slice(PAGES_FOUND).map(({ page }) => page.name);
 			return {
 				search: args.search,
 				pages: found.map(({ page, all, at, lines }) => ({
 					...listed(page),
 					matches: lines.length,
-					lines: lines.slice(0, 5).map((line) => around(line, term)),
+					lines: lines.slice(0, LINES_FOUND).map((line) => around(line, term)),
 					sections: sectionsWith(page, all, at),
 				})),
+				...(more.length > 0 ? { more: more.slice(0, 7) } : {}),
 				...(found.length === 0
 					? {
-							note: "No page contains the term. Call afora_docs with no arguments for the list.",
+							note: "No page contains the term (the changelog is not searched). Call afora_docs with no arguments for the list.",
 						}
-					: {}),
+					: {
+							note: "Excerpts only. Read a section, or a page, by its name: afora_docs({ name }).",
+						}),
 			};
 		}
 		return {

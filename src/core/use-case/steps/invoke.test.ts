@@ -3,8 +3,8 @@ import { blueprintOf } from "../../../index";
 import {
 	hashPassword,
 	invalidStep,
+	RUNNERS,
 	sample,
-	stepsCase,
 	User,
 } from "./steps.fixtures";
 
@@ -18,7 +18,7 @@ const build = {
 	as: "user",
 };
 
-describe("invoke", () => {
+describe.each(RUNNERS)("invoke, on %s", (_, { stepsCase }) => {
 	test("calls a public method with resolved args and binds its result", async () => {
 		const Case = stepsCase({
 			response: blueprintOf((ctx) => ({ text: ctx.string, ok: ctx.boolean })),

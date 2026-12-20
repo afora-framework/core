@@ -4,6 +4,9 @@
   "workspaces": {
     "": {
       "name": "@afora/core",
+      "dependencies": {
+        "@esteira/core": "^1.0.1",
+      },
       "devDependencies": {
         "@biomejs/biome": "^2.6.9",
         "@commitlint/cli": "^21.2.4",
@@ -460,6 +463,8 @@
     "@emnapi/runtime": ["@emnapi/runtime@2.0.0-beta.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-ayb/PyyLzpwRyFVxeC0uoEHu59QlB1iWGcGsOpXQcaB/Dc+uGfBmNmpCHp3HmTT0t8lSsMmg3j7+tdJW/TlHjQ=="],
 
     "@emnapi/wasi-threads": ["@emnapi/wasi-threads@2.2.0", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-JP7OYH38Q7+pyTAe14raZHLQIK7BDKbdwji+Xi3pcd/6QkJYQH3SX4wu6EplGrGJWRepoNzedfm0G3B9Z4e9Rw=="],
+
+    "@esteira/core": ["@esteira/core@1.0.1", "", {}, "sha512-2b3DCLTxkyhrvH28oUwjvgqI/yZjM+/g4cJ2QaylZHxnzBqZtxgOzjTwxpwAgCBo619UOxVZ+mC70RiHixVvzw=="],
 
     "@fastify/ajv-compiler": ["@fastify/ajv-compiler@4.0.7", "", { "dependencies": { "ajv": "^8.12.0", "ajv-formats": "^3.0.1", "fast-uri": "^4.0.0" } }, "sha512-VP0yIfwlc1ohj733keYDqyHm1VWeP9VQxYomunhr90jkC4aNNibbkrRiaNgPgqj1ORxUenILR4qzA/ppYBNAtQ=="],
 

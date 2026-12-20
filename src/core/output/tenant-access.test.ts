@@ -17,6 +17,7 @@ import {
 	repositoryOf,
 	useCaseOf,
 } from "../../index";
+import { stepsOf } from "../../steps";
 
 const Empty = blueprintOf(() => ({}));
 const NotAllowed = exceptionOf({
@@ -546,6 +547,19 @@ describe('ensure "holds"', () => {
 		const run = callerOf(ensures({ access: write }));
 		expect(await run(publisher, { projectId: "a" })).toBe("ok");
 		expect(await run(publisher, { projectId: "b" })).toBe("NotAllowed");
+	});
+
+	test("asks the same on the step engine (#363)", async () => {
+		const steps = stepsOf([
+			{ ensure: "holds", value: "entries:publish", error: NotAllowed },
+			{ return: {} },
+		]);
+		const run = callerOf(ensures({ access: write, steps }));
+		expect(await run(publisher, { projectId: "a" })).toBe("ok");
+		expect(await run(publisher, { projectId: "b" })).toBe("NotAllowed");
+		expect(await callerOf(ensures({ steps }))(undefined, {})).toBe(
+			"NotAllowed",
+		);
 	});
 
 	test("asks everywhere without access.tenant, of the caller the output gives (#363)", async () => {
