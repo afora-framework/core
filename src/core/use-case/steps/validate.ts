@@ -14,6 +14,7 @@ import { isDeclaredException } from "../../exception/exception";
 import { isRepository } from "../../repository/repository";
 import { Kind } from "../../symbols/kind";
 import { InvalidUseCaseStep } from "../exceptions";
+import type { AccessDeclaration } from "../types/access.interface";
 import {
 	isPlain,
 	isStepName,
@@ -29,6 +30,7 @@ export interface StepsDeclaration {
 	readonly context: AnyBlueprint | undefined;
 	readonly dependencies: Readonly<Record<string, unknown>>;
 	readonly errors: readonly unknown[];
+	readonly access?: AccessDeclaration | undefined;
 }
 
 /** The kind of each step, with the fields it requires and those it may add. */
@@ -71,6 +73,7 @@ const ENSURE_KINDS = new Set([
 	"greaterThan",
 	"true",
 	"false",
+	"holds",
 ]);
 /** The `ensure` kinds that compare `value` with an `other`. */
 const COMPARE_KINDS = new Set([
@@ -313,6 +316,34 @@ export function validateSteps(
 		checkReference(index, target);
 	};
 
+	/** A scope, written or referenced, checked where the use case can read its tenant. */
+	const checkHeld = (index: number, value: unknown): void => {
+		const scope =
+			isPlain(value) && Object.hasOwn(value, "literal") ? value.literal : value;
+		if (typeof scope !== "string" || scope === "") {
+			fail(
+				index,
+				"invalid_step",
+				'ensure "holds" takes a scope: a text, or a reference to one.',
+			);
+		}
+		const { access, context } = declaration;
+		const key =
+			access === undefined || access.public === true
+				? undefined
+				: access.tenant?.context;
+		if (
+			key !== undefined &&
+			!(context && Object.hasOwn(context.properties, key))
+		) {
+			fail(
+				index,
+				"unknown_key",
+				`ensure "holds" reads the tenant from the context key "${key}" (access.tenant), which the use case does not declare in its context.`,
+			);
+		}
+	};
+
 	const repositoryOf = (
 		index: number,
 		key: unknown,
@@ -433,6 +464,7 @@ export function validateSteps(
 					);
 				}
 				checkValue(index, record.value, "value");
+				if (record.ensure === "holds") checkHeld(index, record.value);
 				if (record.other !== undefined)
 					checkValue(index, record.other, "other");
 				if (record.details !== undefined) {

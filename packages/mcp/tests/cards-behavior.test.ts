@@ -63,6 +63,7 @@ type Call = (
 	path: string,
 	body?: unknown,
 	as?: string,
+	headers?: Record<string, string>,
 ) => Promise<{ status: number; body: Record<string, any> }>;
 
 /** An output of the sink; without `commands` it serves the derived ones, as an agent leaves it. */
@@ -106,12 +107,13 @@ async function serve(
 	}
 	const { App } = await import(join(root, "src/domain/application.ts"));
 	const handler = App.outputs.Api.build();
-	return async (method, path, body, as) => {
+	return async (method, path, body, as, headers) => {
 		const response = await handler.request(path, {
 			method,
 			headers: {
 				...(body === undefined ? {} : { "content-type": "application/json" }),
 				...(as ? { authorization: `Bearer ${as}` } : {}),
+				...headers,
 			},
 			body: body === undefined ? undefined : JSON.stringify(body),
 		});
@@ -606,5 +608,47 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		// A token that says no tenant reads nothing.
 		const none = await call("POST", "/c/get", { id }, await token(U1));
 		expect(none.status).toBe(400);
+	});
+
+	test("tenant-access: the same caller writes in one tenant and only reads in another (#363)", async () => {
+		const sink = sinkOf(["C"]);
+		Object.assign(sink.outputs.Api.pipe[0]?.options as object, {
+			context: { headers: { projectId: "x-project" } },
+			auth: { jwt: { secret: { env: "JWT_SECRET" }, tenants: "projects" } },
+		});
+		const over = [
+			...frag("tenant-access"),
+			commandOf({ create: "CreateEntry", list: "ListEntries" }),
+			sink,
+		];
+		// The header names the tenant, and the access checks the caller in it.
+		expect(specWarnings(specOf(over), {}, CATALOG)).toEqual([]);
+		const call = await serve(over);
+		const ana = await token(U1, {
+			claims: {
+				projects: {
+					news: ["entries:read", "entries:write"],
+					docs: ["entries:read"],
+				},
+			},
+		});
+		const create = async (project?: string, as?: string) =>
+			(
+				await call("POST", "/c/create", { title: "Hi" }, as, {
+					...(project === undefined ? {} : { "x-project": project }),
+				})
+			).status;
+		const list = (project: string) =>
+			call("POST", "/c/list", {}, ana, { "x-project": project });
+		expect(await create("news")).toBe(401);
+		expect(await create("news", ana)).toBe(200);
+		expect(await create("docs", ana)).toBe(403);
+		expect(await create(undefined, ana)).toBe(403);
+		expect((await list("news")).body.total).toBe(1);
+		expect((await list("docs")).body.total).toBe(0);
+		expect((await list("other")).status).toBe(403);
+		// Held everywhere, the scope counts in any tenant.
+		const root = await token(U2, { scopes: ["entries:write"] });
+		expect(await create("other", root)).toBe(200);
 	});
 });
