@@ -6,7 +6,7 @@ import type {
 } from "../blueprint/types/blueprint.interface";
 import { isDeclaredException } from "../exception/exception";
 import { Kind } from "../symbols/kind";
-import { idempotentDeclarationOf } from "../use-case/idempotent";
+import { idempotentSettingOf } from "../use-case/idempotent";
 import type { AnyUseCaseResponse, UseCaseOutput } from "../use-case/response";
 import { routeDeclarationOf } from "../use-case/route";
 import type {
@@ -119,10 +119,10 @@ export function contractOf<
 		);
 		route = typeof declared === "string" ? invalid(declared) : declared;
 	}
-	const idempotent = idempotentDeclarationOf(settings.idempotent, {
-		blueprint: blueprint as AnyBlueprint,
-		route: route as RouteDeclaration | undefined,
-	});
+	const idempotent = idempotentSettingOf(
+		settings.idempotent,
+		route as RouteDeclaration | undefined,
+	);
 	if (typeof idempotent === "string") invalid(idempotent);
 	const contract = {
 		name,

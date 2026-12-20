@@ -11,7 +11,7 @@ import {
 	inspectRepository,
 	type RepositoryInspection,
 } from "../repository/state";
-import { idempotentDeclarationOf } from "../use-case/idempotent";
+import { idempotentDeclarationOf } from "../use-case/idempotent-input";
 import type { AnyUseCaseClass } from "../use-case/use-case";
 import {
 	InvalidApplicationDeclaration,

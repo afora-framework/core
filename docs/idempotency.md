@@ -126,7 +126,7 @@ The answer and a digest of the input are stored, so some operations are refused 
 - one whose route is a `get`, which can be repeated as it is;
 - one whose route reads the header `Idempotency-Key` for itself.
 
-afora cannot tell that a text you return is a secret. Do not mark as idempotent a use case written by hand that answers a token as a plain `ctx.string`.
+A contract is checked for its route only; its input is checked when it is implemented. afora cannot tell that a text you return is a secret. Do not mark as idempotent a use case written by hand that answers a token as a plain `ctx.string`.
 
 ## Another provider
 

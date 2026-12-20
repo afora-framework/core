@@ -188,6 +188,7 @@ describe("catalog", () => {
 					"errors",
 					"route",
 					"access",
+					"idempotent",
 					...info.options,
 				].sort(),
 			]);

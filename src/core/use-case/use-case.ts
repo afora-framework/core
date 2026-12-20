@@ -80,7 +80,7 @@ import {
 	ServiceOutsideExecution,
 	UnusedUseCaseReplacement,
 } from "./exceptions";
-import { idempotentDeclarationOf } from "./idempotent";
+import { idempotentDeclarationOf } from "./idempotent-input";
 import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,

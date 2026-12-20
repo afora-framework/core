@@ -684,6 +684,15 @@ describe("the contract and the client", () => {
 			}
 		}
 		expect(Placed.idempotent).toBe(true);
+		// The contract, which a client loads, leaves the check of the input to it.
+		const Secret = contractOf({
+			name: "Secret",
+			route: { method: "post", path: "/secret" },
+			blueprint: blueprintOf((ctx) => ({ password: ctx.password })),
+			response: Text,
+			idempotent: true,
+		});
+		expect(() => implementationOf(Secret)).toThrow(InvalidUseCaseDeclaration);
 		expect(() =>
 			contractOf({
 				name: "Bad",
