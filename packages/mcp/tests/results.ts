@@ -17,7 +17,10 @@ const address = {
 	declaration: { fields: { street: "string" } },
 };
 
-/** Calls of every tool, in order, on one project: each form a result takes. */
+/**
+ * Calls of every tool, in order, on one project: each form a result takes.
+ * The schema and the catalog are asked whole, which 27.1 gave by default (#466).
+ */
 const CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
 	["afora_spec_read", {}],
 	["afora_spec_write", { spec: { version: 1, entities: { A: {} } } }],
@@ -38,9 +41,9 @@ const CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
 	["afora_generate", { typecheck: false }],
 	["afora_project", {}],
 	["afora_diagram", { view: "entities" }],
-	["afora_schema", {}],
-	["afora_schema", { kind: "entity" }],
-	["afora_catalog", {}],
+	["afora_schema", { full: true }],
+	["afora_schema", { kind: "entity", full: true }],
+	["afora_catalog", { section: "all" }],
 	["afora_catalog", { section: "index" }],
 	["afora_catalog", { section: "properties", name: "email" }],
 	["afora_extract", { app: "src/app.ts#App" }],

@@ -67,10 +67,6 @@ The rows of each tenant are kept apart, and a key is unique per tenant, with `sc
 	"repositories": {
 		"Pages": {
 			"entity": "Page",
-			"actions": [
-				"create",
-				"findById"
-			],
 			"scope": {
 				"key": "tenantId",
 				"context": "tenantId"
