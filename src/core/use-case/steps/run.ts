@@ -1,3 +1,4 @@
+import { callerHolds } from "../caller";
 import { runStep, type Step, type StepFrame } from "./actions";
 import { type Bound, type CompiledSteps, StepsEngineKey } from "./engine";
 import { stepHostOf } from "./host";
@@ -50,6 +51,7 @@ export async function executeSteps(
 			dependencies,
 			value: (raw) => resolveValue(raw, lookup),
 			enqueue: host?.enqueue,
+			holds: (scope) => callerHolds(this, scope),
 		};
 	};
 	if (compiled?.steps === steps) return compiled.run(frameOf);

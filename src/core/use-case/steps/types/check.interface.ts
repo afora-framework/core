@@ -390,6 +390,18 @@ type ValueStep<Step, Field, Expected, Result, Scope> = [
 	Result,
 ];
 
+/** An `ensure` of a scope of the caller, whose `value` is a text. */
+type HoldsStep<Step, Scope> = [
+	{
+		readonly [Key in keyof Step]: Key extends "value"
+			? StepValueCheck<Step[Key], string, Scope>
+			: Key extends "details"
+				? StepValueCheck<Step[Key], unknown, Scope>
+				: Step[Key];
+	},
+	unknown,
+];
+
 type InvokeStep<Step, Record, Scope> = [Record] extends [never]
 	? ValueStep<Step, "invoke", object, unknown, Scope>
 	: [Step] extends [{ readonly method: infer Method }]
@@ -504,14 +516,16 @@ type CheckStep<Step, Dependencies, Scope, Response> = [Step] extends [
 														DeliveryReceipt,
 														Scope
 													>
-												: // ensure: references only
-													ValueStep<
-														Step,
-														"value" | "other" | "details",
-														unknown,
-														unknown,
-														Scope
-													>;
+												: [Step] extends [{ readonly ensure: "holds" }]
+													? HoldsStep<Step, Scope>
+													: // ensure: references only
+														ValueStep<
+															Step,
+															"value" | "other" | "details",
+															unknown,
+															unknown,
+															Scope
+														>;
 
 /** What the response `Response` takes (the fields of a blueprint, or a list), or anything when it is not known. */
 type ResponseInput<Response> = [Response] extends [IBlueprintCollection]

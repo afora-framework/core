@@ -84,6 +84,7 @@ import {
 	startSpan,
 } from "../tracing/tracing";
 import { accessDeclarationOf } from "./access";
+import { assertTenantOfCall, rememberCaller } from "./caller";
 import {
 	ServiceNotBound,
 	ServiceOutsideExecution,
@@ -1208,6 +1209,7 @@ export abstract class AbstractUseCase<
 			if (checked.issues)
 				invalidUseCaseValue(checked.issues, source, "context");
 			context = checked.value as object;
+			assertTenantOfCall(source, scope?.origin?.tenant, context);
 		}
 		// `context` is typed by `UseCaseConstructor`, which knows the declaration.
 		Object.defineProperty(this, "context", {
@@ -1226,6 +1228,7 @@ export abstract class AbstractUseCase<
 				details: { reason: "Implement execute as a prototype method." },
 			});
 		}
+		rememberCaller(this, scope?.origin?.principal);
 		const state: ExecutionState = {
 			context,
 			scope,
@@ -1908,7 +1911,7 @@ function declareUseCase(
 	}
 	if (settings.steps !== undefined) {
 		validateSteps(
-			{ name, blueprint, context, dependencies, errors },
+			{ name, blueprint, context, dependencies, errors, access },
 			settings.steps,
 		);
 	}
