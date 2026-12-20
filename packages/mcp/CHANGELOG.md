@@ -4,6 +4,7 @@
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
+- `afora_project` gives the `queues` and `jobs` of a project that declares them, and `drift` compares them (#486).
 - `mcpTools` takes `auth.jwt.tenants`, and the description of a tool says when its scopes are held per tenant (#363).
 - `afora_project` and the receipt show the tenant of an access, and the card `tenant-access` is new (#363).
 - **`afora_schema` answers an outline;** `full: true` gives the JSON Schema it gave before (#466).
