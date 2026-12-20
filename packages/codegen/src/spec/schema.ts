@@ -548,7 +548,26 @@ const Delivery = Type.Object(
 	{
 		additionalProperties: false,
 		description:
-			"Where outboxEvents stores events; provider is a key of providers.",
+			"Where outboxEvents and subscriptions store events; provider is a key of providers.",
+	},
+);
+
+const Subscriptions = Type.Record(
+	Type.String({ pattern: KEY }),
+	Type.Object(
+		{
+			on: Type.String({ description: '"<Entity>.<event>".' }),
+			run: Type.String({ description: '"<Command>.<operation>".' }),
+			input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+			context: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+			queue: Type.Optional(Type.String({ minLength: 1 })),
+		},
+		{ additionalProperties: false },
+	),
+	{
+		additionalProperties: false,
+		description:
+			'Operations run when an event is raised, by name (kept between deploys): { "confirmOnPaid": { "on": "Payment.paid", "run": "Bookings.confirm", "input": { "paymentId": "$event.id" } } }. "$event.<key>" is a key of the entity; context is written the same way. Needs delivery, and transaction: true on the commands that raise the event.',
 	},
 );
 
@@ -1160,7 +1179,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 		dependencies: Type.Optional(
 			Type.Record(Type.String({ pattern: KEY }), Type.String(), {
 				description:
-					'Key -> name of a declared use case, repository or environment, a key of "services", or "Logger".',
+					'Key -> name of a declared use case, repository or environment, a key of "services", "Logger" or "CurrentDelivery" (the delivery it runs for).',
 			}),
 		),
 		errors: Type.Optional(
@@ -1333,6 +1352,7 @@ export const specSchema = Type.Object(
 		),
 		publishers: Type.Optional(Publishers),
 		delivery: Type.Optional(Delivery),
+		subscriptions: Type.Optional(Subscriptions),
 		services: Type.Optional(Services),
 		remotes: Type.Optional(Remotes),
 		properties: Type.Optional(

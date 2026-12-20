@@ -17,6 +17,7 @@ import {
 	type Spec,
 	type SpecIssue,
 } from "./spec/types";
+import { canonicalSubscriptions } from "./subscriptions";
 import { errorNameOf } from "./use-case";
 
 type Json = Record<string, unknown>;
@@ -587,6 +588,8 @@ export function normalizeComplete(
 	}
 	const delivery = canonicalDelivery(spec.delivery);
 	if (delivery !== undefined) out.delivery = delivery;
+	const subscriptions = canonicalSubscriptions(spec.subscriptions);
+	if (subscriptions !== undefined) out.subscriptions = subscriptions;
 	// Services by name in order; a service of the catalog without empty options.
 	if (isObject(spec.services) && Object.keys(spec.services).length > 0) {
 		out.services = Object.fromEntries(

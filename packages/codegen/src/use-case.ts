@@ -69,7 +69,7 @@ const isStepName = (value: unknown): value is string =>
 	typeof value === "string" && IDENTIFIER.test(value);
 
 /** Splits `$root.a.0.b`; `undefined` when `text` is not a well-formed reference. */
-function parseReference(
+export function parseReference(
 	text: string,
 ): { root: string; path: string[] } | undefined {
 	if (!text.startsWith("$")) return undefined;
@@ -112,7 +112,7 @@ const isLiteralEscape = (value: unknown): boolean =>
 	Object.hasOwn(value, "literal");
 
 /** Visits the references of a value; reports what cannot be a value. */
-function walkValue(
+export function walkValue(
 	value: unknown,
 	onReference: (text: string) => void,
 	onIssue: (code: "invalid_value" | "invalid_reference", text: string) => void,
@@ -356,7 +356,7 @@ function entityHoldingKeysOf(decl: Decl, scope: Scope): Set<string> {
 }
 
 /** The sensitive keys of an entity declaration: its option, its properties and its plugins'. */
-function sensitiveKeysOf(decl: Decl, scope: Scope): Set<string> {
+export function sensitiveKeysOf(decl: Decl, scope: Scope): Set<string> {
 	const sensitive = new Set<string>(
 		Array.isArray(decl.spec.sensitive)
 			? decl.spec.sensitive.filter(
@@ -920,8 +920,8 @@ function checkGenericUseCase(
 
 /**
  * The \`dependencies\` of a use case, \`key -> name\` of a declared use case,
- * repository or environment, of a service, or \`"Logger"\`: gives the valid
- * declarations by key (services and \`Logger\` are not declarations).
+ * repository or environment, of a service, \`"Logger"\` or \`"CurrentDelivery"\`:
+ * gives the valid declarations by key (the last three are not declarations).
  */
 function checkDependencies(
 	decl: Decl,
@@ -951,6 +951,8 @@ function checkDependencies(
 		const target = typeof name === "string" ? scope.decls.get(name) : undefined;
 		// The core's `Logger`: nothing to declare, and no step reads it.
 		if (name === "Logger" && target === undefined) continue;
+		// The core's `CurrentDelivery`, which no step reads either.
+		if (name === "CurrentDelivery" && target === undefined) continue;
 		// A service of the top-level `services`: no step reads it either.
 		if (
 			typeof name === "string" &&
@@ -973,8 +975,8 @@ function checkDependencies(
 					here,
 					target ? "wrong_kind" : "unknown_dependency",
 					target
-						? `"${name}" is a ${target.kind}; a dependency is a use case, a repository, an environment, a service or "Logger".`
-						: `"${String(name)}" is not a declared use case, repository or environment, a key of "services", nor "Logger".`,
+						? `"${name}" is a ${target.kind}; a dependency is a use case, a repository, an environment, a service, "Logger" or "CurrentDelivery".`
+						: `"${String(name)}" is not a declared use case, repository or environment, a key of "services", "Logger" nor "CurrentDelivery".`,
 					target
 						? undefined
 						: {
@@ -985,6 +987,7 @@ function checkDependencies(
 										.map((decl) => decl.name),
 									...scope.serviceNames.keys(),
 									"Logger",
+									"CurrentDelivery",
 								],
 							},
 				),
@@ -1272,7 +1275,12 @@ export function isContractUseCase(decl: Decl): boolean {
 }
 
 const INDEX = /^(?:0|[1-9][0-9]*)$/;
-const PRIMITIVE_SCHEMAS = new Set(["string", "number", "integer", "boolean"]);
+export const PRIMITIVE_SCHEMAS = new Set([
+	"string",
+	"number",
+	"integer",
+	"boolean",
+]);
 
 /**
  * The first segment of `path` that a value of `fields` cannot hold, or
@@ -1295,7 +1303,7 @@ function missingIn(
 }
 
 /** The keys of a record or entity besides its fields: identity keys and those of its plugins. */
-function followedKeysOf(decl: Decl): string[] {
+export function followedKeysOf(decl: Decl): string[] {
 	return [
 		...(decl.kind === "entity" ? identityKeysOf(decl.spec) : []),
 		...(Array.isArray(decl.spec.plugins)

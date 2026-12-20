@@ -41,6 +41,12 @@ function inheritedFrom(scope: Scope): string[] {
 	return [...found.values()];
 }
 
+/** Whether the application has where to store deliveries: a `delivery` of its own, or an inherited one. */
+export const declaresDelivery = (
+	input: Readonly<Record<string, unknown>>,
+	scope: Scope,
+): boolean => input.delivery !== undefined || inheritedFrom(scope).length > 0;
+
 /** Why `retention` is not a duration from one day to 100 years, or `undefined`. */
 function retentionProblem(retention: unknown): string | undefined {
 	if (!isObject(retention) || Object.keys(retention).length === 0) {
@@ -84,7 +90,7 @@ function instanceOf(
 }
 
 /** Reports the repositories a command that stores deliveries reaches on another provider than theirs. */
-function checkSameProvider(
+export function checkSameProvider(
 	command: Decl,
 	input: Readonly<Record<string, unknown>>,
 	scope: Scope,

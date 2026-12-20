@@ -8,6 +8,7 @@ import { ENSURE_KINDS } from "./ensure-kinds";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
 import type { ResolvedSpec, SpecIssue } from "./spec/types";
+import { undeclaredEventsOf } from "./subscriptions";
 
 type Json = Record<string, unknown>;
 
@@ -250,6 +251,13 @@ export function warningsOf(
 	const warnings: SpecIssue[] = [];
 	try {
 		if (isObject(input)) warnings.push(...tenantsFromHeaders(input, extended));
+	} catch {
+		// As below.
+	}
+	try {
+		if (isObject(input)) {
+			warnings.push(...undeclaredEventsOf(input, scopeOf(input, extended, [])));
+		}
 	} catch {
 		// As below.
 	}

@@ -57,6 +57,7 @@ interface ProjectFacts {
 	readonly useCases: Readonly<Record<string, UseCaseFacts>>;
 	/** Command name -> operation name -> use case name. */
 	readonly commands: Readonly<Record<string, Readonly<Record<string, string>>>>;
+	readonly subscriptions: readonly SubscriptionView[];
 	readonly outputs: Readonly<
 		Record<
 			string,
@@ -72,6 +73,16 @@ interface ProjectFacts {
 			}
 		>
 	>;
+}
+
+/** An operation that runs when an event is raised, as `subscriptions` declares it. */
+interface SubscriptionView {
+	readonly name: string;
+	readonly on: string;
+	readonly run: string;
+	readonly input?: Json;
+	readonly context?: Json;
+	readonly queue?: string;
 }
 
 /** One operation as an output serves it. */
@@ -145,6 +156,8 @@ export interface ProjectView {
 		readonly hooks?: true;
 		readonly routes: readonly RouteView[];
 	}[];
+	/** The operations that run when an event is raised; left out when there are none. */
+	readonly subscriptions?: readonly SubscriptionView[];
 	/** What deserves a look: operations that are open, or closed for lack of an authenticator. */
 	readonly notes: readonly string[];
 	/** What the core has that the project does not use (see `AdviceView`); `[]` when nothing. */
@@ -218,6 +231,32 @@ function scopeViewOf(
 		typeof scope.context === "string"
 		? { scope: { key: scope.key, context: scope.context } }
 		: {};
+}
+
+/** The `subscriptions` of a spec or of a description, without what says nothing. */
+function subscriptionViewsOf(value: unknown): SubscriptionView[] {
+	return Object.entries(isObject(value) ? value : {}).flatMap(
+		([name, subscription]) => {
+			if (!isObject(subscription)) return [];
+			const { on, run, input, context, queue } = subscription;
+			const filled = (key: string, mapping: unknown) =>
+				isObject(mapping) && Object.keys(mapping).length > 0
+					? { [key]: mapping }
+					: {};
+			return [
+				{
+					name,
+					on: String(on),
+					run: String(run),
+					...filled("input", input),
+					...filled("context", context),
+					...(typeof queue === "string" && queue !== "default"
+						? { queue }
+						: {}),
+				},
+			];
+		},
+	);
 }
 
 /** The repository actions that list: they read many rows. */
@@ -412,6 +451,9 @@ function viewOf(facts: ProjectFacts): ProjectView {
 		),
 		operations,
 		outputs,
+		...(facts.subscriptions.length > 0
+			? { subscriptions: facts.subscriptions }
+			: {}),
 		notes,
 		advice: adviceOf(facts),
 	};
@@ -540,6 +582,7 @@ export function projectViewOfSpec(
 		repositories: collection("repositories") as Record<string, Json>,
 		useCases,
 		commands,
+		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
 	});
 }
@@ -725,6 +768,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 		repositories,
 		useCases,
 		commands,
+		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
 	});
 }
@@ -756,7 +800,7 @@ const shown = (value: unknown): string =>
  * each; empty when they agree. Compared: which entities, repositories (and
  * their actions and scope), operations and outputs exist, how each operation is
  * implemented, the route and the access it declares, the route each
- * output serves it at, and the id strategy of each entity. Fields are not compared: a plugin adds keys the spec
+ * output serves it at, the subscriptions and the id strategy of each entity. Fields are not compared: a plugin adds keys the spec
  * does not list. What a spec inherits with `extends` is in the application
  * only, so with `inherits` those are not reported as missing from the file.
  */
@@ -819,6 +863,17 @@ export function projectDifferences(
 		if (canonical(inApp?.scope) !== canonical(inFile?.scope)) {
 			differences.push(
 				`The repository "${inApp?.name}" has the scope ${shown(inApp?.scope)} in the application and ${shown(inFile?.scope)} in afora.json.`,
+			);
+		}
+	}
+	for (const [inApp, inFile] of names(
+		"subscription",
+		application.subscriptions ?? [],
+		file.subscriptions ?? [],
+	)) {
+		if (canonical(inApp) !== canonical(inFile)) {
+			differences.push(
+				`The subscription "${inApp?.name}" is ${shown(inApp)} in the application and ${shown(inFile)} in afora.json.`,
 			);
 		}
 	}

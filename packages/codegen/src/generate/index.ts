@@ -1062,10 +1062,8 @@ function genericUseCaseDoc(
 						([name, ref]) =>
 							[
 								name,
-								// `Logger` is the core's, unless the spec declares its own.
-								ref === "Logger" && !scope.decls.has(ref)
-									? e.use("Logger")
-									: useCaseRefDoc(ref, e, scope, providers),
+								coreDependencyDoc(ref, e, scope, providers) ??
+									useCaseRefDoc(ref, e, scope, providers),
 							] as const,
 					),
 				),
@@ -1136,15 +1134,14 @@ function useCaseDoc(
 					([key, name]) =>
 						[
 							key,
-							// `Logger` is the core's, unless the spec declares its own.
-							name === "Logger" && !scope.decls.has(name)
-								? e.use("Logger")
-								: !scope.decls.has(name) && scope.serviceNames.has(name)
+							// `Logger` and `CurrentDelivery` are the core's, unless the spec declares its own.
+							coreDependencyDoc(name, e, scope, providers) ??
+								(!scope.decls.has(name) && scope.serviceNames.has(name)
 									? // Biome breaks after the key a call it cannot break well.
 										group(
 											indent([softline, serviceDoc(name, e, scope, providers)]),
 										)
-									: useCaseRefDoc(name, e, scope, providers),
+									: useCaseRefDoc(name, e, scope, providers)),
 						] as const,
 				),
 				false,
@@ -1239,6 +1236,20 @@ function contractDoc(decl: Decl, e: Emitter, scope: Scope): Doc {
 }
 
 // ---------------------------------------------------------------- commands and outputs
+
+/** `Logger` or `CurrentDelivery` of the core, as a dependency, unless the spec declares its own. */
+function coreDependencyDoc(
+	name: string,
+	e: Emitter,
+	scope: Scope,
+	providers: Providers,
+): string | undefined {
+	if (scope.decls.has(name)) return undefined;
+	if (name === "Logger") return e.use(name);
+	return name === "CurrentDelivery"
+		? e.bind(EXPERIMENTAL, name, providers.taken)
+		: undefined;
+}
 
 /** A reference to a declaration: for a use case, its class, or the hand-written one when it has no steps. */
 function useCaseRefDoc(
@@ -2071,6 +2082,9 @@ export function generate(
 				...(queues === undefined ? [] : [["queues", literal(queues)] as const]),
 			]),
 		]);
+	}
+	if (spec.subscriptions !== undefined) {
+		props.push(["subscriptions", literal(spec.subscriptions)]);
 	}
 	const services = (spec as { services?: Record<string, unknown> }).services;
 	const remoteNames = Object.keys(remotes).sort();

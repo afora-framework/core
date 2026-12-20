@@ -44,7 +44,7 @@ function propertyChain(type: string, scope: Scope): Decl[] {
 }
 
 /** Whether a field may be absent: by its own modifier, or by its property. */
-function isOptional(field: Field, scope: Scope): boolean {
+export function isOptional(field: Field, scope: Scope): boolean {
 	if (field.optional) return true;
 	if (field.kind !== "type" || field.list !== undefined) return false;
 	if (

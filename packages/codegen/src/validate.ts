@@ -70,6 +70,7 @@ import {
 	type SpecIssue,
 	type StageCatalogEntry,
 } from "./spec/types";
+import { checkSubscriptions } from "./subscriptions";
 import { checkException, checkUseCase } from "./use-case";
 import {
 	classFileIssues,
@@ -92,6 +93,7 @@ const TOP_LEVEL_KEYS = [
 	"trace",
 	"publishers",
 	"delivery",
+	"subscriptions",
 	"services",
 	"remotes",
 	...COLLECTIONS,
@@ -1743,6 +1745,7 @@ function check(
 		issues,
 	);
 	checkDelivery(input, scope, issues);
+	checkSubscriptions(input, scope, issues);
 	checkRemotes(
 		input.remotes,
 		(name) => scope.decls.has(name),

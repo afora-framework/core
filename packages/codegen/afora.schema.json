@@ -337,7 +337,45 @@
 				}
 			},
 			"additionalProperties": false,
-			"description": "Where outboxEvents stores events; provider is a key of providers."
+			"description": "Where outboxEvents and subscriptions store events; provider is a key of providers."
+		},
+		"subscriptions": {
+			"type": "object",
+			"patternProperties": {
+				"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+					"type": "object",
+					"required": ["on", "run"],
+					"properties": {
+						"on": {
+							"type": "string",
+							"description": "\"<Entity>.<event>\"."
+						},
+						"run": {
+							"type": "string",
+							"description": "\"<Command>.<operation>\"."
+						},
+						"input": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							}
+						},
+						"context": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							}
+						},
+						"queue": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"additionalProperties": false,
+			"description": "Operations run when an event is raised, by name (kept between deploys): { \"confirmOnPaid\": { \"on\": \"Payment.paid\", \"run\": \"Bookings.confirm\", \"input\": { \"paymentId\": \"$event.id\" } } }. \"$event.<key>\" is a key of the entity; context is written the same way. Needs delivery, and transaction: true on the commands that raise the event."
 		},
 		"services": {
 			"type": "object",
@@ -2210,7 +2248,7 @@
 											"type": "string"
 										}
 									},
-									"description": "Key -> name of a declared use case, repository or environment, a key of \"services\", or \"Logger\"."
+									"description": "Key -> name of a declared use case, repository or environment, a key of \"services\", \"Logger\" or \"CurrentDelivery\" (the delivery it runs for)."
 								},
 								"errors": {
 									"type": "array",
