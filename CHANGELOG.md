@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `stepsOf`, from the new entry `@afora/core/steps`, runs the steps of a use case on a step engine, [`@esteira/core`](https://www.npmjs.com/package/@esteira/core): `steps: stepsOf([...])` (#362). The steps, their checks, `describe()`, results, errors, events, transactions and spans are those of a plain list, which `@afora/core` runs by itself as before. Experimental. See [Running on the step engine](docs/use-cases.md#running-on-the-step-engine).
+- `@esteira/core` `^1.0.1` is the first runtime dependency of `@afora/core`. It has no dependencies of its own, and only `@afora/core/steps` loads it: a bundle that does not import that entry does not contain it (#362).
+- The documentation no longer says that steps will never have conditions, loops and expressions. [What steps have, and when to write code](docs/use-cases.md#what-steps-have-and-when-to-write-code) says what there is today, where the forms to come take their meaning from, and that a hand-written `execute` stays a supported way out. `afora.json` and the code generated from it do not change (#362).
+
 ### What behaves differently
 
 - **`afora_schema` answers an outline,** a line per key with its type and whether it may be left out, not a JSON Schema. With `kind: "useCase"` it is about 1,460 tokens where it was 7,800, and with no `kind`, the top-level keys in about 530 where it was 18,600. `full: true` gives the JSON Schema as before, and so does the resource `afora://spec/schema` (#466).
@@ -21,6 +25,13 @@
 - The guide of the MCP server (`afora://spec/guide`) and the cards of `afora_docs` no longer show what a spec derives: the `actions` and `relations` of a repository, the commands with nothing of their own to say, the `commands` of an output that serves them, and the statuses of the exceptions. A command is still shown where it sets `transaction` or `events`. The guide says what to leave out, that an output which lists `commands` serves only those, and names a page only for what no card answers (#466).
 - `catalog()` lists `errors` among the `options` of each standard use case, which all of them take (#466).
 - A card fitted to the spec of a project adds to a repository that lists its `actions` the ones its steps call, and gives an exception the `status` it needs, unless an output already maps it (#466).
+
+### Access per tenant
+
+- `access: { scopes, tenant: { context } }` checks the scopes the caller holds in the tenant that context key names, or everywhere (#363). It is the value a repository with a `scope` reads in the same call. A call that names no tenant is a 403 `Forbidden` with the new `details.reason` `"tenant"`. `tenant` needs `scopes`. A use case of the call whose context gives another tenant than the one checked is refused with the same error, before it runs. See [Access per tenant](docs/auth.md#access-per-tenant).
+- `Principal.tenants` holds the scopes of each tenant, `{ "<tenant>": [scopes] }` (#363). An authenticator of your own returns it; `jwt.authenticator({ tenants })`, and `auth.jwt.tenants` in the options of a sink, name the claim of the token that has it, and refuse a token whose claim has another shape.
+- A step checks a scope of the caller with `{ ensure: "holds", value, error }`, in the tenant when the use case declares `access.tenant` and everywhere otherwise (#363). Without a caller, as in a job or a call in process, it fails. See [A scope of the caller](docs/use-cases.md#a-scope-of-the-caller).
+- `afora.json` takes both, validated, generated and extracted back; `afora_project`, the diagram and the tools of `mcpTools` say the tenant (#363). `tenant_from_header` is not given for an operation whose access checks the caller in the tenant of the header.
 
 ### Access
 

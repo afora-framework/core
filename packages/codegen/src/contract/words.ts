@@ -99,6 +99,7 @@ const NAMES: readonly (readonly [RegExp, string])[] = [
 	[/(^|[a-z_])(phone|phoneNumber)$/i, "phone"],
 	[/(^|[a-z_])(url|uri|website)$/i, "url"],
 	[/[a-z](At|_at)$/, "dateTime"],
+	[/^date$|[a-z](Date|_date)$/, "date"],
 	[/^(is|has|can)(_|[A-Z])/, "boolean"],
 	[
 		/(^|[a-z_])(name|title|subject|headline|label|description|summary|text|body|content|notes?|comment|message|bio|reason|address|city|country)$/i,

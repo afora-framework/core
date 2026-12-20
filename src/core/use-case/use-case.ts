@@ -75,6 +75,7 @@ import {
 	startSpan,
 } from "../tracing/tracing";
 import { accessDeclarationOf } from "./access";
+import { assertTenantOfCall, rememberCaller } from "./caller";
 import {
 	ServiceNotBound,
 	ServiceOutsideExecution,
@@ -106,6 +107,12 @@ import {
 	serviceFactoriesOf,
 } from "./service";
 import { takeStatus } from "./status";
+import type { Step } from "./steps/actions";
+import {
+	type CompiledSteps,
+	StepsEngineKey,
+	stepsEngineOf,
+} from "./steps/engine";
 import { freezeData } from "./steps/references";
 import { executeSteps } from "./steps/run";
 import type { CheckedSteps } from "./steps/types/check.interface";
@@ -1172,6 +1179,7 @@ export abstract class AbstractUseCase<
 			);
 			if (checked.issues) invalidValue(checked.issues, source, "context");
 			context = checked.value as object;
+			assertTenantOfCall(source, scope?.origin?.tenant, context);
 		}
 		// `context` is typed by `UseCaseConstructor`, which knows the declaration.
 		Object.defineProperty(this, "context", {
@@ -1190,6 +1198,7 @@ export abstract class AbstractUseCase<
 				details: { reason: "Implement execute as a prototype method." },
 			});
 		}
+		rememberCaller(this, scope?.origin?.principal);
 		const state: ExecutionState = {
 			context,
 			scope,
@@ -1852,7 +1861,7 @@ function declareUseCase(
 	}
 	if (settings.steps !== undefined) {
 		validateSteps(
-			{ name, blueprint, context, dependencies, errors },
+			{ name, blueprint, context, dependencies, errors, access },
 			settings.steps,
 		);
 	}
@@ -1886,9 +1895,14 @@ function declareUseCase(
 	}
 	Object.defineProperty(DeclaredUseCase, "name", { value: name });
 	if (settings.steps !== undefined) {
-		Object.defineProperty(DeclaredUseCase, "steps", {
-			value: freezeData(settings.steps),
-		});
+		const steps = freezeData(settings.steps) as readonly Step[];
+		Object.defineProperty(DeclaredUseCase, "steps", { value: steps });
+		const engine = stepsEngineOf(settings.steps);
+		if (engine !== undefined) {
+			Object.defineProperty(DeclaredUseCase, StepsEngineKey, {
+				value: { steps, run: engine(name, steps) } satisfies CompiledSteps,
+			});
+		}
 		Object.defineProperty(DeclaredUseCase.prototype, "execute", {
 			value: executeSteps,
 			writable: true,

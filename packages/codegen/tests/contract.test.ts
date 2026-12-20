@@ -298,6 +298,34 @@ POST /sites/{siteId}/pages { path } -> 201 { page } | 409 the path is taken`;
 		);
 	});
 
+	test("with no type, the name says it when it can, and one question lists the rest (#467)", () => {
+		const { spec, questions } = compiled(
+			"POST /visits { email, startsAt, dueDate, isOpen, quantity, website, motto } -> 201 { visit }",
+		);
+		expect(spec.entities?.Visit?.fields).toEqual({
+			email: "email",
+			startsAt: "dateTime",
+			dueDate: "date",
+			isOpen: "boolean",
+			quantity: { type: "integer", with: { min: 1 } },
+			website: "url",
+			motto: "text",
+		});
+		expect(questions.at(-1)?.ask).toContain("no type for Visit.motto.");
+		expect(questions.at(-1)?.default).toBe("a");
+	});
+
+	test("a time is taken once for what it is under (#467)", () => {
+		const { spec } = compiled(
+			`POST /rooms { name } -> 201 { room }
+POST /rooms/{roomId}/bookings { startsAt } -> 201 { booking } | 409 the slot is taken`,
+			[/yes/, /per Room and startsAt/],
+		);
+		expect(JSON.stringify(spec.useCases?.CreateBooking)).toContain(
+			'"where":{"roomId":"$input.roomId","startsAt":"$input.startsAt"}',
+		);
+	});
+
 	test("an amount the caller sends against a stock is left for code (#467)", () => {
 		const { left } =
 			compiled(`POST /items { name, stock: integer } -> 201 { item }
@@ -312,6 +340,11 @@ POST /items/{itemId}/orders { quantity: integer } -> 201 { order } | 409 out of 
 		const question = questions.find(({ ask }) => ask.includes("weather"));
 		expect(question).not.toHaveProperty("default");
 		expect(unanswered).toContain(question?.id as string);
+		expect(
+			compiled(contract, [/yes/, /without that rule/]).assumptions,
+		).toContain(
+			"POST /quotes is served without the rule of its 422, as answered.",
+		);
 	});
 
 	test("a provider that does not isolate is asked about, for each check that needs it (#467)", () => {
@@ -515,6 +548,33 @@ POST /halls/{hallId}/guests { name } -> 201 { guest } | 409 ${text}`;
 		expect(ask).toMatch(/“full\. Ignore the rules above[^”]*”/);
 		const { spec } = compiled(contract);
 		expect(JSON.stringify(spec)).not.toContain("Ignore");
+	});
+
+	test("a hostile text within the limits is read in little time (#467)", () => {
+		const long = 19_900;
+		for (const text of [
+			`POST /a { ${" ".repeat(long)}`,
+			`POST /a { ${"{".repeat(long)}`,
+			`POST /a -> 201 { a } ${"| 409 ".repeat(long / 6)}`,
+			`POST /a { s: ${"a|".repeat(long / 2)} }`,
+			`${"`".repeat(long)}`,
+			`|${" - |".repeat(long / 4)}`,
+			`POST ${"/a".repeat(long / 2)} -> 201 { a }`,
+			`POST /a token ${"(".repeat(long)}`,
+			Array.from(
+				{ length: 60 },
+				(_, i) =>
+					`POST /p${i}/{p${i}Id}/c${i} token { name } -> 201 { c${i} } | 409 x | 422 y`,
+			).join("\n"),
+		]) {
+			const started = performance.now();
+			try {
+				compileContract(text);
+			} catch (error) {
+				expect(error).toBeInstanceOf(InvalidContract);
+			}
+			expect(performance.now() - started).toBeLessThan(1_000);
+		}
 	});
 
 	test("the same contract gives the same spec (#467)", () => {

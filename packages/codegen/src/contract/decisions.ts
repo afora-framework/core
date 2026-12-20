@@ -277,7 +277,7 @@ function ruleAuthority(
 			];
 			const routes = asked.map(({ operation }) => operation.label).join(", ");
 			const chosen = questions.ask(
-				`Who may ${read ? "read" : "change"} ${/^[AEIOU]/.test(entity.name) ? "an" : "a"} ${entity.name} (${routes})?`,
+				`Who may ${read ? "read" : "change"} ${/^([AEIO]|U(?!s|ni))/.test(entity.name) ? "an" : "a"} ${entity.name} (${routes})?`,
 				options,
 			);
 			for (const decision of asked) {
@@ -396,6 +396,11 @@ const unhandled = (
 		["leave the route out, I write it", "serve it without that rule"],
 	);
 	if (chosen === 0) decision.left = `its ${error.status} is a rule to write`;
+	else {
+		questions.assume(
+			`${decision.operation.label} is served without the rule of its ${error.status}, as answered.`,
+		);
+	}
 };
 
 const wholeNumber = (entity: Entity, name: string): boolean => {
@@ -575,7 +580,9 @@ function ruleTaken(
 			!entity.fields.get(name)?.list &&
 			(type === undefined ||
 				("base" in type &&
-					/^(text|email|slug|phone|url|integer)$/.test(type.base)))
+					/^(text|email|slug|phone|url|integer|date|dateTime)$/.test(
+						type.base,
+					)))
 		);
 	});
 	const said = scalar.filter(({ name }) => mentions(error.text, name));

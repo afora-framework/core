@@ -55,6 +55,35 @@ export function isScopeToken(scope: unknown): scope is string {
 	return true;
 }
 
+/** Whether `claim` can hold the scopes of each tenant: a claim of the caller that afora does not use itself. */
+export function isTenantsClaim(claim: unknown): claim is string {
+	return (
+		typeof claim === "string" &&
+		claim !== "" &&
+		claim !== VERSION_CLAIM &&
+		isClaimName(claim)
+	);
+}
+
+/**
+ * The scopes held in each tenant, as the claim of a token says them:
+ * `{ "<tenant>": [scopes] }`. `undefined` when it says anything else.
+ */
+function tenantsOf(claim: unknown): Principal["tenants"] | undefined {
+	if (typeof claim !== "object" || claim === null || Array.isArray(claim)) {
+		return undefined;
+	}
+	const entries = Object.entries(claim);
+	const valid = entries.every(
+		([tenant, scopes]) =>
+			tenant !== "" &&
+			tenant !== "__proto__" &&
+			Array.isArray(scopes) &&
+			scopes.every(isScopeToken),
+	);
+	return valid ? Object.fromEntries(entries) : undefined;
+}
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -312,7 +341,16 @@ export function jwtOf(options: JwtOptions): Jwt {
 		},
 		authenticator(reading = {}) {
 			const header = (reading.header ?? "authorization").toLowerCase();
-			const { cookie } = reading;
+			const { cookie, tenants } = reading;
+			if (tenants !== undefined && !isTenantsClaim(tenants)) {
+				throw new InvalidJwtOptions({
+					source: "jwt.authenticator",
+					details: {
+						reason:
+							"Expected tenants to be the name of a claim that is not registered.",
+					},
+				});
+			}
 			return async (request) => {
 				const sent = request.header(header);
 				const token =
@@ -322,7 +360,17 @@ export function jwtOf(options: JwtOptions): Jwt {
 							? request.cookie(cookie)
 							: undefined;
 				if (token === undefined || token === "") return null;
-				return jwt.verify(token);
+				const principal = await jwt.verify(token);
+				const claims = principal.claims;
+				if (
+					tenants === undefined ||
+					claims === undefined ||
+					!Object.hasOwn(claims, tenants)
+				) {
+					return principal;
+				}
+				const held = tenantsOf(claims[tenants]);
+				return held === undefined ? refused() : { ...principal, tenants: held };
 			};
 		},
 	};

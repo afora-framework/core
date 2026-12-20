@@ -193,7 +193,7 @@
 		{
 			"code": "invalid_step",
 			"path": ["useCases", "Get", "implementation", "steps", 1, "ensure"],
-			"message": "ensure must be one of exists, absent, true, false, equals, notEquals, lessThan, atMost, atLeast, greaterThan."
+			"message": "ensure must be one of exists, absent, true, false, holds, equals, notEquals, lessThan, atMost, atLeast, greaterThan."
 		}
 	],
 	"step: action of a dependency misspelled": [

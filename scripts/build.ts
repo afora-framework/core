@@ -5,7 +5,8 @@
  * declaration `tsc` writes for it. A bundler then keeps only the modules an
  * application imports (the package declares `"sideEffects": false`), and
  * every class, symbol and registry is defined in one file, so it is the same
- * object whichever entry (`.`, `./adapters`, `./experimental`, `./testing`)
+ * object whichever entry (`.`, `./adapters`, `./experimental`, `./steps`,
+ * `./testing`)
  * it comes from. Tests, sandboxes, fixtures and `types/` (declarations only)
  * are left out. Dependencies stay imports.
  *
@@ -56,6 +57,7 @@ for (const entry of [
 	"client",
 	"adapters",
 	"experimental",
+	"steps",
 	"testing/index",
 ]) {
 	if (!statSync(join(dist, `${entry}.js`), { throwIfNoEntry: false })) {
