@@ -34,7 +34,7 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
   database's default isolation, which lets two calls read the same count, so there the race must hit a unique key (one row per
   seat) or the use case goes in code; an asynchronous SQLite driver (libsql) is held like Postgres and MySQL; DynamoDB has no
   transactions and refuses the flag. The validator warns: \`read_then_write_without_transaction\` comes back in \`warnings\`
-  beside \`issues\`, and \`valid\` stays true, so read the warnings.
+  beside \`issues\`, and \`valid\` stays true, so read them.
 - **Compare in order with \`ensure\`.** \`ensure\` takes exists | absent | true | false | holds | equals | notEquals | lessThan | atMost |
   atLeast | greaterThan; the comparisons take \`other\`, and the last four (<, <=, >=, >) two finite numbers or two Dates,
   else \`InvalidUseCaseStep\` \`invalid_comparison\` at run time.
