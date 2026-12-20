@@ -21,6 +21,7 @@ import {
 	type Root,
 	rootOf,
 } from "./graph";
+import { checkJobs } from "./jobs";
 import {
 	checkEnum,
 	checkFile,
@@ -92,6 +93,8 @@ const TOP_LEVEL_KEYS = [
 	"trace",
 	"publishers",
 	"delivery",
+	"queues",
+	"jobs",
 	"services",
 	"remotes",
 	...COLLECTIONS,
@@ -1743,6 +1746,7 @@ function check(
 		issues,
 	);
 	checkDelivery(input, scope, issues);
+	checkJobs(input, scope, issues);
 	checkRemotes(
 		input.remotes,
 		(name) => scope.decls.has(name),

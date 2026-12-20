@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- `afora_project` gives the `queues` and `jobs` of a project that declares them, and `drift` compares them (#486).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

@@ -10,6 +10,7 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - `jobOf("sendReceipt", SendReceipt)` is a dependency whose `enqueue(input, { delay, at, key })` stores the job, in the transaction of the command when it has one. `app.jobs.<name>.enqueue` does it from outside a use case. The input is checked when it is enqueued and again when the job runs (#486).
 - The step `{ enqueue, input, delay?, at?, key?, as? }` does the same, and a step reads `$delivery.id` and `$delivery.attempt`. `CurrentDelivery` gives them to a use case written by hand (#486).
 - `deliveryContract` runs a job over the provider too (#486).
+- `afora.json` has the top-level `queues` and `jobs` and the step `enqueue`. A use case names a job in its dependencies as `"jobs.<name>"`, and the delivery it runs for as `"CurrentDelivery"`. When commands are derived, a use case that a job runs by its name is not served unless it has a `route` (#486). See [Jobs and queues](docs/afora-json.md#jobs-and-queues).
 
 ## 27.2.0-beta.1 — 2026-12-19
 

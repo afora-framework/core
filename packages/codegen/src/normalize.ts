@@ -5,6 +5,7 @@ import { eventListsOf } from "./entity-events";
 import { canonicalExpires } from "./entity-expires";
 import { canonicalEntitySchema } from "./entity-schema";
 import { flagOf } from "./graph";
+import { canonicalJobs } from "./jobs";
 import { type Field, parseField } from "./model";
 import { type Scope, scopeOf } from "./scope";
 import { isListResponseSpec, isObject } from "./spec/field";
@@ -587,6 +588,7 @@ export function normalizeComplete(
 	}
 	const delivery = canonicalDelivery(spec.delivery);
 	if (delivery !== undefined) out.delivery = delivery;
+	Object.assign(out, canonicalJobs(spec));
 	// Services by name in order; a service of the catalog without empty options.
 	if (isObject(spec.services) && Object.keys(spec.services).length > 0) {
 		out.services = Object.fromEntries(

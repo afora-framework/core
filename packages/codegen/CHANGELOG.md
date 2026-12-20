@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- `queues` and `jobs` in `afora.json`, the step `enqueue`, `$delivery` in steps, and the dependencies `"jobs.<name>"` and `"CurrentDelivery"`, all experimental, are validated, generated and extracted back (#486). Issues: `invalid_job`, `invalid_queue`, `job_conflict`, `missing_job_context`, `queue_conflict`, `sensitive_job_input`, `unknown_job` and `unknown_queue`. The types `JobSpec`, `QueueSpec` and `DurationSpec` are exported.
+- A use case that a job runs by its name is left out of the derived commands unless it has a `route` (`internal_use_case`).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

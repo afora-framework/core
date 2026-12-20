@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import { cyclesOf, fieldsOfDecl, parentRepositoriesOf, typesIn } from "./graph";
+import { declaredBy } from "./jobs";
 import { isImportObject, parseImportRef } from "./provider";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -104,15 +105,15 @@ function classFileOf(decl: Decl): string {
 }
 
 /** The names of the use cases a use case declaration depends on (its own or a standard one's options). */
-function dependencyNames(decl: Decl): string[] {
+function dependencyNames(decl: Decl, scope: Scope): string[] {
 	const { spec } = decl;
 	const named = isGeneric(spec)
 		? (spec.options as { dependencies?: unknown } | undefined)?.dependencies
 		: spec.dependencies;
 	if (!isObject(named)) return [];
-	return Object.values(named).filter(
-		(value): value is string => typeof value === "string",
-	);
+	return Object.values(named)
+		.filter((value): value is string => typeof value === "string")
+		.map((name) => declaredBy(name, scope));
 }
 
 /** A module path without a trailing `/` or the extension of a script (`.ts`, `.js`, `.mts`...). */
@@ -183,7 +184,7 @@ export function useCaseFiles(
 	const visit = (decl: Decl): void => {
 		if (files.has(decl.name)) return;
 		files.set(decl.name, useCaseFileOf(decl.name));
-		for (const name of dependencyNames(decl)) {
+		for (const name of dependencyNames(decl, scope)) {
 			const target = scope.decls.get(name);
 			if (ownUseCase(target)) visit(target);
 		}
@@ -245,7 +246,7 @@ export function useCaseFileIssues(
 				}
 			}
 		}
-		for (const dep of dependencyNames(decl)) {
+		for (const dep of dependencyNames(decl, scope)) {
 			const target = scope.decls.get(dep);
 			if (!ownUseCase(target)) continue;
 			if (isImported(target.spec)) {

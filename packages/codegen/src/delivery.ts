@@ -1,7 +1,13 @@
 import { repositoriesReached } from "./derive";
 import { type Decl, issue, type Scope, usableProviderKeys } from "./scope";
 import { isObject } from "./spec/field";
-import type { DeliverySpec, ResolvedSpec, SpecIssue } from "./spec/types";
+import type {
+	DeliverySpec,
+	DurationSpec,
+	QueueSpec,
+	ResolvedSpec,
+	SpecIssue,
+} from "./spec/types";
 
 /** The names the generated repository of deliveries and its entity are registered under. */
 export const DELIVERIES = "Deliveries";
@@ -41,21 +47,39 @@ function inheritedFrom(scope: Scope): string[] {
 	return [...found.values()];
 }
 
-/** Why `retention` is not a duration from one day to 100 years, or `undefined`. */
-function retentionProblem(retention: unknown): string | undefined {
-	if (!isObject(retention) || Object.keys(retention).length === 0) {
-		return 'Expected a duration, e.g. { "days": 7 }.';
+/** Whether the application has where to store deliveries: a `delivery` of its own, or an inherited one. */
+export const declaresDelivery = (
+	input: Readonly<Record<string, unknown>>,
+	scope: Scope,
+): boolean => input.delivery !== undefined || inheritedFrom(scope).length > 0;
+
+/** Why `value` is not a duration, or `undefined`. */
+export function durationProblem(
+	value: unknown,
+	example = '{ "minutes": 5 }',
+): string | undefined {
+	if (!isObject(value) || Object.keys(value).length === 0) {
+		return `Expected a duration, e.g. ${example}.`;
 	}
-	let seconds = 0;
-	for (const [unit, amount] of Object.entries(retention)) {
+	for (const [unit, amount] of Object.entries(value)) {
 		if (!Object.hasOwn(UNITS, unit)) {
 			return `"${unit}" is not a unit of a duration (${Object.keys(UNITS).join(", ")}).`;
 		}
 		if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
 			return `${unit} must be a positive number.`;
 		}
-		seconds += amount * UNITS[unit as keyof typeof UNITS];
 	}
+	return undefined;
+}
+
+/** Why `retention` is not a duration from one day to 100 years, or `undefined`. */
+function retentionProblem(retention: unknown): string | undefined {
+	const problem = durationProblem(retention, '{ "days": 7 }');
+	if (problem !== undefined) return problem;
+	const seconds = Object.entries(retention as object).reduce(
+		(sum, [unit, amount]) => sum + amount * UNITS[unit as keyof typeof UNITS],
+		0,
+	);
 	if (seconds < UNITS.days) {
 		return 'Deliveries are kept for one day at least: { "days": 1 }.';
 	}
@@ -84,7 +108,7 @@ function instanceOf(
 }
 
 /** Reports the repositories a command that stores deliveries reaches on another provider than theirs. */
-function checkSameProvider(
+export function checkSameProvider(
 	command: Decl,
 	input: Readonly<Record<string, unknown>>,
 	scope: Scope,
@@ -218,14 +242,24 @@ function checkSetting(
 	if (problem !== undefined) {
 		issues.push(issue(["delivery", "retention"], "invalid_delivery", problem));
 	}
-	if (delivery.queues !== undefined) checkQueues(delivery.queues, issues);
+	if (delivery.queues !== undefined)
+		checkQueues(
+			delivery.queues,
+			["delivery", "queues"],
+			"invalid_delivery",
+			issues,
+		);
 }
 
 /** Checks `queues`. A policy may name a queue that is not here: it has the defaults. */
-function checkQueues(queues: unknown, issues: SpecIssue[]): void {
-	const path = ["delivery", "queues"];
+export function checkQueues(
+	queues: unknown,
+	path: readonly string[],
+	code: string,
+	issues: SpecIssue[],
+): void {
 	const invalid = (at: readonly string[], message: string) =>
-		issues.push(issue([...path, ...at], "invalid_delivery", message));
+		issues.push(issue([...path, ...at], code, message));
 	if (!isObject(queues)) {
 		invalid(
 			[],
@@ -264,29 +298,35 @@ function checkQueues(queues: unknown, issues: SpecIssue[]): void {
 	}
 }
 
+/** A duration in its canonical form: its units in order. */
+export function canonicalDuration(value: unknown): DurationSpec {
+	return isObject(value)
+		? Object.fromEntries(
+				Object.keys(UNITS)
+					.filter((unit) => value[unit] !== undefined)
+					.map((unit) => [unit, value[unit]]),
+			)
+		: (value as DurationSpec);
+}
+
+/** Queues in their canonical form: by name, in order. */
+export function canonicalQueues(
+	queues: Readonly<Record<string, unknown>>,
+): Record<string, QueueSpec> {
+	return Object.fromEntries(
+		Object.keys(queues)
+			.sort()
+			.map((name) => [name, { ...(queues[name] as object) }]),
+	);
+}
+
 /** `delivery` in its canonical form: the units of `retention` in order. */
 export function canonicalDelivery(value: unknown): DeliverySpec | undefined {
 	if (!isObject(value)) return undefined;
 	const { provider, retention, queues } = value;
 	return {
 		...(provider === undefined ? {} : { provider: provider as string }),
-		...(isObject(retention)
-			? {
-					retention: Object.fromEntries(
-						Object.keys(UNITS)
-							.filter((unit) => retention[unit] !== undefined)
-							.map((unit) => [unit, retention[unit]]),
-					),
-				}
-			: {}),
-		...(isObject(queues)
-			? {
-					queues: Object.fromEntries(
-						Object.keys(queues)
-							.sort()
-							.map((name) => [name, { ...(queues[name] as object) }]),
-					),
-				}
-			: {}),
+		...(isObject(retention) ? { retention: canonicalDuration(retention) } : {}),
+		...(isObject(queues) ? { queues: canonicalQueues(queues) } : {}),
 	};
 }

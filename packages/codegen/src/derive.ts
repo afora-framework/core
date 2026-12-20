@@ -6,6 +6,7 @@
  */
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
+import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { isImportObject } from "./provider";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
@@ -526,7 +527,9 @@ function isolates(
 	options: CodegenOptions,
 ): boolean {
 	// Its provider is the one of `delivery`, which may be another.
-	if (reachesDeliveries(useCases, scope)) return false;
+	if (reachesDeliveries(useCases, scope) || enqueuesJobs(useCases, scope)) {
+		return false;
+	}
 	const instances = new Map<string, unknown>();
 	for (const repository of repositoriesReached(useCases, scope)) {
 		if (!isOwn(repository)) return false;
@@ -593,6 +596,7 @@ function deriveCommands(
 		declsOf(before, "command").flatMap(({ spec }) => namesIn(spec.useCases)),
 	);
 	const internal = new Set(useCases.flatMap(calledBy));
+	const ofJobs = useCasesOfJobs(before);
 	const entityOf = entityFinder(before);
 	const groups = new Map<string, string[]>();
 	for (const useCase of useCases) {
@@ -605,6 +609,14 @@ function deriveCommands(
 				["useCases", name],
 				"internal_use_case",
 				`"${name}" is called by another use case and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
+			);
+			continue;
+		}
+		if (ofJobs.has(name) && spec.route === undefined) {
+			note(
+				["useCases", name],
+				"internal_use_case",
+				`"${name}" is run by a job and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
 			);
 			continue;
 		}

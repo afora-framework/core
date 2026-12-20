@@ -593,6 +593,67 @@ export const App = applicationOf({ name: "sites", entities: { Page }, repositori
 		]);
 	}, 30_000);
 
+	test("the queues and the jobs are shown, and compared in drift (#486)", async () => {
+		const { dir, client } = await setup(
+			{
+				"src/app.ts": `import { applicationOf, blueprintOf, inMemoryProvider, useCaseOf } from "@afora/core";
+import { Delivery, deliveriesOf } from "@afora/core/experimental";
+const Deliveries = deliveriesOf();
+const Send = useCaseOf({
+	name: "Send",
+	blueprint: blueprintOf((ctx) => ({ to: ctx.string })),
+	response: blueprintOf(() => ({})),
+	steps: [{ return: {} }],
+});
+export const App = applicationOf({
+	name: "mail",
+	provider: inMemoryProvider(),
+	entities: { Delivery },
+	repositories: { Deliveries },
+	useCases: { Send },
+	delivery: { repository: Deliveries },
+	queues: { mail: { concurrency: 2 } },
+	jobs: { send: { run: Send, queue: "mail", lease: { minutes: 1 } } },
+});
+`,
+			},
+			{ app: "src/app.ts#App" },
+		);
+		const spec = {
+			version: 1,
+			name: "mail",
+			provider: "inMemory",
+			delivery: {},
+			queues: { mail: { concurrency: 2 } },
+			jobs: { send: { run: "Send", queue: "mail", lease: { minutes: 1 } } },
+			useCases: {
+				Send: {
+					input: { fields: { to: "string" } },
+					response: { fields: {} },
+					implementation: { steps: [{ return: {} }] },
+				},
+			},
+		};
+		const write = (value: unknown) =>
+			writeFile(join(dir, "afora.json"), JSON.stringify(value));
+		await write(spec);
+		const aboutJobs = (differences: string[]) =>
+			differences.filter((line) => /^The (queue|job) /.test(line));
+		for (const source of ["app", "file"]) {
+			const { data } = await client.call("afora_project", { source });
+			expect(data.queues).toEqual([{ name: "mail", concurrency: 2 }]);
+			expect(data.jobs).toEqual([
+				{ name: "send", run: "Send", queue: "mail", lease: { minutes: 1 } },
+			]);
+			expect(aboutJobs(data.drift.differences)).toEqual([]);
+		}
+		await write({ ...spec, jobs: { send: { run: "Send" } } });
+		const { data } = await client.call("afora_project");
+		expect(aboutJobs(data.drift.differences)).toEqual([
+			'The job "send" is {"name":"send","run":"Send","queue":"mail","lease":{"minutes":1}} in the application and {"name":"send","run":"Send"} in afora.json.',
+		]);
+	}, 30_000);
+
 	test("drift is left out with only one of them, and an application that fails does not hide the file", async () => {
 		const only = await setup(
 			{ "src/app.ts": APP_TS },

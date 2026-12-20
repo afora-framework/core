@@ -353,6 +353,42 @@ A command's `events` can name an event policy of the catalog with JSON options, 
 
 A use case of the same spec can name `Deliveries` in its `dependencies`, for its code to read; no step can use it, and it holds the events of [every tenant](deliveries.md#where-they-are-stored). What the spec does not tell is checked when the application is declared, with `InvalidCommandDeclaration`: the provider of an inherited repository or `delivery`, and whether a policy given with `--policies` stores deliveries, and so needs `transaction` and `delivery`.
 
+## Jobs and queues
+
+`jobs` (experimental) names use cases that run later, through the deliveries of the application, and `queues` says how many run at once ([Jobs](jobs.md)). Both need the top-level `delivery` (`missing_delivery`):
+
+```json
+{
+	"provider": "inMemory",
+	"delivery": {},
+	"queues": { "emails": { "concurrency": 5 } },
+	"jobs": {
+		"sendReceipt": {
+			"run": "Orders.receipt",
+			"queue": "emails",
+			"maxAttempts": 5,
+			"lease": { "minutes": 2 },
+			"backoff": { "first": { "seconds": 30 }, "factor": 2, "max": { "hours": 1 } },
+			"context": { "actor": "system" }
+		}
+	}
+}
+```
+
+`run` is the name of a use case, or `<Command>.<operation>`. A queue other than `default` and `events` has to be in `queues` or in `delivery.queues`, here or in a spec this one extends. `context` is given to every run, and has to hold what the context requires, since a job has no user.
+
+A step stores a job by its name, with a `delay` or a date (`at`) and a `key` that keeps it from being stored twice. `as` binds `{ id, stored }`:
+
+```json
+{ "enqueue": "sendReceipt", "input": { "orderId": "$input.orderId" }, "delay": { "minutes": 5 }, "key": "$input.orderId" }
+```
+
+In a command with `"transaction": true` the job is stored in the transaction of the call, so the repositories of the command need the provider of `delivery` (`invalid_delivery`).
+
+Code written by hand names the job in its `dependencies`, `{ "receipts": "jobs.sendReceipt" }`, generated as `jobOf("sendReceipt", SendReceipt)`, and calls `receipts.enqueue(input, options)`. It cannot name a job that leads back to the use case itself (`cycle`); a step can. `"CurrentDelivery"` is the dependency that tells which delivery the use case runs for, and steps read `$delivery.id` and `$delivery.attempt`.
+
+When an output leaves `commands` out, a use case that a job runs by its name is not served, unless it has a `route`. Put it in a command to serve it.
+
 ## Services
 
 A use case that needs what is not a repository (a cache, a storage, a client of another API) names a service in its `dependencies`, a key of the top-level `services`, whose value is the factory written by hand that makes it once per call (see [Services](use-cases.md#services)):
@@ -991,7 +1027,7 @@ It generates `export const CreatePost = StdUseCases.context.create(Posts, { name
 
 `create` also takes `computed`, a list of keys of the entity the input does not take, which its `before` gives back (see [Computed keys](std-use-cases.md#computed-keys)).
 
-The use cases that write (all but `get`, `list` and `login`) take the [hooks](std-use-cases.md#before-and-after) too: `before` and `after` are imports, as the `fn` of a `run` step, `dependencies` name declared use cases, repositories, environments or `"Logger"`, as those of a use case written in the spec, and `throws` lists exceptions as `errors` does (a name, or `{ "core": "Name" }`):
+The use cases that write (all but `get`, `list` and `login`) take the [hooks](std-use-cases.md#before-and-after) too: `before` and `after` are imports, as the `fn` of a `run` step, `dependencies` name declared use cases, repositories, environments, a job (`"jobs.<name>"`), `"CurrentDelivery"` or `"Logger"`, as those of a use case written in the spec, and `throws` lists exceptions as `errors` does (a name, or `{ "core": "Name" }`):
 
 ```json afora:useCases
 "CreateEntry": {

@@ -488,6 +488,18 @@ export type StepSpec =
 			readonly as?: string;
 	  }
 	| {
+			/** A key of `jobs`. */
+			readonly enqueue: string;
+			readonly input: StepValueSpec;
+			/** A duration, `{ "minutes": 5 }`. Not with `at`. */
+			readonly delay?: StepValueSpec;
+			/** A date with its offset. Not with `delay`. */
+			readonly at?: StepValueSpec;
+			/** Not stored again while a job of the same key is. */
+			readonly key?: StepValueSpec;
+			readonly as?: string;
+	  }
+	| {
 			readonly run: string;
 			/** The function, imported as it is. */
 			readonly fn: ImportRef;
@@ -618,7 +630,7 @@ export interface DeliverySpec {
 }
 
 /** A length of time, its units added up: `{ "minutes": 5 }`. */
-interface DurationSpec {
+export interface DurationSpec {
 	readonly days?: number;
 	readonly hours?: number;
 	readonly minutes?: number;
@@ -626,13 +638,13 @@ interface DurationSpec {
 }
 
 /** A named queue: how many of its deliveries run at once in each process. */
-interface QueueSpec {
+export interface QueueSpec {
 	/** 5 by default. */
 	readonly concurrency?: number;
 }
 
 /** A use case, or an operation of a command, run outside the request. */
-interface JobSpec {
+export interface JobSpec {
 	/** The name of a use case, or `"<Command>.<operation>"`. */
 	readonly run: string;
 	/** `"default"` by default. */
