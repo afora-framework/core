@@ -1,0 +1,747 @@
+import { currentTime } from "../clock";
+import type { AnyCommand } from "../command/types/command.interface";
+import { backoffOf, DEFAULT_ATTEMPTS } from "../delivery/backoff";
+import { millisecondsOf } from "../delivery/duration";
+import { InvalidDeliveryRequest } from "../delivery/engine-exceptions";
+import { DeliveryRejected } from "../delivery/exceptions";
+import {
+	isJobReference,
+	type JobEnqueueOptions,
+	type JobEnqueuer,
+	type JobHandle,
+} from "../delivery/job";
+import { storedJsonOf } from "../delivery/payload";
+import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
+import type {
+	DeliveryRepository,
+	DeliveryTarget,
+} from "../delivery/types/engine.interface";
+import { deliveryWriterOf } from "../delivery/write";
+import { frozenJson, type JsonValue } from "../json";
+import type { Issue } from "../parse/types/parse.interface";
+import { sensitivePathOf } from "../record/sensitive";
+import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
+import {
+	CurrentDeliveryKey,
+	type ExecutionScope,
+	ScopeKey,
+} from "../use-case/scope";
+import { interpretedStepsOf } from "../use-case/steps/run";
+import {
+	type AnyUseCaseClass,
+	invalidUseCaseValue,
+	issuesSummaryOf,
+	isUseCaseClass,
+} from "../use-case/use-case";
+import {
+	ApplicationConflict,
+	InvalidApplicationDeclaration,
+	UnregisteredApplicationReference,
+	UnregisteredUseCaseDependency,
+} from "./exceptions";
+import type { ApplicationDelivery } from "./outbox";
+import type {
+	JobDescription,
+	JobSettings,
+	QueueDescription,
+	QueueSettings,
+} from "./types/jobs.interface";
+
+/** A registered use case or command, as the registry of an application has it. */
+interface Registered {
+	readonly name: string;
+	readonly value: unknown;
+}
+
+/** A job, checked: what it runs, as declared, and how. */
+interface Job {
+	readonly name: string;
+	/** The application that declared it. */
+	readonly from: string;
+	/** What `describe` gives of it, but for `from`. */
+	readonly settings: Omit<JobDescription, "from">;
+	readonly queue: string;
+	readonly useCase: AnyUseCaseClass;
+	/** The command and its operation, when it runs one. */
+	readonly operation?: { readonly command: AnyCommand; readonly name: string };
+	/** The context every run is given; `undefined` when what it runs declares none. */
+	readonly context: JsonValue | undefined;
+	readonly attempts: Omit<DeliveryTarget, "handle">;
+}
+
+/** A queue of the top level `queues`, with the application that declared it. */
+interface Queue {
+	readonly from: string;
+	readonly settings: QueueSettings;
+}
+
+/** The `jobs` and `queues` of an application, inherited ones included, checked. */
+export interface ApplicationJobs {
+	readonly jobs: ReadonlyMap<string, Job>;
+	readonly queues: ReadonlyMap<string, Queue>;
+	/** The settings of every queue it declares, here or in `delivery`. */
+	readonly settings: Readonly<Record<string, QueueSettings>>;
+}
+
+/** The jobs of each application, for `extends`. */
+const jobSettings = new WeakMap<object, ApplicationJobs>();
+
+/** Keeps the jobs of `application` for those that extend it. */
+export function setJobs(application: object, jobs: ApplicationJobs): void {
+	jobSettings.set(application, jobs);
+}
+
+const JOB_NAME = /^[A-Za-z_$][\w$]*$/;
+const JOB_KEYS = ["run", "queue", "maxAttempts", "lease", "backoff", "context"];
+/** The queues every application has. */
+const OWN_QUEUES = ["default", "events"];
+
+function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Whether `queue` is the settings of a queue. */
+function isQueue(queue: unknown): queue is QueueSettings {
+	if (!isObject(queue)) return false;
+	const { concurrency, ...others } = queue;
+	return (
+		Object.keys(others).length === 0 &&
+		(concurrency === undefined ||
+			(Number.isSafeInteger(concurrency) && (concurrency as number) > 0))
+	);
+}
+
+/** What `jobsOf` reads of an application. */
+interface JobsSource {
+	readonly source: string;
+	readonly jobs: unknown;
+	readonly queues: unknown;
+	/** Its `delivery`, its own or inherited. */
+	readonly delivery: ApplicationDelivery | undefined;
+	readonly extended: readonly object[];
+	readonly useCases: Iterable<Registered>;
+	readonly commands: Iterable<Registered>;
+}
+
+/**
+ * The `jobs` and `queues` of an application: those of the applications it
+ * extends, then its own, checked. Refused: a job without a `delivery`, one
+ * whose run or queue is not there, one whose input would be stored in clear
+ * while it is sensitive, and one whose context is missing a key.
+ */
+export function jobsOf(given: JobsSource): ApplicationJobs {
+	const { source, delivery, extended } = given;
+	const invalid = (reason: string): never => {
+		throw new InvalidApplicationDeclaration({ source, details: { reason } });
+	};
+	const useCases = new Map(
+		[...given.useCases].map(({ name, value }) => [
+			name,
+			value as AnyUseCaseClass,
+		]),
+	);
+	const commands = new Map(
+		[...given.commands].map(({ name, value }) => [name, value as AnyCommand]),
+	);
+
+	const jobs = new Map<string, Job>();
+	const queues = new Map<string, Queue>();
+	const addJob = (job: Job) => {
+		const other = jobs.get(job.name);
+		if (other === job) return;
+		if (other !== undefined) {
+			throw new ApplicationConflict({
+				source,
+				details: {
+					reason: `The job "${job.name}" is declared twice, by "${other.from}" and by "${job.from}".`,
+					origins: [other.from, job.from],
+					declarations: [`job ${job.name}`, `job ${job.name}`],
+				},
+			});
+		}
+		jobs.set(job.name, job);
+	};
+	for (const application of extended) {
+		const inherited = jobSettings.get(application);
+		for (const [name, queue] of inherited?.queues ?? []) {
+			queues.set(name, queue);
+		}
+		for (const job of inherited?.jobs.values() ?? []) addJob(job);
+	}
+
+	if (given.queues !== undefined) {
+		if (!isObject(given.queues)) {
+			invalid(
+				"Expected `queues` to be settings by name, e.g. { emails: { concurrency: 5 } }.",
+			);
+		}
+		if (delivery === undefined) {
+			invalid(
+				"`queues` hold deliveries: declare where they are stored with applicationOf({ delivery: { repository } }).",
+			);
+		}
+		// Of this application only: those of an inherited `delivery` are tuned here.
+		const beside = delivery?.from === source ? delivery.queues : undefined;
+		for (const [name, queue] of Object.entries(given.queues as object)) {
+			if (name === "") invalid("Expected `queues` to have no empty name.");
+			if (!isQueue(queue)) {
+				return invalid(
+					`Expected queues.${name} to be { concurrency? }, a whole number of at least 1.`,
+				);
+			}
+			const other =
+				beside !== undefined && Object.hasOwn(beside, name)
+					? beside[name]
+					: undefined;
+			if (other !== undefined && other.concurrency !== queue.concurrency) {
+				invalid(
+					`The queue "${name}" is declared in \`queues\` and in \`delivery.queues\` with another concurrency: keep one.`,
+				);
+			}
+			queues.set(name, { from: source, settings: Object.freeze({ ...queue }) });
+		}
+	}
+	const top = Object.fromEntries(
+		[...queues].map(([name, { settings }]) => [name, settings]),
+	);
+	// What the application says itself wins over what it inherits.
+	const settings: Readonly<Record<string, QueueSettings>> =
+		delivery === undefined
+			? top
+			: delivery.from === source
+				? { ...top, ...delivery.queues }
+				: { ...delivery.queues, ...top };
+
+	const declare = (name: string, value: unknown): Job => {
+		const at = `jobs.${name}`;
+		if (!JOB_NAME.test(name)) {
+			invalid(`Expected the job name "${name}" to be an identifier.`);
+		}
+		// The keys of its jobs would be those of the ticks of schedules.
+		if (name === "schedule") {
+			invalid('A job cannot be named "schedule": rename it.');
+		}
+		if (
+			!isObject(value) ||
+			Object.keys(value).some((key) => !JOB_KEYS.includes(key))
+		) {
+			return invalid(
+				`Expected ${at} to be { run, queue?, maxAttempts?, lease?, backoff?, context? }.`,
+			);
+		}
+		const job = value as unknown as JobSettings;
+		const { run, queue = "default" } = job;
+		const target = targetOf(at, run);
+		if (
+			typeof queue !== "string" ||
+			!(OWN_QUEUES.includes(queue) || Object.hasOwn(settings, queue))
+		) {
+			throw new UnregisteredApplicationReference({
+				source,
+				details: {
+					holder: `job "${name}"`,
+					reference: `the queue "${String(queue)}"`,
+				},
+			});
+		}
+		const secret = sensitivePathOf(target.useCase.blueprint);
+		if (secret !== undefined) {
+			invalid(
+				`${at} runs "${target.ref}", whose input has the sensitive key "${secret}": the input of a job is stored in clear. Give it the id of what holds the value.`,
+			);
+		}
+		const context = contextOf(at, target, job.context);
+		return Object.freeze({
+			name,
+			from: source,
+			queue,
+			useCase: target.useCase,
+			...(target.operation === undefined
+				? {}
+				: { operation: target.operation }),
+			context,
+			attempts: attemptsOf(at, job),
+			settings: Object.freeze({
+				run: target.ref,
+				...(job.queue === undefined ? {} : { queue: job.queue }),
+				...(job.maxAttempts === undefined
+					? {}
+					: { maxAttempts: job.maxAttempts }),
+				...(job.lease === undefined ? {} : { lease: { ...job.lease } }),
+				...(job.backoff === undefined
+					? {}
+					: { backoff: structuredClone(job.backoff) }),
+				...(job.context === undefined
+					? {}
+					: { context: context as JobDescription["context"] & object }),
+			}),
+		});
+	};
+
+	/** What `run` names, with the name `describe` gives it. */
+	const targetOf = (
+		at: string,
+		run: unknown,
+	): Pick<Job, "useCase" | "operation"> & { readonly ref: string } => {
+		const unregistered = (reference: string): never => {
+			throw new UnregisteredApplicationReference({
+				source,
+				details: { holder: at, reference },
+			});
+		};
+		if (isUseCaseClass(run)) {
+			for (const [ref, useCase] of useCases) {
+				if (useCase === run) return { useCase, ref };
+			}
+			return unregistered(`use case "${run.useCaseName}"`);
+		}
+		const dot = typeof run === "string" ? run.indexOf(".") : -1;
+		if (dot < 1) {
+			return invalid(
+				`Expected ${at}.run to be a use case class, or "<Command>.<operation>".`,
+			);
+		}
+		const ref = run as string;
+		const command = commands.get(ref.slice(0, dot));
+		const name = ref.slice(dot + 1);
+		const useCase =
+			command !== undefined && Object.hasOwn(command.useCases, name)
+				? command.useCases[name]
+				: undefined;
+		if (command === undefined || useCase === undefined) {
+			return unregistered(`the operation "${ref}"`);
+		}
+		return {
+			useCase: useCase as AnyUseCaseClass,
+			operation: { command, name },
+			ref,
+		};
+	};
+
+	/** The context of `target`, checked: a job has no user to give it. */
+	const contextOf = (
+		at: string,
+		{
+			useCase,
+			operation,
+			ref,
+		}: Pick<Job, "useCase" | "operation"> & { readonly ref: string },
+		declared: unknown,
+	): JsonValue | undefined => {
+		const blueprint = operation?.command.context ?? useCase.context;
+		if (blueprint === undefined) {
+			if (declared !== undefined) {
+				invalid(`${at}.context is not used: "${ref}" declares no context.`);
+			}
+			return undefined;
+		}
+		const context = frozenJson(declared ?? {}, `${at}.context`, invalid);
+		// `describe` gives the context as it was declared.
+		const secret = isObject(context)
+			? sensitivePathOf(blueprint, Object.keys(context))
+			: undefined;
+		if (secret !== undefined) {
+			invalid(
+				`${at}.context gives the sensitive key "${secret}", which app.describe() would show.`,
+			);
+		}
+		const check = (
+			checked: {
+				safeParse(value: unknown): { readonly issues?: readonly Issue[] };
+			},
+			value: unknown,
+		) => {
+			const { issues } = checked.safeParse(value);
+			if (issues === undefined) return;
+			invalid(
+				`${at} runs "${ref}", whose context has no user to come from: give it in ${at}.context${issuesSummaryOf(issues)}`,
+			);
+		};
+		check(blueprint as never, context);
+		// What the command hands its use case: the keys both declare.
+		if (operation?.command.context !== undefined && useCase.context) {
+			check(
+				useCase.context as never,
+				Object.fromEntries(
+					Object.entries(context as object).filter(([key]) =>
+						Object.hasOwn(useCase.context?.properties ?? {}, key),
+					),
+				),
+			);
+		}
+		return context;
+	};
+
+	/** `maxAttempts`, `lease` and `backoff` of `job`, in milliseconds. */
+	const attemptsOf = (at: string, job: JobSettings): Job["attempts"] => {
+		const { maxAttempts = DEFAULT_ATTEMPTS.maxAttempts } = job;
+		if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) {
+			invalid(`Expected ${at}.maxAttempts to be a whole number of at least 1.`);
+		}
+		const duration = (key: string, value: unknown): number => {
+			const ms = millisecondsOf(value);
+			return ms === undefined || ms < 1
+				? invalid(
+						`Expected ${at}.${key} to be a duration, e.g. { minutes: 5 }.`,
+					)
+				: ms;
+		};
+		const lease =
+			job.lease === undefined
+				? DEFAULT_ATTEMPTS.lease
+				: duration("lease", job.lease);
+		if (job.backoff === undefined)
+			return { ...DEFAULT_ATTEMPTS, maxAttempts, lease };
+		if (
+			!isObject(job.backoff) ||
+			Object.keys(job.backoff).some(
+				(key) => !["first", "factor", "max"].includes(key),
+			)
+		) {
+			invalid(`Expected ${at}.backoff to be { first?, factor?, max? }.`);
+		}
+		const { factor = 2 } = job.backoff;
+		if (!Number.isFinite(factor) || factor < 1) {
+			invalid(`Expected ${at}.backoff.factor to be a number of at least 1.`);
+		}
+		const first =
+			job.backoff.first === undefined
+				? 10_000
+				: duration("backoff.first", job.backoff.first);
+		const max =
+			job.backoff.max === undefined
+				? Math.max(first, 3_600_000)
+				: duration("backoff.max", job.backoff.max);
+		return { maxAttempts, lease, backoff: backoffOf({ first, factor, max }) };
+	};
+
+	if (given.jobs !== undefined) {
+		if (!isObject(given.jobs)) {
+			invalid(
+				"Expected `jobs` to be jobs by name, e.g. { sendReceipt: { run: SendReceipt } }.",
+			);
+		}
+		const declared = Object.entries(given.jobs as object);
+		if (declared.length > 0 && delivery === undefined) {
+			invalid(
+				"`jobs` are stored deliveries: declare where with applicationOf({ delivery: { repository } }).",
+			);
+		}
+		for (const [name, value] of declared) addJob(declare(name, value));
+	}
+
+	for (const [name, useCase] of useCases) checkUse(source, name, useCase, jobs);
+	return { jobs, queues, settings };
+}
+
+/** The steps of `UseCase` that enqueue, with their index. */
+function enqueueStepsOf(UseCase: unknown): (readonly [number, string])[] {
+	return [...(interpretedStepsOf(UseCase) ?? []).entries()]
+		.filter(([, step]) => Object.hasOwn(step, "enqueue"))
+		.map(([index, step]) => [index, step.enqueue as string]);
+}
+
+/** Refuses a use case that enqueues a job which is not in `jobs`, or runs another use case. */
+function checkUse(
+	source: string,
+	name: string,
+	UseCase: AnyUseCaseClass,
+	jobs: ReadonlyMap<string, Job>,
+): void {
+	for (const [key, dependency] of Object.entries(UseCase.dependencies)) {
+		if (!isJobReference(dependency)) continue;
+		const job = jobs.get(dependency.name);
+		if (job === undefined) {
+			throw new UnregisteredUseCaseDependency({
+				source,
+				details: {
+					useCase: `"${name}"`,
+					dependency: `"${key}" (the job "${dependency.name}", not in its jobs)`,
+				},
+			});
+		}
+		if (job.useCase !== dependency.useCase) {
+			throw new InvalidApplicationDeclaration({
+				source,
+				details: {
+					reason: `The use case "${name}" expects the job "${job.name}" to run "${dependency.useCase.useCaseName}", and it runs "${job.useCase.useCaseName}".`,
+				},
+			});
+		}
+	}
+	for (const [index, job] of enqueueStepsOf(UseCase)) {
+		if (jobs.has(job)) continue;
+		throw new UnregisteredApplicationReference({
+			source,
+			details: {
+				holder: `step ${index} of use case "${name}"`,
+				reference: `the job "${job}"`,
+			},
+		});
+	}
+}
+
+/** Whether an operation of `command` may enqueue, itself or through a use case it runs. */
+export function enqueuesJobs(command: AnyCommand): boolean {
+	const seen = new Set<AnyUseCaseClass>();
+	const visit = (UseCase: AnyUseCaseClass): boolean => {
+		if (seen.has(UseCase)) return false;
+		seen.add(UseCase);
+		return (
+			enqueueStepsOf(UseCase).length > 0 ||
+			Object.values(UseCase.dependencies).some(
+				(dependency) =>
+					isJobReference(dependency) ||
+					(isUseCaseClass(dependency) && visit(dependency)),
+			)
+		);
+	};
+	return (Object.values(command.useCases) as AnyUseCaseClass[]).some(visit);
+}
+
+/** What `describe` gives of the jobs and the top level queues. */
+export function jobsDescriptionOf({ jobs, queues }: ApplicationJobs): {
+	readonly queues?: Readonly<Record<string, QueueDescription>>;
+	readonly jobs?: Readonly<Record<string, JobDescription>>;
+} {
+	return {
+		...(queues.size === 0
+			? {}
+			: {
+					queues: Object.fromEntries(
+						[...queues].map(([name, { from, settings }]) => [
+							name,
+							{ from, ...settings },
+						]),
+					),
+				}),
+		...(jobs.size === 0
+			? {}
+			: {
+					jobs: Object.fromEntries(
+						[...jobs].map(([name, { from, settings }]) => [
+							name,
+							{ from, ...structuredClone(settings) },
+						]),
+					),
+				}),
+	};
+}
+
+/** The last date of four digits, which is what a `dueAt` takes. */
+const MAX_DATE = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
+/** ISO 8601 with an offset: without one, the date depends on the machine. */
+const DATE_TIME =
+	/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i;
+
+/** The `dueAt` and the key `options` ask for; `fail` says what is wrong in them. */
+function optionsOf(
+	options: JobEnqueueOptions | undefined,
+	fail: (reason: string) => never,
+): { readonly dueAt?: string; readonly key?: string } {
+	if (options === undefined) return {};
+	if (
+		!isObject(options) ||
+		Object.keys(options).some((key) => !["delay", "at", "key"].includes(key))
+	) {
+		fail("Expected the options of a job to be { delay?, at?, key? }.");
+	}
+	const { delay, at, key } = options;
+	if (key !== undefined && (typeof key !== "string" || key === "")) {
+		fail("Expected the key of a job to be a non-empty string.");
+	}
+	if (delay !== undefined && at !== undefined) {
+		fail("A job takes a delay or a date (at), not both.");
+	}
+	let due: number | undefined;
+	if (delay !== undefined) {
+		const ms = millisecondsOf(delay);
+		due =
+			ms === undefined
+				? fail(
+						"Expected the delay of a job to be a duration, e.g. { minutes: 5 }.",
+					)
+				: currentTime() + ms;
+	}
+	if (at !== undefined) {
+		const time =
+			at instanceof Date
+				? at.getTime()
+				: typeof at === "string" && DATE_TIME.test(at)
+					? Date.parse(at)
+					: Number.NaN;
+		// A date that has passed is now: it does not go before what waits.
+		due = Number.isNaN(time)
+			? fail(
+					"Expected at to be a valid Date, or ISO 8601 text with an offset (2027-01-01T09:00:00Z).",
+				)
+			: Math.max(time, currentTime());
+	}
+	if (due !== undefined && !(due <= MAX_DATE)) {
+		fail("A job cannot wait past the year 9999.");
+	}
+	return {
+		...(due === undefined ? {} : { dueAt: new Date(due).toISOString() }),
+		...(key === undefined ? {} : { key }),
+	};
+}
+
+/** The jobs of an application, over its bound use cases, commands and deliveries. */
+export interface JobRunner {
+	/** `app.jobs`. */
+	readonly handles: Readonly<Record<string, JobHandle>>;
+	/** What the use cases it binds enqueue with. */
+	readonly enqueue: JobEnqueuer;
+	/**
+	 * Stores the job `name` with a `key` taken as it is (that of `enqueue` is
+	 * prefixed by the name of the job) and no transaction: what the ticks of
+	 * schedules are stored with.
+	 */
+	readonly enqueueOnce: (
+		name: string,
+		input: unknown,
+		key: string,
+	) => Promise<DeliveryReceipt>;
+	/**
+	 * `input` as a job stores it, once the blueprint of what it runs took it;
+	 * throws `InvalidUseCaseInput` otherwise.
+	 */
+	readonly payloadOf: (name: string, input: unknown) => JsonValue;
+	/** What runs the deliveries of the job `name`. */
+	readonly targetOf: (name: string) => DeliveryTarget | undefined;
+}
+
+/** What `jobRunnerOf` takes. */
+interface JobRunnerSettings {
+	readonly source: string;
+	readonly jobs: ReadonlyMap<string, Job>;
+	/** The repository of `delivery`, as the application bound it. */
+	readonly repository: DeliveryRepository;
+	readonly runtime: RuntimeServices | undefined;
+	/** The bound version of a registered use case, or command. */
+	readonly boundUseCase: (useCase: AnyUseCaseClass) => AnyUseCaseClass;
+	readonly boundCommand: (command: AnyCommand) => AnyCommand;
+}
+
+/** Stores and runs the jobs of an application. */
+export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
+	const { source, jobs, repository, runtime } = settings;
+	const fail = (reason: string): never => {
+		throw new InvalidDeliveryRequest({ source, details: { reason } });
+	};
+	const jobOf = (name: string): Job =>
+		jobs.get(name) ??
+		fail(`No job "${name}": expected ${[...jobs.keys()].join(", ")}.`);
+
+	const payloadOf = (job: Job, input: unknown): JsonValue => {
+		let payload: JsonValue;
+		try {
+			// What the job reads when it runs, so that what is checked is that.
+			payload = storedJsonOf(input ?? {});
+		} catch (cause) {
+			throw new InvalidDeliveryRequest({
+				source,
+				details: {
+					reason: `The input of the job "${job.name}" cannot be stored as JSON.`,
+				},
+				cause,
+			});
+		}
+		const { issues } = job.useCase.blueprint.safeParse(payload as never);
+		if (issues) invalidUseCaseValue(issues, job.useCase.useCaseName, "input");
+		return payload;
+	};
+
+	const store = async (
+		job: Job,
+		payload: JsonValue,
+		{ dueAt, key }: { readonly dueAt?: string; readonly key?: string },
+		scope: ExecutionScope | undefined,
+	): Promise<DeliveryReceipt> => {
+		const [receipt] = await deliveryWriterOf(repository, scope).write([
+			{
+				kind: "job",
+				queue: job.queue,
+				target: job.name,
+				payload,
+				...(dueAt === undefined ? {} : { dueAt }),
+				...(key === undefined ? {} : { key }),
+			},
+		]);
+		return Object.freeze(receipt as DeliveryReceipt);
+	};
+
+	const enqueue: JobEnqueuer = async (name, input, options, scope) => {
+		const job = jobOf(name);
+		const { key, ...when } = optionsOf(options, fail);
+		return store(
+			job,
+			payloadOf(job, input),
+			{ ...when, ...(key === undefined ? {} : { key: `${name}:${key}` }) },
+			scope,
+		);
+	};
+	const inRuntime = <Value>(run: () => Value): Value =>
+		runtime === undefined ? run() : withApplicationRuntime(runtime, run);
+
+	const run = async (
+		job: Job,
+		payload: JsonValue,
+		delivery: { readonly id: string; readonly attempt: number },
+	): Promise<void> => {
+		const { issues } = job.useCase.blueprint.safeParse(payload as never);
+		if (issues) {
+			throw new DeliveryRejected({
+				source: job.name,
+				details: {
+					reason: `The stored input no longer fits "${job.settings.run}"${issuesSummaryOf(issues)}`,
+				},
+			});
+		}
+		const { operation, context } = job;
+		if (operation !== undefined) {
+			await settings.boundCommand(operation.command).run(
+				operation.name,
+				payload as never,
+				{
+					...(context === undefined ? {} : { context }),
+					[CurrentDeliveryKey]: delivery,
+				} as never,
+			);
+			return;
+		}
+		const Bound = settings.boundUseCase(job.useCase);
+		const scope: ExecutionScope = { providers: new Map(), delivery };
+		await new Bound(payload, { context, [ScopeKey]: scope }).execute();
+	};
+
+	return {
+		handles: Object.freeze(
+			Object.fromEntries(
+				[...jobs.keys()].map((name) => [
+					name,
+					Object.freeze({
+						enqueue: (input?: unknown, options?: JobEnqueueOptions) =>
+							inRuntime(() => enqueue(name, input, options, undefined)),
+					}),
+				]),
+			),
+		),
+		enqueue,
+		enqueueOnce: async (name, input, key) => {
+			const job = jobOf(name);
+			return store(job, payloadOf(job, input), { key }, undefined);
+		},
+		payloadOf: (name, input) => payloadOf(jobOf(name), input),
+		targetOf: (name) => {
+			const job = jobs.get(name);
+			return job === undefined
+				? undefined
+				: {
+						...job.attempts,
+						handle: ({ id, attempt, payload }) =>
+							run(job, payload, Object.freeze({ id, attempt })),
+					};
+		},
+	};
+}

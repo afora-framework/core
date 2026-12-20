@@ -172,6 +172,19 @@ export type UseCaseStep<
 			readonly as?: string;
 	  }
 	| {
+			/** The name of a job of the application: stored, and run later. */
+			readonly enqueue: string;
+			readonly input: StepValue;
+			/** How long it waits: `{ minutes: 5 }`. Not with `at`. */
+			readonly delay?: StepValue;
+			/** When it may run: a date with its offset. Not with `delay`. */
+			readonly at?: StepValue;
+			/** Stores it once: not again while one of the same key is stored. */
+			readonly key?: StepValue;
+			/** Binds `{ id, stored }`. */
+			readonly as?: string;
+	  }
+	| {
 			readonly run: string;
 			// biome-ignore lint/suspicious/noExplicitAny: any function, validated at execution
 			readonly fn: (...args: any[]) => unknown;
@@ -241,6 +254,14 @@ export type UseCaseStepDescription =
 			readonly as?: string;
 	  }
 	| { readonly call: string; readonly input: StepValue; readonly as?: string }
+	| {
+			readonly enqueue: string;
+			readonly input: StepValue;
+			readonly delay?: StepValue;
+			readonly at?: StepValue;
+			readonly key?: StepValue;
+			readonly as?: string;
+	  }
 	| {
 			readonly run: string;
 			readonly fn: { readonly kind: "opaque" };

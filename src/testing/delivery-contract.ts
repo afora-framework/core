@@ -1,6 +1,9 @@
+import { applicationOf } from "../core/application/application";
 import { DEFAULT_ATTEMPTS } from "../core/delivery/backoff";
+import { CurrentDelivery } from "../core/delivery/current";
 import { deliveryEngineOf } from "../core/delivery/engine";
 import { DeliveryRejected } from "../core/delivery/exceptions";
+import { jobOf } from "../core/delivery/job";
 import type {
 	DeliveryDraft,
 	DeliveryMessage,
@@ -14,7 +17,10 @@ import { deliveryWriterOf } from "../core/delivery/write";
 import type { LogFields, LogLevel } from "../core/logger/logger";
 import type { IRepositoryProvider } from "../core/repository/types/repository.interface";
 import { withRuntime } from "../core/runtime-scope";
-import { deliveriesOf } from "../std/delivery";
+import { useCaseOf } from "../core/use-case/use-case";
+import { blueprintOf } from "../std/blueprint";
+import { commandOf } from "../std/command";
+import { Delivery, deliveriesOf } from "../std/delivery";
 import { manualClock } from "./clock";
 import type { ContractRunner } from "./provider-contract";
 
@@ -86,6 +92,67 @@ async function failure(promise: Promise<unknown>): Promise<unknown> {
 		return error;
 	}
 	return undefined;
+}
+
+/**
+ * An application over `provider` with a job, `mail`, that `handle` runs, and
+ * a command that enqueues it, in a transaction when `transaction`.
+ */
+function mailApplication(
+	provider: IRepositoryProvider,
+	transaction: boolean,
+	handle: (run: { readonly to: string; readonly id?: string }) => void,
+) {
+	const Deliveries = deliveriesOf();
+	const Address = blueprintOf((ctx) => ({ to: ctx.string }));
+	const Nothing = blueprintOf(() => ({}));
+	class Mail extends useCaseOf({
+		name: "Mail",
+		blueprint: Address,
+		response: Nothing,
+		dependencies: { delivery: CurrentDelivery },
+	}) {
+		async execute({ delivery } = this.dependencies) {
+			handle({ to: this.input.to, ...delivery });
+			return {};
+		}
+	}
+	class Ask extends useCaseOf({
+		name: "Ask",
+		blueprint: blueprintOf((ctx) => ({
+			to: ctx.string,
+			fails: ctx.boolean,
+		})),
+		response: blueprintOf((ctx) => ({ stored: ctx.boolean })),
+		dependencies: { mail: jobOf("mail", Mail) },
+	}) {
+		async execute({ mail } = this.dependencies) {
+			const { to, fails } = this.input;
+			const { stored } = await mail.enqueue({ to }, { key: to });
+			if (fails) throw new Error("rolled back");
+			return { stored };
+		}
+	}
+	return applicationOf({
+		name: "contract",
+		provider,
+		entities: { Delivery },
+		repositories: { Deliveries },
+		useCases: { Mail },
+		commands: {
+			Mails: commandOf({ name: "Mails", useCases: { ask: Ask }, transaction }),
+		},
+		delivery: { repository: Deliveries },
+		queues: { mails: { concurrency: 2 } },
+		jobs: {
+			mail: {
+				run: Mail,
+				queue: "mails",
+				maxAttempts: 2,
+				backoff: { first: { seconds: 1 } },
+			},
+		},
+	});
 }
 
 /**
@@ -1125,6 +1192,57 @@ export function deliveryContract(
 				]),
 			).toEqual([true, false, true]);
 			expect((await engineOf(() => {}).drain()).done).toBe(3);
+		});
+
+		it("runs a job with the input it was given, again after a failure, and keeps the dead one with its key (#486)", async ({
+			provider,
+			rowOf,
+			clock,
+		}) => {
+			const runs: object[] = [];
+			const app = mailApplication(provider, false, (run) => {
+				runs.push(run);
+				if (run.to === "down") throw new Error("no route");
+			});
+			const { mail } = app.jobs;
+			const up = await mail.enqueue({ to: "up" });
+			expect((await app.deliveries.drain()).done).toBe(1);
+			expect(runs).toEqual([{ to: "up", id: up.id, attempt: 1 }]);
+
+			const down = await mail.enqueue({ to: "down" }, { key: "down" });
+			expect((await app.deliveries.drain()).failed).toBe(1);
+			clock.advance(1000);
+			expect((await app.deliveries.drain()).dead).toBe(1);
+			expect((await rowOf(down.id))?.attempts).toBe(2);
+			expect(await mail.enqueue({ to: "down" }, { key: "down" })).toEqual({
+				id: down.id,
+				stored: false,
+			});
+			await app.deliveries.discard(down.id);
+			await app.deliveries.drain();
+			expect((await mail.enqueue({ to: "down" }, { key: "down" })).stored).toBe(
+				true,
+			);
+		});
+
+		it("with transactions, a command that rolls back leaves no job, and a repeated key does not undo it (#486)", async ({
+			provider,
+		}) => {
+			const enabled =
+				options.transactions ?? provider.capabilities?.transactions;
+			if (enabled !== true || provider.transaction === undefined) return;
+			const sent: string[] = [];
+			const app = mailApplication(provider, true, ({ to }) => {
+				sent.push(to);
+			});
+			const ask = (fails: boolean) =>
+				app.commands.Mails.run("ask", { to: "ana", fails });
+			expect((await failure(ask(true))) instanceof Error).toBe(true);
+			expect((await app.deliveries.drain()).done).toBe(0);
+			expect(await ask(false)).toEqual({ stored: true });
+			expect(await ask(false)).toEqual({ stored: false });
+			expect((await app.deliveries.drain()).done).toBe(1);
+			expect(sent).toEqual(["ana"]);
 		});
 	});
 }

@@ -421,8 +421,8 @@ function declareCommand<
 	const providerOfCall = (): IRepositoryProvider | undefined => {
 		if (!transaction) return undefined;
 		if (resolved === undefined) {
-			const deliveries =
-				inTransaction === undefined ? undefined : boundDeliveries(command);
+			// Those of its event policy, or of the jobs its use cases enqueue.
+			const deliveries = boundDeliveries(command);
 			if (inTransaction !== undefined && deliveries === undefined) {
 				invalid(
 					`The event policy ${(events as { readonly name: string }).name} stores deliveries: run the command of an application that declares delivery (applicationOf({ delivery })).`,

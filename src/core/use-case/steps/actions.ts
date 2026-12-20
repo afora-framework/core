@@ -1,8 +1,10 @@
 import { isRecordClass } from "../../blueprint/record-field";
 import type { AnyBlueprint } from "../../blueprint/types/blueprint.interface";
+import type { JobEnqueueOptions } from "../../delivery/job";
 import type { Issue } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
+import type { StepHost } from "./host";
 
 /** A step as `useCaseOf` checked it. */
 export type Step = Readonly<Record<string, unknown>>;
@@ -105,6 +107,8 @@ export interface StepFrame {
 	readonly dependencies: Readonly<Record<string, unknown>>;
 	/** The value of a reference, a literal or a mapping, in the scope of the step. */
 	readonly value: (raw: unknown) => unknown;
+	/** What an `enqueue` step stores a job with (see `stepHostOf`). */
+	readonly enqueue: StepHost["enqueue"] | undefined;
 }
 
 /**
@@ -115,7 +119,7 @@ export interface StepFrame {
 export async function runStep(
 	step: Step,
 	index: number,
-	{ useCaseName, context, dependencies, value }: StepFrame,
+	{ useCaseName, context, dependencies, value, enqueue }: StepFrame,
 ): Promise<{ readonly result: unknown }> {
 	const invalid = (
 		reason: string,
@@ -239,6 +243,30 @@ export async function runStep(
 	if (Object.hasOwn(step, "call")) {
 		const child = dependencies[step.call as string] as Method;
 		return { result: await child(value(step.input)) };
+	}
+	if (Object.hasOwn(step, "enqueue")) {
+		const given = (field: "delay" | "at" | "key"): unknown => {
+			if (step[field] === undefined) return undefined;
+			const resolved = value(step[field]);
+			// A key that is not there would store the job twice.
+			if (resolved === undefined || resolved === null || resolved === "") {
+				invalid(`enqueue.${field} resolved to nothing.`);
+			}
+			return resolved;
+		};
+		const key = given("key");
+		const options = {
+			delay: given("delay"),
+			at: given("at"),
+			key: typeof key === "number" ? String(key) : key,
+		} as JobEnqueueOptions;
+		return {
+			result: await (enqueue as StepHost["enqueue"])(
+				step.enqueue as string,
+				value(step.input),
+				options,
+			),
+		};
 	}
 	if (Object.hasOwn(step, "run")) {
 		const fn = step.fn as Method;

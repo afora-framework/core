@@ -49,6 +49,10 @@ const SHAPES = {
 	delete: { required: ["delete", "value"], optional: ["as"] },
 	restore: { required: ["restore", "value"], optional: ["as"] },
 	call: { required: ["call", "input"], optional: ["as"] },
+	enqueue: {
+		required: ["enqueue", "input"],
+		optional: ["delay", "at", "key", "as"],
+	},
 	run: { required: ["run", "fn"], optional: ["args", "params", "as"] },
 	return: { required: ["return"], optional: [] },
 } as const;
@@ -77,6 +81,9 @@ const COMPARE_KINDS = new Set([
 	"atLeast",
 	"greaterThan",
 ]);
+/** What `$delivery` holds. */
+const DELIVERY_KEYS = new Set(["id", "attempt"]);
+const DURATION_UNITS = new Set(["days", "hours", "minutes", "seconds"]);
 const READ_ACTION =
 	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|count)$/;
 const WRITE_ACTIONS = new Set([
@@ -245,6 +252,17 @@ export function validateSteps(
 		}
 		if (RESERVED_NAMES.includes(root)) {
 			fail(index, "invalid_reference", `"${root}" is reserved.`);
+			return;
+		}
+		// The delivery the call runs for, unless an earlier step binds the name.
+		if (root === "delivery" && !bound.has(root)) {
+			if (path.length !== 1 || !DELIVERY_KEYS.has(firstKey as string)) {
+				fail(
+					index,
+					"unknown_key",
+					`"${text}" must be $delivery.id or $delivery.attempt.`,
+				);
+			}
 			return;
 		}
 		if (!bound.has(root)) {
@@ -506,6 +524,39 @@ export function validateSteps(
 					);
 				}
 				checkValue(index, record.input, "input");
+				break;
+			}
+			case "enqueue": {
+				if (typeof record.enqueue !== "string" || record.enqueue === "") {
+					fail(index, "invalid_step", "enqueue must be the name of a job.");
+				}
+				if (record.delay !== undefined && record.at !== undefined) {
+					fail(
+						index,
+						"invalid_step",
+						"enqueue takes a delay or a date (at), not both.",
+					);
+				}
+				const { delay } = record;
+				if (
+					delay !== undefined &&
+					!(typeof delay === "string" && delay.startsWith("$")) &&
+					!(
+						isPlain(delay) &&
+						Object.keys(delay).every((unit) => DURATION_UNITS.has(unit))
+					)
+				) {
+					fail(
+						index,
+						"invalid_step",
+						'enqueue.delay must be a duration, e.g. { "minutes": 5 }, or a reference.',
+					);
+				}
+				for (const field of ["input", "delay", "at", "key"]) {
+					if (record[field] !== undefined) {
+						checkValue(index, record[field], field);
+					}
+				}
 				break;
 			}
 			case "run": {
