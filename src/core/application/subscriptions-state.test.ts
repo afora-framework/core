@@ -16,6 +16,7 @@ import {
 	publishEvents,
 	recordOf,
 	repositoryOf,
+	TenantMismatch,
 	useCaseOf,
 } from "../../index";
 import { Delivery, deliveriesOf } from "../../std/delivery";
@@ -346,6 +347,199 @@ describe("what is stored with an event (#202)", () => {
 	});
 });
 
+describe("the tenant of a stored event (#202)", () => {
+	const ScopedSales = repositoryOf({
+		entity: Sale,
+		actions: ["create", "update", "count"],
+		scope: { key: "shopId", context: "shopId" },
+	});
+	const response = blueprintOf(() => ({ sale: Sale }));
+	const context = blueprintOf((ctx) => ({ shopId: ctx.string }));
+	const policies = {
+		subscriptions: {
+			events: undefined,
+			subscriptions: { noteOnPaid: onPaid },
+		},
+		outboxEvents: {
+			events: outboxEvents({ publisher: "broker", topic: "sales" }),
+			subscriptions: {},
+		},
+		nothing: { events: undefined, subscriptions: {} },
+	};
+
+	/** A call of the shop `north` that runs `act`, itself or in a use case it calls. */
+	function north(
+		act: (sales: Writes) => Promise<Sale>,
+		policy: keyof typeof policies,
+		{ outer = false, repository = ScopedSales as unknown as typeof Sales } = {},
+	) {
+		class Sell extends useCaseOf({
+			name: "Sell",
+			blueprint: nothing,
+			response,
+			context,
+			dependencies: { sales: repository },
+		}) {
+			override async execute({ sales = this.dependencies.sales } = {}) {
+				return { sale: await act(sales as unknown as Writes) };
+			}
+		}
+		/** Raises the event itself, with no repository of its own. */
+		class Outer extends useCaseOf({
+			name: "Outer",
+			blueprint: nothing,
+			response,
+			context,
+			dependencies: { sell: Sell },
+		}) {
+			override async execute({ sell = this.dependencies.sell } = {}) {
+				const { sale } = await sell({});
+				const own = sale as Sale;
+				own.change.shopId("south");
+				own.paid();
+				return { sale: own };
+			}
+		}
+		class Keep extends useCaseOf({
+			name: "Keep",
+			blueprint: blueprintOf((ctx) => ({ status: ctx.string })),
+			response: done,
+			context,
+		}) {
+			override async execute() {
+				return { done: true };
+			}
+		}
+		const { events, subscriptions } = policies[policy];
+		const App = applicationOf({
+			name: "north",
+			provider: inMemoryProvider(),
+			records: { Home },
+			entities: { Sale, Delivery },
+			repositories: { Sales: repository, Deliveries },
+			useCases: { Sell },
+			commands: {
+				Till: commandOf({
+					name: "Till",
+					useCases: { sell: outer ? Outer : Sell },
+					transaction: true,
+					...(events === undefined ? {} : { events }),
+				}),
+				Desk: commandOf({ name: "Desk", useCases: { keep: Keep } }),
+			},
+			publishers: { broker: memoryPublisher() },
+			delivery: { repository: Deliveries },
+			subscriptions: subscriptions as Record<string, SubscriptionSettings>,
+		} as never) as unknown as {
+			commands: {
+				Till: { run(op: string, input: object, o: object): Promise<unknown> };
+			};
+			repositories: {
+				Deliveries: { findMany(query: object): Promise<unknown[]> };
+			};
+		};
+		const run = () =>
+			App.commands.Till.run("sell", {}, { context: { shopId: "north" } });
+		const deliveries = async () =>
+			(
+				await Promise.all(
+					["default", "events"].map((queue) =>
+						App.repositories.Deliveries.findMany({
+							where: { queue, status: "pending" },
+						}),
+					),
+				)
+			).flat().length;
+		return { run, deliveries };
+	}
+
+	const moved = {
+		"a change while the create is pending": async (sales: Writes) => {
+			const sale = new Sale(given);
+			sale.paid();
+			const pending = sales.create(sale);
+			await 0;
+			sale.change.shopId("south");
+			await pending;
+			return new Sale(given);
+		},
+		"a change while the update is pending": async (sales: Writes) => {
+			const sale = new Sale(given);
+			await sales.create(sale);
+			sale.paid();
+			const pending = sales.update(sale);
+			await 0;
+			sale.change.shopId("south");
+			await pending;
+			return new Sale(given);
+		},
+		"a change after the write, on the entity it returns": async (
+			sales: Writes,
+		) => {
+			const sale = new Sale(given);
+			await sales.create(sale);
+			sale.change.shopId("south");
+			sale.paid();
+			return sale;
+		},
+		"a change whose error the use case catches": async (sales: Writes) => {
+			const sale = new Sale(given);
+			sale.paid();
+			const pending = sales.create(sale);
+			await 0;
+			sale.change.shopId("south");
+			try {
+				await pending;
+			} catch {}
+			return new Sale(given);
+		},
+	};
+	const stay = async (sales: Writes) => {
+		const sale = new Sale(given);
+		sale.paid();
+		return sales.create(sale);
+	};
+
+	for (const policy of ["subscriptions", "outboxEvents"] as const) {
+		for (const [name, act] of Object.entries(moved)) {
+			test(`${policy}: ${name} rolls the call back (#202)`, async () => {
+				const { run, deliveries } = north(act, policy);
+				const error = await run().then(
+					() => undefined,
+					(thrown: unknown) => thrown,
+				);
+				expect(error).toBeInstanceOf(TenantMismatch);
+				expect(await deliveries()).toBe(0);
+			});
+		}
+		test(`${policy}: so does one in a use case that only calls another (#202)`, async () => {
+			const { run, deliveries } = north(stay, policy, { outer: true });
+			await expect(run()).rejects.toThrow(TenantMismatch);
+			expect(await deliveries()).toBe(0);
+		});
+		test(`${policy}: the events of the tenant of the call are stored (#202)`, async () => {
+			const { run, deliveries } = north(stay, policy);
+			await run();
+			expect(await deliveries()).toBeGreaterThan(0);
+		});
+	}
+
+	test("a call that stores no event is left as it was (#202)", async () => {
+		const act = moved["a change after the write, on the entity it returns"];
+		const { run } = north(act, "nothing");
+		expect(await run()).toBeDefined();
+	});
+
+	test("an unscoped repository does not say the tenant (#202)", async () => {
+		const act = moved["a change after the write, on the entity it returns"];
+		const { run, deliveries } = north(act, "subscriptions", {
+			repository: Sales,
+		});
+		await run();
+		expect(await deliveries()).toBe(1);
+	});
+});
+
 describe("a delivery that cannot be stored after the commit (#202)", () => {
 	const whispers = async (sales: Writes) => {
 		const sale = new Sale(given);
@@ -439,6 +633,94 @@ describe("a value the event may not have (#202)", () => {
 	test("a key the event always has is taken (#202)", () => {
 		expect(declare({ input: { status: "$event.home.city" } })).not.toThrow();
 		expect(declare({ input: { status: "$event.createdAt" } })).not.toThrow();
+	});
+});
+
+describe("the dates of an event only a change or a delete raises (#202)", () => {
+	class Bill extends entityOf(
+		blueprintOf((ctx) => ({ status: ctx.string })),
+		{
+			change: ["status"],
+			onCreate: () => Mixed,
+			onUpdate: () => [Changed, Mixed, Told],
+			onDelete: () => Gone,
+			emits: () => Told,
+		},
+	) {}
+	const Changed: EventDefinition = eventOf("changed", Bill);
+	const Gone: EventDefinition = eventOf("gone", Bill);
+	const Mixed: EventDefinition = eventOf("mixed", Bill);
+	const Told: EventDefinition = eventOf("told", Bill);
+	const Bills = repositoryOf({
+		entity: Bill,
+		actions: ["create", "update", "delete"],
+	});
+	const at: string[] = [];
+	class Mark extends useCaseOf({
+		name: "Mark",
+		blueprint: blueprintOf((ctx) => ({ at: ctx.string })),
+		response: done,
+	}) {
+		override async execute() {
+			at.push(this.input.at);
+			return { done: true };
+		}
+	}
+	class Work extends useCaseOf({
+		name: "Work",
+		blueprint: nothing,
+		response: done,
+		dependencies: { bills: Bills },
+	}) {
+		override async execute({ bills = this.dependencies.bills } = {}) {
+			const bill = await bills.create({ status: "open" });
+			bill.change.status("paid");
+			await bills.update(bill);
+			await bills.delete(bill);
+			return { done: true };
+		}
+	}
+	const declare = (event: string, key: string) =>
+		applicationOf({
+			name: "bills",
+			provider: inMemoryProvider(),
+			entities: { Bill, Delivery },
+			repositories: { Bills, Deliveries },
+			commands: {
+				Work: commandOf({
+					name: "Work",
+					useCases: { work: Work },
+					transaction: true,
+				}),
+				Desk: commandOf({ name: "Desk", useCases: { mark: Mark } }),
+			},
+			delivery: { repository: Deliveries },
+			subscriptions: {
+				mark: {
+					on: `Bill.${event}`,
+					run: "Desk.mark",
+					input: { at: `$event.${key}` },
+				},
+			},
+		});
+
+	test.each([
+		["changed", "updatedAt"],
+		["gone", "deletedAt"],
+	])("%s takes %s, and the operation gets it (#202)", async (event, key) => {
+		at.length = 0;
+		const App = declare(event, key);
+		await App.commands.Work.run("work", {});
+		expect(await App.deliveries.drain()).toMatchObject({ done: 1, dead: 0 });
+		expect(at).toEqual([expect.stringMatching(/^\d{4}-/)]);
+	});
+	test.each([
+		["changed", "deletedAt"],
+		["gone", "updatedAt"],
+		["mixed", "updatedAt"],
+		["told", "updatedAt"],
+	])("%s does not take %s (#202)", (event, key) => {
+		expect(() => declare(event, key)).toThrow(/may not have/);
 	});
 });
 

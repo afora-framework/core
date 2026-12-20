@@ -376,11 +376,32 @@ function fieldsFor(
 	return "fields" in target ? target.fields : ofType(target.type);
 }
 
+/**
+ * The optional date that every event `name` of `entity` has: `updatedAt` when
+ * only a change raises it, and `deletedAt` when only a delete does.
+ */
+function dateOfEvent(
+	entity: Decl,
+	name: string | undefined,
+): string | undefined {
+	const raisedBy = Object.entries(eventListsOf(entity.spec.events)).flatMap(
+		([source, events]) =>
+			events.some((event) => event.name === name) ? [source] : [],
+	);
+	if (raisedBy.length !== 1) return undefined;
+	const dates: Readonly<Record<string, string>> = {
+		onUpdate: "updatedAt",
+		onDelete: "deletedAt",
+	};
+	return dates[raisedBy[0] as string];
+}
+
 /** The first reference in `value` to something the event may lack, where `field` requires it. */
 function lackingIn(
 	value: unknown,
 	field: Field | undefined,
 	entity: Decl,
+	event: string | undefined,
 	scope: Scope,
 	item = false,
 ): string | undefined {
@@ -390,6 +411,9 @@ function lackingIn(
 		const [first, ...rest] = reference?.path ?? [];
 		if (reference?.root !== "event" || first === undefined) return undefined;
 		if (!item && isOptional(field, scope)) return undefined;
+		if (rest.length === 0 && first === dateOfEvent(entity, event)) {
+			return undefined;
+		}
 		const places = rest.reduce(
 			(found, segment) => follow(found, segment, scope),
 			placeInDecl(entity, first, scope),
@@ -399,7 +423,7 @@ function lackingIn(
 	if (Array.isArray(value)) {
 		if (field.list === undefined || item) return undefined;
 		for (const each of value) {
-			const found = lackingIn(each, field, entity, scope, true);
+			const found = lackingIn(each, field, entity, event, scope, true);
 			if (found !== undefined) return found;
 		}
 		return undefined;
@@ -414,7 +438,7 @@ function lackingIn(
 	const fields = fieldsFor(field, value, scope) ?? {};
 	for (const [key, each] of Object.entries(value)) {
 		if (!Object.hasOwn(fields, key)) continue;
-		const found = lackingIn(each, fields[key], entity, scope);
+		const found = lackingIn(each, fields[key], entity, event, scope);
 		if (found !== undefined) return found;
 	}
 	return undefined;
@@ -438,7 +462,7 @@ function fieldsOfRef(value: unknown, scope: Scope): Fields | undefined {
  */
 function checkMapping(
 	what: "input" | "context",
-	{ name, spec }: Subscription,
+	{ name, spec, event }: Subscription,
 	entity: Decl | undefined,
 	fields: Fields | undefined,
 	scope: Scope,
@@ -472,7 +496,7 @@ function checkMapping(
 		const lacking =
 			entity === undefined
 				? undefined
-				: lackingIn(value, fields?.[key], entity, scope);
+				: lackingIn(value, fields?.[key], entity, event, scope);
 		if (lacking !== undefined) {
 			issues.push(
 				issue(

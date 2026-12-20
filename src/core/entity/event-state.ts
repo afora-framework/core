@@ -15,12 +15,14 @@ export function entityJsonOf(event: EntityEvent): JsonValue {
 /**
  * Keeps the entity of each of `events` as it is now, the moment they are
  * collected, for what stores them later: the entity may change until then.
- * Only those `stores` says something will store. An entity JSON cannot hold
- * fails what reads it, and not the call that collected it. @internal
+ * Only those `stores` says something will store. An entity JSON cannot hold,
+ * or one `check` throws for, fails what reads it and not the call that
+ * collected it, whose error a use case may catch. @internal
  */
 export function keepEventStates(
 	events: readonly EntityEvent[],
 	stores: (event: EntityEvent) => boolean,
+	check: (entity: object) => void,
 ): void {
 	const byEntity = new Map<object, EventState>();
 	for (const event of events) {
@@ -28,6 +30,7 @@ export function keepEventStates(
 		let state = byEntity.get(event.entity);
 		if (state === undefined) {
 			try {
+				check(event.entity);
 				state = { json: entityJsonOf(event) };
 			} catch (error) {
 				state = { error };

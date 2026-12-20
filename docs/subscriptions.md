@@ -82,11 +82,13 @@ Nothing runs until `app.deliveries.start()` or `drain()` is called ([Running the
 
 **The name is stored.** `confirmOnPaid` is written in each delivery, and shown in the log and the trace. Rename it only when none of its deliveries is waiting: a process that does not know the name puts them off and logs `delivery-unknown-target`.
 
-**What `$event` gives** is the entity, as `toJSON` gives it, as the repository call that collected the event left it: the state that call stored, and not what the use case changed afterwards or what it is when the operation runs. Two events collected by one call carry the same state, even when the entity changed between them. An event raised after the last write, on an entity the use case returns, carries the entity as it is returned.
+**What `$event` gives** is the entity, as `toJSON` gives it, as the repository call that collected the event left it: the state that call stored, and not what the use case changed afterwards or what it is when the operation runs. Two events collected by one call carry the same state, even when the entity changed between them. An event raised after the last write, on an entity the use case returns, carries the entity as it is returned. Await a write before changing its entity again: a change made while the write is pending may reach the event and not the store.
+
+When the entity has a [scoped repository](repositories.md#tenants) in the call, its scope key must still be the tenant of the call when the event is collected. Otherwise `run` throws `TenantMismatch` and the transaction rolls back. A repository without a `scope` cannot tell the tenant, so nothing checks the key there.
 
 A path goes into records and lists (`$event.address.city`, `$event.lines.0.sku`). A text that starts with `$` is written `{ literal: "$5 off" }`.
 
-**A value the event may not have** (an optional key, an item of a list, `updatedAt`) can only fill an optional key. For a required one, take a key the entity always has, or let the operation read the entity by its id.
+**A value the event may not have** (an optional key, an item of a list, `updatedAt`, `deletedAt`) can only fill an optional key. `updatedAt` is always there for an event that only `onUpdate` raises, and `deletedAt` for one that only `onDelete` raises, so those take it. For a required one, take a key the entity always has, or let the operation read the entity by its id.
 
 **A sensitive value is refused**, and so is a record or a list that holds one: the event carries it masked. Give the operation the id and let it read the entity.
 

@@ -127,6 +127,28 @@ const isKindOf = (entity: object, other: object): boolean =>
 		typeof other === "function" &&
 		entity.prototype instanceof other);
 
+/**
+ * The optional date that every event `name` of `entity` has: `updatedAt` when
+ * only a change raises it, and `deletedAt` when only a delete does.
+ */
+function dateOfEvent(entity: object, name: string): string | undefined {
+	const cycles = lifecycleEventsOf(entity);
+	const raisedBy = (
+		[
+			["onCreate", cycles.onCreate],
+			["onUpdate", cycles.onUpdate],
+			["onDelete", cycles.onDelete],
+			["emits", emittedEventsOf(entity)],
+		] as const
+	).flatMap(([source, events]) =>
+		events?.some((event) => event.name === name) ? [source] : [],
+	);
+	if (raisedBy.length !== 1) return undefined;
+	return { onUpdate: "updatedAt", onDelete: "deletedAt" }[
+		raisedBy[0] as string
+	];
+}
+
 /** The names of the events `entity` declares, in a cycle or in `emits`. */
 function declaredEventsOf(entity: object): ReadonlySet<string> {
 	const events = [
@@ -284,6 +306,7 @@ function mappingChecker(
 	on: string,
 	fail: (reason: string) => never,
 ) {
+	const date = dateOfEvent(entity, partsOf(on)?.[1] ?? "");
 	/** Checks the references of `value`; gives whether it has one. */
 	const checkReferences = (value: JsonValue): boolean => {
 		let found = false;
@@ -332,6 +355,7 @@ function mappingChecker(
 			if (
 				path !== undefined &&
 				!isOptionalField(field) &&
+				!(path.length === 1 && path[0] === date) &&
 				path.reduce(follow, eventPlaces(entity)).some(({ absent }) => absent)
 			) {
 				fail(

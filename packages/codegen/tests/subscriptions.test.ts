@@ -347,6 +347,32 @@ describe("subscriptions in afora.json: validation", () => {
 		}
 	});
 
+	test("takes the date of an event only a change or a delete raises (#202)", () => {
+		const of = (event: string, key: string) =>
+			codes(
+				edit((c) => {
+					c.entities.Payment.change = ["shopId"];
+					c.entities.Payment.events = {
+						onCreate: ["paid", "mixed"],
+						onUpdate: ["changed", "mixed", "told"],
+						onDelete: ["gone"],
+						emits: ["told"],
+					};
+					c.subscriptions.issueOnPaid.on = `Payment.${event}`;
+					c.subscriptions.issueOnPaid.input.city = `$event.${key}`;
+				}),
+			);
+		const refused = [
+			"invalid_subscription@subscriptions.issueOnPaid.input.city",
+		];
+		expect(of("changed", "updatedAt")).toEqual([]);
+		expect(of("gone", "deletedAt")).toEqual([]);
+		expect(of("changed", "deletedAt")).toEqual(refused);
+		expect(of("gone", "updatedAt")).toEqual(refused);
+		expect(of("mixed", "updatedAt")).toEqual(refused);
+		expect(of("told", "updatedAt")).toEqual(refused);
+	});
+
 	test("a command that only reads needs no transaction (#202)", () => {
 		const of = (useCase: object, actions?: string[]) =>
 			codes(
