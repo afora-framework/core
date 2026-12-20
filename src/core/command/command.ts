@@ -2,6 +2,11 @@ import { isBlueprint } from "../blueprint/is-blueprint";
 import type { IBlueprintCollection } from "../blueprint/types/blueprint.interface";
 import { boundDeliveries, deliveriesIn } from "../delivery/bound";
 import type { CurrentDeliveryInfo } from "../delivery/current";
+import {
+	holdsDeliveries,
+	subscriptionsOfCommand,
+} from "../delivery/subscribed";
+import type { DeliveryDraft } from "../delivery/types/delivery.interface";
 import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import type { EntityEvent } from "../entity/event";
 import {
@@ -422,7 +427,9 @@ function declareCommand<
 		if (!transaction) return undefined;
 		if (resolved === undefined) {
 			const deliveries =
-				inTransaction === undefined ? undefined : boundDeliveries(command);
+				inTransaction === undefined && !subscriptionsOfCommand(command)?.reached
+					? undefined
+					: boundDeliveries(command);
 			if (inTransaction !== undefined && deliveries === undefined) {
 				invalid(
 					`The event policy ${(events as { readonly name: string }).name} stores deliveries: run the command of an application that declares delivery (applicationOf({ delivery })).`,
@@ -441,8 +448,9 @@ function declareCommand<
 	 * Steps 1 to 5: validates, runs (in a transaction if declared) and drains
 	 * the events. With a tracer, the span of the call starts before the
 	 * validation; `keepSpan` leaves it open on success for `run`, which ends it
-	 * after the policy. With `applies`, what the policy stores in the
-	 * transaction is written before the commit: `execute` applies no policy.
+	 * after the policy. With `applies`, what the policy and the subscriptions
+	 * store in the transaction is written before the commit: `execute` applies
+	 * no policy. `late` are the deliveries of subscriptions no transaction holds.
 	 */
 	const perform = async (
 		op: string,
@@ -462,6 +470,7 @@ function declareCommand<
 		value: unknown;
 		status: number | undefined;
 		events: EntityEvent[];
+		late: readonly DeliveryDraft[];
 		context: unknown;
 		env: () => Readonly<Record<string, unknown>>;
 		logger: ILogger;
@@ -593,7 +602,17 @@ function declareCommand<
 					}) as CommandTransactionInfo,
 				);
 			}
-			return { value, status: executionStatusOf(useCase), events };
+			let late = applies
+				? (subscriptionsOfCommand(command)?.draftsOf(events, op) ?? [])
+				: [];
+			if (late.length > 0 && holdsDeliveries(command, scope)) {
+				await deliveriesIn(
+					boundDeliveries(command) as DeliveryRepository,
+					scope,
+				).write(late);
+				late = [];
+			}
+			return { value, status: executionStatusOf(useCase), events, late };
 		};
 		const provider = providerOfCall();
 		const started = clock();
@@ -677,6 +696,7 @@ function declareCommand<
 				value,
 				status,
 				events: raised,
+				late,
 				context: callContext,
 				env,
 				logger,
@@ -692,6 +712,7 @@ function declareCommand<
 			const call = {
 				operation: op,
 				raised,
+				late,
 				context: callContext,
 				env,
 				logger,
@@ -801,13 +822,33 @@ async function applyPolicy(
 	call: {
 		readonly operation: string;
 		readonly raised: readonly EntityEvent[];
+		readonly late: readonly DeliveryDraft[];
 		readonly context: unknown;
 		readonly env: () => Readonly<Record<string, unknown>>;
 		readonly logger: ILogger;
 	},
 ): Promise<void> {
-	const { operation, raised } = call;
+	const { operation, raised, late } = call;
 	const source = `${command.commandName}.${operation}`;
+	// First, so that a handler that fails leaves the subscriptions stored.
+	if (late.length > 0) {
+		writeLog(call.logger, "warn", "subscription-not-atomic", {
+			command: source,
+			subscriptions: [...new Set(late.map(({ target }) => target))],
+		});
+		try {
+			await deliveriesIn(
+				boundDeliveries(command) as DeliveryRepository,
+				undefined,
+			).write(late);
+		} catch (cause) {
+			throw new CommandEventFailed({
+				source,
+				cause,
+				details: { operation, handled: 0, remaining: raised.length },
+			});
+		}
+	}
 	if (policy === "manual") return;
 	const info = eventInfoOf(command, call);
 	if (typeof policy === "function") {

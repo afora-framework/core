@@ -175,6 +175,15 @@ import {
 	startDeferred,
 	stopProvider,
 } from "./start";
+import {
+	type ApplicationSubscriptions,
+	applicationSubscriptionsOf,
+	setSubscriptions,
+	subscribeCommand,
+	subscriptionTargets,
+	warnUndeclaredEvents,
+	withSubscriptionQueues,
+} from "./subscriptions";
 import type {
 	AnyApplication,
 	ApplicationCollectionKey,
@@ -1320,6 +1329,7 @@ function describeRegistry(
 	runtime: RuntimeServices | undefined,
 	replaced: Replaced | undefined,
 	delivery: ApplicationDelivery | undefined,
+	subscriptions: ApplicationSubscriptions | undefined,
 ): ApplicationDescription {
 	const scope: Scope = {
 		properties: referencesOf(registry, "properties"),
@@ -1494,6 +1504,9 @@ function describeRegistry(
 		...(delivery === undefined
 			? {}
 			: { delivery: deliveryDescriptionOf(delivery) }),
+		...(subscriptions === undefined
+			? {}
+			: { subscriptions: subscriptions.described }),
 		...(Object.keys(services).length === 0
 			? {}
 			: {
@@ -2049,6 +2062,16 @@ export function applicationOf<
 		extended,
 		registry.repositories.values(),
 	);
+	const subscriptions = applicationSubscriptionsOf(
+		name,
+		settings.subscriptions,
+		extended,
+		{
+			entities: registry.entities,
+			commands: registry.commands,
+			delivery: delivery !== undefined,
+		},
+	);
 	// What it replaces, made by `app.with`: its own and inherited.
 	const replaced = replacedOf(
 		extended,
@@ -2323,6 +2346,12 @@ export function applicationOf<
 			rebuilt,
 			delivery && (boundByState.get(delivery.state) as object),
 		);
+		subscribeCommand(
+			name,
+			rebuilt,
+			subscriptions,
+			delivery && (boundByState.get(delivery.state) as object),
+		);
 		if (bindsProviders || delivery !== undefined) verifyCommand(rebuilt);
 		if (hasPublishers) bindPublishers(rebuilt, publishers);
 		boundCommandOf.set(entry.value, rebuilt);
@@ -2365,8 +2394,11 @@ export function applicationOf<
 					source: name,
 					repository: boundByState.get(delivery.state) as DeliveryRepository,
 					retention: delivery.retentionMs,
-					declared: delivery.queues,
+					declared: withSubscriptionQueues(subscriptions, delivery.queues),
 					publishers,
+					targets: {
+						subscription: subscriptionTargets(subscriptions, commands),
+					},
 					commands: [...registry.commands.values()].map(
 						(entry) => entry.value as AnyCommand,
 					),
@@ -2443,6 +2475,7 @@ export function applicationOf<
 		if (isLogFactory(declaredLog)) {
 			log?.set(checkLogSettings(await declaredLog.create(context)));
 		}
+		warnUndeclaredEvents(subscriptions, logger);
 		for (const instance of allProviders) {
 			if (!isDeferredProvider(instance)) continue;
 			const made = (await startDeferred(
@@ -2784,6 +2817,7 @@ export function applicationOf<
 				runtime,
 				replaced,
 				delivery,
+				subscriptions,
 			),
 		get started() {
 			return started;
@@ -2916,6 +2950,7 @@ export function applicationOf<
 	if (replaced !== undefined) replacedSettings.set(application, replaced);
 	if (test !== undefined) testSettings.set(application, test);
 	setDelivery(application, delivery);
+	setSubscriptions(application, subscriptions);
 	publisherOrigins.set(application, Object.freeze(origins));
 	serviceSettings.set(application, services);
 	serviceOrigins.set(application, Object.freeze(serviceFrom));

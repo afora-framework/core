@@ -199,6 +199,18 @@ export interface ApplicationSettings<
 	 */
 	readonly delivery?: DeliverySettings;
 	/**
+	 * The operations that run when an event is raised, by name:
+	 * `{ confirmOnPaid: { on: "Payment.paid", run: "Bookings.confirm", input: { paymentId: "$event.id" } } }`.
+	 * Each event is stored in the transaction of the command that raised it,
+	 * and `app.deliveries` runs the operation later, at least once. It needs
+	 * `delivery`, and `transaction: true` on the commands that may raise the
+	 * event. The name is stored with each delivery, so keep it between deploys.
+	 * Those of the extended applications are inherited.
+	 *
+	 * @experimental
+	 */
+	readonly subscriptions?: Readonly<Record<string, SubscriptionSettings>>;
+	/**
 	 * What gives the services of its use cases (see `serviceOf`), by service
 	 * name: a function of the `ServiceScope` of a call (its context, who
 	 * calls, its logger, its environments, the native request of the sink)
@@ -247,6 +259,37 @@ export interface DeliveryDescription {
 	readonly retention?: EntityDuration;
 	/** Present only when declared. */
 	readonly queues?: DeliverySettings["queues"];
+}
+
+/** One of the `subscriptions` of an application. @experimental */
+export interface SubscriptionSettings {
+	/** The event, as `"<Entity>.<event>"`: the entity is what precedes the first dot. */
+	readonly on: string;
+	/** The operation, as `"<Command>.<operation>"`. */
+	readonly run: string;
+	/**
+	 * The input of the operation, as JSON: `"$event.<key>"` is a value of the
+	 * entity that raised the event, `{ literal: x }` a text that starts with `$`.
+	 */
+	readonly input?: Readonly<Record<string, unknown>>;
+	/**
+	 * The context of the operation, written as `input`: no user calls it, so
+	 * each key it requires is given here, such as the tenant
+	 * (`{ shopId: "$event.shopId" }`).
+	 */
+	readonly context?: Readonly<Record<string, unknown>>;
+	/**
+	 * The queue its deliveries wait in.
+	 *
+	 * @default "default"
+	 */
+	readonly queue?: string;
+}
+
+/** How `describe` gives one of the `subscriptions` of an application. @experimental */
+export interface SubscriptionDescription extends SubscriptionSettings {
+	/** The application that declared it. */
+	readonly from: string;
 }
 
 /**
@@ -867,6 +910,8 @@ export interface ApplicationDescription {
 	readonly publishers?: Readonly<Record<string, { readonly from: string }>>;
 	/** Its `delivery` (or the one of the last extended application), present only when it has one. */
 	readonly delivery?: DeliveryDescription;
+	/** Its subscriptions (inherited ones included), by name; present only when it has some. */
+	readonly subscriptions?: Readonly<Record<string, SubscriptionDescription>>;
 	/**
 	 * Its services (inherited ones included), by name, with the application
 	 * that declared each; present only when it has some. One made by

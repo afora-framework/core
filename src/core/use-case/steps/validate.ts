@@ -98,8 +98,8 @@ const PRIMITIVE_SCHEMA_TYPES = new Set([
 	"null",
 ]);
 
-/** Whether `field` is a property whose values are primitives, which have no keys to follow. */
-function isPrimitiveProperty(field: unknown): boolean {
+/** Whether `field` is a property whose values are primitives, which have no keys to follow. @internal */
+export function isPrimitiveProperty(field: unknown): boolean {
 	const schema = (field as { type?: { schema?: { toString(): string } } })?.type
 		?.schema;
 	if (typeof field !== "function" || schema === undefined) return false;
