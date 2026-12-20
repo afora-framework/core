@@ -111,6 +111,7 @@ function shop({
 	events = undefined as unknown,
 	settings = {} as object,
 	fail = () => undefined as Error | undefined,
+	scoped = false,
 } = {}) {
 	const ran: { input: unknown; context: unknown; delivery: unknown }[] = [];
 	const Payments = repositoryOf({
@@ -120,6 +121,7 @@ function shop({
 	const Receipts = repositoryOf({
 		entity: Receipt,
 		actions: ["create", "count"],
+		...(scoped ? { scope: { key: "shopId", context: "shopId" } } : {}),
 	});
 	const Deliveries = deliveriesOf(
 		deliveries === undefined ? {} : { provider: deliveries },
@@ -186,6 +188,18 @@ function shop({
 			return { done: true };
 		}
 	}
+	/** How many receipts the shop of the call sees. */
+	class Issued extends useCaseOf({
+		name: "Issued",
+		blueprint: blueprintOf(() => ({})),
+		response: blueprintOf((ctx) => ({ count: ctx.integer })),
+		context: blueprintOf((ctx) => ({ shopId: ctx.string })),
+		dependencies: { receipts: Receipts },
+	}) {
+		override async execute({ receipts = this.dependencies.receipts } = {}) {
+			return { count: await receipts.count() };
+		}
+	}
 	const Cashier = commandOf({
 		name: "Cashier",
 		useCases: { open: Open, pay: Pay },
@@ -206,7 +220,7 @@ function shop({
 		records: { Address },
 		entities: { Payment, Receipt, Delivery },
 		repositories: { Payments, Receipts, Deliveries },
-		useCases: { Open, Pay, Issue },
+		useCases: { Open, Pay, Issue, Issued },
 		commands: { Cashier, Receipts: Desk },
 		publishers: { broker },
 		delivery: { repository: Deliveries },
@@ -230,7 +244,9 @@ function shop({
 		).flat();
 	const opened = async () =>
 		(await App.commands.Cashier.execute("open", {})).value.id;
-	return { App, ran, log, broker, clock, rows, opened };
+	const issued = async (shopId: string) =>
+		(await App.run(Issued, {}, { context: { shopId } })).count;
+	return { App, ran, log, broker, clock, rows, opened, issued };
 }
 
 const one = (over: object = {}) => ({
@@ -278,6 +294,14 @@ describe("subscriptions: running", () => {
 			},
 		]);
 		expect(await App.repositories.Receipts.count()).toBe(1);
+	});
+
+	test("a scoped repository takes its tenant from the event (#202)", async () => {
+		const { App, opened, issued } = shop({ scoped: true });
+		await App.commands.Cashier.run("pay", { id: await opened() });
+		expect(await App.deliveries.drain()).toMatchObject({ done: 1, dead: 0 });
+		expect(await issued("north")).toBe(1);
+		expect(await issued("south")).toBe(0);
 	});
 
 	test("a call that fails, or whose commit fails, leaves neither the change nor the delivery (#202)", async () => {
