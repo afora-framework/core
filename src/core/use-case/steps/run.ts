@@ -1,5 +1,5 @@
 import { runStep, type Step, type StepFrame } from "./actions";
-import { StepsEngineKey, type StepsRun } from "./engine";
+import { type CompiledSteps, StepsEngineKey } from "./engine";
 import { followPath, type ParsedReference, resolveValue } from "./references";
 
 /** What running the steps reads of the use case they belong to. */
@@ -9,7 +9,7 @@ interface Host {
 	readonly constructor: {
 		readonly useCaseName: string;
 		readonly steps?: readonly Step[];
-		readonly [StepsEngineKey]?: StepsRun;
+		readonly [StepsEngineKey]?: CompiledSteps;
 	};
 }
 
@@ -18,13 +18,18 @@ interface Host {
  * awaited, over the dependencies `execute` resolved, so that scope, events and
  * trace frames work as in a hand-written `execute`. The wrapper of the
  * constructor validates the response `return` gives. A list made by `stepsOf`
- * runs on its engine, over the same frame and the same `runStep`.
+ * runs on its engine, over the same frame and the same `runStep`; the `steps`
+ * a subclass declares in its place are interpreted.
  */
 export async function executeSteps(
 	this: Host,
 	dependencies: Readonly<Record<string, unknown>> = {},
 ): Promise<unknown> {
-	const { useCaseName, steps = [], [StepsEngineKey]: run } = this.constructor;
+	const {
+		useCaseName,
+		steps = [],
+		[StepsEngineKey]: compiled,
+	} = this.constructor;
 	const frameOf = (bound: (name: string) => unknown): StepFrame => {
 		const lookup = ({ root, path }: ParsedReference): unknown => {
 			if (root === "input") return followPath(this.input, path);
@@ -40,7 +45,7 @@ export async function executeSteps(
 			value: (raw) => resolveValue(raw, lookup),
 		};
 	};
-	if (run !== undefined) return run(frameOf);
+	if (compiled?.steps === steps) return compiled.run(frameOf);
 
 	const named = new Map<string, unknown>();
 	const frame = frameOf((name) => named.get(name));

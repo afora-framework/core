@@ -107,7 +107,11 @@ import {
 } from "./service";
 import { takeStatus } from "./status";
 import type { Step } from "./steps/actions";
-import { StepsEngineKey, stepsEngineOf } from "./steps/engine";
+import {
+	type CompiledSteps,
+	StepsEngineKey,
+	stepsEngineOf,
+} from "./steps/engine";
 import { freezeData } from "./steps/references";
 import { executeSteps } from "./steps/run";
 import type { CheckedSteps } from "./steps/types/check.interface";
@@ -1893,7 +1897,7 @@ function declareUseCase(
 		const engine = stepsEngineOf(settings.steps);
 		if (engine !== undefined) {
 			Object.defineProperty(DeclaredUseCase, StepsEngineKey, {
-				value: engine(name, steps),
+				value: { steps, run: engine(name, steps) } satisfies CompiledSteps,
 			});
 		}
 		Object.defineProperty(DeclaredUseCase.prototype, "execute", {

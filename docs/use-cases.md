@@ -735,7 +735,7 @@ class Greet extends useCaseOf({
 }) {}
 ```
 
-- **The use case is the same.** The validation at declaration, `strictSteps`, `describe()`, the response, the errors with their details and trace frames, the events, the transaction, the overrides of `execute` and the spans do not change. The engine adds no error and no span of its own, and captures no value.
+- **The use case is the same.** The validation at declaration, `strictSteps`, `describe()`, the response, the errors with their details and trace frames, the events, the transaction, the overrides of `execute` and the spans do not change. The engine adds no error and no span of its own, and captures no value. When a `run` step calls a pipe of your own and it fails, `failureOf` of `@esteira/core` describes the outer pipe, the one of the use case; give it `error.cause` when what your pipe threw was not an afora exception, since the use case wraps it.
 - **Today there is no need to choose it.** It runs the vocabulary above and nothing more. It is the base for the forms to come; a plain list keeps working with no new import.
 - **The choice belongs to the list.** Nothing is registered when the entry is imported, and a copy (`[...steps]`) is a plain list again. `afora.json` has no field for it: the generated code declares plain lists, and extraction gives the same steps for both.
 - **Only this entry loads the engine**, about 28 kB gzipped by itself. An application that does not import `@afora/core/steps` does not ship it, although the package is installed with `@afora/core`.

@@ -62,6 +62,20 @@ describe.each(RUNNERS)("run, on %s", (_, { stepsCase }) => {
 		).toEqual({ taken: false });
 	});
 
+	test("a subclass that declares its own steps runs them, and the base keeps its own (#362)", async () => {
+		const Base = stepsCase({
+			response: blueprintOf((ctx) => ({ out: ctx.string })),
+			steps: [{ return: { out: "base" } }],
+		});
+		class Inherits extends Base {}
+		class Replaces extends Base {
+			static steps = [{ return: { out: "subclass" } }];
+		}
+		expect(await new Base(sample).execute()).toEqual({ out: "base" });
+		expect(await new Inherits(sample).execute()).toEqual({ out: "base" });
+		expect(await new Replaces(sample).execute()).toEqual({ out: "subclass" });
+	});
+
 	test("without a context fn gets an undefined one", async () => {
 		let received: unknown = "unset";
 		const Case = stepsCase({

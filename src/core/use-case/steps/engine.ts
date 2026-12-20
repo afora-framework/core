@@ -2,8 +2,13 @@ import type { Step, StepFrame } from "./actions";
 
 /**
  * Where a list made by `stepsOf` carries what runs it, and the class declared
- * with that list its {@link StepsRun}. A symbol key, so that the list stays
- * the list it is for whatever reads its steps.
+ * with that list its {@link CompiledSteps}. A symbol key, so that the list
+ * stays the list it is for whatever reads its steps.
+ *
+ * The mark is lost when the steps are spread into another list (as the ready
+ * use cases of `std` do), and a second copy of `@afora/core` has another
+ * symbol: the list is then interpreted, with the same result. A form of step
+ * that needs the engine must be refused at declaration when there is none.
  */
 export const StepsEngineKey = Symbol("steps-engine");
 
@@ -14,6 +19,12 @@ export const StepsEngineKey = Symbol("steps-engine");
 export type StepsRun = (
 	frameOf: (bound: (name: string) => unknown) => StepFrame,
 ) => Promise<unknown>;
+
+/** A list and what runs it: a subclass may declare other `steps`, which `run` does not know. */
+export interface CompiledSteps {
+	readonly steps: readonly Step[];
+	readonly run: StepsRun;
+}
 
 /** Prepares the steps of a use case, checked already, to be run many times. */
 export type StepsEngine = (
