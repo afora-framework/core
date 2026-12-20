@@ -4,6 +4,7 @@ import { Exception, errorMessageOf } from "../exception/exception";
 import { clock, elapsed, type LogLevel, writeLog } from "../logger/logger";
 import { RepositoryEntityNotFound } from "../repository/exceptions";
 import { endSpan, failSpan, runInSpan, startSpan } from "../tracing/tracing";
+import { TICK_KEY } from "./cron";
 import { InvalidDeliveryRequest } from "./engine-exceptions";
 import { DeliveryRejected } from "./exceptions";
 import { deliveryReaderOf, type UnreadableDelivery } from "./read";
@@ -742,11 +743,12 @@ export function deliveryEngineOf(
 				wait,
 				tick: async () => {
 					const pass = passOf(halted);
-					try {
-						await settings.beforeDrain?.(pass.now);
-					} catch (error) {
-						storeFailed(pass, names.join(", "), error);
-					}
+					// Tracked, so that a stop waits for what it stores.
+					const before = (async () => settings.beforeDrain?.(pass.now))().catch(
+						(error: unknown) => storeFailed(pass, names.join(", "), error),
+					);
+					track(before, active);
+					await before;
 					const cleans = pass.now - cleaned >= CLEAN_EVERY;
 					if (cleans) cleaned = pass.now;
 					for (const queue of names) {
@@ -809,7 +811,11 @@ export function deliveryEngineOf(
 			// Marked, not deleted: a delete does not check the version, and could
 			// take a delivery that was just retried.
 			row.change.status("done");
-			row.change.dueAt(iso(currentTime()));
+			// The next pass removes it, which frees its key; that of a tick stays
+			// taken, or the schedule would store the tick again.
+			row.change.dueAt(
+				row.key?.startsWith(TICK_KEY) ? removableAt() : iso(currentTime()),
+			);
 			await repository.update(row);
 		},
 	};

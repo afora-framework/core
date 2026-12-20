@@ -152,6 +152,9 @@ function mailApplication(
 				backoff: { first: { seconds: 1 } },
 			},
 		},
+		schedules: {
+			weekly: { job: "mail", input: { to: "all" }, cron: "0 9 * * MON" },
+		},
 	});
 }
 
@@ -1223,6 +1226,38 @@ export function deliveryContract(
 			expect((await mail.enqueue({ to: "down" }, { key: "down" })).stored).toBe(
 				true,
 			);
+		});
+
+		it("two instances store the tick of a schedule once, and one of them runs it (#198)", async ({
+			provider,
+			Deliveries,
+			clock,
+		}) => {
+			const runs: object[] = [];
+			const instances = [0, 1].map(() =>
+				mailApplication(provider, false, (run) => {
+					runs.push(run);
+				}),
+			);
+			const pass = () =>
+				Promise.all(instances.map(({ deliveries }) => deliveries.drain()));
+			// A Monday, as the two weeks after it are.
+			clock.set("2027-01-04T09:00:00Z");
+			await pass();
+			await pass();
+			clock.set("2027-01-11T09:30:00Z");
+			await pass();
+			// That of the week before was removed, and did not come back.
+			const rows = await Deliveries.findMany({
+				where: { queue: "mails", status: "done" },
+			});
+			expect(rows.map(({ key }) => key)).toEqual([
+				"schedule:weekly:2027-01-11T09:00:00.000Z",
+			]);
+			// Too late for this one.
+			clock.set("2027-01-18T10:00:00Z");
+			await pass();
+			expect(runs.length).toBe(2);
 		});
 
 		it("with transactions, a command that rolls back leaves no job, and a repeated key does not undo it (#486)", async ({

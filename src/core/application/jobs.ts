@@ -595,12 +595,13 @@ export interface JobRunner {
 	/**
 	 * Stores the job `name` with a `key` taken as it is (that of `enqueue` is
 	 * prefixed by the name of the job) and no transaction: what the ticks of
-	 * schedules are stored with.
+	 * schedules are stored with. `dueAt` is now without one.
 	 */
 	readonly enqueueOnce: (
 		name: string,
 		input: unknown,
 		key: string,
+		dueAt?: string,
 	) => Promise<DeliveryReceipt>;
 	/**
 	 * `input` as a job stores it, once the blueprint of what it runs took it;
@@ -728,9 +729,14 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 			),
 		),
 		enqueue,
-		enqueueOnce: async (name, input, key) => {
+		enqueueOnce: async (name, input, key, dueAt) => {
 			const job = jobOf(name);
-			return store(job, payloadOf(job, input), { key }, undefined);
+			return store(
+				job,
+				payloadOf(job, input),
+				{ key, ...(dueAt === undefined ? {} : { dueAt }) },
+				undefined,
+			);
 		},
 		payloadOf: (name, input) => payloadOf(jobOf(name), input),
 		targetOf: (name) => {
