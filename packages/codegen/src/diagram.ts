@@ -221,6 +221,9 @@ function accessLabelOf(access: unknown): string | undefined {
 	const parts: string[] = [];
 	const scopes = stringsOf(access.scopes);
 	if (scopes.length > 0) parts.push(`scopes ${scopes.join(" ")}`);
+	if (isObject(access.tenant)) {
+		parts.push(`tenant ${String(access.tenant.context)}`);
+	}
 	if (access.owner !== undefined) parts.push("owner");
 	return parts.length > 0 ? parts.join(", ") : "authenticated";
 }

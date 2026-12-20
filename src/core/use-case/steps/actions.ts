@@ -105,6 +105,8 @@ export interface StepFrame {
 	readonly dependencies: Readonly<Record<string, unknown>>;
 	/** The value of a reference, a literal or a mapping, in the scope of the step. */
 	readonly value: (raw: unknown) => unknown;
+	/** Whether the caller holds a scope, in the tenant of `access.tenant` when the use case declares it. */
+	readonly holds: (scope: unknown) => boolean;
 }
 
 /**
@@ -115,7 +117,7 @@ export interface StepFrame {
 export async function runStep(
 	step: Step,
 	index: number,
-	{ useCaseName, context, dependencies, value }: StepFrame,
+	{ useCaseName, context, dependencies, value, holds }: StepFrame,
 ): Promise<{ readonly result: unknown }> {
 	const invalid = (
 		reason: string,
@@ -169,6 +171,9 @@ export async function runStep(
 				break;
 			case "false":
 				passed = subject === false;
+				break;
+			case "holds":
+				passed = holds(subject);
 				break;
 			case "equals":
 				passed = sameValue(subject, value(step.other));

@@ -533,12 +533,15 @@ function declareCommand<
 			// The services of the call, made once for every use case it runs.
 			const services = serviceFactoriesOf(UseCase) !== undefined;
 			const delivery = options?.[CurrentDeliveryKey];
+			// Who calls: for the services, and for the steps that check a scope.
+			const origin = options?.[OriginKey];
 			if (
 				!environmentsOfCall &&
 				!logger &&
 				!tracer &&
 				!services &&
 				!delivery &&
+				!origin &&
 				!replacements
 			) {
 				return scope;
@@ -551,15 +554,8 @@ function declareCommand<
 				...(logger ? { logger } : {}),
 				...(tracer ? { tracer, ...(span ? { span } : {}) } : {}),
 				...(delivery ? { delivery } : {}),
-				...(services
-					? {
-							services: new Map(),
-							context: callContext,
-							...(options?.[OriginKey] === undefined
-								? {}
-								: { origin: options[OriginKey] }),
-						}
-					: {}),
+				...(origin ? { origin } : {}),
+				...(services ? { services: new Map(), context: callContext } : {}),
 			};
 		};
 		const env = () =>

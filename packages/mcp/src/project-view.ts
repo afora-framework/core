@@ -206,6 +206,8 @@ function accessText(access: Json | undefined): string {
 	const parts = [
 		scopes.length > 0 ? `scopes: ${scopes.join(", ")}` : "authenticated",
 	];
+	if (isObject(access.tenant))
+		parts.push(`tenant: ${String(access.tenant.context)}`);
 	if (isObject(access.owner))
 		parts.push(`owner: ${String(access.owner.input)}`);
 	return parts.join("; ");
