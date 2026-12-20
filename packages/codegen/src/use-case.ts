@@ -1655,6 +1655,19 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 					);
 				}
 				checkValue(step.value, "value");
+				if (step.ensure === "holds") {
+					const held =
+						isObject(step.value) && Object.hasOwn(step.value, "literal")
+							? step.value.literal
+							: step.value;
+					if (typeof held !== "string" || held === "") {
+						fail(
+							"invalid_step",
+							'ensure "holds" takes a scope: a text, or a reference to one.',
+							"value",
+						);
+					}
+				}
 				if (step.other !== undefined) checkValue(step.other, "other");
 				if (step.details !== undefined) checkValue(step.details, "details");
 				break;

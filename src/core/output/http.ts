@@ -1,4 +1,9 @@
-import { jwtOf, jwtOptionsIssue, VERSION_CLAIM } from "../auth/jwt";
+import {
+	isTenantsClaim,
+	jwtOf,
+	jwtOptionsIssue,
+	VERSION_CLAIM,
+} from "../auth/jwt";
 import { Exception } from "../exception/exception";
 import { stripUndeclared } from "../parse/strip";
 import { inspectRepository } from "../repository/state";
@@ -169,11 +174,14 @@ export function httpOptionsIssue(
 		const bad = jwtOptionsIssue(
 			auth.jwt,
 			`${where}.auth.jwt`,
-			["header", "cookie"],
+			["header", "cookie", "tenants"],
 			true,
 		);
 		if (bad) return bad;
-		const { header, cookie } = auth.jwt as Obj;
+		const { header, cookie, tenants } = auth.jwt as Obj;
+		if (tenants !== undefined && !isTenantsClaim(tenants)) {
+			return `Expected ${where}.auth.jwt.tenants to be the name of a claim that is not registered.`;
+		}
 		for (const [key, value] of [
 			["header", header],
 			["cookie", cookie],
@@ -446,10 +454,11 @@ export function compileRoutes(
 	// The hook of the sink, else the token the options describe.
 	let authenticator = settings.authenticator;
 	if (!authenticator && options.auth) {
-		const { header, cookie, ...jwt } = options.auth.jwt;
+		const { header, cookie, tenants, ...jwt } = options.auth.jwt;
 		authenticator = jwtOf(jwt).authenticator({
 			...(header === undefined ? {} : { header }),
 			...(cookie === undefined ? {} : { cookie }),
+			...(tenants === undefined ? {} : { tenants }),
 		});
 	}
 	const checkToken = tokenCheckOf(options, context, settings);

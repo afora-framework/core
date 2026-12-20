@@ -2,7 +2,7 @@ import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { Kind } from "../symbols/kind";
 import { respondedWith } from "../use-case/response";
-import { OriginKey, StatusKey } from "../use-case/scope";
+import { type CheckedTenant, OriginKey, StatusKey } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
 import type { AnyUseCaseClass } from "../use-case/use-case";
@@ -111,11 +111,13 @@ function tenantKeysOf(UseCase: AnyUseCaseClass): readonly string[] {
 
 /**
  * `run` with who calls and the native request of `options`, for the
- * factories of services (see `serviceOf`), and the key of the call.
+ * factories of services (see `serviceOf`), the key of the call, and the
+ * `tenant` a guard checked, for the use cases of the call.
  */
 function withOrigin(
 	run: { readonly context?: unknown } | undefined,
 	options: OperationCallOptions | undefined,
+	tenant?: CheckedTenant,
 ): KeyedRunOptions {
 	if (
 		options === undefined ||
@@ -135,6 +137,7 @@ function withOrigin(
 				? {}
 				: { principal: options.principal }),
 			...(options.native === undefined ? {} : { native: options.native }),
+			...(tenant === undefined ? {} : { tenant }),
 		},
 	};
 }
@@ -187,7 +190,13 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 		const guard =
 			UseCase.access === undefined
 				? undefined
-				: accessGuardOf(id, UseCase.access, context, UseCase.blueprint);
+				: accessGuardOf(
+						id,
+						UseCase.access,
+						command.context,
+						UseCase.context,
+						UseCase.blueprint,
+					);
 		return Object.freeze({
 			kind: "operation" as const,
 			version: 1 as const,
@@ -209,8 +218,14 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			...(UseCase.idempotent ? { idempotent: true } : {}),
 			meta: Object.freeze({}),
 			invoke: guard
-				? async (input: unknown, options?: OperationCallOptions) =>
-						run(name, input, withOrigin(guard(input, options), options))
+				? async (input: unknown, options?: OperationCallOptions) => {
+						const call = guard(input, options);
+						return run(
+							name,
+							input,
+							withOrigin(call.options, options, call.tenant),
+						);
+					}
 				: // Only what an operation call carries reaches the command: never
 					// what a caller could add to it, such as a `replace`.
 					(input: unknown, options?: OperationCallOptions) =>
