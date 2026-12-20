@@ -1,3 +1,4 @@
+import type { CurrentDeliveryInfo } from "../delivery/current";
 import type { ILogger } from "../logger/logger";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import type { ITracer, ITraceSpan } from "../tracing/tracing";
@@ -42,6 +43,8 @@ export interface ExecutionScope {
 	readonly context?: unknown;
 	/** Who calls and the native request, for the factories of services. */
 	readonly origin?: CallOrigin;
+	/** The delivery the call runs for, read by the `CurrentDelivery` dependency. */
+	readonly delivery?: CurrentDeliveryInfo;
 	/**
 	 * What the `replace` of the call gives in place of each declaration, by
 	 * the declaration it replaces (see `replacementKeyOf`): every use case
@@ -61,6 +64,13 @@ export const ScopeKey: unique symbol = Symbol("afora.use-case.scope");
  * `CallOrigin` an output gives. Not exported by the package.
  */
 export const OriginKey: unique symbol = Symbol("afora.call.origin");
+
+/**
+ * Key of the options of `command.run` that carries the delivery the call
+ * runs for. Not exported by the package: only the engine of an application
+ * gives it.
+ */
+export const CurrentDeliveryKey: unique symbol = Symbol("afora.call.delivery");
 
 /**
  * Key of the options of `command.run` that takes a function to call with

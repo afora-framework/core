@@ -17,6 +17,7 @@ import {
 	verifyCommand,
 } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
+import { isCurrentDeliveryDeclaration } from "../delivery/current";
 import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import {
 	EntityIdStrategy,
@@ -943,17 +944,20 @@ function validateUseCases(
 		for (const [key, dependency] of Object.entries(UseCase.dependencies)) {
 			// `Logger` is the core's own: nothing to register. A service is
 			// bound by name in `services`.
-			const found = isLoggerDeclaration(dependency)
-				? true
-				: isService(dependency)
-					? Object.hasOwn(services, dependency.name)
-					: isUseCaseClass(dependency)
-						? useCases.has(dependency)
-						: isEnvironment(dependency)
-							? environments.has(dependency)
-							: repositories.has(
-									(inspectRepository(dependency) as RepositoryInspection).state,
-								);
+			const found =
+				isLoggerDeclaration(dependency) ||
+				isCurrentDeliveryDeclaration(dependency)
+					? true
+					: isService(dependency)
+						? Object.hasOwn(services, dependency.name)
+						: isUseCaseClass(dependency)
+							? useCases.has(dependency)
+							: isEnvironment(dependency)
+								? environments.has(dependency)
+								: repositories.has(
+										(inspectRepository(dependency) as RepositoryInspection)
+											.state,
+									);
 			if (!found) {
 				throw new UnregisteredUseCaseDependency({
 					source,
@@ -1354,6 +1358,7 @@ function describeRegistry(
 	// The classes and dependencies among the options of a plugin, by name; the rest as it is.
 	const describeOption = (value: unknown): unknown => {
 		if (isLoggerDeclaration(value)) return "Logger";
+		if (isCurrentDeliveryDeclaration(value)) return "CurrentDelivery";
 		if (isService(value)) return value.name;
 		if (isUseCaseClass(value)) return useCaseRefs.get(value);
 		if (isEnvironment(value)) return environmentRefs.get(value);
@@ -1612,28 +1617,30 @@ function describeRegistry(
 						key,
 						isLoggerDeclaration(dependency)
 							? { kind: "logger", ref: "Logger" }
-							: isService(dependency)
-								? { kind: "service", ref: dependency.name }
-								: isUseCaseClass(dependency)
-									? {
-											kind: "use-case",
-											ref: useCaseRefs.get(dependency) as string,
-										}
-									: isEnvironment(dependency)
+							: isCurrentDeliveryDeclaration(dependency)
+								? { kind: "delivery", ref: "CurrentDelivery" }
+								: isService(dependency)
+									? { kind: "service", ref: dependency.name }
+									: isUseCaseClass(dependency)
 										? {
-												kind: "environment",
-												ref: environmentRefs.get(dependency) as string,
+												kind: "use-case",
+												ref: useCaseRefs.get(dependency) as string,
 											}
-										: {
-												kind: "repository",
-												ref: repositories.get(
-													(
-														inspectRepository(
-															dependency,
-														) as RepositoryInspection
-													).state,
-												) as string,
-											},
+										: isEnvironment(dependency)
+											? {
+													kind: "environment",
+													ref: environmentRefs.get(dependency) as string,
+												}
+											: {
+													kind: "repository",
+													ref: repositories.get(
+														(
+															inspectRepository(
+																dependency,
+															) as RepositoryInspection
+														).state,
+													) as string,
+												},
 					]),
 				),
 				implementation: describeImplementation(UseCase),
@@ -2235,6 +2242,7 @@ export function applicationOf<
 					? bindUseCase(dependency)
 					: isEnvironment(dependency) ||
 							isLoggerDeclaration(dependency) ||
+							isCurrentDeliveryDeclaration(dependency) ||
 							isService(dependency)
 						? dependency
 						: (boundByState.get(
