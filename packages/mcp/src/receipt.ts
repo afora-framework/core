@@ -4,7 +4,11 @@ import {
 	type Spec,
 	type SpecIssue,
 } from "@afora/codegen";
-import { HTTP_SINKS, projectViewOfSpec } from "./project-view";
+import {
+	HTTP_SINKS,
+	NO_ACCESS_AT_ALL,
+	projectViewOfSpec,
+} from "./project-view";
 import type { TypecheckResult } from "./typecheck";
 
 type Json = Record<string, unknown>;
@@ -346,8 +350,12 @@ export function receiptOf(outcome: WriteOutcome): Receipt {
 	const routes = routesOf(spec, view);
 	const owners = ownerNotes(spec, routes);
 	const derived = outcome.generated.notes ?? [];
+	// `served_without_access` already says it of the outputs it covers.
+	const covered = derived.some(({ code }) => code === "served_without_access");
+	const unlessCovered = (held: readonly string[]) =>
+		covered ? held.filter((note) => !note.includes(NO_ACCESS_AT_ALL)) : held;
 	const notes = [
-		...view.notes,
+		...unlessCovered(view.notes),
 		...owners,
 		...derived.map(({ code, path }) => `${code} at ${path.join(".")}`),
 	];
@@ -355,7 +363,8 @@ export function receiptOf(outcome: WriteOutcome): Receipt {
 	const toReview =
 		warnings.length + owners.length > 0 ||
 		derived.some(asks) ||
-		viewWith(commands.filter(([name]) => served.has(name))).notes.length > 0;
+		unlessCovered(viewWith(commands.filter(([name]) => served.has(name))).notes)
+			.length > 0;
 	const properties = isObject(spec.properties) ? spec.properties : {};
 	const stored = new Set(
 		objects(spec.repositories).map(([, repository]) => repository.entity),
