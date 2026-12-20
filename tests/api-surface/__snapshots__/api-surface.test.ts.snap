@@ -8394,6 +8394,89 @@ exports[`afora.json schema 1`] = `
       },
       "type": "object",
     },
+    "jobs": {
+      "additionalProperties": false,
+      "description": "Use cases run later, by name. Needs delivery. The step "enqueue", or a dependency "jobs.<name>" in code, asks for one.",
+      "patternProperties": {
+        "^[A-Za-z_$][A-Za-z0-9_$]*$": {
+          "additionalProperties": false,
+          "properties": {
+            "backoff": {
+              "additionalProperties": false,
+              "properties": {
+                "factor": {
+                  "default": 2,
+                  "minimum": 1,
+                  "type": "number",
+                },
+                "first": {
+                  "additionalProperties": false,
+                  "description": "Default 10 seconds.",
+                  "minProperties": 1,
+                  "patternProperties": {
+                    "^(days|hours|minutes|seconds)$": {
+                      "exclusiveMinimum": 0,
+                      "type": "number",
+                    },
+                  },
+                  "type": "object",
+                },
+                "max": {
+                  "additionalProperties": false,
+                  "description": "Default 1 hour.",
+                  "minProperties": 1,
+                  "patternProperties": {
+                    "^(days|hours|minutes|seconds)$": {
+                      "exclusiveMinimum": 0,
+                      "type": "number",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+              "type": "object",
+            },
+            "context": {
+              "description": "The context of a run, which no user gives; "$input.<key>" takes a required key of the input.",
+              "patternProperties": {
+                "^.*$": {},
+              },
+              "type": "object",
+            },
+            "lease": {
+              "additionalProperties": false,
+              "description": "The longest one attempt takes; default 5 minutes.",
+              "minProperties": 1,
+              "patternProperties": {
+                "^(days|hours|minutes|seconds)$": {
+                  "exclusiveMinimum": 0,
+                  "type": "number",
+                },
+              },
+              "type": "object",
+            },
+            "maxAttempts": {
+              "default": 10,
+              "minimum": 1,
+              "type": "integer",
+            },
+            "queue": {
+              "default": "default",
+              "type": "string",
+            },
+            "run": {
+              "description": "A use case, or "<Command>.<operation>".",
+              "type": "string",
+            },
+          },
+          "required": [
+            "run",
+          ],
+          "type": "object",
+        },
+      },
+      "type": "object",
+    },
     "log": {
       "anyOf": [
         {
@@ -8980,6 +9063,23 @@ exports[`afora.json schema 1`] = `
           "required": [
             "import",
           ],
+          "type": "object",
+        },
+      },
+      "type": "object",
+    },
+    "queues": {
+      "additionalProperties": false,
+      "description": "How many jobs of each run at once per process; default 5.",
+      "patternProperties": {
+        "^.+$": {
+          "additionalProperties": false,
+          "properties": {
+            "concurrency": {
+              "minimum": 1,
+              "type": "integer",
+            },
+          },
           "type": "object",
         },
       },
@@ -9977,7 +10077,7 @@ exports[`afora.json schema 1`] = `
                   "description": "A blueprint by name ("RegisterInput") or declared in place ({ "fields": {...} }).",
                 },
                 "dependencies": {
-                  "description": "Key -> name of a declared use case, repository or environment, a key of "services", or "Logger".",
+                  "description": "Key -> name of a declared use case, repository or environment, a key of "services", "jobs.<name>", "CurrentDelivery" or "Logger".",
                   "patternProperties": {
                     "^[A-Za-z_$][A-Za-z0-9_$]*$": {
                       "type": "string",
@@ -10326,6 +10426,36 @@ exports[`afora.json schema 1`] = `
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "as": {
+                                    "description": "Binds the result.",
+                                    "type": "string",
+                                  },
+                                  "at": {
+                                    "description": "A date with its offset.",
+                                  },
+                                  "delay": {
+                                    "description": "{ "minutes": 5 }. Not with at.",
+                                  },
+                                  "enqueue": {
+                                    "description": "A key of jobs.",
+                                    "type": "string",
+                                  },
+                                  "input": {
+                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+                                  },
+                                  "key": {
+                                    "description": "Stores it once per key.",
+                                  },
+                                },
+                                "required": [
+                                  "enqueue",
+                                  "input",
+                                ],
+                                "type": "object",
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
                                   "args": {
                                     "anyOf": [
                                       {
@@ -10412,7 +10542,7 @@ exports[`afora.json schema 1`] = `
                                 "type": "object",
                               },
                             ],
-                            "description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, run or return (exactly one, last).",
+                            "description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run or return (exactly one, last).",
                           },
                           "minItems": 1,
                           "type": "array",

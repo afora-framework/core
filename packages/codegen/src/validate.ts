@@ -22,6 +22,7 @@ import {
 	rootOf,
 } from "./graph";
 import { checkIdempotency } from "./idempotency";
+import { checkJobs } from "./jobs";
 import {
 	checkEnum,
 	checkFile,
@@ -94,6 +95,8 @@ const TOP_LEVEL_KEYS = [
 	"publishers",
 	"delivery",
 	"idempotency",
+	"queues",
+	"jobs",
 	"services",
 	"remotes",
 	...COLLECTIONS,
@@ -1746,6 +1749,7 @@ function check(
 	);
 	checkDelivery(input, scope, issues);
 	checkIdempotency(input, scope, issues);
+	checkJobs(input, scope, issues);
 	checkRemotes(
 		input.remotes,
 		(name) => scope.decls.has(name),

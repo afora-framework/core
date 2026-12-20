@@ -1,4 +1,5 @@
 import { type StdPropertyInfo, stdProperty } from "./catalog";
+import { declaredBy } from "./jobs";
 import { type Field, parseField, parseFields } from "./model";
 import type { Decl, Scope } from "./scope";
 import { isListResponseSpec } from "./spec/field";
@@ -154,7 +155,7 @@ function dependenciesOf(decl: Decl, scope: Scope): string[] {
 		case "exception":
 			break;
 		case "useCase":
-			names = useCaseNamesOf(decl);
+			names = useCaseNamesOf(decl).map((name) => declaredBy(name, scope));
 			break;
 		case "command": {
 			const context = decl.spec.context;
