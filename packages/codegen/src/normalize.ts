@@ -517,6 +517,9 @@ function canonicalOutput(value: Json): Json {
 		...(isObject(value.statuses) && Object.keys(value.statuses).length > 0
 			? { statuses: { ...value.statuses } }
 			: {}),
+		...(isObject(value.access) && value.access.required === true
+			? { access: { required: true } }
+			: {}),
 		pipe: Array.isArray(value.pipe) ? value.pipe.map(canonicalPipeEntry) : [],
 	};
 }

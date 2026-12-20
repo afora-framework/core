@@ -935,6 +935,7 @@ export function extractSpec(
 		...(Object.keys(value.statuses).length > 0
 			? { statuses: { ...value.statuses } }
 			: {}),
+		...(value.access === undefined ? {} : { access: { required: true } }),
 		pipe: value.pipe.map((stage, index) => {
 			const key = `outputs.${name}.pipe.${index}`;
 			if (stage.kind === "opaque") {
