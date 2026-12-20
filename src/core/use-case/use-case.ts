@@ -12,6 +12,12 @@ import type {
 import { isBlueprintVariant, variantOfValue } from "../blueprint/variant";
 import { isContract } from "../contract/contract";
 import type { UseCaseContract } from "../contract/types/contract.interface";
+import {
+	type CurrentDeliveryDeclaration,
+	type CurrentDeliveryInfo,
+	isCurrentDeliveryDeclaration,
+	isCurrentDeliveryInfo,
+} from "../delivery/current";
 import { isEntity } from "../entity/entity";
 import type { EntityEvent } from "../entity/event";
 import {
@@ -150,6 +156,7 @@ export type UseCaseDependency =
 	| AnyRepository
 	| AnyEnvironment
 	| LoggerDeclaration
+	| CurrentDeliveryDeclaration
 	| AnyService;
 
 /**
@@ -218,9 +225,11 @@ export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass
 		? EnvironmentValue<Dependency>
 		: Dependency extends LoggerDeclaration
 			? ILogger
-			: Dependency extends ServiceDeclaration<infer Value>
-				? Value
-				: Dependency;
+			: Dependency extends CurrentDeliveryDeclaration
+				? CurrentDeliveryInfo | undefined
+				: Dependency extends ServiceDeclaration<infer Value>
+					? Value
+					: Dependency;
 
 /**
  * A collection of dependencies as a use case receives them: each one as {@link
@@ -931,6 +940,10 @@ function serviceOfCall(
 function isOverrideOf(dependency: UseCaseDependency, value: unknown): boolean {
 	if (isService(dependency)) return value !== undefined;
 	if (isLoggerDeclaration(dependency)) return isLogger(value);
+	if (isCurrentDeliveryDeclaration(dependency)) {
+		// `undefined` is what it gives outside a delivery.
+		return value === undefined || isCurrentDeliveryInfo(value);
+	}
 	if (isRepository(dependency) || isEnvironment(dependency)) {
 		return typeof value === "object" && value !== null && !Array.isArray(value);
 	}
@@ -987,6 +1000,7 @@ function replacementKeyOf(dependency: unknown): object | undefined {
 	if (isRepository(dependency)) return repositoryDeclarationOf(dependency);
 	return isEnvironment(dependency) ||
 		isLoggerDeclaration(dependency) ||
+		isCurrentDeliveryDeclaration(dependency) ||
 		isService(dependency)
 		? (dependency as object)
 		: undefined;
@@ -1001,6 +1015,7 @@ function replacementNameOf(dependency: UseCaseDependency): string {
 	}
 	if (isService(dependency)) return `the service "${dependency.name}"`;
 	if (isLoggerDeclaration(dependency)) return "Logger";
+	if (isCurrentDeliveryDeclaration(dependency)) return "CurrentDelivery";
 	return `the environment of ${Object.keys(
 		(dependency as AnyEnvironment).blueprint.properties,
 	).join(", ")}`;
@@ -1220,6 +1235,13 @@ export abstract class AbstractUseCase<
 				});
 				continue;
 			}
+			if (isCurrentDeliveryDeclaration(dependency)) {
+				Object.defineProperty(state.dependencies, key, {
+					get: () => state.scope?.delivery,
+					enumerable: true,
+				});
+				continue;
+			}
 			if (isEnvironment(dependency)) {
 				// Read on use, so that a use case is built without its environment;
 				// a command running the call may give its variables instead.
@@ -1336,7 +1358,11 @@ export abstract class AbstractUseCase<
 						);
 						continue;
 					}
-					if (isLoggerDeclaration(dependency) || isService(dependency)) {
+					if (
+						isLoggerDeclaration(dependency) ||
+						isCurrentDeliveryDeclaration(dependency) ||
+						isService(dependency)
+					) {
 						dependencies[key] = substitute;
 						continue;
 					}
@@ -1879,6 +1905,7 @@ function isDependency(value: unknown): value is UseCaseDependency {
 		isRepository(value) ||
 		isEnvironment(value) ||
 		isLoggerDeclaration(value) ||
+		isCurrentDeliveryDeclaration(value) ||
 		isService(value)
 	);
 }

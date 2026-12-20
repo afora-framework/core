@@ -158,6 +158,12 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) CreatedAt_base": [
     "CreatedAt_base: DateTimeClass<false>",
   ],
+  "(internal) CurrentDeliveryDeclaration": [
+    "export interface CurrentDeliveryDeclaration { readonly [Kind]: "current-delivery"; }",
+  ],
+  "(internal) CurrentDeliveryInfo": [
+    "export interface CurrentDeliveryInfo { readonly id: string; readonly attempt: number; }",
+  ],
   "(internal) DataOf": [
     "type DataOf<Field> = Field extends BlueprintField ? BlueprintData<{ readonly field: Field; }> extends { readonly field?: infer Data; } ? NonNullable<Data> : unknown : unknown;",
     "type DataOf<Value> = Value extends { readonly [Meta]: { readonly blueprint: IBlueprint<infer Properties>; }; } ? BlueprintValue<Properties> : Value;",
@@ -856,7 +862,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type UseCaseDecorator = <UseCase extends abstract new (...args: any[]) => unknown>(value: UseCase, context?: ClassContext) => void;",
   ],
   "(internal) UseCaseDependencyDescription": [
-    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "service"; readonly ref: string; }",
+    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "service"; readonly ref: string; }",
   ],
   "(internal) UseCaseDescription": [
     "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
@@ -1204,7 +1210,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type DependencyFunctions<Dependencies extends UseCaseCollection> = { readonly [Key in keyof Dependencies]: DependencyOf<Dependencies[Key]>; };",
   ],
   "DependencyOf": [
-    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
+    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
   ],
   "DependencyOverrides": [
     "export type DependencyOverrides<Dependencies extends UseCaseCollection> = { readonly [Key in keyof Dependencies]?: Dependencies[Key] extends AnyRepository ? Partial<Dependencies[Key]> : DependencyOf<Dependencies[Key]>; };",
@@ -2437,7 +2443,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type UseCaseDependencies<Class extends Declaration> = DependencyFunctions<Class["dependencies"]>;",
   ],
   "UseCaseDependency": [
-    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | AnyService;",
+    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | AnyService;",
   ],
   "UseCaseEntityConflict": [
     "UseCaseEntityConflict: import("../../index.js").DeclaredExceptionClass<undefined>",
@@ -3563,6 +3569,12 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) CommandUseCases": [
     "export type CommandUseCases = Readonly<Record<string, AnyUseCaseClass>>;",
   ],
+  "(internal) CurrentDeliveryDeclaration": [
+    "export interface CurrentDeliveryDeclaration { readonly [Kind]: "current-delivery"; }",
+  ],
+  "(internal) CurrentDeliveryInfo": [
+    "export interface CurrentDeliveryInfo { readonly id: string; readonly attempt: number; }",
+  ],
   "(internal) Declaration": [
     "type Declaration = { readonly blueprint: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly dependencies: UseCaseCollection; };",
   ],
@@ -3576,7 +3588,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; readonly queues?: { readonly [name: string]: { readonly concurrency?: number; }; }; }",
   ],
   "(internal) DependencyOf": [
-    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
+    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
   ],
   "(internal) EntityClassBrand": [
     "EntityClassBrand: unique symbol",
@@ -4046,7 +4058,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type UseCaseCollection = Readonly<Record<string, UseCaseDependency>>;",
   ],
   "(internal) UseCaseDependency": [
-    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | AnyService;",
+    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | AnyService;",
   ],
   "(internal) UseCaseInput": [
     "export type UseCaseInput<Class extends Declaration> = BlueprintInput<Class["blueprint"]["properties"]>;",
@@ -4286,7 +4298,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type StageDescription = { readonly kind: "transform" | "sink"; readonly name: string; readonly options: StageOptions; readonly hooks?: true; } | { readonly kind: "opaque"; };",
   ],
   "UseCaseDependencyDescription": [
-    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "service"; readonly ref: string; }",
+    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "service"; readonly ref: string; }",
   ],
   "UseCaseDescription": [
     "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
@@ -4600,7 +4612,7 @@ exports[`experimental entry (not contract) 1`] = `
     "Demo: unique symbol",
   ],
   "(internal) DependencyOf": [
-    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
+    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
   ],
   "(internal) DescribedJwtOptions": [
     "export interface DescribedJwtOptions extends Omit<JwtOptions, "secret"> { readonly secret: { readonly env: string; }; }",
@@ -5196,7 +5208,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type UseCaseCollection = Readonly<Record<string, UseCaseDependency>>;",
   ],
   "(internal) UseCaseDependency": [
-    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | AnyService;",
+    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | AnyService;",
   ],
   "(internal) UseCaseFieldPlan": [
     "export interface UseCaseFieldPlan { readonly key: string; readonly field: BlueprintField; readonly identity: boolean; readonly plugin: string | undefined; readonly sensitive: boolean; readonly unique: boolean; readonly optional: boolean; readonly change: boolean; readonly kind: "property" | "blueprint" | "list" | "record" | "entity" | "entity-list"; readonly related: AnyRepositoryEntity | undefined; readonly input: { readonly key: string; readonly field: BlueprintField; }; readonly convert: ((value: unknown) => unknown) | undefined; }",
@@ -5239,6 +5251,15 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "CommandTransactionInfo": [
     "export interface CommandTransactionInfo extends CommandEventInfo { readonly deliveries: DeliveryWriter; }",
+  ],
+  "CurrentDelivery": [
+    "CurrentDelivery: CurrentDeliveryDeclaration",
+  ],
+  "CurrentDeliveryDeclaration": [
+    "export interface CurrentDeliveryDeclaration { readonly [Kind]: "current-delivery"; }",
+  ],
+  "CurrentDeliveryInfo": [
+    "export interface CurrentDeliveryInfo { readonly id: string; readonly attempt: number; }",
   ],
   "Delivery": [
     "export declare class Delivery extends Delivery_base { }",
@@ -5578,6 +5599,12 @@ exports[`testing entry (contract) 1`] = `
   "(internal) CommandUseCases": [
     "export type CommandUseCases = Readonly<Record<string, AnyUseCaseClass>>;",
   ],
+  "(internal) CurrentDeliveryDeclaration": [
+    "export interface CurrentDeliveryDeclaration { readonly [Kind]: "current-delivery"; }",
+  ],
+  "(internal) CurrentDeliveryInfo": [
+    "export interface CurrentDeliveryInfo { readonly id: string; readonly attempt: number; }",
+  ],
   "(internal) Declaration": [
     "type Declaration = { readonly blueprint: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly dependencies: UseCaseCollection; };",
   ],
@@ -5609,7 +5636,7 @@ exports[`testing entry (contract) 1`] = `
     "Demo: unique symbol",
   ],
   "(internal) DependencyOf": [
-    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
+    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
   ],
   "(internal) DescribedJwtOptions": [
     "export interface DescribedJwtOptions extends Omit<JwtOptions, "secret"> { readonly secret: { readonly env: string; }; }",
@@ -6238,10 +6265,10 @@ exports[`testing entry (contract) 1`] = `
     "export type UseCaseCollection = Readonly<Record<string, UseCaseDependency>>;",
   ],
   "(internal) UseCaseDependency": [
-    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | AnyService;",
+    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | AnyService;",
   ],
   "(internal) UseCaseDependencyDescription": [
-    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "service"; readonly ref: string; }",
+    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "service"; readonly ref: string; }",
   ],
   "(internal) UseCaseDescription": [
     "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",

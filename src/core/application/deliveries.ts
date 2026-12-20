@@ -1,20 +1,31 @@
 import { deliveryEngineOf } from "../delivery/engine";
 import { InvalidDeliveryRequest } from "../delivery/engine-exceptions";
 import { publishTargetOf } from "../delivery/publish";
+import type { DeliveryKind } from "../delivery/types/delivery.interface";
 import type {
 	DeliveryEngine,
 	DeliveryEngineSettings,
 	DeliveryQueueSettings,
 	DeliveryRepository,
+	DeliveryTarget,
 } from "../delivery/types/engine.interface";
 import { eventPolicyDescriptionOf } from "../event-policy/event-policy";
 import type { Publishers } from "../event-policy/publishers";
 import { silentLogger } from "../logger/logger";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
 
+/** Finds what handles a target, by the kind of its deliveries. */
+type DeliveryTargets = {
+	readonly [Kind in Exclude<DeliveryKind, "publish">]?: (
+		target: string,
+	) => DeliveryTarget | undefined;
+};
+
 /** What an application gives the engine of its deliveries. */
 export interface ApplicationDeliveriesSettings
-	extends Partial<Pick<DeliveryEngineSettings, "logger" | "tracer">> {
+	extends Partial<
+		Pick<DeliveryEngineSettings, "logger" | "tracer" | "beforeDrain">
+	> {
 	/** The name of the application. */
 	readonly source: string;
 	/** The repository of its `delivery`, as it bound it. */
@@ -22,6 +33,8 @@ export interface ApplicationDeliveriesSettings
 	/** The milliseconds a finished delivery is kept. */
 	readonly retention: number;
 	readonly publishers: Publishers;
+	/** What handles the deliveries of each other kind, by target. */
+	readonly targets?: DeliveryTargets;
 	/** The queues its `delivery` declares. */
 	readonly declared:
 		| Readonly<Record<string, DeliveryQueueSettings>>
@@ -69,14 +82,17 @@ export function applicationDeliveriesOf(
 		retention,
 		queues: queuesOf(settings),
 		targetOf: (kind, target) => {
-			const publisher =
-				kind === "publish" && Object.hasOwn(publishers, target)
-					? publishers[target]
-					: undefined;
+			if (kind !== "publish") return settings.targets?.[kind]?.(target);
+			const publisher = Object.hasOwn(publishers, target)
+				? publishers[target]
+				: undefined;
 			return publisher === undefined ? undefined : publishTargetOf(publisher);
 		},
 		logger: settings.logger ?? silentLogger,
 		tracer: settings.tracer,
+		...(settings.beforeDrain === undefined
+			? {}
+			: { beforeDrain: settings.beforeDrain }),
 	});
 	const inRuntime = <Value>(run: () => Value): Value =>
 		runtime === undefined ? run() : withApplicationRuntime(runtime, run);

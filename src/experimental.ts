@@ -25,6 +25,12 @@ export type {
 // promote when: with `outboxEvents`, what the `inTransaction` of a policy
 // made by `eventPolicyOf` gets.
 export type { CommandTransactionInfo } from "./core/command/types/command.interface";
+// promote when: with the jobs and subscriptions that read it.
+export {
+	CurrentDelivery,
+	type CurrentDeliveryDeclaration,
+	type CurrentDeliveryInfo,
+} from "./core/delivery/current";
 // promote when: with `outboxEvents`, what `info.deliveries` takes and gives.
 export type {
 	DeliveryDraft,
