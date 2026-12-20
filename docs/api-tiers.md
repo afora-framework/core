@@ -240,6 +240,9 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
 | `DeliveryRejected` | value | experimental | `@afora/core/experimental` | What a publisher throws when an event can never be published. |
+| `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
+| `CurrentDeliveryInfo` | type | experimental | `@afora/core/experimental` | What `CurrentDelivery` gives: the id and the attempt. |
+| `CurrentDeliveryDeclaration` | type | experimental | `@afora/core/experimental` | The type of `CurrentDelivery`. |
 | `InvalidDeliveryRequest` | value | experimental | `@afora/core/experimental` | What `app.deliveries` throws for a call it cannot serve. |
 | `DeliveryEngine` | type | experimental | `@afora/core/experimental` | The type of `app.deliveries`. |
 | `DeliveryReport` | type | experimental | `@afora/core/experimental` | What `drain` gives. |
@@ -725,6 +728,9 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `DeliveryIndexes` | value | The index the engine reads `Delivery` by, for `drizzleTableOf`. | With `Delivery`. |
 | `deliveriesOf` | value | The repository of `Delivery`. | With `Delivery`. |
 | `DeliveryRejected` | value | What a publisher throws when an event can never be published. | With `Delivery`. |
+| `CurrentDelivery` | value | The dependency that tells a use case which delivery it runs for. | With the jobs and subscriptions that read it. |
+| `CurrentDeliveryInfo` | type | What `CurrentDelivery` gives: the id and the attempt. | With `CurrentDelivery`. |
+| `CurrentDeliveryDeclaration` | type | The type of `CurrentDelivery`. | With `CurrentDelivery`. |
 | `InvalidDeliveryRequest` | value | What `app.deliveries` throws for a call it cannot serve. | With `Delivery`. |
 | `DeliveryEngine` | type | The type of `app.deliveries`. | With `Delivery`. |
 | `DeliveryReport` | type | What `drain` gives. | With `Delivery`. |
