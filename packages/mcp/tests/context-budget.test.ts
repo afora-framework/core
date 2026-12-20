@@ -51,7 +51,8 @@ const BUDGET = {
 	resources: {
 		// Lowered from 40_000 and 8_800: the JSON resources carry no indentation (#464).
 		// Raised from 18_500 with the scope of a repository (#352).
-		"afora://spec/schema": 18_600,
+		// Raised from 18_600 with `access.tenant` and `ensure: "holds"` (#363).
+		"afora://spec/schema": 18_770,
 		"afora://catalog": 6_100,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
@@ -59,7 +60,8 @@ const BUDGET = {
 		// every project, so a spec project pays these tokens too.
 		// Raised from 1_680 with the list of cards (#465): a card asked for by its
 		// id costs about 300 tokens, the page it stands for thousands.
-		"afora://spec/guide": 1_960,
+		// Raised from 1_960 with the kind `holds` and the card of tenants (#363).
+		"afora://spec/guide": 1_970,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).
@@ -69,13 +71,15 @@ const BUDGET = {
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).
 	// Raised from 10_820 with `derived` of afora_spec_read (#466).
-	firstCall: 10_850,
+	// Raised from 10_850 with the guide and the kind `holds` in the catalog (#363).
+	firstCall: 10_890,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
 	// Raised from 4_490 with the list of cards in the guide (#465).
 	// Raised from 4_780 with `derived` of afora_spec_read (#466).
-	leanCall: 4_810,
+	// Raised from 4_810 with the guide (#363).
+	leanCall: 4_820,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
@@ -209,7 +213,8 @@ const SAMPLE_BUDGET = {
 	// Raised from 11_000 with the scope of a repository (#352).
 	// Raised from 11_020 with the list of cards in the guide (#465).
 	// Raised from 11_310 with `derived` of afora_spec_read (#466).
-	leanCallWithCatalog: 11_335,
+	// Raised from 11_335 with the guide and the kind `holds` in the catalog (#363).
+	leanCallWithCatalog: 11_380,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

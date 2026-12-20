@@ -2117,7 +2117,7 @@
 														}
 													},
 													"additionalProperties": false,
-													"description": "The context key that gives the tenant of the call: the scopes may be held in that tenant or everywhere, and a call that names none is refused. Needs scopes."
+													"description": "The scopes may be held in the tenant this context key gives, or everywhere. Needs scopes."
 												}
 											},
 											"additionalProperties": false,
@@ -2322,7 +2322,7 @@
 																				"const": "holds"
 																			}
 																		],
-																		"description": "What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). `holds` passes when the caller has the scope `value`, in the tenant of the call when the use case declares `access.tenant`. The comparing kinds require `other`; the others refuse it."
+																		"description": "What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). `holds`: the caller has the scope `value`, in the tenant of `access.tenant` or everywhere. The comparing kinds require `other`; the others refuse it."
 																	},
 																	"value": {
 																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
@@ -2906,7 +2906,7 @@
 														}
 													},
 													"additionalProperties": false,
-													"description": "The context key that gives the tenant of the call: the scopes may be held in that tenant or everywhere, and a call that names none is refused. Needs scopes."
+													"description": "The scopes may be held in the tenant this context key gives, or everywhere. Needs scopes."
 												}
 											},
 											"additionalProperties": false,

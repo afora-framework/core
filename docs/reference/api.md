@@ -37,7 +37,10 @@ an authenticated caller (`{}` asks for nothing more), and may add:
 - `owner`: the input key `input` equals the subject of the caller, or its
   claim `claim`;
 - `context`: keys of the context of the call filled from the caller, over
-  whatever the request sent.
+  whatever the request sent;
+- `tenant`: the `scopes` may be held in the tenant the context key
+  `tenant.context` names in the call, or everywhere. A call that names no
+  tenant is refused. Needs `scopes`.
 
 ### AnyApplication
 
@@ -1088,8 +1091,8 @@ Any file (a `File` or a `Blob`), of any type and size; `fileOf` for limits.
 
 The caller is authenticated but may not call the operation: it lacks a
 scope the `access` of the operation asks for (`details.reason` is
-`"scope"`, with the missing `scopes`), or is not the owner (`"owner"`). A
-403.
+`"scope"`, with the missing `scopes`), the call names no tenant to hold it
+in (`"tenant"`), or is not the owner (`"owner"`). A 403.
 
 ### GetMaker
 
@@ -2082,7 +2085,8 @@ The keys the record classes of the plugins list in `options.unique`.
 *interface* · tier: stable · `import type { Principal } from "@afora/core"`
 
 Who is calling: what an authenticator made of the credentials of a request.
-`subject` identifies the caller (a user id), `scopes` is what it may do.
+`subject` identifies the caller (a user id), `scopes` is what it may do
+everywhere and `tenants` what it may do in each tenant.
 
 ### PropertyClass
 
@@ -3126,7 +3130,9 @@ The `ensure` kinds that compare `value` with `other`: structural equality
 
 *type* · tier: stable · `import type { StepEnsureKind } from "@afora/core"`
 
-What an `ensure` checks.
+What an `ensure` checks. `holds` asks whether the caller has the scope
+`value`: in the tenant of the call when the use case declares
+`access.tenant`, everywhere otherwise. Without a caller it fails.
 
 ### StepErrorDescription
 
@@ -6604,13 +6610,34 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 47 exports.
+Tier: experimental (may change in any release). 50 exports.
 
 ### CommandTransactionInfo
 
 *interface* · tier: experimental · `import type { CommandTransactionInfo } from "@afora/core/experimental"`
 
 What the `inTransaction` of an event policy gets next to the events.
+
+### CurrentDelivery
+
+*const* · tier: experimental · `import { CurrentDelivery } from "@afora/core/experimental"`
+
+The dependency that tells a use case which delivery it runs for:
+`dependencies: { delivery: CurrentDelivery }` makes
+`this.dependencies.delivery` a {@link CurrentDeliveryInfo}, or `undefined`
+when it was not called by the engine of `app.deliveries`.
+
+### CurrentDeliveryDeclaration
+
+*interface* · tier: experimental · `import type { CurrentDeliveryDeclaration } from "@afora/core/experimental"`
+
+The type of {@link CurrentDelivery}.
+
+### CurrentDeliveryInfo
+
+*interface* · tier: experimental · `import type { CurrentDeliveryInfo } from "@afora/core/experimental"`
+
+The delivery a use case runs for: the same `id` on every attempt.
 
 ### Delivery
 

@@ -537,11 +537,7 @@ A repository whose rows belong to many tenants names, in `scope`, the key of its
 
 Every read gives only the rows of the tenant of the call, `create` fills the key, a write never reaches the row of another tenant, and a unique key holds inside each tenant. The tenant comes from the context of the use case, which a route fills from the caller with `"access": { "context": { "site": "claims.site" } }`. A call made in process gives it in its options (`{ context: { site } }` of `App.commands.Site.run`); a command that declares a `context` has the key in it too.
 
-Take the tenant from the token. A sink can also give a context key from a header (`"context": { "headers": { "site": "x-site" } }`), and then whoever sends the request chooses the tenant: an operation that reaches a scoped repository so, with no `access.context` for the key, gets the warning `tenant_from_header`. It is right behind a gateway that always sets the header, or when the access checks the caller in that tenant, which gives no warning:
-
-```json
-"access": { "scopes": ["pages:write"], "tenant": { "context": "site" } }
-```
+Take the tenant from the token. A sink can also give a context key from a header (`"context": { "headers": { "site": "x-site" } }`), and then whoever sends the request chooses the tenant: an operation that reaches a scoped repository so, with no `access.context` for the key, gets the warning `tenant_from_header`. It is right behind a gateway that always sets the header, or when the access checks the caller in that tenant, which gives no warning: `"access": { "scopes": ["pages:write"], "tenant": { "context": "site" } }`.
 
 The scopes are then the ones the caller holds in that tenant or everywhere ([Access per tenant](auth.md#access-per-tenant)). `tenant` needs `scopes`, and a context key the use case declares (`invalid_access`). `"auth": { "jwt": { "secret": { "env": "JWT_SECRET" }, "tenants": "sites" } }` in the options of the sink names the claim that holds them. A step asks for one more scope with `{ "ensure": "holds", "value": "pages:publish", "error": "MayNotPublish" }`, in the same tenant.
 
