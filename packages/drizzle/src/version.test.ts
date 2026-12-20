@@ -3,11 +3,11 @@ import { afterAll, describe, expect, it } from "bun:test";
 import {
 	blueprintOf,
 	entityOf,
-	type IRepositoryProvider,
 	RepositoryConcurrencyConflict,
 	repositoryOf,
 	StdUseCases,
 } from "@afora/core";
+import type { IRepositoryProvider } from "@afora/core/adapters";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
