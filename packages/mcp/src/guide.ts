@@ -11,7 +11,7 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
 1. \`afora_spec_read\`: the current spec.
 2. \`afora_catalog\` with \`{ "section": "index" }\`, then the sections you need (\`properties\`, \`recordPlugins\`,
    \`repositoryActions\`, \`useCases\`, \`coreExceptions\`...): do not guess names.
-3. A new application: \`afora_spec_write\` with the whole spec, once. It also sets the top-level keys (\`provider\`,
+3. A new application: \`afora_spec_write\` with the whole spec, once. It also sets top-level keys (\`provider\`,
    \`providers\`, \`services\`, \`log\`, \`publishers\`, \`delivery\`, \`idempotency\`).
    A change: \`afora_spec_upsert\`, **one declaration at a time**, each after what it references (a blueprint before the
    entity that uses it, the entity before its repository, both before the use cases, then the command, then the output).

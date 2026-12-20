@@ -7699,7 +7699,7 @@ exports[`afora.json schema 1`] = `
     },
     "idempotency": {
       "additionalProperties": false,
-      "description": "Where the answers of idempotent use cases are kept; provider is a key of providers.",
+      "description": "Where idempotent use cases keep answers; provider is a key of providers.",
       "properties": {
         "provider": {
           "type": "string",
@@ -9302,7 +9302,7 @@ exports[`afora.json schema 1`] = `
                 },
                 "idempotent": {
                   "default": false,
-                  "description": "true: a call repeated with the same Idempotency-Key is answered once. Needs the top-level idempotency; not for a get, nor for sensitive input or tokens.",
+                  "description": "A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency.",
                   "type": "boolean",
                 },
                 "implementation": {
@@ -10093,7 +10093,7 @@ exports[`afora.json schema 1`] = `
                 },
                 "idempotent": {
                   "default": false,
-                  "description": "true: a call repeated with the same Idempotency-Key is answered once. Needs the top-level idempotency; not for a get, nor for sensitive input or tokens.",
+                  "description": "A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency.",
                   "type": "boolean",
                 },
                 "options": {

@@ -570,7 +570,7 @@ const Idempotency = Type.Object(
 	{
 		additionalProperties: false,
 		description:
-			"Where the answers of idempotent use cases are kept; provider is a key of providers.",
+			"Where idempotent use cases keep answers; provider is a key of providers.",
 	},
 );
 
@@ -1139,7 +1139,7 @@ const UseCaseAccess = Type.Union(
 const UseCaseIdempotent = Type.Boolean({
 	default: false,
 	description:
-		"true: a call repeated with the same Idempotency-Key is answered once. Needs the top-level idempotency; not for a get, nor for sensitive input or tokens.",
+		"A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency.",
 });
 
 const GenericUseCaseDeclaration = Type.Object(
