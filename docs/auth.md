@@ -129,7 +129,7 @@ export const ana = {
 ```
 
 - **Each scope counts when it is held everywhere or in that tenant.** A caller with `entries:write` in `scopes` writes in every project, and one whose `tenants` does not list the project has only their `scopes`.
-- **The tenant checked is the tenant of the data.** It is the value a [scoped repository](repositories.md#tenants) reads from the same context key, after the context handles it: with a `ctx.slug` key, `My Site` is checked as `my-site`. The keys of `tenants` are compared as they were issued, so the authenticator gives them in that form. A number is compared as text.
+- **The tenant checked is the tenant of the data.** It is the value a [scoped repository](repositories.md#tenants) reads from the same context key, after the context handles it: with a `ctx.slug` key, `My Site` is checked as `my-site`. The keys of `tenants` are compared as they were issued, so the authenticator gives them in that form. A number is compared as text. Declare the key with the same property in every use case of a call: one whose context turns the value into another tenant is refused before it runs, with the same 403 as a call that names none.
 - **A call that names no tenant is refused,** with a 403 (`details.reason` is `"tenant"`), even for a caller who holds the scopes everywhere.
 - **`tenant` needs `scopes`.** Without one it throws `InvalidUseCaseDeclaration`: it says where the scopes are held, and does not ask for a membership. For that, give every member of a tenant a scope, such as `project:member`, and ask for it.
 - **The context of the operation declares the key,** or the output throws `InvalidOutputStage`, as for `context`.
@@ -198,7 +198,7 @@ The check is made once per operation, when the output is declared, and runs insi
 | -------------------------------------- | ----------------- | ------ |
 | No caller, or credentials not accepted | `Unauthenticated` | 401    |
 | A scope is missing (`details.scopes`)  | `Forbidden`       | 403    |
-| `access.tenant`, and no tenant in the call | `Forbidden`   | 403    |
+| `access.tenant`, and no tenant in the call, or another one in a use case it runs | `Forbidden` | 403 |
 | The caller is not the owner            | `Forbidden`       | 403    |
 
 Both are exceptions of the `Output` layer, served as `application/problem+json` like any other; `details.reason` of `Forbidden` is `"scope"`, `"tenant"` or `"owner"`. The check comes before the input is validated, so an anonymous caller learns nothing about the input of a protected operation: only the owner key is parsed, by its own property, once the caller is authenticated and has the scopes.

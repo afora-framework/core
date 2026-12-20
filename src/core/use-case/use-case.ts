@@ -75,7 +75,7 @@ import {
 	startSpan,
 } from "../tracing/tracing";
 import { accessDeclarationOf } from "./access";
-import { rememberCaller } from "./caller";
+import { assertTenantOfCall, rememberCaller } from "./caller";
 import {
 	ServiceNotBound,
 	ServiceOutsideExecution,
@@ -1172,6 +1172,7 @@ export abstract class AbstractUseCase<
 			);
 			if (checked.issues) invalidValue(checked.issues, source, "context");
 			context = checked.value as object;
+			assertTenantOfCall(source, scope?.origin?.tenant, context);
 		}
 		// `context` is typed by `UseCaseConstructor`, which knows the declaration.
 		Object.defineProperty(this, "context", {
@@ -1848,7 +1849,7 @@ function declareUseCase(
 	}
 	let access: AccessDeclaration | undefined;
 	if (settings.access !== undefined) {
-		const declared = accessDeclarationOf(settings.access, blueprint, context);
+		const declared = accessDeclarationOf(settings.access, blueprint);
 		access = typeof declared === "string" ? invalidSetting(declared) : declared;
 	}
 	if (settings.steps !== undefined) {

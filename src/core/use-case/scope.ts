@@ -4,6 +4,12 @@ import type { IRepositoryProvider } from "../repository/types/repository.interfa
 import type { ITracer, ITraceSpan } from "../tracing/tracing";
 import type { Principal } from "./types/access.interface";
 
+/** The tenant an output checked the caller in: a context key, and its value once handled. */
+export interface CheckedTenant {
+	readonly key: string;
+	readonly value: unknown;
+}
+
 /**
  * What the caller of a command gives beyond its input and context: who calls
  * and the native request of the sink. Read by the factories of services, and
@@ -12,6 +18,8 @@ import type { Principal } from "./types/access.interface";
 export interface CallOrigin {
 	readonly principal?: Principal | null;
 	readonly native?: unknown;
+	/** The tenant of the call, which every use case it runs must work in (see `assertTenantOfCall`). */
+	readonly tenant?: CheckedTenant;
 }
 
 /**

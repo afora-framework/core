@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Type } from "typebox";
 import {
 	Access,
 	applicationOf,
@@ -9,8 +10,10 @@ import {
 	exceptionOf,
 	InvalidOutputStage,
 	InvalidUseCaseDeclaration,
+	inMemoryProvider,
 	outputOf,
 	type Principal,
+	propertyOf,
 	repositoryOf,
 	useCaseOf,
 } from "../../index";
@@ -296,6 +299,217 @@ describe("the tenant checked is the tenant of the data", () => {
 	});
 });
 
+describe("one tenant for every use case of a call", () => {
+	/** Handling a value again changes it: one leading "t:" goes each time. */
+	const Stripped = propertyOf({
+		name: "stripped",
+		schema: Type.String(),
+		preHandle: (value) => value.replace(/^t:/, ""),
+	});
+	const stripped = () => blueprintOf(() => ({ projectId: Stripped }));
+	const text = blueprintOf((ctx) => ({ projectId: ctx.string }));
+	const slug = blueprintOf((ctx) => ({ projectId: ctx.slug }));
+	const Told = blueprintOf((ctx) => ({ projectId: ctx.optional.string }));
+	class Note extends entityOf(
+		blueprintOf((ctx) => ({ projectId: ctx.string, title: ctx.string })),
+	) {}
+	// One for each application: binding a repository takes it from the others.
+	const notesOf = () =>
+		repositoryOf({
+			entity: Note,
+			actions: ["create"],
+			scope: { key: "projectId", context: "projectId" },
+		});
+	type Declared = typeof text;
+
+	/** Use cases that tell the tenant of the note they create; `ran` lists those that started. */
+	const ran: string[] = [];
+	const writerOf = (
+		name: string,
+		context: unknown,
+		access?: unknown,
+		Notes = notesOf(),
+	) =>
+		class extends useCaseOf({
+			name,
+			blueprint: Empty,
+			response: Told,
+			context: context as Declared,
+			dependencies: { notes: Notes },
+			...(access === undefined ? {} : { access: access as typeof write }),
+		}) {
+			override async execute({ notes } = this.dependencies) {
+				ran.push(name);
+				const { projectId } = await notes.create({ title: "Hi" } as never);
+				return { projectId };
+			}
+		};
+	const parentOf = (context: unknown, Child: ReturnType<typeof writerOf>) =>
+		class extends useCaseOf({
+			name: "Parent",
+			blueprint: Empty,
+			response: Told,
+			context: context as Declared,
+			access: write,
+			dependencies: { child: Child },
+		}) {
+			override async execute({ child } = this.dependencies) {
+				ran.push("Parent");
+				return child({});
+			}
+		};
+	const told = async (
+		UseCase: unknown,
+		projectId: string,
+		held: string,
+		{
+			context,
+			transaction = false,
+			bind = (command: never): unknown => command,
+		}: {
+			context?: unknown;
+			transaction?: boolean;
+			bind?: (command: never) => unknown;
+		} = {},
+	) => {
+		ran.length = 0;
+		const command = bind(
+			commandOf({
+				name: "C",
+				...(context === undefined ? {} : { context }),
+				transaction,
+				useCases: { op: UseCase },
+			} as never) as never,
+		);
+		const [operation] = outputOf({
+			name: "O",
+			commands: [command] as never,
+		}).operations;
+		let value: unknown;
+		const result = await outcome(async () => {
+			value = await operation?.invoke({}, {
+				principal: {
+					subject: "ana",
+					scopes: [],
+					tenants: { [held]: ["entries:write"] },
+				},
+				context: { projectId },
+			} as never);
+		});
+		return result === "ok"
+			? (value as { projectId: string }).projectId
+			: result;
+	};
+
+	test("the guard handles the value as many times as the run (#363)", async () => {
+		const same = stripped();
+		const Add = writerOf("Add", same, write);
+		// The command declares no context: the use case handles the value once.
+		expect(await told(Add, "t:t:a", "t:a")).toBe("t:a");
+		expect(await told(Add, "t:t:a", "a")).toBe("Forbidden:scope");
+		// The command declares it, the same blueprint or the same property: twice.
+		for (const context of [same, stripped()]) {
+			expect(await told(Add, "t:t:a", "a", { context })).toBe("a");
+			expect(await told(Add, "t:t:a", "t:a", { context })).toBe(
+				"Forbidden:scope",
+			);
+			expect(ran).toEqual([]);
+		}
+	});
+
+	test("a use case another one calls, whose context gives another tenant, is refused before it runs (#363)", async () => {
+		for (const [ofParent, ofChild, sent, held] of [
+			[text, slug, "My Site", "My Site"],
+			[stripped(), stripped(), "t:t:a", "t:a"],
+		] as const) {
+			for (const transaction of [false, true]) {
+				const Parent = parentOf(ofParent, writerOf("Child", ofChild));
+				expect(await told(Parent, sent, held, { transaction })).toBe(
+					"Forbidden:tenant",
+				);
+				expect(ran).toEqual(["Parent"]);
+			}
+		}
+		// The same tenant at every depth.
+		const Deep = parentOf(
+			slug,
+			parentOf(text, writerOf("Child", slug)) as never,
+		);
+		expect(await told(Deep, "My Site", "my-site")).toBe("my-site");
+		const Differs = parentOf(
+			text,
+			parentOf(text, writerOf("Child", slug)) as never,
+		);
+		expect(await told(Differs, "My Site", "My Site")).toBe("Forbidden:tenant");
+		expect(ran).toEqual(["Parent", "Parent"]);
+	});
+
+	test("a child that does not take the tenant is not compared (#363)", async () => {
+		const Plain = class extends useCaseOf({
+			name: "Plain",
+			blueprint: Empty,
+			response: Told,
+			context: blueprintOf((ctx) => ({ other: ctx.optional.string })),
+		}) {
+			override async execute() {
+				return { projectId: "none" };
+			}
+		};
+		expect(await told(parentOf(text, Plain as never), "a", "a")).toBe("none");
+	});
+
+	test("app.with and its replacements keep the tenant that was checked (#363)", async () => {
+		for (const [ofParent, held, result] of [
+			[slug, "my-site", "my-site"],
+			[text, "My Site", "Forbidden:tenant"],
+		] as const) {
+			const Notes = notesOf();
+			const Child = writerOf("Child", slug, undefined, Notes);
+			const Parent = parentOf(ofParent, Child);
+			const bind = (C: never) =>
+				(
+					applicationOf({
+						name: "App",
+						provider: inMemoryProvider(),
+						entities: { Note },
+						repositories: { Notes },
+						useCases: { Parent, Child },
+						commands: { C },
+					} as never) as unknown as {
+						with(options: object): { commands: { C: unknown } };
+					}
+				).with({ repositories: { Notes: notesOf() } }).commands.C;
+			expect(await told(Parent, "My Site", held, { bind })).toBe(result);
+		}
+	});
+
+	test("in process there is no caller, so nothing was checked to compare with (#363)", async () => {
+		const Parent = parentOf(text, writerOf("Child", slug));
+		const options = { context: { projectId: "My Site" } };
+		expect(await Parent.run({}, options)).toEqual({ projectId: "my-site" });
+		const Add = writerOf("Add", slug, write);
+		expect(
+			await new Add({}, options).execute({ notes: notesOf() } as never),
+		).toEqual({ projectId: "my-site" });
+	});
+
+	test("without access.tenant nothing is compared (#363)", async () => {
+		const Parent = class extends useCaseOf({
+			name: "Open",
+			blueprint: Empty,
+			response: Told,
+			context: text,
+			access: {},
+			dependencies: { child: writerOf("Child", slug) },
+		}) {
+			override async execute({ child } = this.dependencies) {
+				return child({});
+			}
+		};
+		expect(await told(Parent, "My Site", "none")).toBe("my-site");
+	});
+});
+
 describe('ensure "holds"', () => {
 	const ensures = (
 		settings: Record<string, unknown> = {},
@@ -334,7 +548,7 @@ describe('ensure "holds"', () => {
 		expect(await run(publisher, { projectId: "b" })).toBe("NotAllowed");
 	});
 
-	test("asks everywhere without access.tenant, with any access or none (#363)", async () => {
+	test("asks everywhere without access.tenant, of the caller the output gives (#363)", async () => {
 		for (const [settings, anonymous] of [
 			[{}, "NotAllowed"],
 			[{ access: {} }, "Unauthenticated"],

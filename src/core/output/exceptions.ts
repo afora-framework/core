@@ -49,7 +49,8 @@ export const Unauthenticated = exceptionOf({
  * The caller is authenticated but may not call the operation: it lacks a
  * scope the `access` of the operation asks for (`details.reason` is
  * `"scope"`, with the missing `scopes`), the call names no tenant to hold it
- * in (`"tenant"`), or is not the owner (`"owner"`). A 403.
+ * in, or a use case it runs would work in another one than the one checked
+ * (`"tenant"`), or is not the owner (`"owner"`). A 403.
  */
 export const Forbidden = exceptionOf({
 	layer: ExceptionLayers.Output,

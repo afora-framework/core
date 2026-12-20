@@ -8,8 +8,8 @@ import {
 	isPrincipal,
 	isPublicAccess,
 	isTenantValue,
-	tenantFieldOf,
 } from "../use-case/access";
+import type { CheckedTenant } from "../use-case/scope";
 import type {
 	AccessDeclaration,
 	Principal,
@@ -18,28 +18,34 @@ import { coerceTextValues } from "./coerce";
 import { Forbidden, InvalidOutputStage, Unauthenticated } from "./exceptions";
 import type { OperationCallOptions } from "./types/output.interface";
 
-/** What `command.run` takes: the call options without the caller. */
-type RunOptions = { readonly context?: unknown } | undefined;
+/** What a guard lets through. */
+interface GuardedCall {
+	/** What `command.run` takes: the call options without the caller. */
+	readonly options: { readonly context?: unknown } | undefined;
+	/** The tenant the caller was checked in, with `access.tenant`. */
+	readonly tenant?: CheckedTenant;
+}
 
 /** The tenant a call names, read from its context; its value is `undefined` when it names none. */
-type TenantReader = (context: Readonly<Record<string, unknown>>) => {
-	readonly value: unknown;
-};
+type TenantReader = (
+	context: Readonly<Record<string, unknown>>,
+) => CheckedTenant;
 
 /**
  * Reads the tenant of `access` from the context of a call, in the form the
- * repositories get it: through the field of the context of the operation, as
- * the command parses it, then through the field of the use case, when the
- * command declares the context and the use case its own. `undefined` without
- * `access.tenant`.
+ * repositories get it: through the field of each context that handles it in
+ * the run, as many times. The command parses its context, when it declares
+ * one, and the use case parses its own. `undefined` without `access.tenant`.
  */
 function tenantReaderOf(
 	id: string,
 	access: Exclude<AccessDeclaration, { readonly public: true }>,
-	context: AnyBlueprint | undefined,
+	ofCommand: AnyBlueprint | undefined,
+	ofUseCase: AnyBlueprint | undefined,
 ): TenantReader | undefined {
 	if (access.tenant === undefined) return undefined;
 	const key = access.tenant.context;
+	const context = ofCommand ?? ofUseCase;
 	if (!context || !Object.hasOwn(context.properties, key)) {
 		throw new InvalidOutputStage({
 			source: id,
@@ -48,12 +54,11 @@ function tenantReaderOf(
 			},
 		});
 	}
-	const ofCall = context.properties[key] as BlueprintField;
-	const ofUseCase = tenantFieldOf(access);
-	const fields =
-		ofUseCase === undefined || ofUseCase === ofCall
-			? [ofCall]
-			: [ofCall, ofUseCase];
+	const fields = [ofCommand, ofUseCase].flatMap((blueprint) =>
+		blueprint !== undefined && Object.hasOwn(blueprint.properties, key)
+			? [blueprint.properties[key] as BlueprintField]
+			: [],
+	);
 	return (given) => {
 		let value: unknown = Object.hasOwn(given, key) ? given[key] : undefined;
 		for (const field of fields) {
@@ -61,7 +66,7 @@ function tenantReaderOf(
 			const parsed = parseField(field, value, [key], id);
 			value = parsed.issues === undefined ? parsed.value : undefined;
 		}
-		return { value };
+		return { key, value };
 	};
 }
 
@@ -132,23 +137,28 @@ function isOwner(canonical: unknown, expected: unknown): boolean {
  * The check of `access` for the operation `id`, made once: given the input
  * and the options of a call, it throws `Unauthenticated` or `Forbidden`, or
  * gives the options to run the command with (the context filled from the
- * caller). `owner` compares the caller with the owner value of `input` after
+ * caller) and the tenant it checked, which every use case of the call must
+ * work in. `owner` compares the caller with the owner value of `input` after
  * the pipeline of its field, the value the use case acts on (see `isOwner`). With
  * `tenant`, a scope counts when the caller holds it everywhere or in the
  * tenant of the call, and a call that names no tenant is refused. Throws
  * `InvalidOutputStage` when `access.context` or `access.tenant` names a key
- * the `context` of the operation does not have.
+ * the context of the operation does not have: `ofCommand`, the one the
+ * command declares, or `ofUseCase`.
  */
 export function accessGuardOf(
 	id: string,
 	access: AccessDeclaration,
-	context: AnyBlueprint | undefined,
+	ofCommand: AnyBlueprint | undefined,
+	ofUseCase: AnyBlueprint | undefined,
 	input: AnyBlueprint,
-): (input: unknown, options: OperationCallOptions | undefined) => RunOptions {
+): (input: unknown, options: OperationCallOptions | undefined) => GuardedCall {
 	if (isPublicAccess(access)) {
-		return (_input, options) =>
-			options === undefined ? undefined : { context: options.context };
+		return (_input, options) => ({
+			options: options === undefined ? undefined : { context: options.context },
+		});
 	}
+	const context = ofCommand ?? ofUseCase;
 	const scopes = access.scopes ?? [];
 	const owner = access.owner;
 	const ownerOf = owner
@@ -170,7 +180,7 @@ export function accessGuardOf(
 			});
 		}
 	}
-	const tenantOf = tenantReaderOf(id, access, context);
+	const tenantOf = tenantReaderOf(id, access, ofCommand, ofUseCase);
 	/** The context of the call, the keys of `access.context` filled from the caller. */
 	const filledFrom = (
 		principal: Principal,
@@ -197,8 +207,8 @@ export function accessGuardOf(
 			fills.length > 0 || tenantOf !== undefined
 				? filledFrom(principal, options?.context)
 				: undefined;
+		const tenant = filled && tenantOf?.(filled);
 		if (scopes.length > 0) {
-			const tenant = filled && tenantOf?.(filled);
 			if (tenant !== undefined && !isTenantValue(tenant.value)) {
 				throw new Forbidden({ source: id, details: { reason: "tenant" } });
 			}
@@ -223,9 +233,14 @@ export function accessGuardOf(
 				throw new Forbidden({ source: id, details: { reason: "owner" } });
 			}
 		}
-		if (filled !== undefined) return { context: filled };
-		return options?.context === undefined
-			? undefined
-			: { context: options.context };
+		if (filled !== undefined) {
+			return { options: { context: filled }, ...(tenant ? { tenant } : {}) };
+		}
+		return {
+			options:
+				options?.context === undefined
+					? undefined
+					: { context: options.context },
+		};
 	};
 }

@@ -1,7 +1,4 @@
-import type {
-	AnyBlueprint,
-	BlueprintField,
-} from "../blueprint/types/blueprint.interface";
+import type { AnyBlueprint } from "../blueprint/types/blueprint.interface";
 import { isIdValue } from "../entity/id";
 import { isScalarKey } from "./route";
 import type { AccessDeclaration, Principal } from "./types/access.interface";
@@ -13,19 +10,6 @@ function isObject(value: unknown): value is Obj {
 
 const ACCESS_KEYS = ["public", "scopes", "owner", "context", "tenant"];
 const PRINCIPAL_VALUE = /^(subject|scopes|claims\.[^.]+)$/;
-
-/**
- * The field of the tenant key in the context of the use case each access was
- * declared for: what its repositories get is the value that field gives.
- */
-const tenantFields = new WeakMap<AccessDeclaration, BlueprintField>();
-
-/** The field the use case of `access` handles the key of its tenant with, when its context declares the key. */
-export function tenantFieldOf(
-	access: AccessDeclaration,
-): BlueprintField | undefined {
-	return tenantFields.get(access);
-}
 
 /** Whether `principal` is a caller: what an authenticator written by hand gives is not typed at run time. */
 export function isPrincipal(principal: unknown): principal is Principal {
@@ -71,14 +55,13 @@ export function isPublicAccess(
 
 /**
  * The frozen declaration of `access` for a use case whose input is
- * `blueprint`, or the reason it is not valid. The keys of `context` are
- * and of `tenant` are checked where the context is known: when the use case
- * becomes an operation. `useCaseContext` is the context the use case declares.
+ * `blueprint`, or the reason it is not valid. The keys of `context` and
+ * of `tenant` are checked where the context is known: when the use case
+ * becomes an operation.
  */
 export function accessDeclarationOf(
 	access: unknown,
 	blueprint: AnyBlueprint,
-	useCaseContext: AnyBlueprint | undefined,
 ): AccessDeclaration | string {
 	if (!isObject(access)) {
 		return "Expected access to be { public: true } or { scopes?, owner?, context?, tenant? }.";
@@ -142,7 +125,7 @@ export function accessDeclarationOf(
 			return "access.tenant says where the caller holds access.scopes: list at least one scope.";
 		}
 	}
-	const declared = Object.freeze({
+	return Object.freeze({
 		...(scopes === undefined
 			? {}
 			: { scopes: Object.freeze([...(scopes as string[])]) }),
@@ -156,14 +139,4 @@ export function accessDeclarationOf(
 			? {}
 			: { tenant: Object.freeze({ ...(tenant as { context: string }) }) }),
 	}) as AccessDeclaration;
-	if (tenant !== undefined && useCaseContext !== undefined) {
-		const key = (tenant as { context: string }).context;
-		if (Object.hasOwn(useCaseContext.properties, key)) {
-			tenantFields.set(
-				declared,
-				useCaseContext.properties[key] as BlueprintField,
-			);
-		}
-	}
-	return declared;
 }
