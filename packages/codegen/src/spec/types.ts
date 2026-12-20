@@ -672,7 +672,7 @@ interface SubscriptionSpec {
 }
 
 /** Where the answers of `idempotent` operations are kept, as `DeliverySpec` for deliveries. */
-interface IdempotencySpec {
+export interface IdempotencySpec {
 	readonly provider?: string;
 	/** How long an answer is kept, and its key refuses another input. */
 	readonly retention?: DurationSpec;

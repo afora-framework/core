@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora_project` shows which operations are `idempotent`, and lists a difference with the application in `drift` (#371).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

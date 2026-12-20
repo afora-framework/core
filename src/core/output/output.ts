@@ -100,6 +100,15 @@ export function operationOf(
 	});
 }
 
+/** The keys of the context that say in which tenant `UseCase` runs: those of its repositories, and the one its access names. */
+function tenantKeysOf(UseCase: AnyUseCaseClass): readonly string[] {
+	const { tenant } = (UseCase.access ?? {}) as {
+		readonly tenant?: { readonly context?: unknown };
+	};
+	const named = typeof tenant?.context === "string" ? [tenant.context] : [];
+	return [...new Set([...scopeContextKeysOf(UseCase.dependencies), ...named])];
+}
+
 /**
  * `run` with who calls and the native request of `options`, for the
  * factories of services (see `serviceOf`), and the key of the call.
@@ -169,7 +178,7 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 						input: UseCase.blueprint,
 						context,
 						response: UseCase.response,
-						tenantKeys: scopeContextKeysOf(UseCase.dependencies),
+						tenantKeys: tenantKeysOf(UseCase),
 					},
 					runOnce,
 				)

@@ -91,6 +91,7 @@ export type {
 	FileField,
 	FileOptionsSpec,
 	GenericUseCaseSpec,
+	IdempotencySpec,
 	ImportRef,
 	InlineField,
 	ListBounds,

@@ -105,6 +105,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Environments](environments.md)                      | Validated environment variables.                                                                           |
 | [Exceptions](exceptions.md)                          | Layers, `trace`, `guard`.                                                                                  |
 | [Deliveries](deliveries.md)                          | `app.deliveries`: running what is stored, retries, the lease, at least once, stopping. Experimental.       |
+| [Idempotency](idempotency.md)                        | `idempotent` and `Idempotency-Key`: a call sent again gets the first answer. Experimental.                 |
 | [Logging](logging.md)                                | `log` and log providers, the `Logger` dependency, `logFrom`; what afora logs.                              |
 | [Tracing](tracing.md)                                | `trace` and `@afora/otel`: the spans afora makes, their attributes, no value in any span.                  |
 | [Standard Schema](standard-schema.md)                | Hono, tRPC, TanStack Form, `safeParse`, `stripUndeclared`.                                                 |

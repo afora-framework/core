@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `idempotent` on a use case and the top-level `idempotency` are validated, generated and extracted back (#371). Issues: `idempotency_conflict`, `invalid_idempotency`, `invalid_idempotent` and `missing_idempotency`.
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

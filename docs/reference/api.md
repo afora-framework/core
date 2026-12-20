@@ -1939,6 +1939,8 @@ declares, and `principal` is who calls, as the sink authenticated it
 (`null` or absent for an anonymous caller). An operation with an `access`
 checks the principal before it runs. `native` is the native request of the
 sink (e.g. the Hono context), given to the factories of services.
+`idempotencyKey` is the key the caller sent, which only an `idempotent`
+operation reads.
 
 ### OperationPatch
 
@@ -3828,6 +3830,9 @@ blueprint (or list). Nothing unchecked is returned.
   the route reads from the query, headers and cookies go there, and the
   other keys go to the query of a `get` (or a `delete` without
   `body: true`) and to the JSON body of the other methods.
+- A call of an `idempotent` contract carries the header
+  `Idempotency-Key`: the `idempotencyKey` of its options, else a new one,
+  so a transport may send the same request again.
 - An answer with the status of the route, or one of its `statuses`, is the
   response; a `204` route resolves with `undefined`.
 - A problem whose `type` names an exception of the contract `errors` is
@@ -5447,6 +5452,9 @@ blueprint (or list). Nothing unchecked is returned.
   the route reads from the query, headers and cookies go there, and the
   other keys go to the query of a `get` (or a `delete` without
   `body: true`) and to the JSON body of the other methods.
+- A call of an `idempotent` contract carries the header
+  `Idempotency-Key`: the `idempotencyKey` of its options, else a new one,
+  so a transport may send the same request again.
 - An answer with the status of the route, or one of its `statuses`, is the
   response; a `204` route resolves with `undefined`.
 - A problem whose `type` names an exception of the contract `errors` is
@@ -6256,6 +6264,8 @@ only reads, coerces and runs:
 - An operation with an `access` other than `public` asks
   `settings.authenticator` who calls; without one, or without credentials,
   it is a 401.
+- The header `Idempotency-Key` of an `idempotent` operation is the key of
+  the call: a repeat gets the stored answer.
 - Success is the route status with the response as JSON (sensitive values
   masked by `toJSON`), or no body for `204`, plus the `responses` headers.
   A use case that returns `withStatus(status, body)` sends the body with
@@ -6570,8 +6580,8 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidUseCaseResponse`, `InvalidUseCaseStep` and
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
-or a delete its children restrict; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 422 for a class in `operation.errors`; 500 for the
+a delete its children restrict or an idempotency key in use; 401 for
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -6604,13 +6614,34 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 47 exports.
+Tier: experimental (may change in any release). 60 exports.
 
 ### CommandTransactionInfo
 
 *interface* · tier: experimental · `import type { CommandTransactionInfo } from "@afora/core/experimental"`
 
 What the `inTransaction` of an event policy gets next to the events.
+
+### CurrentDelivery
+
+*const* · tier: experimental · `import { CurrentDelivery } from "@afora/core/experimental"`
+
+The dependency that tells a use case which delivery it runs for:
+`dependencies: { delivery: CurrentDelivery }` makes
+`this.dependencies.delivery` a {@link CurrentDeliveryInfo}, or `undefined`
+when it was not called by the engine of `app.deliveries`.
+
+### CurrentDeliveryDeclaration
+
+*interface* · tier: experimental · `import type { CurrentDeliveryDeclaration } from "@afora/core/experimental"`
+
+The type of {@link CurrentDelivery}.
+
+### CurrentDeliveryInfo
+
+*interface* · tier: experimental · `import type { CurrentDeliveryInfo } from "@afora/core/experimental"`
+
+The delivery a use case runs for: the same `id` on every attempt.
 
 ### Delivery
 
@@ -6718,6 +6749,50 @@ Stores deliveries, in the transaction of the call when it was made for one.
 
 What `entityOf` stores under `EntitySettings`.
 
+### IdempotencyContractOptions
+
+*interface* · tier: experimental · `import type { IdempotencyContractOptions } from "@afora/core/experimental"`
+
+What {@link idempotencyContract} takes besides the provider.
+
+### IdempotencyContractOrder
+
+*class* · tier: experimental · `import { IdempotencyContractOrder } from "@afora/core/experimental"`
+
+What the operations of the contract write: the provider stores it, as it stores `IdempotencyKey`.
+
+### IdempotencyDescription
+
+*interface* · tier: experimental · `import type { IdempotencyDescription } from "@afora/core/experimental"`
+
+How `describe` gives the `idempotency` of an application.
+
+### IdempotencyKey
+
+*class* · tier: experimental · `import { IdempotencyKey } from "@afora/core/experimental"`
+
+A key a caller sent with an `idempotent` operation, and the answer it got.
+Its `id` is a digest of the operation, who called, the tenant and the key,
+and `fingerprint` one of the input: neither is stored as it was sent.
+
+### IdempotencyKeyInUse
+
+*const* · tier: experimental · `import { IdempotencyKeyInUse } from "@afora/core/experimental"`
+
+The call that holds an idempotency key has not ended. A 409: the same call can be sent again later.
+
+### IdempotencyKeyReused
+
+*const* · tier: experimental · `import { IdempotencyKeyReused } from "@afora/core/experimental"`
+
+An idempotency key was sent before with another input or context. A 422.
+
+### IdempotencySettings
+
+*interface* · tier: experimental · `import type { IdempotencySettings } from "@afora/core/experimental"`
+
+The `idempotency` of an application.
+
 ### InvalidDeliveryRequest
 
 *const* · tier: experimental · `import { InvalidDeliveryRequest } from "@afora/core/experimental"`
@@ -6725,6 +6800,12 @@ What `entityOf` stores under `EntitySettings`.
 `app.deliveries` was asked for something it cannot do: a queue the
 application does not have, a `retry` or a `discard` of a delivery that is
 not dead, an invalid option; `details.reason` says what.
+
+### InvalidIdempotencyKey
+
+*const* · tier: experimental · `import { InvalidIdempotencyKey } from "@afora/core/experimental"`
+
+An idempotency key that cannot be one: empty, too long, or too short for a caller nobody authenticated. A 400.
 
 ### OutboxEventsOptions
 
@@ -6886,6 +6967,26 @@ which store the entity `Delivery`. Time is a `manualClock`: nothing waits.
 
 The name and options of a policy made by `eventPolicyOf`; `undefined` for
 any other value, such as a handler written by hand.
+
+### idempotencyContract
+
+*function* · tier: experimental · `import { idempotencyContract } from "@afora/core/experimental"`
+
+Registers the behavior of `idempotent` operations over a provider: that a
+call repeated with its key changes nothing and gets the first answer, also
+from two instances at once, and that a key is freed by a failure or a lost
+process. Pass the `describe`, `it` and `expect` of your runner and a
+factory of fresh, empty providers (called once per case), which store the
+entities `IdempotencyKey` and `IdempotencyContractOrder`. Time is a `manualClock`.
+
+### idempotencyKeysOf
+
+*function* · tier: experimental · `import { idempotencyKeysOf } from "@afora/core/experimental"`
+
+The repository of the keys of an application, which registers it and names
+it in `idempotency`:
+`applicationOf({ entities: { IdempotencyKey }, repositories: { IdempotencyKeys }, idempotency: { repository: IdempotencyKeys } })`.
+Without `provider`, it reads and writes through the one of the application.
 
 ### outboxEvents
 

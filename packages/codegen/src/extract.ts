@@ -15,6 +15,7 @@ import type {
 	ProviderReference,
 } from "@afora/core/adapters";
 import { genericUseCase, stdProperty } from "./catalog";
+import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import type { Field, VariantTarget } from "./model";
 import { canonicalField, compactSpec } from "./normalize";
 import {
@@ -539,21 +540,26 @@ export function extractSpec(
 ): Spec {
 	const description = app.describe();
 	const extraction = new Extraction(description, options);
-	// What `delivery` generates is written as `delivery`, not as declarations.
+	// What `delivery` and `idempotency` generate is written as them, not as declarations.
 	const delivery =
 		description.delivery?.from === description.name
 			? description.delivery
 			: undefined;
+	const idempotency = ownIdempotencyOf(description);
 	const generated = new Set<unknown>(
-		delivery === undefined
-			? []
-			: [
-					description.repositories[delivery.repository],
-					description.entities[
-						description.repositories[delivery.repository]?.entity as string
+		[delivery, idempotency].flatMap((setting) =>
+			setting === undefined
+				? []
+				: [
+						description.repositories[setting.repository],
+						description.entities[
+							description.repositories[setting.repository]?.entity as string
+						],
 					],
-				],
+		),
 	);
+	const keys = idempotency && idempotencySpecOf(description, idempotency);
+	if (typeof keys === "string") throw new ExtractionError(keys);
 	const own = <Value extends { readonly from: string }>(
 		collection: Readonly<Record<string, Value>>,
 	): [string, Value][] =>
@@ -740,10 +746,11 @@ export function extractSpec(
 			? {}
 			: { message: value.message }),
 	}));
-	/** The route and the access a use case declares, by setting or by decorator. */
+	/** The route, the access and the `idempotent` a use case declares. */
 	const routing = (value: {
 		readonly route?: unknown;
 		readonly access?: unknown;
+		readonly idempotent?: true;
 	}) => ({
 		...(value.route === undefined
 			? {}
@@ -751,6 +758,7 @@ export function extractSpec(
 		...(value.access === undefined
 			? {}
 			: { access: structuredClone(value.access) }),
+		...(value.idempotent ? { idempotent: true } : {}),
 	});
 	const useCases = entries(description.useCases, (value, name) => {
 		// A standard use case is given back as it was asked for, not as its steps.
@@ -767,6 +775,7 @@ export function extractSpec(
 				deprecated: _deprecated,
 				route: _route,
 				access: _access,
+				idempotent: _idempotent,
 				...given
 			} = value.generic.options;
 			const generic = structuredClone(given) as Record<string, unknown>;
@@ -1030,6 +1039,7 @@ export function extractSpec(
 		...(delivery === undefined
 			? {}
 			: { delivery: deliverySpec(description, delivery) }),
+		...(keys === undefined ? {} : { idempotency: keys }),
 		...(Object.keys(services).length > 0 ? { services } : {}),
 		...(Object.keys(allProperties).length > 0
 			? { properties: allProperties }

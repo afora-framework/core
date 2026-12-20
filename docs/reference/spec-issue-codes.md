@@ -146,6 +146,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `invalid_blueprint`        | An `input`, a `response` or a similar key is not the name of a blueprint or `{ "fields": {...} }`.                            |
 | `invalid_dependencies`     | `dependencies` is not an object of key to declaration name.                                                                   |
 | `invalid_generic_option`   | An option of a standard use case is not valid for it; the message says which.                                                 |
+| `invalid_idempotent`       | `idempotent` is not a boolean, or the use case cannot be: it reads with `get`, sets cookies, takes a sensitive value, or takes or gives a password or a token. |
 | `invalid_route`            | A `route` is not `{ method, path?, status?, statuses?, query?, headers?, cookie?, setCookie?, body? }` or one of its values is malformed. |
 | `missing_scope_context`    | A use case depends on a repository with a `scope`, directly, through its `relations` or through a use case it calls, or deletes the parent of one, and does not declare its context key as a required key. |
 | `unknown_blueprint`        | A name given as a blueprint is not a declared blueprint.                                                                      |
@@ -182,12 +183,15 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `delivery_conflict`                   | The spec and one it extends, or two it extends, declare `delivery`: an application has one.                               |
 | `event_error_requires_after_commit`   | `onEventError` is set on a command whose `events` is not the `"after-commit"` policy.                                     |
+| `idempotency_conflict`                | The spec and one it extends, or two it extends, declare `idempotency`: an application has one.                            |
 | `invalid_delivery`                    | `delivery` is not `{ provider?, retention?, queues? }`, its `retention` is not a duration of at least one day, a queue has no name or a `concurrency` that is not a whole number of at least 1, or a command that stores deliveries uses repositories on another provider. |
 | `invalid_event_policy_options`        | The `options` of an event policy are not a JSON object, or the policy refuses them; the message carries the reason.       |
 | `invalid_events`                      | The `events` of a command are not `"after-commit"`, `"manual"`, `{ "policy", "options"? }` or an import; the `events` of an entity are not `{ onCreate?, onUpdate?, onDelete?, emits? }` of event names, or a cycle lists none. |
+| `invalid_idempotency`                 | `idempotency` is not `{ provider?, retention? }`, its `retention` is not a duration from one minute to 100 years, or a command in a transaction uses repositories on another provider. |
 | `invalid_operation`                   | An operation name in `useCases` is not an identifier.                                                                     |
 | `invalid_use_cases`                   | `useCases` is missing or is not a non-empty object of operation name to use case name.                                    |
 | `missing_delivery`                    | A command uses `outboxEvents` and neither the spec nor one it extends declares `delivery`.                                |
+| `missing_idempotency`                 | A command has an `idempotent` use case and neither the spec nor one it extends declares `idempotency`.                    |
 | `policy_requires_transaction`         | A command uses `outboxEvents` without `"transaction": true`.                                                              |
 | `unknown_event_policy`                | The policy of `events` is not an event policy of the catalog.                                                             |
 | `unknown_use_case`                    | A use case named in `useCases` is not a declared use case (`wrong_kind` when the name is another kind of declaration).    |

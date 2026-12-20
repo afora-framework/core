@@ -190,6 +190,14 @@ async function claim(
 	const { id, operation, fingerprint, claimedBy } = call;
 	let waited = 0;
 	let pause = FIRST_PAUSE;
+	const pauseOnce = async () => {
+		if (waited >= WAIT_LIMIT) {
+			throw new IdempotencyKeyInUse({ source: operation });
+		}
+		await wait(pause);
+		waited += pause;
+		pause = Math.min(pause * 2, LONGEST_PAUSE);
+	};
 	let row: IdempotencyRow | undefined;
 	for (;;) {
 		const now = currentTime();
@@ -216,6 +224,8 @@ async function claim(
 				}
 			}
 			row = await readRow(repository, id);
+			// Deleted in between, or not read yet: tried again after a pause.
+			if (row === undefined) await pauseOnce();
 			continue;
 		}
 		const isFree = Date.parse(row.keptUntil) <= now;
@@ -239,12 +249,7 @@ async function claim(
 				if (!isStale(error)) throw error;
 			}
 		} else {
-			if (waited >= WAIT_LIMIT) {
-				throw new IdempotencyKeyInUse({ source: operation });
-			}
-			await wait(pause);
-			waited += pause;
-			pause = Math.min(pause * 2, LONGEST_PAUSE);
+			await pauseOnce();
 		}
 		row = await readRow(repository, id);
 	}

@@ -339,6 +339,28 @@
 			"additionalProperties": false,
 			"description": "Where outboxEvents stores events; provider is a key of providers."
 		},
+		"idempotency": {
+			"type": "object",
+			"properties": {
+				"provider": {
+					"type": "string"
+				},
+				"retention": {
+					"type": "object",
+					"patternProperties": {
+						"^(days|hours|minutes|seconds)$": {
+							"type": "number",
+							"exclusiveMinimum": 0
+						}
+					},
+					"additionalProperties": false,
+					"minProperties": 1,
+					"description": "1 minute to 100 years; default 1 day."
+				}
+			},
+			"additionalProperties": false,
+			"description": "Where the answers of idempotent use cases are kept; provider is a key of providers."
+		},
 		"services": {
 			"type": "object",
 			"patternProperties": {
@@ -2114,6 +2136,11 @@
 									],
 									"description": "Who may call the use case through an output, enforced before it runs: a caller without it gets a 401 or a 403. Without access, nothing is checked."
 								},
+								"idempotent": {
+									"type": "boolean",
+									"default": false,
+									"description": "true: a call repeated with the same Idempotency-Key is answered once. Needs the top-level idempotency; not for a get, nor for sensitive input or tokens."
+								},
 								"input": {
 									"anyOf": [
 										{
@@ -2886,6 +2913,11 @@
 										}
 									],
 									"description": "Who may call the use case through an output, enforced before it runs: a caller without it gets a 401 or a 403. Without access, nothing is checked."
+								},
+								"idempotent": {
+									"type": "boolean",
+									"default": false,
+									"description": "true: a call repeated with the same Idempotency-Key is answered once. Needs the top-level idempotency; not for a get, nor for sensitive input or tokens."
 								}
 							},
 							"additionalProperties": false,
