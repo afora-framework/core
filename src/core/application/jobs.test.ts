@@ -184,6 +184,8 @@ describe("enqueuing a job", () => {
 			{ delay: { weeks: 1 } },
 			{ delay: { days: 1e9 } },
 			{ at: "2027-01-01T09:00:00" },
+			{ at: "2027-02-30T00:00:00Z" },
+			{ at: "2027-02-29T00:00:00+02:00" },
 			{ at: new Date(Number.NaN) },
 			{ key: "" },
 			{ priority: 1 },
@@ -447,6 +449,151 @@ describe("running a job", () => {
 	});
 });
 
+describe("the context of a job taken from its input", () => {
+	const Project = blueprintOf((ctx) => ({ projectId: ctx.string }));
+	class Task extends entityOf(
+		blueprintOf((ctx) => ({ projectId: ctx.string, title: ctx.string })),
+	) {}
+	const AddInput = blueprintOf((ctx) => ({
+		projectId: ctx.string,
+		title: ctx.string,
+		note: ctx.optionalOf(ctx.string),
+		size: ctx.optionalOf(ctx.integer),
+	}));
+
+	/** Tasks kept apart by project, added by a job: of an operation, or of a use case alone. */
+	function board(context: object | undefined, alone = false) {
+		const Tasks = repositoryOf({
+			entity: Task,
+			actions: ["create", "findMany"],
+			scope: { key: "projectId", context: "projectId" },
+		});
+		const Deliveries = deliveriesOf();
+		const seen: unknown[] = [];
+		class Add extends useCaseOf({
+			name: "Add",
+			blueprint: AddInput,
+			response: Nothing,
+			context: Project,
+			dependencies: { tasks: Tasks },
+		}) {
+			async execute({ tasks } = this.dependencies) {
+				const { projectId } = this.context;
+				await tasks.create({ projectId, title: this.input.title });
+				const mine = await tasks.findMany();
+				seen.push([projectId, mine.map(({ title }) => title)]);
+				return {};
+			}
+		}
+		const App = applicationOf({
+			name: "board",
+			provider: inMemoryProvider(),
+			entities: { Task, Delivery },
+			repositories: { Tasks, Deliveries },
+			useCases: { Add },
+			commands: {
+				Board: commandOf({
+					name: "Board",
+					context: Project,
+					useCases: { add: Add },
+					transaction: true,
+				}),
+			},
+			delivery: { repository: Deliveries },
+			jobs: {
+				add: {
+					run: alone ? Add : "Board.add",
+					...(context === undefined ? {} : { context }),
+				} as { run: typeof Add },
+			},
+		});
+		return { App, seen };
+	}
+
+	test.each([
+		["an operation", false],
+		["a use case alone", true],
+	])(
+		"%s runs in the tenant the input gives, and reaches no other (#486)",
+		async (_, alone) => {
+			const { App, seen } = board({ projectId: "$input.projectId" }, alone);
+			for (const [projectId, title] of [
+				["a", "one"],
+				["b", "two"],
+				["a", "three"],
+			] as const) {
+				await App.jobs.add.enqueue({ projectId, title });
+				expect((await App.deliveries.drain()).done).toBe(1);
+			}
+			expect(seen).toEqual([
+				["a", ["one"]],
+				["b", ["two"]],
+				["a", ["one", "three"]],
+			]);
+			expect(App.describe().jobs?.add?.context).toEqual({
+				projectId: "$input.projectId",
+			});
+		},
+	);
+
+	test("refuses a reference that does not name a required key of the input (#486)", () => {
+		for (const [context, reason] of [
+			[{ projectId: "$input.project" }, /"project"/],
+			[{ projectId: "$input.note" }, /optional/],
+			[{ projectId: "$input" }, /\$input\.<key>/],
+			[{ projectId: "$input.projectId.id" }, /\$input\.<key>/],
+			[{ projectId: "$context.projectId" }, /\$input\.<key>/],
+			[{ projectId: "$5" }, /\$input\.<key>/],
+			[{ projectId: "$input.projectId", other: "$input.title" }, /other/],
+			[{}, /projectId/],
+		] as const) {
+			expect(() => board(context)).toThrow(/jobs\.add/);
+			expect(() => board(context)).toThrow(reason);
+		}
+	});
+
+	test("{ literal } is a text that starts with $ (#486)", async () => {
+		const { App, seen } = board({ projectId: { literal: "$input.title" } });
+		await App.jobs.add.enqueue({ projectId: "a", title: "one" });
+		await App.deliveries.drain();
+		expect(seen).toEqual([["$input.title", ["one"]]]);
+	});
+
+	test("a value the context refuses fails at enqueue, and is dead when it was stored (#486)", async () => {
+		const Deliveries = deliveriesOf();
+		const Level = useCaseOf({
+			name: "Level",
+			blueprint: blueprintOf((ctx) => ({ level: ctx.string })),
+			response: Nothing,
+			context: blueprintOf((ctx) => ({ level: ctx.integer })),
+			steps: [{ return: {} }],
+		});
+		const App = applicationOf({
+			name: "levels",
+			provider: inMemoryProvider(),
+			entities: { Delivery },
+			repositories: { Deliveries },
+			useCases: { Level },
+			delivery: { repository: Deliveries },
+			jobs: { level: { run: Level, context: { level: "$input.level" } } },
+		});
+		await expect(
+			App.jobs.level.enqueue({ level: "high" }),
+		).rejects.toMatchObject({ name: "InvalidUseCaseContext" });
+		expect(await App.repositories.Deliveries.count(WAITING)).toBe(0);
+		await App.repositories.Deliveries.create({
+			kind: "job",
+			queue: "default",
+			target: "level",
+			status: "pending",
+			dueAt: new Date(0).toISOString(),
+			attempts: 0,
+			payload: { level: "high" },
+		});
+		expect((await App.deliveries.drain()).dead).toBe(1);
+	});
+});
+
 describe("declaring jobs", () => {
 	test("refuses a queue that is not declared and a run that is not registered (#486)", () => {
 		expect(() => shop({}, { job: { queue: "mail" } })).toThrow(
@@ -600,6 +747,44 @@ describe("the jobs of other applications", () => {
 				jobs: { sendReceipt: { run: "Shop.place" } },
 			}),
 		).toThrow(/declared twice/);
+	});
+
+	test("an inherited job brings its queue, whatever delivery works it (#486)", async () => {
+		const ran: string[] = [];
+		class Send extends useCaseOf({
+			name: "Send",
+			blueprint: Receipt,
+			response: Nothing,
+		}) {
+			async execute() {
+				ran.push(this.input.orderId);
+				return {};
+			}
+		}
+		const storage = (name: string, own: object = {}) => {
+			const repository = deliveriesOf();
+			return {
+				name,
+				provider: inMemoryProvider(),
+				entities: { Delivery },
+				repositories: { [`${name}Deliveries`]: repository },
+				delivery: { repository, ...own },
+			};
+		};
+		const Base = applicationOf({
+			...storage("Base", { queues: { emails: { concurrency: 1 } } }),
+			useCases: { Send },
+			jobs: { send: { run: Send, queue: "emails" } },
+		});
+		const Other = applicationOf(storage("Other"));
+		const Own = applicationOf({ ...storage("Own"), extends: [Base] });
+		const Later = applicationOf({ name: "Later", extends: [Base, Other] });
+		const Third = applicationOf({ ...storage("Third"), extends: [Own] });
+		for (const App of [Own, Later, Third]) {
+			await App.jobs.send.enqueue({ orderId: App.name });
+			expect((await App.deliveries.drain()).done).toBe(1);
+		}
+		expect(ran).toEqual(["Own", "Later", "Third"]);
 	});
 
 	test("app.with runs the job over what it replaces (#486)", async () => {

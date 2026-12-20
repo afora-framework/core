@@ -48,7 +48,9 @@ export interface JobSettings {
 	};
 	/**
 	 * The context of what it runs, as JSON: a job has no user to give it.
-	 * Required when a key of that context is.
+	 * Required when a key of that context is. `"$input.<key>"` takes a required
+	 * key of the input, so whoever enqueues the job chooses it; `{ literal }`
+	 * is a text that starts with `$`.
 	 */
 	readonly context?: Readonly<Record<string, unknown>>;
 }
