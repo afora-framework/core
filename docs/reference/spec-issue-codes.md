@@ -186,7 +186,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_delivery`                    | `delivery` is not `{ provider?, retention?, queues? }`, its `retention` is not a duration of at least one day, a queue has no name or a `concurrency` that is not a whole number of at least 1, or a command that stores deliveries uses repositories on another provider. |
 | `invalid_event_policy_options`        | The `options` of an event policy are not a JSON object, or the policy refuses them; the message carries the reason.       |
 | `invalid_events`                      | The `events` of a command are not `"after-commit"`, `"manual"`, `{ "policy", "options"? }` or an import; the `events` of an entity are not `{ onCreate?, onUpdate?, onDelete?, emits? }` of event names, or a cycle lists none. |
-| `invalid_job` | A job is not `{ run, queue?, maxAttempts?, lease?, backoff?, context? }`, one of those is malformed, or it gives a `context` that nothing uses or with a sensitive value. |
+| `invalid_job` | A job is not `{ run, queue?, maxAttempts?, lease?, backoff?, context? }`, one of those is malformed, or it gives a `context` that nothing uses, with a sensitive value, or taken from an optional key of the input. |
 | `invalid_operation`                   | An operation name in `useCases` is not an identifier.                                                                     |
 | `invalid_queue` | `queues` is not settings by name, or a `concurrency` is not a whole number of at least 1. |
 | `job_conflict` | Two jobs have one name, across the spec and those it extends. |

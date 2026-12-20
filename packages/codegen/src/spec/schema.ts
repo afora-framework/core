@@ -563,7 +563,8 @@ const Jobs = Type.Record(
 			),
 			context: Type.Optional(
 				Type.Record(Type.String(), Type.Unknown(), {
-					description: "The context of every run: a job has no user.",
+					description:
+						'The context of a run, which no user gives; "$input.<key>" takes a required key of the input.',
 				}),
 			),
 		},

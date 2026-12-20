@@ -657,7 +657,7 @@ export interface JobSpec {
 		readonly factor?: number;
 		readonly max?: DurationSpec;
 	};
-	/** The context of the operation, which no user gives. */
+	/** The context of the operation, which no user gives; `"$input.<key>"` takes a key of the input. */
 	readonly context?: Readonly<Record<string, unknown>>;
 }
 

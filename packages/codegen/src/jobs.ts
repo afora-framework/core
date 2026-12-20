@@ -5,6 +5,7 @@ import {
 	checkSameProvider,
 	declaresDelivery,
 	durationProblem,
+	isDateTime,
 } from "./delivery";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { type Field, parseFields } from "./model";
@@ -12,7 +13,14 @@ import { isOptional } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { JobSpec, QueueSpec, ResolvedSpec, SpecIssue } from "./spec/types";
-import { isContractUseCase, isGeneric, sensitiveKeysOf } from "./use-case";
+import {
+	isContractUseCase,
+	isGeneric,
+	isLiteralEscape,
+	parseReference,
+	sensitiveKeysOf,
+	walkValue,
+} from "./use-case";
 
 type Json = Readonly<Record<string, unknown>>;
 
@@ -486,7 +494,7 @@ function checkJob(
 			`"${useCase.name}" takes the sensitive key "${secret}", and the input of a job is stored in clear: give it the id of what holds the value.`,
 		);
 	}
-	checkContext(job.context, useCase, command, scope, report);
+	checkContext(job.context, useCase, command, fields, scope, report);
 }
 
 /** Checks the `context` of a job by the one its command, or its use case, declares. */
@@ -494,6 +502,7 @@ function checkContext(
 	context: unknown,
 	useCase: Decl,
 	command: Decl | undefined,
+	input: Readonly<Record<string, Field>> | undefined,
 	scope: Scope,
 	report: (at: readonly string[], code: string, message: string) => void,
 ): void {
@@ -520,7 +529,42 @@ function checkContext(
 	const fields = fieldsOfRef(declared, scope);
 	if (fields === undefined) return;
 	const given = context ?? {};
-	for (const key of Object.keys(given)) {
+	for (const [key, value] of Object.entries(given)) {
+		const at = ["context", key];
+		const misplaced = (text: string) =>
+			report(
+				at,
+				"invalid_reference",
+				`"${text}" is not a value of the input: use "$input.<key>", or { "literal": "${text}" } for the text.`,
+			);
+		walkValue(
+			value,
+			(text) => {
+				const { root, path } = parseReference(text) ?? { root: "", path: [] };
+				const [name] = path;
+				if (root !== "input" || name === undefined || path.length > 1) {
+					misplaced(text);
+					return;
+				}
+				// The input of a standard use case is checked with the application.
+				if (input === undefined) return;
+				const taken = Object.hasOwn(input, name) ? input[name] : undefined;
+				if (taken === undefined) {
+					report(
+						at,
+						"unknown_key",
+						`"${text}" names "${name}", which is not in the input of "${useCase.name}".`,
+					);
+				} else if (isOptional(taken, scope)) {
+					report(
+						at,
+						"invalid_job",
+						`"${text}" is optional in the input of "${useCase.name}": the context needs a key that is always there.`,
+					);
+				}
+			},
+			(_code, text) => misplaced(text),
+		);
 		const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
 		if (field === undefined) {
 			report(
@@ -541,13 +585,21 @@ function checkContext(
 		report(
 			["context"],
 			"missing_job_context",
-			`A job has no user to give "${key}", which the context requires: set it in "context", the same for every run.`,
+			`A job has no user to give "${key}", which the context requires: set it in "context", to a value or to "$input.<key>".`,
 		);
 	}
 }
 
 const isReference = (value: unknown): boolean =>
 	typeof value === "string" && value.startsWith("$");
+
+/** The value written for a field of a step; `undefined` when a reference gives it. */
+const writtenOf = (value: unknown): unknown =>
+	isReference(value)
+		? undefined
+		: isLiteralEscape(value)
+			? (value as Json).literal
+			: value;
 
 /** Checks an `enqueue` step; `checkValue` follows the references it holds. */
 export function checkEnqueue(
@@ -561,7 +613,10 @@ export function checkEnqueue(
 	) => void,
 	checkValue: (value: unknown, key: string) => void,
 ): void {
-	const { enqueue, input, delay, at } = step;
+	const { enqueue, delay } = step;
+	const input = writtenOf(step.input);
+	const at = writtenOf(step.at);
+	const key = writtenOf(step.key);
 	const job = typeof enqueue === "string" ? scope.jobs.get(enqueue) : undefined;
 	if (job === undefined) {
 		fail(
@@ -570,7 +625,13 @@ export function checkEnqueue(
 			"enqueue",
 			{ name: enqueue, among: [...scope.jobs.keys()] },
 		);
-	} else if (isObject(input) && !Object.hasOwn(input, "literal")) {
+	} else if (input !== undefined && !isObject(input)) {
+		fail(
+			"invalid_step",
+			"enqueue.input must be an object of values, or a reference to one.",
+			"input",
+		);
+	} else if (isObject(input)) {
 		const name = useCaseOfJob(job.name, scope);
 		const target = name === undefined ? undefined : scope.decls.get(name);
 		const fields =
@@ -585,8 +646,35 @@ export function checkEnqueue(
 				"input",
 			);
 		}
+		const missing = Object.entries(fields ?? {})
+			.filter(
+				([name, field]) =>
+					isRequired(field, scope) && !Object.hasOwn(input, name),
+			)
+			.map(([name]) => `"${name}"`);
+		if (missing.length > 0) {
+			fail(
+				"invalid_step",
+				`enqueue.input misses ${missing.join(", ")}, which "${name}" requires.`,
+				"input",
+			);
+		}
 	}
-	if (delay !== undefined && at !== undefined) {
+	if (at !== undefined && !isDateTime(at)) {
+		fail(
+			"invalid_step",
+			'enqueue.at must be a date and time with its offset, e.g. "2027-01-01T09:00:00Z", or a reference.',
+			"at",
+		);
+	}
+	if (key !== undefined && (typeof key !== "string" || key === "")) {
+		fail(
+			"invalid_step",
+			"enqueue.key must be a text that is not empty, or a reference.",
+			"key",
+		);
+	}
+	if (delay !== undefined && step.at !== undefined) {
 		fail("invalid_step", 'enqueue takes "delay" or "at", not both.', "at");
 	}
 	// The amounts may be references; the units may not.
@@ -604,8 +692,8 @@ export function checkEnqueue(
 						: delay,
 				);
 	if (problem !== undefined) fail("invalid_step", problem, "delay");
-	for (const key of ["input", "delay", "at", "key"]) {
-		if (step[key] !== undefined) checkValue(step[key], key);
+	for (const field of ["input", "delay", "at", "key"]) {
+		if (step[field] !== undefined) checkValue(step[field], field);
 	}
 }
 

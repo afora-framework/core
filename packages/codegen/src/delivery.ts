@@ -53,6 +53,23 @@ export const declaresDelivery = (
 	scope: Scope,
 ): boolean => input.delivery !== undefined || inheritedFrom(scope).length > 0;
 
+/** ISO 8601 with an offset, as the core reads the date of a job. */
+const DATE_TIME =
+	/^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i;
+
+/** Whether `value` is a date and time with its offset, of a day that exists. */
+export function isDateTime(value: unknown): boolean {
+	const day =
+		typeof value === "string" ? DATE_TIME.exec(value)?.[1] : undefined;
+	if (day === undefined) return false;
+	const midnight = new Date(`${day}T00:00:00Z`);
+	return (
+		!Number.isNaN(midnight.getTime()) &&
+		!Number.isNaN(Date.parse(value as string)) &&
+		midnight.toISOString().slice(0, 10) === day
+	);
+}
+
 /** Why `value` is not a duration, or `undefined`. */
 export function durationProblem(
 	value: unknown,

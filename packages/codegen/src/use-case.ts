@@ -74,7 +74,7 @@ const isStepName = (value: unknown): value is string =>
 	typeof value === "string" && IDENTIFIER.test(value);
 
 /** Splits `$root.a.0.b`; `undefined` when `text` is not a well-formed reference. */
-function parseReference(
+export function parseReference(
 	text: string,
 ): { root: string; path: string[] } | undefined {
 	if (!text.startsWith("$")) return undefined;
@@ -111,13 +111,13 @@ function referenceMeant(
 			};
 }
 
-const isLiteralEscape = (value: unknown): boolean =>
+export const isLiteralEscape = (value: unknown): boolean =>
 	isObject(value) &&
 	Object.keys(value).length === 1 &&
 	Object.hasOwn(value, "literal");
 
 /** Visits the references of a value; reports what cannot be a value. */
-function walkValue(
+export function walkValue(
 	value: unknown,
 	onReference: (text: string) => void,
 	onIssue: (code: "invalid_value" | "invalid_reference", text: string) => void,
