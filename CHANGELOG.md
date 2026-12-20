@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Jobs and queues
+
+All of it is experimental, and the new exports come from `@afora/core/experimental`.
+
+- `applicationOf({ jobs, queues })` declares use cases, or operations of a command, that run later on the deliveries of the application (#486). Each job has its queue, `maxAttempts`, `lease`, `backoff` and `context`, and each queue how many run at once in a process. `extends` inherits both, and `app.describe()` gives them. A queue, use case or operation that is not there, a job with a sensitive input, a missing `delivery` or a required context key nobody gives is refused when the application is declared. See [Jobs](docs/jobs.md).
+- `jobOf("sendReceipt", SendReceipt)` is a dependency whose `enqueue(input, { delay, at, key })` stores the job, in the transaction of the command when it has one. `app.jobs.<name>.enqueue` does it from outside a use case. The input is checked when it is enqueued and again when the job runs (#486).
+- The step `{ enqueue, input, delay?, at?, key?, as? }` does the same, and a step reads `$delivery.id` and `$delivery.attempt`. `CurrentDelivery` gives them to a use case written by hand (#486).
+- `deliveryContract` runs a job over the provider too (#486).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The first beta of 27.2. A repository can keep the rows of each tenant apart, the events of a command can be stored with its change and delivered afterwards, an `afora.json` leaves out what its declarations already say and has a name collision repaired on write, and one command sets up an agent. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 do not have to change; what behaves differently comes first.
