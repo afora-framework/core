@@ -119,7 +119,7 @@ The input is stored as JSON, in clear, so a job whose use case takes a sensitive
 
 ## Running
 
-A stored job runs when the application works its deliveries: `app.deliveries.start()` in a process that stays up, `app.deliveries.drain()` in a cron or a function. See [Running them](deliveries.md#running-them).
+A stored job runs when the application works its deliveries: `app.deliveries.start()` in a process that stays up, `app.deliveries.drain()` in a cron or a function. See [Running them](deliveries.md#running-them). A [schedule](schedules.md) enqueues a job by itself, every so often or by a cron expression.
 
 <!-- docs:code continue -->
 ```ts
@@ -191,4 +191,4 @@ clock.advance({ minutes: 5 });
 await test.deliveries.drain(); // { done: 1, ... }
 ```
 
-More: [Deliveries](deliveries.md), [Use cases](use-cases.md), [Commands](commands.md), [Applications](applications.md).
+More: [Schedules](schedules.md), [Deliveries](deliveries.md), [Use cases](use-cases.md), [Commands](commands.md), [Applications](applications.md).

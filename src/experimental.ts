@@ -6,6 +6,8 @@
  * `docs/api-tiers.md`.
  */
 
+// promote when: with `jobOf`, what a tool checks an `every` or a `cron` by.
+export { scheduleProblemOf } from "./core/application/schedules";
 // promote when: with `outboxEvents`, the `delivery` of an application and how
 // `describe` gives it.
 export type {
@@ -21,6 +23,15 @@ export type {
 	QueueDescription,
 	QueueSettings,
 } from "./core/application/types/jobs.interface";
+// promote when: with `jobOf`, the `schedules` of an application, how `describe`
+// gives them and what `app.schedules` holds.
+export type {
+	ScheduleCollection,
+	ScheduleDescription,
+	ScheduleHandle,
+	ScheduleSettings,
+	ScheduleTiming,
+} from "./core/application/types/schedules.interface";
 // promote when: an example or a package uses slicing, and the selector (a
 // mask, a blueprint or a record class) has not changed for one release.
 export { sliceOf, sliceValue } from "./core/blueprint/slice";

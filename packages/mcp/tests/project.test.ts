@@ -651,7 +651,7 @@ export const App = applicationOf({ name: "sites", entities: { Page }, repositori
 		]);
 	}, 30_000);
 
-	test("the queues and the jobs are shown, and compared in drift (#486)", async () => {
+	test("the queues, the jobs and the schedules are shown, and compared in drift (#486) (#198)", async () => {
 		const { dir, client } = await setup(
 			{
 				"src/app.ts": `import { applicationOf, blueprintOf, inMemoryProvider, useCaseOf } from "@afora/core";
@@ -672,6 +672,7 @@ export const App = applicationOf({
 	delivery: { repository: Deliveries },
 	queues: { mail: { concurrency: 2 } },
 	jobs: { send: { run: Send, queue: "mail", lease: { minutes: 1 } } },
+	schedules: { weekly: { job: "send", cron: "0 9 * * MON", input: { to: "all" } } },
 });
 `,
 			},
@@ -684,6 +685,9 @@ export const App = applicationOf({
 			delivery: {},
 			queues: { mail: { concurrency: 2 } },
 			jobs: { send: { run: "Send", queue: "mail", lease: { minutes: 1 } } },
+			schedules: {
+				weekly: { job: "send", cron: "0 9 * * MON", input: { to: "all" } },
+			},
 			useCases: {
 				Send: {
 					input: { fields: { to: "string" } },
@@ -696,19 +700,34 @@ export const App = applicationOf({
 			writeFile(join(dir, "afora.json"), JSON.stringify(value));
 		await write(spec);
 		const aboutJobs = (differences: string[]) =>
-			differences.filter((line) => /^The (queue|job) /.test(line));
+			differences.filter((line) => /^The (queue|job|schedule) /.test(line));
 		for (const source of ["app", "file"]) {
 			const { data } = await client.call("afora_project", { source });
 			expect(data.queues).toEqual([{ name: "mail", concurrency: 2 }]);
 			expect(data.jobs).toEqual([
 				{ name: "send", run: "Send", queue: "mail", lease: { minutes: 1 } },
 			]);
+			expect(data.schedules).toEqual([
+				{
+					name: "weekly",
+					job: "send",
+					cron: "0 9 * * MON",
+					input: { to: "all" },
+				},
+			]);
 			expect(aboutJobs(data.drift.differences)).toEqual([]);
 		}
-		await write({ ...spec, jobs: { send: { run: "Send" } } });
+		await write({
+			...spec,
+			jobs: { send: { run: "Send" } },
+			schedules: {
+				weekly: { job: "send", cron: "0 8 * * MON", input: { to: "all" } },
+			},
+		});
 		const { data } = await client.call("afora_project");
 		expect(aboutJobs(data.drift.differences)).toEqual([
 			'The job "send" is {"name":"send","run":"Send","queue":"mail","lease":{"minutes":1}} in the application and {"name":"send","run":"Send"} in afora.json.',
+			'The schedule "weekly" is {"name":"weekly","job":"send","cron":"0 9 * * MON","input":{"to":"all"}} in the application and {"name":"weekly","job":"send","cron":"0 8 * * MON","input":{"to":"all"}} in afora.json.',
 		]);
 	}, 30_000);
 
