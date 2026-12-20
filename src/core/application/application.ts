@@ -2349,6 +2349,7 @@ export function applicationOf<
 			rebuilt,
 			idempotency,
 			idempotency && (boundByState.get(idempotency.state) as object),
+			name,
 		);
 		if (bindsProviders || delivery !== undefined || idempotency !== undefined) {
 			verifyCommand(rebuilt);

@@ -602,7 +602,12 @@ function declareCommand<
 				);
 			}
 			const status = executionStatusOf(useCase);
-			await options?.[SettleKey]?.({ value, status, transaction: declared });
+			await options?.[SettleKey]?.({
+				value,
+				status,
+				transaction: declared,
+				logger,
+			});
 			return { value, status, events };
 		};
 		const provider = providerOfCall();

@@ -206,12 +206,13 @@ export function idempotencyDescriptionOf(
  * Gives `command` where the answers of its `idempotent` operations are kept,
  * when it has any; before `verifyCommand`, which checks that a transaction
  * covers them. Without `idempotency`, the application is refused. `bound` is
- * its repository, as the application bound it.
+ * its repository, as the application named `application` bound it.
  */
 export function bindIdempotentOperations(
 	command: AnyCommand,
 	idempotency: ApplicationIdempotency | undefined,
 	bound: object | undefined,
+	application: string,
 ): void {
 	const idempotent = Object.entries(
 		command.useCases as Readonly<Record<string, AnyUseCaseClass>>,
@@ -242,6 +243,7 @@ export function bindIdempotentOperations(
 	}
 	bindIdempotency(command, {
 		repository: bound as IdempotencyRepository,
+		application,
 		retentionMs: idempotency.retentionMs,
 		wait: idempotency.wait,
 	});

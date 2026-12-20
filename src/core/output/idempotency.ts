@@ -9,6 +9,7 @@ import {
 } from "../command/idempotency";
 import { isStale, scopedTo } from "../delivery/write";
 import { Exception } from "../exception/exception";
+import { writeLog } from "../logger/logger";
 import { RepositoryUniqueViolation } from "../repository/exceptions";
 import { runtimeOfRepository } from "../repository/state";
 import { withApplicationRuntime } from "../runtime-scope";
@@ -54,42 +55,79 @@ const digestOf = (value: unknown) =>
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
-/**
- * `parsed` in one form, whatever the order of its keys. Only what `given`
- * says: a key left out may be filled by a new value each time (the id of a
- * nested entity). A file is its name, type and a digest of its bytes.
- */
-async function canonicalOf(parsed: unknown, given: unknown): Promise<unknown> {
-	if (parsed instanceof Blob) {
+/** `value` as plain data: a record or a date gives its JSON. */
+function plainOf(value: unknown): unknown {
+	if (typeof value !== "object" || value === null || value instanceof Blob) {
+		return value;
+	}
+	const toJSON = (value as { readonly toJSON?: unknown }).toJSON;
+	return typeof toJSON === "function" ? toJSON.call(value) : value;
+}
+
+/** `sent` in one form, whatever the order of its keys. A file is its name, type and a digest of its bytes. */
+async function canonicalOf(sent: unknown): Promise<unknown> {
+	if (sent instanceof Blob) {
 		return {
-			file: await sha256(new Uint8Array(await parsed.arrayBuffer())),
-			name: (parsed as { readonly name?: string }).name,
-			type: parsed.type,
+			file: await sha256(new Uint8Array(await sent.arrayBuffer())),
+			name: (sent as { readonly name?: string }).name,
+			type: sent.type,
 		};
 	}
-	if (typeof parsed === "bigint") return String(parsed);
-	if (Array.isArray(parsed)) {
-		const items = Array.isArray(given) ? given : [];
-		return Promise.all(
-			parsed.map((item, index) => canonicalOf(item, items[index])),
-		);
-	}
-	if (typeof parsed !== "object" || parsed === null) return parsed;
-	const toJSON = (parsed as { readonly toJSON?: unknown }).toJSON;
-	const value =
-		typeof toJSON === "function" ? (toJSON.call(parsed) as unknown) : parsed;
+	const value = plainOf(sent);
+	if (typeof value === "bigint") return String(value);
+	if (Array.isArray(value)) return Promise.all(value.map(canonicalOf));
 	if (!isObject(value)) return value;
 	// Pairs, so that the order is kept for every key, "1" included.
 	const entries: [string, unknown][] = [];
 	for (const key of Object.keys(value).sort()) {
 		if (value[key] === undefined) continue;
-		if (isObject(given) && given[key] === undefined) continue;
-		entries.push([
-			key,
-			await canonicalOf(value[key], isObject(given) ? given[key] : undefined),
-		]);
+		entries.push([key, await canonicalOf(value[key])]);
 	}
 	return { entries };
+}
+
+const keysOf = (value: Readonly<Record<string, unknown>>) =>
+	Object.keys(value)
+		.filter((key) => value[key] !== undefined)
+		.sort();
+
+/**
+ * What tells `parsed` from another input: its values, in one form. Parsing
+ * may add a key (the id of a nested entity is new each time), rename one or
+ * leave one out. Where the keys of an object are not those of `given`, at any
+ * depth, the ones it added are left out and what was sent stands beside the
+ * rest: no content that came in is missing.
+ */
+async function fingerprintOf(
+	parsed: unknown,
+	given: unknown,
+): Promise<unknown> {
+	const value = plainOf(parsed);
+	const sent = plainOf(given);
+	if (Array.isArray(value)) {
+		if (!Array.isArray(sent) || sent.length !== value.length) {
+			return { sent: await canonicalOf(sent) };
+		}
+		return Promise.all(
+			value.map((item, index) => fingerprintOf(item, sent[index])),
+		);
+	}
+	if (!isObject(value) || value instanceof Blob) {
+		// An object that became a value of its own says less than it did.
+		return isObject(sent) && !(sent instanceof Blob)
+			? { sent: await canonicalOf(sent) }
+			: canonicalOf(value);
+	}
+	if (!isObject(sent)) return { sent: await canonicalOf(sent) };
+	const keys = keysOf(value);
+	const common = keys.filter((key) => sent[key] !== undefined);
+	const entries: [string, unknown][] = [];
+	for (const key of common) {
+		entries.push([key, await fingerprintOf(value[key], sent[key])]);
+	}
+	return common.length === keys.length && common.length === keysOf(sent).length
+		? { entries }
+		: { entries, sent: await canonicalOf(sent) };
 }
 
 /** The options of a call as `command.run` takes them, with its key. */
@@ -126,11 +164,15 @@ function ownerOf(
 	context: unknown,
 ): {
 	readonly subject: string | null;
+	readonly issuer: string | null;
 	readonly tenant: readonly (readonly [string, unknown])[];
 } {
 	const values = isObject(context) ? context : {};
+	const principal = options?.[OriginKey]?.principal;
+	const issuer = principal?.claims?.iss;
 	return {
-		subject: options?.[OriginKey]?.principal?.subject ?? null,
+		subject: principal?.subject ?? null,
+		issuer: typeof issuer === "string" ? issuer : null,
 		tenant: [...operation.tenantKeys]
 			.sort()
 			.map((key) => [key, values[key] ?? null] as const),
@@ -302,12 +344,23 @@ export function idempotentRunOf(operation: IdempotentOperation, run: Run): Run {
 		if (parsed.issues || context?.issues) return run(op, input, others);
 
 		const answered = async (): Promise<unknown> => {
-			const { subject, tenant } = ownerOf(operation, options, context?.value);
-			const id = await digestOf([source, subject, tenant, key]);
+			const { subject, issuer, tenant } = ownerOf(
+				operation,
+				options,
+				context?.value,
+			);
+			const id = await digestOf([
+				store.application,
+				source,
+				issuer,
+				subject,
+				tenant,
+				key,
+			]);
 			const fingerprint = await digestOf([
-				await canonicalOf(parsed.value, input),
+				await fingerprintOf(parsed.value, input),
 				// What else the answer depends on, and who calls when only it says so.
-				await canonicalOf(context?.value, options.context),
+				await fingerprintOf(context?.value, options.context),
 			]);
 			const claimedBy = crypto.randomUUID();
 			const { row, own } = await claim(store, {
@@ -322,7 +375,13 @@ export function idempotentRunOf(operation: IdempotentOperation, run: Run): Run {
 					? body
 					: withStatus(row.httpStatus, body as object);
 			}
-			const settle = async ({ value, status, transaction }: CallOutcome) => {
+			const settle = async (outcome: CallOutcome) => {
+				const { value, status, transaction, logger } = outcome;
+				if (transaction === undefined && (status ?? 0) >= 500) {
+					// It asks to be tried again, and no change is bound to it.
+					await release(store.repository, id, claimedBy);
+					return;
+				}
 				row.change.status("done");
 				row.change.httpStatus(status);
 				row.change.answer(
@@ -342,9 +401,13 @@ export function idempotentRunOf(operation: IdempotentOperation, run: Run): Run {
 				}
 				try {
 					await store.repository.update(row);
-				} catch {
+				} catch (error) {
 					// The change was made: it is answered, and the key is free once
-					// the lease ends.
+					// the lease ends. The message may hold a value: only its name.
+					writeLog(logger, "warn", "idempotency-not-stored", {
+						operation: source,
+						error: error instanceof Error ? error.name : "unknown",
+					});
 				}
 			};
 			try {

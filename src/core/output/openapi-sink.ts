@@ -627,6 +627,12 @@ export function operationRoutes(
 		const chosen = route[operation.id] ?? {};
 		const declared = operation.route;
 		const method: OpenAPIMethod = chosen.method ?? declared?.method ?? "post";
+		if (operation.idempotent && method === "get") {
+			invalid(
+				`${source}.route["${operation.id}"].method is "get", and ${operation.id} is idempotent: a get changes nothing, and takes no key.`,
+				source,
+			);
+		}
 		const path =
 			base +
 			(chosen.path ??

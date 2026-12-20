@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Type } from "typebox";
 import { compileRoutes, contractsDocumentOf, statusOf } from "../../adapters";
 import { clientOf } from "../../client";
 import {
@@ -22,8 +23,10 @@ import {
 	implementationOf,
 	inMemoryProvider,
 	listOf,
+	memoryLogProvider,
 	openapi,
 	outputOf,
+	propertyOf,
 	recordOf,
 	repositoryOf,
 	StdUseCases,
@@ -32,7 +35,10 @@ import {
 	withStatus,
 } from "../../index";
 import { testApplicationOf } from "../../testing";
-import type { OperationDescriptor } from "./types/output.interface";
+import type {
+	OperationCallOptions,
+	OperationDescriptor,
+} from "./types/output.interface";
 
 const KEY = "0f5c2a9e-7a31-4a55-9d0c-3b8f1c1d2e4f";
 
@@ -566,6 +572,278 @@ describe("where the keys are kept", () => {
 	});
 });
 
+/** An application with one `idempotent` operation over `blueprint`, which gives how often it ran. */
+function counterOf(
+	settings: {
+		readonly blueprint?: unknown;
+		readonly context?: unknown;
+		readonly name?: string;
+		readonly provider?: ReturnType<typeof inMemoryProvider>;
+		readonly transaction?: boolean;
+		readonly status?: number;
+		readonly log?: unknown;
+		readonly pipe?: readonly unknown[];
+		readonly during?: () => void;
+	} = {},
+) {
+	let runs = 0;
+	class Count extends useCaseOf({
+		name: "Count",
+		blueprint: (settings.blueprint ?? Text) as typeof Text,
+		response: blueprintOf((ctx) => ({ run: ctx.integer })),
+		...(settings.context === undefined ? {} : { context: settings.context }),
+		idempotent: true,
+		route: { method: "post", path: "/count", statuses: [503] },
+	} as never) {
+		override async execute() {
+			const answer = { run: ++runs };
+			settings.during?.();
+			return (
+				settings.status === undefined
+					? answer
+					: withStatus(settings.status, answer)
+			) as never;
+		}
+	}
+	const Shop = commandOf({
+		name: "Shop",
+		useCases: { count: Count },
+		...(settings.transaction ? { transaction: true } : {}),
+	} as never);
+	const IdempotencyKeys = idempotencyKeysOf();
+	const app = applicationOf({
+		name: settings.name ?? "counter",
+		provider: settings.provider ?? inMemoryProvider(),
+		entities: { IdempotencyKey },
+		repositories: { IdempotencyKeys },
+		useCases: { Count },
+		commands: { Shop },
+		outputs: {
+			Api: outputOf({
+				name: "Api",
+				commands: [Shop],
+				...(settings.pipe === undefined ? {} : { pipe: settings.pipe }),
+			} as never),
+		},
+		idempotency: { repository: IdempotencyKeys },
+		...(settings.log === undefined ? {} : { log: settings.log }),
+	} as never) as unknown as Application;
+	const call = (input: unknown, options: OperationCallOptions = {}) =>
+		placeOf(app).invoke(input, { idempotencyKey: KEY, ...options });
+	return { app, call, runs: () => runs };
+}
+
+describe("the fingerprint holds what parsing moved or dropped", () => {
+	/** `{ amount }` becomes `{ cents }`, and a note is left out. */
+	const Price = propertyOf({
+		name: "price",
+		schema: Type.Object(
+			{
+				cents: Type.Optional(Type.Integer()),
+				amount: Type.Optional(Type.Integer()),
+				note: Type.Optional(Type.String()),
+			},
+			{ additionalProperties: false },
+		),
+		preHandle: ({ amount, cents }) => ({
+			cents: amount === undefined ? cents : amount * 100,
+		}),
+	});
+	const cases: [string, unknown, unknown, unknown][] = [
+		[
+			"a renamed key",
+			blueprintOf(() => ({ price: Price }) as never),
+			{ price: { amount: 5 } },
+			{ price: { amount: 6 } },
+		],
+		[
+			"a renamed key inside a list",
+			blueprintOf(() => ({ prices: listOf(Price as never) }) as never),
+			{ prices: [{ amount: 1 }, { amount: 5 }] },
+			{ prices: [{ amount: 1 }, { amount: 6 }] },
+		],
+		[
+			"a dropped key",
+			blueprintOf(() => ({ price: Price }) as never),
+			{ price: { amount: 5, note: "a" } },
+			{ price: { amount: 5, note: "b" } },
+		],
+	];
+	for (const [name, blueprint, first, second] of cases) {
+		test(`${name} of the input (#371)`, async () => {
+			const { call, runs } = counterOf({ blueprint });
+			await call(first);
+			await call(structuredClone(first));
+			expect(runs()).toBe(1);
+			expect(await caught(() => call(second))).toBeInstanceOf(
+				IdempotencyKeyReused,
+			);
+		});
+		test(`${name} of the context (#371)`, async () => {
+			const { call, runs } = counterOf({ context: blueprint });
+			await call({ item: "tea" }, { context: first });
+			await call({ item: "tea" }, { context: structuredClone(first) });
+			expect(runs()).toBe(1);
+			expect(
+				await caught(() => call({ item: "tea" }, { context: second })),
+			).toBeInstanceOf(IdempotencyKeyReused);
+		});
+	}
+
+	test("a generated id does not change it (#371)", async () => {
+		let runs = 0;
+		class Item extends entityOf(
+			blueprintOf((ctx) => ({ name: ctx.string })),
+			{ name: "Item" },
+		) {}
+		class Keep extends useCaseOf({
+			name: "Keep",
+			blueprint: blueprintOf(() => ({ items: listOf(Item) })),
+			response: blueprintOf((ctx) => ({ run: ctx.integer })),
+			idempotent: true,
+		}) {
+			override async execute() {
+				return { run: ++runs };
+			}
+		}
+		const Shop = commandOf({ name: "Shop", useCases: { keep: Keep } });
+		const IdempotencyKeys = idempotencyKeysOf();
+		const app = applicationOf({
+			name: "keep",
+			entities: { Item, IdempotencyKey },
+			repositories: { IdempotencyKeys },
+			useCases: { Keep },
+			commands: { Shop },
+			outputs: { Api: outputOf({ name: "Api", commands: [Shop] }) },
+			idempotency: { repository: IdempotencyKeys },
+		});
+		const keep = (names: string[]) =>
+			app.outputs.Api.operations[0]?.invoke(
+				{ items: names.map((name) => ({ name })) },
+				{ idempotencyKey: KEY },
+			);
+		await keep(["a", "b"]);
+		await keep(["a", "b"]);
+		expect(runs).toBe(1);
+		expect(await caught(() => keep(["a", "c"]))).toBeInstanceOf(
+			IdempotencyKeyReused,
+		);
+	});
+});
+
+describe("whose key it is, between applications and issuers", () => {
+	test("two applications that share a table keep their answers apart (#371)", async () => {
+		const provider = inMemoryProvider();
+		const one = counterOf({ name: "one", provider });
+		const two = counterOf({ name: "two", provider });
+		const again = counterOf({ name: "one", provider });
+		for (const { call } of [one, two, again]) await call({ item: "tea" });
+		expect([one.runs(), two.runs(), again.runs()]).toEqual([1, 1, 0]);
+	});
+
+	test("the same subject of another issuer is another caller (#371)", async () => {
+		const { call, runs } = counterOf();
+		const as = (iss?: string) =>
+			call(
+				{ item: "tea" },
+				{
+					principal: {
+						subject: "1",
+						scopes: [],
+						...(iss === undefined ? {} : { claims: { iss } }),
+					},
+				},
+			);
+		await as("https://a");
+		await as("https://b");
+		await as();
+		await as("https://a");
+		expect(runs()).toBe(3);
+	});
+});
+
+describe("an answer that is not stored", () => {
+	test("a failure to store it is logged, without a value (#371)", async () => {
+		const memory = memoryLogProvider();
+		const provider = inMemoryProvider();
+		let broken = false;
+		const failing = new Proxy(provider, {
+			get(target, member) {
+				const value = Reflect.get(target, member, target);
+				if (typeof value !== "function") return value;
+				return (...args: unknown[]) => {
+					if (broken && member === "update") {
+						throw new Error("secret-of-the-store");
+					}
+					return value.apply(target, args);
+				};
+			},
+		});
+		const { call, runs } = counterOf({
+			provider: failing,
+			log: { level: "warn", providers: [memory] },
+			during: () => {
+				broken = true;
+			},
+		});
+		expect(await call({ item: "green tea" })).toEqual({ run: 1 });
+		expect(runs()).toBe(1);
+		const lines = memory.entries.filter(
+			({ event }) => event === "idempotency-not-stored",
+		);
+		expect(lines).toHaveLength(1);
+		expect(lines[0]?.level).toBe("warn");
+		const text = JSON.stringify(lines);
+		expect(text).toContain("Shop.count");
+		for (const value of [KEY, "green tea", "secret-of-the-store"]) {
+			expect(text).not.toContain(value);
+		}
+	});
+
+	test("a status of 500 or more frees the key, unless it committed with its change (#371)", async () => {
+		const plain = counterOf({ status: 503 });
+		await plain.call({ item: "tea" });
+		// Free at once, for any input.
+		await plain.call({ item: "coffee" });
+		expect(plain.runs()).toBe(2);
+		const { app, runs } = counterOf({ status: 503 });
+		const { routes } = compileRoutes(
+			app.outputs.Api.operations,
+			{},
+			{ output: { name: "Api", statuses: {} } },
+			{ source: "test" },
+		);
+		const post = () =>
+			routes[0]?.handle({
+				header: (name: string) =>
+					({ "content-type": "application/json", "idempotency-key": KEY })[
+						name
+					],
+				param: () => undefined,
+				query: () => ({}),
+				text: async () => JSON.stringify({ item: "tea" }),
+			} as never);
+		expect((await post())?.status).toBe(503);
+		expect((await post())?.status).toBe(503);
+		expect(runs()).toBe(2);
+	});
+
+	test("in a transaction it is stored with the change (#371)", async () => {
+		const shop = shopOf({
+			status: 503,
+			transaction: true,
+			application: { provider: inMemoryProvider() },
+		});
+		const app = shop.declare();
+		const call = () =>
+			placeOf(app).invoke({ item: "tea" }, { idempotencyKey: KEY });
+		await call();
+		await call();
+		expect(shop.runs()).toBe(1);
+		expect(await app.repositories.Orders.count()).toBe(1);
+	});
+});
+
 describe("what cannot be idempotent", () => {
 	const Secret = recordOf(
 		blueprintOf((ctx) => ({ name: ctx.string, pin: ctx.string })),
@@ -614,6 +892,19 @@ describe("what cannot be idempotent", () => {
 			);
 		}
 		expect(declare({})).not.toThrow();
+	});
+
+	test("a sink that serves it as a get (#371)", () => {
+		const { app } = counterOf();
+		const compile = (method: "get" | "put") => () =>
+			compileRoutes(
+				app.outputs.Api.operations,
+				{ route: { "Shop.count": { method } } },
+				{ output: { name: "Api", statuses: {} } },
+				{ source: "test" },
+			);
+		expect(compile("get")).toThrow(InvalidOutputStage);
+		expect(compile("put")).not.toThrow();
 	});
 
 	test("the standard use cases that take a password or give tokens (#371)", async () => {

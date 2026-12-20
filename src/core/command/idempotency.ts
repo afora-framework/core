@@ -1,3 +1,4 @@
+import type { ILogger } from "../logger/logger";
 import type { ExecutionScope } from "../use-case/scope";
 
 /** A key a caller sent, as the repository of `idempotency` holds it. */
@@ -44,6 +45,8 @@ export interface IdempotencyRepository {
 /** Where the answers of the `idempotent` operations of a command are kept, and for how long. */
 export interface IdempotencyStore {
 	readonly repository: IdempotencyRepository;
+	/** The name of the application: others may share the table. */
+	readonly application: string;
 	/** How long an answer is kept, in milliseconds. */
 	readonly retentionMs: number;
 	/** Waits `ms` before it looks again at a key another call holds; a timer by default. */
@@ -57,6 +60,7 @@ export interface CallOutcome {
 	readonly status: number | undefined;
 	/** The providers of the transaction; `undefined` without one. */
 	readonly transaction: ExecutionScope | undefined;
+	readonly logger: ILogger | undefined;
 }
 
 const stores = new WeakMap<object, IdempotencyStore>();
