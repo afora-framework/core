@@ -39,7 +39,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ApplicationCollectionKey = keyof ApplicationCollections;",
   ],
   "(internal) ApplicationDescription": [
-    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly delivery?: DeliveryDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
+    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly queues?: Readonly<Record<string, QueueDescription>>; readonly jobs?: Readonly<Record<string, JobDescription>>; readonly delivery?: DeliveryDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
   ],
   "(internal) ApplicationServiceTypes": [
     "ApplicationServiceTypes: unique symbol",
@@ -117,7 +117,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type CheckReference<Reference, Expected, Scope> = [ StepReferenceType<Scope, Reference> ] extends [ infer Type ] ? [ Type ] extends [ never ] ? Suggested<Expected, Scope> : [ Type ] extends [ Expected ] ? Reference : [ NonNullable<Type> ] extends [ Expected ] ? Suggested<Expected, Scope> | \`\${Reference & string} may be undefined: ensure it exists first\` : Suggested<Expected, Scope> : never;",
   ],
   "(internal) CheckStep": [
-    "type CheckStep<Step, Dependencies, Scope, Response> = [ Step ] extends [ { readonly find: infer Target; } ] ? CallStep<Step, FindMethod<Dependencies, Target>, Scope> : [ Step ] extends [ { readonly run: unknown; readonly fn: infer Run; } ] ? CallStep<Step, Run, Scope> : [ Step ] extends [ { readonly invoke: infer Reference; } ] ? InvokeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly change: infer Reference; } ] ? ChangeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly build: abstract new (value: infer Input) => infer Built; } ] ? ValueStep<Step, "values", Input, Built, Scope> : [ Step ] extends [ { readonly call: infer Name; } ] ? ValueStep<Step, "input", UseCaseInput<UseCaseOf<Dependencies, Name>>, UseCaseResponse<UseCaseOf<Dependencies, Name>>, Scope> : [ Step ] extends [ { readonly create: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "create">, Scope> : [ Step ] extends [ { readonly update: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "update">, Scope> : [ Step ] extends [ { readonly delete: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "delete">, Scope> : [ Step ] extends [ { readonly restore: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "restore">, Scope> : [ Step ] extends [ { readonly return: unknown; } ] ? ValueStep<Step, "return", ResponseInput<Response>, unknown, Scope> : [ Step ] extends [ { readonly ensure: "holds"; } ] ? HoldsStep<Step, Scope> : ValueStep<Step, "value" | "other" | "details", unknown, unknown, Scope>;",
+    "type CheckStep<Step, Dependencies, Scope, Response> = [ Step ] extends [ { readonly find: infer Target; } ] ? CallStep<Step, FindMethod<Dependencies, Target>, Scope> : [ Step ] extends [ { readonly run: unknown; readonly fn: infer Run; } ] ? CallStep<Step, Run, Scope> : [ Step ] extends [ { readonly invoke: infer Reference; } ] ? InvokeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly change: infer Reference; } ] ? ChangeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly build: abstract new (value: infer Input) => infer Built; } ] ? ValueStep<Step, "values", Input, Built, Scope> : [ Step ] extends [ { readonly call: infer Name; } ] ? ValueStep<Step, "input", UseCaseInput<UseCaseOf<Dependencies, Name>>, UseCaseResponse<UseCaseOf<Dependencies, Name>>, Scope> : [ Step ] extends [ { readonly create: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "create">, Scope> : [ Step ] extends [ { readonly update: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "update">, Scope> : [ Step ] extends [ { readonly delete: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "delete">, Scope> : [ Step ] extends [ { readonly restore: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "restore">, Scope> : [ Step ] extends [ { readonly return: unknown; } ] ? ValueStep<Step, "return", ResponseInput<Response>, unknown, Scope> : [ Step ] extends [ { readonly enqueue: unknown; } ] ? ValueStep<Step, "input" | "delay" | "at" | "key", unknown, DeliveryReceipt, Scope> : [ Step ] extends [ { readonly ensure: "holds"; } ] ? HoldsStep<Step, Scope> : ValueStep<Step, "value" | "other" | "details", unknown, unknown, Scope>;",
   ],
   "(internal) CheckSteps": [
     "type CheckSteps<Steps extends readonly unknown[], Dependencies, Scope, Response, Checked extends readonly unknown[] = [ ]> = [ Steps ] extends [ readonly [ infer Step, ...infer Rest ] ] ? CheckStep<Step, Dependencies, Scope, Response> extends [ infer Current, infer Result ] ? CheckSteps<Rest, Dependencies, ScopeAfter<Step, Result, Scope>, Response, [ ...Checked, Current ]> : never : readonly [ ...Checked ];",
@@ -330,6 +330,12 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) InferInput": [
     "type InferInput<Schema extends StandardSchemaV1> = NonNullable<Schema["~standard"]["types"]>["input"];",
   ],
+  "(internal) InheritedCommands": [
+    "export type InheritedCommands<Extended extends readonly AnyApplication[]> = UnionToIntersection<Extended[number]["commands"]>;",
+  ],
+  "(internal) InheritedJobs": [
+    "export type InheritedJobs<Extended extends readonly AnyApplication[]> = UnionToIntersection<Extended[number]["jobs"]>;",
+  ],
   "(internal) InheritedServices": [
     "export type InheritedServices<Extended extends readonly AnyApplication[]> = UnionToIntersection<ApplicationServices<Extended[number]>>;",
   ],
@@ -344,6 +350,33 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) Issue": [
     "interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; }",
+  ],
+  "(internal) JobCollection": [
+    "export type JobCollection = Readonly<Record<string, JobSettings>>;",
+  ],
+  "(internal) JobDescription": [
+    "export interface JobDescription extends Omit<JobSettings, "run"> { readonly from: string; readonly run: string; }",
+  ],
+  "(internal) JobEnqueueOptions": [
+    "export interface JobEnqueueOptions { readonly delay?: EntityDuration | undefined; readonly at?: Date | string | undefined; readonly key?: string | undefined; }",
+  ],
+  "(internal) JobHandle": [
+    "export interface JobHandle<Input = unknown> { enqueue(...args: {} extends Input ? [ input?: Input, options?: JobEnqueueOptions ] : [ input: Input, options?: JobEnqueueOptions ]): Promise<DeliveryReceipt>; }",
+  ],
+  "(internal) JobHandleOf": [
+    "export type JobHandleOf<UseCase extends AnyUseCaseClass> = JobHandle<UseCaseInput<UseCase>>;",
+  ],
+  "(internal) JobHandles": [
+    "export type JobHandles<Jobs extends JobCollection, Commands> = { readonly [Name in keyof Jobs]: JobHandle<JobInput<Jobs[Name]["run"], Commands>>; };",
+  ],
+  "(internal) JobInput": [
+    "type JobInput<Run, Commands> = Run extends AnyUseCaseClass ? UseCaseInput<Run> : Run extends \`\${infer Command}.\${infer Operation}\` ? Command extends keyof Commands ? Commands[Command] extends { readonly useCases: infer UseCases; } ? Operation extends keyof UseCases ? UseCases[Operation] extends AnyUseCaseClass ? UseCaseInput<UseCases[Operation]> : unknown : unknown : unknown : unknown : unknown;",
+  ],
+  "(internal) JobReference": [
+    "export interface JobReference<UseCase extends AnyUseCaseClass = AnyUseCaseClass> { readonly [Kind]: "job"; readonly name: string; readonly useCase: UseCase; }",
+  ],
+  "(internal) JobSettings": [
+    "export interface JobSettings { readonly run: AnyUseCaseClass | \`\${string}.\${string}\`; readonly queue?: string; readonly maxAttempts?: number; readonly lease?: EntityDuration; readonly backoff?: { readonly first?: EntityDuration; readonly factor?: number; readonly max?: EntityDuration; }; readonly context?: Readonly<Record<string, unknown>>; }",
   ],
   "(internal) JoinedProperties": [
     "export type JoinedProperties<Blueprints extends readonly { readonly properties: IBlueprintCollection; }[]> = BlueprintPluginContext<Blueprints> extends infer Properties extends IBlueprintCollection ? Properties : never;",
@@ -578,6 +611,12 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) QueryValue": [
     "type QueryValue<Entity, Key extends string> = unknown extends Entity ? unknown : Key extends keyof EntityValueOf<Entity> ? QueryValueOf<EntityValueOf<Entity>[Key]> : unknown;",
   ],
+  "(internal) QueueDescription": [
+    "export interface QueueDescription extends QueueSettings { readonly from: string; }",
+  ],
+  "(internal) QueueSettings": [
+    "export interface QueueSettings { readonly concurrency?: number; }",
+  ],
   "(internal) ReadonlyKeys": [
     "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
   ],
@@ -733,7 +772,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type SchemaValueType<SchemaType extends TSchema, Optional extends boolean = false> = Optional extends true ? TOptional<SchemaType> : SchemaType;",
   ],
   "(internal) ScopeAfter": [
-    "type ScopeAfter<Step, Result, Scope> = [ Step ] extends [ { readonly as: infer Name extends string; } ] ? Scope & { readonly [Key in Name]: Result; } : [ Step ] extends [ { readonly ensure: "exists"; readonly value: \`$\${infer Name}\`; } ] ? Name extends keyof Scope ? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]>; } : Scope : Scope;",
+    "type ScopeAfter<Step, Result, Scope> = [ Step ] extends [ { readonly as: infer Name extends string; } ] ? Scope & { readonly [Key in Name]: Result; } : [ Step ] extends [ { readonly ensure: "exists"; readonly value: \`$\${infer Name}\`; } ] ? Name extends keyof Scope ? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]>; } : Name extends \`delivery.\${string}\` ? "delivery" extends keyof Scope ? Scope : Scope & { readonly delivery: CurrentDeliveryInfo; } : Scope : Scope;",
   ],
   "(internal) ScopeKeyOf": [
     "type ScopeKeyOf<Repository> = Repository extends { readonly scope: { readonly key: infer Key extends string; }; } ? Key : never;",
@@ -865,7 +904,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type UseCaseDecorator = <UseCase extends abstract new (...args: any[]) => unknown>(value: UseCase, context?: ClassContext) => void;",
   ],
   "(internal) UseCaseDependencyDescription": [
-    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "service"; readonly ref: string; }",
+    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "job" | "service"; readonly ref: string; }",
   ],
   "(internal) UseCaseDescription": [
     "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
@@ -1024,7 +1063,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ApplicationRunOptions<UseCase extends AnyUseCaseClass, Declarations extends readonly unknown[] = [ ]> = (UseCase["context"] extends IBlueprint<infer Properties> ? { readonly context: BlueprintInput<Properties>; } : { readonly context?: undefined; }) & { readonly dependencies?: Parameters<InstanceType<UseCase>["execute"]>[0]; readonly replace?: UseCaseReplacements<Declarations>; };",
   ],
   "ApplicationSettings": [
-    "export interface ApplicationSettings<Name extends string, Extended extends readonly AnyApplication[], Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories> { readonly name: Name; readonly extends?: Extended; readonly properties?: Collections["properties"]; readonly blueprints?: Collections["blueprints"]; readonly records?: Collections["records"]; readonly entities?: Collections["entities"]; readonly environments?: Collections["environments"]; readonly repositories?: Collections["repositories"]; readonly useCases?: Collections["useCases"]; readonly commands?: Collections["commands"]; readonly outputs?: Collections["outputs"]; readonly exceptions?: Collections["exceptions"]; readonly provider?: IRepositoryProvider | ProviderFactory; readonly providers?: ProviderStorage; readonly log?: LogSettings | LogFactory; readonly trace?: ITracer; readonly runtime?: RuntimeServices; readonly publishers?: Readonly<Record<string, IEventPublisher>>; readonly delivery?: DeliverySettings; readonly services?: Services & ServiceFactories; }",
+    "export interface ApplicationSettings<Name extends string, Extended extends readonly AnyApplication[], Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories, Jobs extends JobCollection = JobCollection> { readonly name: Name; readonly extends?: Extended; readonly properties?: Collections["properties"]; readonly blueprints?: Collections["blueprints"]; readonly records?: Collections["records"]; readonly entities?: Collections["entities"]; readonly environments?: Collections["environments"]; readonly repositories?: Collections["repositories"]; readonly useCases?: Collections["useCases"]; readonly commands?: Collections["commands"]; readonly outputs?: Collections["outputs"]; readonly exceptions?: Collections["exceptions"]; readonly provider?: IRepositoryProvider | ProviderFactory; readonly providers?: ProviderStorage; readonly log?: LogSettings | LogFactory; readonly trace?: ITracer; readonly runtime?: RuntimeServices; readonly publishers?: Readonly<Record<string, IEventPublisher>>; readonly delivery?: DeliverySettings; readonly queues?: Readonly<Record<string, QueueSettings>>; readonly jobs?: Jobs; readonly services?: Services & ServiceFactories; }",
   ],
   "ApplicationStartOptions": [
     "export interface ApplicationStartOptions { readonly register?: boolean; readonly replace?: boolean; readonly lock?: SchemaLock; }",
@@ -1213,7 +1252,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type DependencyFunctions<Dependencies extends UseCaseCollection> = { readonly [Key in keyof Dependencies]: DependencyOf<Dependencies[Key]>; };",
   ],
   "DependencyOf": [
-    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
+    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends JobReference<infer UseCase> ? JobHandleOf<UseCase> : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
   ],
   "DependencyOverrides": [
     "export type DependencyOverrides<Dependencies extends UseCaseCollection> = { readonly [Key in keyof Dependencies]?: Dependencies[Key] extends AnyRepository ? Partial<Dependencies[Key]> : DependencyOf<Dependencies[Key]>; };",
@@ -1414,7 +1453,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface HandlerTransportOptions { readonly baseUrl?: string; readonly headers?: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>); }",
   ],
   "IApplication": [
-    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services>>; readonly deliveries: DeliveryEngine; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
+    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories, Jobs = unknown> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>, Jobs & InheritedJobs<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services, Jobs>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services, Jobs>>; readonly deliveries: DeliveryEngine; readonly jobs: Jobs; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
   ],
   "IBlueprint": [
     "export interface IBlueprint<Properties extends IBlueprintCollection, Optional extends boolean = false> { readonly [Kind]: "blueprint"; readonly plugins: readonly IBlueprintPlugin[]; readonly properties: Properties; readonly schema: ISchema<BlueprintSchema<Properties>, BlueprintData<Properties>>; readonly optional: Optional; safeParse(value: unknown): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>; parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>; readonly "~standard": StandardSchemaV1.Props<Optional extends true ? BlueprintInput<Properties> | undefined : BlueprintInput<Properties>, OptionalValue<BlueprintValue<Properties>, Optional>>; join<const Blueprints extends readonly AnyBlueprint[]>(...blueprints: Blueprints): IBlueprint<JoinedProperties<readonly [ { readonly properties: Properties; }, ...Blueprints ]>>; }",
@@ -2296,7 +2335,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type StepReference = \`$\${string}\`;",
   ],
   "StepReferenceType": [
-    "export type StepReferenceType<Scope, Reference> = [ Reference ] extends [ \`$\${infer Path}\` ] ? Split<Path> extends [ infer Root extends string, ...infer Rest extends string[] ] ? Root extends "env" ? Rest extends [ string, ...string[] ] ? Walk<Get<Scope, Root>, Rest> : never : Walk<Get<Scope, Root>, Rest> : never : never;",
+    "export type StepReferenceType<Scope, Reference> = [ Reference ] extends [ \`$\${infer Path}\` ] ? Split<Path> extends [ infer Root extends string, ...infer Rest extends string[] ] ? Root extends "env" ? Rest extends [ string, ...string[] ] ? Walk<Get<Scope, Root>, Rest> : never : Root extends "delivery" ? Walk<Root extends keyof Scope ? Scope[Root] : CurrentDeliveryInfo | undefined, Rest> : Walk<Get<Scope, Root>, Rest> : never : never;",
   ],
   "StepReferencesOf": [
     "export type StepReferencesOf<Scope, Expected = unknown> = Scope extends unknown ? { [Root in keyof Scope & string]-?: Root extends "env" ? Below<Scope[Root], \`$\${Root}\`, Expected, [ 0 ]> : PathsFrom<Scope[Root], \`$\${Root}\`, Expected, [ ]>; }[keyof Scope & string] : never;",
@@ -2446,7 +2485,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type UseCaseDependencies<Class extends Declaration> = DependencyFunctions<Class["dependencies"]>;",
   ],
   "UseCaseDependency": [
-    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | AnyService;",
+    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | JobReference | AnyService;",
   ],
   "UseCaseEntityConflict": [
     "UseCaseEntityConflict: import("../../index.js").DeclaredExceptionClass<undefined>",
@@ -2503,10 +2542,10 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface UseCaseSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Dependencies extends UseCaseCollection, Context extends IBlueprintCollection | undefined = undefined> { readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseSetting<Output>; readonly dependencies?: Dependencies; readonly context?: IBlueprint<Exclude<Context, undefined>>; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly errors?: readonly AnyExceptionClass[]; readonly route?: RouteSettings; readonly access?: AccessDeclaration; }",
   ],
   "UseCaseStep": [
-    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; } | { readonly return: StepValue; };",
+    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; } | { readonly return: StepValue; };",
   ],
   "UseCaseStepDescription": [
-    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly build: string; readonly values: StepValue; readonly as: string; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: string; readonly value: StepValue; readonly as?: string; } | { readonly update: string; readonly value: StepValue; readonly as?: string; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; } | { readonly call: string; readonly input: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; } | { readonly return: StepValue; };",
+    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly build: string; readonly values: StepValue; readonly as: string; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: string; readonly value: StepValue; readonly as?: string; } | { readonly update: string; readonly value: StepValue; readonly as?: string; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; } | { readonly call: string; readonly input: StepValue; readonly as?: string; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; } | { readonly return: StepValue; };",
   ],
   "UseCaseStepsSettings": [
     "export interface UseCaseStepsSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Dependencies extends UseCaseCollection, Context extends IBlueprintCollection | undefined = undefined> extends UseCaseSettings<Input, Output, Dependencies, Context> { readonly steps: readonly UseCaseStep<NoInfer<Dependencies>>[]; readonly strictSteps?: boolean; }",
@@ -2533,7 +2572,7 @@ exports[`exports of the package and their declarations 1`] = `
     "WebhookSecretMissing: import("../../index.js").DeclaredExceptionClass<{ readonly variables: readonly string[]; }>",
   ],
   "applicationOf": [
-    "export declare function applicationOf<const Name extends string, const Extended extends readonly AnyApplication[] = readonly [ ], const Properties extends ApplicationCollections["properties"] = Record<never, never>, const Blueprints extends ApplicationCollections["blueprints"] = Record<never, never>, const Records extends ApplicationCollections["records"] = Record<never, never>, const Entities extends ApplicationCollections["entities"] = Record<never, never>, const Environments extends ApplicationCollections["environments"] = Record<never, never>, const Repositories extends ApplicationCollections["repositories"] = Record<never, never>, const UseCases extends ApplicationCollections["useCases"] = Record<never, never>, const Commands extends ApplicationCollections["commands"] = Record<never, never>, const Outputs extends ApplicationCollections["outputs"] = Record<never, never>, const Exceptions extends ApplicationCollections["exceptions"] = Record<never, never>, Services extends ServiceFactories = Record<never, never>>(settings: ApplicationSettings<Name, Extended, { properties: Properties; blueprints: Blueprints; records: Records; entities: Entities; environments: Environments; repositories: Repositories; useCases: UseCases; commands: Commands; outputs: Outputs; exceptions: Exceptions; }, Services>): IApplication<Name, MergedCollections<{ properties: Properties; blueprints: Blueprints; records: Records; entities: Entities; environments: Environments; repositories: Repositories; useCases: UseCases; commands: Commands; outputs: Outputs; exceptions: Exceptions; }, Extended>, MergedServices<Services, Extended>>;",
+    "export declare function applicationOf<const Name extends string, const Extended extends readonly AnyApplication[] = readonly [ ], const Properties extends ApplicationCollections["properties"] = Record<never, never>, const Blueprints extends ApplicationCollections["blueprints"] = Record<never, never>, const Records extends ApplicationCollections["records"] = Record<never, never>, const Entities extends ApplicationCollections["entities"] = Record<never, never>, const Environments extends ApplicationCollections["environments"] = Record<never, never>, const Repositories extends ApplicationCollections["repositories"] = Record<never, never>, const UseCases extends ApplicationCollections["useCases"] = Record<never, never>, const Commands extends ApplicationCollections["commands"] = Record<never, never>, const Outputs extends ApplicationCollections["outputs"] = Record<never, never>, const Exceptions extends ApplicationCollections["exceptions"] = Record<never, never>, Services extends ServiceFactories = Record<never, never>, const Jobs extends JobCollection = Record<never, never>>(settings: ApplicationSettings<Name, Extended, { properties: Properties; blueprints: Blueprints; records: Records; entities: Entities; environments: Environments; repositories: Repositories; useCases: UseCases; commands: Commands; outputs: Outputs; exceptions: Exceptions; }, Services, Jobs>): IApplication<Name, MergedCollections<{ properties: Properties; blueprints: Blueprints; records: Records; entities: Entities; environments: Environments; repositories: Repositories; useCases: UseCases; commands: Commands; outputs: Outputs; exceptions: Exceptions; }, Extended>, MergedServices<Services, Extended>, JobHandles<Jobs, Commands & InheritedCommands<Extended>> & InheritedJobs<Extended>>;",
   ],
   "blueprintBuilderOf": [
     "export declare function blueprintBuilderOf<const Base extends readonly BlueprintSource[]>(...base: Base): BlueprintBuilder<Base>;",
@@ -3587,11 +3626,14 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) DeliveryDescription": [
     "export interface DeliveryDescription { readonly from: string; readonly repository: string; readonly retention?: EntityDuration; readonly queues?: DeliverySettings["queues"]; }",
   ],
+  "(internal) DeliveryReceipt": [
+    "export interface DeliveryReceipt { readonly id: string; readonly stored: boolean; }",
+  ],
   "(internal) DeliverySettings": [
     "export interface DeliverySettings { readonly repository: AnyRepository; readonly retention?: EntityDuration; readonly queues?: { readonly [name: string]: { readonly concurrency?: number; }; }; }",
   ],
   "(internal) DependencyOf": [
-    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
+    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends JobReference<infer UseCase> ? JobHandleOf<UseCase> : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
   ],
   "(internal) EntityClassBrand": [
     "EntityClassBrand: unique symbol",
@@ -3753,6 +3795,24 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) IssueCode": [
     "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
   ],
+  "(internal) JobDescription": [
+    "export interface JobDescription extends Omit<JobSettings, "run"> { readonly from: string; readonly run: string; }",
+  ],
+  "(internal) JobEnqueueOptions": [
+    "export interface JobEnqueueOptions { readonly delay?: EntityDuration | undefined; readonly at?: Date | string | undefined; readonly key?: string | undefined; }",
+  ],
+  "(internal) JobHandle": [
+    "export interface JobHandle<Input = unknown> { enqueue(...args: {} extends Input ? [ input?: Input, options?: JobEnqueueOptions ] : [ input: Input, options?: JobEnqueueOptions ]): Promise<DeliveryReceipt>; }",
+  ],
+  "(internal) JobHandleOf": [
+    "export type JobHandleOf<UseCase extends AnyUseCaseClass> = JobHandle<UseCaseInput<UseCase>>;",
+  ],
+  "(internal) JobReference": [
+    "export interface JobReference<UseCase extends AnyUseCaseClass = AnyUseCaseClass> { readonly [Kind]: "job"; readonly name: string; readonly useCase: UseCase; }",
+  ],
+  "(internal) JobSettings": [
+    "export interface JobSettings { readonly run: AnyUseCaseClass | \`\${string}.\${string}\`; readonly queue?: string; readonly maxAttempts?: number; readonly lease?: EntityDuration; readonly backoff?: { readonly first?: EntityDuration; readonly factor?: number; readonly max?: EntityDuration; }; readonly context?: Readonly<Record<string, unknown>>; }",
+  ],
   "(internal) JoinedProperties": [
     "export type JoinedProperties<Blueprints extends readonly { readonly properties: IBlueprintCollection; }[]> = BlueprintPluginContext<Blueprints> extends infer Properties extends IBlueprintCollection ? Properties : never;",
   ],
@@ -3873,6 +3933,12 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "(internal) QueryValueOf": [
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
+  ],
+  "(internal) QueueDescription": [
+    "export interface QueueDescription extends QueueSettings { readonly from: string; }",
+  ],
+  "(internal) QueueSettings": [
+    "export interface QueueSettings { readonly concurrency?: number; }",
   ],
   "(internal) ReadonlyKeys": [
     "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
@@ -4061,7 +4127,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type UseCaseCollection = Readonly<Record<string, UseCaseDependency>>;",
   ],
   "(internal) UseCaseDependency": [
-    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | AnyService;",
+    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | JobReference | AnyService;",
   ],
   "(internal) UseCaseInput": [
     "export type UseCaseInput<Class extends Declaration> = BlueprintInput<Class["blueprint"]["properties"]>;",
@@ -4076,7 +4142,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type UseCaseResponse<Class extends Declaration> = ResponseOf<Class["response"]>;",
   ],
   "(internal) UseCaseStepDescription": [
-    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly build: string; readonly values: StepValue; readonly as: string; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: string; readonly value: StepValue; readonly as?: string; } | { readonly update: string; readonly value: StepValue; readonly as?: string; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; } | { readonly call: string; readonly input: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; } | { readonly return: StepValue; };",
+    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly build: string; readonly values: StepValue; readonly as: string; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: string; readonly value: StepValue; readonly as?: string; } | { readonly update: string; readonly value: StepValue; readonly as?: string; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; } | { readonly call: string; readonly input: StepValue; readonly as?: string; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; } | { readonly return: StepValue; };",
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",
@@ -4091,7 +4157,7 @@ exports[`adapters entry (contract) 1`] = `
     "type VariantValue<Key extends string, Variants, Mode extends FieldMode> = 0 extends 1 & Variants ? any : { [Tag in keyof Variants & string]: VariantMember<Key, Tag, Variants[Tag], Mode>; }[keyof Variants & string];",
   ],
   "ApplicationDescription": [
-    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly delivery?: DeliveryDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
+    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly queues?: Readonly<Record<string, QueueDescription>>; readonly jobs?: Readonly<Record<string, JobDescription>>; readonly delivery?: DeliveryDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
   ],
   "AuthRequest": [
     "export interface AuthRequest { header(name: string): string | undefined; cookie(name: string): string | undefined; readonly operation: OperationDescriptor; readonly native?: unknown; }",
@@ -4301,7 +4367,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type StageDescription = { readonly kind: "transform" | "sink"; readonly name: string; readonly options: StageOptions; readonly hooks?: true; } | { readonly kind: "opaque"; };",
   ],
   "UseCaseDependencyDescription": [
-    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "service"; readonly ref: string; }",
+    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "job" | "service"; readonly ref: string; }",
   ],
   "UseCaseDescription": [
     "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
@@ -4615,7 +4681,7 @@ exports[`experimental entry (not contract) 1`] = `
     "Demo: unique symbol",
   ],
   "(internal) DependencyOf": [
-    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
+    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends JobReference<infer UseCase> ? JobHandleOf<UseCase> : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
   ],
   "(internal) DescribedJwtOptions": [
     "export interface DescribedJwtOptions extends Omit<JwtOptions, "secret"> { readonly secret: { readonly env: string; }; }",
@@ -4839,6 +4905,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) IssueCode": [
     "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
+  ],
+  "(internal) JobHandleOf": [
+    "export type JobHandleOf<UseCase extends AnyUseCaseClass> = JobHandle<UseCaseInput<UseCase>>;",
   ],
   "(internal) JoinedProperties": [
     "export type JoinedProperties<Blueprints extends readonly { readonly properties: IBlueprintCollection; }[]> = BlueprintPluginContext<Blueprints> extends infer Properties extends IBlueprintCollection ? Properties : never;",
@@ -5211,7 +5280,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type UseCaseCollection = Readonly<Record<string, UseCaseDependency>>;",
   ],
   "(internal) UseCaseDependency": [
-    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | AnyService;",
+    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | JobReference | AnyService;",
   ],
   "(internal) UseCaseFieldPlan": [
     "export interface UseCaseFieldPlan { readonly key: string; readonly field: BlueprintField; readonly identity: boolean; readonly plugin: string | undefined; readonly sensitive: boolean; readonly unique: boolean; readonly optional: boolean; readonly change: boolean; readonly kind: "property" | "blueprint" | "list" | "record" | "entity" | "entity-list"; readonly related: AnyRepositoryEntity | undefined; readonly input: { readonly key: string; readonly field: BlueprintField; }; readonly convert: ((value: unknown) => unknown) | undefined; }",
@@ -5318,11 +5387,35 @@ exports[`experimental entry (not contract) 1`] = `
   "InvalidDeliveryRequest": [
     "InvalidDeliveryRequest: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
   ],
+  "JobCollection": [
+    "export type JobCollection = Readonly<Record<string, JobSettings>>;",
+  ],
+  "JobDescription": [
+    "export interface JobDescription extends Omit<JobSettings, "run"> { readonly from: string; readonly run: string; }",
+  ],
+  "JobEnqueueOptions": [
+    "export interface JobEnqueueOptions { readonly delay?: EntityDuration | undefined; readonly at?: Date | string | undefined; readonly key?: string | undefined; }",
+  ],
+  "JobHandle": [
+    "export interface JobHandle<Input = unknown> { enqueue(...args: {} extends Input ? [ input?: Input, options?: JobEnqueueOptions ] : [ input: Input, options?: JobEnqueueOptions ]): Promise<DeliveryReceipt>; }",
+  ],
+  "JobReference": [
+    "export interface JobReference<UseCase extends AnyUseCaseClass = AnyUseCaseClass> { readonly [Kind]: "job"; readonly name: string; readonly useCase: UseCase; }",
+  ],
+  "JobSettings": [
+    "export interface JobSettings { readonly run: AnyUseCaseClass | \`\${string}.\${string}\`; readonly queue?: string; readonly maxAttempts?: number; readonly lease?: EntityDuration; readonly backoff?: { readonly first?: EntityDuration; readonly factor?: number; readonly max?: EntityDuration; }; readonly context?: Readonly<Record<string, unknown>>; }",
+  ],
   "OutboxEventsOptions": [
     "export interface OutboxEventsOptions { readonly publisher: string; readonly topic: string; readonly events?: readonly string[]; readonly handle?: boolean; readonly queue?: string; }",
   ],
   "PublishedDelivery": [
     "export interface PublishedDelivery { readonly id: string; readonly attempt: number; }",
+  ],
+  "QueueDescription": [
+    "export interface QueueDescription extends QueueSettings { readonly from: string; }",
+  ],
+  "QueueSettings": [
+    "export interface QueueSettings { readonly concurrency?: number; }",
   ],
   "RepositoryCount": [
     "export interface RepositoryCount<Entity = unknown> { count(query?: RepositoryQuery<Entity>): Promise<number>; }",
@@ -5386,6 +5479,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "eventPolicyDescriptionOf": [
     "export declare function eventPolicyDescriptionOf(handler: unknown): EventPolicyDescription | undefined;",
+  ],
+  "jobOf": [
+    "export declare function jobOf<const UseCase extends AnyUseCaseClass>(name: string, useCase: UseCase): JobReference<UseCase>;",
   ],
   "outboxEvents": [
     "outboxEvents: import("./types/event-policy.interface.js").EventPolicyFactory<OutboxEventsOptions>",
@@ -5657,6 +5753,9 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) IssueCode": [
     "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
   ],
+  "(internal) JobReference": [
+    "export interface JobReference<UseCase extends AnyUseCaseClass = AnyUseCaseClass> { readonly [Kind]: "job"; readonly name: string; readonly useCase: UseCase; }",
+  ],
   "(internal) JoinedProperties": [
     "export type JoinedProperties<Blueprints extends readonly { readonly properties: IBlueprintCollection; }[]> = BlueprintPluginContext<Blueprints> extends infer Properties extends IBlueprintCollection ? Properties : never;",
   ],
@@ -5919,13 +6018,13 @@ exports[`steps entry (not contract) 1`] = `
     "export type UseCaseCollection = Readonly<Record<string, UseCaseDependency>>;",
   ],
   "(internal) UseCaseDependency": [
-    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | AnyService;",
+    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | JobReference | AnyService;",
   ],
   "(internal) UseCaseKeys": [
     "type UseCaseKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyUseCaseClass ? Key : never; }[keyof Dependencies & string];",
   ],
   "(internal) UseCaseStep": [
-    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; } | { readonly return: StepValue; };",
+    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; } | { readonly return: StepValue; };",
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",
@@ -6041,7 +6140,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ApplicationContext { readonly name: string; env<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; readonly logger: ILogger; }",
   ],
   "(internal) ApplicationDescription": [
-    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly delivery?: DeliveryDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
+    "export interface ApplicationDescription { readonly name: string; readonly extends: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; readonly providers?: Readonly<Record<string, ProviderDescription & { readonly from: string; }>>; readonly log?: LogDescription | { readonly kind: "opaque"; }; readonly trace?: { readonly kind: "opaque"; }; readonly runtime?: { readonly clock?: { readonly kind: "opaque"; }; readonly idGenerator?: { readonly kind: "opaque"; }; readonly random?: { readonly kind: "opaque"; }; readonly hasher?: { readonly kind: "opaque"; }; }; readonly publishers?: Readonly<Record<string, { readonly from: string; }>>; readonly queues?: Readonly<Record<string, QueueDescription>>; readonly jobs?: Readonly<Record<string, JobDescription>>; readonly delivery?: DeliveryDescription; readonly services?: Readonly<Record<string, ServiceDescription>>; readonly replacements?: { readonly repositories?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly useCases?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly environments?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly services?: Readonly<Record<string, { readonly kind: "opaque"; }>>; readonly publishers?: Readonly<Record<string, { readonly kind: "opaque"; }>>; }; readonly properties: Readonly<Record<string, PropertyDescription & { readonly from: string; }>>; readonly blueprints: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly records: Readonly<Record<string, RecordDescription>>; readonly entities: Readonly<Record<string, RecordDescription>>; readonly environments: Readonly<Record<string, { readonly from: string; readonly fields: FieldsDescription; }>>; readonly repositories: Readonly<Record<string, { readonly from: string; readonly entity: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly indexes: Readonly<Record<string, RepositoryIndex>>; readonly scans: RepositoryScans; readonly relations: readonly string[]; readonly parents?: Readonly<Record<string, { readonly repository: string; readonly onDelete: "cascade" | "restrict"; }>>; readonly scope?: RepositoryScope; readonly environments: readonly string[]; readonly provider?: ProviderDescription | ProviderReference; }>>; readonly useCases: Readonly<Record<string, UseCaseDescription>>; readonly commands: Readonly<Record<string, CommandDescription>>; readonly outputs: Readonly<Record<string, OutputDescription>>; readonly exceptions: Readonly<Record<string, ExceptionDescription>>; }",
   ],
   "(internal) ApplicationReplacementOptions": [
     "export interface ApplicationReplacementOptions<Collections extends ApplicationCollections> { readonly complete?: boolean | readonly (keyof Collections["repositories"] & string)[]; }",
@@ -6163,6 +6262,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) DeliveryEngine": [
     "export interface DeliveryEngine { drain(options?: DeliveryDrainOptions): Promise<DeliveryReport>; start(options?: DeliveryStartOptions): void; stop(options?: DeliveryStopOptions): Promise<void>; retry(id: string): Promise<void>; discard(id: string): Promise<void>; }",
   ],
+  "(internal) DeliveryReceipt": [
+    "export interface DeliveryReceipt { readonly id: string; readonly stored: boolean; }",
+  ],
   "(internal) DeliveryReport": [
     "export interface DeliveryReport { readonly done: number; readonly failed: number; readonly dead: number; readonly lost: number; readonly removed: number; readonly more: boolean; }",
   ],
@@ -6179,7 +6281,7 @@ exports[`testing entry (contract) 1`] = `
     "Demo: unique symbol",
   ],
   "(internal) DependencyOf": [
-    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
+    "export type DependencyOf<Dependency> = Dependency extends AnyUseCaseClass ? (input: UseCaseInput<Dependency>) => Promise<UseCaseResponse<Dependency>> : Dependency extends AnyEnvironment ? EnvironmentValue<Dependency> : Dependency extends LoggerDeclaration ? ILogger : Dependency extends CurrentDeliveryDeclaration ? CurrentDeliveryInfo | undefined : Dependency extends JobReference<infer UseCase> ? JobHandleOf<UseCase> : Dependency extends ServiceDeclaration<infer Value> ? Value : Dependency;",
   ],
   "(internal) DescribedJwtOptions": [
     "export interface DescribedJwtOptions extends Omit<JwtOptions, "secret"> { readonly secret: { readonly env: string; }; }",
@@ -6293,7 +6395,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface HttpOptions extends RouteOptions { readonly docs?: { readonly path: string; readonly info: OpenAPISinkOptions["info"]; readonly servers?: OpenAPISinkOptions["servers"]; }; readonly contracts?: { readonly path?: string; readonly access?: "public" | "all"; readonly include?: readonly string[]; }; readonly debug?: boolean; readonly maxParts?: number; readonly context?: { readonly headers?: { readonly [contextKey: string]: string; }; readonly variables?: { readonly [contextKey: string]: string; }; }; readonly auth?: { readonly jwt: DescribedJwtOptions & { readonly header?: string; readonly cookie?: string; readonly tenants?: string; }; readonly check?: { readonly repository: string; readonly versionFrom: string; }; }; readonly webhooks?: { readonly [operationId: string]: WebhookOptions; }; }",
   ],
   "(internal) IApplication": [
-    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services>>; readonly deliveries: DeliveryEngine; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
+    "export interface IApplication<Name extends string, Collections extends ApplicationCollections, Services extends ServiceFactories = ServiceFactories, Jobs = unknown> { readonly [Kind]: "application"; readonly [ApplicationServiceTypes]?: Services; readonly name: Name; readonly extends: readonly AnyApplication[]; readonly provider: IRepositoryProvider | undefined; readonly logger: ILogger; readonly context: ApplicationContext; readonly properties: Collections["properties"]; readonly blueprints: Collections["blueprints"]; readonly records: Collections["records"]; readonly entities: Collections["entities"]; readonly environments: Collections["environments"]; readonly repositories: Collections["repositories"]; readonly useCases: Collections["useCases"]; readonly commands: Collections["commands"]; readonly outputs: Collections["outputs"]; readonly exceptions: Collections["exceptions"]; repository<Repository extends AnyRepository>(repository: Repository): Repository; useCase<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; run<UseCase extends AnyUseCaseClass, const Declarations extends readonly unknown[] = [ ]>(useCase: UseCase, ...args: ApplicationRunArgs<UseCase, Declarations>): Promise<UseCaseResponse<UseCase>>; command<Command extends AnyCommand>(command: Command): Command; output<Output extends AnyOutput>(output: Output): Output; extend<const Others extends readonly AnyApplication[]>(...others: Others): IApplication<Name, MergedCollections<Collections, Others>, Services & InheritedServices<Others>, Jobs & InheritedJobs<Others>>; with(replacements: ApplicationReplacementSettings<Collections>, options?: ApplicationReplacementOptions<Collections>): IApplication<Name, Collections, Services, Jobs>; describe(): ApplicationDescription; start(options?: ApplicationStartOptions): Promise<IApplication<Name, Collections, Services, Jobs>>; readonly deliveries: DeliveryEngine; readonly jobs: Jobs; stop(): Promise<void>; migrate(options: SchemaMigrationOptions): Promise<SchemaMigrationReport>; get<Environment extends AnyEnvironment>(environment: Environment): EnvironmentValue<Environment>; get<Command extends AnyCommand>(command: Command): Command; get<Output extends AnyOutput>(output: Output): Output; get<UseCase extends AnyUseCaseClass>(useCase: UseCase): UseCase; get<Repository extends AnyRepository>(repository: Repository): Repository; get(provider: ProviderSlot): IRepositoryProvider; readonly started: boolean; }",
   ],
   "(internal) IBlueprint": [
     "export interface IBlueprint<Properties extends IBlueprintCollection, Optional extends boolean = false> { readonly [Kind]: "blueprint"; readonly plugins: readonly IBlueprintPlugin[]; readonly properties: Properties; readonly schema: ISchema<BlueprintSchema<Properties>, BlueprintData<Properties>>; readonly optional: Optional; safeParse(value: unknown): ParseResult<OptionalValue<BlueprintValue<Properties>, Optional>>; parse(value: unknown): OptionalValue<BlueprintValue<Properties>, Optional>; readonly "~standard": StandardSchemaV1.Props<Optional extends true ? BlueprintInput<Properties> | undefined : BlueprintInput<Properties>, OptionalValue<BlueprintValue<Properties>, Optional>>; join<const Blueprints extends readonly AnyBlueprint[]>(...blueprints: Blueprints): IBlueprint<JoinedProperties<readonly [ { readonly properties: Properties; }, ...Blueprints ]>>; }",
@@ -6355,6 +6457,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) InferInput": [
     "type InferInput<Schema extends StandardSchemaV1> = NonNullable<Schema["~standard"]["types"]>["input"];",
   ],
+  "(internal) InheritedJobs": [
+    "export type InheritedJobs<Extended extends readonly AnyApplication[]> = UnionToIntersection<Extended[number]["jobs"]>;",
+  ],
   "(internal) InheritedServices": [
     "export type InheritedServices<Extended extends readonly AnyApplication[]> = UnionToIntersection<ApplicationServices<Extended[number]>>;",
   ],
@@ -6367,6 +6472,24 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) IssueCode": [
     "export type IssueCode = "required" | "invalid_type" | "invalid_value" | "undeclared_key" | "too_few_items" | "too_many_items" | "not_record";",
+  ],
+  "(internal) JobDescription": [
+    "export interface JobDescription extends Omit<JobSettings, "run"> { readonly from: string; readonly run: string; }",
+  ],
+  "(internal) JobEnqueueOptions": [
+    "export interface JobEnqueueOptions { readonly delay?: EntityDuration | undefined; readonly at?: Date | string | undefined; readonly key?: string | undefined; }",
+  ],
+  "(internal) JobHandle": [
+    "export interface JobHandle<Input = unknown> { enqueue(...args: {} extends Input ? [ input?: Input, options?: JobEnqueueOptions ] : [ input: Input, options?: JobEnqueueOptions ]): Promise<DeliveryReceipt>; }",
+  ],
+  "(internal) JobHandleOf": [
+    "export type JobHandleOf<UseCase extends AnyUseCaseClass> = JobHandle<UseCaseInput<UseCase>>;",
+  ],
+  "(internal) JobReference": [
+    "export interface JobReference<UseCase extends AnyUseCaseClass = AnyUseCaseClass> { readonly [Kind]: "job"; readonly name: string; readonly useCase: UseCase; }",
+  ],
+  "(internal) JobSettings": [
+    "export interface JobSettings { readonly run: AnyUseCaseClass | \`\${string}.\${string}\`; readonly queue?: string; readonly maxAttempts?: number; readonly lease?: EntityDuration; readonly backoff?: { readonly first?: EntityDuration; readonly factor?: number; readonly max?: EntityDuration; }; readonly context?: Readonly<Record<string, unknown>>; }",
   ],
   "(internal) JoinedProperties": [
     "export type JoinedProperties<Blueprints extends readonly { readonly properties: IBlueprintCollection; }[]> = BlueprintPluginContext<Blueprints> extends infer Properties extends IBlueprintCollection ? Properties : never;",
@@ -6557,6 +6680,12 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) QueryValueOf": [
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
+  ],
+  "(internal) QueueDescription": [
+    "export interface QueueDescription extends QueueSettings { readonly from: string; }",
+  ],
+  "(internal) QueueSettings": [
+    "export interface QueueSettings { readonly concurrency?: number; }",
   ],
   "(internal) RandomSource": [
     "export type RandomSource = (bytes: Uint8Array) => void;",
@@ -6808,10 +6937,10 @@ exports[`testing entry (contract) 1`] = `
     "export type UseCaseCollection = Readonly<Record<string, UseCaseDependency>>;",
   ],
   "(internal) UseCaseDependency": [
-    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | AnyService;",
+    "export type UseCaseDependency = AnyUseCaseClass | AnyRepository | AnyEnvironment | LoggerDeclaration | CurrentDeliveryDeclaration | JobReference | AnyService;",
   ],
   "(internal) UseCaseDependencyDescription": [
-    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "service"; readonly ref: string; }",
+    "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "job" | "service"; readonly ref: string; }",
   ],
   "(internal) UseCaseDescription": [
     "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
@@ -6838,7 +6967,7 @@ exports[`testing entry (contract) 1`] = `
     "export type UseCaseResponse<Class extends Declaration> = ResponseOf<Class["response"]>;",
   ],
   "(internal) UseCaseStepDescription": [
-    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly build: string; readonly values: StepValue; readonly as: string; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: string; readonly value: StepValue; readonly as?: string; } | { readonly update: string; readonly value: StepValue; readonly as?: string; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; } | { readonly call: string; readonly input: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; } | { readonly return: StepValue; };",
+    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly build: string; readonly values: StepValue; readonly as: string; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: string; readonly value: StepValue; readonly as?: string; } | { readonly update: string; readonly value: StepValue; readonly as?: string; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; } | { readonly call: string; readonly input: StepValue; readonly as?: string; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; } | { readonly return: StepValue; };",
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",

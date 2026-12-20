@@ -12,12 +12,15 @@ import type { Step, StepFrame } from "./actions";
  */
 export const StepsEngineKey = Symbol("steps-engine");
 
+/** What the step that binds a name gave; `undefined` until that step ran. */
+export type Bound = (name: string) => { readonly result: unknown } | undefined;
+
 /**
  * Runs a list once and gives the value of its `return`. `frameOf` makes what
  * a step reads, from what gives the value bound to a name.
  */
 export type StepsRun = (
-	frameOf: (bound: (name: string) => unknown) => StepFrame,
+	frameOf: (bound: Bound) => StepFrame,
 ) => Promise<unknown>;
 
 /** A list and what runs it: a subclass may declare other `steps`, which `run` does not know. */
