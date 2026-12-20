@@ -1,7 +1,12 @@
+import { fieldOf } from "../blueprint/callable";
+import type {
+	AnyBlueprint,
+	BlueprintField,
+} from "../blueprint/types/blueprint.interface";
 import { currentTime } from "../clock";
 import type { AnyCommand } from "../command/types/command.interface";
 import { backoffOf, DEFAULT_ATTEMPTS } from "../delivery/backoff";
-import { millisecondsOf } from "../delivery/duration";
+import { millisecondsOf, timeOfText } from "../delivery/duration";
 import { InvalidDeliveryRequest } from "../delivery/engine-exceptions";
 import { DeliveryRejected } from "../delivery/exceptions";
 import {
@@ -26,7 +31,15 @@ import {
 	type ExecutionScope,
 	ScopeKey,
 } from "../use-case/scope";
+import {
+	followPath,
+	isLiteralEscape,
+	isPlain,
+	parseReference,
+	resolveValue,
+} from "../use-case/steps/references";
 import { interpretedStepsOf } from "../use-case/steps/run";
+import { isOptionalField } from "../use-case/target";
 import {
 	type AnyUseCaseClass,
 	invalidUseCaseValue,
@@ -64,7 +77,10 @@ interface Job {
 	readonly useCase: AnyUseCaseClass;
 	/** The command and its operation, when it runs one. */
 	readonly operation?: { readonly command: AnyCommand; readonly name: string };
-	/** The context every run is given; `undefined` when what it runs declares none. */
+	/**
+	 * The context of its runs, as declared: a `"$input.<key>"` stands for a
+	 * value of the input. `undefined` when what it runs declares none.
+	 */
 	readonly context: JsonValue | undefined;
 	readonly attempts: Omit<DeliveryTarget, "handle">;
 }
@@ -146,6 +162,8 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 
 	const jobs = new Map<string, Job>();
 	const queues = new Map<string, Queue>();
+	/** The queues inherited jobs wait in: another `delivery` may not declare them. */
+	const waited: Record<string, QueueSettings> = {};
 	const addJob = (job: Job) => {
 		const other = jobs.get(job.name);
 		if (other === job) return;
@@ -166,7 +184,13 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 		for (const [name, queue] of inherited?.queues ?? []) {
 			queues.set(name, queue);
 		}
-		for (const job of inherited?.jobs.values() ?? []) addJob(job);
+		for (const job of inherited?.jobs.values() ?? []) {
+			addJob(job);
+			const queue = Object.hasOwn(inherited?.settings ?? {}, job.queue)
+				? inherited?.settings[job.queue]
+				: undefined;
+			if (queue !== undefined) waited[job.queue] = queue;
+		}
 	}
 
 	if (given.queues !== undefined) {
@@ -209,8 +233,8 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 		delivery === undefined
 			? top
 			: delivery.from === source
-				? { ...top, ...delivery.queues }
-				: { ...delivery.queues, ...top };
+				? { ...waited, ...top, ...delivery.queues }
+				: { ...waited, ...delivery.queues, ...top };
 
 	const declare = (name: string, value: unknown): Job => {
 		const at = `jobs.${name}`;
@@ -345,28 +369,50 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 				`${at}.context gives the sensitive key "${secret}", which app.describe() would show.`,
 			);
 		}
-		const check = (
-			checked: {
-				safeParse(value: unknown): { readonly issues?: readonly Issue[] };
-			},
-			value: unknown,
-		) => {
-			const { issues } = checked.safeParse(value);
-			if (issues === undefined) return;
+		const references = referencesOf(context);
+		for (const { text, path } of references) {
+			const reference = parseReference(text);
+			const [key = "", ...rest] = reference?.path ?? [];
+			if (reference?.root !== "input" || key === "" || rest.length > 0) {
+				invalid(
+					`${at}.context.${path.join(".")} is "${text}": take a value of the input with "$input.<key>", or write { literal: "${text}" } for the text.`,
+				);
+			}
+			const { properties } = useCase.blueprint as AnyBlueprint;
+			if (!Object.hasOwn(properties, key)) {
+				invalid(
+					`${at}.context takes "${text}", and "${key}" is not in the input of "${ref}".`,
+				);
+			}
+			if (
+				isOptionalField(fieldOf(properties[key] as BlueprintField) as never)
+			) {
+				invalid(
+					`${at}.context takes "${text}", which is optional in the input of "${ref}": the context needs a key that is always there.`,
+				);
+			}
+			const [top = ""] = path;
+			if (!Object.hasOwn((blueprint as AnyBlueprint).properties, top)) {
+				invalid(
+					`${at}.context.${top} is not a key of the context of "${ref}".`,
+				);
+			}
+		}
+		// What a reference gives is only known with the input: checked at enqueue.
+		const issues = contextIssuesOf(
+			{ useCase, operation },
+			resolveValue(context, () => undefined),
+		)?.filter(
+			(issue) =>
+				!references.some(({ path }) =>
+					path
+						.slice(0, issue.path.length)
+						.every((key, index) => key === String(issue.path[index])),
+				),
+		);
+		if (issues !== undefined && issues.length > 0) {
 			invalid(
 				`${at} runs "${ref}", whose context has no user to come from: give it in ${at}.context${issuesSummaryOf(issues)}`,
-			);
-		};
-		check(blueprint as never, context);
-		// What the command hands its use case: the keys both declare.
-		if (operation?.command.context !== undefined && useCase.context) {
-			check(
-				useCase.context as never,
-				Object.fromEntries(
-					Object.entries(context as object).filter(([key]) =>
-						Object.hasOwn(useCase.context?.properties ?? {}, key),
-					),
-				),
 			);
 		}
 		return context;
@@ -433,6 +479,56 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 	for (const [name, useCase] of useCases) checkUse(source, name, useCase, jobs);
 	return { jobs, queues, settings };
 }
+
+/** The texts of `value` that start with `$`, with the path of each; `{ literal }` holds none. */
+function referencesOf(
+	value: unknown,
+	path: readonly string[] = [],
+): { readonly text: string; readonly path: readonly string[] }[] {
+	if (typeof value === "string") {
+		return value.startsWith("$") ? [{ text: value, path }] : [];
+	}
+	if (isLiteralEscape(value)) return [];
+	if (!Array.isArray(value) && !isPlain(value)) return [];
+	return Object.entries(value).flatMap(([key, item]) =>
+		referencesOf(item, [...path, key]),
+	);
+}
+
+/** Why what a job runs refuses `context`: its command first, then the use case. */
+function contextIssuesOf(
+	{ useCase, operation }: Pick<Job, "useCase" | "operation">,
+	context: unknown,
+): readonly Issue[] | undefined {
+	const issuesOf = (blueprint: unknown, value: unknown) =>
+		(
+			blueprint as {
+				safeParse(value: unknown): { readonly issues?: readonly Issue[] };
+			}
+		).safeParse(value).issues;
+	const ofCommand = operation?.command.context;
+	const ofUseCase = useCase.context;
+	if (ofCommand === undefined) {
+		return ofUseCase === undefined ? undefined : issuesOf(ofUseCase, context);
+	}
+	const issues = issuesOf(ofCommand, context);
+	if (issues !== undefined || ofUseCase === undefined) return issues;
+	// What the command hands its use case: the keys both declare.
+	return issuesOf(
+		ofUseCase,
+		Object.fromEntries(
+			Object.entries(context as object).filter(([key]) =>
+				Object.hasOwn(ofUseCase.properties, key),
+			),
+		),
+	);
+}
+
+/** The context of one run of `job`, with what it takes of `input`, once parsed. */
+const contextFor = (job: Job, input: unknown): unknown =>
+	job.context === undefined
+		? undefined
+		: resolveValue(job.context, ({ path }) => followPath(input, path));
 
 /** The steps of `UseCase` that enqueue, with their index. */
 function enqueueStepsOf(UseCase: unknown): (readonly [number, string])[] {
@@ -530,9 +626,6 @@ export function jobsDescriptionOf({ jobs, queues }: ApplicationJobs): {
 
 /** The last date of four digits, which is what a `dueAt` takes. */
 const MAX_DATE = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
-/** ISO 8601 with an offset: without one, the date depends on the machine. */
-const DATE_TIME =
-	/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i;
 
 /** The `dueAt` and the key `options` ask for; `fail` says what is wrong in them. */
 function optionsOf(
@@ -567,8 +660,8 @@ function optionsOf(
 		const time =
 			at instanceof Date
 				? at.getTime()
-				: typeof at === "string" && DATE_TIME.test(at)
-					? Date.parse(at)
+				: typeof at === "string"
+					? (timeOfText(at) ?? Number.NaN)
 					: Number.NaN;
 		// A date that has passed is now: it does not go before what waits.
 		due = Number.isNaN(time)
@@ -648,8 +741,14 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 				cause,
 			});
 		}
-		const { issues } = job.useCase.blueprint.safeParse(payload as never);
-		if (issues) invalidUseCaseValue(issues, job.useCase.useCaseName, "input");
+		const parsed = job.useCase.blueprint.safeParse(payload as never);
+		if (parsed.issues) {
+			invalidUseCaseValue(parsed.issues, job.useCase.useCaseName, "input");
+		}
+		const refused = contextIssuesOf(job, contextFor(job, parsed.value));
+		if (refused) {
+			invalidUseCaseValue(refused, job.useCase.useCaseName, "context");
+		}
 		return payload;
 	};
 
@@ -690,16 +789,20 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 		payload: JsonValue,
 		delivery: { readonly id: string; readonly attempt: number },
 	): Promise<void> => {
-		const { issues } = job.useCase.blueprint.safeParse(payload as never);
-		if (issues) {
+		const reject = (what: string, issues: readonly Issue[]): never => {
 			throw new DeliveryRejected({
 				source: job.name,
 				details: {
-					reason: `The stored input no longer fits "${job.settings.run}"${issuesSummaryOf(issues)}`,
+					reason: `The stored input no longer ${what} "${job.settings.run}"${issuesSummaryOf(issues)}`,
 				},
 			});
-		}
-		const { operation, context } = job;
+		};
+		const parsed = job.useCase.blueprint.safeParse(payload as never);
+		if (parsed.issues) return reject("fits", parsed.issues);
+		const context = contextFor(job, parsed.value);
+		const refused = contextIssuesOf(job, context);
+		if (refused) reject("gives the context of", refused);
+		const { operation } = job;
 		if (operation !== undefined) {
 			await settings.boundCommand(operation.command).run(
 				operation.name,

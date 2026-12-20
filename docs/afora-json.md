@@ -375,7 +375,7 @@ A use case of the same spec can name `Deliveries` in its `dependencies`, for its
 }
 ```
 
-`run` is the name of a use case, or `<Command>.<operation>`. A queue other than `default` and `events` has to be in `queues` or in `delivery.queues`, here or in a spec this one extends. `context` is given to every run, and has to hold what the context requires, since a job has no user.
+`run` is the name of a use case, or `<Command>.<operation>`. A queue other than `default` and `events` has to be in `queues` or in `delivery.queues`, here or in a spec this one extends. `context` has to hold what the context requires, since a job has no user. `"$input.<key>"` takes a required key of the input, such as the tenant: `"context": { "projectId": "$input.projectId" }`. Whoever enqueues the job [chooses that value](jobs.md#who-it-runs-as), so it must come from a checked context. `{ "literal": "$5" }` is a text that starts with `$`.
 
 A step stores a job by its name, with a `delay` or a date (`at`) and a `key` that keeps it from being stored twice. `as` binds `{ id, stored }`:
 

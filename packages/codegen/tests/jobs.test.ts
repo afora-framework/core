@@ -27,7 +27,10 @@ const shop: Spec = {
 	delivery: {},
 	queues: { emails: { concurrency: 2 }, slow: {} },
 	jobs: {
-		chargeOrder: { run: "Billing.charge", context: { actor: "system" } },
+		chargeOrder: {
+			run: "Billing.charge",
+			context: { actor: "system", orderId: "$input.orderId" },
+		},
 		sendReceipt: {
 			run: "SendReceipt",
 			queue: "emails",
@@ -47,7 +50,7 @@ const shop: Spec = {
 		Charge: {
 			input: { fields: { orderId: "string" } },
 			response: { fields: {} },
-			context: { fields: { actor: "string" } },
+			context: { fields: { actor: "string", orderId: "string" } },
 			dependencies: { marks: "Marks" },
 			errors: ["NotAJob"],
 			implementation: {
@@ -60,7 +63,7 @@ const shop: Spec = {
 					{
 						create: "marks",
 						value: {
-							order: "$input.orderId",
+							order: "$context.orderId",
 							by: "$context.actor",
 							attempt: "$delivery.attempt",
 						},
@@ -100,7 +103,7 @@ const shop: Spec = {
 	},
 	commands: {
 		Billing: {
-			context: { fields: { actor: "string" } },
+			context: { fields: { actor: "string", orderId: "string" } },
 			useCases: { charge: "Charge" },
 			transaction: true,
 		},
@@ -210,13 +213,91 @@ describe("jobs: validation", () => {
 		],
 		[
 			"a required context key nobody gives",
-			(c) => delete c.jobs.chargeOrder.context,
+			(c) => delete c.jobs.chargeOrder.context.actor,
 			"missing_job_context@jobs.chargeOrder.context",
 		],
 		[
 			"a context key that is not declared",
 			(c) => (c.jobs.chargeOrder.context.role = "admin"),
 			"unknown_key@jobs.chargeOrder.context.role",
+		],
+		[
+			"a context reference to a key the input does not have",
+			(c) => (c.jobs.chargeOrder.context.orderId = "$input.order"),
+			"unknown_key@jobs.chargeOrder.context.orderId",
+		],
+		[
+			"a context reference that is not to a key of the input",
+			(c) => (c.jobs.chargeOrder.context.orderId = "$context.actor"),
+			"invalid_reference@jobs.chargeOrder.context.orderId",
+		],
+		[
+			"a context reference below a key of the input",
+			(c) => (c.jobs.chargeOrder.context.orderId = "$input.orderId.id"),
+			"invalid_reference@jobs.chargeOrder.context.orderId",
+		],
+		[
+			"a context text that starts with $ and is no reference",
+			(c) => (c.jobs.chargeOrder.context.orderId = "$5"),
+			"invalid_reference@jobs.chargeOrder.context.orderId",
+		],
+		[
+			"a context reference to an optional key",
+			(c) =>
+				(c.useCases.Charge.input.fields.orderId = {
+					type: "string",
+					optional: true,
+				}),
+			"invalid_job@jobs.chargeOrder.context.orderId",
+		],
+		[
+			"an enqueue input without a required key",
+			(c) => (c.useCases.Place.implementation.steps[0].input = {}),
+			`invalid_step@${PLACE}.input`,
+		],
+		[
+			"a literal enqueue input without a required key",
+			(c) => (c.useCases.Place.implementation.steps[0].input = { literal: {} }),
+			`invalid_step@${PLACE}.input`,
+		],
+		[
+			"an enqueue input that is not an object",
+			(c) => (c.useCases.Place.implementation.steps[0].input = "order"),
+			`invalid_step@${PLACE}.input`,
+		],
+		[
+			"a literal key that is empty",
+			(c) => (c.useCases.Place.implementation.steps[0].key = ""),
+			`invalid_step@${PLACE}.key`,
+		],
+		[
+			"a literal key that is not a text",
+			(c) => (c.useCases.Place.implementation.steps[0].key = { literal: 1 }),
+			`invalid_step@${PLACE}.key`,
+		],
+		[
+			"a date with no offset",
+			(c) => {
+				delete c.useCases.Place.implementation.steps[0].delay;
+				c.useCases.Place.implementation.steps[0].at = "2027-01-01T09:00:00";
+			},
+			`invalid_step@${PLACE}.at`,
+		],
+		[
+			"a day that does not exist",
+			(c) => {
+				delete c.useCases.Place.implementation.steps[0].delay;
+				c.useCases.Place.implementation.steps[0].at = "2027-02-30T00:00:00Z";
+			},
+			`invalid_step@${PLACE}.at`,
+		],
+		[
+			"a text that is not a date",
+			(c) => {
+				delete c.useCases.Place.implementation.steps[0].delay;
+				c.useCases.Place.implementation.steps[0].at = "tomorrow";
+			},
+			`invalid_step@${PLACE}.at`,
 		],
 		[
 			"a context nothing uses",
@@ -346,6 +427,25 @@ describe("jobs: validation", () => {
 		expect(codes(app, extended)).toEqual([]);
 		app.jobs = { sendReceipt: { run: "SendReceipt" } };
 		expect(codes(app, extended)).toEqual(["job_conflict@jobs.sendReceipt"]);
+	});
+
+	test("takes what may be right: references, escapes and a real date (#486)", () => {
+		const spec = edit((c) => {
+			c.jobs.chargeOrder.context.actor = { literal: "$5" };
+			const [step] = c.useCases.Place.implementation.steps;
+			delete step.delay;
+			step.at = "2028-02-29T09:00:00+02:00";
+			step.key = { literal: "$one" };
+			step.input = { literal: { orderId: "$one" } };
+		});
+		expect(codes(spec)).toEqual([]);
+		const given = edit((c) => {
+			const [step] = c.useCases.Place.implementation.steps;
+			delete step.delay;
+			step.at = "$input.orderId";
+			step.input = "$input";
+		});
+		expect(codes(given)).toEqual([]);
 	});
 
 	test("a use case cannot depend on a job that leads back to it, but a step may enqueue itself (#486)", () => {
