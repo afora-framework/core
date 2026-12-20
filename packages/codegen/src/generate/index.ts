@@ -1526,6 +1526,9 @@ function outputDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	if (statuses && Object.keys(statuses).length > 0) {
 		props.push(["statuses", literal(statuses)]);
 	}
+	if ((spec.access as { required?: boolean } | undefined)?.required === true) {
+		props.push(["access", literal({ required: true })]);
+	}
 	props.push([
 		"pipe",
 		(spec.pipe as Record<string, unknown>[]).length === 0
