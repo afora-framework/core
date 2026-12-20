@@ -15,6 +15,7 @@ import type {
 	ProviderReference,
 } from "@afora/core/adapters";
 import { genericUseCase, stdProperty } from "./catalog";
+import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { canonicalField, compactSpec } from "./normalize";
 import {
@@ -846,7 +847,7 @@ export function extractSpec(
 						dependencies: Object.fromEntries(
 							Object.entries(value.dependencies).map(([key, dep]) => [
 								key,
-								dep.ref,
+								dep.kind === "job" ? jobDependencyOf(dep.ref) : dep.ref,
 							]),
 						),
 					}
@@ -1035,6 +1036,7 @@ export function extractSpec(
 		...(delivery === undefined
 			? {}
 			: { delivery: deliverySpec(description, delivery) }),
+		...describedJobs(description),
 		...(subscriptions.length > 0
 			? { subscriptions: Object.fromEntries(subscriptions) }
 			: {}),

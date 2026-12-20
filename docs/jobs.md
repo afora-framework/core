@@ -80,6 +80,8 @@ export const App = applicationOf({
 });
 ```
 
+In an `afora.json`, the same is [`jobs` and `queues`](afora-json.md#jobs-and-queues).
+
 `delivery` says [where jobs are stored](deliveries.md#where-they-are-stored), and is required. The keys of a job:
 
 | Key           | What it is                                                                                        | Default                                                      |

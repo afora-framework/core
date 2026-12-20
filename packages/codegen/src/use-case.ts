@@ -7,6 +7,7 @@ import {
 } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { fieldsOfDecl, flagOf } from "./graph";
+import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
 import {
@@ -40,6 +41,10 @@ const STEP_SHAPES = {
 	delete: { required: ["delete", "value"], optional: ["as"] },
 	restore: { required: ["restore", "value"], optional: ["as"] },
 	call: { required: ["call", "input"], optional: ["as"] },
+	enqueue: {
+		required: ["enqueue", "input"],
+		optional: ["delay", "at", "key", "as"],
+	},
 	run: { required: ["run", "fn"], optional: ["args", "params", "as"] },
 	return: { required: ["return"], optional: [] },
 } as const;
@@ -106,7 +111,7 @@ function referenceMeant(
 			};
 }
 
-const isLiteralEscape = (value: unknown): boolean =>
+export const isLiteralEscape = (value: unknown): boolean =>
 	isObject(value) &&
 	Object.keys(value).length === 1 &&
 	Object.hasOwn(value, "literal");
@@ -919,9 +924,10 @@ function checkGenericUseCase(
 }
 
 /**
- * The \`dependencies\` of a use case, \`key -> name\` of a declared use case,
- * repository or environment, of a service, \`"Logger"\` or \`"CurrentDelivery"\`:
- * gives the valid declarations by key (the last three are not declarations).
+ * The `dependencies` of a use case, `key -> name` of a declared use case,
+ * repository or environment, of a service, of a job (`"jobs.<name>"`),
+ * `"Logger"` or `"CurrentDelivery"`: gives the valid declarations by key (the
+ * others are not declarations).
  */
 function checkDependencies(
 	decl: Decl,
@@ -942,6 +948,7 @@ function checkDependencies(
 		);
 		return dependencies;
 	}
+	const ofJobs = scope.jobs.size > 0 ? '"jobs.<name>", ' : "";
 	for (const [key, name] of Object.entries(value)) {
 		const here = [...path, key];
 		if (!isIdentifier(key)) {
@@ -951,8 +958,6 @@ function checkDependencies(
 		const target = typeof name === "string" ? scope.decls.get(name) : undefined;
 		// The core's `Logger`: nothing to declare, and no step reads it.
 		if (name === "Logger" && target === undefined) continue;
-		// The core's `CurrentDelivery`, which no step reads either.
-		if (name === "CurrentDelivery" && target === undefined) continue;
 		// A service of the top-level `services`: no step reads it either.
 		if (
 			typeof name === "string" &&
@@ -961,6 +966,10 @@ function checkDependencies(
 		) {
 			continue;
 		}
+		// The core's `CurrentDelivery`; a step reads `$delivery`.
+		if (name === "CurrentDelivery" && target === undefined) continue;
+		// A job: a step enqueues by its name, with no dependency.
+		if (scope.jobs.has(jobNameOf(name) ?? "")) continue;
 		// The repository `delivery` generates: no step reads it either.
 		if (name === "Deliveries" && target === undefined && scope.delivery) {
 			continue;
@@ -975,8 +984,8 @@ function checkDependencies(
 					here,
 					target ? "wrong_kind" : "unknown_dependency",
 					target
-						? `"${name}" is a ${target.kind}; a dependency is a use case, a repository, an environment, a service or "Logger".`
-						: `"${String(name)}" is not a declared use case, repository or environment, a key of "services", nor "Logger".`,
+						? `"${name}" is a ${target.kind}; a dependency is a use case, a repository, an environment, a service, ${ofJobs}"Logger" or "CurrentDelivery".`
+						: `"${String(name)}" is not a declared use case, repository or environment, a key of "services", ${ofJobs}"Logger" nor "CurrentDelivery".`,
 					target
 						? undefined
 						: {
@@ -986,6 +995,7 @@ function checkDependencies(
 										.filter((decl) => DEPENDENCY_KINDS.has(decl.kind))
 										.map((decl) => decl.name),
 									...scope.serviceNames.keys(),
+									...[...scope.jobs.keys()].map(jobDependencyOf),
 									"Logger",
 									"CurrentDelivery",
 								],
@@ -1461,6 +1471,17 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				}
 				return;
 			}
+			// The delivery the call runs for, unless an earlier step binds the name.
+			if (root === "delivery" && !bound.has(root)) {
+				if (path.length !== 1 || (first !== "id" && first !== "attempt")) {
+					fail(
+						"unknown_key",
+						`"${text}" must be $delivery.id or $delivery.attempt.`,
+						key,
+					);
+				}
+				return;
+			}
 			if (RESERVED_NAMES.includes(root)) {
 				fail("invalid_reference", `"${root}" is reserved.`, key);
 				return;
@@ -1769,6 +1790,9 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				checkValue(step.input, "input");
 				break;
 			}
+			case "enqueue":
+				checkEnqueue(step, scope, fail, checkValue);
+				break;
 			case "run": {
 				const runName = step.run;
 				if (!isStepName(runName) || runs.has(runName)) {

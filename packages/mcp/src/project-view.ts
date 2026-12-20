@@ -51,6 +51,7 @@ function idViewOf(strategy: IdStrategy): EntityIdView {
 
 /** The declarations of a project the view is made of. */
 interface ProjectFacts {
+	readonly jobViews: Pick<ProjectView, "queues" | "jobs">;
 	readonly name?: string;
 	readonly entities: Readonly<Record<string, Json>>;
 	readonly repositories: Readonly<Record<string, Json>>;
@@ -114,6 +115,12 @@ interface AdviceView {
 	readonly message: string;
 }
 
+/** A declaration with its settings as they are written, such as a job. */
+interface NamedView {
+	readonly name: string;
+	readonly [setting: string]: unknown;
+}
+
 /** What `afora_project` gives: the project as a map. */
 export interface ProjectView {
 	readonly name?: string;
@@ -131,6 +138,10 @@ export interface ProjectView {
 		/** What keeps its tenants apart: the key of the entity and the context key giving it. */
 		readonly scope?: { readonly key: string; readonly context: string };
 	}[];
+	/** The queues of its jobs; left out when it declares none. */
+	readonly queues?: readonly NamedView[];
+	/** What runs later, and how; left out when it declares none. */
+	readonly jobs?: readonly NamedView[];
 	readonly operations: readonly {
 		readonly id: string;
 		readonly command: string;
@@ -224,6 +235,24 @@ function accessText(access: Json | undefined): string {
 	if (isObject(access.owner))
 		parts.push(`owner: ${String(access.owner.input)}`);
 	return parts.join("; ");
+}
+
+/** The `queues` and `jobs` of a spec or a description, when there are any. */
+function jobViewsOf(source: Json): Pick<ProjectView, "queues" | "jobs"> {
+	const views = (declared: unknown): NamedView[] =>
+		Object.entries(isObject(declared) ? declared : {}).map(
+			([name, settings]) => {
+				// A description also says which application declares each.
+				const { from: _, ...own } = isObject(settings) ? settings : {};
+				return { name, ...own };
+			},
+		);
+	const queues = views(source.queues);
+	const jobs = views(source.jobs);
+	return {
+		...(queues.length > 0 ? { queues } : {}),
+		...(jobs.length > 0 ? { jobs } : {}),
+	};
 }
 
 /** The scope of a repository, when it declares a whole one. */
@@ -475,6 +504,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				...scopeViewOf(repository.scope),
 			}),
 		),
+		...facts.jobViews,
 		operations,
 		outputs,
 		...(facts.subscriptions.length > 0
@@ -530,7 +560,8 @@ export function projectViewOfSpec(
 				(dep) =>
 					known("repositories", dep) ||
 					known("useCases", dep) ||
-					known("services", dep),
+					known("services", dep) ||
+					(typeof dep === "string" && dep.startsWith("jobs.")),
 			)
 				? { wrapsClient: true as const }
 				: {}),
@@ -613,6 +644,7 @@ export function projectViewOfSpec(
 		commands,
 		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
+		jobViews: jobViewsOf(source),
 	});
 }
 
@@ -725,9 +757,8 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...(kind === "opaque" &&
 			typeof generic !== "string" &&
 			kinds.includes("environment") &&
-			!kinds.some(
-				(each) =>
-					each === "repository" || each === "use-case" || each === "service",
+			!kinds.some((each) =>
+				["repository", "use-case", "service", "job"].includes(String(each)),
 			)
 				? { wrapsClient: true as const }
 				: {}),
@@ -802,6 +833,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 		commands,
 		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
+		jobViews: jobViewsOf(source),
 	});
 }
 
@@ -830,7 +862,7 @@ const shown = (value: unknown): string =>
 /**
  * Where the application and its `afora.json` say different things, one line
  * each; empty when they agree. Compared: which entities, repositories (and
- * their actions and scope), operations and outputs exist, how each operation is
+ * their actions and scope), queues and jobs, operations and outputs exist, how each operation is
  * implemented, the route and the access it declares, the route each
  * output serves it at, the subscriptions and the id strategy of each entity. Fields are not compared: a plugin adds keys the spec
  * does not list. What a spec inherits with `extends` is in the application
@@ -900,14 +932,19 @@ export function projectDifferences(
 			);
 		}
 	}
-	for (const [inApp, inFile] of names(
-		"subscription",
-		application.subscriptions ?? [],
-		file.subscriptions ?? [],
-	)) {
-		if (canonical(inApp) !== canonical(inFile)) {
+	for (const [kind, key] of [
+		["queue", "queues"],
+		["job", "jobs"],
+		["subscription", "subscriptions"],
+	] as const) {
+		for (const [inApp, inFile] of names<{ readonly name: string }>(
+			kind,
+			application[key] ?? [],
+			file[key] ?? [],
+		)) {
+			if (canonical(inApp) === canonical(inFile)) continue;
 			differences.push(
-				`The subscription "${inApp?.name}" is ${shown(inApp)} in the application and ${shown(inFile)} in afora.json.`,
+				`The ${kind} "${inApp?.name}" is ${shown(inApp)} in the application and ${shown(inFile)} in afora.json.`,
 			);
 		}
 	}

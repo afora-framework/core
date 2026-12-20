@@ -190,12 +190,12 @@ export function checkServices(
 					`"${key}" is not a valid service name: use an identifier.`,
 				),
 			);
-		} else if (key === "Logger" || key === "CurrentDelivery") {
+		} else if (key === "Logger") {
 			issues.push(
 				issue(
 					path,
 					"invalid_name",
-					`"${key}" is ${key === "Logger" ? "the logger" : "the current delivery"} of the core, which a dependency names as "${key}": give the service another name.`,
+					'"Logger" is the logger of the core, which a dependency names as "Logger": give the service another name.',
 				),
 			);
 		} else if (declared(key)) {

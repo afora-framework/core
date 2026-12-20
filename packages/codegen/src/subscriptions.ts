@@ -82,6 +82,19 @@ function inheritedSubscriptions(scope: Scope): [string, Json][] {
 	return found;
 }
 
+/** What the subscriptions in scope run, as `"<Command>.<operation>"`. */
+export function runBySubscriptions(scope: Scope, input: Json): Set<string> {
+	const own = isObject(input.subscriptions)
+		? Object.values(input.subscriptions).filter(isObject)
+		: [];
+	const inherited = inheritedSubscriptions(scope).map(([, spec]) => spec);
+	return new Set(
+		[...inherited, ...own]
+			.map(({ run }) => run)
+			.filter((run): run is string => typeof run === "string"),
+	);
+}
+
 const declOf = (
 	scope: Scope,
 	name: unknown,

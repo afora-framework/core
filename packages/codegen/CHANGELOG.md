@@ -4,9 +4,10 @@
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
+- `queues` and `jobs` in `afora.json`, the step `enqueue`, `$delivery` in steps, and the dependencies `"jobs.<name>"` and `"CurrentDelivery"`, all experimental, are validated, generated and extracted back (#486). Issues: `invalid_job`, `invalid_queue`, `job_conflict`, `missing_job_context`, `queue_conflict`, `sensitive_job_input`, `unknown_job` and `unknown_queue`. The types `JobSpec`, `QueueSpec` and `DurationSpec` are exported.
+- A use case that a job runs by its name is left out of the derived commands unless it has a `route` (`internal_use_case`). The note is also given for the use cases of a command that only subscriptions run, in place of `command_not_served` (#202).
 - The `access` of a use case takes `tenant: { context }`, beside `scopes`, and `ensure` takes `holds`, a scope of the caller (#363). Both round-trip. `tenant_from_header` is not given when the access checks the caller in that tenant. The new warning `holds_without_caller` is for an operation whose steps use `holds` while its access is absent or public.
 - `subscriptions` in `afora.json` (`{ "<name>": { "on", "run", "input"?, "context"?, "queue"? } }`, experimental): the operations that run when an event is raised. Validated, generated, extracted back and drawn in the diagram of events. New issue codes: `invalid_subscription`, `subscription_conflict`, `subscription_cycle`, `subscription_requires_transaction`, `unknown_event` and `unknown_operation`, and the warning `subscription_event_undeclared`. `SubscriptionSpec` is exported (#202).
-- A use case can name `CurrentDelivery` in its `dependencies`, so a service cannot take that name (`invalid_name`), as with `Logger` (#202).
 - `deriveSpec` and `checkSpec` give the note `use_case_not_served`: a use case that no command holds, when every output lists its `commands`, unless others call it and it has no `route` (#466).
 - `catalog().useCases` lists `errors` among the `options` of each (#466).
 

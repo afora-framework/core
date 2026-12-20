@@ -162,7 +162,7 @@
 		{
 			"code": "unknown_dependency",
 			"path": ["useCases", "Get", "dependencies", "users"],
-			"message": "\"Userss\" is not a declared use case, repository or environment, a key of \"services\", nor \"Logger\"."
+			"message": "\"Userss\" is not a declared use case, repository or environment, a key of \"services\", \"Logger\" nor \"CurrentDelivery\"."
 		},
 		{
 			"code": "unknown_dependency",
@@ -174,14 +174,14 @@
 		{
 			"code": "unknown_dependency",
 			"path": ["useCases", "Get", "dependencies", "mail"],
-			"message": "\"mail\" is not a declared use case, repository or environment, a key of \"services\", nor \"Logger\"."
+			"message": "\"mail\" is not a declared use case, repository or environment, a key of \"services\", \"Logger\" nor \"CurrentDelivery\"."
 		}
 	],
 	"step: kind misspelled": [
 		{
 			"code": "unknown_step",
 			"path": ["useCases", "Get", "implementation", "steps", 0],
-			"message": "Unknown step; expected one of find, ensure, build, change, invoke, create, update, delete, restore, call, run, return."
+			"message": "Unknown step; expected one of find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, return."
 		},
 		{
 			"code": "unbound_reference",

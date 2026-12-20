@@ -4,6 +4,7 @@ import { Value } from "typebox/value";
 import {
 	checkSpec,
 	compactSpec,
+	deriveSpec,
 	diagramOf,
 	extractSpec,
 	generate,
@@ -401,11 +402,23 @@ describe("subscriptions in afora.json: validation", () => {
 		).toEqual(refused);
 	});
 
-	test("a service cannot take the name CurrentDelivery (#202)", () => {
-		const spec = edit((c) => {
-			c.services = { CurrentDelivery: { import: "../services#current" } };
-		});
-		expect(codes(spec)).toEqual(["invalid_name@services.CurrentDelivery"]);
+	test("the command only subscriptions run is internal, and not served (#202)", () => {
+		const notesOf = (useCases: Record<string, string>) =>
+			deriveSpec(
+				edit((c) => {
+					c.outputs = { Api: { pipe: [] } };
+					c.commands.Desk.useCases = useCases;
+				}),
+			)
+				.notes.filter(({ path }) => ["Desk", "Issue"].includes(String(path[1])))
+				.map(({ code, path }) => `${code}@${path.join(".")}`);
+		expect(notesOf({ issue: "Issue" })).toEqual([
+			"internal_use_case@useCases.Issue",
+		]);
+		// One with an operation something else may call is still told.
+		expect(notesOf({ issue: "Issue", issued: "Issued" })).toEqual([
+			"command_not_served@commands.Desk",
+		]);
 	});
 
 	test("an operation of a standard use case is left to the application (#202)", () => {
