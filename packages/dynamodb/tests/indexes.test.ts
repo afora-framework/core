@@ -781,7 +781,7 @@ describe("an increment whose index write fails after it was applied (#524)", () 
 		expect(warnings).toHaveLength(1);
 	});
 
-	test("a row deleted between the two requests has no index left to repair (#524)", async () => {
+	test("a row that is gone between the two requests has no index left to repair (#524)", async () => {
 		const warnings: unknown[] = [];
 		let indexWrites = 0;
 		const { client } = recordingClient((command) => {
@@ -802,5 +802,64 @@ describe("an increment whose index write fails after it was applied (#524)", () 
 		expect(data).toMatchObject({ n: 6 });
 		expect(indexWrites).toBe(1);
 		expect(warnings).toEqual([]);
+	});
+
+	test("an expired row still holds stale keys: the index write is repeated, by the date of the call, not the clock (#524)", async () => {
+		let indexWrites = 0;
+		const row = entityItem({
+			id: "a",
+			group: 1,
+			n: 6,
+			until: "2025-06-01T00:00:00.000Z",
+		});
+		const { client } = recordingClient((command) => {
+			if (isIncrement(command)) return { Attributes: row };
+			if (isUpdate(command)) {
+				indexWrites += 1;
+				if (indexWrites === 1) throw named("TransactionConflictException");
+				return {};
+			}
+			if (command instanceof GetCommand) return { Item: row };
+			return {};
+		});
+		const provider = dynamoDbProvider({
+			table: "t",
+			client,
+			retry: { attempts: 3, baseDelayMs: 0 },
+		});
+		const context = {
+			...contextOf(),
+			expiry: { key: "until" },
+		} as unknown as RepositoryContext;
+		await provider.increment?.(
+			context,
+			"a",
+			{ n: 5 },
+			{
+				now: "2025-01-01T00:00:00.000Z",
+			},
+		);
+		expect(indexWrites).toBe(2);
+	});
+
+	test("a logger that throws does not make an applied increment reject (#524)", async () => {
+		const { client } = recordingClient((command) => {
+			if (isIncrement(command)) return { Attributes: stored(6) };
+			if (isUpdate(command))
+				throw named("ProvisionedThroughputExceededException");
+			return {};
+		});
+		const provider = dynamoDbProvider({
+			table: "t",
+			client,
+			logger: {
+				debug: () => {},
+				warn: () => {
+					throw new Error("logger down");
+				},
+			},
+		});
+		const data = await provider.increment?.(contextOf(), "a", { n: 5 });
+		expect(data).toMatchObject({ n: 6 });
 	});
 });

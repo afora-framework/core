@@ -51,7 +51,9 @@ export interface DynamoDbProviderOptions {
 	readonly client: DynamoDBClient | DynamoDBDocumentClient;
 	/**
 	 * Where retries (`debug`, `dynamodb.retry`) and errors that are not
-	 * afora's own (`warn`, `dynamodb.error`) are told; an application's
+	 * afora's own (`warn`, `dynamodb.error`) are told, and so is an index write of an
+	 * `increment` that failed once the increment was applied (`warn`,
+	 * `dynamodb.indexes`, not thrown); an application's
 	 * `ILogger` fits. Nothing is logged without it.
 	 */
 	readonly logger?: Pick<ILogger, "debug" | "warn">;
@@ -656,8 +658,8 @@ export function dynamoDbProvider(
 	 * Brings the GSI keys of an item an `increment` just changed up to date,
 	 * after the increment was applied: it must never reject, as the caller
 	 * would repeat an increment that is already stored. A conflict repeats
-	 * the index write only, from a fresh read of the row; a row that is gone,
-	 * soft-deleted or expired has nothing left to repair. Any other failure,
+	 * the index write only, from a fresh read of the row; a row that is gone has
+	 * nothing left to repair (one soft-deleted or expired still holds its keys). Any other failure,
 	 * or conflicts that outlast the attempts, are told through the logger and
 	 * left for `app.migrate`, which writes the index keys again.
 	 */
@@ -677,12 +679,7 @@ export function dynamoDbProvider(
 					await sleep(backoffOf(attempt, baseDelayMs));
 					try {
 						const stored = await getItem(context, id);
-						if (
-							stored === undefined ||
-							isPresent(stored.data.deletedAt) ||
-							isExpired(context, stored.data, undefined)
-						)
-							return;
+						if (stored === undefined) return;
 						item = stored;
 						continue;
 					} catch (reread) {
@@ -690,13 +687,17 @@ export function dynamoDbProvider(
 					}
 				} else reason = error;
 			}
-			logger?.warn("dynamodb.indexes", {
-				operation: "increment",
-				repository: context.name,
-				error: reason instanceof Error ? reason.name : String(reason),
-				message: reason instanceof Error ? reason.message : undefined,
-				hint: "The increment was applied; the index keys of the item are stale. app.migrate repairs them.",
-			});
+			try {
+				logger?.warn("dynamodb.indexes", {
+					operation: "increment",
+					repository: context.name,
+					error: reason instanceof Error ? reason.name : String(reason),
+					message: reason instanceof Error ? reason.message : undefined,
+					hint: "The increment was applied; the index keys of the item are stale. app.migrate repairs them.",
+				});
+			} catch {
+				// A logger that throws must not undo an applied increment.
+			}
 			return;
 		}
 	}
