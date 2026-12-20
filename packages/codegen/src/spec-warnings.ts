@@ -258,6 +258,48 @@ function tenantsFromHeaders(
 	return [...warnings.values()];
 }
 
+/**
+ * `holds_without_caller`: an operation an output serves whose own steps ask
+ * for a scope of the caller (`ensure: "holds"`), when its use case has no
+ * `access` or a public one. The sinks authenticate only what declares an
+ * access, so the step never has a caller and always fails.
+ */
+function holdsWithoutCaller(
+	input: Json,
+	extended: Readonly<Record<string, ResolvedSpec>>,
+): SpecIssue[] {
+	if (!isObject(input.outputs)) return [];
+	const scope = scopeOf(input, extended, []);
+	const warnings = new Map<string, SpecIssue>();
+	for (const spec of Object.values(input.outputs)) {
+		if (!isObject(spec) || !Array.isArray(spec.commands)) continue;
+		for (const command of spec.commands) {
+			const held = scope.decls.get(String(command));
+			if (held?.kind !== "command" || !isObject(held.spec.useCases)) continue;
+			for (const [operation, name] of Object.entries(held.spec.useCases)) {
+				const useCase = scope.decls.get(String(name));
+				if (useCase?.kind !== "useCase") continue;
+				const { access, implementation } = useCase.spec;
+				if (isObject(access) && access.public !== true) continue;
+				const steps = isObject(implementation) ? implementation.steps : [];
+				if (
+					!Array.isArray(steps) ||
+					!steps.some((step) => isObject(step) && step.ensure === "holds")
+				) {
+					continue;
+				}
+				const path = ["commands", held.name, "useCases", operation];
+				warnings.set(path.join("."), {
+					path,
+					code: "holds_without_caller",
+					message: `"${useCase.name}" asks for a scope of the caller (ensure holds), and ${isObject(access) ? "its access is public" : "it has no access"}, so no output authenticates the call and the step always fails. Set "access": {} on "${useCase.name}", which asks for any authenticated caller, or list the "scopes" it needs.`,
+				});
+			}
+		}
+	}
+	return [...warnings.values()];
+}
+
 /** The warnings of a complete spec, as `specWarnings` documents them; never throws. */
 export function warningsOf(
 	input: unknown,
@@ -265,7 +307,12 @@ export function warningsOf(
 ): SpecIssue[] {
 	const warnings: SpecIssue[] = [];
 	try {
-		if (isObject(input)) warnings.push(...tenantsFromHeaders(input, extended));
+		if (isObject(input)) {
+			warnings.push(
+				...tenantsFromHeaders(input, extended),
+				...holdsWithoutCaller(input, extended),
+			);
+		}
 	} catch {
 		// As below.
 	}

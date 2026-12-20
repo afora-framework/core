@@ -39,8 +39,8 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
   atLeast | greaterThan; the comparisons take \`other\`, and the last four (<, <=, >=, >) two finite numbers or two Dates,
   else \`InvalidUseCaseStep\` \`invalid_comparison\` at run time.
   A count guard is \`find <repo>.count\` + \`ensure lessThan\` the capacity, which keeps refusing past it where \`notEquals\` would not.
-- **Decide the access of every operation.** No \`access\` on a use case means nothing is checked: say \`{ "public": true }\` where
-  anyone may call, else \`{ "scopes": [...] }\`, \`{ "owner": { "input": "userId" } }\` or \`{}\` for any authenticated caller.
+- **Decide the access of every operation.** No \`access\` on a use case means nothing is checked: say \`{ "public": true }\` for
+  anyone, else \`{ "scopes": [...] }\`, \`{ "owner": { "input": "userId" } }\` or \`{}\` for any authenticated caller (\`holds\` needs one).
 - **Repository actions follow the keys.** \`findBy<Key>\` only for unique keys (id, \`unique\`, slug fields, unique plugin keys);
   \`findManyBy<Key>\` only for keys that are not unique; \`findMany\`, \`exists\`, \`count\` and \`findPage\` need no key.
   \`actions\` and \`relations\` may be left out: they are derived.

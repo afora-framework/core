@@ -4,7 +4,7 @@
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
-- The `access` of a use case takes `tenant: { context }`, beside `scopes`, and `ensure` takes `holds`, a scope of the caller (#363). Both round-trip. `tenant_from_header` is not given when the access checks the caller in that tenant.
+- The `access` of a use case takes `tenant: { context }`, beside `scopes`, and `ensure` takes `holds`, a scope of the caller (#363). Both round-trip. `tenant_from_header` is not given when the access checks the caller in that tenant. The new warning `holds_without_caller` is for an operation whose steps use `holds` while its access is absent or public.
 
 ## 27.2.0-beta.1 — 2026-12-19
 

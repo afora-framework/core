@@ -671,7 +671,7 @@ The check alone does not stop two concurrent calls from reading the same count; 
 { ensure: "holds", value: "entries:publish", error: MayNotPublish },
 ```
 
-The caller is the one an output gives. With none (a job, `command.run` or `execute` in process, an anonymous call) the step fails with its `error`, and so does a reference whose value is not a text. A use case run by a `call` asks for the same caller, by its own `access`. With `access.tenant`, the use case must declare that context key.
+The caller is the one an output gives. With none (a job, `command.run` or `execute` in process, an anonymous call) the step fails with its `error`, and so does a reference whose value is not a text. A sink authenticates only an operation that declares a non-public `access`, so a use case an output serves needs one for the step to pass: `access: {}`, any authenticated caller, is enough. In `afora.json` the warning `holds_without_caller` says when it is missing. A use case run by a `call` asks for the same caller, by its own `access`. With `access.tenant`, the use case must declare that context key.
 
 ### Strict steps
 

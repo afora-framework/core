@@ -302,6 +302,35 @@ describe("access per tenant in afora.json", () => {
 		).toEqual(["list"]);
 	});
 
+	test("a step that asks for a scope needs an access that gives a caller (#363)", () => {
+		const warned = (edit: (spec: Any) => void) =>
+			specWarnings(edited(edit))
+				.filter(({ code }) => code === "holds_without_caller")
+				.map(({ path }) => path.join("."));
+		const at = ["commands.Newsroom.useCases.publish"];
+		const withAccess = (access?: unknown) => (spec: Any) => {
+			if (access === undefined) delete spec.useCases.PublishEntry.access;
+			else spec.useCases.PublishEntry.access = access;
+		};
+		expect(warned(() => {})).toEqual([]);
+		expect(warned(withAccess({}))).toEqual([]);
+		expect(warned(withAccess())).toEqual(at);
+		expect(warned(withAccess({ public: true }))).toEqual(at);
+		// Only what an output serves has a caller to give, and only its own steps count.
+		expect(
+			warned((spec) => {
+				withAccess()(spec);
+				delete spec.outputs;
+			}),
+		).toEqual([]);
+		expect(
+			warned((spec) => {
+				withAccess()(spec);
+				spec.useCases.PublishEntry.implementation.steps.shift();
+			}),
+		).toEqual([]);
+	});
+
 	test("asking what the caller holds is no check on a value that was read (#363)", () => {
 		expect(
 			specWarnings(
