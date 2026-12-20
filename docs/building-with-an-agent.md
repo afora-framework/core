@@ -65,13 +65,13 @@ The server runs on Node (`npx @afora/mcp`) as well. Importing your TypeScript ne
 
 ## 2. Ask for a change
 
-Ask in domain terms: "a blog with users who sign up with an email and a password, posts with a unique slug, only the author may publish a post, served over HTTP with an OpenAPI document". In a client that lists the prompts of a server as commands, `afora:new` and `afora:change` start the same way: each takes what you want in one argument and tells the agent the calls to make. The server's guide (the resource `afora://spec/guide`) tells the agent the workflow and the rules that keep an application correct, and points to [afora.json for an agent](agent-guide.md) for the rest; the tools keep it on that path:
+Ask in domain terms: "a blog with users who sign up with an email and a password, posts with a unique slug, only the author may publish a post, served over HTTP with an OpenAPI document". In a client that lists the prompts of a server as commands, `afora:new` and `afora:change` start the same way: each takes what you want in one argument and tells the agent the calls to make. The server's guide (the resource `afora://spec/guide`) tells the agent the workflow and the rules that keep an application correct, and which parts of a spec to leave out, since they are derived; [afora.json for an agent](agent-guide.md) has the details; the tools keep it on that path:
 
 | Step | Tool | What the agent gets |
 | ---- | ---- | ------------------- |
 | 1 | `afora_spec_read` | The spec as it is, with its issues, or how to create it. `afora_project` gives the project as a map: entities, operations, their routes and who may call them. |
-| 2 | `afora_catalog` | What a spec can use, by section: the std properties and record plugins, reserved keys, repository rules, the providers and stages. |
-| 3 | `afora_spec_write` for a new application, `afora_spec_upsert` for a change | The whole spec at once, or one declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the JSON Schema of a kind of declaration when the agent needs it. |
+| 2 | `afora_catalog` | The names a spec can use, by section, and what each is with `name` or `section`: the std properties and record plugins, reserved keys, repository rules, the providers and stages. |
+| 3 | `afora_spec_write` for a new application, `afora_spec_upsert` for a change | The whole spec at once, or one declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the shape of a kind of declaration when the agent needs it. |
 | 4 | `generate: true` on the write, or `afora_generate` | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
 | 5 | `afora_diagram` | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did. |
 

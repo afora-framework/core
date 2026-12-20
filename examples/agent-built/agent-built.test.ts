@@ -1224,7 +1224,9 @@ describe("on SQLite", () => {
 		for (const db of ["memory", "sqlite"] as const) {
 			const mcp = await connectMcp(dir, db);
 			try {
-				const catalog = await mcp.callTool("afora_catalog", {});
+				const catalog = await mcp.callTool("afora_catalog", {
+					section: "providers",
+				});
 				expect(catalog.isError).toBe(false);
 				expect(catalog.text.includes("@afora/drizzle")).toBe(db === "sqlite");
 			} finally {
