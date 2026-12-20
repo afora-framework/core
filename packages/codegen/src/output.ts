@@ -1,5 +1,5 @@
 import { catalog } from "./catalog";
-import { isDerivedCommand, pipeIsCode } from "./derive";
+import { isDerivedCommand, pipeIsCode, selectedBy } from "./derive";
 import { checkImport, isImportObject } from "./provider";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
@@ -94,41 +94,6 @@ export function checkStageCatalog(
 			bad('"kind" must be "transform" or "sink".');
 		}
 	}
-}
-
-/** The operations a pipe of `select` stages keeps, or undefined when a stage is code. */
-function selectedBy(
-	pipe: unknown,
-	operations: readonly { id: string; tags: readonly string[] }[],
-): readonly { id: string }[] | undefined {
-	let kept = operations;
-	if (!Array.isArray(pipe)) return kept;
-	for (const entry of pipe) {
-		if (!isObject(entry) || "sink" in entry) continue;
-		if (entry.transform !== "select") return undefined;
-		const { options } = entry;
-		const list = (key: string): readonly string[] | undefined | null => {
-			const value = isObject(options) ? options[key] : undefined;
-			if (value === undefined) return undefined;
-			return Array.isArray(value) && value.every((v) => typeof v === "string")
-				? (value as string[])
-				: null;
-		};
-		const [tags, ids, exclude] = [
-			list("tags"),
-			list("operations"),
-			list("exclude"),
-		];
-		if (tags === null || ids === null || exclude === null) return undefined;
-		kept = kept.filter(
-			(operation) =>
-				(tags === undefined ||
-					tags.some((tag) => operation.tags.includes(tag))) &&
-				(ids === undefined || ids.includes(operation.id)) &&
-				!exclude?.includes(operation.id),
-		);
-	}
-	return kept;
 }
 
 /**

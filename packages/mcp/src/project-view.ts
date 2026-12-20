@@ -286,6 +286,9 @@ export const HTTP_SINKS: readonly string[] = [
 	"openapi",
 ];
 
+/** What the note on operations with no access at all says: `afora_spec_write` leaves it out when `served_without_access` covers them. */
+export const NO_ACCESS_AT_ALL = "declare no access, so anyone may call them";
+
 function viewOf(facts: ProjectFacts): ProjectView {
 	const notes: string[] = [];
 	const operations: ProjectView["operations"][number][] = [];
@@ -375,7 +378,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				notes.push(
 					guarded.length > 0
 						? `Output "${name}": ${ids} declare no access beside operations that do; say { "public": true } where anyone may call.`
-						: `Output "${name}": ${ids} declare no access, so anyone may call them; say { "public": true } where that is meant, or set access: { "required": true } on the output to refuse them.`,
+						: `Output "${name}": ${ids} ${NO_ACCESS_AT_ALL}; say { "public": true } where that is meant, or set access: { "required": true } on the output to refuse them.`,
 				);
 			}
 		}

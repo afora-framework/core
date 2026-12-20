@@ -824,6 +824,20 @@ describe("served_without_access", () => {
 		expect(noted(spec)).toEqual(["access_decided_in_code@outputs.Api"]);
 	});
 
+	test("the note of a pipe that is code leaves out what a select before it removed (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		spec.outputs.Api.pipe = [
+			{ transform: "select", options: { exclude: ["PurgeCommands.purge"] } },
+			{ import: "../s#keep" },
+		];
+		const all = derive(spec).notes.filter(
+			({ code }) => code === "access_decided_in_code",
+		);
+		const text = all.map(({ message }) => message).join(" ");
+		expect(text).not.toContain("Purge");
+	});
+
 	test("an output that requires an access refuses a derived use case at the use case (#270)", () => {
 		const spec = open(true);
 		spec.outputs.Api.access = { required: true };

@@ -313,6 +313,28 @@ function transformed(
 	return Object.freeze([...current]);
 }
 
+/** `{ required: boolean }` read once: a plain object with no other key, own or symbol. */
+function requiredAccessOf(name: string, given: unknown): RequiredAccess {
+	if (given === undefined) return undefined;
+	const proto =
+		typeof given === "object" && given !== null
+			? Object.getPrototypeOf(given)
+			: undefined;
+	if (
+		typeof given !== "object" ||
+		given === null ||
+		(proto !== Object.prototype && proto !== null) ||
+		Reflect.ownKeys(given).some((key) => key !== "required")
+	) {
+		invalid(name, "Expected access to be { required: boolean }.");
+	}
+	const required: unknown = (given as { required?: unknown }).required;
+	if (required !== undefined && typeof required !== "boolean") {
+		invalid(name, "Expected access.required to be a boolean.");
+	}
+	return required ? { required: true } : undefined;
+}
+
 function make(
 	name: string,
 	commands: readonly AnyCommand[],
@@ -419,22 +441,7 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 	}
 	const context: StageContext = { output: { name, statuses } };
 	const operations = transformed(name, all, stages, context);
-	const given: unknown = settings.access;
-	if (
-		given !== undefined &&
-		(typeof given !== "object" ||
-			given === null ||
-			Array.isArray(given) ||
-			Object.keys(given).some((key) => key !== "required") ||
-			("required" in given &&
-				typeof (given as { required?: unknown }).required !== "boolean"))
-	) {
-		invalid(name, "Expected access to be { required: boolean }.");
-	}
-	const access: RequiredAccess = (given as { required?: boolean } | undefined)
-		?.required
-		? { required: true }
-		: undefined;
+	const access = requiredAccessOf(name, settings.access);
 	const declared = new Set(
 		all
 			.filter((operation) => operation.access !== undefined)

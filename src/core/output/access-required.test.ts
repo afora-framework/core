@@ -176,6 +176,11 @@ describe("access.required (#270)", () => {
 			{ require: true },
 			{ Required: true },
 			{ required: true, other: 1 },
+			new Map(),
+			new (class {
+				required = true;
+			})(),
+			{ required: true, [Symbol("x")]: 1 },
 		]) {
 			expect(
 				() =>
