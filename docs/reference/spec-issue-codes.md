@@ -298,7 +298,7 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 
 ## Notes
 
-A note has the shape of an issue and is about the commands derived for an output that leaves `commands` out ([what you can leave out](../afora-json.md#what-you-can-leave-out)). It never makes a spec invalid. `afora check` prints notes with the warnings; the MCP tools give them as `notes`, only when there are any.
+A note has the shape of an issue and is about what the outputs serve: the commands derived for one that leaves `commands` out ([what you can leave out](../afora-json.md#what-you-can-leave-out)), or what no command holds when every output lists its own. It never makes a spec invalid. `afora check` prints notes with the warnings; the MCP tools give them as `notes`, only when there are any.
 
 | Code | When |
 | --- | --- |
@@ -308,3 +308,4 @@ A note has the shape of an issue and is about the commands derived for an output
 | `access_decided_in_code` | An output with `access: { "required": true }` has a stage in its pipe that the spec cannot read (a transform other than `select`, or an `import`) and serves a use case with no `access`. The generated `outputOf` decides when the application loads, and throws if the stage keeps it. |
 | `internal_use_case` | A use case that others call has no `route`, so it is not served. Give it a `route` to serve it. |
 | `served_without_access` | An operation is served by a derived command with no `access`, so nothing checks who calls it (an output with `access.required` gets the error `access_required` instead). When some use case of the spec, or of one it extends, declares an `access`, or a sink has `options.auth`, there is a note for each, at its use case, or at the entry of `commands` for a derived command of an extended spec. When nothing speaks of access or auth there is one, at the output, naming the operations. Say the `access` of the use case: `{ "public": true }` where anyone may call it. |
+| `use_case_not_served` | A use case is in no command, and every output lists its `commands`, so nothing serves it: an output that lists commands serves only those, and none is derived for it. Put it in a command that an output lists. It is told of each use case that would be served if an output left `commands` out: not of one that others call and that has no `route`, nor of one with no `implementation` (a contract). |

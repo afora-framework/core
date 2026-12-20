@@ -111,12 +111,12 @@ describe("a card with the names of a spec (#465)", () => {
 		expect(entry.kept).toEqual(["SignUp"]);
 		expect(entry.fragment.useCases).not.toHaveProperty("SignUp");
 		expect(entry.fragment.useCases).toHaveProperty("Login");
-		expect(adapt("statuses-default", spec).fragment.outputs).toMatchObject({
-			Http: {
-				commands: ["Accounts"],
-				statuses: { EventNotFound: 404, EventSoldOut: 410 },
-			},
+		// One gains a status; the output already gives the other its own.
+		const statuses = adapt("statuses-default", spec);
+		expect(statuses.fragment).toEqual({
+			exceptions: { EventNotFound: { layer: "use-case", status: 404 } },
 		});
+		expect(statuses.kept).toEqual(["EventSoldOut"]);
 	});
 
 	test("who may call a use case is never decided for the spec (#465)", () => {
@@ -184,48 +184,66 @@ describe("a card with the names of a spec (#465)", () => {
 	});
 
 	test("a declaration too long to give whole is in add, with only what to add (#465)", () => {
+		const many = Array.from({ length: 80 }, (_, at) => `key${at}`);
 		const spec = {
 			...shop,
-			exceptions: {
-				EventNotFound: { layer: "use-case" },
-				...Object.fromEntries(
-					Array.from({ length: 40 }, (_, at) => [
-						`AReasonToRefuse${at}`,
-						{ layer: "use-case" },
-					]),
-				),
-			},
-			useCases: {
-				ListOrders: {
-					generic: "list",
-					repository: "Orders",
-					access: { public: true },
-				},
-			},
-			commands: { Shop: { useCases: { list: "ListOrders" } } },
-			outputs: {
-				Http: {
-					commands: ["Shop"],
-					statuses: Object.fromEntries(
-						Array.from({ length: 40 }, (_, at) => [
-							`AReasonToRefuse${at}`,
-							409,
-						]),
+			entities: {
+				...shop.entities,
+				Post: {
+					fields: Object.fromEntries(
+						["title", ...many].map((key) => [key, "text?"]),
 					),
 				},
 			},
+			repositories: {
+				...shop.repositories,
+				Posts: { entity: "Post", actions: ["findById", "create"] },
+			},
 		};
-		spec.repositories = {
-			...shop.repositories,
-			Orders: { entity: "Order", actions: ["findById", "create", "findPage"] },
-		};
-		const { add, fragment } = adapt("statuses-default", spec);
+		const { add, fragment } = adapt("enum-field", spec);
 		expect(add).toEqual({
-			outputs: {
-				Http: { statuses: { EventNotFound: 404, EventSoldOut: 409 } },
+			entities: {
+				Post: {
+					fields: {
+						status: { enum: ["draft", "published"] },
+						visibility: { enum: ["public", "private"], optional: true },
+					},
+				},
 			},
 		});
-		expect(fragment).not.toHaveProperty("outputs");
+		expect(fragment).not.toHaveProperty("entities");
+	});
+
+	test("a repository that lists its actions gains those the steps of a card call (#466)", () => {
+		const { fragment } = adapt("cursor-pagination", shop);
+		expect(fragment.repositories).toEqual({
+			Orders: {
+				entity: "Order",
+				actions: ["findById", "create", "findCursor"],
+			},
+		});
+		const { Orders, ...rest } = shop.repositories;
+		const open = { Orders: { entity: "Order" }, ...rest };
+		const derived = adapt("cursor-pagination", {
+			...shop,
+			repositories: open,
+			useCases: { AddOrder: { generic: "create", repository: "Orders" } },
+		});
+		expect(derived.fragment).not.toHaveProperty("repositories");
+	});
+
+	test("a new output serves a command the spec declares, where none is derived (#466)", () => {
+		const spec = {
+			...shop,
+			useCases: { AddOrder: { generic: "create", repository: "Orders" } },
+		};
+		const commands = { Shop: { useCases: { add: "AddOrder" } } };
+		expect(
+			adapt("jwt-auth-on-sink", { ...spec, commands }).fragment.outputs,
+		).toMatchObject({ Api: { commands: ["Shop"] } });
+		expect(adapt("jwt-auth-on-sink", spec).fragment).toEqual(
+			cardOf("jwt-auth-on-sink").fragment,
+		);
 	});
 
 	test("a declaration of an extended spec is in scope (#465)", () => {

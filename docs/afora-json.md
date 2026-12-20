@@ -74,7 +74,7 @@ What the declarations already say does not have to be written again. `check`, `g
 | An exception in the `statuses` of an output | The `status` (400 to 599) of the exception | `PostNotFound`: 404 |
 
 - **What you write wins.** A value in the file is never changed or completed: a repository with `actions` has those and no others. A spec that was valid in 27.1 derives nothing and generates the same code.
-- **An output with no `commands` serves every use case of the spec that no command holds,** except one that others call and that has no `route`. It serves nothing else: not a command the spec declares, and not a use case of a spec it extends. To choose what is served, list `commands`. So removing a declared command may publish the use cases it held.
+- **An output with no `commands` serves every use case of the spec that no command holds,** except one that others call and that has no `route`. It serves nothing else: not a command the spec declares, and not a use case of a spec it extends. To choose what is served, list `commands`: such an output serves only those, and nothing is derived for it, so every use case to serve goes in a command it lists (`use_case_not_served` notes one that is in none). So removing a declared command may publish the use cases it held.
 - **Read the notes.** They come beside the warnings, in the command line, in the answers of the MCP tools and in the receipt. `served_without_access` names each use case such an output serves with no `access`, so nothing checks who calls it; `"access": { "public": true }` says it is meant, and silences it. When nothing in the spec speaks of access or auth, there is one note on the output, naming them all. The other notes are mostly about what is not served ([Notes](reference/spec-issue-codes.md#notes)).
 - **Some `actions` have to be written.** Code does not show which methods it calls, so a repository that a use case in code or with a `run` step depends on lists its `actions`, and so does one that nothing uses (`invalid_option` at its `actions`).
 - **Listing a derived command of a spec you extend** serves what that spec gains later. Its operations with no `access` are noted in your spec too, where the output lists the command.
@@ -605,8 +605,8 @@ An entity (not a record) declares when its records expire with `expires`, genera
 
 `after` is a non-empty duration (`days`, `hours`, `minutes`, `seconds`, each a positive number) from `createdAt`, kept in an `expiresAt` identity key, so no field may be named `expiresAt` (`identity_key`). `at` names a `dateTime` or `date` field of the entity (optional or not); a record without a value never expires. Anything else is an `invalid_expires` issue. Repositories of the entity leave expired records out of every read unless `withExpired: true` (see [Repositories](repositories.md#records-that-expire)), and need a provider with `capabilities.expiry` (`"inMemory"` and `drizzle` have it).
 
-<!-- card: owner-check-in-steps | keywords: steps, equals, $context, context, userId, forbidden, only the organizer, another user, ensure equals, 404, access, owner check in steps | names: Event=entity, Events=repository, GetOwnedEvent=useCase, EventNotFound=exception, Api=output, Blog=command -->
-In steps an owner check is `ensure equals` of the stored owner and `$context.userId`, with the error of a missing entity. It answers 422 unless `statuses` maps it to 404, as below.
+<!-- card: owner-check-in-steps | keywords: steps, equals, $context, context, userId, forbidden, only the organizer, another user, ensure equals, 404, access, owner check in steps | names: Event=entity, Events=repository, GetOwnedEvent=useCase, EventNotFound=exception -->
+In steps an owner check is `ensure equals` of the stored owner and `$context.userId`, with the error of a missing entity. The `status` of the exception is what it answers, 422 without one.
 
 ```json afora:partial
 {
@@ -667,28 +667,11 @@ In steps an owner check is `ensure equals` of the stored owner and `$context.use
 			}
 		}
 	},
-	"outputs": {
-		"Api": {
-			"commands": [
-				"Blog"
-			],
-			"statuses": {
-				"EventNotFound": 404
-			},
-			"pipe": [
-				{
-					"sink": "hono",
-					"options": {
-						"auth": {
-							"jwt": {
-								"secret": {
-									"env": "JWT_SECRET"
-								}
-							}
-						}
-					}
-				}
-			]
+	"exceptions": {
+		"EventNotFound": {
+			"layer": "use-case",
+			"message": "No such event.",
+			"status": 404
 		}
 	}
 }
@@ -723,21 +706,11 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 
 `check`, `generate` and the MCP tools warn when it is not so: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. A `call` is followed into a use case of steps or a standard one; code and a `run` function are not read. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
 
-<!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum, oversell, transaction | names: Events=repository, Ticket=entity, Tickets=repository, BuyTicket=useCase, TicketCommands=command, EventNotFound=exception, EventSoldOut=exception -->
-A limit is `find <repo>.count` (a repository that lists its `actions` needs `count`) and `ensure lessThan` the capacity, held by `transaction: true`. Give both errors a `status`, or they are 422.
+<!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum, oversell, transaction | names: Events=repository, Ticket=entity, Tickets=repository, BuyTicket=useCase, EventNotFound=exception, EventSoldOut=exception -->
+A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transaction: a derived command gets it where the provider isolates, and one you write sets `transaction: true`. Give both errors a `status`, or they are 422.
 
 ```json afora:partial
 {
-	"repositories": {
-		"Tickets": {
-			"entity": "Ticket",
-			"actions": [
-				"findById",
-				"create",
-				"count"
-			]
-		}
-	},
 	"useCases": {
 		"BuyTicket": {
 			"input": {
@@ -809,14 +782,6 @@ A limit is `find <repo>.count` (a repository that lists its `actions` needs `cou
 						}
 					}
 				]
-			}
-		}
-	},
-	"commands": {
-		"TicketCommands": {
-			"transaction": true,
-			"useCases": {
-				"buy": "BuyTicket"
 			}
 		}
 	}

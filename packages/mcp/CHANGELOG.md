@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- **`afora_schema` answers an outline;** `full: true` gives the JSON Schema it gave before (#466).
+- **`afora_catalog` with no arguments answers the names by section;** `section: "all"` gives the whole catalog (#466).
+- **`afora_docs` with `search` answers three pages with bounded excerpts,** and leaves the changelog out (#466).
+- The guide and the cards no longer show what a spec derives, and the guide no longer lists pages to read (#466).
 - `afora_project` gives the `subscriptions` of the project, when it has any, and `drift` compares them (#202).
 - `drift` no longer reports the repository and the entity that the top-level `delivery` generates as missing from `afora.json` (#202).
 
