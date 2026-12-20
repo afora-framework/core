@@ -5,6 +5,7 @@
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - `queues` and `jobs` in `afora.json`, the step `enqueue`, `$delivery` in steps, and the dependencies `"jobs.<name>"` and `"CurrentDelivery"`, all experimental, are validated, generated and extracted back (#486). Issues: `invalid_job`, `invalid_queue`, `job_conflict`, `missing_job_context`, `queue_conflict`, `sensitive_job_input`, `unknown_job` and `unknown_queue`. The types `JobSpec`, `QueueSpec` and `DurationSpec` are exported.
+- `schedules` in `afora.json`, experimental, is validated, generated and extracted back (#198). Issues: `invalid_schedule`, `missing_schedule_input`, `schedule_conflict` and `unknown_job`. The type `ScheduleSpec` is exported.
 - A use case that a job runs by its name is left out of the derived commands unless it has a `route` (`internal_use_case`).
 - The `access` of a use case takes `tenant: { context }`, beside `scopes`, and `ensure` takes `holds`, a scope of the caller (#363). Both round-trip. `tenant_from_header` is not given when the access checks the caller in that tenant. The new warning `holds_without_caller` is for an operation whose steps use `holds` while its access is absent or public.
 - `deriveSpec` and `checkSpec` give the note `use_case_not_served`: a use case that no command holds, when every output lists its `commands`, unless others call it and it has no `route` (#466).

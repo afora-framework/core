@@ -576,6 +576,31 @@ const Jobs = Type.Record(
 	},
 );
 
+const Schedules = Type.Record(
+	Type.String({ pattern: KEY }),
+	Type.Object(
+		{
+			job: Type.String({ description: "A key of jobs." }),
+			every: Type.Optional(
+				Duration("1 minute to 365 days, counted from 1970 in UTC."),
+			),
+			cron: Type.Optional(
+				Type.String({ description: 'Five fields, in UTC: "0 3 * * *".' }),
+			),
+			input: Type.Optional(
+				Type.Record(Type.String(), Type.Unknown(), {
+					description: "The input of every run.",
+				}),
+			),
+		},
+		{ additionalProperties: false },
+	),
+	{
+		additionalProperties: false,
+		description: "When jobs are enqueued by themselves: every or cron.",
+	},
+);
+
 const Delivery = Type.Object(
 	{
 		provider: Type.Optional(Type.String()),
@@ -1422,6 +1447,7 @@ export const specSchema = Type.Object(
 		delivery: Type.Optional(Delivery),
 		queues: Type.Optional(Queues),
 		jobs: Type.Optional(Jobs),
+		schedules: Type.Optional(Schedules),
 		services: Type.Optional(Services),
 		remotes: Type.Optional(Remotes),
 		properties: Type.Optional(
