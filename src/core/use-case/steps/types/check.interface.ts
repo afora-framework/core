@@ -20,6 +20,8 @@ import type {
 	IBlueprint,
 	IBlueprintCollection,
 } from "../../../blueprint/types/blueprint.interface";
+import type { CurrentDeliveryInfo } from "../../../delivery/current";
+import type { DeliveryReceipt } from "../../../delivery/types/delivery.interface";
 import type {
 	AnyEnvironment,
 	EnvironmentValue,
@@ -101,7 +103,15 @@ export type StepReferenceType<Scope, Reference> = [Reference] extends [
 			? Rest extends [string, ...string[]]
 				? Walk<Get<Scope, Root>, Rest>
 				: never
-			: Walk<Get<Scope, Root>, Rest>
+			: Root extends "delivery"
+				? // The delivery of the call, unless a step binds the name.
+					Walk<
+						Root extends keyof Scope
+							? Scope[Root]
+							: CurrentDeliveryInfo | undefined,
+						Rest
+					>
+				: Walk<Get<Scope, Root>, Rest>
 		: never
 	: never;
 
@@ -498,16 +508,24 @@ type CheckStep<Step, Dependencies, Scope, Response> = [Step] extends [
 													unknown,
 													Scope
 												>
-											: [Step] extends [{ readonly ensure: "holds" }]
-												? HoldsStep<Step, Scope>
-												: // ensure: references only
-													ValueStep<
+											: [Step] extends [{ readonly enqueue: unknown }]
+												? ValueStep<
 														Step,
-														"value" | "other" | "details",
+														"input" | "delay" | "at" | "key",
 														unknown,
-														unknown,
+														DeliveryReceipt,
 														Scope
-													>;
+													>
+												: [Step] extends [{ readonly ensure: "holds" }]
+													? HoldsStep<Step, Scope>
+													: // ensure: references only
+														ValueStep<
+															Step,
+															"value" | "other" | "details",
+															unknown,
+															unknown,
+															Scope
+														>;
 
 /** What the response `Response` takes (the fields of a blueprint, or a list), or anything when it is not known. */
 type ResponseInput<Response> = [Response] extends [IBlueprintCollection]
@@ -534,7 +552,12 @@ type ScopeAfter<Step, Result, Scope> = [Step] extends [
 			]
 		? Name extends keyof Scope
 			? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]> }
-			: Scope
+			: Name extends `delivery.${string}`
+				? // One value of the delivery is there when the call runs for one.
+					"delivery" extends keyof Scope
+					? Scope
+					: Scope & { readonly delivery: CurrentDeliveryInfo }
+				: Scope
 		: Scope;
 
 /** The steps folded in order, each checked against the scope the earlier ones built. */

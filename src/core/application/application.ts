@@ -18,6 +18,7 @@ import {
 } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { isCurrentDeliveryDeclaration } from "../delivery/current";
+import { ApplicationJobsKey, isJobReference } from "../delivery/job";
 import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import {
 	EntityIdStrategy,
@@ -153,6 +154,13 @@ import {
 	idempotencyOf,
 	setIdempotency,
 } from "./idempotency";
+import {
+	type ApplicationJobs,
+	jobRunnerOf,
+	jobsDescriptionOf,
+	jobsOf,
+	setJobs,
+} from "./jobs";
 import { isLock, migrateApplication } from "./migrate";
 import {
 	type ApplicationDelivery,
@@ -193,6 +201,8 @@ import type {
 	FieldDescription,
 	FieldsDescription,
 	IApplication,
+	InheritedCommands,
+	InheritedJobs,
 	MergedCollections,
 	MergedServices,
 	PropertyDescription,
@@ -202,6 +212,7 @@ import type {
 	RecordDescription,
 	UseCaseDescription,
 } from "./types/application.interface";
+import type { JobCollection, JobHandles } from "./types/jobs.interface";
 
 const KEYS = [
 	"properties",
@@ -954,7 +965,9 @@ function validateUseCases(
 			// bound by name in `services`.
 			const found =
 				isLoggerDeclaration(dependency) ||
-				isCurrentDeliveryDeclaration(dependency)
+				isCurrentDeliveryDeclaration(dependency) ||
+				// Checked with the jobs, by name.
+				isJobReference(dependency)
 					? true
 					: isService(dependency)
 						? Object.hasOwn(services, dependency.name)
@@ -1329,6 +1342,7 @@ function describeRegistry(
 	replaced: Replaced | undefined,
 	delivery: ApplicationDelivery | undefined,
 	idempotency: ApplicationIdempotency | undefined,
+	jobs: ApplicationJobs,
 ): ApplicationDescription {
 	const scope: Scope = {
 		properties: referencesOf(registry, "properties"),
@@ -1368,6 +1382,7 @@ function describeRegistry(
 	const describeOption = (value: unknown): unknown => {
 		if (isLoggerDeclaration(value)) return "Logger";
 		if (isCurrentDeliveryDeclaration(value)) return "CurrentDelivery";
+		if (isJobReference(value)) return value.name;
 		if (isService(value)) return value.name;
 		if (isUseCaseClass(value)) return useCaseRefs.get(value);
 		if (isEnvironment(value)) return environmentRefs.get(value);
@@ -1506,6 +1521,7 @@ function describeRegistry(
 		...(idempotency === undefined
 			? {}
 			: { idempotency: idempotencyDescriptionOf(idempotency) }),
+		...jobsDescriptionOf(jobs),
 		...(Object.keys(services).length === 0
 			? {}
 			: {
@@ -1632,28 +1648,30 @@ function describeRegistry(
 							? { kind: "logger", ref: "Logger" }
 							: isCurrentDeliveryDeclaration(dependency)
 								? { kind: "delivery", ref: "CurrentDelivery" }
-								: isService(dependency)
-									? { kind: "service", ref: dependency.name }
-									: isUseCaseClass(dependency)
-										? {
-												kind: "use-case",
-												ref: useCaseRefs.get(dependency) as string,
-											}
-										: isEnvironment(dependency)
+								: isJobReference(dependency)
+									? { kind: "job", ref: dependency.name }
+									: isService(dependency)
+										? { kind: "service", ref: dependency.name }
+										: isUseCaseClass(dependency)
 											? {
-													kind: "environment",
-													ref: environmentRefs.get(dependency) as string,
+													kind: "use-case",
+													ref: useCaseRefs.get(dependency) as string,
 												}
-											: {
-													kind: "repository",
-													ref: repositories.get(
-														(
-															inspectRepository(
-																dependency,
-															) as RepositoryInspection
-														).state,
-													) as string,
-												},
+											: isEnvironment(dependency)
+												? {
+														kind: "environment",
+														ref: environmentRefs.get(dependency) as string,
+													}
+												: {
+														kind: "repository",
+														ref: repositories.get(
+															(
+																inspectRepository(
+																	dependency,
+																) as RepositoryInspection
+															).state,
+														) as string,
+													},
 					]),
 				),
 				implementation: describeImplementation(UseCase),
@@ -1811,6 +1829,7 @@ export function applicationOf<
 		never
 	>,
 	Services extends ServiceFactories = Record<never, never>,
+	const Jobs extends JobCollection = Record<never, never>,
 >(
 	settings: ApplicationSettings<
 		Name,
@@ -1827,7 +1846,8 @@ export function applicationOf<
 			outputs: Outputs;
 			exceptions: Exceptions;
 		},
-		Services
+		Services,
+		Jobs
 	>,
 ): IApplication<
 	Name,
@@ -1846,7 +1866,9 @@ export function applicationOf<
 		},
 		Extended
 	>,
-	MergedServices<Services, Extended>
+	MergedServices<Services, Extended>,
+	JobHandles<Jobs, Commands & InheritedCommands<Extended>> &
+		InheritedJobs<Extended>
 > {
 	const { name } = settings ?? {};
 	if (typeof name !== "string" || name === "") {
@@ -2069,6 +2091,15 @@ export function applicationOf<
 		extended,
 		registry.repositories.values(),
 	);
+	const jobs = jobsOf({
+		source: name,
+		jobs: settings.jobs,
+		queues: settings.queues,
+		delivery,
+		extended,
+		useCases: registry.useCases.values(),
+		commands: registry.commands.values(),
+	});
 	// What it replaces, made by `app.with`: its own and inherited.
 	const replaced = replacedOf(
 		extended,
@@ -2232,6 +2263,20 @@ export function applicationOf<
 		return false;
 	};
 
+	// What stores and runs its jobs, over the use cases and commands bound below.
+	const runner =
+		delivery === undefined || jobs.jobs.size === 0
+			? undefined
+			: jobRunnerOf({
+					source: name,
+					jobs: jobs.jobs,
+					repository: boundByState.get(delivery.state) as DeliveryRepository,
+					runtime,
+					boundUseCase: (useCase) =>
+						boundUseCaseOf.get(useCase) as AnyUseCaseClass,
+					boundCommand: (command) => boundCommandOf.get(command) as AnyCommand,
+				});
+
 	// A use case is bound once: a subclass whose dependencies are the bound
 	// repositories and the bound use cases, never mutating the declared class.
 	const boundUseCases = new Map<AnyUseCaseClass, AnyUseCaseClass>();
@@ -2265,6 +2310,7 @@ export function applicationOf<
 					: isEnvironment(dependency) ||
 							isLoggerDeclaration(dependency) ||
 							isCurrentDeliveryDeclaration(dependency) ||
+							isJobReference(dependency) ||
 							isService(dependency)
 						? dependency
 						: (boundByState.get(
@@ -2300,6 +2346,10 @@ export function applicationOf<
 		if (test?.strict)
 			Object.defineProperty(Bound, StrictWritesKey, {
 				value: () => runningStrictWrites,
+			});
+		if (runner)
+			Object.defineProperty(Bound, ApplicationJobsKey, {
+				value: runner.enqueue,
 			});
 		if (hasServices)
 			Object.defineProperty(Bound, ApplicationServicesKey, { value: services });
@@ -2396,7 +2446,10 @@ export function applicationOf<
 					source: name,
 					repository: boundByState.get(delivery.state) as DeliveryRepository,
 					retention: delivery.retentionMs,
-					declared: delivery.queues,
+					declared: jobs.settings,
+					...(runner === undefined
+						? {}
+						: { targets: { job: runner.targetOf } }),
 					publishers,
 					commands: [...registry.commands.values()].map(
 						(entry) => entry.value as AnyCommand,
@@ -2553,6 +2606,7 @@ export function applicationOf<
 		logger: logger ?? silentLogger,
 		context,
 		deliveries,
+		jobs: runner?.handles ?? Object.freeze({}),
 		...(logger ? { [ApplicationLoggerKey]: logger } : {}),
 		...(tracer ? { [ApplicationTracerKey]: tracer } : {}),
 		...(hasPublishers ? { [ApplicationPublishersKey]: publishers } : {}),
@@ -2817,6 +2871,7 @@ export function applicationOf<
 				replaced,
 				delivery,
 				idempotency,
+				jobs,
 			),
 		get started() {
 			return started;
@@ -2950,6 +3005,7 @@ export function applicationOf<
 	if (test !== undefined) testSettings.set(application, test);
 	setDelivery(application, delivery);
 	setIdempotency(application, idempotency);
+	setJobs(application, jobs);
 	publisherOrigins.set(application, Object.freeze(origins));
 	serviceSettings.set(application, services);
 	serviceOrigins.set(application, Object.freeze(serviceFrom));
