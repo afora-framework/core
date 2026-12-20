@@ -496,7 +496,7 @@ describe("spec-issue-codes agrees with the validator", () => {
 			"invalid_target",
 		]);
 		expect(runtime).toContain("`InvalidUseCaseStep`");
-		const run = await doc("src/core/use-case/steps/run.ts");
+		const run = await doc("src/core/use-case/steps/actions.ts");
 		for (const code of listed) expect(run).toContain(`"${code}"`);
 		// invalid_args is also a spec issue (a run whose args and params differ
 		// in count): the page says so, and only the other two are runtime only.

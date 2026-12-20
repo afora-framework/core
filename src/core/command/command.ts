@@ -1,6 +1,7 @@
 import { isBlueprint } from "../blueprint/is-blueprint";
 import type { IBlueprintCollection } from "../blueprint/types/blueprint.interface";
 import { boundDeliveries, deliveriesIn } from "../delivery/bound";
+import type { CurrentDeliveryInfo } from "../delivery/current";
 import type { DeliveryRepository } from "../delivery/types/engine.interface";
 import type { EntityEvent } from "../entity/event";
 import {
@@ -41,6 +42,7 @@ import { isUseCaseCatalog } from "../use-case/plugin-catalog";
 import {
 	applicationReplacementsOf,
 	type CallOrigin,
+	CurrentDeliveryKey,
 	type ExecutionScope,
 	OriginKey,
 	ScopeKey,
@@ -451,6 +453,7 @@ function declareCommand<
 					env?: unknown;
 					replace?: unknown;
 					[OriginKey]?: CallOrigin;
+					[CurrentDeliveryKey]?: CurrentDeliveryInfo;
 			  }
 			| undefined,
 		keepSpan: boolean,
@@ -529,11 +532,13 @@ function declareCommand<
 					: overrides.byEnvironment;
 			// The services of the call, made once for every use case it runs.
 			const services = serviceFactoriesOf(UseCase) !== undefined;
+			const delivery = options?.[CurrentDeliveryKey];
 			if (
 				!environmentsOfCall &&
 				!logger &&
 				!tracer &&
 				!services &&
+				!delivery &&
 				!replacements
 			) {
 				return scope;
@@ -545,6 +550,7 @@ function declareCommand<
 				...(environmentsOfCall ? { environments: environmentsOfCall } : {}),
 				...(logger ? { logger } : {}),
 				...(tracer ? { tracer, ...(span ? { span } : {}) } : {}),
+				...(delivery ? { delivery } : {}),
 				...(services
 					? {
 							services: new Map(),

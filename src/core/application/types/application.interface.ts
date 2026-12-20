@@ -707,6 +707,7 @@ export interface UseCaseDependencyDescription {
 		| "repository"
 		| "environment"
 		| "logger"
+		| "delivery"
 		| "service";
 	readonly ref: string;
 }
