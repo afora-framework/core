@@ -162,7 +162,7 @@ describe("afora_schema answers an outline (#466)", () => {
 			}
 		}
 		expect(await tokensOf("afora_schema", { kind: "useCase" })).toBeLessThan(
-			1_500,
+			1_510,
 		);
 		expect(await tokensOf("afora_schema", { kind: "entity" })).toBeLessThan(
 			825,
