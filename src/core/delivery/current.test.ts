@@ -66,7 +66,14 @@ describe("CurrentDelivery", () => {
 		expect(
 			await new Child({}).execute({ delivery: { id: "x", attempt: 1 } }),
 		).toEqual({ id: "x", attempt: 1 });
+		expect(await new Child({}).execute({ delivery: undefined })).toEqual({
+			id: undefined,
+			attempt: undefined,
+		});
 		expect(
+			await Child.run({}, { replace: [[CurrentDelivery, undefined]] }),
+		).toEqual({});
+		await expect(
 			new Child({}).execute({ delivery: { id: "", attempt: 0 } }),
 		).rejects.toThrow();
 	});
