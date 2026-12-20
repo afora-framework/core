@@ -50,6 +50,8 @@ const CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
 	["afora_docs", {}],
 	["afora_docs", { search: "requiredScopes" }],
 	["afora_docs", { name: "auth" }],
+	// New in 27.2, so 27.1 recorded no answer of it (#467).
+	["afora_from_contract", { contract: "GET /a -> 200 { a }" }],
 ];
 
 /** One answer of the server: the text as it was sent. */

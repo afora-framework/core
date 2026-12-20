@@ -32,6 +32,7 @@ export function singular(word: string): string {
 /** The plural a repository is named by. */
 export function plural(word: string): string {
 	if (/[^aeiou]y$/i.test(word)) return `${word.slice(0, -1)}ies`;
+	if (/(?:l|ea|oa)f$|ife$/i.test(word)) return word.replace(/fe?$/i, "ves");
 	return /(s|sh|ch|x|z)$/i.test(word) ? `${word}es` : `${word}s`;
 }
 

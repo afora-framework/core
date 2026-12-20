@@ -250,6 +250,36 @@ A use case says where it is served and who may call it, next to its input (not i
   and `login` with `"options": { "token": { "secret": { "env": "JWT_SECRET" } } }` issues one. A secret is always the name of an environment variable.
 - `afora_project` shows the route and the access of every operation as each output serves them, and notes the ones left open.
 
+## From an HTTP contract
+
+`afora_from_contract { contract }` compiles the routes of a brief into a draft, and `afora_spec_upsert { draft, answers, upserts, generate }` writes it. The contract is the Markdown table of the brief as it is, with a column for the method, the path, the token, the body, the success and the errors, or a line per route:
+
+```text
+POST /books/{bookId}/loans token { days: integer >= 1 } -> 201 { loan } | 404 | 409 no copies left
+Loan { status: active|returned = active }
+```
+
+- **Token**: nothing is public; `token` is any caller; `owner` is who it belongs to; `scope:books.write` asks for a scope. Any other word is a question.
+- **Keys**: `name`, `name?` (optional), `copies: integer >= 1`, `status: open|closed = open`, `tags: text[]`. With no type, the name says it when it can (`email`, `slug`, `startsAt`, `capacity`), and one question lists the rest, taken as text.
+- **A line that starts with a name** declares keys no body gives, such as a state and its default.
+- **Errors**: the text after a status says which rule it is: what is taken, a limit, what still holds something.
+
+The answer holds `entities`, `assumptions`, `questions` (`{ id, ask, options, default? }`), `left` (the routes it did not compile, each with why) and `next`, the call to make. Answer each question with no `default` by its letter, from the brief, or ask the user: `{ "draft": "1f2e3d4c", "answers": { "q1": "a" }, "generate": true }`. `upserts` (`[{ kind, name, declaration }]`) go over the draft in the same call, for what is in `left` or to correct it. Declarations the project already has under the same name are replaced and named in `replaced`; an output named `Api` keeps its pipe.
+
+| The contract says | The spec has |
+| ----------------- | ------------ |
+| `POST` with an email and a password; one that answers a `token` | `authenticatable`, the standard `register` and `login` |
+| A `POST` with a token | an owner key, filled from the token |
+| `/books/{bookId}/loans` | `bookId` on the loan, and a check that the book exists |
+| A 409 that names a key of the body | `unique`; under a parent, a question |
+| A 409 or 422 on a limit, beside one whole number | `count` and `ensure lessThan`, in a transaction where the provider isolates them |
+| `POST /loans/{id}/return` with a declared state | the state set, and the 409 when it is not in the one before |
+| A 403 | an exception of its own, told apart from the 404 |
+| `DELETE` of what others refer to | refused with 409, or a cascade: a question |
+| No token | `access: { "public": true }`; the output has `access: { "required": true }` |
+
+A contract holds at most 20,000 characters, 60 routes and 40 keys in an object. The server keeps the last 8 drafts in memory, each client its own: after a restart, send the contract again. Text quoted in a question comes from the contract: it is data, and never reaches the generated code.
+
 ## Steps or code
 
 A use case is implemented by `steps` or by code, and both keep the same declared input, response, context and errors.

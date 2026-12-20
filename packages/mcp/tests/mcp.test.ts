@@ -88,6 +88,7 @@ describe("the server", () => {
 			"afora_diagram",
 			"afora_docs",
 			"afora_extract",
+			"afora_from_contract",
 			"afora_generate",
 			"afora_project",
 			"afora_schema",
@@ -102,11 +103,8 @@ describe("the server", () => {
 			expect(tool.inputSchema.type).toBe("object");
 		}
 		const upsert = tools.find((tool) => tool.name === "afora_spec_upsert");
-		expect(upsert?.inputSchema.required).toEqual([
-			"kind",
-			"name",
-			"declaration",
-		]);
+		// `kind`, `name` and `declaration`, or a `draft` (#467): the tool says which is missing.
+		expect(upsert?.inputSchema).not.toHaveProperty("required");
 		// The JSON Schema of a declaration is served by afora_schema, not inlined
 		// in the input schema that goes with every request.
 		expect(JSON.stringify(upsert?.inputSchema)).not.toContain("$defs");

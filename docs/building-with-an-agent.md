@@ -23,7 +23,7 @@ The block says what to call, not what to read:
 
 ```text
 - afora.json describes the application; never edit its generated code.
-- New application: afora_catalog, then afora_spec_write with `generate: true`.
+- New application: afora_from_contract if the brief has HTTP routes; else afora_catalog, then afora_spec_write with `generate: true`.
 - Change: afora_spec_read, then afora_spec_upsert with `generate: true`, one declaration per call.
 - `written: false`: fix the `issues` and call again.
 - A project in code, without afora.json, stays in code.
@@ -70,18 +70,39 @@ Ask in domain terms: "a blog with users who sign up with an email and a password
 | Step | Tool | What the agent gets |
 | ---- | ---- | ------------------- |
 | 1 | `afora_spec_read` | The spec as it is, with its issues, or how to create it. `afora_project` gives the project as a map: entities, operations, their routes and who may call them. |
-| 2 | `afora_catalog` | The names a spec can use, by section, and what each is with `name` or `section`: the std properties and record plugins, reserved keys, repository rules, the providers and stages. |
-| 3 | `afora_spec_write` for a new application, `afora_spec_upsert` for a change | The whole spec at once, or one declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the shape of a kind of declaration when the agent needs it. |
-| 4 | `generate: true` on the write, or `afora_generate` | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
-| 5 | `afora_diagram` | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did. |
+| 2 | `afora_from_contract`, when you give a route table | A draft of the spec, what was inferred and what it has to ask: see [From a route table](#from-a-route-table). With it, the next two steps are one call. |
+| 3 | `afora_catalog` | The names a spec can use, by section, and what each is with `name` or `section`: the std properties and record plugins, reserved keys, repository rules, the providers and stages. |
+| 4 | `afora_spec_write` for a new application, `afora_spec_upsert` for a change | The whole spec at once, or one declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the shape of a kind of declaration when the agent needs it. |
+| 5 | `generate: true` on the write, or `afora_generate` | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
+| 6 | `afora_diagram` | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did. |
 
 A refused write answers every issue, each with a path and a stable `code`; `afora_spec_validate` gives them for a draft, without writing. A write repairs what has one safe fix, such as a repository with the name of another declaration, and says what it changed under `repaired` ([Fixes](reference/spec-issue-codes.md#fixes)). When a whole write changed one declaration only, the answer says in one line (`hint`) that `afora_spec_upsert` does it without sending the rest.
 
-Steps 3 and 4 fit in one call: with `generate: true`, a write that is valid also generates and type-checks, and answers a `receipt` of what the spec declares (the routes with their access and owner, the commands in a transaction, the unique keys, the masked fields, the warnings that remain) and `next`, which is `"done"` or the one step left. It lists declarations; your tests still say how the application behaves.
+Steps 4 and 5 fit in one call: with `generate: true`, a write that is valid also generates and type-checks, and answers a `receipt` of what the spec declares (the routes with their access and owner, the commands in a transaction, the unique keys, the masked fields, the warnings that remain) and `next`, which is `"done"` or the one step left. It lists declarations; your tests still say how the application behaves.
 
 When the agent needs to know how something works (`access`, routes, events), `afora_docs` answers from the documentation packaged with the version it runs, rather than what it remembers of another one: with `need`, a rule and a fragment of `afora.json` for one thing to do; with `name`, a page or a section.
 
 The server never writes an invalid `afora.json`, so the agent cannot leave it half broken between two calls. A rule that does not fit a declaration goes in a function the spec imports (`{ "import": "./rules.ts#canPublish" }`): see [When steps are not enough](afora-json.md#when-steps-are-not-enough).
+
+### From a route table
+
+When you know the HTTP contract, give it: a Markdown table of the routes (method, path, token, body, success, errors) as your document has it, or a line per route. `afora_from_contract` compiles it into a draft, with no model: the same table gives the same spec. It infers what HTTP and the names say, and answers two lists:
+
+- **What it assumed**, a line for each guarantee it adds: a password that is stored hashed and masked, a unique email, who created something taken from the token and never from the body, a limit counted in the transaction that adds one, the routes anyone may call.
+- **What it has to ask**, as multiple choice. A question that decides a guarantee (who may read or change something, whose tenant it is, what a limit counts, whether a key is a secret) has no default, and nothing is written before it has an answer. The agent answers from what you wrote, and asks you the rest.
+
+```text
+Loan { status: active|returned = active }
+POST /members { name, email, password } -> 201 { member } | 409
+POST /login { email, password } -> 200 { member, token } | 401
+POST /books token { title, copies: integer >= 1 } -> 201 { book }
+POST /books/{bookId}/loans token -> 201 { loan } | 404 | 409 no copies left
+POST /loans/{id}/return token -> 200 { loan } | 404 | 409 already returned
+```
+
+For this contract it asks who may return a loan, who may borrow a given book, and whether a returned loan still counts against the copies. A token column that says `owner` answers the first kind in the table itself.
+
+A route whose rule it does not know is left out and named, with why, for you or the agent to write; it is never served without its rule unless you answer so. A text with no routes gives questions and no draft. Read the assumptions as you would a pull request: they are what the table did not say. The forms it reads are in [afora.json for an agent](agent-guide.md#from-an-http-contract).
 
 ## 3. Review it
 

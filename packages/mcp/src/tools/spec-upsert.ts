@@ -1,6 +1,7 @@
 import type { Spec } from "@afora/codegen";
 import { ToolError } from "../extract";
-import { targetSpec } from "../spec-file";
+import { type Project, targetSpec } from "../spec-file";
+import { compileInProject } from "./from-contract";
 import {
 	checkGenerate,
 	GENERATE_INPUT,
@@ -12,16 +13,184 @@ import {
 	currentSpec,
 	type Json,
 	KINDS,
+	type Kind,
 	kindOf,
 	nameOf,
 	SPEC_PATH_DESCRIPTION,
 	type ToolDefinition,
 } from "./shared";
 
+/** One declaration to add or replace. */
+interface Upsert {
+	readonly kind: Kind;
+	readonly name: string;
+	readonly declaration: Json;
+}
+
+const isObject = (value: unknown): value is Json =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** `{ kind, name, declaration }`, checked. */
+function upsertOf(value: Json): Upsert {
+	const kind = kindOf(value.kind);
+	const name = nameOf(value.name);
+	if (!isObject(value.declaration)) {
+		throw new ToolError("`declaration` must be a JSON object.");
+	}
+	return { kind, name, declaration: value.declaration };
+}
+
+/** The `upserts` that go with a draft. */
+function upsertsOf(value: unknown): readonly Upsert[] {
+	if (value === undefined) return [];
+	if (!Array.isArray(value) || !value.every(isObject)) {
+		throw new ToolError(
+			"`upserts` must be a list of { kind, name, declaration }.",
+		);
+	}
+	return value.map(upsertOf);
+}
+
+/** The `answers` to the questions of a draft. */
+function answersOf(value: unknown): Readonly<Record<string, string>> {
+	if (value === undefined) return {};
+	if (
+		!isObject(value) ||
+		!Object.values(value).every((answer) => typeof answer === "string")
+	) {
+		throw new ToolError(
+			'`answers` must give the letter of an option for each question, as in { "q1": "a" }.',
+		);
+	}
+	return value as Record<string, string>;
+}
+
+/** The declarations of a collection of `spec`. */
+const collectionIn = (spec: Json, key: string): Json =>
+	isObject(spec[key]) ? (spec[key] as Json) : {};
+
+/** `spec` with `upserts` in place. */
+function withUpserts(spec: Json, upserts: readonly Upsert[]): Json {
+	let next = spec;
+	for (const { kind, name, declaration } of upserts) {
+		const key = COLLECTION_OF[kind];
+		next = {
+			...next,
+			[key]: { ...collectionIn(next, key), [name]: declaration },
+		};
+	}
+	return next;
+}
+
+const FROM_APP = {
+	note: "There was no afora.json: started from the spec extracted from the application.",
+};
+
+/** Writes a draft of afora_from_contract, with the answers it needs, into the spec of the project. */
+async function writeDraft(args: Json, project: Project): Promise<unknown> {
+	const { draft: id } = args;
+	for (const key of ["kind", "name", "declaration"]) {
+		if (args[key] !== undefined) {
+			throw new ToolError(
+				`With \`draft\`, a declaration goes in \`upserts\`, not in \`${key}\`.`,
+			);
+		}
+	}
+	const draft = typeof id === "string" ? project.drafts?.get(id) : undefined;
+	if (draft === undefined) {
+		throw new ToolError(
+			"This server has no such draft: it keeps the last 8, in memory, until it stops. Call afora_from_contract with the contract again.",
+		);
+	}
+	const answers = answersOf(args.answers);
+	const upserts = upsertsOf(args.upserts);
+	const file = await targetSpec(project, args.spec);
+	const { spec, source } = await currentSpec(project, file);
+	const { compiled } = await compileInProject(
+		project,
+		spec,
+		draft.contract,
+		answers,
+	);
+	const { questions, unanswered, unknown, resend, left } = compiled;
+	if (compiled.spec === undefined) {
+		return {
+			written: false,
+			...(unanswered.length > 0
+				? { questions: questions.filter((q) => unanswered.includes(q.id)) }
+				: {}),
+			...(unknown.length > 0 ? { unknown } : {}),
+			...(left.length > 0 ? { left } : {}),
+			hint: [
+				"Nothing was written.",
+				...(unanswered.length > 0
+					? [
+							"Give an answer to each of `questions`: no one is assumed, as each decides a guarantee.",
+						]
+					: []),
+				...(unknown.length > 0
+					? ["`unknown` are answers to no question, or with no such option."]
+					: []),
+				...(resend.length > 0
+					? [`Call afora_from_contract again with ${resend.join("; ")}.`]
+					: []),
+				...(unanswered.length + unknown.length + resend.length === 0
+					? [
+							"No route compiled: say what `left` asks in the contract, or write the declarations with `kind`, `name` and `declaration`.",
+						]
+					: []),
+			].join(" "),
+		};
+	}
+
+	const before = spec as unknown as Json;
+	let next: Json = { ...before };
+	const assumptions = compiled.assumptions.filter(
+		(line) => !draft.told.has(line),
+	);
+	if (before.provider === undefined) {
+		next.provider = "inMemory";
+		assumptions.push(
+			"`provider` is inMemory, as the spec had none: what it keeps is gone when the process stops.",
+		);
+	}
+	const replaced: string[] = [];
+	for (const [key, declarations] of Object.entries(compiled.spec)) {
+		const held = collectionIn(before, key);
+		replaced.push(
+			...Object.keys(declarations).filter(
+				(name) => Object.hasOwn(held, name) && key !== "outputs",
+			),
+		);
+		next[key] = { ...held, ...declarations };
+	}
+	// An output the project has keeps how it serves; only the access is added.
+	const api = collectionIn(before, "outputs").Api;
+	if (isObject(api)) {
+		const access = isObject(api.access) ? api.access : {};
+		next.outputs = {
+			...collectionIn(before, "outputs"),
+			Api: { ...api, access: { ...access, required: true } },
+		};
+		assumptions.push(
+			"The output Api was there: it keeps its pipe, with its base path and its auth, and now requires an access.",
+		);
+	}
+	next = withUpserts(next, upserts);
+	const saved = await saveIfValid(project, file, next as unknown as Spec, {
+		action: "added",
+		...(replaced.length > 0 ? { replaced } : {}),
+		...(assumptions.length > 0 ? { assumptions } : {}),
+		...(left.length > 0 ? { left } : {}),
+		...(source === "app" ? FROM_APP : {}),
+	});
+	return withGeneration(project, file, saved, args.generate);
+}
+
 export const aforaSpecUpsertTool: ToolDefinition = {
 	name: "afora_spec_upsert",
 	description:
-		"Adds or replaces ONE declaration in afora.json (creating the file if needed), validates the whole spec and writes only if it is valid; otherwise it returns the issues and writes nothing. Declare what a declaration references first. The shape of `declaration` for a `kind`: afora_schema.",
+		"Adds or replaces ONE declaration in afora.json (creating the file if needed), or writes the `draft` of afora_from_contract; it validates the whole spec and writes only if it is valid, else it returns the issues and writes nothing. Declare what a declaration references first. The shape of `declaration` for a `kind`: afora_schema.",
 	inputSchema: {
 		type: "object",
 		properties: {
@@ -40,42 +209,44 @@ export const aforaSpecUpsertTool: ToolDefinition = {
 					"The declaration, as JSON. Its shape: afora_schema with this `kind`.",
 				type: "object",
 			},
+			draft: {
+				type: "string",
+				description: "Its id, in place of the three above.",
+			},
+			answers: {
+				type: "object",
+				description: '{ "q1": "a" }',
+			},
+			upserts: {
+				type: "array",
+				items: { type: "object" },
+				description: "Over the draft: { kind, name, declaration }.",
+			},
 			spec: { type: "string", description: SPEC_PATH_DESCRIPTION },
 			generate: GENERATE_INPUT,
 		},
-		required: ["kind", "name", "declaration"],
 		additionalProperties: false,
 	},
 	readOnly: false,
 	async handle(args, project) {
 		checkGenerate(args.generate);
-		const kind = kindOf(args.kind);
-		const name = nameOf(args.name);
-		const declaration = args.declaration;
-		if (
-			typeof declaration !== "object" ||
-			declaration === null ||
-			Array.isArray(declaration)
-		) {
-			throw new ToolError("`declaration` must be a JSON object.");
+		if (args.draft !== undefined) return writeDraft(args, project);
+		for (const key of ["answers", "upserts"]) {
+			if (args[key] !== undefined) {
+				throw new ToolError(`\`${key}\` goes with a \`draft\`.`);
+			}
 		}
+		const upsert = upsertOf(args);
+		const { kind, name } = upsert;
 		const file = await targetSpec(project, args.spec);
 		const { spec, source } = await currentSpec(project, file);
-		const collection = COLLECTION_OF[kind];
-		const existing = (spec as unknown as Json)[collection] as Json | undefined;
-		const next = {
-			...spec,
-			[collection]: { ...(existing ?? {}), [name]: declaration },
-		} as unknown as Spec;
-		const saved = await saveIfValid(project, file, next, {
-			action: existing && Object.hasOwn(existing, name) ? "replaced" : "added",
+		const existing = collectionIn(spec as unknown as Json, COLLECTION_OF[kind]);
+		const next = withUpserts(spec as unknown as Json, [upsert]);
+		const saved = await saveIfValid(project, file, next as unknown as Spec, {
+			action: Object.hasOwn(existing, name) ? "replaced" : "added",
 			kind,
 			name,
-			...(source === "app"
-				? {
-						note: "There was no afora.json: started from the spec extracted from the application.",
-					}
-				: {}),
+			...(source === "app" ? FROM_APP : {}),
 		});
 		return withGeneration(project, file, saved, args.generate);
 	},

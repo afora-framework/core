@@ -24,7 +24,8 @@ describe("compact results (#464)", () => {
 			tools.map((tool) => tool.name).sort(),
 		);
 		expect(given.filter((answer) => answer.isError)).toEqual([]);
-		expect(FIELDS).toHaveLength(given.length);
+		// The last call is of a tool 27.1 did not have (#467).
+		expect(FIELDS).toHaveLength(given.length - 1);
 	});
 
 	test("no tool result holds a newline outside string values, a page aside (#464)", () => {

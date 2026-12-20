@@ -139,11 +139,7 @@ class Questions {
 // ------------------------------------------------------------- who may call
 
 /** Whoever an entity can belong to: itself, its owner, or that of what it refers to. */
-function sourcesOf(
-	entity: Entity,
-	model: Model,
-	depth = 0,
-): readonly Source[] {
+function sourcesOf(entity: Entity, model: Model, depth = 0): readonly Source[] {
 	if (depth > 2) return [];
 	const who = model.account?.name ?? "caller";
 	const own: Source[] = [];
@@ -198,7 +194,13 @@ const isPublic = ({ route }: Operation): boolean => route.token.kind === "none";
 /** Rule: a contract where no route has a token may have left the column out. */
 function ruleNoToken(model: Model, questions: Questions): void {
 	const { operations } = model;
-	if (operations.length === 0 || !operations.every(isPublic)) return;
+	const signing = /^(register|login)$/;
+	if (
+		operations.every(({ kind }) => signing.test(kind)) ||
+		!operations.every(isPublic)
+	) {
+		return;
+	}
 	const chosen = questions.ask(
 		"No route of the contract asks for a token. May anyone call every one of them?",
 		[

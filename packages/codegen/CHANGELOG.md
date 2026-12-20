@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `deriveSpec` and `checkSpec` give the note `use_case_not_served`: a use case that no command holds, when every output lists its `commands`, unless others call it and it has no `route` (#466).
+- `compileContract` compiles an HTTP contract into declarations, assumptions and questions; `InvalidContract` is a contract past its limits. The instructions `init` writes name `afora_from_contract` for a brief with HTTP routes (#467).
 - `catalog().useCases` lists `errors` among the `options` of each (#466).
 
 ## 27.2.0-beta.1 — 2026-12-19

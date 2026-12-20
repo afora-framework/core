@@ -7,8 +7,12 @@ import {
 } from "./build";
 import { childrenOf, decide } from "./decisions";
 import { type Entity, modelOf } from "./model";
-import { readContract } from "./read";
-import type { ContractQuestion } from "./types";
+import { quoted, readContract } from "./read";
+import {
+	type ContractQuestion,
+	type HttpContract,
+	InvalidContract,
+} from "./types";
 
 /** What the compiler needs besides the contract. */
 export interface CompileContractOptions {
@@ -75,7 +79,10 @@ const PROSE_QUESTIONS: readonly ContractQuestion[] = [
 	},
 ];
 
-const line = ({ name, fields, unique, account }: Entity): string => {
+/** The most questions one contract asks: past it, nobody answers them well. */
+const MAX_QUESTIONS = 60;
+
+const line = ({ name, fields, account }: Entity): string => {
 	const written = [...fields.values()].map((field) => {
 		const { type } = field;
 		const kind =
@@ -86,7 +93,7 @@ const line = ({ name, fields, unique, account }: Entity): string => {
 					: "enum" in type
 						? type.enum.join("|")
 						: "{...}";
-		return `${field.name}${field.optional ? "?" : ""}: ${kind}${field.list ? "[]" : ""}${unique.has(field.name) ? " unique" : ""}`;
+		return `${field.name}${field.optional ? "?" : ""}: ${kind}${field.list ? "[]" : ""}`;
 	});
 	return `${name} { ${[...(account ? ["email unique", "password"] : []), ...written].join(", ")} }`;
 };
@@ -140,10 +147,52 @@ export function compileContract(
 			unanswered: PROSE_QUESTIONS.map(({ id }) => id),
 			unknown: [],
 			resend: [],
-			left: read.unread.map((text) => `not read: ${text.slice(0, 80)}`),
+			left: read.unread.map((text) => `not read: ${quoted(text)}`),
 			routes: 0,
 		};
 	}
+	const compiled = compileRead(read, answers, options);
+	const { questions, unanswered } = compiled;
+	if (questions.length > MAX_QUESTIONS) {
+		throw new InvalidContract(
+			`The contract leaves ${questions.length} questions open, and at most ${MAX_QUESTIONS} are asked at a time: send a part of its routes, then the rest.`,
+		);
+	}
+	if (unanswered.length === 0) return compiled;
+	// What an open question decides is not told as decided: only the lines
+	// that hold whatever the answers are.
+	const open = questions.filter(({ id }) => unanswered.includes(id));
+	const most = Math.max(
+		...open.map((question) => Object.keys(question.options).length),
+	);
+	const variants = [
+		...open.flatMap(({ id, options: letters }) =>
+			Object.keys(letters).map((letter) => [[id, letter] as const]),
+		),
+		...Array.from({ length: most }, (_, index) =>
+			open.map(({ id, options: letters }) => {
+				const keys = Object.keys(letters);
+				return [id, keys[Math.min(index, keys.length - 1)] as string] as const;
+			}),
+		),
+	].map((given) => compileRead(read, new Map([...answers, ...given]), options));
+	const always = (key: "assumptions" | "left") =>
+		compiled[key].filter((text) =>
+			variants.every((variant) => variant[key].includes(text)),
+		);
+	return {
+		...compiled,
+		assumptions: always("assumptions"),
+		left: always("left"),
+	};
+}
+
+/** Compiles what was read, with what was answered; an open question takes its first option. */
+function compileRead(
+	read: HttpContract,
+	answers: ReadonlyMap<string, string>,
+	options: CompileContractOptions,
+): CompiledContract {
 	const model = modelOf(read, new Set(catalog().reservedDeclarationNames));
 	const decided = decide(model, answers, options.isolates ?? true);
 	const { decisions, cascades } = decided;
@@ -152,7 +201,7 @@ export function compileContract(
 	const exceptions: Record<string, unknown> = {};
 	const served = new Set<Entity>();
 	const left: string[] = read.unread.map(
-		(text) => `not read as a route: ${text.slice(0, 80)}`,
+		(text) => `not read as a route: ${quoted(text)}`,
 	);
 	const assumptions = [...decided.assumptions];
 	const publics: string[] = [];
@@ -329,9 +378,12 @@ function guaranteesOf(
 			}
 		}
 	}
-	if (decisions.some((decision) => !decision.public)) {
+	const signsIn = decisions.some(
+		({ operation, left }) => operation.kind === "login" && !left,
+	);
+	if (signsIn || decisions.some((decision) => !decision.public)) {
 		lines.push(
-			account && decisions.some(({ operation }) => operation.kind === "login")
+			account && signsIn
 				? `The token is a JWT (HS256, the secret in JWT_SECRET) whose subject is the id of the ${account.name}.`
 				: "The token is a JWT made elsewhere (HS256, the secret in JWT_SECRET); its subject is the caller.",
 		);

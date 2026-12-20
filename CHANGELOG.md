@@ -9,6 +9,13 @@
 - **`afora_docs` with `search` answers three pages,** with up to three sections and three excerpts of each, and names others in `more`: about 675 tokens for `owner` where it was 2,350. It no longer searches the changelog, which `name: "changelog"` still gives, and puts the long references after the pages about the term (#466).
 - **A spec may get a note it did not have.** `use_case_not_served` tells a use case that is in no command when every output lists its `commands`, unless others call it and it has no `route`: such an output serves only those, so nothing serves the use case. A note never makes a spec invalid (#466).
 
+### From an HTTP contract
+
+- `afora_from_contract` compiles the HTTP contract of a brief, its Markdown table as it is or a line per route, into a draft of `afora.json`: entities, owners, unique keys, limits, states, access and routes. It is deterministic, with no model. It answers what it assumed, a line for each guarantee it adds, and what it has to ask; a question that decides a guarantee has no default, and nothing is written until it is answered. A route whose rule it does not know is left out and named. See [From a route table](docs/building-with-an-agent.md#from-a-route-table) (#467).
+- `afora_spec_upsert` takes `draft`, `answers` and `upserts`: it writes a draft of `afora_from_contract` in one call, with declarations over it. With `kind`, `name` and `declaration` it does what it did (#467).
+- The instructions of the server, the block `afora init` writes and the prompts name `afora_from_contract` for a new application whose brief has HTTP routes (#467).
+- `@afora/codegen` exports `compileContract` and `InvalidContract` (#467).
+
 ### What an agent reads
 
 - The guide of the MCP server (`afora://spec/guide`) and the cards of `afora_docs` no longer show what a spec derives: the `actions` and `relations` of a repository, the commands with nothing of their own to say, the `commands` of an output that serves them, and the statuses of the exceptions. A command is still shown where it sets `transaction` or `events`. The guide says what to leave out, that an output which lists `commands` serves only those, and names a page only for what no card answers (#466).
