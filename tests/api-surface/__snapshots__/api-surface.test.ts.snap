@@ -1114,7 +1114,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type CommandEventErrorHandler = (error: unknown, event: EntityEvent, info: CommandEventInfo) => void | Promise<void>;",
   ],
   "CommandEventFailed": [
-    "CommandEventFailed: import("../../index.js").DeclaredExceptionClass<{ readonly operation: string; readonly event?: string; readonly handled: number; readonly remaining: number; }>",
+    "CommandEventFailed: import("../../index.js").DeclaredExceptionClass<{ readonly operation: string; readonly event?: string; readonly handled: number; readonly remaining: number; readonly subscriptions?: readonly string[]; }>",
   ],
   "CommandEventHandler": [
     "export type CommandEventHandler = (events: readonly EntityEvent[], info: CommandEventInfo) => void | Promise<void>;",

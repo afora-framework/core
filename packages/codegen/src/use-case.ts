@@ -53,7 +53,7 @@ const COMPARE_KINDS = new Set(
 );
 const READ_ACTION =
 	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count)$/;
-const WRITE_ACTIONS = new Set([
+export const WRITE_ACTIONS: ReadonlySet<string> = new Set([
 	"create",
 	"update",
 	"delete",

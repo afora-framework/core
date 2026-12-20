@@ -24,6 +24,7 @@ import {
 	emittedEventsOf,
 	lifecycleEventsOf,
 } from "../entity/event";
+import { collectedEntityOf } from "../entity/event-state";
 import { publishedOf } from "../event-policy/published";
 import type { PublishedEvent } from "../event-policy/types/event-policy.interface";
 import { frozenJson, type JsonValue } from "../json";
@@ -36,7 +37,9 @@ import { findState, type RepositoryState } from "../repository/state";
 import { CurrentDeliveryKey } from "../use-case/scope";
 import {
 	followPath,
+	isLiteralEscape,
 	isPlain,
+	parseReference,
 	resolveValue,
 	walkValue,
 } from "../use-case/steps/references";
@@ -75,8 +78,6 @@ interface Subscription {
 /** The subscriptions of an application, its own and inherited ones. */
 export interface ApplicationSubscriptions {
 	readonly list: readonly Subscription[];
-	/** The registered entities, by class. */
-	readonly entities: ReadonlySet<object>;
 	readonly described: Readonly<Record<string, SubscriptionDescription>>;
 	/** As they were written, for the applications that extend it. */
 	readonly written: ReadonlyMap<string, Declared>;
@@ -100,6 +101,8 @@ const KEYS = ["on", "run", "input", "context", "queue"];
 const DEFAULT_QUEUE = "default";
 /** The steps that raise no event: a `call` is read in the use case it calls. */
 const READING_STEPS = ["find", "ensure", "return", "call"];
+/** The actions of a repository that write: one with none of them raises no event. */
+const WRITING_ACTIONS = ["create", "update", "delete", "restore", "increment"];
 /** The steps that cannot stop a use case by a rule of its own. */
 const CERTAIN_STEPS = ["find", "build", "change", "create", "update", "return"];
 
@@ -116,6 +119,13 @@ function partsOf(text: unknown): readonly [string, string] | undefined {
 		? undefined
 		: [text.slice(0, dot), text.slice(dot + 1)];
 }
+
+/** Whether `entity` is the class `other`, or extends it: its events are then events of `other`. */
+const isKindOf = (entity: object, other: object): boolean =>
+	entity === other ||
+	(typeof entity === "function" &&
+		typeof other === "function" &&
+		entity.prototype instanceof other);
 
 /** The names of the events `entity` declares, in a cycle or in `emits`. */
 function declaredEventsOf(entity: object): ReadonlySet<string> {
@@ -138,10 +148,19 @@ const fieldsOfEvent = (entity: object): unknown => entity;
 /** What `$event` stands for when the operation runs. */
 const valuesOf = (event: PublishedEvent): unknown => event.entity;
 
-/** A place a path may reach, and whether its values arrive masked. */
+/** A place a path may reach, whether its values arrive masked, and whether one may have none. */
 interface Place {
 	readonly field: unknown;
 	readonly masked: boolean;
+	readonly absent: boolean;
+}
+
+/** The places of `each`, absent too where one of them has none. */
+function joined(each: readonly (readonly Place[])[]): readonly Place[] {
+	const places = each.flat();
+	return each.every(({ length }) => length > 0)
+		? places
+		: places.map((place) => ({ ...place, absent: true }));
 }
 
 /** What the key `segment` of a value of `field` may hold, as `toJSON` gives it; none when it has no such key. */
@@ -166,6 +185,7 @@ function placesIn(field: unknown, segment: string): readonly Place[] {
 				masked:
 					sensitive.includes(segment) ||
 					isMarked(own as BlueprintField, "sensitive"),
+				absent: isOptionalField(own as BlueprintField),
 			},
 		];
 	}
@@ -175,18 +195,58 @@ function placesIn(field: unknown, segment: string): readonly Place[] {
 					{
 						field: field.item,
 						masked: isMarked(field.item, "sensitive", { lists: true }),
+						// How many items a list has is only known when it arrives.
+						absent: true,
 					},
 				]
 			: [];
 	}
 	if (isBlueprintVariant(field)) {
 		// Which variant a value is, is only known when it arrives.
-		if (segment === field.key) return [{ field: undefined, masked: false }];
-		return Object.values(field.variants as BlueprintVariants).flatMap(
-			(variant) => placesIn(variant, segment),
+		if (segment === field.key) {
+			return [{ field: undefined, masked: false, absent: false }];
+		}
+		return joined(
+			Object.values(field.variants as BlueprintVariants).map((variant) =>
+				placesIn(variant, segment),
+			),
 		);
 	}
-	return isPrimitiveProperty(field) ? [] : [{ field, masked: false }];
+	return isPrimitiveProperty(field)
+		? []
+		: [{ field, masked: false, absent: false }];
+}
+
+/** What `segment` of a value at one of `places` may hold. */
+const follow = (places: readonly Place[], segment: string) =>
+	joined(
+		places.map((place) =>
+			placesIn(place.field, segment).map((found) => ({
+				...found,
+				absent: found.absent || place.absent,
+			})),
+		),
+	);
+
+/** Where a path starts: the values of an event of `entity`. */
+const eventPlaces = (entity: object): readonly Place[] => [
+	{ field: fieldsOfEvent(entity), masked: false, absent: false },
+];
+
+/** The fields of the object `value` is, when `field` takes one whose keys are known. */
+function propertiesFor(
+	field: unknown,
+	value: Readonly<Record<string, unknown>>,
+): IBlueprintCollection | undefined {
+	if (isBlueprint(field)) return field.properties;
+	const record = recordFieldOf(field)?.record;
+	if (record !== undefined) return record.blueprint.properties;
+	if (!isBlueprintVariant(field)) return undefined;
+	const variants = field.variants as BlueprintVariants;
+	const name = value[field.key];
+	return typeof name === "string" && Object.hasOwn(variants, name)
+		? propertiesFor(variants[name], value)
+		: undefined;
 }
 
 /** Whether a value of `field` holds, at any depth, something that arrives masked. */
@@ -234,11 +294,9 @@ function mappingChecker(
 				if (root !== "event" || path.length === 0) {
 					fail(`"${text}" is not a value of the event: use "$event.<key>".`);
 				}
-				let places: readonly Place[] = [
-					{ field: fieldsOfEvent(entity), masked: false },
-				];
+				let places = eventPlaces(entity);
 				for (const segment of path) {
-					places = places.flatMap((place) => placesIn(place.field, segment));
+					places = follow(places, segment);
 					if (places.length === 0) {
 						fail(
 							`"${text}" names "${segment}", which the entity of "${on}" does not have.`,
@@ -263,6 +321,41 @@ function mappingChecker(
 		);
 		return found;
 	};
+	/** Refuses a value the event may lack where `field`, at `name`, requires one: no delivery of such an event could run. */
+	const checkPresence = (
+		value: unknown,
+		field: BlueprintField,
+		name: string,
+	): void => {
+		if (typeof value === "string") {
+			const { path } = parseReference(value) ?? {};
+			if (
+				path !== undefined &&
+				!isOptionalField(field) &&
+				path.reduce(follow, eventPlaces(entity)).some(({ absent }) => absent)
+			) {
+				fail(
+					`${name} is required, and "${value}" is a value the event may not have: take a key it always has, read the value in the operation by the id of the entity, or make ${name} optional.`,
+				);
+			}
+			return;
+		}
+		if (Array.isArray(value)) {
+			if (!isBlueprintList(field)) return;
+			const item = fieldOf(field.item as BlueprintField) as BlueprintField;
+			for (const [index, each] of value.entries()) {
+				checkPresence(each, item, `${name}.${index}`);
+			}
+			return;
+		}
+		if (!isPlain(value) || isLiteralEscape(value)) return;
+		const properties = propertiesFor(field, value) ?? {};
+		for (const [key, each] of Object.entries(value)) {
+			if (!Object.hasOwn(properties, key)) continue;
+			const inner = fieldOf(properties[key] as BlueprintField);
+			checkPresence(each, inner as BlueprintField, `${name}.${key}`);
+		}
+	};
 	const check = (
 		what: "input" | "context",
 		mapping: Mapping,
@@ -283,8 +376,11 @@ function mappingChecker(
 				if (parseField(field, given, [key], run).issues) {
 					fail(`${nameOf(key)} is not a value "${run}" takes.`);
 				}
-			} else if (isBlueprint(field) && isPlain(value)) {
-				check(what, value as Mapping, field.properties, run, [...at, key]);
+			} else {
+				if (isBlueprint(field) && isPlain(value)) {
+					check(what, value as Mapping, field.properties, run, [...at, key]);
+				}
+				if (at.length === 0) checkPresence(value, field, nameOf(key));
 			}
 		}
 		for (const [key, field] of Object.entries(properties)) {
@@ -432,7 +528,7 @@ function cycleIn(
 				list.filter((other) =>
 					raised.some(
 						({ entity, event }) =>
-							entity === other.entity && event === other.event,
+							isKindOf(entity, other.entity) && event === other.event,
 					),
 				),
 			] as const;
@@ -524,9 +620,6 @@ export function applicationSubscriptionsOf(
 	}
 	return {
 		list,
-		entities: new Set(
-			[...registry.entities.values()].map(({ value }) => value as object),
-		),
 		described: Object.fromEntries(
 			list.map(({ name, on, run, input, context }) => {
 				const { from, settings } = all.get(name) as Declared;
@@ -563,7 +656,7 @@ export function setSubscriptions(
  * The entities whose events a call of `command` may raise, as far as its
  * declarations tell: those of the repositories it is given, of what a delete
  * of them cascades to, and those its steps build. A use case whose steps only
- * read raises none.
+ * read raises none, and neither does a repository with no action that writes.
  */
 function entitiesRaisedBy(command: AnyCommand): ReadonlySet<object> {
 	const found = new Set<object>();
@@ -586,7 +679,12 @@ function entitiesRaisedBy(command: AnyCommand): ReadonlySet<object> {
 		}
 		for (const dependency of Object.values(UseCase.dependencies)) {
 			if (isUseCaseClass(dependency)) visit(dependency);
-			else if (!reads && isRepository(dependency)) add(findState(dependency));
+			else if (!reads && isRepository(dependency)) {
+				const state = findState(dependency);
+				if (state?.actions.some((name) => WRITING_ACTIONS.includes(name))) {
+					add(state);
+				}
+			}
 		}
 	};
 	for (const UseCase of Object.values(command.useCases)) {
@@ -607,38 +705,39 @@ export function subscribeCommand(
 	deliveries: object | undefined,
 ): void {
 	if (subscriptions === undefined || deliveries === undefined) return;
-	const { list, entities } = subscriptions;
-	const raised = entitiesRaisedBy(command);
+	const { list } = subscriptions;
+	const raised = [...entitiesRaisedBy(command)];
 	const heard = list.find(
-		({ declared, entity }) => declared && raised.has(entity),
+		({ declared, entity }) =>
+			declared && raised.some((one) => isKindOf(one, entity)),
 	);
 	if (heard !== undefined && !command.transaction) {
 		throw new InvalidApplicationDeclaration({
 			source,
 			details: {
-				reason: `The command "${command.commandName}" may raise "${heard.on}", which the subscription "${heard.name}" listens to: its delivery is stored in the transaction of the call, so the command needs transaction: true.`,
+				reason: `The command "${command.commandName}" may raise "${heard.on}", which the subscription "${heard.name}" listens to: its delivery is stored in the transaction of the call, so the command needs transaction: true. A use case that only reads can go to another command instead, with a repository that has no action that writes.`,
 			},
 		});
 	}
-	/** The registered class of `entity`: its own, or the closest one it extends. */
-	const classOf = (entity: object): object | undefined => {
-		let current: unknown = entity.constructor;
-		while (typeof current === "function" && !entities.has(current)) {
-			current = Object.getPrototypeOf(current);
-		}
-		return typeof current === "function" ? current : undefined;
-	};
+	const listeningTo = ({ name, entity }: EntityEvent) =>
+		list.filter(
+			(each) =>
+				each.event === name && isKindOf(entity.constructor, each.entity),
+		);
 	bindDeliveries(command, deliveries as DeliveryRepository);
 	bindSubscriptions(command, {
 		reached: heard !== undefined,
+		hears: (event) => listeningTo(event).length > 0,
 		draftsOf: (events, operation) =>
 			events.flatMap((event: EntityEvent) => {
-				const entity = classOf(event.entity);
-				const listening = list.filter(
-					(each) => each.event === event.name && each.entity === entity,
-				);
+				const listening = listeningTo(event);
 				if (listening.length === 0) return [];
-				const published = publishedOf(event, "", { command, operation });
+				const published = publishedOf(
+					event,
+					"",
+					{ command, operation },
+					collectedEntityOf(event),
+				);
 				return listening.map(({ name, on, queue }) => ({
 					kind: "subscription" as const,
 					queue,

@@ -542,12 +542,19 @@ function declareCommand<
 			// The services of the call, made once for every use case it runs.
 			const services = serviceFactoriesOf(UseCase) !== undefined;
 			const delivery = options?.[CurrentDeliveryKey];
+			const subscribed = subscriptionsOfCommand(command);
+			const storesEvent = !applies
+				? undefined
+				: inTransaction !== undefined
+					? () => true
+					: subscribed?.hears;
 			if (
 				!environmentsOfCall &&
 				!logger &&
 				!tracer &&
 				!services &&
 				!delivery &&
+				!storesEvent &&
 				!replacements
 			) {
 				return scope;
@@ -560,6 +567,7 @@ function declareCommand<
 				...(logger ? { logger } : {}),
 				...(tracer ? { tracer, ...(span ? { span } : {}) } : {}),
 				...(delivery ? { delivery } : {}),
+				...(storesEvent ? { storesEvent } : {}),
 				...(services
 					? {
 							services: new Map(),
@@ -814,41 +822,84 @@ function eventInfoOf(
 	};
 }
 
-/** Step 6: what the command does with the events of a call that succeeded. */
+/** What the steps after a call that succeeded read of it. */
+interface SucceededCall {
+	readonly operation: string;
+	readonly raised: readonly EntityEvent[];
+	readonly late: readonly DeliveryDraft[];
+	readonly context: unknown;
+	readonly env: () => Readonly<Record<string, unknown>>;
+	readonly logger: ILogger;
+}
+
+/**
+ * Step 6: stores the deliveries no transaction held, then applies the event
+ * policy. Each runs even when the other fails, and what failed is thrown.
+ */
 async function applyPolicy(
 	command: AnyCommand,
 	policy: CommandEvents,
 	onEventError: CommandEventErrorHandler | undefined,
-	call: {
-		readonly operation: string;
-		readonly raised: readonly EntityEvent[];
-		readonly late: readonly DeliveryDraft[];
-		readonly context: unknown;
-		readonly env: () => Readonly<Record<string, unknown>>;
-		readonly logger: ILogger;
-	},
+	call: SucceededCall,
 ): Promise<void> {
 	const { operation, raised, late } = call;
-	const source = `${command.commandName}.${operation}`;
-	// First, so that a handler that fails leaves the subscriptions stored.
-	if (late.length > 0) {
-		writeLog(call.logger, "warn", "subscription-not-atomic", {
-			command: source,
-			subscriptions: [...new Set(late.map(({ target }) => target))],
-		});
-		try {
-			await deliveriesIn(
-				boundDeliveries(command) as DeliveryRepository,
-				undefined,
-			).write(late);
-		} catch (cause) {
-			throw new CommandEventFailed({
-				source,
-				cause,
-				details: { operation, handled: 0, remaining: raised.length },
-			});
-		}
+	if (late.length === 0) {
+		return handleEvents(command, policy, onEventError, call);
 	}
+	const source = `${command.commandName}.${operation}`;
+	const subscriptions = [...new Set(late.map(({ target }) => target))];
+	writeLog(call.logger, "warn", "subscription-not-atomic", {
+		command: source,
+		subscriptions,
+	});
+	let failure: { readonly cause: unknown } | undefined;
+	// First, so that a handler that fails leaves the subscriptions stored.
+	try {
+		await deliveriesIn(
+			boundDeliveries(command) as DeliveryRepository,
+			undefined,
+		).write(late);
+	} catch (cause) {
+		failure = { cause };
+	}
+	if (failure === undefined) {
+		return handleEvents(command, policy, onEventError, call);
+	}
+	let { cause } = failure;
+	let handled = policy === "manual" ? 0 : raised.length;
+	let remaining = raised.length - handled;
+	try {
+		await handleEvents(command, policy, onEventError, call);
+	} catch (error) {
+		cause = new AggregateError(
+			[cause, error],
+			"The deliveries could not be stored, and the event policy failed.",
+		);
+		({ handled, remaining } = (
+			error as {
+				readonly details: {
+					readonly handled: number;
+					readonly remaining: number;
+				};
+			}
+		).details);
+	}
+	throw new CommandEventFailed({
+		source,
+		cause,
+		details: { operation, handled, remaining, subscriptions },
+	});
+}
+
+/** What the event policy of the command does with the events of a call; fails with `CommandEventFailed`. */
+async function handleEvents(
+	command: AnyCommand,
+	policy: CommandEvents,
+	onEventError: CommandEventErrorHandler | undefined,
+	call: SucceededCall,
+): Promise<void> {
+	const { operation, raised } = call;
+	const source = `${command.commandName}.${operation}`;
 	if (policy === "manual") return;
 	const info = eventInfoOf(command, call);
 	if (typeof policy === "function") {

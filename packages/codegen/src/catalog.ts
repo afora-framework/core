@@ -540,6 +540,23 @@ export function scalarPluginKeys(name: string): readonly string[] {
 	});
 }
 
+/** The keys the Std record plugin `name` adds that a value may lack (the `publishedAt` of `publishable`). */
+export function optionalPluginKeys(name: string): readonly string[] {
+	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
+	if (!plugin) return [];
+	const { properties } = (
+		plugin.record as unknown as {
+			readonly blueprint: { readonly properties: Record<string, unknown> };
+		}
+	).blueprint;
+	return Object.keys(properties).filter((key) => {
+		const property = properties[key] as
+			| (RuntimeProperty & { readonly optional?: boolean })
+			| undefined;
+		return property?.type?.optional === true || property?.optional === true;
+	});
+}
+
 /**
  * The type of each key the Std record plugin `name` adds, as a field would
  * name it (`email`, `dateTime`, `string[]`), for a diagram; a key whose

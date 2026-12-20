@@ -82,7 +82,11 @@ Nothing runs until `app.deliveries.start()` or `drain()` is called ([Running the
 
 **The name is stored.** `confirmOnPaid` is written in each delivery, and shown in the log and the trace. Rename it only when none of its deliveries is waiting: a process that does not know the name puts them off and logs `delivery-unknown-target`.
 
-**What `$event` gives** is the entity as `toJSON` gave it when the event was raised, and not as it is when the operation runs. A path goes into records and lists (`$event.address.city`, `$event.lines.0.sku`). A text that starts with `$` is written `{ literal: "$5 off" }`.
+**What `$event` gives** is the entity, as `toJSON` gives it, as the repository call that collected the event left it: the state that call stored, and not what the use case changed afterwards or what it is when the operation runs. Two events collected by one call carry the same state, even when the entity changed between them. An event raised after the last write, on an entity the use case returns, carries the entity as it is returned.
+
+A path goes into records and lists (`$event.address.city`, `$event.lines.0.sku`). A text that starts with `$` is written `{ literal: "$5 off" }`.
+
+**A value the event may not have** (an optional key, an item of a list, `updatedAt`) can only fill an optional key. For a required one, take a key the entity always has, or let the operation read the entity by its id.
 
 **A sensitive value is refused**, and so is a record or a list that holds one: the event carries it masked. Give the operation the id and let it read the entity.
 
@@ -111,6 +115,8 @@ export class SendReceipt extends useCaseOf({
 
 When it fails, it is tried again with a growing wait, and kept as dead after 10 attempts ([Failing](deliveries.md#failing)). The call that raised the event has already committed and does not fail with it. An event that no longer fits the input or the context, as after a deploy that changed them, is dead at once, with the keys that do not fit in `lastError` and not their values.
 
+The events of a class that extends the entity reach its subscriptions too: `Payment.paid` also hears a `CardPayment extends Payment`, as a publisher does. A subscription to `CardPayment.paid` hears only that class.
+
 Each subscription to an event has a delivery of its own, so one that fails does not run the others again. The events of one call reach a subscription in the order they were raised; those of different calls have no order between them.
 
 What the operation raises may start other subscriptions, as long as its command has a transaction too.
@@ -123,17 +129,17 @@ What the operation raises may start other subscriptions, as long as its command 
 | ------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
 | An entity or a command that is not registered                                                                | `UnregisteredApplicationReference` |
 | An operation the command does not have, a key or a constant that does not fit, a required key nobody gives   | `InvalidApplicationDeclaration`    |
-| A `$event` key the entity does not have, or a sensitive one                                                  | `InvalidApplicationDeclaration`    |
+| A `$event` key the entity does not have, a sensitive one, or one it may lack for a required key              | `InvalidApplicationDeclaration`    |
 | No `delivery`                                                                                                | `InvalidApplicationDeclaration`    |
 | A command that may raise the event, without `transaction: true`                                              | `InvalidApplicationDeclaration`    |
 | Operations made of steps that always start one another                                                       | `InvalidApplicationDeclaration`    |
 | Two applications that declare different subscriptions with one name                                          | `ApplicationConflict`              |
 
-A command may raise an event when one of its use cases is given a repository of the entity, deletes it by cascade or builds it in a step. A use case whose steps only read does not count. One written by hand does, whatever it does with the repository: put it in another command, or give the command a transaction.
+A command may raise an event when one of its use cases is given a repository of the entity that has an action that writes (`create`, `update`, `delete`, `restore`, `increment`), deletes the entity by cascade or builds it in a step. A use case whose steps only read does not count, and neither do the standard `get` and `list`. One written by hand counts, whatever it does with such a repository: when it only reads, put it in another command, with a repository that has no action that writes, or give the command a transaction.
 
-The entity says which events it raises in `onCreate`, `onUpdate`, `onDelete` and `emits`. One raised by a method and named in none of them escapes the check. In a command without a transaction, it is stored after the commit, with the warning `subscription-not-atomic`, and a crash between the two loses it: name it in [`emits`](entities.md). `app.start()` also warns of a subscription to such an event (`subscription-event-undeclared`), as it may be a misspelled one that never runs.
+The entity says which events it raises in `onCreate`, `onUpdate`, `onDelete` and `emits`. One raised by a method and named in none of them escapes the check. In a command without a transaction, it is stored after the commit, with the warning `subscription-not-atomic`, and a crash between the two loses it: name it in [`emits`](entities.md). When storing it fails there, the event policy of the command still runs, and `run` then throws `CommandEventFailed` with the names in `details.subscriptions`; the change is saved. `app.start()` also warns of a subscription to such an event (`subscription-event-undeclared`), as it may be a misspelled one that never runs.
 
-`execute` of a command gives its events to the caller and runs nothing after the call, so it stores nothing for subscriptions.
+`execute` of a command gives its events to the caller and runs nothing after the call, so it stores nothing for subscriptions. Neither does `app.run(UseCase, input)`, which runs no command: raise the event through `app.commands`.
 
 `@afora/dynamodb` has no transactions, so subscriptions do not run on it.
 

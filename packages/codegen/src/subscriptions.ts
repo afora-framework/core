@@ -1,3 +1,4 @@
+import { optionalPluginKeys } from "./catalog";
 import { checkSameProvider, declaresDelivery } from "./delivery";
 import { eventEntriesOf, eventListsOf } from "./entity-events";
 import {
@@ -19,6 +20,7 @@ import {
 	PRIMITIVE_SCHEMAS,
 	parseReference,
 	sensitiveKeysOf,
+	WRITE_ACTIONS,
 	walkValue,
 } from "./use-case";
 
@@ -28,6 +30,10 @@ type Path = readonly (string | number)[];
 const KEYS = ["on", "run", "input", "context", "queue"];
 /** The steps that raise no event: a `call` is read in the use case it calls. */
 const READING_STEPS = ["find", "ensure", "return", "call"];
+/** The standard use cases whose steps only read. */
+const READING_USE_CASES = ["get", "list"];
+/** The identity keys an entity may lack: only a change, or a delete, sets them. */
+const LATE_IDENTITY = ["updatedAt", "deletedAt"];
 /** The steps that cannot stop a use case by a rule of its own. */
 const CERTAIN_STEPS = ["find", "build", "change", "create", "update", "return"];
 
@@ -118,11 +124,24 @@ const useCaseOf = (
 interface Place {
 	readonly field: Field | undefined;
 	readonly masked: boolean;
+	/** Whether a value may have nothing there. */
+	readonly absent: boolean;
 	/** One item of a list, whose `field` is that of the list. */
 	readonly item?: boolean;
 }
 
 type Fields = Readonly<Record<string, Field>>;
+
+/** A place about which only that it exists is known. */
+const UNKNOWN: Place = { field: undefined, masked: false, absent: false };
+
+/** The places of `each`, absent too where one of them has none. */
+function joined(each: readonly (readonly Place[])[]): readonly Place[] {
+	const places = each.flat();
+	return each.every(({ length }) => length > 0)
+		? places
+		: places.map((place) => ({ ...place, absent: true }));
+}
 
 /** The place of `segment` in an object of `fields`; `followed` are keys of no known field. */
 function placeIn(
@@ -131,6 +150,7 @@ function placeIn(
 	scope: Scope,
 	followed: readonly string[] = [],
 	sensitive: ReadonlySet<string> = new Set(),
+	late: readonly string[] = [],
 ): readonly Place[] {
 	const field = Object.hasOwn(fields, segment) ? fields[segment] : undefined;
 	if (field === undefined && !followed.includes(segment)) return [];
@@ -140,6 +160,8 @@ function placeIn(
 			masked:
 				sensitive.has(segment) ||
 				(field !== undefined && flagOf(field, "sensitive", scope)),
+			absent:
+				field === undefined ? late.includes(segment) : isOptional(field, scope),
 		},
 	];
 }
@@ -153,6 +175,14 @@ const placeInDecl = (decl: Decl, segment: string, scope: Scope) =>
 				scope,
 				followedKeysOf(decl),
 				sensitiveKeysOf(decl, scope),
+				[
+					...(decl.kind === "entity" ? LATE_IDENTITY : []),
+					...(Array.isArray(decl.spec.plugins)
+						? decl.spec.plugins.flatMap((name) =>
+								optionalPluginKeys(String(name)),
+							)
+						: []),
+				],
 			)
 		: placeIn(fieldsOfDecl(decl) ?? {}, segment, scope);
 
@@ -163,9 +193,12 @@ function placesIn(
 	scope: Scope,
 ): readonly Place[] {
 	// An identity key, or one of a plugin: what it holds is not known here.
-	if (field === undefined) return [{ field, masked: false }];
+	if (field === undefined) return [UNKNOWN];
 	if (field.list !== undefined && item !== true) {
-		return /^\d+$/.test(segment) ? [{ field, masked: false, item: true }] : [];
+		// How many items a list has is only known when it arrives.
+		return /^\d+$/.test(segment)
+			? [{ field, masked: false, absent: true, item: true }]
+			: [];
 	}
 	switch (field.kind) {
 		case "inline":
@@ -173,18 +206,22 @@ function placesIn(
 		case "variant":
 			// Which variant a value is, is only known when it arrives.
 			return segment === field.key
-				? [{ field: undefined, masked: false }]
-				: Object.values(field.variants).flatMap((target) => {
-						if ("fields" in target) {
-							return placeIn(target.fields, segment, scope);
-						}
-						const decl = scope.decls.get(target.type);
-						return decl === undefined ? [] : placeInDecl(decl, segment, scope);
-					});
+				? [UNKNOWN]
+				: joined(
+						Object.values(field.variants).map((target) => {
+							if ("fields" in target) {
+								return placeIn(target.fields, segment, scope);
+							}
+							const decl = scope.decls.get(target.type);
+							return decl === undefined
+								? []
+								: placeInDecl(decl, segment, scope);
+						}),
+					);
 		case "money":
 			return typeof field.currency !== "string" &&
 				["amount", "currency"].includes(segment)
-				? [{ field: undefined, masked: false }]
+				? [UNKNOWN]
 				: [];
 		case "enum":
 		case "file":
@@ -198,10 +235,21 @@ function placesIn(
 			return root?.kind === "enum" ||
 				(root?.kind === "std" && PRIMITIVE_SCHEMAS.has(root.info.schemaType))
 				? []
-				: [{ field: undefined, masked: false }];
+				: [UNKNOWN];
 		}
 	}
 }
+
+/** What `segment` of a value at one of `places` may hold. */
+const follow = (places: readonly Place[], segment: string, scope: Scope) =>
+	joined(
+		places.map((place) =>
+			placesIn(place, segment, scope).map((found) => ({
+				...found,
+				absent: found.absent || place.absent,
+			})),
+		),
+	);
 
 /** Whether a value of `field` holds, at any depth, something that arrives masked. */
 function holdsMasked(
@@ -267,7 +315,7 @@ function checkReferences(
 			let at = first;
 			for (const segment of rest) {
 				if (places.length === 0 || places.some(({ masked }) => masked)) break;
-				places = places.flatMap((place) => placesIn(place, segment, scope));
+				places = follow(places, segment, scope);
 				at = segment;
 			}
 			if (places.length === 0) {
@@ -301,6 +349,75 @@ function checkReferences(
 				),
 			),
 	);
+}
+
+/** The fields of the object `value` is, when `field` takes one whose keys are known. */
+function fieldsFor(
+	field: Field | undefined,
+	value: Json,
+	scope: Scope,
+): Fields | undefined {
+	const ofType = (type: string): Fields | undefined => {
+		const decl = scope.decls.get(type);
+		return decl === undefined || decl.kind === "property"
+			? undefined
+			: (fieldsOfDecl(decl) ?? undefined);
+	};
+	if (field?.kind === "inline") return field.fields;
+	if (field?.kind === "type") return ofType(field.type);
+	if (field?.kind !== "variant") return undefined;
+	const name = value[field.key];
+	if (typeof name !== "string" || !Object.hasOwn(field.variants, name)) {
+		return undefined;
+	}
+	const target = field.variants[name] as NonNullable<
+		(typeof field.variants)[string]
+	>;
+	return "fields" in target ? target.fields : ofType(target.type);
+}
+
+/** The first reference in `value` to something the event may lack, where `field` requires it. */
+function lackingIn(
+	value: unknown,
+	field: Field | undefined,
+	entity: Decl,
+	scope: Scope,
+	item = false,
+): string | undefined {
+	if (field === undefined) return undefined;
+	if (typeof value === "string") {
+		const reference = parseReference(value);
+		const [first, ...rest] = reference?.path ?? [];
+		if (reference?.root !== "event" || first === undefined) return undefined;
+		if (!item && isOptional(field, scope)) return undefined;
+		const places = rest.reduce(
+			(found, segment) => follow(found, segment, scope),
+			placeInDecl(entity, first, scope),
+		);
+		return places.some(({ absent }) => absent) ? value : undefined;
+	}
+	if (Array.isArray(value)) {
+		if (field.list === undefined || item) return undefined;
+		for (const each of value) {
+			const found = lackingIn(each, field, entity, scope, true);
+			if (found !== undefined) return found;
+		}
+		return undefined;
+	}
+	if (
+		!isObject(value) ||
+		(Object.hasOwn(value, "literal") && Object.keys(value).length === 1) ||
+		(field.list !== undefined && !item)
+	) {
+		return undefined;
+	}
+	const fields = fieldsFor(field, value, scope) ?? {};
+	for (const [key, each] of Object.entries(value)) {
+		if (!Object.hasOwn(fields, key)) continue;
+		const found = lackingIn(each, fields[key], entity, scope);
+		if (found !== undefined) return found;
+	}
+	return undefined;
 }
 
 /** The fields of an `input` or `context` of a use case or a command, when they can be read. */
@@ -348,6 +465,20 @@ function checkMapping(
 					"unknown_key",
 					`"${key}" is not a key of the ${what} of "${spec.run}".`,
 					{ name: key, among: Object.keys(fields) },
+				),
+			);
+			continue;
+		}
+		const lacking =
+			entity === undefined
+				? undefined
+				: lackingIn(value, fields?.[key], entity, scope);
+		if (lacking !== undefined) {
+			issues.push(
+				issue(
+					[...path, key],
+					"invalid_subscription",
+					`"${spec.run}" requires this ${what}, and "${lacking}" is a value the event may not have: take a key it always has, read the value in the operation by the id of the entity, or make the key optional.`,
 				),
 			);
 		}
@@ -492,7 +623,7 @@ function checkSubscription(
  * The entities whose events a call of `command` may raise, as the core tells
  * them: those of the repositories it is given, of what a delete of them
  * cascades to, and those its steps build. A use case whose steps only read
- * raises none.
+ * raises none, and neither does a repository with no action that writes.
  */
 function entitiesRaisedBy(command: Decl, scope: Scope): ReadonlySet<string> {
 	const found = new Set<string>();
@@ -524,14 +655,23 @@ function entitiesRaisedBy(command: Decl, scope: Scope): ReadonlySet<string> {
 		const decl = typeof name === "string" ? scope.decls.get(name) : undefined;
 		if (decl === undefined || seen.has(decl.name)) return;
 		if (decl.kind === "repository") {
-			add(decl);
+			const { actions } = decl.spec;
+			if (
+				!Array.isArray(actions) ||
+				actions.some((action) => WRITE_ACTIONS.has(String(action)))
+			) {
+				add(decl);
+			}
 			return;
 		}
 		if (decl.kind !== "useCase") return;
 		seen.add(decl.name);
 		const { dependencies, repository, options } = decl.spec;
 		const steps = stepsOf(decl);
-		const reads = steps?.every(isStepOf(READING_STEPS)) === true;
+		const reads =
+			steps?.every(isStepOf(READING_STEPS)) === true ||
+			(isGeneric(decl.spec) &&
+				READING_USE_CASES.includes(String(decl.spec.generic)));
 		for (const step of steps ?? []) {
 			if (typeof step.build === "string") found.add(step.build);
 		}
@@ -620,7 +760,7 @@ function checkCommands(
 							? ["subscriptions", heard.name, "on"]
 							: ["extends"],
 					"subscription_requires_transaction",
-					`The command "${command.name}" may raise "${heard.spec.on}", which the subscription "${heard.name}" listens to and stores in the transaction of the call: set "transaction": true on the command.`,
+					`The command "${command.name}" may raise "${heard.spec.on}", which the subscription "${heard.name}" listens to and stores in the transaction of the call: set "transaction": true on the command. A use case that only reads can go to another command instead, with a repository that has no action that writes.`,
 				),
 			);
 		} else if (command.via === undefined) {

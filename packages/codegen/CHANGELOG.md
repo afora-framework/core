@@ -3,7 +3,7 @@
 ## Unreleased
 
 - `subscriptions` in `afora.json` (`{ "<name>": { "on", "run", "input"?, "context"?, "queue"? } }`, experimental): the operations that run when an event is raised. Validated, generated, extracted back and drawn in the diagram of events. New issue codes: `invalid_subscription`, `subscription_conflict`, `subscription_cycle`, `subscription_requires_transaction`, `unknown_event` and `unknown_operation`, and the warning `subscription_event_undeclared`. `SubscriptionSpec` is exported (#202).
-- A use case can name `CurrentDelivery` in its `dependencies` (#202).
+- A use case can name `CurrentDelivery` in its `dependencies`, so a service cannot take that name (`invalid_name`), as with `Logger` (#202).
 - `deriveSpec` and `checkSpec` give the note `use_case_not_served`: a use case that no command holds, when every output lists its `commands`, unless others call it and it has no `route` (#466).
 - `catalog().useCases` lists `errors` among the `options` of each (#466).
 

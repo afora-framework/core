@@ -1,4 +1,5 @@
 import type { CurrentDeliveryInfo } from "../delivery/current";
+import type { EntityEvent } from "../entity/event";
 import type { ILogger } from "../logger/logger";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import type { ITracer, ITraceSpan } from "../tracing/tracing";
@@ -45,6 +46,11 @@ export interface ExecutionScope {
 	readonly origin?: CallOrigin;
 	/** The delivery the call runs for, read by the `CurrentDelivery` dependency. */
 	readonly delivery?: CurrentDeliveryInfo;
+	/**
+	 * Whether the command will store an event: its entity is then kept as it
+	 * is when the event is collected. Absent when the command stores none.
+	 */
+	readonly storesEvent?: (event: EntityEvent) => boolean;
 	/**
 	 * What the `replace` of the call gives in place of each declaration, by
 	 * the declaration it replaces (see `replacementKeyOf`): every use case

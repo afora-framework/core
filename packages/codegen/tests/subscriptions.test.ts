@@ -309,13 +309,77 @@ describe("subscriptions in afora.json: validation", () => {
 	test("takes identity keys and items of a list, and suggests a close name (#202)", () => {
 		const valid = edit((c) => {
 			c.subscriptions.issueOnPaid.input.city = "$event.createdAt";
-			c.subscriptions.issueOnPaid.input.note = "$event.tags.0";
+			c.useCases.Issue.input.fields.tag = "text?";
+			c.subscriptions.issueOnPaid.input.tag = "$event.tags.0";
 		});
 		expect(validateSpec(valid)).toEqual([]);
 		const [found] = validateSpec(
 			edit((c) => (c.subscriptions.issueOnPaid.on = "Payment.pad")),
 		);
 		expect(found?.suggestion).toBe("paid");
+	});
+
+	test("refuses a value the event may not have, for a required key (#202)", () => {
+		for (const text of [
+			"$event.memo",
+			"$event.address.floor",
+			"$event.tags.0",
+			"$event.updatedAt",
+		]) {
+			const spec = (change: (c: Any) => void) =>
+				edit((c) => {
+					c.entities.Payment.fields.memo = "text?";
+					c.records.Address.fields.floor = "text?";
+					c.useCases.Issue.input.fields.extra = "text?";
+					c.useCases.Issue.input.fields.list = "text[]?";
+					change(c.subscriptions.issueOnPaid);
+				});
+			expect(codes(spec((s) => (s.input.city = text)))).toEqual([
+				"invalid_subscription@subscriptions.issueOnPaid.input.city",
+			]);
+			expect(codes(spec((s) => (s.context.shopId = text)))).toEqual([
+				"invalid_subscription@subscriptions.issueOnPaid.context.shopId",
+			]);
+			expect(codes(spec((s) => (s.input.list = [text])))).toEqual([
+				"invalid_subscription@subscriptions.issueOnPaid.input.list",
+			]);
+			expect(codes(spec((s) => (s.input.extra = text)))).toEqual([]);
+		}
+	});
+
+	test("a command that only reads needs no transaction (#202)", () => {
+		const of = (useCase: object, actions?: string[]) =>
+			codes(
+				edit((c) => {
+					c.repositories.Found = {
+						entity: "Payment",
+						...(actions === undefined ? {} : { actions }),
+					};
+					c.useCases.GetPayment = useCase;
+				}),
+			);
+		const code = {
+			input: { fields: {} },
+			response: { fields: { ok: "boolean" } },
+			dependencies: { payments: "Found" },
+			implementation: { import: "../look#Look" },
+		};
+		const refused = ["subscription_requires_transaction@commands.Office"];
+		expect(of(code, ["findById", "findManyByCard", "count"])).toEqual([]);
+		expect(of(code, ["findById", "update"])).toEqual(refused);
+		expect(of({ generic: "get", repository: "Payments" }, ["count"])).toEqual(
+			[],
+		);
+		expect(
+			of({ generic: "create", repository: "Payments" }, ["count"]),
+		).toEqual(refused);
+	});
+
+	test("a service cannot take the name CurrentDelivery (#202)", () => {
+		const spec = edit((c) => {
+			c.services = { CurrentDelivery: { import: "../services#current" } };
+		});
+		expect(codes(spec)).toEqual(["invalid_name@services.CurrentDelivery"]);
 	});
 
 	test("an operation of a standard use case is left to the application (#202)", () => {

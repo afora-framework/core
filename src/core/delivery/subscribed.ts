@@ -11,6 +11,8 @@ export interface CommandSubscriptions {
 	 * declarations tell: its transaction then has to hold the deliveries.
 	 */
 	readonly reached: boolean;
+	/** Whether a subscription listens to `event`. */
+	hears(event: EntityEvent): boolean;
 	/** The deliveries of `events`, raised by a call of `operation`: one for each subscription to each. */
 	draftsOf(
 		events: readonly EntityEvent[],

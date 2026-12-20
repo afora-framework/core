@@ -20,6 +20,7 @@ import {
 } from "../delivery/current";
 import { isEntity } from "../entity/entity";
 import type { EntityEvent } from "../entity/event";
+import { keepEventStates } from "../entity/event-state";
 import {
 	type AnyEnvironment,
 	type EnvironmentValue,
@@ -575,18 +576,33 @@ function invalidValue(
 	});
 }
 
-/** Drains entities by their declared shape, without serialization or snapshots. */
+/**
+ * Takes the events of `entity`. When the command will store one, the entity
+ * is kept as it is now, since it may change before the call ends.
+ */
+function takeEvents(
+	entity: { pullEvents(): EntityEvent[] },
+	{ events, scope }: ExecutionState,
+): void {
+	const pulled = entity.pullEvents();
+	if (scope?.storesEvent !== undefined) {
+		keepEventStates(pulled, scope.storesEvent);
+	}
+	events.push(...pulled);
+}
+
+/** Drains entities by their declared shape. */
 function collectEvents(
 	blueprint: AnyUseCaseResponse,
 	value: unknown,
-	events: EntityEvent[],
+	state: ExecutionState,
 ): void {
 	const visited = new WeakSet<object>();
 	const visit = (field: BlueprintField, current: unknown): void => {
 		if (typeof current !== "object" || current === null || visited.has(current))
 			return;
 		visited.add(current);
-		if (isEntity(current)) events.push(...current.pullEvents());
+		if (isEntity(current)) takeEvents(current, state);
 		if (isBlueprintList(field)) {
 			for (const item of current as unknown[]) visit(field.item, item);
 			return;
@@ -615,12 +631,10 @@ function collectEvents(
 function pullEntities(
 	value: unknown,
 	Entity: abstract new (...args: never[]) => object,
-	events: EntityEvent[],
+	state: ExecutionState,
 ): void {
 	for (const item of Array.isArray(value) ? value : [value]) {
-		if (isEntity(item) && item instanceof Entity) {
-			events.push(...item.pullEvents());
-		}
+		if (isEntity(item) && item instanceof Entity) takeEvents(item, state);
 	}
 }
 
@@ -846,8 +860,8 @@ function bindRepository(
 				useCase: source,
 				ms: elapsed(started),
 			});
-			for (const arg of args) pullEntities(arg, Entity, state.events);
-			pullEntities(result, Entity, state.events);
+			for (const arg of args) pullEntities(arg, Entity, state);
+			pullEntities(result, Entity, state);
 			return result;
 		};
 		calls[name] = call;
@@ -1399,7 +1413,7 @@ export abstract class AbstractUseCase<
 						);
 						if (output.issues)
 							invalidValue(output.issues, childSource, "response");
-						collectEvents(Child.response, output.value, state.events);
+						collectEvents(Child.response, output.value, state);
 						return output.value;
 					};
 				}
@@ -1436,7 +1450,7 @@ export abstract class AbstractUseCase<
 				const { status, body } = takeStatus(returned);
 				const parsed = parseResponse(declaration.response, body);
 				if (parsed.issues) invalidValue(parsed.issues, source, "response");
-				collectEvents(declaration.response, parsed.value, state.events);
+				collectEvents(declaration.response, parsed.value, state);
 				writeLog(loggerOfCall(state), "debug", "use-case", {
 					useCase: source,
 					outcome: "ok",
