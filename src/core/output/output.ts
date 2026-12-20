@@ -1,6 +1,7 @@
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { Kind } from "../symbols/kind";
+import { useCaseOriginOf } from "../use-case/plugin";
 import { respondedWith } from "../use-case/response";
 import { type CheckedTenant, OriginKey, StatusKey } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
@@ -216,6 +217,11 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
+			// Not a class that extends it with an input of its own.
+			...(useCaseOriginOf(UseCase)?.versioned &&
+			Object.hasOwn(UseCase.blueprint.properties, "version")
+				? { versioned: true }
+				: {}),
 			meta: Object.freeze({}),
 			invoke: guard
 				? async (input: unknown, options?: OperationCallOptions) => {

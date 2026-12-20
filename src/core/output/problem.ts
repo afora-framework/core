@@ -1,6 +1,7 @@
 import { Exception, errorMessageOf } from "../exception/exception";
 import { MAX_ISSUES } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
+import { currentOf } from "../repository/current";
 import { responseJsonOf } from "../use-case/response";
 import { takeStatus } from "../use-case/status";
 import { isDeclaredError, isInternalError, raisedOf } from "./status";
@@ -20,7 +21,8 @@ const INTERNAL = "Internal error.";
  * `operation.errors`, except afora's internal ones), so internal messages do not leak.
  * An internal exception (`InvalidUseCaseResponse`, `InvalidUseCaseStep`, ...)
  * is masked and has no `issues` at any status, even one `statuses` chose,
- * unless `debug` is set.
+ * unless `debug` is set. `current` is the stored entity, masked, when the
+ * call expected another version of it.
  */
 export function problemOf(error: unknown, options: ProblemOptions): Problem {
 	const { status, debug = false, statuses, operation } = options;
@@ -39,6 +41,10 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 					message: issue.message,
 				}))
 			: undefined;
+	const current =
+		raised && !masked && status < 500 && options.current !== false
+			? currentOf(raised)
+			: undefined;
 	return {
 		type: `urn:afora:exception:${title}`,
 		title,
@@ -50,6 +56,7 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 				: message,
 		...(raised ? { layer: raised.layer } : {}),
 		...(issues ? { issues } : {}),
+		...(current ? { current: outputValueOf(current) } : {}),
 		...(debug
 			? {
 					trace: exception

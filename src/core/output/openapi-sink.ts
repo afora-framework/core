@@ -24,6 +24,7 @@ import {
 	statusesIssue,
 } from "../use-case/route";
 import type { RouteCookie } from "../use-case/types/route.interface";
+import { etagKeyOf } from "./etag";
 import { InvalidOutputStage } from "./exceptions";
 import { fileKeysOf } from "./form";
 import { PROBLEM_MEDIA_TYPE } from "./problem";
@@ -745,7 +746,8 @@ function collectRecords(
 	for (const field of Object.values(properties)) visit(field);
 }
 
-function problemSchema(): OpenAPISchema {
+/** The problem document; `versioned` when an operation can answer the entity of a conflict. */
+function problemSchema(versioned: boolean): OpenAPISchema {
 	return {
 		type: "object",
 		properties: {
@@ -769,6 +771,15 @@ function problemSchema(): OpenAPISchema {
 					required: ["path", "code", "message"],
 				},
 			},
+			...(versioned
+				? {
+						current: {
+							type: "object",
+							description:
+								"The entity as stored now, when the call expected another version of it.",
+						},
+					}
+				: {}),
 			trace: { type: "string" },
 		},
 		required: ["type", "title", "status", "detail"],
@@ -837,6 +848,7 @@ function responsesOf(
 		names.set(401, []);
 		if ((access.scopes?.length ?? 0) > 0 || access.owner) names.set(403, []);
 	}
+	if (operation.versioned) names.set(409, []);
 	if (operation.idempotent) {
 		names.set(409, []);
 		names.set(422, []);
@@ -863,6 +875,13 @@ function responsesOf(
 			}
 		: {};
 	const successHeaders: Obj = { ...idHeaders };
+	if (etagKeyOf(operation.response) !== undefined) {
+		successHeaders.ETag = {
+			description:
+				"The version of the entity, which If-Match takes to change it.",
+			schema: { type: "string" },
+		};
+	}
 	const setCookies = Object.values(route.setCookies);
 	if (setCookies.length > 0) {
 		successHeaders["set-cookie"] = {
@@ -940,6 +959,16 @@ const IDEMPOTENCY_PARAMETER = {
 	description:
 		"A new key for each call, such as a UUID. A call repeated with the same key and input gets the first answer, without running again.",
 	schema: { type: "string", minLength: 1, maxLength: 255 },
+} as const;
+
+/** The header of a `versioned` operation. */
+const IF_MATCH_PARAMETER = {
+	name: "If-Match",
+	in: "header",
+	required: false,
+	description:
+		'The version the stored entity must have, as its ETag gives it ("3"). The same as the input version: another one stored is a 409.',
+	schema: { type: "string" },
 } as const;
 
 function queryParametersOf(
@@ -1066,7 +1095,9 @@ export const openapi = sinkOf<OpenAPIDocument, OpenAPISinkOptions>({
 		const components: Record<string, OpenAPISchema> = {};
 		for (const name of classes.keys())
 			components[name] = schemas[name] as OpenAPISchema;
-		components.Problem = problemSchema();
+		components.Problem = problemSchema(
+			operations.some((operation) => operation.versioned === true),
+		);
 
 		for (const operation of operations) {
 			const route = routes.get(operation.id) as OperationRoute;
@@ -1127,6 +1158,7 @@ export const openapi = sinkOf<OpenAPIDocument, OpenAPISinkOptions>({
 					: queryParametersOf(operation, input)),
 				...placed(route.requestHeaders, "header"),
 				...(operation.idempotent ? [IDEMPOTENCY_PARAMETER] : []),
+				...(operation.versioned ? [IF_MATCH_PARAMETER] : []),
 				...placed(route.cookies, "cookie"),
 			];
 			const explicit = security?.operations?.[operation.id];

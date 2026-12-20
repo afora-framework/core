@@ -15,6 +15,7 @@ import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
 import { coerceTextValues } from "./coerce";
 import { contractsDocumentFrom, DEFAULT_CONTRACTS_PATH } from "./contracts";
+import { etagKeyOf, etagOf, ifMatchOf } from "./etag";
 import {
 	InvalidOutputStage,
 	InvalidWebhookSignature,
@@ -426,6 +427,8 @@ function tokenCheckOf(
  *   it is a 401.
  * - The header `Idempotency-Key` of an `idempotent` operation is the key of
  *   the call: a repeat gets the stored answer.
+ * - `If-Match` of a `versioned` operation is the `version` of its input, and
+ *   an answer that is one versioned entity has its version as `ETag`.
  * - Success is the route status with the response as JSON (sensitive values
  *   masked by `toJSON`), or no body for `204`, plus the `responses` headers.
  *   A use case that returns `withStatus(status, body)` sends the body with
@@ -525,6 +528,8 @@ export function compileRoutes(
 				debug,
 				statuses: output.statuses,
 				operation,
+				// A route that answers nothing does not show the entity either.
+				current: !(operation && routes.get(operation.id)?.status === 204),
 			}),
 			status,
 			request,
@@ -571,6 +576,15 @@ export function compileRoutes(
 
 		const readsCookies = cookieKeys.length > 0;
 		const authenticates = guarded && authenticator !== undefined;
+		// A route that reads the header into a key of its own keeps it.
+		const matches =
+			operation.versioned === true &&
+			!headerKeys.some(([, name]) => name.toLowerCase() === "if-match");
+		const etagKey = Object.keys(route.headers).some(
+			(name) => name.toLowerCase() === "etag",
+		)
+			? undefined
+			: etagKeyOf(operation.response);
 		const hasContext = operation.context !== undefined;
 		// An input with a file is read from a multipart body when one is sent.
 		const takesFiles = body && fileKeysOf(operation.input).length > 0;
@@ -756,6 +770,31 @@ export function compileRoutes(
 					input = { ...rest, ...coerceTextValues(operation.input, texts) };
 				}
 
+				const tag = matches ? request.header("if-match") : undefined;
+				if (tag !== undefined && isObject(input)) {
+					const version = ifMatchOf(tag);
+					const given = input.version;
+					if (
+						version === null ||
+						(version !== undefined && given !== undefined && given !== version)
+					) {
+						return problem(
+							{
+								type: "urn:afora:exception:InvalidIfMatch",
+								title: "InvalidIfMatch",
+								status: 400,
+								detail:
+									version === null
+										? 'If-Match takes one version, as ETag gives it ("3"), or *.'
+										: "If-Match and the version of the input differ.",
+							},
+							400,
+							request,
+						);
+					}
+					if (version !== undefined) input = { ...input, version };
+				}
+
 				let call: OperationCallOptions | undefined;
 				if (hasContext) {
 					const raw: Record<string, string | undefined> = {};
@@ -802,7 +841,12 @@ export function compileRoutes(
 					}
 					sent = chosen;
 				}
-				const headers = sent === status ? successHeaders : jsonHeaders;
+				const etag =
+					etagKey !== undefined && sent < 300
+						? etagOf(etagKey, response)
+						: undefined;
+				const base = sent === status ? successHeaders : jsonHeaders;
+				const headers = etag === undefined ? base : { ...base, etag };
 				if (setCookies.length === 0) {
 					return {
 						status: sent,

@@ -567,6 +567,16 @@ type UpdateInput<Repository> = {
 		: Optional<Props<Repository>[Key]>;
 };
 
+/** The version the stored entity must have, optional, in the input of what changes a versioned entity. */
+type Expected<Repository> =
+	EntityOf<Repository> extends {
+		readonly blueprint: {
+			readonly properties: { readonly version: typeof EntityVersion };
+		};
+	}
+		? { readonly version: OptionalProperty<typeof Integer> }
+		: unknown;
+
 type EntityUseCase<
 	Repository extends AnyRepository,
 	Options,
@@ -665,14 +675,19 @@ export type UpdateMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			UpdateInput<Repository>,
+			UpdateInput<Repository> & Expected<Repository>,
 			never,
 			None,
 			Owner,
 			Dependencies,
 			true
 		>,
-) => EntityUseCase<Repository, Options, UpdateInput<Repository>, Dependencies>;
+) => EntityUseCase<
+	Repository,
+	Options,
+	UpdateInput<Repository> & Expected<Repository>,
+	Dependencies
+>;
 
 /** `delete`: for a repository with `findById` and `delete`. */
 export type DeleteMaker = <
@@ -685,14 +700,19 @@ export type DeleteMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			ById<Repository>,
+			ById<Repository> & Expected<Repository>,
 			never,
 			None,
 			Owner,
 			Dependencies,
 			true
 		>,
-) => EntityUseCase<Repository, Options, ById<Repository>, Dependencies>;
+) => EntityUseCase<
+	Repository,
+	Options,
+	ById<Repository> & Expected<Repository>,
+	Dependencies
+>;
 
 /**
  * `restore`: for a repository with soft deletion and the `restore` action;
@@ -708,14 +728,19 @@ export type RestoreMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			ById<Repository>,
+			ById<Repository> & Expected<Repository>,
 			never,
 			None,
 			Owner,
 			Dependencies,
 			false
 		>,
-) => EntityUseCase<Repository, Options, ById<Repository>, Dependencies>;
+) => EntityUseCase<
+	Repository,
+	Options,
+	ById<Repository> & Expected<Repository>,
+	Dependencies
+>;
 
 /** `publish` and `unpublish`: for a publishable entity. */
 export type PublishMaker = <
@@ -1029,8 +1054,16 @@ export interface ResourceUseCases<Repository extends AnyRepository> {
 		},
 		{ readonly repository: Repository }
 	>;
-	readonly update: EntityUseCase<Repository, None, UpdateInput<Repository>>;
-	readonly delete: EntityUseCase<Repository, None, ById<Repository>>;
+	readonly update: EntityUseCase<
+		Repository,
+		None,
+		UpdateInput<Repository> & Expected<Repository>
+	>;
+	readonly delete: EntityUseCase<
+		Repository,
+		None,
+		ById<Repository> & Expected<Repository>
+	>;
 }
 
 /** The options of `resourceOf`. */

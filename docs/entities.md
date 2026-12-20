@@ -346,7 +346,7 @@ class Doc extends entityOf(
 new Doc({ title: "Draft" }).version; // 1
 ```
 
-The repository uses it for optimistic concurrency: `update` (and a soft `delete`, `restore` and `increment`) writes only when the stored version is the one the entity was read with, and bumps it; otherwise it throws `RepositoryConcurrencyConflict` (409). See [Repositories](repositories.md) (Concurrency). The standard use cases leave `version` out of their inputs, as any identity key, and `app.describe()` marks the entity `versioned: true`.
+The repository uses it for optimistic concurrency: `update` (and a soft `delete`, `restore` and `increment`) writes only when the stored version is the one the entity was read with, and bumps it; otherwise it throws `RepositoryConcurrencyConflict` (409). See [Repositories](repositories.md) (Concurrency). No standard use case changes `version`; `update`, `delete` and `restore` take the one they [expect](std-use-cases.md#the-version-a-change-expects), and `app.describe()` marks the entity `versioned: true`.
 
 ### Turning versioned on for stored rows
 

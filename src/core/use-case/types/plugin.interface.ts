@@ -101,6 +101,11 @@ export interface UseCaseCompilation
 	 * reads, for `describe()` to say; it is no setting of `useCaseOf`.
 	 */
 	readonly index?: string;
+	/**
+	 * The input has an optional `version`, which the stored entity must have:
+	 * an HTTP sink reads it from `If-Match` too. It is no setting of `useCaseOf`.
+	 */
+	readonly versioned?: boolean;
 }
 
 /**
@@ -175,6 +180,8 @@ export interface UseCaseOriginInfo {
 	readonly options: Readonly<Record<string, unknown>>;
 	/** The declared index that serves what the use case reads, when the plugin says one does. */
 	readonly index?: string;
+	/** Present when its optional input `version` is the one the stored entity must have. */
+	readonly versioned?: true;
 }
 
 /** @internal */

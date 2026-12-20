@@ -46,6 +46,8 @@ export interface ContractProblem {
 	readonly detail?: string;
 	readonly layer?: string;
 	readonly issues?: readonly unknown[];
+	/** The entity as stored now, when the call expected another version of it. Not checked. */
+	readonly current?: unknown;
 	readonly trace?: string;
 }
 

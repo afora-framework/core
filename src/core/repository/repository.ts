@@ -46,6 +46,7 @@ import {
 	ScopeKey,
 	scopedProvider,
 } from "../use-case/scope";
+import { assertVersion } from "./current";
 import { decodeCursor, encodeCursor } from "./cursor";
 import {
 	InvalidRepositoryDeclaration,
@@ -1432,8 +1433,9 @@ const remove = writeAction(async (self, target: unknown) => {
 	return entity;
 });
 
-const restore = writeAction(async (self, target: unknown) => {
+const restore = writeAction(async (self, target: unknown, options: unknown) => {
 	const { context } = self;
+	const { version } = (options ?? {}) as { readonly version?: number };
 	const id = isIdValue(target)
 		? target
 		: storedIdOf(self, self.dataOf(target), "restore");
@@ -1443,6 +1445,9 @@ const restore = writeAction(async (self, target: unknown) => {
 			source: context.name,
 			details: { id },
 		});
+	}
+	if (version !== undefined) {
+		assertVersion(context.name, (await self.hydrate(data)) as object, version);
 	}
 	if (data.deletedAt === undefined) return self.hydrate(data);
 	// Written back in the current shape, as any write is.

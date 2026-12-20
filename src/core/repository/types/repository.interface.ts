@@ -174,11 +174,14 @@ export interface RepositoryDelete<Entity> {
 
 /**
  * `restore`: brings back a soft-deleted entity (or the one of the id) and
- * gives it, alive; only for a repository with `deletion: "soft"`.
+ * gives it, alive; only for a repository with `deletion: "soft"`. With
+ * `version`, for a versioned entity, only the one stored at that version:
+ * any other is a `RepositoryConcurrencyConflict`.
  */
 export interface RepositoryRestore<Entity> {
 	restore(
 		entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>,
+		options?: { readonly version?: number | undefined },
 	): Promise<EntityInstanceOf<Entity>>;
 }
 
