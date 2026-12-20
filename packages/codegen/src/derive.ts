@@ -6,6 +6,7 @@
  */
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
+import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { isImportObject } from "./provider";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
@@ -526,7 +527,9 @@ function isolates(
 	options: CodegenOptions,
 ): boolean {
 	// Its provider is the one of `delivery`, which may be another.
-	if (reachesDeliveries(useCases, scope)) return false;
+	if (reachesDeliveries(useCases, scope) || enqueuesJobs(useCases, scope)) {
+		return false;
+	}
 	const instances = new Map<string, unknown>();
 	for (const repository of repositoriesReached(useCases, scope)) {
 		if (!isOwn(repository)) return false;
@@ -554,25 +557,31 @@ function isolates(
 
 /**
  * The own use cases in no command, a contract aside: those an output with no
- * `commands` serves, and the `internal` ones, which others call and whose
- * `route` does not say that they are served too.
+ * `commands` serves, and the `internal` ones, which others call or a job runs,
+ * and whose `route` does not say that they are served too.
  */
-function useCasesToServe(scope: Scope): { served: Decl[]; internal: Decl[] } {
+function useCasesToServe(scope: Scope): {
+	served: Decl[];
+	internal: { readonly name: string; readonly why: string }[];
+} {
 	const useCases = declsOf(scope, "useCase");
 	const held = new Set(
 		declsOf(scope, "command").flatMap(({ spec }) => namesIn(spec.useCases)),
 	);
 	const called = new Set(useCases.flatMap(calledBy));
 	const served: Decl[] = [];
-	const internal: Decl[] = [];
+	const ofJobs = useCasesOfJobs(scope);
+	const internal: { name: string; why: string }[] = [];
 	for (const useCase of useCases) {
 		const { name, spec } = useCase;
 		if (!isOwn(useCase) || isContractUseCase(useCase) || held.has(name)) {
 			continue;
 		}
-		(called.has(name) && spec.route === undefined ? internal : served).push(
-			useCase,
-		);
+		if (spec.route !== undefined) served.push(useCase);
+		else if (called.has(name)) {
+			internal.push({ name, why: "called by another use case" });
+		} else if (ofJobs.has(name)) internal.push({ name, why: "run by a job" });
+		else served.push(useCase);
 	}
 	return { served, internal };
 }
@@ -623,11 +632,11 @@ function deriveCommands(
 		);
 	}
 
-	for (const { name } of internal) {
+	for (const { name, why } of internal) {
 		note(
 			["useCases", name],
 			"internal_use_case",
-			`"${name}" is called by another use case and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
+			`"${name}" is ${why} and has no "route", so it is not served. Give it a "route", or put it in a command, to serve it.`,
 		);
 	}
 	const entityOf = entityFinder(before);

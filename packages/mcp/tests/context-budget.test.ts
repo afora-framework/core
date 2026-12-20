@@ -73,7 +73,8 @@ const BUDGET = {
 		// id costs about 300 tokens, the page it stands for thousands.
 		// Lowered from 1_960: no table of pages, and an example without what is derived (#466).
 		// Raised from 1_850: an output that lists `commands` serves only those (#466).
-		"afora://spec/guide": 1_865,
+		// Raised from 1_865 with the keys queues and jobs (#486).
+		"afora://spec/guide": 1_870,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).
@@ -89,6 +90,7 @@ const BUDGET = {
 	// Lowered from 10_850 with the guide (#466).
 	// Raised from 10_735 with the guide and `errors` in the options of the catalog (#466).
 	// Raised from 10_790 with the kind `holds` in the catalog (#363).
+	// Raised from 10_820 with the keys queues and jobs (#486).
 	// Raised from 10_820 with afora_from_contract (#467).
 	firstCall: 11_050,
 	/** The tools, the instructions and the guide: the catalog read by section. */
@@ -98,6 +100,7 @@ const BUDGET = {
 	// Raised from 4_780 with `derived` of afora_spec_read (#466).
 	// Lowered from 4_810 with the guide (#466).
 	// Raised from 4_695 with the guide (#466).
+	// Raised from 4_710 with the keys queues and jobs (#486).
 	// Raised from 4_710 with afora_from_contract (#467).
 	leanCall: 4_940,
 	/** The lean call of a server started with `--app`. */
@@ -235,7 +238,8 @@ const SAMPLE_BUDGET = {
 		afora_spec_read: 120,
 		// The shape of the largest kind, and one of three pages a search finds (#466).
 		// Raised from 1_470 with `access.tenant` and the kind `holds` (#363).
-		'afora_schema {"kind":"useCase"}': 1_490,
+		// Raised from 1_490 with the step enqueue (#486).
+		'afora_schema {"kind":"useCase"}': 1_510,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
@@ -245,6 +249,7 @@ const SAMPLE_BUDGET = {
 	// Raised from 11_310 with `derived` of afora_spec_read (#466).
 	// Lowered from 11_335: the names and not the whole catalog (#466).
 	// Raised from 5_400 with both (#466).
+	// Raised from 5_455 with the keys queues and jobs (#486).
 	// Raised from 5_455 with afora_from_contract (#467).
 	leanCallWithCatalog: 5_680,
 };

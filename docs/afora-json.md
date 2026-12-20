@@ -74,7 +74,7 @@ What the declarations already say does not have to be written again. `check`, `g
 | An exception in the `statuses` of an output | The `status` (400 to 599) of the exception | `PostNotFound`: 404 |
 
 - **What you write wins.** A value in the file is never changed or completed: a repository with `actions` has those and no others. A spec that was valid in 27.1 derives nothing and generates the same code.
-- **An output with no `commands` serves every use case of the spec that no command holds,** except one that others call and that has no `route`. It serves nothing else: not a command the spec declares, and not a use case of a spec it extends. To choose what is served, list `commands`: such an output serves only those, and nothing is derived for it, so every use case to serve goes in a command it lists (`use_case_not_served` notes one that is in none). So removing a declared command may publish the use cases it held.
+- **An output with no `commands` serves every use case of the spec that no command holds,** except one that others call, or that a job runs by its name, and that has no `route`. It serves nothing else: not a command the spec declares, and not a use case of a spec it extends. To choose what is served, list `commands`: such an output serves only those, and nothing is derived for it, so every use case to serve goes in a command it lists (`use_case_not_served` notes one that is in none). So removing a declared command may publish the use cases it held.
 - **Read the notes.** They come beside the warnings, in the command line, in the answers of the MCP tools and in the receipt. `served_without_access` names each use case such an output serves with no `access`, so nothing checks who calls it; `"access": { "public": true }` says it is meant, and silences it. When nothing in the spec speaks of access or auth, there is one note on the output, naming them all. The other notes are mostly about what is not served ([Notes](reference/spec-issue-codes.md#notes)).
 - **Some `actions` have to be written.** Code does not show which methods it calls, so a repository that a use case in code or with a `run` step depends on lists its `actions`, and so does one that nothing uses (`invalid_option` at its `actions`).
 - **Listing a derived command of a spec you extend** serves what that spec gains later. Its operations with no `access` are noted in your spec too, where the output lists the command.
@@ -352,6 +352,42 @@ A command's `events` can name an event policy of the catalog with JSON options, 
 `delivery` generates the repository `Deliveries` (`deliveriesOf`) and registers it with the entity `Delivery`, so no declaration may take either name (`name_collision`), and a catalog provider that makes tables gets one for it. `provider` is a key of `providers`, the one of the repositories of the command; without it, `"delivery": {}` uses the provider of the application. It has to be one provider for both, or the spec is refused (`invalid_delivery`). `retention` is how long a delivery that is done is kept: from one day to 100 years, 7 days by default. `queues` holds the settings of a queue by its name, `{ "events": { "concurrency": 2 } }`: how many of its deliveries run at once in each process. A queue that a policy names and `queues` does not has the defaults. A spec inherits the `delivery` of one it extends, and has only one (`delivery_conflict`). Extraction gives `delivery` back, not the repository and the entity it generates.
 
 A use case of the same spec can name `Deliveries` in its `dependencies`, for its code to read; no step can use it, and it holds the events of [every tenant](deliveries.md#where-they-are-stored). What the spec does not tell is checked when the application is declared, with `InvalidCommandDeclaration`: the provider of an inherited repository or `delivery`, and whether a policy given with `--policies` stores deliveries, and so needs `transaction` and `delivery`.
+
+## Jobs and queues
+
+`jobs` (experimental) names use cases that run later, through the deliveries of the application, and `queues` says how many run at once ([Jobs](jobs.md)). Both need the top-level `delivery` (`missing_delivery`):
+
+```json
+{
+	"provider": "inMemory",
+	"delivery": {},
+	"queues": { "emails": { "concurrency": 5 } },
+	"jobs": {
+		"sendReceipt": {
+			"run": "Orders.receipt",
+			"queue": "emails",
+			"maxAttempts": 5,
+			"lease": { "minutes": 2 },
+			"backoff": { "first": { "seconds": 30 }, "factor": 2, "max": { "hours": 1 } },
+			"context": { "actor": "system" }
+		}
+	}
+}
+```
+
+`run` is the name of a use case, or `<Command>.<operation>`. A queue other than `default` and `events` has to be in `queues` or in `delivery.queues`, here or in a spec this one extends. `context` has to hold what the context requires, since a job has no user. `"$input.<key>"` takes a required key of the input, such as the tenant: `"context": { "projectId": "$input.projectId" }`. Whoever enqueues the job [chooses that value](jobs.md#who-it-runs-as), so it must come from a checked context. `{ "literal": "$5" }` is a text that starts with `$`.
+
+A step stores a job by its name, with a `delay` or a date (`at`) and a `key` that keeps it from being stored twice. `as` binds `{ id, stored }`:
+
+```json
+{ "enqueue": "sendReceipt", "input": { "orderId": "$input.orderId" }, "delay": { "minutes": 5 }, "key": "$input.orderId" }
+```
+
+In a command with `"transaction": true` the job is stored in the transaction of the call, so the repositories of the command need the provider of `delivery` (`invalid_delivery`).
+
+Code written by hand names the job in its `dependencies`, `{ "receipts": "jobs.sendReceipt" }`, generated as `jobOf("sendReceipt", SendReceipt)`, and calls `receipts.enqueue(input, options)`. It cannot name a job that leads back to the use case itself (`cycle`); a step can. `"CurrentDelivery"` is the dependency that tells which delivery the use case runs for, and steps read `$delivery.id` and `$delivery.attempt`.
+
+When an output leaves `commands` out, a use case that a job runs by its name is not served, unless it has a `route`. Put it in a command to serve it.
 
 ## Services
 
@@ -976,7 +1012,7 @@ It generates `export const CreatePost = StdUseCases.context.create(Posts, { name
 
 `create` also takes `computed`, a list of keys of the entity the input does not take, which its `before` gives back (see [Computed keys](std-use-cases.md#computed-keys)).
 
-The use cases that write (all but `get`, `list` and `login`) take the [hooks](std-use-cases.md#before-and-after) too: `before` and `after` are imports, as the `fn` of a `run` step, `dependencies` name declared use cases, repositories, environments or `"Logger"`, as those of a use case written in the spec, and `throws` lists exceptions as `errors` does (a name, or `{ "core": "Name" }`):
+The use cases that write (all but `get`, `list` and `login`) take the [hooks](std-use-cases.md#before-and-after) too: `before` and `after` are imports, as the `fn` of a `run` step, `dependencies` name declared use cases, repositories, environments, a job (`"jobs.<name>"`), `"CurrentDelivery"` or `"Logger"`, as those of a use case written in the spec, and `throws` lists exceptions as `errors` does (a name, or `{ "core": "Name" }`):
 
 ```json afora:useCases
 "CreateEntry": {

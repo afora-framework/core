@@ -1,0 +1,68 @@
+import { isBlueprint } from "../blueprint/is-blueprint";
+import { isBlueprintList } from "../blueprint/list";
+import { recordFieldOf } from "../blueprint/record-field";
+import type {
+	AnyBlueprint,
+	BlueprintField,
+	BlueprintVariants,
+	IBlueprintCollection,
+} from "../blueprint/types/blueprint.interface";
+import { isBlueprintVariant } from "../blueprint/variant";
+import { isMarked } from "./marks";
+import { sensitiveKeysOf } from "./mask";
+
+/**
+ * The path of the first sensitive key of `blueprint`, at any depth of
+ * blueprints, lists, variants and records; `undefined` when it has none.
+ * Sensitive is what a record or a response of it would mask. With `only`,
+ * looks below those keys of `blueprint` alone. @internal
+ */
+export function sensitivePathOf(
+	blueprint: AnyBlueprint,
+	only?: readonly string[],
+): string | undefined {
+	const seen = new Set<object>();
+	const inCollection = (
+		properties: IBlueprintCollection,
+		sensitive: readonly string[],
+		path: readonly string[],
+	): string | undefined => {
+		for (const [key, field] of Object.entries(properties)) {
+			if (path.length === 0 && only?.includes(key) === false) continue;
+			const here = [...path, key];
+			if (sensitive.includes(key)) return here.join(".");
+			const found = inField(field, here);
+			if (found !== undefined) return found;
+		}
+		return undefined;
+	};
+	const inField = (
+		field: BlueprintField,
+		path: readonly string[],
+	): string | undefined => {
+		if (isMarked(field, "sensitive")) return path.join(".");
+		if (isBlueprintList(field)) return inField(field.item, path);
+		if (isBlueprintVariant(field)) {
+			for (const variant of Object.values(
+				field.variants as BlueprintVariants,
+			)) {
+				const found = inField(variant as BlueprintField, path);
+				if (found !== undefined) return found;
+			}
+			return undefined;
+		}
+		const record = recordFieldOf(field)?.record;
+		const held = record === undefined ? field : record.blueprint;
+		if (!isBlueprint(held) || seen.has(record ?? held)) return undefined;
+		seen.add(record ?? held);
+		const declared =
+			(record as { readonly options?: { readonly sensitive?: string[] } })
+				?.options?.sensitive ?? [];
+		return inCollection(
+			held.properties,
+			[...declared, ...sensitiveKeysOf(held)],
+			path,
+		);
+	};
+	return inField(blueprint as BlueprintField, []);
+}
