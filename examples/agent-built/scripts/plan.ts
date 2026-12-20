@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
+	BRIEFS_TEXT,
 	type BriefVersion,
 	CURRENT_BRIEF,
 	isBriefVersion,
@@ -28,7 +29,7 @@ export interface Plan {
 	readonly dbs: readonly Db[];
 	readonly sides: readonly Side[];
 	readonly effort: ModelOptions["effort"];
-	/** What an afora run is given: `full` (guide and catalog in the system prompt), `lean` (guide), `code` (guide, in code mode), or `cold` (only the server's instructions, and the brief with one line). */
+	/** What an afora run is given: `full` (guide and catalog in the system prompt), `lean` (guide), `code` (guide, in code mode), `cold` (only the server's instructions, and the brief with one line) or `contract` (the server's instructions and a few lines: the route table is compiled). */
 	readonly context: Context;
 	readonly maxTurns: number;
 	/** How many runs are made at the same time. */
@@ -64,7 +65,7 @@ function positive(name: string, value: string): number {
 	return number;
 }
 
-export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--context full|lean|code|cold] [--max-turns 60] [--parallel 4] [--dry-run] [--no-eval]`;
+export const USAGE = `Usage: bun scripts/eval.ts [--runs 20] [--models claude-opus-5-5,claude-sonnet-5-5] [--briefs 2,3] [--db memory|sqlite|memory,sqlite] [--sides afora,baseline] [--effort high] [--context full|lean|code|cold|contract] [--max-turns 60] [--parallel 4] [--dry-run] [--no-eval]`;
 
 /**
  * The plan of `args` (the arguments after the script). Defaults: 20 runs,
@@ -103,7 +104,7 @@ export function planOf(
 	const briefs = list(values.briefs).map(Number);
 	for (const brief of briefs) {
 		if (!isBriefVersion(brief)) {
-			throw new Error(`--briefs takes 1, 2 or 3, not "${brief}".`);
+			throw new Error(`--briefs takes ${BRIEFS_TEXT}, not "${brief}".`);
 		}
 	}
 	const dbs = list(values.db);
@@ -122,7 +123,7 @@ export function planOf(
 	}
 	if (!isContext(values.context)) {
 		throw new Error(
-			`--context takes full, lean, code or cold, not "${values.context}".`,
+			`--context takes full, lean, code, cold or contract, not "${values.context}".`,
 		);
 	}
 	if (models.length === 0 || briefs.length === 0 || dbs.length === 0) {
@@ -260,6 +261,8 @@ const CONTEXT_TEXT: Readonly<Record<Context, string>> = {
 	lean: "the guide in the system prompt",
 	code: "the guide in the system prompt, and execute_code as the one tool",
 	cold: "only the instructions of the MCP server in the system prompt, and one line with the brief",
+	contract:
+		"the instructions of the MCP server and a few lines, the route table of the brief compiled with afora_from_contract",
 };
 
 /** The reference runs the shape of a run is measured on. */
@@ -349,6 +352,6 @@ export function planText(
 		"By side, brief and database, over every model:",
 		...lines.map((line) => `  ${line}`),
 		"",
-		`Rough: ~4 characters a token, prompts measured on this checkout, an afora run shaped like runs/claude-code-2 (its tool calls and results, replayed), a baseline run assumed to write a file like baseline/runs/claude-code-2/app.ts, check it and smoke it twice (6 tool calls), and assumed thinking (${format(THINKING_PER_TURN)} tokens per turn).${plan.context === "code" ? ` In code mode, an afora run is assumed to make the same calls, ${CALLS_PER_EXECUTION} to an execute_code, sending their inputs and ${format(CODE_OVERHEAD)} characters of code and reading back what they answered.` : ""} Most input tokens are cache reads of the system prompt and the conversation so far.`,
+		`Rough: ~4 characters a token, prompts measured on this checkout, an afora run shaped like runs/claude-code-2 (its tool calls and results, replayed), a baseline run assumed to write a file like baseline/runs/claude-code-2/app.ts, check it and smoke it twice (6 tool calls), and assumed thinking (${format(THINKING_PER_TURN)} tokens per turn).${plan.context === "code" ? ` In code mode, an afora run is assumed to make the same calls, ${CALLS_PER_EXECUTION} to an execute_code, sending their inputs and ${format(CODE_OVERHEAD)} characters of code and reading back what they answered.` : ""}${plan.context === "contract" ? " In the contract context the turns of an afora run are measured instead: the route table compiled and the draft written, each open question answered with its first option." : ""} Most input tokens are cache reads of the system prompt and the conversation so far.`,
 	].join("\n");
 }

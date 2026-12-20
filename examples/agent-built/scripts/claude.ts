@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { CURRENT_HARNESS } from "../eval/harness.ts";
 import { CURRENT_CHECKS } from "../eval/invariants.ts";
+import type { Context } from "./context.ts";
 import { USAGE_FILE, type Usage, type UsageReport } from "./usage.ts";
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
@@ -121,8 +122,8 @@ export interface ScriptedRunJson {
 	readonly effort: string;
 	/** Why the model stopped (afora runs), or why no app was written (baselines). */
 	readonly stop?: string;
-	/** What an afora run was given in its prompt: the guide and the catalog (`full`), the guide (`lean`), the guide in code mode (`code`), or nothing but the server's instructions (`cold`). */
-	readonly context?: "full" | "lean" | "code" | "cold";
+	/** What an afora run was given in its prompt: the guide and the catalog (`full`), the guide (`lean`), the guide in code mode (`code`), nothing but the server's instructions (`cold`), or those and a few lines (`contract`). */
+	readonly context?: Context;
 	/** A cold run: the first tool of the server's list, the one it is to start with (eval/cold.ts). */
 	readonly entryTool?: string;
 	/** A cold run: whether it called the entry tool before any `afora_docs` call, from every tool_use of the run (scripts/loop.ts). */
