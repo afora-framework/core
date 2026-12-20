@@ -470,11 +470,11 @@ Two people open the same page, and both save. To keep the second from writing ov
 
 Over HTTP the same version can be sent as `If-Match`:
 
-```http
-PATCH /pages/01a2 HTTP/1.1
-If-Match: "3"
-
-{ "title": "Home" }
+```bash
+curl -X PATCH https://api.example.com/pages/01a2 \
+  -H 'content-type: application/json' \
+  -H 'if-match: "3"' \
+  -d '{ "title": "Home" }'
 ```
 
 The problem has the entity as stored now in `current`, so that a client can show both and ask again:
