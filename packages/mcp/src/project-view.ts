@@ -352,9 +352,12 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				);
 			}
 			const open = routes.filter((route) => route.access === "open");
-			if (open.length > 0 && guarded.length > 0) {
+			if (open.length > 0) {
+				const ids = open.map((route) => route.operation).join(", ");
 				notes.push(
-					`Output "${name}": ${open.map((route) => route.operation).join(", ")} declare no access beside operations that do; say { "public": true } where anyone may call.`,
+					guarded.length > 0
+						? `Output "${name}": ${ids} declare no access beside operations that do; say { "public": true } where anyone may call.`
+						: `Output "${name}": ${ids} declare no access, so anyone may call them; say { "public": true } where that is meant, or set access: { "required": true } on the output to refuse them.`,
 				);
 			}
 		}

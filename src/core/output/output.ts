@@ -240,6 +240,23 @@ function checkPipe(name: string, pipe: unknown): readonly Stage[] {
 	return Object.freeze([...(stages as Stage[])]);
 }
 
+type RequiredAccess = { readonly required: true } | undefined;
+
+/** Throws when `access` is required and an operation of `operations` declares none. */
+function checkAccess(
+	name: string,
+	operations: readonly OperationDescriptor[],
+	access: RequiredAccess,
+): void {
+	if (access === undefined) return;
+	const open = operations.filter((operation) => operation.access === undefined);
+	if (open.length === 0) return;
+	invalid(
+		name || "output",
+		`access.required is set and ${open.map((operation) => `"${operation.id}"`).join(", ")} declare${open.length === 1 ? "s" : ""} no access. Declare it in the use case; { public: true } says anyone may call it.`,
+	);
+}
+
 /** Runs `transforms` over `operations`; `null` removes an operation. */
 function transformed(
 	name: string,
@@ -296,6 +313,7 @@ function make(
 	operations: readonly OperationDescriptor[],
 	stages: readonly Stage[],
 	statuses: OutputStatuses,
+	access: RequiredAccess,
 	repositories?: Readonly<Record<string, unknown>>,
 ): AnyOutput {
 	const context: StageContext = Object.freeze({
@@ -310,6 +328,7 @@ function make(
 		operations,
 		stages,
 		statuses,
+		...(access === undefined ? {} : { access }),
 		build() {
 			if (built) return built.value;
 			const sink = stages.at(-1);
@@ -326,6 +345,7 @@ function make(
 				invalid(name || "output", "Cannot add stages after the sink.");
 			}
 			const ops = transformed(name, operations, next, context);
+			checkAccess(name, ops, access);
 			if (last?.kind === "sink") {
 				return last.build(ops, context);
 			}
@@ -335,6 +355,7 @@ function make(
 				ops,
 				Object.freeze([...stages, ...next]),
 				statuses,
+				access,
 				repositories,
 			);
 		},
@@ -389,12 +410,19 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 	}
 	const context: StageContext = { output: { name, statuses } };
 	const operations = transformed(name, all, stages, context);
+	const required = settings.access?.required;
+	if (required !== undefined && typeof required !== "boolean") {
+		invalid(name, "Expected access.required to be a boolean.");
+	}
+	const access: RequiredAccess = required ? { required: true } : undefined;
+	checkAccess(name, operations, access);
 	return make(
 		name,
 		Object.freeze(flat),
 		operations,
 		stages,
 		statuses,
+		access,
 	) as unknown as OutputOf<PipeResult<Pipe>>;
 }
 
@@ -430,6 +458,7 @@ export function servedOutputOf(
 		output.operations,
 		output.stages,
 		output.statuses,
+		output.access,
 		Object.freeze({ ...repositories }),
 	);
 }

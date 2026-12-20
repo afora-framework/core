@@ -817,6 +817,12 @@ describe("served_without_access", () => {
 			({ code, path }) => `${code}@${path.join(".")}`,
 		);
 
+	test("is not told by an output that requires an access: it is an error there (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		expect(noted(spec)).toEqual([]);
+	});
+
 	test("is told of a use case with a route when another says its access (#466)", () => {
 		expect(noted(open(true))).toEqual(["served_without_access@useCases.Purge"]);
 	});

@@ -548,6 +548,24 @@ Take the tenant from the token. A sink can also give a context key from a header
 
 It is generated as `scope` of `repositoryOf`, given by `describe()` and extracted back. The [tenant recipe](recipes/tenant-uniqueness.md) shows a whole example.
 
+## Required access
+
+An output takes `"access": { "required": true }`. Every operation it serves must then have a use case that declares an `access`, as `outputOf` checks in code ([Access](auth.md#refusing-an-operation-with-no-access)):
+
+```json afora:partial
+{
+	"outputs": {
+		"Api": {
+			"commands": ["Catalog"],
+			"access": { "required": true },
+			"pipe": [{ "sink": "hono" }]
+		}
+	}
+}
+```
+
+A use case of a command, declared or derived, with no `access` is the error `access_required`, at the entry of `commands` that serves it; `"access": { "public": true }` says anyone may call it. The note `served_without_access` is not given for such an output, as it is an error there. When the pipe has a transform, which may remove operations, the generated `outputOf` decides when the application loads. The setting is in the schema, generated, extracted back and given by `describe()`, and a spec without it behaves as before. `afora_project` warns about operations with no access even when no use case declares one.
+
 ## Records that expire
 
 An entity (not a record) declares when its records expire with `expires`, generated as the [option of `entityOf`](entities.md#records-that-expire) and extracted back from `describe()`:

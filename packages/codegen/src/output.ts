@@ -7,7 +7,7 @@ import type { SpecIssue, StageCatalogEntry } from "./spec/types";
 
 type Path = readonly (string | number)[];
 
-const OUTPUT_KEYS = ["commands", "statuses", "pipe"];
+const OUTPUT_KEYS = ["commands", "statuses", "access", "pipe"];
 
 /** A stage of the catalog: built in, or supplied to codegen. */
 export interface StageEntry {
@@ -91,6 +91,63 @@ export function checkStageCatalog(
 			entry.kind !== "sink"
 		) {
 			bad('"kind" must be "transform" or "sink".');
+		}
+	}
+}
+
+/**
+ * `access: { "required": true }`: every operation the output serves has a use
+ * case that declares an `access`. A transform may remove operations, which
+ * only the declaration in code can know; with one in the pipe, it decides.
+ */
+function checkAccessRequired(
+	spec: Decl["spec"],
+	path: Path,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const { access } = spec;
+	if (access === undefined) return;
+	if (
+		!isObject(access) ||
+		Object.keys(access).some((key) => key !== "required") ||
+		(access.required !== undefined && typeof access.required !== "boolean")
+	) {
+		issues.push(
+			issue(
+				[...path, "access"],
+				"invalid_output_access",
+				'"access" is { "required": true }: every operation the output serves must declare an "access".',
+			),
+		);
+		return;
+	}
+	if (access.required !== true || !Array.isArray(spec.commands)) return;
+	if (
+		Array.isArray(spec.pipe) &&
+		spec.pipe.some((entry) => isObject(entry) && "transform" in entry)
+	) {
+		return;
+	}
+	for (const [index, name] of spec.commands.entries()) {
+		const command =
+			typeof name === "string" ? scope.decls.get(name) : undefined;
+		if (command?.kind !== "command" || !isObject(command.spec.useCases)) {
+			continue;
+		}
+		for (const [operation, held] of Object.entries(command.spec.useCases)) {
+			const useCase =
+				typeof held === "string" ? scope.decls.get(held) : undefined;
+			if (useCase?.kind !== "useCase" || useCase.spec.access !== undefined) {
+				continue;
+			}
+			issues.push(
+				issue(
+					[...path, "commands", index],
+					"access_required",
+					`The output requires an access and "${useCase.name}", served as "${name}.${operation}", declares none. Say who may call it in its "access", { "public": true } for anyone.`,
+				),
+			);
 		}
 	}
 }
@@ -200,6 +257,8 @@ export function checkOutput(
 			}
 		}
 	}
+
+	checkAccessRequired(spec, path, scope, issues);
 
 	const { pipe } = spec;
 	if (!Array.isArray(pipe)) {

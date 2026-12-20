@@ -703,6 +703,9 @@ function noteServedWithoutAccess(draft: Draft): void {
 		declsOf(scope, "output").some((output) => authsOf(output).length > 0);
 	const told = new Set<string>();
 	for (const output of declsOf(scope, "output").filter(isOwn)) {
+		// An output that requires an access refuses them (`access_required`).
+		if (isObject(output.spec.access) && output.spec.access.required === true)
+			continue;
 		const open: string[] = [];
 		for (const [index, name] of stringsOf(output.spec.commands).entries()) {
 			const command = declOf(scope, name, "command");
