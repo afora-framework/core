@@ -652,6 +652,55 @@ export function dynamoDbProvider(
 		}
 	}
 
+	/**
+	 * Brings the GSI keys of an item an `increment` just changed up to date,
+	 * after the increment was applied: it must never reject, as the caller
+	 * would repeat an increment that is already stored. A conflict repeats
+	 * the index write only, from a fresh read of the row; a row that is gone,
+	 * soft-deleted or expired has nothing left to repair. Any other failure,
+	 * or conflicts that outlast the attempts, are told through the logger and
+	 * left for `app.migrate`, which writes the index keys again.
+	 */
+	async function syncIndexesAfterIncrement(
+		context: RepositoryContext,
+		id: string,
+		applied: EntityItem,
+	): Promise<void> {
+		let item = applied;
+		for (let attempt = 1; ; attempt++) {
+			let reason: unknown;
+			try {
+				await syncIndexes(context, item);
+				return;
+			} catch (error) {
+				if (attempt < attempts && writeFailureOf(error)?.kind === "conflict") {
+					await sleep(backoffOf(attempt, baseDelayMs));
+					try {
+						const stored = await getItem(context, id);
+						if (
+							stored === undefined ||
+							isPresent(stored.data.deletedAt) ||
+							isExpired(context, stored.data, undefined)
+						)
+							return;
+						item = stored;
+						continue;
+					} catch (reread) {
+						reason = reread;
+					}
+				} else reason = error;
+			}
+			logger?.warn("dynamodb.indexes", {
+				operation: "increment",
+				repository: context.name,
+				error: reason instanceof Error ? reason.name : String(reason),
+				message: reason instanceof Error ? reason.message : undefined,
+				hint: "The increment was applied; the index keys of the item are stale. app.migrate repairs them.",
+			});
+			return;
+		}
+	}
+
 	// ── reads ───────────────────────────────────────────────────────────────
 
 	/**
@@ -1644,8 +1693,10 @@ export function dynamoDbProvider(
 									ReturnValues: "ALL_NEW",
 								}),
 							);
-							await syncIndexes(context, Attributes as EntityItem);
-							return (Attributes as EntityItem).data;
+							const applied = Attributes as EntityItem;
+							// Applied: nothing below may run this increment again.
+							await syncIndexesAfterIncrement(context, id, applied);
+							return applied.data;
 						} catch (error) {
 							const failure = writeFailureOf(error);
 							if (failure === undefined) throw error;
