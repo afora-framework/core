@@ -86,12 +86,17 @@ export type StepCompareKind =
 	| "atLeast"
 	| "greaterThan";
 
-/** What an `ensure` checks. */
+/**
+ * What an `ensure` checks. `holds` asks whether the caller has the scope
+ * `value`: in the tenant of the call when the use case declares
+ * `access.tenant`, everywhere otherwise. Without a caller it fails.
+ */
 export type StepEnsureKind =
 	| "exists"
 	| "absent"
 	| "true"
 	| "false"
+	| "holds"
 	| StepCompareKind;
 
 /**
@@ -110,7 +115,7 @@ export type UseCaseStep<
 			readonly as?: string;
 	  }
 	| {
-			readonly ensure: "exists" | "absent" | "true" | "false";
+			readonly ensure: "exists" | "absent" | "true" | "false" | "holds";
 			readonly value: StepValue;
 			readonly other?: undefined;
 			readonly error: AnyExceptionClass;

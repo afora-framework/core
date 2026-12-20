@@ -260,9 +260,11 @@ export function checkRoute(
 	}
 }
 
+const ACCESS_KEYS = ["public", "scopes", "owner", "context", "tenant"];
+
 /**
  * Checks the `access` of a use case as `useCaseOf` will: its shape, the
- * input key of `owner` and the context keys of `context` when `known` has
+ * input key of `owner` and the context keys of `context` and `tenant` when `known` has
  * them.
  */
 export function checkAccess(
@@ -276,18 +278,18 @@ export function checkAccess(
 	if (!isObject(access)) {
 		bad(
 			path,
-			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"? }.',
+			'"access" is { "public": true } or { "scopes"?, "owner"?, "context"?, "tenant"? }.',
 		);
 		return;
 	}
 	for (const key of Object.keys(access)) {
-		if (!["public", "scopes", "owner", "context"].includes(key)) {
+		if (!ACCESS_KEYS.includes(key)) {
 			issues.push(
 				issue(
 					[...path, key],
 					"unknown_key",
-					`"${key}" is not valid in an access. Valid keys: public, scopes, owner, context.`,
-					{ name: key, among: ["public", "scopes", "owner", "context"] },
+					`"${key}" is not valid in an access. Valid keys: ${ACCESS_KEYS.join(", ")}.`,
+					{ name: key, among: ACCESS_KEYS },
 				),
 			);
 		}
@@ -304,7 +306,7 @@ export function checkAccess(
 		}
 		return;
 	}
-	const { scopes, owner, context } = access;
+	const { scopes, owner, context, tenant } = access;
 	if (
 		scopes !== undefined &&
 		(!Array.isArray(scopes) ||
@@ -326,6 +328,33 @@ export function checkAccess(
 			bad(
 				[...path, "owner", "input"],
 				`"${owner.input}" is not a key of the input. Input keys: ${known.input.join(", ") || "(none)"}.`,
+			);
+		}
+	}
+	if (tenant !== undefined) {
+		const at = [...path, "tenant"];
+		if (
+			!isObject(tenant) ||
+			typeof tenant.context !== "string" ||
+			tenant.context === "" ||
+			Object.keys(tenant).join() !== "context"
+		) {
+			bad(
+				at,
+				'"tenant" is { "context" }: the context key that gives the tenant the "scopes" are held in.',
+			);
+		} else if (known.context && !known.context.includes(tenant.context)) {
+			bad(
+				[...at, "context"],
+				known.context.length > 0
+					? `"${tenant.context}" is not a key of the context. Context keys: ${known.context.join(", ")}.`
+					: `"${tenant.context}" needs a context: the use case declares none.`,
+			);
+		}
+		if (scopes === undefined || (Array.isArray(scopes) && !scopes.length)) {
+			bad(
+				at,
+				'"tenant" says where the caller holds the "scopes": list at least one scope.',
 			);
 		}
 	}
