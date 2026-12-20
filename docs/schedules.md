@@ -47,12 +47,12 @@ export const App = applicationOf({
 
 In an `afora.json`, the same is [`schedules`](afora-json.md#schedules).
 
-| Key     | What it is                                                                              |
-| ------- | --------------------------------------------------------------------------------------- |
-| `job`   | The job, a key of `jobs`, which says the queue, the attempts and the context.           |
-| `every` | A duration from one minute to 365 days, in whole seconds: `{ minutes: 5 }`.             |
-| `cron`  | Five fields, read in UTC: `"0 3 * * *"`. A schedule has `cron` or `every`, never both.  |
-| `input` | The input of every run, as JSON. Required when the use case of the job requires a key.  |
+| Key     | What it is                                                                             |
+| ------- | -------------------------------------------------------------------------------------- |
+| `job`   | The job, a key of `jobs`, which says the queue, the attempts and the context.          |
+| `every` | A duration from one minute to 365 days, in whole seconds: `{ minutes: 5 }`.            |
+| `cron`  | Five fields, read in UTC: `"0 3 * * *"`. A schedule has `cron` or `every`, never both. |
+| `input` | The input of every run, as JSON. Required when the use case of the job requires a key. |
 
 What cannot work is refused when the application is declared: a job that is not there, an `input` the use case does not take, an expression that cannot be read or that never happens, such as February 30.
 
@@ -64,12 +64,12 @@ Ticks are counted from 1970-01-01T00:00:00Z and not from the start of a process,
 
 ### `cron`
 
-| Field        | Values                                      |
-| ------------ | ------------------------------------------- |
-| Minute       | 0 to 59                                     |
-| Hour         | 0 to 23, in UTC                             |
-| Day of month | 1 to 31                                     |
-| Month        | 1 to 12, or `JAN` to `DEC`                  |
+| Field        | Values                                        |
+| ------------ | --------------------------------------------- |
+| Minute       | 0 to 59                                       |
+| Hour         | 0 to 23, in UTC                               |
+| Day of month | 1 to 31                                       |
+| Month        | 1 to 12, or `JAN` to `DEC`                    |
 | Day of week  | 0 to 7, or `SUN` to `SAT`; 0 and 7 are Sunday |
 
 Each field is `*`, a value, a range (`1-5`), a step over `*` or over a range (`*/15`, `9-17/2`), or a list of those (`1,15`).
