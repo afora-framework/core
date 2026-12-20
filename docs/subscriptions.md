@@ -57,7 +57,7 @@ export const App = applicationOf({
 	entities: { Payment, Delivery },
 	repositories: { Payments, Deliveries },
 	commands: { Cashier, Bookings },
-	provider: inMemoryProvider(), // any provider with transactions
+	provider: inMemoryProvider(), // any but @afora/dynamodb
 	delivery: { repository: Deliveries },
 	subscriptions: {
 		confirmOnPaid: {
@@ -84,7 +84,7 @@ Nothing runs until `app.deliveries.start()` or `drain()` is called ([Running the
 
 **What `$event` gives** is the entity, as `toJSON` gives it, as the repository call that collected the event left it: the state that call stored, and not what the use case changed afterwards or what it is when the operation runs. Two events collected by one call carry the same state, even when the entity changed between them. An event raised after the last write, on an entity the use case returns, carries the entity as it is returned. Await a write before changing its entity again: a change made while the write is pending may reach the event and not the store.
 
-When the entity has a [scoped repository](repositories.md#tenants) in the call, its scope key must still be the tenant of the call when the event is collected. Otherwise `run` throws `TenantMismatch` and the transaction rolls back. A repository without a `scope` cannot tell the tenant, so nothing checks the key there.
+When the entity has a [scoped repository](repositories.md#tenants) in the call, its scope key must still be the tenant of the call when the event is collected. Otherwise `run` throws `TenantMismatch` and nothing of the call is saved. A repository without a `scope` cannot tell the tenant, so nothing checks the key there.
 
 A path goes into records and lists (`$event.address.city`, `$event.lines.0.sku`). A text that starts with `$` is written `{ literal: "$5 off" }`.
 
