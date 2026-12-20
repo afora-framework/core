@@ -780,7 +780,7 @@ A limit is `find <repo>.count` (a repository that lists its `actions` needs `cou
 
 ## When steps are not enough
 
-Steps are a sequence with no branching, no loops and no expressions (see [what steps will never have](use-cases.md#what-steps-will-never-have)). When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change. Ordering checks are not expressions: `ensure` compares two values.
+Steps are a sequence with no branching, no loops and no expressions (see [what steps have, and when to write code](use-cases.md#what-steps-have-and-when-to-write-code)). When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change. Ordering checks are not expressions: `ensure` compares two values.
 
 `Reserve` takes stock away from an item, and fits in steps:
 

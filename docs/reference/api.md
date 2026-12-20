@@ -6604,13 +6604,34 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 47 exports.
+Tier: experimental (may change in any release). 50 exports.
 
 ### CommandTransactionInfo
 
 *interface* · tier: experimental · `import type { CommandTransactionInfo } from "@afora/core/experimental"`
 
 What the `inTransaction` of an event policy gets next to the events.
+
+### CurrentDelivery
+
+*const* · tier: experimental · `import { CurrentDelivery } from "@afora/core/experimental"`
+
+The dependency that tells a use case which delivery it runs for:
+`dependencies: { delivery: CurrentDelivery }` makes
+`this.dependencies.delivery` a {@link CurrentDeliveryInfo}, or `undefined`
+when it was not called by the engine of `app.deliveries`.
+
+### CurrentDeliveryDeclaration
+
+*interface* · tier: experimental · `import type { CurrentDeliveryDeclaration } from "@afora/core/experimental"`
+
+The type of {@link CurrentDelivery}.
+
+### CurrentDeliveryInfo
+
+*interface* · tier: experimental · `import type { CurrentDeliveryInfo } from "@afora/core/experimental"`
+
+The delivery a use case runs for: the same `id` on every attempt.
 
 ### Delivery
 
@@ -6942,6 +6963,40 @@ What a use case plugin reads of `repository`: its entity, its actions and
 a plan of every key, to derive blueprints and steps from. `source` names
 who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 `repository` was not made by `repositoryOf`.
+
+## @afora/core/steps
+
+Tier: experimental (may change in any release). 1 exports.
+
+### stepsOf
+
+*function* · tier: experimental · `import { stepsOf } from "@afora/core/steps"`
+
+The steps of a use case, to run on the step engine (`@esteira/core`)
+instead of the interpreter of `@afora/core`. It gives a list with the same
+steps, so `useCaseOf` and `implementationOf` check it, type it
+(`strictSteps` included) and describe it as they do a plain one, and the
+use case answers the same: results, errors, events and spans.
+
+The choice belongs to that list: nothing is registered, and a copy of it
+(`[...steps]`) is a plain list again.
+
+**Example**
+
+```ts
+import { blueprintOf, useCaseOf } from "@afora/core";
+import { stepsOf } from "@afora/core/steps";
+
+class Greet extends useCaseOf({
+	name: "Greet",
+	blueprint: blueprintOf((ctx) => ({ name: ctx.text })),
+	response: blueprintOf((ctx) => ({ name: ctx.string })),
+	strictSteps: true,
+	steps: stepsOf([{ return: { name: "$input.name" } }]),
+}) {}
+
+const { name } = await Greet.run({ name: "Ana" });
+```
 
 ## @afora/core/testing
 

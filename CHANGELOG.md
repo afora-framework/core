@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `stepsOf`, from the new entry `@afora/core/steps`, runs the steps of a use case on a step engine, [`@esteira/core`](https://www.npmjs.com/package/@esteira/core): `steps: stepsOf([...])` (#362). The steps, their checks, `describe()`, results, errors, events, transactions and spans are those of a plain list, which `@afora/core` runs by itself as before. Experimental. See [Running on the step engine](docs/use-cases.md#running-on-the-step-engine).
+- `@esteira/core` `^1.0.1` is the first runtime dependency of `@afora/core`. It has no dependencies of its own, and only `@afora/core/steps` loads it: a bundle that does not import that entry does not contain it (#362).
+- The documentation no longer says that steps will never have conditions, loops and expressions. [What steps have, and when to write code](docs/use-cases.md#what-steps-have-and-when-to-write-code) says what there is today, where the forms to come take their meaning from, and that a hand-written `execute` stays a supported way out. `afora.json` and the code generated from it do not change (#362).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The first beta of 27.2. A repository can keep the rows of each tenant apart, the events of a command can be stored with its change and delivered afterwards, an `afora.json` leaves out what its declarations already say and has a name collision repaired on write, and one command sets up an agent. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 do not have to change; what behaves differently comes first.
