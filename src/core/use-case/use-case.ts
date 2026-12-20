@@ -115,6 +115,12 @@ import {
 	serviceFactoriesOf,
 } from "./service";
 import { takeStatus } from "./status";
+import type { Step } from "./steps/actions";
+import {
+	type CompiledSteps,
+	StepsEngineKey,
+	stepsEngineOf,
+} from "./steps/engine";
 import { setStepHost } from "./steps/host";
 import { freezeData } from "./steps/references";
 import { executeSteps } from "./steps/run";
@@ -1936,9 +1942,14 @@ function declareUseCase(
 	}
 	Object.defineProperty(DeclaredUseCase, "name", { value: name });
 	if (settings.steps !== undefined) {
-		Object.defineProperty(DeclaredUseCase, "steps", {
-			value: freezeData(settings.steps),
-		});
+		const steps = freezeData(settings.steps) as readonly Step[];
+		Object.defineProperty(DeclaredUseCase, "steps", { value: steps });
+		const engine = stepsEngineOf(settings.steps);
+		if (engine !== undefined) {
+			Object.defineProperty(DeclaredUseCase, StepsEngineKey, {
+				value: { steps, run: engine(name, steps) } satisfies CompiledSteps,
+			});
+		}
 		Object.defineProperty(DeclaredUseCase.prototype, "execute", {
 			value: executeSteps,
 			writable: true,
