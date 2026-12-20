@@ -2,22 +2,23 @@
 
 ## Unreleased
 
-### Access
-
-- `outputOf` takes `access: { required: true }` (#270). An operation with no `access` then makes the declaration throw `InvalidOutputStage`, naming each one; `{ public: true }` still says anyone. The default does not change. The check follows the transforms of the pipe, holds for `.pipe(...)`, for an output an application serves and for every sink, and `describe()` shows it. See [Access](docs/auth.md#refusing-an-operation-with-no-access).
-- `afora.json`: an output takes `access: { "required": true }`, in the schema, generated and extracted back. A use case it serves with no `access` is the issue `access_required` (and `invalid_output_access` for a malformed value), for declared commands as well as derived ones; the operations a `select` removes do not count, and a pipe with another transform or an `import` gets the note `access_decided_in_code`; such an output gets no `served_without_access` note. `afora_project` warns about undeclared operations (not those a `select` removes, nor on an output that requires access) even when no use case declares an access. See [Required access](docs/afora-json.md#required-access).
 ### What behaves differently
 
 - **`afora_schema` answers an outline,** a line per key with its type and whether it may be left out, not a JSON Schema. With `kind: "useCase"` it is about 1,460 tokens where it was 7,800, and with no `kind`, the top-level keys in about 530 where it was 18,600. `full: true` gives the JSON Schema as before, and so does the resource `afora://spec/schema` (#466).
 - **`afora_catalog` with no arguments answers the names by section,** about 730 tokens where it was 6,100. `section: "all"` gives the whole catalog as before; `section`, `name` and `section: "index"` do not change, and `catalogIssues` and `replaced` still come with every answer (#466).
 - **`afora_docs` with `search` answers three pages,** with up to three sections and three excerpts of each, and names others in `more`: about 675 tokens for `owner` where it was 2,350. It no longer searches the changelog, which `name: "changelog"` still gives, and puts the long references after the pages about the term (#466).
-- **A spec may get a note it did not have.** `use_case_not_served` tells a use case that has a `route` and is in no command when every output lists its `commands`: such an output serves only those, so nothing serves the use case. A note never makes a spec invalid (#466).
+- **A spec may get a note it did not have.** `use_case_not_served` tells a use case that is in no command when every output lists its `commands`, unless others call it and it has no `route`: such an output serves only those, so nothing serves the use case. A note never makes a spec invalid (#466).
 
 ### What an agent reads
 
 - The guide of the MCP server (`afora://spec/guide`) and the cards of `afora_docs` no longer show what a spec derives: the `actions` and `relations` of a repository, the commands with nothing of their own to say, the `commands` of an output that serves them, and the statuses of the exceptions. A command is still shown where it sets `transaction` or `events`. The guide says what to leave out, that an output which lists `commands` serves only those, and names a page only for what no card answers (#466).
 - `catalog()` lists `errors` among the `options` of each standard use case, which all of them take (#466).
 - A card fitted to the spec of a project adds to a repository that lists its `actions` the ones its steps call, and gives an exception the `status` it needs, unless an output already maps it (#466).
+
+### Access
+
+- `outputOf` takes `access: { required: true }` (#270). An operation with no `access` then makes the declaration throw `InvalidOutputStage`, naming each one; `{ public: true }` still says anyone. The default does not change. The check follows the transforms of the pipe, holds for `.pipe(...)`, for an output an application serves and for every sink, and `describe()` shows it. See [Access](docs/auth.md#refusing-an-operation-with-no-access).
+- `afora.json`: an output takes `access: { "required": true }`, in the schema, generated and extracted back. A use case it serves with no `access` is the issue `access_required` (and `invalid_output_access` for a malformed value), for declared commands as well as derived ones; the operations a `select` removes do not count, and a pipe with another transform or an `import` gets the note `access_decided_in_code`; such an output gets no `served_without_access` note. `afora_project` warns about undeclared operations (not those a `select` removes, nor on an output that requires access) even when no use case declares an access. See [Required access](docs/afora-json.md#required-access).
 
 ## 27.2.0-beta.1 — 2026-12-19
 

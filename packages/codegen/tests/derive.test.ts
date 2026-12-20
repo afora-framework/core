@@ -429,17 +429,16 @@ describe("derived commands", () => {
 		]);
 	});
 
-	describe("use_case_not_served: a route no command holds, when every output lists its commands (#466)", () => {
+	describe("use_case_not_served: what would be derived, when every output lists its commands (#466)", () => {
 		const unserved = (spec: Draft, extended?: Record<string, ResolvedSpec>) =>
 			derive(spec, extended)
 				.notes.filter(({ code }) => code === "use_case_not_served")
 				.map(({ path }) => path.join("."));
 		const route = { method: "post", path: "/posts" };
-		/** A command written for one use case, and the output that lists only it. */
+		/** A command written for one use case, and the output that lists only it: no use case has a route, as the guide teaches. */
 		const sales = (change: (spec: Draft) => void = () => {}) =>
 			bare((spec) => {
-				spec.useCases.AddAuthor = { ...limited, route };
-				spec.useCases.CreatePost.route = route;
+				spec.useCases.AddAuthor = limited;
 				spec.commands = {
 					Sales: { transaction: true, useCases: { add: "AddAuthor" } },
 				};
@@ -449,7 +448,10 @@ describe("derived commands", () => {
 
 		test("is told at the use case, and nothing is derived for it (#466)", () => {
 			const { spec, notes } = derive(sales());
-			expect(unserved(sales())).toEqual(["useCases.CreatePost"]);
+			expect(unserved(sales())).toEqual([
+				"useCases.CreatePost",
+				"useCases.ReadPost",
+			]);
 			expect(notes[0]?.message).toContain(
 				"an output that lists commands serves only those",
 			);
@@ -457,28 +459,101 @@ describe("derived commands", () => {
 			expect(validateSpec(sales() as Spec, {}, options)).toEqual([]);
 		});
 
-		test("is told of one that others call too: its route says it is meant to be served (#466)", () => {
-			expect(
+		test("tells the events, posts and tickets that a command written for the sale leaves out (#466)", () => {
+			const spec: Draft = {
+				version: 1,
+				provider: { import: "../provider.ts#provider" },
+				entities: {
+					Event: { fields: { name: "text", capacity: "integer" } },
+					Post: { fields: { title: "text" } },
+					Ticket: { fields: { eventId: "id" } },
+				},
+				repositories: {
+					Events: { entity: "Event" },
+					Posts: { entity: "Post" },
+					Tickets: { entity: "Ticket" },
+				},
+				exceptions: { SoldOut: { layer: "use-case", status: 409 } },
+				useCases: {
+					CreateEvent: { generic: "create", repository: "Events" },
+					ListEvents: { generic: "list", repository: "Events" },
+					CreatePost: { generic: "create", repository: "Posts" },
+					BuyTicket: {
+						input: { fields: { eventId: "id" } },
+						response: { fields: { ticket: "Ticket" } },
+						dependencies: { events: "Events", tickets: "Tickets" },
+						errors: ["SoldOut"],
+						implementation: {
+							steps: [
+								{
+									find: "events.findById",
+									args: ["$input.eventId"],
+									as: "event",
+								},
+								{ ensure: "exists", value: "$event", error: "SoldOut" },
+								{ find: "tickets.count", as: "sold" },
+								{
+									ensure: "lessThan",
+									value: "$sold",
+									other: "$event.capacity",
+									error: "SoldOut",
+								},
+								{
+									create: "tickets",
+									value: { eventId: "$input.eventId" },
+									as: "ticket",
+								},
+								{ return: { ticket: "$ticket" } },
+							],
+						},
+					},
+				},
+				commands: {
+					Sales: { transaction: true, useCases: { buy: "BuyTicket" } },
+				},
+				outputs: { Api: { commands: ["Sales"], pipe: [{ sink: "openapi" }] } },
+			};
+			expect(validateSpec(spec as Spec, {}, options)).toEqual([]);
+			const left = [
+				"useCases.CreateEvent",
+				"useCases.ListEvents",
+				"useCases.CreatePost",
+			];
+			expect(unserved(spec)).toEqual(left);
+			// With the name the derived command would have, too.
+			spec.commands = { EventCommands: spec.commands.Sales };
+			spec.outputs.Api.commands = ["EventCommands"];
+			expect(unserved(spec)).toEqual(left);
+		});
+
+		test("one that others call is told only when its route says it is served (#466)", () => {
+			const called = (change: (spec: Draft) => void = () => {}) =>
 				unserved(
 					sales((spec) => {
 						spec.useCases.ReadPost.dependencies.create = "CreatePost";
+						change(spec);
 					}),
-				),
-			).toEqual(["useCases.CreatePost"]);
+				);
+			expect(called()).toEqual(["useCases.ReadPost"]);
+			expect(
+				called((spec) => {
+					spec.useCases.CreatePost.route = route;
+				}),
+			).toEqual(["useCases.CreatePost", "useCases.ReadPost"]);
 		});
 
-		test("is not told with no route, in a command, of a contract, with no output or where one derives (#466)", () => {
+		test("is not told in a command, of a contract, with no output or where one derives (#466)", () => {
 			const quiet: ((spec: Draft) => void)[] = [
 				(spec) => {
-					delete spec.useCases.CreatePost.route;
-				},
-				(spec) => {
-					spec.commands.Writing = { useCases: { create: "CreatePost" } };
+					spec.commands.Writing = {
+						useCases: { create: "CreatePost", read: "ReadPost" },
+					};
 				},
 				(spec) => {
 					const { dependencies, implementation, ...contract } =
 						spec.useCases.ReadPost;
-					spec.useCases.CreatePost = { ...contract, route };
+					spec.useCases.ReadPost = { ...contract, route };
+					delete spec.useCases.CreatePost;
 				},
 				(spec) => {
 					delete spec.outputs;
