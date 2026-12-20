@@ -769,7 +769,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type SchemaValueType<SchemaType extends TSchema, Optional extends boolean = false> = Optional extends true ? TOptional<SchemaType> : SchemaType;",
   ],
   "(internal) ScopeAfter": [
-    "type ScopeAfter<Step, Result, Scope> = [ Step ] extends [ { readonly as: infer Name extends string; } ] ? Scope & { readonly [Key in Name]: Result; } : [ Step ] extends [ { readonly ensure: "exists"; readonly value: \`$\${infer Name}\`; } ] ? Name extends keyof Scope ? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]>; } : Scope : Scope;",
+    "type ScopeAfter<Step, Result, Scope> = [ Step ] extends [ { readonly as: infer Name extends string; } ] ? Scope & { readonly [Key in Name]: Result; } : [ Step ] extends [ { readonly ensure: "exists"; readonly value: \`$\${infer Name}\`; } ] ? Name extends keyof Scope ? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]>; } : Name extends \`delivery.\${string}\` ? "delivery" extends keyof Scope ? Scope : Scope & { readonly delivery: CurrentDeliveryInfo; } : Scope : Scope;",
   ],
   "(internal) ScopeKeyOf": [
     "type ScopeKeyOf<Repository> = Repository extends { readonly scope: { readonly key: infer Key extends string; }; } ? Key : never;",

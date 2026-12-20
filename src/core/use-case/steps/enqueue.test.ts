@@ -169,6 +169,31 @@ describe("the enqueue step", () => {
 		declare({ ...step, key: "$delivery.id" });
 	});
 
+	test("ensuring a value of $delivery makes it usable where it is required (#486)", async () => {
+		const Once = useCaseOf({
+			name: "Once",
+			blueprint: blueprintOf(() => ({})),
+			response: blueprintOf((ctx) => ({ attempt: ctx.integer })),
+			errors: [Missing],
+			strictSteps: true,
+			steps: [
+				{ ensure: "exists", value: "$delivery.attempt", error: Missing },
+				{ return: { attempt: "$delivery.attempt" } },
+			],
+		});
+		await expect(Once.run({})).rejects.toThrow("missing");
+		useCaseOf({
+			name: "Unsure",
+			blueprint: blueprintOf(() => ({})),
+			response: blueprintOf((ctx) => ({ attempt: ctx.integer })),
+			strictSteps: true,
+			steps: [
+				// @ts-expect-error: it is undefined when no delivery runs it.
+				{ return: { attempt: "$delivery.attempt" } },
+			],
+		});
+	});
+
 	test("a step may still bind the name `delivery` (#486)", async () => {
 		const Ship = useCaseOf({
 			name: "Ship",

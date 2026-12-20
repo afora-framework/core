@@ -967,7 +967,8 @@ function isOverrideOf(dependency: UseCaseDependency, value: unknown): boolean {
 	if (isService(dependency)) return value !== undefined;
 	if (isLoggerDeclaration(dependency)) return isLogger(value);
 	if (isCurrentDeliveryDeclaration(dependency)) {
-		return isCurrentDeliveryInfo(value);
+		// `undefined` is what it gives outside a delivery.
+		return value === undefined || isCurrentDeliveryInfo(value);
 	}
 	if (isJobReference(dependency)) return isJobHandle(value);
 	if (isRepository(dependency) || isEnvironment(dependency)) {

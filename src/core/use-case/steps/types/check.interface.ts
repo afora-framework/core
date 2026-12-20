@@ -538,7 +538,12 @@ type ScopeAfter<Step, Result, Scope> = [Step] extends [
 			]
 		? Name extends keyof Scope
 			? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]> }
-			: Scope
+			: Name extends `delivery.${string}`
+				? // One value of the delivery is there when the call runs for one.
+					"delivery" extends keyof Scope
+					? Scope
+					: Scope & { readonly delivery: CurrentDeliveryInfo }
+				: Scope
 		: Scope;
 
 /** The steps folded in order, each checked against the scope the earlier ones built. */
