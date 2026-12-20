@@ -6604,13 +6604,34 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 47 exports.
+Tier: experimental (may change in any release). 50 exports.
 
 ### CommandTransactionInfo
 
 *interface* · tier: experimental · `import type { CommandTransactionInfo } from "@afora/core/experimental"`
 
 What the `inTransaction` of an event policy gets next to the events.
+
+### CurrentDelivery
+
+*const* · tier: experimental · `import { CurrentDelivery } from "@afora/core/experimental"`
+
+The dependency that tells a use case which delivery it runs for:
+`dependencies: { delivery: CurrentDelivery }` makes
+`this.dependencies.delivery` a {@link CurrentDeliveryInfo}, or `undefined`
+when it was not called by the engine of `app.deliveries`.
+
+### CurrentDeliveryDeclaration
+
+*interface* · tier: experimental · `import type { CurrentDeliveryDeclaration } from "@afora/core/experimental"`
+
+The type of {@link CurrentDelivery}.
+
+### CurrentDeliveryInfo
+
+*interface* · tier: experimental · `import type { CurrentDeliveryInfo } from "@afora/core/experimental"`
+
+The delivery a use case runs for: the same `id` on every attempt.
 
 ### Delivery
 
