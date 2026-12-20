@@ -6,9 +6,9 @@ const HOUR = 60 * MINUTE;
 
 /**
  * A backoff that waits `first` milliseconds after the first attempt, then
- * `factor` times the wait before it, up to `max`.
+ * `factor` times the wait before it, up to `max`. @internal
  */
-function backoffOf({
+export function backoffOf({
 	first,
 	factor,
 	max,
