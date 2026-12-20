@@ -314,7 +314,7 @@ commandOf({
 
 `restore` with `owner` checks the owner before the entity is back: `findById` does not see a deleted entity, so it reads it with `exists` (`{ where: { id, <key>: caller }, withDeleted: true }`), and the repository must declare the `exists` action (not for `key: "id"`, which compares the input with the context). A deleted entity of another owner throws `notFound` and stays deleted.
 
-<!-- card: owner-check | keywords: owner, ownership, own, mine, caller, userId, context, subject, forbidden, 403, 404, organizer, author, only their, another user, owner check | names: Events=repository, CreateEvent=useCase, GetEvent=useCase, EventCommands=command -->
+<!-- card: owner-check | keywords: owner, ownership, own, mine, caller, userId, context, subject, forbidden, 403, 404, organizer, author, only their, another user, owner check | names: Events=repository, CreateEvent=useCase, GetEvent=useCase -->
 `owner` ties an entity to the caller: `create` stores the caller in `key`, and `get`, `update`, `delete` and `list` see only theirs (another's is a 404). `access.context` fills `userId` from the token, never from the request.
 
 ```json afora:partial
@@ -350,19 +350,6 @@ commandOf({
 				"context": {
 					"userId": "subject"
 				}
-			}
-		}
-	},
-	"commands": {
-		"EventCommands": {
-			"context": {
-				"fields": {
-					"userId": "id"
-				}
-			},
-			"useCases": {
-				"create": "CreateEvent",
-				"get": "GetEvent"
 			}
 		}
 	}

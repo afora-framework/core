@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `deriveSpec` and `checkSpec` give the note `use_case_not_served`: a use case that no command holds, when every output lists its `commands`, unless others call it and it has no `route` (#466).
+- `catalog().useCases` lists `errors` among the `options` of each (#466).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

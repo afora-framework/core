@@ -34,7 +34,7 @@ describe("afora-mcp: services by catalog (#313)", () => {
 		projects.push(dir);
 		const client = await connect({ project: dir, services: SERVICES });
 		clients.push(client);
-		const catalog = await client.call("afora_catalog");
+		const catalog = await client.call("afora_catalog", { section: "all" });
 		expect(catalog.data.services).toEqual([
 			{
 				name: "memoryMail",
@@ -50,7 +50,9 @@ describe("afora-mcp: services by catalog (#313)", () => {
 		]);
 		const bare = await connect({ project: dir });
 		clients.push(bare);
-		expect((await bare.call("afora_catalog")).data.services).toEqual([]);
+		expect(
+			(await bare.call("afora_catalog", { section: "all" })).data.services,
+		).toEqual([]);
 	});
 
 	test("a spec naming a service of the catalog validates with it and not without it (#313)", async () => {
@@ -106,7 +108,7 @@ describe("afora-mcp: services by catalog (#313)", () => {
 		expect(options.services).toEqual([...SERVICES]);
 		const client = await connect(options);
 		clients.push(client);
-		const catalog = await client.call("afora_catalog");
+		const catalog = await client.call("afora_catalog", { section: "all" });
 		expect(
 			catalog.data.services.map((entry: { name: string }) => entry.name),
 		).toEqual(["memoryMail"]);

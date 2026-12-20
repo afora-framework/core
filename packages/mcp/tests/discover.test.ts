@@ -42,7 +42,7 @@ describe("afora-mcp: catalogs found in the packages of the project (#318)", () =
 		await install(dir, "drizzle", "@afora/drizzle");
 		const client = await connect({ project: dir });
 		clients.push(client);
-		const first = await client.call("afora_catalog");
+		const first = await client.call("afora_catalog", { section: "all" });
 		expect(first.data.providers).toContainEqual({
 			name: "drizzle",
 			module: "@afora/drizzle",
@@ -56,7 +56,7 @@ describe("afora-mcp: catalogs found in the packages of the project (#318)", () =
 
 		// Installed while the server runs: the next call sees it.
 		await install(dir, "hono", "@afora/hono");
-		const second = await client.call("afora_catalog");
+		const second = await client.call("afora_catalog", { section: "all" });
 		expect(second.data.stages).toContainEqual({
 			name: "hono",
 			module: "@afora/hono",
@@ -73,7 +73,7 @@ describe("afora-mcp: catalogs found in the packages of the project (#318)", () =
 		await install(dir, "drizzle", "@afora/drizzle");
 		const off = await connect({ project: dir, discover: false });
 		clients.push(off);
-		const catalog = await off.call("afora_catalog");
+		const catalog = await off.call("afora_catalog", { section: "all" });
 		expect(
 			catalog.data.providers.map((entry: { name: string }) => entry.name),
 		).toEqual(["inMemory"]);
@@ -87,7 +87,7 @@ describe("afora-mcp: catalogs found in the packages of the project (#318)", () =
 			providers: [{ name: "drizzle", module: "./db", export: "db" }],
 		});
 		clients.push(flagged);
-		const replaced = await flagged.call("afora_catalog");
+		const replaced = await flagged.call("afora_catalog", { section: "all" });
 		expect(replaced.data.replaced).toEqual([
 			'--providers: "drizzle" replaces the one of @afora/drizzle.',
 		]);
@@ -98,6 +98,7 @@ describe("afora-mcp: catalogs found in the packages of the project (#318)", () =
 		).toEqual([{ name: "drizzle", module: "./db", export: "db" }]);
 		// `replaced` is a note on the catalog: every filtered answer keeps it.
 		for (const args of [
+			{},
 			{ section: "index" },
 			{ section: "providers" },
 			{ name: "drizzle" },
