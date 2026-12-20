@@ -24,8 +24,9 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
 It is derived when the spec is read, and \`afora_spec_read\` \`{ "derived": true }\` shows each value and where it came from:
 
 - \`actions\` and \`relations\` of a repository. Write \`actions\` only for one that code is given (a handler, a \`run\` step).
-- \`commands\`, and the list of them in an output: \`<Entity>Commands\`, an operation per use case. Write a command only for what it
-  alone says (\`context\`, \`transaction\`, \`events\`), and then list it in the \`commands\` of the output that serves it.
+- \`commands\`, and the list of them in an output: \`<Entity>Commands\`, an operation per use case. It is all or
+  nothing: an output that lists \`commands\` serves only those. So when one command needs \`context\`, \`transaction\` or
+  \`events\` of its own, write a command for every use case to serve, and list them all.
 - The statuses of the exceptions of afora (404, 409, 401, 403, 400). One of yours takes a \`status\`, or answers 422.
 
 ## Rules that keep an application correct

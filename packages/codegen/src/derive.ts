@@ -558,7 +558,8 @@ function isolates(
  * command stay so. Every own use case that no command holds goes to
  * `<Entity>Commands`, or `AppCommands` when it is about no one entity, and
  * the output serves those commands only: nothing the author declared and did
- * not list. What is left out is in the notes.
+ * not list. What is left out is in the notes, and so is a use case with a
+ * `route` that no command holds when every output lists its commands.
  */
 function deriveCommands(
 	draft: Draft,
@@ -569,12 +570,35 @@ function deriveCommands(
 	const outputs = declsOf(before, "output").filter(isOwn);
 	const open = outputs.filter(({ spec }) => spec.commands === undefined);
 	const { commands } = draft.spec;
-	if (open.length === 0 || (commands !== undefined && !isObject(commands))) {
-		return;
-	}
+	if (commands !== undefined && !isObject(commands)) return;
 	const note = (path: Path, code: string, message: string): void => {
 		draft.notes.push(issue(path, code, message));
 	};
+	const useCases = declsOf(before, "useCase");
+	const held = new Set(
+		declsOf(before, "command").flatMap(({ spec }) => namesIn(spec.useCases)),
+	);
+	if (open.length === 0) {
+		// A `route` says it is meant to be served. One without may be called by
+		// code or by another use case, which is no mistake.
+		for (const useCase of outputs.length === 0 ? [] : useCases) {
+			const { name, spec } = useCase;
+			if (
+				!isOwn(useCase) ||
+				spec.route === undefined ||
+				isContractUseCase(useCase) ||
+				held.has(name)
+			) {
+				continue;
+			}
+			note(
+				["useCases", name],
+				"use_case_not_served",
+				`"${name}" has a "route" and is in no command, so nothing serves it: an output that lists commands serves only those, and none is derived for it. Put "${name}" in a command that an output lists.`,
+			);
+		}
+		return;
+	}
 
 	const listed = new Set(
 		outputs.flatMap(({ spec }) => stringsOf(spec.commands)),
@@ -584,14 +608,10 @@ function deriveCommands(
 		note(
 			["commands", name],
 			"command_not_served",
-			`No output lists the command "${name}", and an output without "commands" serves only derived ones. List it in the "commands" of an output to serve it.`,
+			`No output lists the command "${name}", and an output without "commands" serves only derived ones. To serve it, list it in the "commands" of an output. An output that lists commands serves only those, so put every other use case it serves in a command it lists too.`,
 		);
 	}
 
-	const useCases = declsOf(before, "useCase");
-	const held = new Set(
-		declsOf(before, "command").flatMap(({ spec }) => namesIn(spec.useCases)),
-	);
 	const internal = new Set(useCases.flatMap(calledBy));
 	const entityOf = entityFinder(before);
 	const groups = new Map<string, string[]>();
@@ -789,8 +809,9 @@ function deriveStatuses(draft: Draft): void {
  *   is known to isolate;
  * - the `statuses` of an output, from the `status` of the exceptions.
  *
- * `notes` says what the author should know of the commands derived: what they
- * leave out, and what they serve with no `access`.
+ * `notes` says what the author should know of what is served: what the derived
+ * commands leave out or serve with no `access`, and a use case with a `route`
+ * that no command holds when every output lists its commands.
  *
  * What the spec gives always wins. It is pure, changes nothing of its input
  * and never throws: what it cannot read stays as it was, for `validateSpec`

@@ -289,7 +289,7 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 
 ## Notes
 
-A note has the shape of an issue and is about the commands derived for an output that leaves `commands` out ([what you can leave out](../afora-json.md#what-you-can-leave-out)). It never makes a spec invalid. `afora check` prints notes with the warnings; the MCP tools give them as `notes`, only when there are any.
+A note has the shape of an issue and is about what the outputs serve: the commands derived for one that leaves `commands` out ([what you can leave out](../afora-json.md#what-you-can-leave-out)), or what no command holds when every output lists its own. It never makes a spec invalid. `afora check` prints notes with the warnings; the MCP tools give them as `notes`, only when there are any.
 
 | Code | When |
 | --- | --- |
@@ -298,3 +298,4 @@ A note has the shape of an issue and is about the commands derived for an output
 | `derived_name_taken` | The spec, or one it extends, already uses the name a derived command would take (`PostCommands`), so the use cases it would hold are not served. Put them in a command of another name and list it in an output, or rename a declaration of yours. |
 | `internal_use_case` | A use case that others call has no `route`, so it is not served. Give it a `route` to serve it. |
 | `served_without_access` | An operation is served by a derived command with no `access`, so nothing checks who calls it. When some use case of the spec, or of one it extends, declares an `access`, or a sink has `options.auth`, there is a note for each, at its use case, or at the entry of `commands` for a derived command of an extended spec. When nothing speaks of access or auth there is one, at the output, naming the operations. Say the `access` of the use case: `{ "public": true }` where anyone may call it. |
+| `use_case_not_served` | A use case has a `route` and is in no command, and every output lists its `commands`, so nothing serves it: an output that lists commands serves only those, and none is derived for it. Put it in a command that an output lists. One with no `route`, or with no `implementation` (a contract), is not noted. |

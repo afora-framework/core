@@ -429,6 +429,74 @@ describe("derived commands", () => {
 		]);
 	});
 
+	describe("use_case_not_served: a route no command holds, when every output lists its commands (#466)", () => {
+		const unserved = (spec: Draft, extended?: Record<string, ResolvedSpec>) =>
+			derive(spec, extended)
+				.notes.filter(({ code }) => code === "use_case_not_served")
+				.map(({ path }) => path.join("."));
+		const route = { method: "post", path: "/posts" };
+		/** A command written for one use case, and the output that lists only it. */
+		const sales = (change: (spec: Draft) => void = () => {}) =>
+			bare((spec) => {
+				spec.useCases.AddAuthor = { ...limited, route };
+				spec.useCases.CreatePost.route = route;
+				spec.commands = {
+					Sales: { transaction: true, useCases: { add: "AddAuthor" } },
+				};
+				spec.outputs.Api.commands = ["Sales"];
+				change(spec);
+			});
+
+		test("is told at the use case, and nothing is derived for it (#466)", () => {
+			const { spec, notes } = derive(sales());
+			expect(unserved(sales())).toEqual(["useCases.CreatePost"]);
+			expect(notes[0]?.message).toContain(
+				"an output that lists commands serves only those",
+			);
+			expect(Object.keys(spec.commands ?? {})).toEqual(["Sales"]);
+			expect(validateSpec(sales() as Spec, {}, options)).toEqual([]);
+		});
+
+		test("is told of one that others call too: its route says it is meant to be served (#466)", () => {
+			expect(
+				unserved(
+					sales((spec) => {
+						spec.useCases.ReadPost.dependencies.create = "CreatePost";
+					}),
+				),
+			).toEqual(["useCases.CreatePost"]);
+		});
+
+		test("is not told with no route, in a command, of a contract, with no output or where one derives (#466)", () => {
+			const quiet: ((spec: Draft) => void)[] = [
+				(spec) => {
+					delete spec.useCases.CreatePost.route;
+				},
+				(spec) => {
+					spec.commands.Writing = { useCases: { create: "CreatePost" } };
+				},
+				(spec) => {
+					const { dependencies, implementation, ...contract } =
+						spec.useCases.ReadPost;
+					spec.useCases.CreatePost = { ...contract, route };
+				},
+				(spec) => {
+					delete spec.outputs;
+				},
+				(spec) => {
+					spec.outputs.Public = { pipe: [] };
+				},
+			];
+			for (const change of quiet) expect(unserved(sales(change))).toEqual([]);
+		});
+
+		test("is not told of any recorded run or example (#466)", () => {
+			for (const [path, spec] of [...runs, ...examples]) {
+				expect([path, unserved(spec)]).toEqual([path, []]);
+			}
+		});
+	});
+
 	test("two open outputs serve the same commands, which the notes say (#466)", () => {
 		const { spec, notes } = derive(
 			bare((spec) => {

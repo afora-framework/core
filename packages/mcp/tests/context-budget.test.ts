@@ -62,7 +62,8 @@ const BUDGET = {
 		// Raised from 1_680 with the list of cards (#465): a card asked for by its
 		// id costs about 300 tokens, the page it stands for thousands.
 		// Lowered from 1_960: no table of pages, and an example without what is derived (#466).
-		"afora://spec/guide": 1_850,
+		// Raised from 1_850: an output that lists `commands` serves only those (#466).
+		"afora://spec/guide": 1_865,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).
@@ -74,20 +75,23 @@ const BUDGET = {
 	// Raised from 10_550 with the list of cards in the guide (#465).
 	// Raised from 10_820 with `derived` of afora_spec_read (#466).
 	// Lowered from 10_850 with the guide (#466).
-	firstCall: 10_735,
+	// Raised from 10_735 with the guide and `errors` in the options of the catalog (#466).
+	firstCall: 10_790,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
 	// Raised from 4_490 with the list of cards in the guide (#465).
 	// Raised from 4_780 with `derived` of afora_spec_read (#466).
 	// Lowered from 4_810 with the guide (#466).
-	leanCall: 4_695,
+	// Raised from 4_695 with the guide (#466).
+	leanCall: 4_710,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
 	// Raised from 4_820 with `derived` of afora_spec_read (#466).
 	// Lowered from 4_850 with the guide (#466).
-	leanCallWithApp: 4_735,
+	// Raised from 4_735 with the guide (#466).
+	leanCallWithApp: 4_750,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -206,15 +210,16 @@ const SAMPLE_BUDGET = {
 	// Lowered from 9_850, 420, 100, 950 and 230: results carry no indentation (#464).
 	calls: {
 		// Lowered from 6_560: the names by section (#466). The whole of it is `section: "all"`.
-		afora_catalog: 705,
-		'afora_catalog {"section":"all"}': 6_560,
+		// Raised from 705: `errors` beside each, and how to get the whole (#466).
+		afora_catalog: 745,
+		'afora_catalog {"section":"all"}': 6_600,
 		'afora_catalog {"section":"index"}': 260,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
 		afora_spec_read: 120,
 		// The shape of the largest kind, and one of three pages a search finds (#466).
-		'afora_schema {"kind":"useCase"}': 1_370,
-		'afora_docs {"search":"owner"}': 660,
+		'afora_schema {"kind":"useCase"}': 1_470,
+		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
 	// Lowered from 14_300 with the catalog (#464).
@@ -222,7 +227,8 @@ const SAMPLE_BUDGET = {
 	// Raised from 11_020 with the list of cards in the guide (#465).
 	// Raised from 11_310 with `derived` of afora_spec_read (#466).
 	// Lowered from 11_335: the names and not the whole catalog (#466).
-	leanCallWithCatalog: 5_400,
+	// Raised from 5_400 with both (#466).
+	leanCallWithCatalog: 5_455,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

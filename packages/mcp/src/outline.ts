@@ -11,6 +11,9 @@ type Json = Readonly<Record<string, unknown>>;
 const WIDTH = 100;
 /** The longest description given to a key whose type says little. */
 const HINT = 90;
+/** The longest of those that start with the values or keys to write, or say what leaving the key out means. */
+const LIST = 150;
+const LISTS = /^(?:One of:|Omitted|"errors")/;
 
 const isObject = (value: unknown): value is Json =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -33,9 +36,14 @@ const keysOf = ({ properties, required }: Json): [string, Json][] =>
 		],
 	);
 
+/** A description that starts with a condition no type shows: when a key is allowed, or what leaving it out means. */
+const CONDITION = /^(?:Entities only|Omitted)\b/;
 /** Whether a type says little of the value, so that its description has to. */
 const saysLittle = (type: string): boolean =>
-	/^(?:any|string|string\[\]|\{ \[name\]: (?:any|string) \})$/.test(type);
+	/^\{ \w+\??: string(?:, \w+\??: string)* \}$/.test(type) ||
+	/^(?:any|string|boolean|string\[\]|integer\[\]|\{ \[name\]: (?:any|string) \})$/.test(
+		type,
+	);
 
 /** The first sentence of a description, cut between words when it is long. */
 function hintOf({ description }: Json): string {
@@ -43,10 +51,11 @@ function hintOf({ description }: Json): string {
 	const [first = ""] = description.split(/(?<=[^g][.;]) /);
 	const text = first.replace(/[.;]$/, "");
 	if (text.length < 20) return "";
+	const most = LISTS.test(text) ? LIST : HINT;
 	const cut =
-		text.length <= HINT
+		text.length <= most
 			? text
-			: `${text.slice(0, HINT).replace(/\s+\S*$/, "")}...`;
+			: `${text.slice(0, most).replace(/\s+\S*$/, "")}...`;
 	return `  // ${cut}`;
 }
 
@@ -63,7 +72,10 @@ export function outlineOf(
 	const hinted = new Set<string>();
 	/** What the description of a key says, once. */
 	const hint = (type: string, schema: Json): string => {
-		const said = saysLittle(type) ? hintOf(schema) : "";
+		const said =
+			saysLittle(type) || CONDITION.test(String(schema.description))
+				? hintOf(schema)
+				: "";
 		if (hinted.has(said)) return "";
 		hinted.add(said);
 		return said;
@@ -106,7 +118,7 @@ export function outlineOf(
 		const short = line(schema, key);
 		const forms = formsOf(schema);
 		if (
-			short.length <= WIDTH ||
+			(short.length <= WIDTH && !(pad === "" && keysOf(schema).length > 0)) ||
 			(forms?.every((form) => form.const !== undefined) ?? false)
 		) {
 			return short;
@@ -131,7 +143,8 @@ export function outlineOf(
 			text = `{${keys
 				.map(([key, value]) => {
 					const type = block(value, inner, key);
-					return `\n${inner}${key}: ${type}${hint(type, value)}`;
+					const [first, ...rest] = type.split("\n");
+					return `\n${inner}${key}: ${[`${first}${hint(type, value)}`, ...rest].join("\n")}`;
 				})
 				.join("")}\n${pad}}`;
 		} else if (values) {

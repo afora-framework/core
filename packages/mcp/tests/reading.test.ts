@@ -115,6 +115,18 @@ describe("the guide and the cards show nothing that is derived (#466)", () => {
 		expect((spec as Any).repositories.Posts.actions).toEqual(["create"]);
 	});
 
+	test("the guide and the cards say that an output with commands serves only those (#466)", () => {
+		const cards = pagesWithCards().map(({ card }) => card);
+		const ruleOf = (id: string) => cards.find((card) => card.id === id)?.rule;
+		for (const text of [
+			GUIDE.replace(/\s+/g, " "),
+			ruleOf("count-transaction"),
+			ruleOf("domain-events"),
+		]) {
+			expect(text).toMatch(/output that lists `commands` serves only those/);
+		}
+	});
+
 	test("the guide does not send an agent to a whole page (#466)", () => {
 		expect(GUIDE).not.toContain("full reference");
 		expect(GUIDE).not.toMatch(/`agent-guide`/);
@@ -150,10 +162,10 @@ describe("afora_schema answers an outline (#466)", () => {
 			}
 		}
 		expect(await tokensOf("afora_schema", { kind: "useCase" })).toBeLessThan(
-			1_400,
+			1_500,
 		);
 		expect(await tokensOf("afora_schema", { kind: "entity" })).toBeLessThan(
-			700,
+			825,
 		);
 	});
 
@@ -163,7 +175,7 @@ describe("afora_schema answers an outline (#466)", () => {
 		expect(data.text).toContain('\n  deletion?: "hard" | "soft"\n');
 		expect(data.text).toContain("\n  actions?: string[]");
 		expect(data.text).toContain(
-			"\n  scope?: { key: string, context: string }\n",
+			"\n  scope?: { key: string, context: string }  // Keeps tenants apart",
 		);
 	});
 
@@ -181,7 +193,51 @@ describe("afora_schema answers an outline (#466)", () => {
 		]) {
 			expect(data.text).toContain(`\n  ${collection}?: { [name]: ${kind} }\n`);
 		}
-		expect(await tokensOf("afora_schema", {})).toBeLessThan(500);
+		// Per key, so that a new one brings its own budget.
+		expect(await tokensOf("afora_schema", {})).toBeLessThan(
+			32 * Object.keys(specSchema.properties).length,
+		);
+	});
+
+	test("keeps what a type alone does not say (#466)", async () => {
+		const outline = async (kind: string): Promise<string> =>
+			(await client.call("afora_schema", { kind })).data.text;
+		/** The line of a key, with what is said of it. */
+		const lineOf = (text: string, key: string) =>
+			text.split("\n").find((line) => line.trim().startsWith(`${key}:`)) ?? "";
+
+		const useCase = await outline("useCase");
+		for (const kind of ["errors", "notFound", "conflict", "invalid", "owner"]) {
+			expect(lineOf(useCase, "options?")).toContain(`"${kind}"`);
+		}
+		expect(lineOf(useCase, "implementation?")).toMatch(/omitted/i);
+		expect(lineOf(useCase, "statuses?")).toContain("withStatus");
+		const exception = await outline("exception");
+		for (const layer of catalog().exceptionLayers)
+			expect(exception).toContain(layer);
+		expect(lineOf(await outline("repository"), "scope?")).toContain("tenant");
+		for (const kind of ["record", "entity"]) {
+			const text = await outline(kind);
+			for (const key of ["id?", "versioned?", "expires?"]) {
+				expect([kind, key, lineOf(text, key)]).toEqual([
+					kind,
+					key,
+					expect.stringContaining("Entities only"),
+				]);
+			}
+		}
+	});
+
+	test("the short answers say how to get the rest (#466)", async () => {
+		for (const args of [{}, { kind: "entity" }]) {
+			const { data } = await client.call("afora_schema", args);
+			expect(data.note).toContain("full: true");
+		}
+		expect((await client.call("afora_catalog")).data.note).toContain(
+			'section: "all"',
+		);
+		const { data } = await client.call("afora_docs", { search: "owner" });
+		expect(data.note).toContain("afora_docs({ name })");
 	});
 
 	test("full must be a boolean (#466)", async () => {
@@ -247,7 +303,9 @@ describe("afora_catalog answers the names (#466)", () => {
 		);
 		expect(data.names.ensureKinds).toContain("lessThan");
 		expect(data.names.repositoryActions).toContain("findCursor");
-		expect(data.names.useCases.list).toBe("owner, where, orderBy, maxLimit");
+		expect(data.names.useCases.list).toBe(
+			"owner, where, orderBy, maxLimit, errors",
+		);
 		expect(data.names.recordPlugins.ownable).toBe("ownerId");
 		expect(data.long.coreExceptions).toBe(full.coreExceptions.length);
 		expect(await tokensOf("afora_catalog", {})).toBeLessThan(1_000);

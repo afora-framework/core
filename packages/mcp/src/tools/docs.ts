@@ -339,7 +339,9 @@ export const aforaDocsTool: ToolDefinition = {
 					? {
 							note: "No page contains the term (the changelog is not searched). Call afora_docs with no arguments for the list.",
 						}
-					: {}),
+					: {
+							note: "Excerpts only. Read a section, or a page, by its name: afora_docs({ name }).",
+						}),
 			};
 		}
 		return {

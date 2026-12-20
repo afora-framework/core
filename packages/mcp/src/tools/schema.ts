@@ -48,8 +48,8 @@ function outlineOfKind(kind?: SchemaKind) {
 		kind: kind ?? "afora.json",
 		note:
 			kind === undefined
-				? "A key with ? may be left out. The shape of a kind: afora_schema({ kind })."
-				: "A key with ? may be left out. How to use a part: afora_docs({ need }).",
+				? "A key with ? may be left out. The shape of a kind: afora_schema({ kind }). `full: true` gives the JSON Schema."
+				: "A key with ? may be left out. How to use a part: afora_docs({ need }). What is cut here: `full: true`.",
 		text: `${kind ?? "afora.json"}: ${outline}\n${field}`,
 	});
 }
