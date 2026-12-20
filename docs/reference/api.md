@@ -7044,6 +7044,40 @@ a plan of every key, to derive blueprints and steps from. `source` names
 who asks, in the `UseCaseUnavailable` it throws. Throws a `TypeError` when
 `repository` was not made by `repositoryOf`.
 
+## @afora/core/steps
+
+Tier: experimental (may change in any release). 1 exports.
+
+### stepsOf
+
+*function* · tier: experimental · `import { stepsOf } from "@afora/core/steps"`
+
+The steps of a use case, to run on the step engine (`@esteira/core`)
+instead of the interpreter of `@afora/core`. It gives a list with the same
+steps, so `useCaseOf` and `implementationOf` check it, type it
+(`strictSteps` included) and describe it as they do a plain one, and the
+use case answers the same: results, errors, events and spans.
+
+The choice belongs to that list: nothing is registered, and a copy of it
+(`[...steps]`) is a plain list again.
+
+**Example**
+
+```ts
+import { blueprintOf, useCaseOf } from "@afora/core";
+import { stepsOf } from "@afora/core/steps";
+
+class Greet extends useCaseOf({
+	name: "Greet",
+	blueprint: blueprintOf((ctx) => ({ name: ctx.text })),
+	response: blueprintOf((ctx) => ({ name: ctx.string })),
+	strictSteps: true,
+	steps: stepsOf([{ return: { name: "$input.name" } }]),
+}) {}
+
+const { name } = await Greet.run({ name: "Ana" });
+```
+
 ## @afora/core/testing
 
 Tier: testing. 37 exports.
