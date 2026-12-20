@@ -847,6 +847,8 @@ export interface OutputDescription {
 	readonly name: string;
 	readonly commands: readonly string[];
 	readonly statuses: Readonly<Record<string, number>>;
+	/** Present when the output requires every operation to declare an `access`. */
+	readonly access?: { readonly required: true };
 	readonly pipe: readonly StageDescription[];
 }
 
