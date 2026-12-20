@@ -1305,6 +1305,19 @@ const OutputDeclaration = Type.Object(
 					"HTTP-style status by exception name (declared or exported by @afora/core).",
 			}),
 		),
+		access: Type.Optional(
+			Type.Object(
+				{
+					required: Type.Optional(
+						Type.Boolean({
+							description:
+								'With true, an operation whose use case declares no access is refused (access_required); { "public": true } says anyone may call it.',
+						}),
+					),
+				},
+				{ additionalProperties: false },
+			),
+		),
 		pipe: Type.Array(PipeEntry, {
 			description: "Transforms, then at most one sink as the last stage.",
 		}),

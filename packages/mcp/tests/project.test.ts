@@ -423,6 +423,64 @@ export const App`,
 		expect(data.notes).toEqual([]);
 	});
 
+	test("warns about operations with no access even when none declares one, and is quiet for public (#270)", async () => {
+		const shop = (access?: object, outputAccess?: object) => ({
+			version: 1,
+			name: "shop",
+			entities: { Item: { fields: { name: "text" } } },
+			repositories: {
+				Items: { entity: "Item", actions: ["findById", "create"] },
+			},
+			useCases: {
+				AddItem: {
+					generic: "create",
+					repository: "Items",
+					...(access === undefined ? {} : { access }),
+				},
+			},
+			commands: { Catalog: { useCases: { addItem: "AddItem" } } },
+			outputs: {
+				Api: {
+					commands: ["Catalog"],
+					...(outputAccess === undefined ? {} : { access: outputAccess }),
+					pipe: [
+						{
+							sink: "openapi",
+							options: { info: { title: "Shop", version: "1" } },
+						},
+					],
+				},
+			},
+		});
+		const { dir, client } = await setup();
+		await writeFile(join(dir, "afora.json"), JSON.stringify(shop()));
+		const open = await client.call("afora_project");
+		expect(open.data.notes).toEqual([
+			'Output "Api": Catalog.addItem declare no access, so anyone may call them; say { "public": true } where that is meant, or set access: { "required": true } on the output to refuse them.',
+		]);
+		await writeFile(
+			join(dir, "afora.json"),
+			JSON.stringify(shop({ public: true })),
+		);
+		const quiet = await client.call("afora_project");
+		expect(quiet.data.notes).toEqual([]);
+		// A select that removes the open operation, or an output that requires access, is not advised.
+		const removed = shop();
+		removed.outputs.Api.pipe.unshift({
+			transform: "select",
+			options: { exclude: ["Catalog.addItem"] },
+		} as never);
+		await writeFile(join(dir, "afora.json"), JSON.stringify(removed));
+		expect((await client.call("afora_project")).data.notes).toEqual([]);
+		const required = shop(undefined, { required: true });
+		await writeFile(join(dir, "afora.json"), JSON.stringify(required));
+		expect(
+			(await client.call("afora_project")).data.notes.filter((note: string) =>
+				note.includes('"required": true'),
+			),
+		).toEqual([]);
+	});
+
 	test("source chooses between the application and afora.json", async () => {
 		const { dir, client } = await setup(
 			{ "src/app.ts": APP_TS },
