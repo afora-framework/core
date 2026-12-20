@@ -46,6 +46,7 @@ import {
 	type ExecutionScope,
 	OriginKey,
 	ScopeKey,
+	SettleKey,
 	StatusKey,
 } from "../use-case/scope";
 import { serviceFactoriesOf } from "../use-case/service";
@@ -66,6 +67,7 @@ import {
 	InvalidCommandEnvironment,
 	UnknownCommandOperation,
 } from "./exceptions";
+import { boundIdempotency, type CallOutcome } from "./idempotency";
 import type {
 	AnyCommand,
 	CommandBuilder,
@@ -107,14 +109,14 @@ export function commandTransactionProvider(
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /**
- * The providers of every repository the use cases reach, and of `deliveries`,
- * with the names of the repositories. With `declared`, only the providers the repositories
+ * The providers of every repository the use cases reach, and of those `bound`
+ * to the command, with the names of the repositories. With `declared`, only the providers the repositories
  * declared: the others are bound later by an application.
  */
 function repositoryProvidersOf(
 	useCases: CommandUseCases,
 	declared: boolean,
-	deliveries: object | undefined,
+	bound: readonly (object | undefined)[],
 ): Map<IRepositoryProvider, string[]> {
 	const providers = new Map<IRepositoryProvider, string[]>();
 	const seen = new Set<unknown>();
@@ -150,8 +152,10 @@ function repositoryProvidersOf(
 		}
 	};
 	for (const UseCase of Object.values(useCases)) visit(UseCase);
-	const stored = findState(deliveries);
-	if (stored) add(stored);
+	for (const repository of bound) {
+		const stored = findState(repository);
+		if (stored) add(stored);
+	}
 	return providers;
 }
 
@@ -164,9 +168,9 @@ function transactionProviderOf(
 	name: string,
 	useCases: CommandUseCases,
 	declared = false,
-	deliveries?: object,
+	bound: readonly (object | undefined)[] = [],
 ): IRepositoryProvider | undefined {
-	const providers = repositoryProvidersOf(useCases, declared, deliveries);
+	const providers = repositoryProvidersOf(useCases, declared, bound);
 	const invalid = (reason: string, repositories: readonly string[]): never => {
 		throw new InvalidCommandDeclaration({
 			source: name,
@@ -429,7 +433,10 @@ function declareCommand<
 				);
 			}
 			resolved = {
-				provider: transactionProviderOf(source, useCases, false, deliveries),
+				provider: transactionProviderOf(source, useCases, false, [
+					deliveries,
+					boundIdempotency(command)?.repository,
+				]),
 			};
 		}
 		return resolved.provider;
@@ -454,6 +461,7 @@ function declareCommand<
 					replace?: unknown;
 					[OriginKey]?: CallOrigin;
 					[CurrentDeliveryKey]?: CurrentDeliveryInfo;
+					[SettleKey]?: (outcome: CallOutcome) => Promise<void>;
 			  }
 			| undefined,
 		keepSpan: boolean,
@@ -593,7 +601,9 @@ function declareCommand<
 					}) as CommandTransactionInfo,
 				);
 			}
-			return { value, status: executionStatusOf(useCase), events };
+			const status = executionStatusOf(useCase);
+			await options?.[SettleKey]?.({ value, status, transaction: declared });
+			return { value, status, events };
 		};
 		const provider = providerOfCall();
 		const started = clock();

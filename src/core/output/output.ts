@@ -2,11 +2,13 @@ import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { Kind } from "../symbols/kind";
 import { respondedWith } from "../use-case/response";
-import { type CallOrigin, OriginKey, StatusKey } from "../use-case/scope";
+import { OriginKey, StatusKey } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
+import { scopeContextKeysOf } from "../use-case/tenant";
 import type { AnyUseCaseClass } from "../use-case/use-case";
 import { accessGuardOf } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
+import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
 import { isStage } from "./stage";
 import type {
 	AnyOutput,
@@ -100,22 +102,25 @@ export function operationOf(
 
 /**
  * `run` with who calls and the native request of `options`, for the
- * factories of services (see `serviceOf`).
+ * factories of services (see `serviceOf`), and the key of the call.
  */
 function withOrigin(
 	run: { readonly context?: unknown } | undefined,
 	options: OperationCallOptions | undefined,
-):
-	| { readonly context?: unknown; readonly [OriginKey]?: CallOrigin }
-	| undefined {
+): KeyedRunOptions {
 	if (
 		options === undefined ||
-		(options.principal === undefined && options.native === undefined)
+		(options.principal === undefined &&
+			options.native === undefined &&
+			options.idempotencyKey === undefined)
 	) {
 		return run;
 	}
 	return {
 		...run,
+		...(options.idempotencyKey === undefined
+			? {}
+			: { idempotencyKey: options.idempotencyKey }),
 		[OriginKey]: {
 			...(options.principal === undefined
 				? {}
@@ -141,7 +146,7 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			},
 		) => Promise<unknown>;
 		// The body, or a view of it by `withStatus` when the use case chose a status.
-		const run = async (
+		const runOnce = async (
 			op: string,
 			input: unknown,
 			options?: { context?: unknown },
@@ -155,6 +160,20 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			});
 			return status === undefined ? value : withStatus(status, value as object);
 		};
+		// With a key, a repeated call gets the answer of the first.
+		const run = UseCase.idempotent
+			? idempotentRunOf(
+					{
+						id,
+						command,
+						input: UseCase.blueprint,
+						context,
+						response: UseCase.response,
+						tenantKeys: scopeContextKeysOf(UseCase.dependencies),
+					},
+					runOnce,
+				)
+			: runOnce;
 		// Made once: a call only compares the caller with what was declared.
 		const guard =
 			UseCase.access === undefined
@@ -178,6 +197,7 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			errors: UseCase.errors,
 			...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
+			...(UseCase.idempotent ? { idempotent: true } : {}),
 			meta: Object.freeze({}),
 			invoke: guard
 				? async (input: unknown, options?: OperationCallOptions) =>

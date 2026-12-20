@@ -8,6 +8,7 @@ const INVALID_INPUT = new Set([
 	"InvalidUseCaseInput",
 	"InvalidUseCaseContext",
 	"InvalidCommandContext",
+	"InvalidIdempotencyKey",
 ]);
 /** Configuration the call was given, not input: its issues are not the caller's. */
 const CONFIGURATION = new Set(["InvalidCommandEnvironment"]);
@@ -43,6 +44,7 @@ const CONFLICT = new Set([
 	"RepositoryConcurrencyConflict",
 	"UseCaseEntityConflict",
 	"RepositoryDeleteRestricted",
+	"IdempotencyKeyInUse",
 ]);
 
 /**
@@ -101,8 +103,8 @@ export function isDeclaredError(
  * `InvalidUseCaseResponse`, `InvalidUseCaseStep` and
  * `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
  * a unique violation, a concurrency conflict, an entity that already exists
- * or a delete its children restrict; 401 for
- * `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 422 for a class in `operation.errors`; 500 for the
+ * a delete its children restrict or an idempotency key in use; 401 for
+ * `UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
  * rest, errors that are not exceptions included. Exceptions match by name,
  * or by class for `operation.errors`.
  */
@@ -131,6 +133,7 @@ export function statusOf(
 		return 401;
 	}
 	if (name === "Forbidden") return 403;
+	if (name === "IdempotencyKeyReused") return 422;
 	if (
 		operation?.errors.some(
 			(Declared) => error.is(Declared) || Declared.name === name,

@@ -2,6 +2,7 @@ import { jwtOf, jwtOptionsIssue, VERSION_CLAIM } from "../auth/jwt";
 import { Exception } from "../exception/exception";
 import { stripUndeclared } from "../parse/strip";
 import { inspectRepository } from "../repository/state";
+import { IDEMPOTENCY_HEADER } from "../use-case/idempotent";
 import { respondedWith, responseJsonOf } from "../use-case/response";
 import { HEADER_NAME } from "../use-case/route";
 import { takeStatus } from "../use-case/status";
@@ -415,6 +416,8 @@ function tokenCheckOf(
  * - An operation with an `access` other than `public` asks
  *   `settings.authenticator` who calls; without one, or without credentials,
  *   it is a 401.
+ * - The header `Idempotency-Key` of an `idempotent` operation is the key of
+ *   the call: a repeat gets the stored answer.
  * - Success is the route status with the response as JSON (sensitive values
  *   masked by `toJSON`), or no body for `204`, plus the `responses` headers.
  *   A use case that returns `withStatus(status, body)` sends the body with
@@ -765,6 +768,11 @@ export function compileRoutes(
 				// The native request, for the factories of services.
 				if (request.native !== undefined) {
 					call = { ...call, native: request.native };
+				}
+
+				if (operation.idempotent) {
+					const idempotencyKey = request.header(IDEMPOTENCY_HEADER);
+					if (idempotencyKey !== undefined) call = { ...call, idempotencyKey };
 				}
 
 				// The status the use case chose: the route status or one it lists.

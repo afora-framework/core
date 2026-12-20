@@ -831,6 +831,10 @@ function responsesOf(
 		names.set(401, []);
 		if ((access.scopes?.length ?? 0) > 0 || access.owner) names.set(403, []);
 	}
+	if (operation.idempotent) {
+		names.set(409, []);
+		names.set(422, []);
+	}
 	for (const Declared of operation.errors) {
 		const synthetic = new Exception({
 			layer: ExceptionLayers.UseCase,
@@ -921,6 +925,16 @@ function parameterOf(
 		schema: rest,
 	};
 }
+
+/** The header of an `idempotent` operation. */
+const IDEMPOTENCY_PARAMETER = {
+	name: "Idempotency-Key",
+	in: "header",
+	required: false,
+	description:
+		"A new key for each call, such as a UUID. A call repeated with the same key and input gets the first answer, without running again.",
+	schema: { type: "string", minLength: 1, maxLength: 255 },
+} as const;
 
 function queryParametersOf(
 	operation: OperationDescriptor,
@@ -1106,6 +1120,7 @@ export const openapi = sinkOf<OpenAPIDocument, OpenAPISinkOptions>({
 						)
 					: queryParametersOf(operation, input)),
 				...placed(route.requestHeaders, "header"),
+				...(operation.idempotent ? [IDEMPOTENCY_PARAMETER] : []),
 				...placed(route.cookies, "cookie"),
 			];
 			const explicit = security?.operations?.[operation.id];

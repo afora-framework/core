@@ -199,6 +199,14 @@ export interface ApplicationSettings<
 	 */
 	readonly delivery?: DeliverySettings;
 	/**
+	 * Where the answers of its `idempotent` operations are kept: needed as soon
+	 * as a command has one. An application that extends it inherits it, unless
+	 * it declares its own.
+	 *
+	 * @experimental
+	 */
+	readonly idempotency?: IdempotencySettings;
+	/**
 	 * What gives the services of its use cases (see `serviceOf`), by service
 	 * name: a function of the `ServiceScope` of a call (its context, who
 	 * calls, its logger, its environments, the native request of the sink)
@@ -235,6 +243,33 @@ export interface DeliverySettings {
 	readonly queues?: {
 		readonly [name: string]: { readonly concurrency?: number };
 	};
+}
+
+/** The `idempotency` of an application. @experimental */
+export interface IdempotencySettings {
+	/**
+	 * The repository made by `idempotencyKeysOf`, registered in `repositories`
+	 * too. A command with `transaction: true` and an `idempotent` operation
+	 * needs it on the provider of its other repositories.
+	 */
+	readonly repository: AnyRepository;
+	/**
+	 * How long an answer is kept, and its key refuses another input: from one
+	 * minute to 100 years.
+	 *
+	 * @default { days: 1 }
+	 */
+	readonly retention?: EntityDuration;
+}
+
+/** How `describe` gives the `idempotency` of an application. @experimental */
+export interface IdempotencyDescription {
+	/** The application that declared it. */
+	readonly from: string;
+	/** The name of its repository. */
+	readonly repository: string;
+	/** Present only when declared. */
+	readonly retention?: EntityDuration;
 }
 
 /** How `describe` gives the `delivery` of an application. @experimental */
@@ -724,6 +759,8 @@ export interface UseCaseDescription {
 	readonly route?: RouteDeclaration;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access?: AccessDeclaration;
+	/** Present when a call repeated with the same key is answered once. */
+	readonly idempotent?: true;
 	readonly input: FieldsDescription;
 	/** The fields of the response blueprint; `{}` when the response is a list (see `responseList`). */
 	readonly response: FieldsDescription;
@@ -867,6 +904,8 @@ export interface ApplicationDescription {
 	readonly publishers?: Readonly<Record<string, { readonly from: string }>>;
 	/** Its `delivery` (or the one of the last extended application), present only when it has one. */
 	readonly delivery?: DeliveryDescription;
+	/** Its `idempotency` (or the one of the last extended application), present only when it has one. */
+	readonly idempotency?: IdempotencyDescription;
 	/**
 	 * Its services (inherited ones included), by name, with the application
 	 * that declared each; present only when it has some. One made by

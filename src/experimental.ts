@@ -8,9 +8,13 @@
 
 // promote when: with `outboxEvents`, the `delivery` of an application and how
 // `describe` gives it.
+// promote when: with `idempotent`, the `idempotency` of an application and
+// how `describe` gives it.
 export type {
 	DeliveryDescription,
 	DeliverySettings,
+	IdempotencyDescription,
+	IdempotencySettings,
 } from "./core/application/types/application.interface";
 // promote when: an example or a package uses slicing, and the selector (a
 // mask, a blueprint or a record class) has not changed for one release.
@@ -52,6 +56,12 @@ export type {
 	OutboxEventsOptions,
 	PublishedDelivery,
 } from "./core/event-policy/types/event-policy.interface";
+// promote when: with `idempotencyKeysOf`, what a call with a key is refused with.
+export {
+	IdempotencyKeyInUse,
+	IdempotencyKeyReused,
+	InvalidIdempotencyKey,
+} from "./core/output/exceptions";
 // promote when: a package (codegen, mcp) reads the origin of a use case class
 // instead of `app.describe()`.
 export { useCaseOriginOf } from "./core/use-case/plugin";
@@ -112,9 +122,18 @@ export type {
 // instances on a Postgres server has run in CI for one minor release without
 // a change to the stored shape.
 export { Delivery, DeliveryIndexes, deliveriesOf } from "./std/delivery";
+// promote when: two instances on a Postgres server have run it in CI for one
+// minor release without a change to the stored shape.
+export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";
 // promote when: with `Delivery`, to `@afora/core/testing`, once a provider
 // outside this repository runs it.
 export {
 	type DeliveryContractOptions,
 	deliveryContract,
 } from "./testing/delivery-contract";
+// promote when: with `idempotencyKeysOf`, to `@afora/core/testing`.
+export {
+	type IdempotencyContractOptions,
+	IdempotencyContractOrder,
+	idempotencyContract,
+} from "./testing/idempotency-contract";

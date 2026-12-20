@@ -1,3 +1,4 @@
+import { sensitiveKeysOf } from "../record/mask";
 import { hasPlugin, isVersion } from "../record/plugin";
 import { isRepository } from "../repository/repository";
 import { inspectRepository } from "../repository/state";
@@ -177,6 +178,18 @@ export function useCasePluginOf<
 			});
 		}
 		const { index, ...settings } = compile(target, options);
+		if (settings.idempotent === true) {
+			// Fields of the entity, taken one by one: the blueprint of the input
+			// does not say which the entity declares sensitive.
+			const secret = sensitiveKeysOf(target.entity.blueprint).find((key) =>
+				Object.hasOwn(settings.blueprint.properties, key),
+			);
+			if (secret !== undefined) {
+				target.unavailable(
+					`idempotent stores a digest of the input, and "${secret}" is sensitive`,
+				);
+			}
+		}
 		// The repositories with a scope take its value from the context.
 		const context = withScopeContext(
 			settings.context,
