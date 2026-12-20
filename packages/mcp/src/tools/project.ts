@@ -93,7 +93,13 @@ export const aforaProjectTool: ToolDefinition = {
 			try {
 				const fromApp =
 					application ?? projectViewOfDescription(await describedApp());
-				const differences = projectDifferences(fromApp, fromFile, inherits);
+				const differences = projectDifferences(
+					fromApp,
+					fromFile,
+					inherits,
+					// What the top-level `delivery` of the file generates.
+					spec?.delivery === undefined ? [] : ["Deliveries", "Delivery"],
+				);
 				return {
 					drift: {
 						between: [app, "afora.json"],

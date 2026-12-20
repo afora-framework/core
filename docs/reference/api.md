@@ -6604,7 +6604,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 50 exports.
+Tier: experimental (may change in any release). 52 exports.
 
 ### CommandTransactionInfo
 
@@ -6869,6 +6869,18 @@ The tokens `login` and `refresh` issue: the options of `jwtOf`, plus what
 a token says of the entity. JSON, so it lives in an `afora.json`: the
 secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
 Experimental: it may change in any release.
+
+### SubscriptionDescription
+
+*interface* · tier: experimental · `import type { SubscriptionDescription } from "@afora/core/experimental"`
+
+How `describe` gives one of the `subscriptions` of an application.
+
+### SubscriptionSettings
+
+*interface* · tier: experimental · `import type { SubscriptionSettings } from "@afora/core/experimental"`
+
+One of the `subscriptions` of an application.
 
 ### UseCaseOriginInfo
 

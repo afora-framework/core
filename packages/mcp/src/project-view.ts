@@ -802,12 +802,14 @@ const shown = (value: unknown): string =>
  * implemented, the route and the access it declares, the route each
  * output serves it at, the subscriptions and the id strategy of each entity. Fields are not compared: a plugin adds keys the spec
  * does not list. What a spec inherits with `extends` is in the application
- * only, so with `inherits` those are not reported as missing from the file.
+ * only, so with `inherits` those are not reported as missing from the file;
+ * neither are the names in `generated`, which the file says another way.
  */
 export function projectDifferences(
 	application: ProjectView,
 	file: ProjectView,
 	inherits = false,
+	generated: readonly string[] = [],
 ): string[] {
 	const differences: string[] = [];
 	const names = <Item extends { readonly name: string }>(
@@ -821,7 +823,7 @@ export function projectDifferences(
 		for (const item of inApp) {
 			const other = fileNames.get(item.name);
 			if (other) both.push([item, other]);
-			else if (!inherits) {
+			else if (!inherits && !generated.includes(item.name)) {
 				differences.push(
 					`The ${kind} "${item.name}" is in the application and not in afora.json.`,
 				);

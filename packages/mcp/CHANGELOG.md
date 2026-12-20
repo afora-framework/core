@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `afora_project` gives the `subscriptions` of the project, when it has any, and `drift` compares them (#202).
+- `drift` no longer reports the repository and the entity that the top-level `delivery` generates as missing from `afora.json` (#202).
 
 ## 27.2.0-beta.1 — 2026-12-19
 
