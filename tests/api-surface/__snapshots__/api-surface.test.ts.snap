@@ -7728,6 +7728,16 @@ exports[`afora.json schema 1`] = `
         "^[A-Z][A-Za-z0-9]*$": {
           "additionalProperties": false,
           "properties": {
+            "access": {
+              "additionalProperties": false,
+              "properties": {
+                "required": {
+                  "description": "With true, an operation whose use case declares no access is refused (access_required); { "public": true } says anyone may call it.",
+                  "type": "boolean",
+                },
+              },
+              "type": "object",
+            },
             "commands": {
               "description": "Names of declared commands. Omitted: one derived per entity, over the use cases in no command.",
               "items": {

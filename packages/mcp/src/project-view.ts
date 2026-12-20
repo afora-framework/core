@@ -62,6 +62,8 @@ interface ProjectFacts {
 			string,
 			{
 				readonly commands: readonly string[];
+				/** The output has `access: { required: true }`. */
+				readonly requiresAccess?: true;
 				readonly stages: readonly {
 					readonly kind: string;
 					readonly name?: string;
@@ -351,8 +353,24 @@ function viewOf(facts: ProjectFacts): ProjectView {
 						: `Output "${name}": ${guarded.length} operation(s) declare an access and its sink options have no "auth". Unless the stage is given an authenticator in code (its hooks), they answer 401.`,
 				);
 			}
-			const open = routes.filter((route) => route.access === "open");
-			if (open.length > 0) {
+			// The operations a `select` removes are not served; one that picks by
+			// tag cannot be read here, so nothing is said of what it may keep.
+			const selects = output.stages.filter((stage) => stage.name === "select");
+			const byTag = selects.some((stage) => stage.options?.tags !== undefined);
+			const served = (id: string) =>
+				selects.every((stage) => {
+					const { operations, exclude } = stage.options ?? {};
+					return (
+						(!Array.isArray(operations) || operations.includes(id)) &&
+						!(Array.isArray(exclude) && exclude.includes(id))
+					);
+				});
+			const open = byTag
+				? []
+				: routes.filter(
+						(route) => route.access === "open" && served(route.operation),
+					);
+			if (open.length > 0 && !output.requiresAccess) {
 				const ids = open.map((route) => route.operation).join(", ");
 				notes.push(
 					guarded.length > 0
@@ -509,6 +527,9 @@ export function projectViewOfSpec(
 			commands: Array.isArray(value.commands)
 				? (value.commands as string[])
 				: [],
+			...(isObject(value.access) && value.access.required === true
+				? { requiresAccess: true as const }
+				: {}),
 			stages: (Array.isArray(value.pipe) ? value.pipe : []).map(
 				(stage, index) => {
 					const entry = isObject(stage) ? stage : {};
@@ -690,6 +711,9 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			commands: Array.isArray(value.commands)
 				? (value.commands as string[])
 				: [],
+			...(isObject(value.access) && value.access.required === true
+				? { requiresAccess: true as const }
+				: {}),
 			stages: (Array.isArray(value.pipe) ? value.pipe : []).map((stage) => {
 				const entry = isObject(stage) ? stage : {};
 				return {

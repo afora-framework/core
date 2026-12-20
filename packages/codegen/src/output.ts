@@ -1,4 +1,5 @@
 import { catalog } from "./catalog";
+import { isDerivedCommand, pipeIsCode } from "./derive";
 import { checkImport, isImportObject } from "./provider";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
@@ -95,10 +96,46 @@ export function checkStageCatalog(
 	}
 }
 
+/** The operations a pipe of `select` stages keeps, or undefined when a stage is code. */
+function selectedBy(
+	pipe: unknown,
+	operations: readonly { id: string; tags: readonly string[] }[],
+): readonly { id: string }[] | undefined {
+	let kept = operations;
+	if (!Array.isArray(pipe)) return kept;
+	for (const entry of pipe) {
+		if (!isObject(entry) || "sink" in entry) continue;
+		if (entry.transform !== "select") return undefined;
+		const { options } = entry;
+		const list = (key: string): readonly string[] | undefined | null => {
+			const value = isObject(options) ? options[key] : undefined;
+			if (value === undefined) return undefined;
+			return Array.isArray(value) && value.every((v) => typeof v === "string")
+				? (value as string[])
+				: null;
+		};
+		const [tags, ids, exclude] = [
+			list("tags"),
+			list("operations"),
+			list("exclude"),
+		];
+		if (tags === null || ids === null || exclude === null) return undefined;
+		kept = kept.filter(
+			(operation) =>
+				(tags === undefined ||
+					tags.some((tag) => operation.tags.includes(tag))) &&
+				(ids === undefined || ids.includes(operation.id)) &&
+				!exclude?.includes(operation.id),
+		);
+	}
+	return kept;
+}
+
 /**
  * `access: { "required": true }`: every operation the output serves has a use
- * case that declares an `access`. A transform may remove operations, which
- * only the declaration in code can know; with one in the pipe, it decides.
+ * case that declares an `access`. The operations a `select` of the pipe
+ * removes do not count. With a stage that is code (another transform, an
+ * `import`) the generated `outputOf` decides, and derive says so in a note.
  */
 function checkAccessRequired(
 	spec: Decl["spec"],
@@ -123,32 +160,53 @@ function checkAccessRequired(
 		return;
 	}
 	if (access.required !== true || !Array.isArray(spec.commands)) return;
-	if (
-		Array.isArray(spec.pipe) &&
-		spec.pipe.some((entry) => isObject(entry) && "transform" in entry)
-	) {
-		return;
-	}
+	if (pipeIsCode(spec.pipe)) return;
+	const served: {
+		id: string;
+		tags: readonly string[];
+		at: Path;
+		useCase: Decl;
+	}[] = [];
 	for (const [index, name] of spec.commands.entries()) {
 		const command =
 			typeof name === "string" ? scope.decls.get(name) : undefined;
 		if (command?.kind !== "command" || !isObject(command.spec.useCases)) {
 			continue;
 		}
+		const commandTags = Array.isArray(command.spec.tags)
+			? (command.spec.tags as string[])
+			: [];
 		for (const [operation, held] of Object.entries(command.spec.useCases)) {
 			const useCase =
 				typeof held === "string" ? scope.decls.get(held) : undefined;
-			if (useCase?.kind !== "useCase" || useCase.spec.access !== undefined) {
-				continue;
-			}
-			issues.push(
-				issue(
-					[...path, "commands", index],
-					"access_required",
-					`The output requires an access and "${useCase.name}", served as "${name}.${operation}", declares none. Say who may call it in its "access", { "public": true } for anyone.`,
-				),
-			);
+			if (useCase?.kind !== "useCase") continue;
+			const useCaseTags = Array.isArray(useCase.spec.tags)
+				? (useCase.spec.tags as string[])
+				: [];
+			served.push({
+				id: `${name}.${operation}`,
+				tags: [...commandTags, ...useCaseTags],
+				// A derived command has no entry of its own: say it at the use case.
+				at:
+					isDerivedCommand(command.spec) && command.via === undefined
+						? ["useCases", useCase.name]
+						: [...path, "commands", index],
+				useCase,
+			});
 		}
+	}
+	const kept = new Set(
+		(selectedBy(spec.pipe, served) ?? served).map((o) => o.id),
+	);
+	for (const { id, at, useCase } of served) {
+		if (!kept.has(id) || useCase.spec.access !== undefined) continue;
+		issues.push(
+			issue(
+				at,
+				"access_required",
+				`The output requires an access and "${useCase.name}", served as "${id}", declares none. Say who may call it in its "access", { "public": true } for anyone.`,
+			),
+		);
 	}
 }
 

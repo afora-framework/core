@@ -424,7 +424,7 @@ export const App`,
 	});
 
 	test("warns about operations with no access even when none declares one, and is quiet for public (#270)", async () => {
-		const shop = (access?: object) => ({
+		const shop = (access?: object, outputAccess?: object) => ({
 			version: 1,
 			name: "shop",
 			entities: { Item: { fields: { name: "text" } } },
@@ -442,6 +442,7 @@ export const App`,
 			outputs: {
 				Api: {
 					commands: ["Catalog"],
+					...(outputAccess === undefined ? {} : { access: outputAccess }),
 					pipe: [
 						{
 							sink: "openapi",
@@ -463,6 +464,21 @@ export const App`,
 		);
 		const quiet = await client.call("afora_project");
 		expect(quiet.data.notes).toEqual([]);
+		// A select that removes the open operation, or an output that requires access, is not advised.
+		const removed = shop();
+		removed.outputs.Api.pipe.unshift({
+			transform: "select",
+			options: { exclude: ["Catalog.addItem"] },
+		} as never);
+		await writeFile(join(dir, "afora.json"), JSON.stringify(removed));
+		expect((await client.call("afora_project")).data.notes).toEqual([]);
+		const required = shop(undefined, { required: true });
+		await writeFile(join(dir, "afora.json"), JSON.stringify(required));
+		expect(
+			(await client.call("afora_project")).data.notes.filter((note: string) =>
+				note.includes('"required": true'),
+			),
+		).toEqual([]);
 	});
 
 	test("source chooses between the application and afora.json", async () => {

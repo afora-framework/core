@@ -817,6 +817,22 @@ describe("served_without_access", () => {
 			({ code, path }) => `${code}@${path.join(".")}`,
 		);
 
+	test("an output that requires an access with a pipe that is code is told it is decided there (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		spec.outputs.Api.pipe = [{ import: "../s#keep" }];
+		expect(noted(spec)).toEqual(["access_decided_in_code@outputs.Api"]);
+	});
+
+	test("an output that requires an access refuses a derived use case at the use case (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		const found = validateSpec(spec as never).filter(
+			({ code }) => code === "access_required",
+		);
+		expect(found.map(({ path }) => path.join("."))).toEqual(["useCases.Purge"]);
+	});
+
 	test("is not told by an output that requires an access: it is an error there (#270)", () => {
 		const spec = open(true);
 		spec.outputs.Api.access = { required: true };

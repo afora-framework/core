@@ -105,28 +105,28 @@ describe("access.required (#270)", () => {
 		]);
 	});
 
-	test("an operation a transform leaves or adds without access counts (#270)", () => {
-		expect(() =>
-			outputOf({
-				name: "Api",
-				commands: [Declared],
-				access: required,
-				pipe: [addOpen()],
-			}),
-		).toThrow(InvalidOutputStage);
+	test("only what the use case declared counts, whatever a transform writes (#270)", () => {
+		// A transform cannot add an operation; one that strips the access of a
+		// declared operation does not make it undeclared: the guard is the use case's.
+		const api = outputOf({
+			name: "Api",
+			commands: [Declared],
+			access: required,
+			pipe: [addOpen()],
+		});
+		expect(api.operations).toHaveLength(2);
 	});
 
 	test("pipe on a declared output keeps the requirement, with or without a sink (#270)", () => {
 		const api = outputOf({
 			name: "Api",
-			commands: [Declared],
+			commands: [Notes],
 			access: required,
+			pipe: [dropOpen()],
 		});
-		expect(() => api.pipe(addOpen())).toThrow(InvalidOutputStage);
-		expect(() => api.pipe(addOpen(), idsSink())).toThrow(InvalidOutputStage);
-		const next = api.pipe(dropOpen());
+		const next = api.pipe(addOpen());
 		expect(next.access).toEqual({ required: true });
-		expect(api.pipe(idsSink())).toEqual(["Declared.anyone", "Declared.scoped"]);
+		expect(api.pipe(idsSink())).toEqual(["Notes.anyone", "Notes.scoped"]);
 	});
 
 	test("an output served again by an application keeps it (#270)", () => {
@@ -164,5 +164,55 @@ describe("access.required (#270)", () => {
 				app as unknown as { describe(): { outputs: Record<string, unknown> } }
 			).describe().outputs.Api,
 		).toMatchObject({ access: { required: true } });
+	});
+
+	test("a malformed access is refused, one shape at a time (#270)", () => {
+		for (const access of [
+			true,
+			"required",
+			1,
+			[],
+			null,
+			{ require: true },
+			{ Required: true },
+			{ required: true, other: 1 },
+		]) {
+			expect(
+				() =>
+					outputOf({
+						name: "Api",
+						commands: [Notes],
+						access: access as never,
+					}),
+				JSON.stringify(access),
+			).toThrow(InvalidOutputStage);
+		}
+	});
+
+	test("an access a transform writes does not make an operation declared (#270)", () => {
+		const grant = transformOf({
+			name: "grant",
+			apply: (operation) => ({ ...operation, access: { public: true } }),
+		});
+		expect(() =>
+			outputOf({
+				name: "Api",
+				commands: [Declared, Notes],
+				access: required,
+				pipe: [grant()],
+			}),
+		).toThrow(InvalidOutputStage);
+		// Without the requirement the 27.1 behavior stays.
+		expect(
+			outputOf({ name: "Api", commands: [Notes], pipe: [grant()] }).operations,
+		).toHaveLength(4);
+		const api = outputOf({
+			name: "Api",
+			commands: [Notes],
+			access: required,
+			pipe: [dropOpen()],
+		});
+		const served = servedOutputOf(api, {});
+		expect(served.pipe(grant()).access).toEqual({ required: true });
 	});
 });

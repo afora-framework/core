@@ -451,11 +451,46 @@ describe("outputs: access.required (#270)", () => {
 			codes(
 				closed((c) => {
 					c.outputs.Plain.pipe = [
-						{ transform: "select", options: { tags: ["private"] } },
+						{ transform: "select", options: { tags: ["public"] } },
 					];
 				}),
 			),
 		).toEqual([]);
+	});
+
+	test("a select keeps the check on what it keeps, and a stage that is code leaves it to the generated output (#270)", () => {
+		expect(
+			codes(
+				closed((c) => {
+					c.outputs.Plain.pipe = [
+						{ transform: "select", options: { tags: ["private"] } },
+					];
+				}),
+			),
+		).toEqual(["access_required@outputs.Plain.commands.0"]);
+		for (const stage of [
+			{ transform: "label", options: { tag: "x" } },
+			{ import: "../stages#keepAll" },
+		]) {
+			expect(
+				codes(
+					closed((c) => {
+						c.outputs.Plain.pipe = [stage];
+					}),
+				),
+			).toEqual([]);
+		}
+	});
+
+	test("a stage that is code adds no issue (#270)", () => {
+		const issues = validateSpec(
+			closed((c) => {
+				c.outputs.Plain.pipe = [{ import: "../stages#keepAll" }];
+			}),
+			{},
+			{ stages: STAGES },
+		);
+		expect(issues).toEqual([]);
 	});
 
 	test("the shape is checked and the schema has it (#270)", () => {
