@@ -975,8 +975,8 @@ function checkDependencies(
 					here,
 					target ? "wrong_kind" : "unknown_dependency",
 					target
-						? `"${name}" is a ${target.kind}; a dependency is a use case, a repository, an environment, a service, "Logger" or "CurrentDelivery".`
-						: `"${String(name)}" is not a declared use case, repository or environment, a key of "services", "Logger" nor "CurrentDelivery".`,
+						? `"${name}" is a ${target.kind}; a dependency is a use case, a repository, an environment, a service or "Logger".`
+						: `"${String(name)}" is not a declared use case, repository or environment, a key of "services", nor "Logger".`,
 					target
 						? undefined
 						: {
