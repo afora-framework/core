@@ -3,7 +3,13 @@ import type {
 	BlueprintField,
 } from "../blueprint/types/blueprint.interface";
 import { parseField } from "../parse/parse";
-import { isPublicAccess } from "../use-case/access";
+import {
+	holdsScope,
+	isPrincipal,
+	isPublicAccess,
+	isTenantValue,
+	tenantFieldOf,
+} from "../use-case/access";
 import type {
 	AccessDeclaration,
 	Principal,
@@ -14,6 +20,50 @@ import type { OperationCallOptions } from "./types/output.interface";
 
 /** What `command.run` takes: the call options without the caller. */
 type RunOptions = { readonly context?: unknown } | undefined;
+
+/** The tenant a call names, read from its context; its value is `undefined` when it names none. */
+type TenantReader = (context: Readonly<Record<string, unknown>>) => {
+	readonly value: unknown;
+};
+
+/**
+ * Reads the tenant of `access` from the context of a call, in the form the
+ * repositories get it: through the field of the context of the operation, as
+ * the command parses it, then through the field of the use case, when the
+ * command declares the context and the use case its own. `undefined` without
+ * `access.tenant`.
+ */
+function tenantReaderOf(
+	id: string,
+	access: Exclude<AccessDeclaration, { readonly public: true }>,
+	context: AnyBlueprint | undefined,
+): TenantReader | undefined {
+	if (access.tenant === undefined) return undefined;
+	const key = access.tenant.context;
+	if (!context || !Object.hasOwn(context.properties, key)) {
+		throw new InvalidOutputStage({
+			source: id,
+			details: {
+				reason: `The access of ${id} reads the tenant from the context key "${key}", which the context of the operation does not declare.`,
+			},
+		});
+	}
+	const ofCall = context.properties[key] as BlueprintField;
+	const ofUseCase = tenantFieldOf(access);
+	const fields =
+		ofUseCase === undefined || ofUseCase === ofCall
+			? [ofCall]
+			: [ofCall, ofUseCase];
+	return (given) => {
+		let value: unknown = Object.hasOwn(given, key) ? given[key] : undefined;
+		for (const field of fields) {
+			if (value === undefined || value === null) break;
+			const parsed = parseField(field, value, [key], id);
+			value = parsed.issues === undefined ? parsed.value : undefined;
+		}
+		return { value };
+	};
+}
 
 /** Reads `subject`, `scopes` or `claims.<name>` of a principal. */
 function readerOf(path: string): (principal: Principal) => unknown {
@@ -83,8 +133,11 @@ function isOwner(canonical: unknown, expected: unknown): boolean {
  * and the options of a call, it throws `Unauthenticated` or `Forbidden`, or
  * gives the options to run the command with (the context filled from the
  * caller). `owner` compares the caller with the owner value of `input` after
- * the pipeline of its field, the value the use case acts on (see `isOwner`). Throws `InvalidOutputStage` when `access.context` names a key the
- * `context` of the operation does not have.
+ * the pipeline of its field, the value the use case acts on (see `isOwner`). With
+ * `tenant`, a scope counts when the caller holds it everywhere or in the
+ * tenant of the call, and a call that names no tenant is refused. Throws
+ * `InvalidOutputStage` when `access.context` or `access.tenant` names a key
+ * the `context` of the operation does not have.
  */
 export function accessGuardOf(
 	id: string,
@@ -117,19 +170,40 @@ export function accessGuardOf(
 			});
 		}
 	}
+	const tenantOf = tenantReaderOf(id, access, context);
+	/** The context of the call, the keys of `access.context` filled from the caller. */
+	const filledFrom = (
+		principal: Principal,
+		given: unknown,
+	): Record<string, unknown> => {
+		const filled: Record<string, unknown> = {
+			...(typeof given === "object" && given !== null ? given : {}),
+		};
+		for (const [key, read] of fills) {
+			const value = read(principal);
+			if (value === undefined) delete filled[key];
+			// A subject or a claim is text; the key it fills may be a number.
+			else if (typeof value === "string" && context) {
+				filled[key] = coerceTextValues(context, { [key]: value })[key];
+			} else filled[key] = value;
+		}
+		return filled;
+	};
 	return (value, options) => {
 		const principal = options?.principal;
-		if (
-			principal === undefined ||
-			principal === null ||
-			typeof principal.subject !== "string" ||
-			!Array.isArray(principal.scopes)
-		) {
-			throw new Unauthenticated({ source: id });
-		}
+		if (!isPrincipal(principal)) throw new Unauthenticated({ source: id });
+		// The same object is checked here and given to the command.
+		const filled =
+			fills.length > 0 || tenantOf !== undefined
+				? filledFrom(principal, options?.context)
+				: undefined;
 		if (scopes.length > 0) {
+			const tenant = filled && tenantOf?.(filled);
+			if (tenant !== undefined && !isTenantValue(tenant.value)) {
+				throw new Forbidden({ source: id, details: { reason: "tenant" } });
+			}
 			const missing = scopes.filter(
-				(scope) => !principal.scopes.includes(scope),
+				(scope) => !holdsScope(principal, scope, tenant),
 			);
 			if (missing.length > 0) {
 				throw new Forbidden({
@@ -149,23 +223,9 @@ export function accessGuardOf(
 				throw new Forbidden({ source: id, details: { reason: "owner" } });
 			}
 		}
-		if (fills.length === 0) {
-			return options?.context === undefined
-				? undefined
-				: { context: options.context };
-		}
-		const given = options?.context;
-		const filled: Record<string, unknown> = {
-			...(typeof given === "object" && given !== null ? given : {}),
-		};
-		for (const [key, read] of fills) {
-			const value = read(principal);
-			if (value === undefined) delete filled[key];
-			// A subject or a claim is text; the key it fills may be a number.
-			else if (typeof value === "string" && context) {
-				filled[key] = coerceTextValues(context, { [key]: value })[key];
-			} else filled[key] = value;
-		}
-		return { context: filled };
+		if (filled !== undefined) return { context: filled };
+		return options?.context === undefined
+			? undefined
+			: { context: options.context };
 	};
 }

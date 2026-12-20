@@ -1,3 +1,4 @@
+import { callerHolds } from "../caller";
 import { runStep, type Step, type StepFrame } from "./actions";
 import { followPath, type ParsedReference, resolveValue } from "./references";
 
@@ -37,6 +38,7 @@ export async function executeSteps(
 		context: this.context,
 		dependencies,
 		value,
+		holds: (scope) => callerHolds(this, scope),
 	};
 
 	for (const [index, step] of steps.entries()) {

@@ -35,7 +35,7 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
   seat) or the use case goes in code; an asynchronous SQLite driver (libsql) is held like Postgres and MySQL; DynamoDB has no
   transactions and refuses the flag. The validator warns: \`read_then_write_without_transaction\` comes back in \`warnings\`
   beside \`issues\`, and \`valid\` stays true, so read the warnings.
-- **Compare in order with \`ensure\`.** \`ensure\` takes exists | absent | true | false | equals | notEquals | lessThan | atMost |
+- **Compare in order with \`ensure\`.** \`ensure\` takes exists | absent | true | false | holds (a scope of the caller) | equals | notEquals | lessThan | atMost |
   atLeast | greaterThan; the comparisons take \`other\`, and the last four (<, <=, >=, >) two finite numbers or two Dates,
   else \`InvalidUseCaseStep\` \`invalid_comparison\` at run time.
   A count guard is \`find <repo>.count\` + \`ensure lessThan\` the capacity, which keeps refusing past it where \`notEquals\` would not.

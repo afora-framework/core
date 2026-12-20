@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- `mcpTools` takes `auth.jwt.tenants`, and the description of a tool says when its scopes are held per tenant (#363).
+- `afora_project` and the receipt show the tenant of an access, and the card `tenant-access` is new (#363).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

@@ -146,7 +146,11 @@ export function Access(access: AccessDeclaration): UseCaseDecorator {
 				details: { reason },
 			});
 		};
-		const declared = accessDeclarationOf(access, UseCase.blueprint);
+		const declared = accessDeclarationOf(
+			access,
+			UseCase.blueprint,
+			UseCase.context,
+		);
 		if (typeof declared === "string") return invalid(declared);
 		if (UseCase.access !== undefined) {
 			if (sameData(UseCase.access, declared)) return;

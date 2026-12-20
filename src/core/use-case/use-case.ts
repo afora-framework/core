@@ -75,6 +75,7 @@ import {
 	startSpan,
 } from "../tracing/tracing";
 import { accessDeclarationOf } from "./access";
+import { rememberCaller } from "./caller";
 import {
 	ServiceNotBound,
 	ServiceOutsideExecution,
@@ -1189,6 +1190,7 @@ export abstract class AbstractUseCase<
 				details: { reason: "Implement execute as a prototype method." },
 			});
 		}
+		rememberCaller(this, scope?.origin?.principal);
 		const state: ExecutionState = {
 			context,
 			scope,
@@ -1846,12 +1848,12 @@ function declareUseCase(
 	}
 	let access: AccessDeclaration | undefined;
 	if (settings.access !== undefined) {
-		const declared = accessDeclarationOf(settings.access, blueprint);
+		const declared = accessDeclarationOf(settings.access, blueprint, context);
 		access = typeof declared === "string" ? invalidSetting(declared) : declared;
 	}
 	if (settings.steps !== undefined) {
 		validateSteps(
-			{ name, blueprint, context, dependencies, errors },
+			{ name, blueprint, context, dependencies, errors, access },
 			settings.steps,
 		);
 	}

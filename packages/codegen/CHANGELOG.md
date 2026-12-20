@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- The `access` of a use case takes `tenant: { context }`, beside `scopes`, and `ensure` takes `holds`, a scope of the caller (#363). Both round-trip. `tenant_from_header` is not given when the access checks the caller in that tenant.
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

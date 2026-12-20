@@ -24,6 +24,11 @@ export const ENSURE_KINDS: readonly EnsureKindInfo[] = [
 	{ kind: "true", other: false, rule: "Passes when value is exactly true." },
 	{ kind: "false", other: false, rule: "Passes when value is exactly false." },
 	{
+		kind: "holds",
+		other: false,
+		rule: "Passes when the caller has the scope value names (a text, or a reference to one): in the tenant of the call when the use case declares access.tenant, everywhere otherwise. Without a caller, as in a job or a call in process, it fails.",
+	},
+	{
 		kind: "equals",
 		other: true,
 		rule: "Passes when value equals other, structurally as in queries.",
