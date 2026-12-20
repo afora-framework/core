@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { blueprintOf } from "../../../index";
 import {
 	invalidStep,
+	RUNNERS,
 	sample,
 	seedUser,
-	stepsCase,
 	usersRepository,
 } from "./steps.fixtures";
 
-describe("run", () => {
+describe.each(RUNNERS)("run, on %s", (_, { stepsCase }) => {
 	test("awaits fn with the resolved args, then the context and dependencies", async () => {
 		const seen: unknown[][] = [];
 		const Case = stepsCase({
@@ -111,7 +111,7 @@ describe("run", () => {
 	});
 });
 
-describe("run.params", () => {
+describe.each(RUNNERS)("run.params, on %s", (_, { stepsCase }) => {
 	const Params = blueprintOf((ctx) => ({
 		email: ctx.email,
 		times: ctx.number,
