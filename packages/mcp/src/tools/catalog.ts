@@ -12,9 +12,40 @@ function entryName(entry: unknown): string | undefined {
 	return typeof named === "string" ? named : undefined;
 }
 
+/** A list of names longer than this, as JSON, is told by its length: nobody reads it whole to write a spec. */
+const LONG = 2_000;
+
+/** What an entry takes or adds, told beside its name: it saves a call for the sections a spec is written from. */
+const BESIDE: Readonly<Record<string, string>> = {
+	useCases: "options",
+	recordPlugins: "keys",
+};
+
+/** The names of each section, and the length of the lists too long to give. */
+function namesOf(full: Json, sections: readonly string[]): Json {
+	const names: Json = {};
+	const long: Record<string, number> = {};
+	for (const section of sections) {
+		const entries = full[section] as unknown[];
+		const listed = entries.map(entryName).filter((name) => name !== undefined);
+		const beside = BESIDE[section];
+		if (JSON.stringify(listed).length > LONG) long[section] = entries.length;
+		else if (beside === undefined) names[section] = listed;
+		else {
+			names[section] = Object.fromEntries(
+				entries.map((entry) => {
+					const said = (entry as Json)[beside];
+					return [entryName(entry), Array.isArray(said) ? said.join(", ") : ""];
+				}),
+			);
+		}
+	}
+	return { names, ...(Object.keys(long).length > 0 ? { long } : {}) };
+}
+
 /**
- * What `afora_catalog` answers: the whole catalog with no arguments (as it
- * always did), the list of its sections, one section, or the entries of a name.
+ * What `afora_catalog` answers: the names by section with no arguments, the
+ * list of its sections, one section or all, or the entries of a name.
  * `notes` (`catalogIssues`, `replaced`) say what is wrong with the catalog or
  * what a flag replaced: they are not a section, and come with every answer.
  */
@@ -24,7 +55,6 @@ function catalogPart(
 	section: unknown,
 	name: unknown,
 ): unknown {
-	if (section === undefined && name === undefined) return { ...full, ...notes };
 	if (section !== undefined && typeof section !== "string") {
 		throw new ToolError("`section` must be a string.");
 	}
@@ -32,12 +62,20 @@ function catalogPart(
 		throw new ToolError("`name` must be a non-empty string.");
 	}
 	const sections = Object.keys(full).filter((key) => Array.isArray(full[key]));
-	if (section === "index") {
+	if (section === undefined && name === undefined) {
+		return {
+			...namesOf(full, sections),
+			note: "useCases have their options beside them, recordPlugins the keys they add, and `long` counts the lists left out. What a name is: afora_catalog({ name }). The rules of a section: afora_catalog({ section }).",
+			...notes,
+		};
+	}
+	if (section === "index" || section === "all") {
 		if (name !== undefined) {
 			throw new ToolError(
-				'`name` does not go with section "index": call afora_catalog({ name }) alone, or with a section to search.',
+				`\`name\` does not go with section "${section}": call afora_catalog({ name }) alone, or with a section to search.`,
 			);
 		}
+		if (section === "all") return { ...full, ...notes };
 		return {
 			sections: sections.map((key) => ({
 				section: key,
@@ -50,7 +88,7 @@ function catalogPart(
 	}
 	if (section !== undefined && !sections.includes(section)) {
 		throw new ToolError(
-			`There is no section "${section}". The sections: index, ${sections.join(", ")}.`,
+			`There is no section "${section}". The sections: index, all, ${sections.join(", ")}.`,
 		);
 	}
 	const searched = section === undefined ? sections : [section];
@@ -75,14 +113,14 @@ function catalogPart(
 export const aforaCatalogTool: ToolDefinition = {
 	name: "afora_catalog",
 	description:
-		'What an afora.json can use (properties, record plugins, repository actions, ensure kinds, exceptions, providers, stages, policies, services, standard use cases), read from @afora/core and the project\'s packages. `section: "index"` lists the sections, `section` gives one and `name` the entries of a name; no arguments give everything. Call it before writing a declaration; do not guess names.',
+		"The names an afora.json can use (properties, record plugins, repository actions, ensure kinds, providers, stages, policies, services, standard use cases and their options), read from @afora/core and the project's packages. `name` says what one is, `section` gives a section with its rules. Call it before writing a declaration; do not guess names.",
 	inputSchema: {
 		type: "object",
 		properties: {
 			section: {
 				type: "string",
 				description:
-					'"index" for the list of sections, or one of them: properties, recordPlugins, repositoryActions, ensureKinds, useCases, coreExceptions, providers, stages...',
+					'One section: properties, recordPlugins, repositoryActions, ensureKinds, useCases, coreExceptions, providers, stages... "index" lists them with their sizes, "all" is the whole catalog.',
 			},
 			name: {
 				type: "string",

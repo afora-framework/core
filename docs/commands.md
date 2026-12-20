@@ -137,6 +137,7 @@ In an application, register commands under `commands: { Users }` (keyed by `comm
 
 <!-- card: count-transaction | keywords: transaction, concurrent, race, read then write, count, capacity, limit, oversell, sold out, atomic, warning, read_then_write_without_transaction | names: TicketCommands=command, BuyTicket=useCase -->
 A use case that reads and then writes on what it read needs `transaction: true` on each command that holds it, or the validator warns. On Postgres and MySQL a unique key must hold the limit too.
+A command you write is served by the outputs that list it in `commands`.
 
 ```json afora:partial
 {

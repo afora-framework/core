@@ -7,7 +7,7 @@ import { type Connected, connect, makeProject, removeProject } from "./project";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const doc = (path: string) => readFile(join(ROOT, path), "utf8");
-/** The full reference the short guide indexes, served by afora_docs as agent-guide. */
+/** The long reference, served by afora_docs as agent-guide. */
 const AGENT = await doc("docs/agent-guide.md");
 
 /** The paragraph of the guide that starts with `start`, up to the next item. */
@@ -196,10 +196,11 @@ describe("ensure with an ordering kind (#426)", () => {
 });
 
 describe("the short guide keeps the rules that kept applications correct", () => {
-	test("it is short: the workflow, the rules, a shape and an index", () => {
+	test("it is short: the workflow, what is left out, the rules and a shape", () => {
 		expect(GUIDE.length).toBeLessThan(8_000);
 		for (const heading of [
 			"## Workflow",
+			"## What you leave out",
 			"## Rules that keep an application correct",
 			"## Shape",
 			"## Where the rest is",
@@ -318,33 +319,18 @@ describe("the short guide keeps the rules that kept applications correct", () =>
 		);
 	});
 
-	test("every page the index names is served by afora_docs, with the sections it names", async () => {
+	test("every page and section it names is served by afora_docs", async () => {
 		const index = section(GUIDE, "Where the rest is");
-		const rows = index
-			.split("\n")
-			.filter(
-				(line) =>
-					line.startsWith("| ") &&
-					!line.startsWith("| Topic") &&
-					!line.startsWith("| ---"),
-			)
-			.map((line) => (line.split(" | ")[1] as string).replace(/ \|$/, ""));
-		expect(rows.length).toBe(10);
+		const names = [...index.matchAll(/: `([a-z][a-z/-]*(?:#[a-z-]+)?)`/g)].map(
+			(match) => match[1],
+		);
+		expect(names).toHaveLength(4);
 		const dir = await makeProject();
 		const client = await connect({ project: dir, discover: false });
 		try {
-			for (const row of rows) {
-				// `<page>`, then the sections of that page, if any.
-				const [, name, sections = ""] =
-					/^`([^`]+)`(?:, (?:sections? )?(.+))?$/.exec(row) ?? [];
-				expect(name).toBeDefined();
-				const page = await client.call("afora_docs", { name });
-				expect(page.isError).toBe(false);
-				for (const heading of sections
-					.split(/ and (?=[A-Z])/)
-					.filter(Boolean)) {
-					expect(page.data.text).toContain(`\n## ${heading}\n`);
-				}
+			for (const name of names) {
+				const { data } = await client.call("afora_docs", { name });
+				expect([name, data.name]).toEqual([name, name]);
 			}
 		} finally {
 			await client.close();

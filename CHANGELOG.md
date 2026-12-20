@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### What behaves differently
+
+- **`afora_schema` answers an outline,** a line per key with its type and whether it may be left out, not a JSON Schema. With `kind: "useCase"` it is about 1,350 tokens where it was 7,800, and with no `kind`, the top-level keys in about 470 where it was 18,600. `full: true` gives the JSON Schema as before, and so does the resource `afora://spec/schema` (#466).
+- **`afora_catalog` with no arguments answers the names by section,** about 700 tokens where it was 6,100. `section: "all"` gives the whole catalog as before; `section`, `name` and `section: "index"` do not change, and `catalogIssues` and `replaced` still come with every answer (#466).
+- **`afora_docs` with `search` answers three pages,** with up to three sections and three excerpts of each, and names others in `more`. It no longer searches the changelog, which `name: "changelog"` still gives, and puts the long references after the pages about the term (#466).
+
+### What an agent reads
+
+- The guide of the MCP server (`afora://spec/guide`) and the cards of `afora_docs` no longer show what a spec derives: the `actions` and `relations` of a repository, the commands with nothing of their own to say, the `commands` of an output that serves them, and the statuses of the exceptions. A command is still shown where it sets `transaction` or `events`. The guide says what to leave out, and names a page only for what no card answers (#466).
+- A card fitted to the spec of a project adds to a repository that lists its `actions` the ones its steps call, and gives an exception the `status` it needs, unless an output already maps it (#466).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The first beta of 27.2. A repository can keep the rows of each tenant apart, the events of a command can be stored with its change and delivered afterwards, an `afora.json` leaves out what its declarations already say and has a name collision repaired on write, and one command sets up an agent. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 do not have to change; what behaves differently comes first.

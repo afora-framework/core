@@ -106,8 +106,8 @@ Each lifecycle option accepts a definition, a readonly list, or a function retur
 
 The consuming layer decides when to drain and execute events. `handle()` propagates handler failures and can be called more than once. There is no automatic execution, dispatcher, retry, or execution-once guarantee.
 
-<!-- card: relations | keywords: relation, relations, nested entity, belongs to, foreign key, reference, parent, child, holds an entity, missing_relation, comment, join, id reference | names: Comment=entity, Comments=repository, Posts=repository, Post=entity -->
-A field typed with an entity is stored as its id. Its repository needs the repository of each entity it holds, with `findById`: `relations` is derived when each has one, else list them. A standard `create` takes the key as `<key>Id`.
+<!-- card: relations | keywords: relation, relations, nested entity, belongs to, foreign key, reference, parent, child, holds an entity, missing_relation, comment, join, id reference | names: Comment=entity, Comments=repository, Post=entity, CreateComment=useCase -->
+A field typed with an entity is stored as its id, and a standard `create` takes it as `<key>Id`. Each entity held needs one repository; write `relations` only when one has several.
 
 ```json afora:partial
 {
@@ -121,22 +121,21 @@ A field typed with an entity is stored as its id. Its repository needs the repos
 	},
 	"repositories": {
 		"Comments": {
-			"entity": "Comment",
-			"actions": [
-				"findById",
-				"create"
-			],
-			"relations": [
-				"Posts"
-			]
+			"entity": "Comment"
+		}
+	},
+	"useCases": {
+		"CreateComment": {
+			"generic": "create",
+			"repository": "Comments"
 		}
 	}
 }
 ```
 <!-- /card -->
 
-<!-- card: unique-keys | keywords: unique, findBy, findByEmail, findBySlug, duplicate, taken, 409, email, slug, handle, unique key, findManyBy, UniqueViolation | names: Author=entity, Authors=repository -->
-`unique` makes a key unique and gives its repository `findBy<Key>`: add it to the actions (`slug` and `email` already are unique; other keys get `findManyBy<Key>`). A repeated value is a 409.
+<!-- card: unique-keys | keywords: unique, findBy, findByEmail, findBySlug, duplicate, taken, 409, email, slug, handle, unique key, findManyBy, UniqueViolation | names: Author=entity, Authors=repository, GetAuthorByHandle=useCase -->
+`unique` makes a key unique and gives its repository `findBy<Key>`, which a step calls (`slug` and `email` already are unique; other keys get `findManyBy<Key>`). A repeated value is a 409.
 
 ```json afora:partial
 {
@@ -152,11 +151,48 @@ A field typed with an entity is stored as its id. Its repository needs the repos
 	},
 	"repositories": {
 		"Authors": {
-			"entity": "Author",
-			"actions": [
-				"findByHandle",
-				"create"
-			]
+			"entity": "Author"
+		}
+	},
+	"useCases": {
+		"GetAuthorByHandle": {
+			"input": {
+				"fields": {
+					"handle": "text"
+				}
+			},
+			"response": {
+				"fields": {
+					"author": "Author"
+				}
+			},
+			"dependencies": {
+				"authors": "Authors"
+			},
+			"errors": [
+				"UseCaseEntityNotFound"
+			],
+			"implementation": {
+				"steps": [
+					{
+						"find": "authors.findByHandle",
+						"args": [
+							"$input.handle"
+						],
+						"as": "author"
+					},
+					{
+						"ensure": "exists",
+						"value": "$author",
+						"error": "UseCaseEntityNotFound"
+					},
+					{
+						"return": {
+							"author": "$author"
+						}
+					}
+				]
+			}
 		}
 	}
 }

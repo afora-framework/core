@@ -17,6 +17,7 @@ import {
 	specWarnings,
 	validateSpec,
 } from "../src";
+import { KIND_OF } from "../src/spec/types";
 import { blogSpec, quickstartSpec, ticketSalesSpec } from "./fixtures";
 import { makeProject, removeProject } from "./project";
 
@@ -999,13 +1000,70 @@ const canonical = (spec: Draft): Draft => {
 	return out;
 };
 
+/** What the recorded calls of a run leave in `afora.json`, for one that kept no copy of it. */
+function writtenBy(run: string): Draft | undefined {
+	const calls: Draft[] = readSpec(`${run}/tool-calls.json`) as Draft[];
+	let spec: Draft | undefined;
+	for (const { tool, arguments: args } of calls) {
+		if (tool === "afora_spec_write") spec = structuredClone(args.spec);
+		if (!spec || !/^afora_spec_(?:upsert|remove)$/.test(tool)) continue;
+		const collection = Object.entries(KIND_OF).find(
+			([, kind]) => kind === args.kind,
+		)?.[0] as string;
+		spec[collection] = { ...spec[collection], [args.name]: args.declaration };
+		if (tool === "afora_spec_remove") delete spec[collection][args.name];
+	}
+	return spec;
+}
+
 describe("the recorded runs", () => {
 	test("derive(minimize(spec)) equals normalize(spec) for every run (#466)", () => {
-		for (const [path, spec] of runs) {
-			expect([path, canonical(derivedOf(minimize(spec)))]).toEqual([
-				path,
+		const folder = "examples/agent-built/runs";
+		const kept = new Map(runs);
+		const unwritten: string[] = [];
+		let smaller = 0;
+		for (const run of readdirSync(join(root, folder)).sort()) {
+			const path = `${folder}/${run}`;
+			const spec = kept.get(`${path}/afora.json`) ?? writtenBy(path);
+			if (spec === undefined) {
+				unwritten.push(run);
+				continue;
+			}
+			expect([run, validateSpec(spec as Spec, {}, options)]).toEqual([run, []]);
+			const minimal = minimize(spec);
+			expect([run, canonical(derivedOf(minimal))]).toEqual([
+				run,
 				canonical(spec),
 			]);
+			if (JSON.stringify(minimal).length < JSON.stringify(spec).length) {
+				smaller++;
+			}
+		}
+		// Two runs stopped before they wrote a spec: there is nothing to check.
+		expect(unwritten).toEqual([
+			"2026-12-15T03-30-32-claude-sonnet-5-5-b3-memory-5",
+			"2026-12-15T03-31-23-claude-sonnet-5-5-b2-memory-4",
+		]);
+		// The others list actions nothing in their spec uses, which are theirs to keep.
+		expect(smaller).toBeGreaterThan(runs.length / 2);
+	});
+
+	test("every derived value is in the spec and comes from a part of it, for every run (#466)", () => {
+		for (const [path, spec] of runs) {
+			const { spec: complete, derived } = derive(strip(spec));
+			expect([path, derived.length > 0]).toEqual([path, true]);
+			for (const { path: at, value, from } of derived) {
+				expect([path, at, valueAt(complete as Draft, at)]).toEqual([
+					path,
+					at,
+					value,
+				]);
+				expect([path, at, from.length > 0]).toEqual([path, at, true]);
+				for (const origin of from) {
+					const there = valueAt(complete as Draft, origin) !== undefined;
+					expect([path, at, origin, there]).toEqual([path, at, origin, true]);
+				}
+			}
 		}
 	});
 

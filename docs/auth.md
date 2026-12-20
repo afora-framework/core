@@ -107,16 +107,13 @@ Both are exceptions of the `Output` layer, served as `application/problem+json` 
 - **A call in process is trusted.** `new UseCase(input).execute()`, `app.run(...)` and `command.run(...)` are your own code and are not checked: the boundary is the output.
 - **The `statuses` of an output** can still change the status of either exception, by name.
 
-<!-- card: jwt-auth-on-sink | keywords: jwt, bearer, token, auth, secret, JWT_SECRET, sink, hono, authorization header, 401, unauthenticated, expired, HS256, authenticate | names: Api=output, Blog=command -->
+<!-- card: jwt-auth-on-sink | keywords: jwt, bearer, token, auth, secret, JWT_SECRET, sink, hono, authorization header, 401, unauthenticated, expired, HS256, authenticate | names: Api=output -->
 A sink reads a bearer token with `auth.jwt`; its `secret` is the name of an environment variable holding at least 32 characters. A route with an `access` and no valid token is a 401.
 
 ```json afora:partial
 {
 	"outputs": {
 		"Api": {
-			"commands": [
-				"Blog"
-			],
 			"pipe": [
 				{
 					"sink": "hono",
