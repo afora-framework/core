@@ -520,20 +520,67 @@ const EntityEvents = Type.Object(
 
 const DurationAmount = Type.Optional(Type.Number({ exclusiveMinimum: 0 }));
 
+const Duration = (description: string) =>
+	Type.Record(
+		Type.String({ pattern: "^(days|hours|minutes|seconds)$" }),
+		Type.Number({ exclusiveMinimum: 0 }),
+		{ additionalProperties: false, minProperties: 1, description },
+	);
+
+const Queues = Type.Record(
+	Type.String({ pattern: "^.+$" }),
+	Type.Object(
+		{ concurrency: Type.Optional(Type.Integer({ minimum: 1 })) },
+		{ additionalProperties: false },
+	),
+	{
+		additionalProperties: false,
+		description: "How many jobs of each run at once per process; default 5.",
+	},
+);
+
+const Jobs = Type.Record(
+	Type.String({ pattern: KEY }),
+	Type.Object(
+		{
+			run: Type.String({
+				description: 'A use case, or "<Command>.<operation>".',
+			}),
+			queue: Type.Optional(Type.String({ default: "default" })),
+			maxAttempts: Type.Optional(Type.Integer({ minimum: 1, default: 10 })),
+			lease: Type.Optional(
+				Duration("The longest one attempt takes; default 5 minutes."),
+			),
+			backoff: Type.Optional(
+				Type.Object(
+					{
+						first: Type.Optional(Duration("Default 10 seconds.")),
+						factor: Type.Optional(Type.Number({ minimum: 1, default: 2 })),
+						max: Type.Optional(Duration("Default 1 hour.")),
+					},
+					{ additionalProperties: false },
+				),
+			),
+			context: Type.Optional(
+				Type.Record(Type.String(), Type.Unknown(), {
+					description:
+						'The context of a run, which no user gives; "$input.<key>" takes a required key of the input.',
+				}),
+			),
+		},
+		{ additionalProperties: false },
+	),
+	{
+		additionalProperties: false,
+		description:
+			'Use cases run later, by name. Needs delivery. The step "enqueue", or a dependency "jobs.<name>" in code, asks for one.',
+	},
+);
+
 const Delivery = Type.Object(
 	{
 		provider: Type.Optional(Type.String()),
-		retention: Type.Optional(
-			Type.Record(
-				Type.String({ pattern: "^(days|hours|minutes|seconds)$" }),
-				Type.Number({ exclusiveMinimum: 0 }),
-				{
-					additionalProperties: false,
-					minProperties: 1,
-					description: "1 day to 100 years; default 7.",
-				},
-			),
-		),
+		retention: Type.Optional(Duration("1 day to 100 years; default 7.")),
 		queues: Type.Optional(
 			Type.Record(
 				Type.String({ pattern: "^.+$" }),
@@ -955,6 +1002,23 @@ const Step = Type.Union(
 		),
 		Type.Object(
 			{
+				enqueue: Type.String({ description: "A key of jobs." }),
+				input: StepValue,
+				delay: Type.Optional(
+					Type.Unknown({ description: '{ "minutes": 5 }. Not with at.' }),
+				),
+				at: Type.Optional(
+					Type.Unknown({ description: "A date with its offset." }),
+				),
+				key: Type.Optional(
+					Type.Unknown({ description: "Stores it once per key." }),
+				),
+				as: StepAs,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
 				run: Type.String({ description: "A name, unique in the use case." }),
 				fn: ImportRef,
 				args: StepArgs,
@@ -967,7 +1031,7 @@ const Step = Type.Union(
 	],
 	{
 		description:
-			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, run or return (exactly one, last).",
+			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run or return (exactly one, last).",
 	},
 );
 
@@ -1201,7 +1265,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 		dependencies: Type.Optional(
 			Type.Record(Type.String({ pattern: KEY }), Type.String(), {
 				description:
-					'Key -> name of a declared use case, repository or environment, a key of "services", or "Logger".',
+					'Key -> name of a declared use case, repository or environment, a key of "services", "jobs.<name>", "CurrentDelivery" or "Logger".',
 			}),
 		),
 		errors: Type.Optional(
@@ -1388,6 +1452,8 @@ export const specSchema = Type.Object(
 		publishers: Type.Optional(Publishers),
 		delivery: Type.Optional(Delivery),
 		idempotency: Type.Optional(Idempotency),
+		queues: Type.Optional(Queues),
+		jobs: Type.Optional(Jobs),
 		services: Type.Optional(Services),
 		remotes: Type.Optional(Remotes),
 		properties: Type.Optional(

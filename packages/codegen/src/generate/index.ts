@@ -13,6 +13,7 @@ import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
 import { fieldsOfDecl, orderOf } from "../graph";
 import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
+import { declaredBy, jobNameOf } from "../jobs";
 import { type Field, parseField, parseFields } from "../model";
 import { defaultMessageOf, normalizeComplete } from "../normalize";
 import { pipeKindOf } from "../output";
@@ -1061,13 +1062,7 @@ function genericUseCaseDoc(
 				objectDoc(
 					Object.entries(value as Record<string, string>).map(
 						([name, ref]) =>
-							[
-								name,
-								// `Logger` is the core's, unless the spec declares its own.
-								ref === "Logger" && !scope.decls.has(ref)
-									? e.use("Logger")
-									: useCaseRefDoc(ref, e, scope, providers),
-							] as const,
+							[name, dependencyDoc(ref, e, scope, providers)] as const,
 					),
 				),
 			]);
@@ -1136,18 +1131,7 @@ function useCaseDoc(
 			objectDoc(
 				dependencies.map(
 					([key, name]) =>
-						[
-							key,
-							// `Logger` is the core's, unless the spec declares its own.
-							name === "Logger" && !scope.decls.has(name)
-								? e.use("Logger")
-								: !scope.decls.has(name) && scope.serviceNames.has(name)
-									? // Biome breaks after the key a call it cannot break well.
-										group(
-											indent([softline, serviceDoc(name, e, scope, providers)]),
-										)
-									: useCaseRefDoc(name, e, scope, providers),
-						] as const,
+						[key, dependencyDoc(name, e, scope, providers)] as const,
 				),
 				false,
 				true,
@@ -1243,6 +1227,52 @@ function contractDoc(decl: Decl, e: Emitter, scope: Scope): Doc {
 }
 
 // ---------------------------------------------------------------- commands and outputs
+
+/** `Logger` or `CurrentDelivery` of the core, as a dependency, unless the spec declares its own. */
+function coreDependencyDoc(
+	name: string,
+	e: Emitter,
+	scope: Scope,
+	providers: Providers,
+): string | undefined {
+	if (scope.decls.has(name)) return undefined;
+	if (name === "Logger") return e.use(name);
+	// A spec written before it was a name may have a service called so.
+	return name === "CurrentDelivery" && !scope.serviceNames.has(name)
+		? e.bind(EXPERIMENTAL, name, providers.taken)
+		: undefined;
+}
+
+/** A dependency of a use case: what the core or the application gives, else a declaration by name. */
+function dependencyDoc(
+	name: string,
+	e: Emitter,
+	scope: Scope,
+	providers: Providers,
+): Doc {
+	const core = coreDependencyDoc(name, e, scope, providers);
+	if (core !== undefined) return core;
+	if (!scope.decls.has(name) && scope.serviceNames.has(name)) {
+		// Biome breaks after the key a call it cannot break well.
+		return group(indent([softline, serviceDoc(name, e, scope, providers)]));
+	}
+	const job = jobNameOf(name);
+	if (job === undefined) return useCaseRefDoc(name, e, scope, providers);
+	return group([
+		e.bind(EXPERIMENTAL, "jobOf", providers.taken),
+		"(",
+		indent([
+			softline,
+			literal(job),
+			",",
+			line,
+			useCaseRefDoc(declaredBy(name, scope), e, scope, providers),
+		]),
+		ifBreak(","),
+		softline,
+		")",
+	]);
+}
 
 /** A reference to a declaration: for a use case, its class, or the hand-written one when it has no steps. */
 function useCaseRefDoc(
@@ -2103,6 +2133,30 @@ export function generate(
 					? []
 					: [["retention", literal(retention)] as const]),
 			]),
+		]);
+	}
+	if (spec.queues !== undefined && Object.keys(spec.queues).length > 0) {
+		props.push(["queues", literal(spec.queues as Json)]);
+	}
+	if (spec.jobs !== undefined && Object.keys(spec.jobs).length > 0) {
+		props.push([
+			"jobs",
+			objectDoc(
+				Object.entries(spec.jobs).map(([name, { run, ...settings }]) => [
+					name,
+					objectDoc([
+						[
+							"run",
+							run.includes(".")
+								? literal(run)
+								: useCaseRefDoc(run, app, scope, providers),
+						],
+						...Object.entries(settings).map(
+							([key, value]) => [key, literal(value as Json)] as const,
+						),
+					]),
+				]),
+			),
 		]);
 	}
 	const services = (spec as { services?: Record<string, unknown> }).services;

@@ -173,6 +173,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `undeclared_error`     | `ensure.error` names an exception that is not listed in the `errors` of the use case.                                            |
 | `unknown_action`       | A step calls an action the repository does not have, or `find` names an action that is not a read (including `forEachPage`, which cannot be a step); also an unknown action in `actions` of a repository. |
 | `unknown_dependency`   | A step names a repository, use case or environment that is not a dependency of the use case.                                     |
+| `unknown_job` | An `enqueue` step names a job that is not in `jobs`. |
 | `unknown_key`          | A key is not valid where it stands (the message lists the valid ones), for any object of the spec; in a reference, the name is not declared by the input or the context. |
 | `unknown_step`         | A step is not an object or is of no known kind.                                                                                  |
 | `write_in_find`        | A `find` step calls a write action (such as `create` or `update`); `find` only reads.                                            |
@@ -188,13 +189,20 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_event_policy_options`        | The `options` of an event policy are not a JSON object, or the policy refuses them; the message carries the reason.       |
 | `invalid_events`                      | The `events` of a command are not `"after-commit"`, `"manual"`, `{ "policy", "options"? }` or an import; the `events` of an entity are not `{ onCreate?, onUpdate?, onDelete?, emits? }` of event names, or a cycle lists none. |
 | `invalid_idempotency`                 | `idempotency` is not `{ provider?, retention? }`, its `retention` is not a duration from one minute to 100 years, or a command in a transaction uses repositories on another provider. |
+| `invalid_job` | A job is not `{ run, queue?, maxAttempts?, lease?, backoff?, context? }`, one of those is malformed, or it gives a `context` that nothing uses, with a sensitive value, or taken from an optional key of the input. |
 | `invalid_operation`                   | An operation name in `useCases` is not an identifier.                                                                     |
+| `invalid_queue` | `queues` is not settings by name, or a `concurrency` is not a whole number of at least 1. |
+| `job_conflict` | Two jobs have one name, across the spec and those it extends. |
 | `invalid_use_cases`                   | `useCases` is missing or is not a non-empty object of operation name to use case name.                                    |
-| `missing_delivery`                    | A command uses `outboxEvents` and neither the spec nor one it extends declares `delivery`.                                |
+| `missing_delivery`                    | A command uses `outboxEvents`, or the spec has `jobs` or `queues`, and neither the spec nor one it extends declares `delivery`.                                |
 | `missing_idempotency`                 | A command has an `idempotent` use case and neither the spec nor one it extends declares `idempotency`.                    |
+| `missing_job_context` | A job runs with a context that requires a key its `context` does not give. |
 | `policy_requires_transaction`         | A command uses `outboxEvents` without `"transaction": true`.                                                              |
+| `queue_conflict` | A queue is in `queues` and in `delivery.queues` with another `concurrency`. |
+| `sensitive_job_input` | A job runs a use case with a sensitive key in its input, which would be stored in clear. |
 | `unknown_event_policy`                | The policy of `events` is not an event policy of the catalog.                                                             |
-| `unknown_use_case`                    | A use case named in `useCases` is not a declared use case (`wrong_kind` when the name is another kind of declaration).    |
+| `unknown_queue` | A job names a queue that is not declared. |
+| `unknown_use_case`                    | A use case named in `useCases`, or in the `run` of a job, is not a declared use case or operation (`wrong_kind` when the name is another kind of declaration).    |
 
 ## Publishers and services
 
@@ -304,6 +312,6 @@ A note has the shape of an issue and is about what the outputs serve: the comman
 | `derived_commands_shared` | Several outputs leave `commands` out, and each serves every derived command. List `commands` where they should differ. |
 | `derived_name_taken` | The spec, or one it extends, already uses the name a derived command would take (`PostCommands`), so the use cases it would hold are not served. Put them in a command of another name and list it in an output, or rename a declaration of yours. |
 | `access_decided_in_code` | An output with `access: { "required": true }` has a stage in its pipe that the spec cannot read (a transform other than `select`, or an `import`) and serves a use case with no `access`. The generated `outputOf` decides when the application loads, and throws if the stage keeps it. |
-| `internal_use_case` | A use case that others call has no `route`, so it is not served. Give it a `route` to serve it. |
+| `internal_use_case` | A use case that others call, or that a job runs by its name, has no `route`, so it is not served. Give it a `route` to serve it. |
 | `served_without_access` | An operation is served by a derived command with no `access`, so nothing checks who calls it (an output with `access.required` gets the error `access_required` instead). When some use case of the spec, or of one it extends, declares an `access`, or a sink has `options.auth`, there is a note for each, at its use case, or at the entry of `commands` for a derived command of an extended spec. When nothing speaks of access or auth there is one, at the output, naming the operations. Say the `access` of the use case: `{ "public": true }` where anyone may call it. |
-| `use_case_not_served` | A use case is in no command, and every output lists its `commands`, so nothing serves it: an output that lists commands serves only those, and none is derived for it. Put it in a command that an output lists. It is told of each use case that would be served if an output left `commands` out: not of one that others call and that has no `route`, nor of one with no `implementation` (a contract). |
+| `use_case_not_served` | A use case is in no command, and every output lists its `commands`, so nothing serves it: an output that lists commands serves only those, and none is derived for it. Put it in a command that an output lists. It is told of each use case that would be served if an output left `commands` out: not of one that others call, or that a job runs by its name, and that has no `route`, nor of one with no `implementation` (a contract). |
