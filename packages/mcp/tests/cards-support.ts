@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { validateSpec } from "@afora/codegen";
+import { deriveSpec, type Spec, validateSpec } from "@afora/codegen";
 import { type Card, cardsOf } from "../src/cards";
 
 export const ROOT = resolve(import.meta.dir, "../../..");
@@ -118,5 +118,40 @@ export function merge(base: unknown, over: unknown): unknown {
 	return merged;
 }
 
+/**
+ * `BASE` with `over` merged in order, as a spec that writes nothing that is
+ * derived: a repository something uses lists no `actions`, and an output with
+ * no `commands` has none of `BASE` beside it, so what a card leaves out has to
+ * be derived for it to be valid.
+ */
+export function specOf(over: readonly unknown[], base: unknown = BASE): Spec {
+	const spec = structuredClone(over.reduce(merge, base)) as {
+		repositories: Record<string, { actions?: string[] }>;
+		commands: Record<string, unknown>;
+		outputs?: Record<string, { commands?: string[] }>;
+	};
+	const outputs = Object.values(spec.outputs ?? {});
+	if (outputs.some(({ commands }) => commands === undefined)) {
+		const served = outputs.flatMap(({ commands }) => commands ?? []);
+		const own = (base as { commands: Record<string, unknown> }).commands;
+		for (const [name, command] of Object.entries(own)) {
+			const untouched = Bun.deepEquals(spec.commands[name], command);
+			if (untouched && !served.includes(name)) delete spec.commands[name];
+		}
+	}
+	const listed = Object.entries(spec.repositories).map(
+		([name, { actions }]) => [name, actions] as const,
+	);
+	for (const [name] of listed) delete spec.repositories[name]?.actions;
+	const derived = deriveSpec(spec as unknown as Spec, {}, CATALOG).spec;
+	for (const [name, actions] of listed) {
+		const repository = spec.repositories[name];
+		if (repository && !derived.repositories?.[name]?.actions && actions) {
+			repository.actions = actions;
+		}
+	}
+	return spec as unknown as Spec;
+}
+
 export const issuesOf = (fragment: unknown, base: unknown = BASE) =>
-	validateSpec(merge(base, fragment), {}, CATALOG);
+	validateSpec(specOf([fragment], base), {}, CATALOG);

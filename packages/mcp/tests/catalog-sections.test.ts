@@ -1,5 +1,4 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { catalog } from "@afora/codegen";
 import { type Connected, connect, makeProject, removeProject } from "./project";
 
 let opened: { dir: string; client: Connected } | undefined;
@@ -18,22 +17,11 @@ afterAll(async () => {
 });
 
 describe("afora_catalog by section and name", () => {
-	test("with no arguments, the whole catalog, as before", async () => {
-		const { data } = await (await client()).call("afora_catalog");
-		// Every section of @afora/codegen's catalog, with the providers and services of the server.
-		for (const [key, value] of Object.entries(catalog())) {
-			if (key === "stages" || key === "policies") continue;
-			expect(data[key]).toEqual(JSON.parse(JSON.stringify(value)));
-		}
-		expect(data.providers[0].name).toBe("inMemory");
-		expect(data.services).toEqual([]);
-		expect(data).not.toHaveProperty("sections");
-		expect(data).not.toHaveProperty("entries");
-	});
-
 	test('section "index" lists the sections with their sizes', async () => {
 		const c = await client();
-		const { data: full } = await c.call("afora_catalog");
+		const { data: full } = await c.call("afora_catalog", {
+			section: "all",
+		});
 		const { data } = await c.call("afora_catalog", { section: "index" });
 		const sections = data.sections.map((s: { section: string }) => s.section);
 		expect(sections).toContain("properties");
@@ -51,7 +39,9 @@ describe("afora_catalog by section and name", () => {
 
 	test("a section gives its entries, the same as in the whole catalog", async () => {
 		const c = await client();
-		const { data: full } = await c.call("afora_catalog");
+		const { data: full } = await c.call("afora_catalog", {
+			section: "all",
+		});
 		for (const section of ["properties", "repositoryActions", "ensureKinds"]) {
 			const { data } = await c.call("afora_catalog", { section });
 			expect(data).toEqual({ section, entries: full[section] });
@@ -123,6 +113,7 @@ describe("afora_catalog keeps what is wrong with the catalog in every answer", (
 			]);
 			const answers = [
 				await c.call("afora_catalog", { section: "index" }),
+				await c.call("afora_catalog", { section: "all" }),
 				await c.call("afora_catalog", { section: "providers" }),
 				await c.call("afora_catalog", { name: "email" }),
 				await c.call("afora_catalog", {

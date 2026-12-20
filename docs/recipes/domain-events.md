@@ -54,6 +54,7 @@ In a test, give `memoryPublisher()` of `@afora/core/testing` as the publisher an
 
 <!-- card: domain-events | keywords: event, events, domain event, onCreate, onUpdate, publish, publisher, emit, handler, after commit, notify, topic, publishEvents | names: Post=entity, Posts=repository, CreatePost=useCase, Blog=command -->
 An entity queues events on `onCreate`, `onUpdate` or `onDelete`; by default the command runs each one's own handler after the commit. `publishEvents` sends them to a `publisher` instead.
+An output that lists `commands` serves only those and derives none: put every other use case it serves in a command it lists too.
 
 ```json afora:partial
 {
