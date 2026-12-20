@@ -455,7 +455,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type OptionsOfProperty<Property> = Property extends { readonly type: IPropertyType<infer SchemaType, infer Value>; } ? PropertyOptions<SchemaType, Value> : PropertyOptions<TSchema>;",
   ],
   "(internal) OutputDescription": [
-    "export interface OutputDescription { readonly from: string; readonly name: string; readonly commands: readonly string[]; readonly statuses: Readonly<Record<string, number>>; readonly pipe: readonly StageDescription[]; }",
+    "export interface OutputDescription { readonly from: string; readonly name: string; readonly commands: readonly string[]; readonly statuses: Readonly<Record<string, number>>; readonly access?: { readonly required: true; }; readonly pipe: readonly StageDescription[]; }",
   ],
   "(internal) Override": [
     "type Override<Base, Overrides> = { [Key in keyof Base | keyof Overrides]: Key extends keyof Overrides ? Overrides[Key] : Key extends keyof Base ? Base[Key] : never; };",
@@ -1798,10 +1798,10 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface OutputApplication { readonly [Kind]: "application"; readonly commands: Readonly<Record<string, AnyCommand>>; }",
   ],
   "OutputOf": [
-    "export interface OutputOf<Result = never> { readonly [Kind]: "output"; readonly outputName: string; readonly commands: readonly AnyCommand[]; readonly operations: readonly OperationDescriptor[]; readonly stages: readonly Stage[]; readonly statuses: OutputStatuses; build(): Result; pipe<Built>(...stages: [ ...AnyTransform[], AnySink<Built> ]): Built; pipe(...stages: Stage[]): OutputOf<never>; }",
+    "export interface OutputOf<Result = never> { readonly [Kind]: "output"; readonly outputName: string; readonly commands: readonly AnyCommand[]; readonly operations: readonly OperationDescriptor[]; readonly stages: readonly Stage[]; readonly statuses: OutputStatuses; readonly access?: { readonly required: true; }; build(): Result; pipe<Built>(...stages: [ ...AnyTransform[], AnySink<Built> ]): Built; pipe(...stages: Stage[]): OutputOf<never>; }",
   ],
   "OutputSettings": [
-    "export interface OutputSettings<Pipe extends readonly Stage[]> { readonly name: string; readonly commands: OutputApplication | readonly OutputSource[]; readonly statuses?: OutputStatuses; readonly pipe?: Pipe; }",
+    "export interface OutputSettings<Pipe extends readonly Stage[]> { readonly name: string; readonly commands: OutputApplication | readonly OutputSource[]; readonly statuses?: OutputStatuses; readonly access?: { readonly required?: boolean; }; readonly pipe?: Pipe; }",
   ],
   "OutputSource": [
     "export type OutputSource = AnyCommand | OutputApplication;",
@@ -4181,7 +4181,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface OperationRoute { readonly method: OpenAPIMethod; readonly path: string; readonly parameters: readonly string[]; readonly status: RouteStatus; readonly statuses: readonly number[]; readonly headers: { readonly [name: string]: string; }; readonly body: boolean; readonly query: readonly string[]; readonly requestHeaders: { readonly [inputKey: string]: string; }; readonly cookies: { readonly [inputKey: string]: string; }; readonly setCookies: { readonly [responseKey: string]: RouteCookie; }; }",
   ],
   "OutputDescription": [
-    "export interface OutputDescription { readonly from: string; readonly name: string; readonly commands: readonly string[]; readonly statuses: Readonly<Record<string, number>>; readonly pipe: readonly StageDescription[]; }",
+    "export interface OutputDescription { readonly from: string; readonly name: string; readonly commands: readonly string[]; readonly statuses: Readonly<Record<string, number>>; readonly access?: { readonly required: true; }; readonly pipe: readonly StageDescription[]; }",
   ],
   "PROBLEM_MEDIA_TYPE": [
     "PROBLEM_MEDIA_TYPE = "application/problem+json"",
@@ -6460,10 +6460,10 @@ exports[`testing entry (contract) 1`] = `
     "type OptionalValue<Value, Optional extends boolean> = Optional extends true ? Value | undefined : Value;",
   ],
   "(internal) OutputDescription": [
-    "export interface OutputDescription { readonly from: string; readonly name: string; readonly commands: readonly string[]; readonly statuses: Readonly<Record<string, number>>; readonly pipe: readonly StageDescription[]; }",
+    "export interface OutputDescription { readonly from: string; readonly name: string; readonly commands: readonly string[]; readonly statuses: Readonly<Record<string, number>>; readonly access?: { readonly required: true; }; readonly pipe: readonly StageDescription[]; }",
   ],
   "(internal) OutputOf": [
-    "export interface OutputOf<Result = never> { readonly [Kind]: "output"; readonly outputName: string; readonly commands: readonly AnyCommand[]; readonly operations: readonly OperationDescriptor[]; readonly stages: readonly Stage[]; readonly statuses: OutputStatuses; build(): Result; pipe<Built>(...stages: [ ...AnyTransform[], AnySink<Built> ]): Built; pipe(...stages: Stage[]): OutputOf<never>; }",
+    "export interface OutputOf<Result = never> { readonly [Kind]: "output"; readonly outputName: string; readonly commands: readonly AnyCommand[]; readonly operations: readonly OperationDescriptor[]; readonly stages: readonly Stage[]; readonly statuses: OutputStatuses; readonly access?: { readonly required: true; }; build(): Result; pipe<Built>(...stages: [ ...AnyTransform[], AnySink<Built> ]): Built; pipe(...stages: Stage[]): OutputOf<never>; }",
   ],
   "(internal) OutputStatuses": [
     "export type OutputStatuses = Readonly<Record<string, number>>;",
@@ -8268,6 +8268,16 @@ exports[`afora.json schema 1`] = `
         "^[A-Z][A-Za-z0-9]*$": {
           "additionalProperties": false,
           "properties": {
+            "access": {
+              "additionalProperties": false,
+              "properties": {
+                "required": {
+                  "description": "With true, an operation whose use case declares no access is refused (access_required); { "public": true } says anyone may call it.",
+                  "type": "boolean",
+                },
+              },
+              "type": "object",
+            },
             "commands": {
               "description": "Names of declared commands. Omitted: one derived per entity, over the use cases in no command.",
               "items": {

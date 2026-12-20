@@ -1693,6 +1693,7 @@ function describeRegistry(
 				name: output.outputName,
 				commands: output.commands.map((command) => command.commandName),
 				statuses: output.statuses,
+				...(output.access === undefined ? {} : { access: output.access }),
 				pipe: output.stages.map((stage) => stageDescriptionOf(stage)),
 			};
 		}),
@@ -2343,6 +2344,7 @@ export function applicationOf<
 						(command) => boundCommandOf.get(command) as AnyCommand,
 					),
 					statuses: declared.statuses,
+					...(declared.access === undefined ? {} : { access: declared.access }),
 					pipe: declared.stages,
 				});
 		// A sink that names a repository (auth.check) reads the one this

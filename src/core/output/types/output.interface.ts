@@ -242,6 +242,11 @@ export interface OutputSettings<Pipe extends readonly Stage[]> {
 	readonly commands: OutputApplication | readonly OutputSource[];
 	/** HTTP-style status by exception name. */
 	readonly statuses?: OutputStatuses;
+	/**
+	 * With `required: true`, an operation with no `access` makes the
+	 * declaration throw `InvalidOutputStage`; `{ public: true }` says anyone.
+	 */
+	readonly access?: { readonly required?: boolean };
 	readonly pipe?: Pipe;
 }
 
@@ -254,6 +259,8 @@ export interface OutputOf<Result = never> {
 	readonly operations: readonly OperationDescriptor[];
 	readonly stages: readonly Stage[];
 	readonly statuses: OutputStatuses;
+	/** Present, with `required: true`, when every operation must declare an `access`. */
+	readonly access?: { readonly required: true };
 	/** The result of the sink (memoized); throws when the pipe has no sink. */
 	build(): Result;
 	/** The result of the sink when the last stage is one, else a new, unnamed output. */
