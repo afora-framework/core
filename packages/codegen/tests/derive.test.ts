@@ -817,6 +817,42 @@ describe("served_without_access", () => {
 			({ code, path }) => `${code}@${path.join(".")}`,
 		);
 
+	test("an output that requires an access with a pipe that is code is told it is decided there (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		spec.outputs.Api.pipe = [{ import: "../s#keep" }];
+		expect(noted(spec)).toEqual(["access_decided_in_code@outputs.Api"]);
+	});
+
+	test("the note of a pipe that is code leaves out what a select before it removed (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		spec.outputs.Api.pipe = [
+			{ transform: "select", options: { exclude: ["PurgeCommands.purge"] } },
+			{ import: "../s#keep" },
+		];
+		const all = derive(spec).notes.filter(
+			({ code }) => code === "access_decided_in_code",
+		);
+		const text = all.map(({ message }) => message).join(" ");
+		expect(text).not.toContain("Purge");
+	});
+
+	test("an output that requires an access refuses a derived use case at the use case (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		const found = validateSpec(spec as never).filter(
+			({ code }) => code === "access_required",
+		);
+		expect(found.map(({ path }) => path.join("."))).toEqual(["useCases.Purge"]);
+	});
+
+	test("is not told by an output that requires an access: it is an error there (#270)", () => {
+		const spec = open(true);
+		spec.outputs.Api.access = { required: true };
+		expect(noted(spec)).toEqual([]);
+	});
+
 	test("is told of a use case with a route when another says its access (#466)", () => {
 		expect(noted(open(true))).toEqual(["served_without_access@useCases.Purge"]);
 	});

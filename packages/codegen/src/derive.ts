@@ -694,11 +694,68 @@ function deriveCommands(
 	}
 }
 
+/** Whether the pipe has a stage the spec cannot read: a transform other than `select`, or an import. */
+export function pipeIsCode(pipe: unknown): boolean {
+	return (
+		Array.isArray(pipe) &&
+		pipe.some(
+			(entry) =>
+				!isObject(entry) ||
+				"import" in entry ||
+				("transform" in entry && entry.transform !== "select"),
+		)
+	);
+}
+
+/** The operations a pipe of `select` stages keeps, or undefined when a stage is code. */
+export function selectedBy(
+	pipe: unknown,
+	operations: readonly { id: string; tags: readonly string[] }[],
+	/** Stop at the first stage that is code, keeping what the selects before it kept. */
+	untilCode = false,
+): readonly { id: string }[] | undefined {
+	let kept = operations;
+	if (!Array.isArray(pipe)) return kept;
+	for (const entry of pipe) {
+		if (isObject(entry) && "sink" in entry) continue;
+		if (!isObject(entry) || entry.transform !== "select") {
+			if (untilCode) return kept;
+			return undefined;
+		}
+		const { options } = entry;
+		const list = (key: string): readonly string[] | undefined | null => {
+			const value = isObject(options) ? options[key] : undefined;
+			if (value === undefined) return undefined;
+			return Array.isArray(value) && value.every((v) => typeof v === "string")
+				? (value as string[])
+				: null;
+		};
+		const [tags, ids, exclude] = [
+			list("tags"),
+			list("operations"),
+			list("exclude"),
+		];
+		if (tags === null || ids === null || exclude === null) return undefined;
+		kept = kept.filter(
+			(operation) =>
+				(tags === undefined ||
+					tags.some((tag) => operation.tags.includes(tag))) &&
+				(ids === undefined || ids.includes(operation.id)) &&
+				!exclude?.includes(operation.id),
+		);
+	}
+	return kept;
+}
+
 /**
  * The commands `deriveSpec` made, by identity: a spec that extends theirs gets
  * it complete, where nothing else tells them from those an author declared.
  */
 const derivedCommands = new WeakSet<object>();
+
+/** Whether `spec` is a command `deriveSpec` made. */
+export const isDerivedCommand = (spec: object): boolean =>
+	derivedCommands.has(spec);
 
 /**
  * `served_without_access`, for every operation a derived command serves with
@@ -715,6 +772,13 @@ function noteServedWithoutAccess(draft: Draft): void {
 		declsOf(scope, "output").some((output) => authsOf(output).length > 0);
 	const told = new Set<string>();
 	for (const output of declsOf(scope, "output").filter(isOwn)) {
+		// An output that requires an access refuses them (`access_required`),
+		// unless its pipe is code, which only the generated `outputOf` reads.
+		if (isObject(output.spec.access) && output.spec.access.required === true) {
+			if (pipeIsCode(output.spec.pipe))
+				noteAccessDecidedInCode(draft, scope, output);
+			continue;
+		}
 		const open: string[] = [];
 		for (const [index, name] of stringsOf(output.spec.commands).entries()) {
 			const command = declOf(scope, name, "command");
@@ -752,6 +816,49 @@ function noteServedWithoutAccess(draft: Draft): void {
 			),
 		);
 	}
+}
+
+/**
+ * `access_decided_in_code`: an output with `access: { "required": true }`
+ * whose pipe has a stage the spec cannot read serves a use case with no
+ * `access`; the generated `outputOf` decides when the application loads.
+ */
+function noteAccessDecidedInCode(
+	draft: Draft,
+	scope: Scope,
+	output: Decl,
+): void {
+	const served: { id: string; tags: string[]; open: boolean }[] = [];
+	for (const name of stringsOf(output.spec.commands)) {
+		const command = declOf(scope, name, "command");
+		if (command === undefined || !isObject(command.spec.useCases)) continue;
+		for (const [operation, held] of Object.entries(command.spec.useCases)) {
+			const useCase = declOf(scope, held, "useCase");
+			if (useCase === undefined) continue;
+			const tagsOf = (spec: Json) =>
+				Array.isArray(spec.tags) ? (spec.tags as string[]) : [];
+			served.push({
+				id: `${name}.${operation}`,
+				tags: [...tagsOf(command.spec), ...tagsOf(useCase.spec)],
+				open: useCase.spec.access === undefined,
+			});
+		}
+	}
+	// What a `select` before the first stage that is code removes is not served.
+	const kept = new Set(
+		(selectedBy(output.spec.pipe, served, true) ?? served).map(({ id }) => id),
+	);
+	const open = served
+		.filter(({ id, open }) => open && kept.has(id))
+		.map(({ id }) => `"${id}"`);
+	if (open.length === 0) return;
+	draft.notes.push(
+		issue(
+			["outputs", output.name],
+			"access_decided_in_code",
+			`The output requires an access and its pipe has a stage the spec cannot read, so ${open.join(", ")} (no "access") are checked when the application loads, which throws if the stage keeps them. Say their "access" to be sure.`,
+		),
+	);
 }
 
 // ------------------------------------------------------------------ statuses

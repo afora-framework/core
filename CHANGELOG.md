@@ -12,6 +12,11 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - `deliveryContract` runs a job over the provider too (#486).
 - `afora.json` has the top-level `queues` and `jobs` and the step `enqueue`. A use case names a job in its dependencies as `"jobs.<name>"`, and the delivery it runs for as `"CurrentDelivery"`. When commands are derived, a use case that a job runs by its name is not served unless it has a `route` (#486). See [Jobs and queues](docs/afora-json.md#jobs-and-queues).
 
+### Access
+
+- `outputOf` takes `access: { required: true }` (#270). An operation with no `access` then makes the declaration throw `InvalidOutputStage`, naming each one; `{ public: true }` still says anyone. The default does not change. The check follows the transforms of the pipe, holds for `.pipe(...)`, for an output an application serves and for every sink, and `describe()` shows it. See [Access](docs/auth.md#refusing-an-operation-with-no-access).
+- `afora.json`: an output takes `access: { "required": true }`, in the schema, generated and extracted back. A use case it serves with no `access` is the issue `access_required` (and `invalid_output_access` for a malformed value), for declared commands as well as derived ones; the operations a `select` removes do not count, and a pipe with another transform or an `import` gets the note `access_decided_in_code`; such an output gets no `served_without_access` note. `afora_project` warns about undeclared operations (not those a `select` removes, nor on an output that requires access) even when no use case declares an access. See [Required access](docs/afora-json.md#required-access).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The first beta of 27.2. A repository can keep the rows of each tenant apart, the events of a command can be stored with its change and delivered afterwards, an `afora.json` leaves out what its declarations already say and has a name collision repaired on write, and one command sets up an agent. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 do not have to change; what behaves differently comes first.

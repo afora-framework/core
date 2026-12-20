@@ -3180,6 +3180,16 @@
 							},
 							"description": "HTTP-style status by exception name (declared or exported by @afora/core)."
 						},
+						"access": {
+							"type": "object",
+							"properties": {
+								"required": {
+									"type": "boolean",
+									"description": "With true, an operation whose use case declares no access is refused (access_required); { \"public\": true } says anyone may call it."
+								}
+							},
+							"additionalProperties": false
+						},
 						"pipe": {
 							"type": "array",
 							"items": {

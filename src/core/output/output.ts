@@ -240,6 +240,29 @@ function checkPipe(name: string, pipe: unknown): readonly Stage[] {
 	return Object.freeze([...(stages as Stage[])]);
 }
 
+type RequiredAccess = { readonly required: true } | undefined;
+
+/** The ids of the operations whose use case declared an `access`, before any transform. */
+const declaredAccess = new WeakMap<object, ReadonlySet<string>>();
+
+/** Throws when `access` is required and an operation of `operations` declares none. */
+function checkAccess(
+	name: string,
+	operations: readonly OperationDescriptor[],
+	access: RequiredAccess,
+	declared: ReadonlySet<string>,
+): void {
+	if (access === undefined) return;
+	// What a transform writes as `access` is not enforced: the guard is made
+	// from the use case, so only what the use case declared counts.
+	const open = operations.filter((operation) => !declared.has(operation.id));
+	if (open.length === 0) return;
+	invalid(
+		name || "output",
+		`access.required is set and ${open.map((operation) => `"${operation.id}"`).join(", ")} declare${open.length === 1 ? "s" : ""} no access. Declare it in the use case; { public: true } says anyone may call it.`,
+	);
+}
+
 /** Runs `transforms` over `operations`; `null` removes an operation. */
 function transformed(
 	name: string,
@@ -290,12 +313,36 @@ function transformed(
 	return Object.freeze([...current]);
 }
 
+/** `{ required: boolean }` read once: a plain object with no other key, own or symbol. */
+function requiredAccessOf(name: string, given: unknown): RequiredAccess {
+	if (given === undefined) return undefined;
+	const proto =
+		typeof given === "object" && given !== null
+			? Object.getPrototypeOf(given)
+			: undefined;
+	if (
+		typeof given !== "object" ||
+		given === null ||
+		(proto !== Object.prototype && proto !== null) ||
+		Reflect.ownKeys(given).some((key) => key !== "required")
+	) {
+		invalid(name, "Expected access to be { required: boolean }.");
+	}
+	const required: unknown = (given as { required?: unknown }).required;
+	if (required !== undefined && typeof required !== "boolean") {
+		invalid(name, "Expected access.required to be a boolean.");
+	}
+	return required ? { required: true } : undefined;
+}
+
 function make(
 	name: string,
 	commands: readonly AnyCommand[],
 	operations: readonly OperationDescriptor[],
 	stages: readonly Stage[],
 	statuses: OutputStatuses,
+	access: RequiredAccess,
+	declared: ReadonlySet<string>,
 	repositories?: Readonly<Record<string, unknown>>,
 ): AnyOutput {
 	const context: StageContext = Object.freeze({
@@ -310,6 +357,7 @@ function make(
 		operations,
 		stages,
 		statuses,
+		...(access === undefined ? {} : { access }),
 		build() {
 			if (built) return built.value;
 			const sink = stages.at(-1);
@@ -326,6 +374,7 @@ function make(
 				invalid(name || "output", "Cannot add stages after the sink.");
 			}
 			const ops = transformed(name, operations, next, context);
+			checkAccess(name, ops, access, declared);
 			if (last?.kind === "sink") {
 				return last.build(ops, context);
 			}
@@ -335,10 +384,13 @@ function make(
 				ops,
 				Object.freeze([...stages, ...next]),
 				statuses,
+				access,
+				declared,
 				repositories,
 			);
 		},
 	};
+	declaredAccess.set(output, declared);
 	return Object.freeze(output) as unknown as AnyOutput;
 }
 
@@ -389,12 +441,21 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 	}
 	const context: StageContext = { output: { name, statuses } };
 	const operations = transformed(name, all, stages, context);
+	const access = requiredAccessOf(name, settings.access);
+	const declared = new Set(
+		all
+			.filter((operation) => operation.access !== undefined)
+			.map(({ id }) => id),
+	);
+	checkAccess(name, operations, access, declared);
 	return make(
 		name,
 		Object.freeze(flat),
 		operations,
 		stages,
 		statuses,
+		access,
+		declared,
 	) as unknown as OutputOf<PipeResult<Pipe>>;
 }
 
@@ -430,6 +491,8 @@ export function servedOutputOf(
 		output.operations,
 		output.stages,
 		output.statuses,
+		output.access,
+		declaredAccess.get(output) ?? new Set(),
 		Object.freeze({ ...repositories }),
 	);
 }
