@@ -952,11 +952,14 @@ function providerOver(
 				}
 				return dataFromRow(stored);
 			}),
-		remove: (context, id) =>
+		remove: (context, id, options = {}) =>
 			guarded(context, "remove", async () => {
 				const mapping = mappingOf(settings, context);
 				const column = columnOf(mapping, "id");
 				const tenant = tenantOf(context, mapping);
+				const { expectedVersion: expected } = options;
+				const version =
+					expected === undefined ? undefined : versionOf(context, mapping);
 				if (tenant) {
 					const [before] = (await exec
 						.select({ tenant: tenant.column })
@@ -968,17 +971,44 @@ function providerOver(
 				}
 				const removed = await exec
 					.delete(mapping.table)
-					.where(and(eq(column, id), tenant?.guard))
+					.where(
+						and(
+							eq(column, id),
+							tenant?.guard,
+							// A row stored before the entity was versioned has no
+							// version (null): it reads back as version 1.
+							version === undefined
+								? undefined
+								: expected === 1
+									? or(eq(version, 1), isNull(version))
+									: eq(version, expected),
+						),
+					)
 					.returning({ id: column });
 				if (removed.length > 0) return;
-				if (tenant) {
+				if (tenant || version) {
 					const [stored] = (await exec
-						.select({ tenant: tenant.column })
+						.select({
+							...(version ? { version } : {}),
+							...(tenant ? { tenant: tenant.column } : {}),
+						})
 						.from(mapping.table)
 						.where(eq(column, id))
-						.limit(1)) as { tenant?: unknown }[];
-					if (stored && tenant.refuses(stored.tenant))
+						.limit(1)) as { version?: unknown; tenant?: unknown }[];
+					if (stored && tenant?.refuses(stored.tenant))
 						throw tenant.mismatch(id);
+					if (stored && version) {
+						throw new RepositoryConcurrencyConflict({
+							source: context.name,
+							details: {
+								id,
+								expected: expected as number,
+								...(typeof stored.version === "number"
+									? { actual: stored.version }
+									: {}),
+							},
+						});
+					}
 				}
 				throw notFound(context, id);
 			}),

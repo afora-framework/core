@@ -2330,6 +2330,11 @@
 									"default": false,
 									"description": "A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency."
 								},
+								"versioned": {
+									"type": "boolean",
+									"default": false,
+									"description": "Only on a contract with an input version: it also takes that version as If-Match."
+								},
 								"input": {
 									"anyOf": [
 										{

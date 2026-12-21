@@ -348,10 +348,8 @@ async function problemOf(
 		return undefined;
 	}
 	if (typeof body !== "object" || body === null) return undefined;
-	const { type, title, status, detail, layer, issues, trace } = body as Record<
-		string,
-		unknown
-	>;
+	const { type, title, status, detail, layer, issues, current, trace } =
+		body as Record<string, unknown>;
 	if (typeof type !== "string" || typeof title !== "string") return undefined;
 	return {
 		type,
@@ -360,6 +358,7 @@ async function problemOf(
 		...(typeof detail === "string" ? { detail } : {}),
 		...(typeof layer === "string" ? { layer } : {}),
 		...(Array.isArray(issues) ? { issues } : {}),
+		...(current === undefined ? {} : { current }),
 		...(typeof trace === "string" ? { trace } : {}),
 	};
 }

@@ -1,6 +1,9 @@
 import { blueprintBuilderOf } from "../../core/blueprint/blueprint";
+import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
+import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
 import { isDeclaredException } from "../../core/exception/exception";
+import { assertVersion } from "../../core/repository/current";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
 import { isPlain } from "../../core/use-case/steps/references";
 import type {
@@ -12,6 +15,7 @@ import type {
 	AnyExceptionClass,
 	UseCaseDependency,
 } from "../../core/use-case/use-case";
+import { Integer } from "../properties/primitives";
 
 /** A blueprint of the fields given, with no context of properties. */
 export const fields = blueprintBuilderOf();
@@ -284,6 +288,33 @@ export function loadSteps(
 	];
 }
 
+/**
+ * The optional input `version` of a use case that changes a versioned entity,
+ * and the step that compares it with the one of `item`, loaded and allowed
+ * to the caller. Nothing for any other entity.
+ */
+export function versionOf(target: UseCaseTargetInfo): {
+	readonly input: Readonly<Record<string, BlueprintField>>;
+	readonly steps: readonly Step[];
+	readonly settings: Pick<UseCaseCompilation, "versioned">;
+} {
+	if (!isVersionedEntityClass(target.entity)) {
+		return { input: {}, steps: [], settings: {} };
+	}
+	return {
+		input: { version: optionalOf(Integer) },
+		steps: [
+			{
+				run: "checkVersion",
+				fn: (entity: object, expected: number | undefined) =>
+					assertVersion(target.repositoryName, entity, expected),
+				args: ["$item", "$input.version"],
+			},
+		],
+		settings: { versioned: true },
+	};
+}
+
 type Hook = (args: Readonly<Record<string, unknown>>) => unknown;
 
 /** What `run` gives a function after its args. */
@@ -419,6 +450,7 @@ export const distinct = (
  * out; loads it, checks the owner, runs `before` (with `hooks`), `steps`
  * (which leave the entity to give under `result`) and `after`, and gives it.
  * `steps` read the input under `input`: `$input`, or what `before` gave.
+ * With `versioned`, the input takes the version a versioned entity must have.
  */
 export function entityUseCase(
 	target: UseCaseTargetInfo,
@@ -433,6 +465,7 @@ export function entityUseCase(
 		readonly result: string;
 	},
 	hooks = false,
+	versioned = false,
 ): UseCaseCompilation {
 	checkOptions(target, options, [
 		"as",
@@ -444,9 +477,11 @@ export function entityUseCase(
 	const notFound = errorOf(target, options, "notFound", UseCaseEntityNotFound);
 	const hooked = hooksOf(target, options);
 	const body = steps({ owner, input: hooked.input });
+	const version = versioned ? versionOf(target) : undefined;
 	return {
 		...metaOf(target, options, verb),
-		blueprint: fields(() => ({ id: idOf(target) })),
+		...version?.settings,
+		blueprint: fields(() => ({ id: idOf(target), ...version?.input })),
 		response: fields(() => ({ [asOf(target, options)]: target.entity })),
 		...contextOf(owner),
 		dependencies: joinDependencies(
@@ -458,6 +493,8 @@ export function entityUseCase(
 		steps: [
 			...loadSteps(owner, notFound),
 			...hooked.before("$item"),
+			// After `before`, which may refuse the call whatever its version.
+			...(version?.steps ?? []),
 			...body.steps,
 			...hooked.after(body.result),
 			{ return: { [asOf(target, options)]: body.result } },
