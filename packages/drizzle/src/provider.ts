@@ -417,6 +417,25 @@ function strictly(column: Column, condition: unknown): unknown {
 	return isMissing(condition) || fits(column, condition) ? condition : null;
 }
 
+/**
+ * The condition on the key of a scope: its values compared byte for byte
+ * (see `exactly`), so that a column that compares loosely does not match
+ * the rows of another tenant.
+ */
+function scopeConditionOf(
+	mapping: Mapping,
+	column: Column,
+	condition: unknown,
+): SQL {
+	// A missing value, also inside `in`, matches no row, as in `conditionOf`.
+	const given = (isIn(condition) ? condition.in : [condition]).filter(
+		(value) => !isMissing(value),
+	);
+	return given.length === 0
+		? sql`1 = 0`
+		: (or(...given.map((value) => exactly(mapping, column, value))) as SQL);
+}
+
 function whereOf(
 	mapping: Mapping,
 	context: RepositoryContext,
@@ -428,7 +447,7 @@ function whereOf(
 		const column = columnOf(mapping, key);
 		parts.push(
 			key === scope
-				? conditionOf(column, strictly(column, condition))
+				? scopeConditionOf(mapping, column, strictly(column, condition))
 				: conditionOf(column, condition),
 		);
 	}
@@ -443,6 +462,24 @@ function whereOf(
 		parts.push(or(isNull(column), gt(column, toColumn(column, now))));
 	}
 	return and(...parts);
+}
+
+/**
+ * `column` equals the text `value`, and byte for byte: on Postgres as text in the
+ * collation "C" (so `citext` and a nondeterministic collation compare
+ * exactly), on SQLite in the binary collation (so `NOCASE` does). Another
+ * value is compared as `eq` does.
+ */
+function exactly(mapping: Mapping, column: Column, value: unknown): SQL {
+	if (!fits(column, value)) return sql`1 = 0`;
+	if (typeof value !== "string") return eq(column, toColumn(column, value));
+	// The plain equality first, which an index of the column serves.
+	return and(
+		eq(column, value),
+		mapping.postgres
+			? sql`CAST(${column} AS text) COLLATE "C" = ${value}`
+			: sql`${column} = ${value} COLLATE BINARY`,
+	) as SQL;
 }
 
 /** A text column compared bytewise on Postgres, whose default collation is the database's. */
@@ -625,7 +662,23 @@ function providerOver(
 		if (limit !== undefined || query.offset)
 			builder = builder.limit(limit ?? NO_LIMIT);
 		if (query.offset) builder = builder.offset(query.offset);
-		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
+		const rows = ((await builder) as Record<string, unknown>[]).map(
+			dataFromRow,
+		);
+		// A column that compares loosely (a NOCASE collation, citext declared
+		// as text) may still match the rows of another tenant: they are left out.
+		const scope = context.scope?.key;
+		const tenant =
+			scope === undefined || !Object.hasOwn(query.where ?? {}, scope)
+				? undefined
+				: (query.where as Record<string, unknown>)[scope];
+		if (tenant === undefined) return rows;
+		const tenants = isIn(tenant) ? tenant.in : [tenant];
+		return rows.filter((row) =>
+			tenants.some(
+				(value) => !isMissing(value) && value === row[scope as string],
+			),
+		);
 	};
 
 	/** Throws when another row holds a unique value of `data`. */
