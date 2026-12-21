@@ -6452,8 +6452,9 @@ the output declares the exception (its name in `statuses`, or a class of
 An internal exception (`InvalidUseCaseResponse`, `InvalidUseCaseStep`, ...)
 is masked and has no `issues` at any status, even one `statuses` chose,
 unless `debug` is set. `current` is the stored entity, masked, when the
-call expected another version of it, unless a transform replaced the
-`invoke` of `operation`.
+standard update, delete or restore the operation invokes expected another
+version of it (not one of its dependencies, nor a repository call written
+by hand), unless a transform replaced the `invoke` of `operation`.
 
 ### propertyLineageOf
 

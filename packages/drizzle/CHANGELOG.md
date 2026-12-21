@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A read of a scoped repository compares the tenant byte for byte, also over a column that compares more loosely (`COLLATE NOCASE`, `citext` declared as text), so a row of another tenant is not read; a `uuid` tenant is compared by value, as before. The README says that `citext` is refused when the Drizzle table declares the column as `citext`.
 - `remove` reads `expectedVersion`: a hard delete of a versioned entity with the version it expects removes the row only at that version, in the same statement, and throws `RepositoryConcurrencyConflict` otherwise (#371).
 
 ## 27.2.0-beta.1 — 2026-12-19

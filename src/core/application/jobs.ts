@@ -60,6 +60,9 @@ import type {
 	QueueSettings,
 } from "./types/jobs.interface";
 
+/** The longest lease or backoff, 100 years: a date past the year 9999 cannot be stored. */
+const MAX_DURATION = 36_500 * 86_400_000;
+
 /** A registered use case or command, as the registry of an application has it. */
 interface Registered {
 	readonly name: string;
@@ -426,9 +429,9 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 		}
 		const duration = (key: string, value: unknown): number => {
 			const ms = millisecondsOf(value);
-			return ms === undefined || ms < 1
+			return ms === undefined || ms < 1 || ms > MAX_DURATION
 				? invalid(
-						`Expected ${at}.${key} to be a duration, e.g. { minutes: 5 }.`,
+						`Expected ${at}.${key} to be a duration of 100 years at most, e.g. { minutes: 5 }.`,
 					)
 				: ms;
 		};
@@ -512,16 +515,23 @@ function contextIssuesOf(
 		return ofUseCase === undefined ? undefined : issuesOf(ofUseCase, context);
 	}
 	const issues = issuesOf(ofCommand, context);
-	if (issues !== undefined || ofUseCase === undefined) return issues;
-	// What the command hands its use case: the keys both declare.
-	return issuesOf(
+	if (ofUseCase === undefined) return issues;
+	// What the command hands its use case: the keys both declare. Checked
+	// also when the context of the command has issues, which may all be
+	// values only the input gives.
+	const given = typeof context === "object" && context !== null ? context : {};
+	const own = issuesOf(
 		ofUseCase,
 		Object.fromEntries(
-			Object.entries(context as object).filter(([key]) =>
-				Object.hasOwn(ofUseCase.properties, key),
+			Object.entries(given).filter(
+				([key]) =>
+					Object.hasOwn(ofCommand.properties, key) &&
+					Object.hasOwn(ofUseCase.properties, key),
 			),
 		),
 	);
+	if (own === undefined) return issues;
+	return issues === undefined ? own : [...issues, ...own];
 }
 
 /** The context of one run of `job`, with what it takes of `input`, once parsed. */

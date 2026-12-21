@@ -1,5 +1,6 @@
 import {
 	canonicalDuration,
+	cappedDurationProblem,
 	canonicalQueues,
 	checkQueues,
 	checkSameProvider,
@@ -9,7 +10,7 @@ import {
 } from "./delivery";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { type Field, parseFields } from "./model";
-import { isOptional } from "./repository-scope";
+import { isOptional, unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { JobSpec, QueueSpec, ResolvedSpec, SpecIssue } from "./spec/types";
@@ -422,7 +423,8 @@ function checkJob(
 		);
 	}
 	const duration = (at: readonly string[], value: unknown) => {
-		const problem = value === undefined ? undefined : durationProblem(value);
+		const problem =
+			value === undefined ? undefined : cappedDurationProblem(value);
 		if (problem !== undefined) report(at, "invalid_job", problem);
 	};
 	duration(["lease"], lease);
@@ -586,6 +588,19 @@ function checkContext(
 			["context"],
 			"missing_job_context",
 			`A job has no user to give "${key}", which the context requires: set it in "context", to a value or to "$input.<key>".`,
+		);
+	}
+	// The command hands its use case only the keys both declare.
+	const own =
+		command === undefined || isGeneric(useCase.spec)
+			? undefined
+			: fieldsOfRef(useCase.spec.context, scope);
+	if (own === undefined) return;
+	for (const key of unhandedContextKeys(own, fields, given, scope)) {
+		report(
+			["context"],
+			"missing_job_context",
+			`"${useCase.name}" requires the context key "${key}", which "${command?.name}" does not give it: declare "${key}" as a required key of the context of "${command?.name}".`,
 		);
 	}
 }

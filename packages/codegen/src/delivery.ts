@@ -89,6 +89,22 @@ export function durationProblem(
 	return undefined;
 }
 
+/**
+ * Why `value` is not a duration of 100 years at most, as the core caps the
+ * lease and the backoff of a job, or `undefined`.
+ */
+export function cappedDurationProblem(value: unknown): string | undefined {
+	const problem = durationProblem(value);
+	if (problem !== undefined) return problem;
+	const seconds = Object.entries(value as object).reduce(
+		(sum, [unit, amount]) => sum + amount * UNITS[unit as keyof typeof UNITS],
+		0,
+	);
+	return seconds > MAX_DAYS * UNITS.days
+		? `A duration is 100 years at most: { "days": ${MAX_DAYS} }.`
+		: undefined;
+}
+
 /** Why `retention` is not a duration from one day to 100 years, or `undefined`. */
 function retentionProblem(retention: unknown): string | undefined {
 	const problem = durationProblem(retention, '{ "days": 7 }');

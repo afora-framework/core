@@ -11,6 +11,7 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - The step `{ enqueue, input, delay?, at?, key?, as? }` does the same, and a step reads `$delivery.id` and `$delivery.attempt`. `CurrentDelivery` gives them to a use case written by hand (#486).
 - The `context` of a job takes `"$input.<key>"`, a required key of its input, such as the tenant of a scoped repository (#486). See [Who it runs as](docs/jobs.md#who-it-runs-as).
 - `deliveryContract` runs a job over the provider too (#486).
+- A job or a subscription whose use case requires a context key its command does not hand it is refused when the application is declared, in `afora.json` too, as it could never run. `lease` and the durations of `backoff` are 100 years at most (#486, #202).
 - `afora.json` has the top-level `queues` and `jobs` and the step `enqueue`. A use case names a job in its dependencies as `"jobs.<name>"`, and the delivery it runs for as `"CurrentDelivery"`. When commands are derived, a use case that a job runs by its name is not served unless it has a `route` (#486). See [Jobs and queues](docs/afora-json.md#jobs-and-queues).
 - `applicationOf({ schedules })` enqueues a job by itself: `{ nightly: { job: "cleanup", cron: "0 3 * * *" }, poll: { job: "sync", every: { minutes: 5 } } }`, each with an optional `input` (#198). `cron` has five fields, in UTC, and `every` is counted from 1970, so that any number of processes store each tick once. Ticks come while `app.deliveries` runs; after a stop only the last one is enqueued, and only within an hour. `app.schedules.<name>.run()` enqueues one now. A job that is not there, an input it does not take and an expression that never happens are refused when the application is declared. See [Schedules](docs/schedules.md).
 - The log lines and the span of a delivery name the schedule that stored it (`schedule`, `afora.delivery.schedule`), and each schedule whose tick could not be stored is logged (#198).
@@ -60,6 +61,7 @@ All of it is experimental, and the new types come from `@afora/core/experimental
 - `Principal.tenants` holds the scopes of each tenant, `{ "<tenant>": [scopes] }` (#363). An authenticator of your own returns it; `jwt.authenticator({ tenants })`, and `auth.jwt.tenants` in the options of a sink, name the claim of the token that has it, and refuse a token whose claim has another shape.
 - A step checks a scope of the caller with `{ ensure: "holds", value, error }`, in the tenant when the use case declares `access.tenant` and everywhere otherwise (#363). Without a caller, as in a job or a call in process, it fails. See [A scope of the caller](docs/use-cases.md#a-scope-of-the-caller).
 - `afora.json` takes both, validated, generated and extracted back; `afora_project`, the diagram and the tools of `mcpTools` say the tenant (#363). `tenant_from_header` is not given for an operation whose access checks the caller in the tenant of the header.
+- `access.tenant` names the context key of the scoped repositories the use case reaches, its relations and the use cases it calls included: another key, or repositories scoped by two keys, is refused when the use case is declared, and is the issue `invalid_access` in `afora.json` (#363). A use case that reaches no scoped repository may name any key.
 
 ### Access
 
@@ -81,7 +83,7 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 ### The version a change expects
 
 - The standard `update`, `delete` and `restore` of a versioned entity take an optional `version`: when another one is stored, nothing is written and the call is the `409` `RepositoryConcurrencyConflict` (#371). Every HTTP sink reads it from `If-Match` too. Calls without it do not change. See [The version a change expects](docs/std-use-cases.md#the-version-a-change-expects).
-- The problem of that conflict has the entity as stored now in `current`, masked, only for a caller who may reach it. `ContractProblem` has it too.
+- The problem of that conflict has the entity as stored now in `current`, masked, only for a caller who may reach it, and only when the conflict comes from the standard update, delete or restore the operation invokes: one raised in a use case it calls, or by a repository `delete` or `restore` with a `version` written by hand, has no `current`. `ContractProblem` has it too.
 - A successful answer whose only key is a versioned entity has its version as `ETag`.
 - `restore(entityOrId, { version })` and `delete(entityOrId, { version })` of a repository change only that version. A hard delete passes it to `remove` of the provider as `expectedVersion`; the in-memory, Drizzle and DynamoDB providers remove only that version.
 - `describe()`, the served contracts and `contractOf` mark these use cases `versioned`; an `afora.json` contract takes `"versioned": true` with an input `version`.

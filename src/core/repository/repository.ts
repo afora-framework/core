@@ -46,7 +46,7 @@ import {
 	ScopeKey,
 	scopedProvider,
 } from "../use-case/scope";
-import { assertVersion } from "./current";
+import { assertVersion, ShowsCurrent } from "./current";
 import { decodeCursor, encodeCursor } from "./cursor";
 import {
 	InvalidRepositoryDeclaration,
@@ -1453,6 +1453,14 @@ const remove = writeAction(async (self, target: unknown, options: unknown) => {
 	return entity;
 });
 
+/** The standard use case that asks a `restore` to keep the entity of its conflict. */
+function shownByOf(options: unknown): string | undefined {
+	const shownBy = (options as { readonly [ShowsCurrent]?: unknown })[
+		ShowsCurrent
+	];
+	return typeof shownBy === "string" ? shownBy : undefined;
+}
+
 const restore = writeAction(async (self, target: unknown, options: unknown) => {
 	const { context } = self;
 	const { version } = (options ?? {}) as { readonly version?: number };
@@ -1467,7 +1475,12 @@ const restore = writeAction(async (self, target: unknown, options: unknown) => {
 		});
 	}
 	if (version !== undefined) {
-		assertVersion(context.name, (await self.hydrate(data)) as object, version);
+		assertVersion(
+			context.name,
+			(await self.hydrate(data)) as object,
+			version,
+			shownByOf(options),
+		);
 	}
 	if (data.deletedAt === undefined) return self.hydrate(data);
 	// Written back in the current shape, as any write is.

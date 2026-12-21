@@ -612,6 +612,89 @@ describe("what a scoped repository refuses (#352)", () => {
 		]);
 	});
 
+	it("compares the tenant exactly on reads: a NOCASE column gives no row of another tenant", async () => {
+		const { raw, provider } = hooked(
+			[
+				"CREATE TABLE notes (id TEXT PRIMARY KEY, tenantId TEXT COLLATE NOCASE, email TEXT, name TEXT, visits INTEGER, version INTEGER, deletedAt TEXT, expiresAt TEXT)",
+			],
+			() => {},
+		);
+		raw.run(
+			"INSERT INTO notes (id, tenantId, email, name, visits) VALUES ('a','acme','e','n',0), ('b','ACME','f','m',0)",
+		);
+		const where = { tenantId: "ACME" };
+		const mine = await provider.findMany(as("ACME"), { where });
+		expect(mine.map((row) => row.id)).toEqual(["b"]);
+		const other = await provider.findOne(as("ACME"), {
+			where: { ...where, id: "a" },
+		});
+		expect(other).toBeUndefined();
+		expect(await provider.count(as("ACME"), { where })).toBe(1);
+	});
+
+	it("compares the tenant exactly on reads: a citext column the table declares as text gives no row of another tenant", async () => {
+		const client = new PGlite({ extensions: { citext } });
+		cleanups.push(() => client.close());
+		await client.exec(
+			`CREATE EXTENSION citext; CREATE TABLE notes (id text PRIMARY KEY, "tenantId" citext, email text, name text);
+			INSERT INTO notes VALUES ('a', 'acme', 'e', 'n'), ('b', 'ACME', 'f', 'm');`,
+		);
+		const provider = drizzleProvider({
+			db: pgDrizzle(client),
+			tables: {
+				Note: pgTable("notes", {
+					id: pgText("id").primaryKey(),
+					tenantId: pgText("tenantId"),
+					email: pgText("email"),
+					name: pgText("name"),
+				}),
+			},
+		});
+		const where = { tenantId: "ACME" };
+		const mine = await provider.findMany(as("ACME"), { where });
+		expect(mine.map((row) => row.id)).toEqual(["b"]);
+		expect(await provider.count(as("ACME"), { where })).toBe(1);
+	});
+
+	it.each([
+		["char(8)", "acme", "char(8)"],
+		["uuid", "0190A6A0-0000-7000-8000-00000000000A", "uuid"],
+	])("reads its own rows over a %s tenant column", async (_, tenant, type) => {
+		const client = new PGlite();
+		cleanups.push(() => client.close());
+		await client.exec(
+			`CREATE TABLE notes (id text PRIMARY KEY, "tenantId" ${type}, email text, name text)`,
+		);
+		const tenantColumn = customType<{ data: string }>({
+			dataType: () => type,
+		});
+		const provider = drizzleProvider({
+			db: pgDrizzle(client),
+			tables: {
+				Note: pgTable("notes", {
+					id: pgText("id").primaryKey(),
+					tenantId: tenantColumn("tenantId"),
+					email: pgText("email"),
+					name: pgText("name"),
+				}),
+			},
+		});
+		await provider.insert(as(tenant), {
+			id: "a",
+			tenantId: tenant,
+			email: "e",
+			name: "n",
+		});
+		const where = { tenantId: tenant };
+		const mine = await provider.findMany(as(tenant), { where });
+		expect(mine.map((row) => row.id)).toEqual(["a"]);
+		expect(
+			(await provider.findOne(as(tenant), { where: { ...where, id: "a" } }))
+				?.id,
+		).toBe("a");
+		expect(await provider.count(as(tenant), { where })).toBe(1);
+	});
+
 	it("refuses a citext tenant column", async () => {
 		const client = new PGlite({ extensions: { citext } });
 		cleanups.push(() => client.close());

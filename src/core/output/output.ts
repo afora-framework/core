@@ -198,6 +198,7 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 						command.context,
 						UseCase.context,
 						UseCase.blueprint,
+						UseCase.dependencies,
 					);
 		return Object.freeze({
 			kind: "operation" as const,

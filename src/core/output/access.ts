@@ -10,10 +10,12 @@ import {
 	isTenantValue,
 } from "../use-case/access";
 import type { CheckedTenant } from "../use-case/scope";
+import { tenantAccessIssue } from "../use-case/tenant";
 import type {
 	AccessDeclaration,
 	Principal,
 } from "../use-case/types/access.interface";
+import type { UseCaseCollection } from "../use-case/use-case";
 import { coerceTextValues } from "./coerce";
 import { Forbidden, InvalidOutputStage, Unauthenticated } from "./exceptions";
 import type { OperationCallOptions } from "./types/output.interface";
@@ -36,15 +38,24 @@ type TenantReader = (
  * repositories get it: through the field of each context that handles it in
  * the run, as many times. The command parses its context, when it declares
  * one, and the use case parses its own. `undefined` without `access.tenant`.
+ * The scoped repositories `dependencies` reach must read the same key.
  */
 function tenantReaderOf(
 	id: string,
 	access: Exclude<AccessDeclaration, { readonly public: true }>,
 	ofCommand: AnyBlueprint | undefined,
 	ofUseCase: AnyBlueprint | undefined,
+	dependencies: UseCaseCollection,
 ): TenantReader | undefined {
 	if (access.tenant === undefined) return undefined;
 	const key = access.tenant.context;
+	const issue = tenantAccessIssue(access, dependencies);
+	if (issue !== undefined) {
+		throw new InvalidOutputStage({
+			source: id,
+			details: { reason: `The access of ${id}: ${issue}` },
+		});
+	}
 	const context = ofCommand ?? ofUseCase;
 	if (!context || !Object.hasOwn(context.properties, key)) {
 		throw new InvalidOutputStage({
@@ -144,7 +155,8 @@ function isOwner(canonical: unknown, expected: unknown): boolean {
  * tenant of the call, and a call that names no tenant is refused. Throws
  * `InvalidOutputStage` when `access.context` or `access.tenant` names a key
  * the context of the operation does not have: `ofCommand`, the one the
- * command declares, or `ofUseCase`.
+ * command declares, or `ofUseCase`, and when the scoped repositories
+ * `dependencies` reach read the tenant from another key.
  */
 export function accessGuardOf(
 	id: string,
@@ -152,6 +164,7 @@ export function accessGuardOf(
 	ofCommand: AnyBlueprint | undefined,
 	ofUseCase: AnyBlueprint | undefined,
 	input: AnyBlueprint,
+	dependencies: UseCaseCollection = {},
 ): (input: unknown, options: OperationCallOptions | undefined) => GuardedCall {
 	if (isPublicAccess(access)) {
 		return (_input, options) => ({
@@ -180,7 +193,13 @@ export function accessGuardOf(
 			});
 		}
 	}
-	const tenantOf = tenantReaderOf(id, access, ofCommand, ofUseCase);
+	const tenantOf = tenantReaderOf(
+		id,
+		access,
+		ofCommand,
+		ofUseCase,
+		dependencies,
+	);
 	/** The context of the call, the keys of `access.context` filled from the caller. */
 	const filledFrom = (
 		principal: Principal,
