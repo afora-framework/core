@@ -33,6 +33,8 @@ The provider has to keep versions for the deliveries to run, and to have transac
 
 The table is created and migrated like that of any entity. The engine reads it through one index, `DeliveryIndexes` (`queue` and `status`, in the order of `dueAt`), and never by a scan. With `@afora/drizzle`, give the index to the table: `drizzleTableOf(Delivery, { dialect, indexes: DeliveryIndexes })`.
 
+**Give each application a table of its own.** Two unrelated applications on one table claim the deliveries of each other, and a key, or the tick of a schedule, that one stored is taken for the other. If they must share it, give their jobs, schedules, subscriptions, publishers and keys distinct names; each then puts off by a minute, with a warning, what it claims of the other. Several processes of one application share its table, as they should.
+
 ## Running them
 
 Storing a delivery does not run it, and `app.start()` does not either. One of two calls does:
