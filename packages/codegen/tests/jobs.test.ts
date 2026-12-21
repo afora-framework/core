@@ -217,6 +217,14 @@ describe("jobs: validation", () => {
 			"missing_job_context@jobs.chargeOrder.context",
 		],
 		[
+			"a context key of the use case the command does not declare (#486)",
+			(c) => {
+				delete c.commands.Billing.context.fields.actor;
+				delete c.jobs.chargeOrder.context.actor;
+			},
+			"missing_job_context@jobs.chargeOrder.context",
+		],
+		[
 			"a context key that is not declared",
 			(c) => (c.jobs.chargeOrder.context.role = "admin"),
 			"unknown_key@jobs.chargeOrder.context.role",
@@ -308,6 +316,16 @@ describe("jobs: validation", () => {
 			"a lease that is not a duration",
 			(c) => (c.jobs.sendReceipt.lease = { weeks: 1 }),
 			"invalid_job@jobs.sendReceipt.lease",
+		],
+		[
+			"a lease longer than 100 years (#486)",
+			(c) => (c.jobs.sendReceipt.lease = { days: 36_501 }),
+			"invalid_job@jobs.sendReceipt.lease",
+		],
+		[
+			"a backoff longer than 100 years (#486)",
+			(c) => (c.jobs.sendReceipt.backoff.max = { days: 36_501 }),
+			"invalid_job@jobs.sendReceipt.backoff.max",
 		],
 		[
 			"a factor under 1",

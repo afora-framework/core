@@ -9,7 +9,7 @@ import {
 	rootOf,
 } from "./graph";
 import { type Field, parseFields } from "./model";
-import { isOptional } from "./repository-scope";
+import { isOptional, unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { ResolvedSpec, SpecIssue, SubscriptionSpec } from "./spec/types";
@@ -652,6 +652,31 @@ function checkSubscription(
 		scope,
 		issues,
 	);
+	// The command hands its use case only the keys both declare.
+	const ofCommand =
+		target?.spec.context === undefined
+			? undefined
+			: fieldsOfRef(target.spec.context, scope);
+	const ofUseCase = generic
+		? undefined
+		: fieldsOfRef(useCase.spec.context, scope);
+	const given = subscription.spec.context;
+	if (ofCommand === undefined || ofUseCase === undefined) return;
+	const unhanded = unhandedContextKeys(
+		ofUseCase,
+		ofCommand,
+		isObject(given) ? given : {},
+		scope,
+	);
+	if (unhanded.length > 0) {
+		issues.push(
+			issue(
+				["subscriptions", subscription.name, "context"],
+				"invalid_subscription",
+				`"${subscription.spec.run}" requires ${unhanded.map((key) => `"${key}"`).join(", ")} in its context, which the command "${target?.name}" does not give it: declare ${unhanded.length > 1 ? "each" : "it"} as a required key of the context of the command.`,
+			),
+		);
+	}
 }
 
 // ---------------------------------------------------------------- what raises an event

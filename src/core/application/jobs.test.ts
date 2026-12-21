@@ -462,7 +462,11 @@ describe("the context of a job taken from its input", () => {
 	}));
 
 	/** Tasks kept apart by project, added by a job: of an operation, or of a use case alone. */
-	function board(context: object | undefined, alone = false) {
+	function board(
+		context: object | undefined,
+		alone = false,
+		commandContext: object = Project,
+	) {
 		const Tasks = repositoryOf({
 			entity: Task,
 			actions: ["create", "findMany"],
@@ -494,7 +498,7 @@ describe("the context of a job taken from its input", () => {
 			commands: {
 				Board: commandOf({
 					name: "Board",
-					context: Project,
+					context: commandContext as typeof Project,
 					useCases: { add: Add },
 					transaction: true,
 				}),
@@ -509,6 +513,13 @@ describe("the context of a job taken from its input", () => {
 		});
 		return { App, seen };
 	}
+
+	test("refuses a use case context the command cannot give, even when the input gives the rest (#486)", () => {
+		const Region = blueprintOf((ctx) => ({ region: ctx.string }));
+		expect(() => board({ region: "$input.projectId" }, false, Region)).toThrow(
+			/projectId/,
+		);
+	});
 
 	test.each([
 		["an operation", false],
@@ -668,6 +679,20 @@ describe("declaring jobs", () => {
 		]) {
 			expect(() => shop({}, { job })).toThrow(/jobs\.sendReceipt/);
 		}
+	});
+
+	test("refuses a lease or a backoff longer than 100 years (#486)", () => {
+		for (const job of [
+			{ lease: { days: 36_501 } },
+			{ lease: { days: Number.POSITIVE_INFINITY } },
+			{ backoff: { first: { days: 36_501 } } },
+			{ backoff: { max: { days: Number.POSITIVE_INFINITY } } },
+		]) {
+			expect(() => shop({}, { job })).toThrow(/100 years at most/);
+		}
+		expect(() =>
+			shop({}, { job: { lease: { days: 36_500 } } }),
+		).not.toThrow();
 	});
 
 	test("`queues` and `delivery.queues` are one list, and may not disagree (#486)", async () => {

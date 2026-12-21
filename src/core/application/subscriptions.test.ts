@@ -112,6 +112,7 @@ function shop({
 	settings = {} as object,
 	fail = () => undefined as Error | undefined,
 	scoped = false,
+	deskContext = blueprintOf((ctx) => ({ shopId: ctx.string })) as object,
 } = {}) {
 	const ran: { input: unknown; context: unknown; delivery: unknown }[] = [];
 	const Payments = repositoryOf({
@@ -209,7 +210,7 @@ function shop({
 	const Desk = commandOf({
 		name: "Receipts",
 		useCases: { issue: Issue },
-		context: blueprintOf((ctx) => ({ shopId: ctx.string })),
+		context: deskContext as never,
 	});
 	const log = memoryLogProvider();
 	const broker = memoryPublisher();
@@ -583,6 +584,20 @@ describe("subscriptions: declaration", () => {
 		],
 	])("%s is refused (#202)", (_name, over, reason) => {
 		expect(refused(one(over))).toContain(reason);
+	});
+
+	test("a use case context the command cannot give is refused (#202)", () => {
+		const declared = refused(
+			one({ context: { region: "$event.shopId" } }),
+			{ deskContext: blueprintOf((ctx) => ({ region: ctx.string })) },
+		);
+		expect(declared).toContain("requires context.shopId");
+		expect(declared).toContain('command "Receipts" does not declare');
+		expect(
+			refused(one({ context: {} }), {
+				deskContext: blueprintOf((ctx) => ({ shopId: ctx.optional.string })),
+			}),
+		).toContain("requires context.shopId");
 	});
 
 	test("the message never shows the value of a constant (#202)", () => {

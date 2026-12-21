@@ -330,6 +330,29 @@ export function tenantContextsOf(
 }
 
 /**
+ * The context keys a use case requires that a delivery through its command
+ * could never give: the command hands it only the keys both declare, so a key
+ * the command does not declare, or declares optional and `given` leaves out,
+ * is missing at every run.
+ */
+export function unhandedContextKeys(
+	ofUseCase: Readonly<Record<string, Field>>,
+	ofCommand: Readonly<Record<string, Field>>,
+	given: object,
+	scope: Scope,
+): string[] {
+	return Object.entries(ofUseCase)
+		.filter(([key, field]) => {
+			if (isOptional(field, scope)) return false;
+			if (!Object.hasOwn(ofCommand, key)) return true;
+			return (
+				isOptional(ofCommand[key] as Field, scope) && !Object.hasOwn(given, key)
+			);
+		})
+		.map(([key]) => key);
+}
+
+/**
  * `invalid_access`: an `access.tenant` whose context key is not the one the
  * scoped repositories the use case reaches read, as the core refuses it.
  * The caller would be checked in one tenant and the data read in another. A

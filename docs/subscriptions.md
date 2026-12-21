@@ -130,7 +130,7 @@ What the operation raises may start other subscriptions, as long as its command 
 | What                                                                                                         | Exception                          |
 | ------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
 | An entity or a command that is not registered                                                                | `UnregisteredApplicationReference` |
-| An operation the command does not have, a key or a constant that does not fit, a required key nobody gives   | `InvalidApplicationDeclaration`    |
+| An operation the command does not have, a key or a constant that does not fit, a required key nobody gives, or one the use case requires that its command does not declare | `InvalidApplicationDeclaration`    |
 | A `$event` key the entity does not have, a sensitive one, or one it may lack for a required key              | `InvalidApplicationDeclaration`    |
 | No `delivery`                                                                                                | `InvalidApplicationDeclaration`    |
 | A command that may raise the event, without `transaction: true`                                              | `InvalidApplicationDeclaration`    |
