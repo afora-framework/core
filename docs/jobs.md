@@ -1,6 +1,6 @@
 # Jobs
 
-A job is a use case, or an operation of a command, that runs later and outside the request that asked for it: a receipt by email, a report, a call to a slow API. It is stored in your database and run by the engine of the [deliveries](deliveries.md), so it survives a crash, is tried again when it fails, and is kept when it keeps failing.
+A job is a use case, or an operation of a command, that runs later and outside the request that asked for it: a receipt by email, a report, a call to a slow API. It is stored in your database and run by the engine of the [deliveries](deliveries.md), so it survives a crash, is tried again when it fails, and is kept as dead, for you to retry or discard, when it keeps failing.
 
 It is experimental: import from `@afora/core/experimental`, whose exports may change in any release (see [API tiers](api-tiers.md)).
 

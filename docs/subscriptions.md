@@ -1,6 +1,6 @@
 # Subscriptions
 
-A payment is paid, and a booking has to be confirmed by another command. A subscription says so in the application: when this event is raised, run that operation. The event is stored in the transaction of the command that raised it, so a commit cannot lose it, and [`app.deliveries`](deliveries.md) runs the operation afterwards.
+A payment is paid, and a booking has to be confirmed by another command. A subscription says so in the application: when this event is raised, run that operation. The event is stored in the transaction of the command that raised it, so a commit cannot lose it, and [`app.deliveries`](deliveries.md) runs the operation afterwards, at least once.
 
 Subscriptions are for the operations of one application. To tell something outside it, such as a broker or a hub, use an [event policy](commands.md#event-policies). When both changes must commit together, or the caller needs the result, call the second use case from the first instead.
 
@@ -84,7 +84,7 @@ Nothing runs until `app.deliveries.start()` or `drain()` is called ([Running the
 
 **What `$event` gives** is the entity, as `toJSON` gives it, as the repository call that collected the event left it: the state that call stored, and not what the use case changed afterwards or what it is when the operation runs. Two events collected by one call carry the same state, even when the entity changed between them. An event raised after the last write, on an entity the use case returns, carries the entity as it is returned. Await a write before changing its entity again: a change made while the write is pending may reach the event and not the store.
 
-When the entity has a [scoped repository](repositories.md#tenants) in the call, its scope key must still be the tenant of the call when the event is collected. Otherwise `run` throws `TenantMismatch` and nothing of the call is saved. A repository without a `scope` cannot tell the tenant, so nothing checks the key there.
+When the entity has a [scoped repository](repositories.md#tenants) in the call, its scope key must still be the tenant of the call when the event is collected. Otherwise `run` throws `TenantMismatch` and nothing of the call is saved. A repository without a `scope` cannot tell the tenant, so nothing checks the key there: a use case that declares an unscoped repository may write an entity of any tenant through it, and so raise its events. The check follows the repository that collected the event, so a scoped repository that collects the same entity later in the call still refuses it.
 
 A path goes into records and lists (`$event.address.city`, `$event.lines.0.sku`). A text that starts with `$` is written `{ literal: "$5 off" }`.
 
