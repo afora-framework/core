@@ -2129,6 +2129,9 @@ export function generate(
 			),
 		]);
 	}
+	if (spec.schedules !== undefined && Object.keys(spec.schedules).length > 0) {
+		props.push(["schedules", literal(spec.schedules as Json)]);
+	}
 	if (spec.subscriptions !== undefined) {
 		props.push(["subscriptions", literal(spec.subscriptions)]);
 	}

@@ -7,6 +7,7 @@ import { canonicalEntitySchema } from "./entity-schema";
 import { flagOf } from "./graph";
 import { canonicalJobs } from "./jobs";
 import { type Field, parseField } from "./model";
+import { canonicalSchedules } from "./schedules";
 import { type Scope, scopeOf } from "./scope";
 import { isListResponseSpec, isObject } from "./spec/field";
 import {
@@ -593,6 +594,7 @@ export function normalizeComplete(
 	}
 	const delivery = canonicalDelivery(spec.delivery);
 	if (delivery !== undefined) out.delivery = delivery;
+	Object.assign(out, canonicalJobs(spec), canonicalSchedules(spec));
 	Object.assign(out, canonicalJobs(spec));
 	const subscriptions = canonicalSubscriptions(spec.subscriptions);
 	if (subscriptions !== undefined) out.subscriptions = subscriptions;

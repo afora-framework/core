@@ -437,6 +437,47 @@
 			"additionalProperties": false,
 			"description": "Use cases run later, by name. Needs delivery. The step \"enqueue\", or a dependency \"jobs.<name>\" in code, asks for one."
 		},
+		"schedules": {
+			"type": "object",
+			"patternProperties": {
+				"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+					"type": "object",
+					"required": ["job"],
+					"properties": {
+						"job": {
+							"type": "string",
+							"description": "A key of jobs."
+						},
+						"every": {
+							"type": "object",
+							"patternProperties": {
+								"^(days|hours|minutes|seconds)$": {
+									"type": "number",
+									"exclusiveMinimum": 0
+								}
+							},
+							"additionalProperties": false,
+							"minProperties": 1,
+							"description": "1 minute to 365 days, counted from 1970 in UTC."
+						},
+						"cron": {
+							"type": "string",
+							"description": "Five fields, in UTC: \"0 3 * * *\"."
+						},
+						"input": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"description": "The input of every run."
+						}
+					},
+					"additionalProperties": false
+				}
+			},
+			"additionalProperties": false,
+			"description": "When jobs are enqueued by themselves: every or cron."
+		},
 		"subscriptions": {
 			"type": "object",
 			"patternProperties": {

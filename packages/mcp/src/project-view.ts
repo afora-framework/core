@@ -51,7 +51,7 @@ function idViewOf(strategy: IdStrategy): EntityIdView {
 
 /** The declarations of a project the view is made of. */
 interface ProjectFacts {
-	readonly jobViews: Pick<ProjectView, "queues" | "jobs">;
+	readonly jobViews: Pick<ProjectView, "queues" | "jobs" | "schedules">;
 	readonly name?: string;
 	readonly entities: Readonly<Record<string, Json>>;
 	readonly repositories: Readonly<Record<string, Json>>;
@@ -142,6 +142,8 @@ export interface ProjectView {
 	readonly queues?: readonly NamedView[];
 	/** What runs later, and how; left out when it declares none. */
 	readonly jobs?: readonly NamedView[];
+	/** What enqueues its jobs by itself, and when; left out when it declares none. */
+	readonly schedules?: readonly NamedView[];
 	readonly operations: readonly {
 		readonly id: string;
 		readonly command: string;
@@ -237,8 +239,8 @@ function accessText(access: Json | undefined): string {
 	return parts.join("; ");
 }
 
-/** The `queues` and `jobs` of a spec or a description, when there are any. */
-function jobViewsOf(source: Json): Pick<ProjectView, "queues" | "jobs"> {
+/** The `queues`, `jobs` and `schedules` of a spec or a description, when there are any. */
+function jobViewsOf(source: Json): ProjectFacts["jobViews"] {
 	const views = (declared: unknown): NamedView[] =>
 		Object.entries(isObject(declared) ? declared : {}).map(
 			([name, settings]) => {
@@ -249,9 +251,11 @@ function jobViewsOf(source: Json): Pick<ProjectView, "queues" | "jobs"> {
 		);
 	const queues = views(source.queues);
 	const jobs = views(source.jobs);
+	const schedules = views(source.schedules);
 	return {
 		...(queues.length > 0 ? { queues } : {}),
 		...(jobs.length > 0 ? { jobs } : {}),
+		...(schedules.length > 0 ? { schedules } : {}),
 	};
 }
 
@@ -862,7 +866,7 @@ const shown = (value: unknown): string =>
 /**
  * Where the application and its `afora.json` say different things, one line
  * each; empty when they agree. Compared: which entities, repositories (and
- * their actions and scope), queues and jobs, operations and outputs exist, how each operation is
+ * their actions and scope), queues, jobs and schedules, operations and outputs exist, how each operation is
  * implemented, the route and the access it declares, the route each
  * output serves it at, the subscriptions and the id strategy of each entity. Fields are not compared: a plugin adds keys the spec
  * does not list. What a spec inherits with `extends` is in the application
@@ -935,6 +939,7 @@ export function projectDifferences(
 	for (const [kind, key] of [
 		["queue", "queues"],
 		["job", "jobs"],
+		["schedule", "schedules"],
 		["subscription", "subscriptions"],
 	] as const) {
 		for (const [inApp, inFile] of names<{ readonly name: string }>(

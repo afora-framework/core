@@ -389,6 +389,21 @@ Code written by hand names the job in its `dependencies`, `{ "receipts": "jobs.s
 
 When an output leaves `commands` out, a use case that a job runs by its name is not served, unless it has a `route`. Put it in a command to serve it.
 
+## Schedules
+
+`schedules` (experimental) enqueues a job of `jobs` by itself ([Schedules](schedules.md)), `every` so often or by a `cron` expression, in UTC:
+
+```json
+{
+	"schedules": {
+		"nightly": { "job": "cleanup", "cron": "0 3 * * *", "input": { "days": 30 } },
+		"poll": { "job": "sync", "every": { "minutes": 5 } }
+	}
+}
+```
+
+`input` is the same for every run, and has to hold what the use case of the job requires (`missing_schedule_input`). `every` goes from one minute to 365 days, and an expression that never happens is refused (`invalid_schedule`). A schedule may name a job of a spec this one extends. Nothing ticks unless the [deliveries run](schedules.md#running).
+
 ## Subscriptions
 
 `subscriptions` (experimental) runs an operation when an event is raised, through the deliveries of the application ([Subscriptions](subscriptions.md)). It needs the top-level `delivery`, and `"transaction": true` on each command that may raise the event:

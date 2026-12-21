@@ -662,7 +662,7 @@ export interface JobSpec {
 }
 
 /** When a job is enqueued: every so often, or by a cron expression read in UTC. */
-type ScheduleSpec = {
+export type ScheduleSpec = {
 	/** A key of `jobs`. */
 	readonly job: string;
 	readonly input?: Readonly<Record<string, unknown>>;

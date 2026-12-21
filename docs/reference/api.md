@@ -6612,7 +6612,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 61 exports.
+Tier: experimental (may change in any release). 67 exports.
 
 ### CommandTransactionInfo
 
@@ -6898,6 +6898,37 @@ gives it, alive; only for a repository with `deletion: "soft"`.
 
 **Throws** {
 
+### ScheduleCollection
+
+*type* · tier: experimental · `import type { ScheduleCollection } from "@afora/core/experimental"`
+
+The `schedules` of `applicationOf`, by name.
+
+### ScheduleDescription
+
+*type* · tier: experimental · `import type { ScheduleDescription } from "@afora/core/experimental"`
+
+How `describe` gives a schedule: as it is declared.
+
+### ScheduleHandle
+
+*interface* · tier: experimental · `import type { ScheduleHandle } from "@afora/core/experimental"`
+
+What `app.schedules.<name>` is.
+
+### ScheduleSettings
+
+*type* · tier: experimental · `import type { ScheduleSettings } from "@afora/core/experimental"`
+
+A schedule of `applicationOf({ schedules })`: a job, and when it is enqueued.
+
+### ScheduleTiming
+
+*type* · tier: experimental · `import type { ScheduleTiming } from "@afora/core/experimental"`
+
+When a schedule enqueues its job: `every` so often, counted from
+1970-01-01T00:00:00Z, or at the minutes of a `cron` expression, in UTC.
+
 ### SliceMask
 
 *type* · tier: experimental · `import type { SliceMask } from "@afora/core/experimental"`
@@ -7005,6 +7036,14 @@ the provider of the others. After the commit each event runs its own
 handler, unless `handle: false`; one that fails stops the call with
 `CommandEventFailed`, and the deliveries stay. `execute` applies no policy,
 so it stores nothing.
+
+### scheduleProblemOf
+
+*function* · tier: experimental · `import { scheduleProblemOf } from "@afora/core/experimental"`
+
+Why a schedule cannot tick by this `every` or `cron`; `undefined` when it
+can. What `applicationOf` checks, for a tool that checks a declaration
+without one.
 
 ### sliceOf
 
