@@ -103,6 +103,7 @@ export {
 } from "./core/client/exceptions";
 export { fetchTransport, handlerTransport } from "./core/client/transports";
 export type {
+	ClientCallOptions,
 	ClientOf,
 	ContractProblem,
 	FetchTransportOptions,

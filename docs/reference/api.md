@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 621 exports.
+Tier: stable. 622 exports.
 
 ### Access
 
@@ -403,6 +403,13 @@ What `useCaseOf` takes as `steps`: the steps, inferred as a tuple, each
 checked against the values in scope, and the `return` against what the
 response (the collection `Response`, or a list) takes. Steps that are not a tuple (built at
 run time) are checked only when the use case is declared.
+
+### ClientCallOptions
+
+*interface* · tier: stable · `import type { ClientCallOptions } from "@afora/core"`
+
+The options of a call of a client made by `clientOf` (and of a remote
+service): the second argument of each of its functions.
 
 ### ClientOf
 
