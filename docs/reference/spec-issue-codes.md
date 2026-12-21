@@ -172,7 +172,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `undeclared_error`     | `ensure.error` names an exception that is not listed in the `errors` of the use case.                                            |
 | `unknown_action`       | A step calls an action the repository does not have, or `find` names an action that is not a read (including `forEachPage`, which cannot be a step); also an unknown action in `actions` of a repository. |
 | `unknown_dependency`   | A step names a repository, use case or environment that is not a dependency of the use case.                                     |
-| `unknown_job` | An `enqueue` step names a job that is not in `jobs`. |
+| `unknown_job` | An `enqueue` step, or a schedule, names a job that is not in `jobs`. |
 | `unknown_key`          | A key is not valid where it stands (the message lists the valid ones), for any object of the spec; in a reference, the name is not declared by the input or the context. |
 | `unknown_step`         | A step is not an object or is of no known kind.                                                                                  |
 | `write_in_find`        | A `find` step calls a write action (such as `create` or `update`); `find` only reads.                                            |
@@ -189,12 +189,15 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_job` | A job is not `{ run, queue?, maxAttempts?, lease?, backoff?, context? }`, one of those is malformed, or it gives a `context` that nothing uses, with a sensitive value, or taken from an optional key of the input. |
 | `invalid_operation`                   | An operation name in `useCases` is not an identifier.                                                                     |
 | `invalid_queue` | `queues` is not settings by name, or a `concurrency` is not a whole number of at least 1. |
+| `invalid_schedule` | A schedule is not `{ job, input? }` with either `every` or `cron`, its `every` is not from one minute to 365 days in whole seconds, or its `cron` cannot be read or never happens. |
 | `job_conflict` | Two jobs have one name, across the spec and those it extends. |
 | `invalid_use_cases`                   | `useCases` is missing or is not a non-empty object of operation name to use case name.                                    |
 | `missing_delivery`                    | A command uses `outboxEvents`, or the spec has `jobs` or `queues`, and neither the spec nor one it extends declares `delivery`.                                |
 | `missing_job_context` | A job runs with a context that requires a key its `context` does not give. |
+| `missing_schedule_input` | The job of a schedule requires an input key that its `input` does not give. |
 | `policy_requires_transaction`         | A command uses `outboxEvents` without `"transaction": true`.                                                              |
 | `queue_conflict` | A queue is in `queues` and in `delivery.queues` with another `concurrency`. |
+| `schedule_conflict` | Two schedules have one name, across the spec and those it extends. |
 | `sensitive_job_input` | A job runs a use case with a sensitive key in its input, which would be stored in clear. |
 | `unknown_event_policy`                | The policy of `events` is not an event policy of the catalog.                                                             |
 | `unknown_queue` | A job names a queue that is not declared. |
