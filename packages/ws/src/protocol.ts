@@ -11,6 +11,8 @@ export type WsRequest =
 			/** The operation id: `"Posts.create"`. */
 			readonly op: string;
 			readonly input?: unknown;
+			/** The key of the call, for an `idempotent` operation: a repeat with it gets the first answer. */
+			readonly idempotencyKey?: string;
 	  }
 	| { readonly id?: WsRequestId; readonly subscribe: string }
 	| { readonly id?: WsRequestId; readonly unsubscribe: string };
@@ -28,7 +30,14 @@ export interface WsPush {
 	readonly event: PublishedEvent;
 }
 
-const KEYS = ["id", "op", "input", "subscribe", "unsubscribe"];
+const KEYS = [
+	"id",
+	"op",
+	"input",
+	"idempotencyKey",
+	"subscribe",
+	"unsubscribe",
+];
 const VERBS = ["op", "subscribe", "unsubscribe"] as const;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const encoder = new TextEncoder();
@@ -55,7 +64,7 @@ function isId(value: unknown): value is WsRequestId {
 
 /**
  * `data` read as a request: text (or UTF-8 bytes) of a JSON object with an
- * optional `id` and exactly one of `op`, `subscribe` and `unsubscribe` (a
+ * optional `id`, an optional `idempotencyKey` beside `op`, and exactly one of `op`, `subscribe` and `unsubscribe` (a
  * topic of at most 512 UTF-8 bytes), or already such an object. Never throws.
  */
 export function parseWsMessage(
@@ -124,6 +133,14 @@ export function parseWsMessage(
 	}
 	if (verb !== "op" && given.input !== undefined) {
 		return fail(`"input" only goes with "op".`, id);
+	}
+	if (given.idempotencyKey !== undefined) {
+		if (verb !== "op") {
+			return fail(`"idempotencyKey" only goes with "op".`, id);
+		}
+		if (typeof given.idempotencyKey !== "string") {
+			return fail(`"idempotencyKey" must be a string.`, id);
+		}
 	}
 	return { request: given as WsRequest };
 }

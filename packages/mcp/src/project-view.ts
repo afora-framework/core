@@ -18,6 +18,7 @@ interface UseCaseFacts {
 	readonly implementation: string;
 	readonly route?: Json;
 	readonly access?: Json;
+	readonly idempotent?: true;
 	readonly input?: readonly string[];
 	readonly ids?: UseCaseIds;
 	/** Hand-written, depends on no repository, use case or service, and on an environment. */
@@ -159,6 +160,7 @@ export interface ProjectView {
 		readonly ids: UseCaseIds;
 		readonly route?: Json;
 		readonly access?: Json;
+		readonly idempotent?: true;
 	}[];
 	readonly outputs: readonly {
 		readonly name: string;
@@ -379,6 +381,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				ids: known?.ids ?? { input: {}, response: {} },
 				...(known?.route ? { route: known.route } : {}),
 				...(known?.access ? { access: known.access } : {}),
+				...(known?.idempotent ? { idempotent: true as const } : {}),
 			});
 		}
 	}
@@ -574,6 +577,7 @@ export function projectViewOfSpec(
 				: {}),
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
+			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(fields ? { input: fields } : {}),
 			ids: useCaseIdsOf(spec, name),
 		};
@@ -595,6 +599,9 @@ export function projectViewOfSpec(
 								: "unknown",
 						...(isObject(useCase.route) ? { route: useCase.route } : {}),
 						...(isObject(useCase.access) ? { access: useCase.access } : {}),
+						...(useCase.idempotent === true
+							? { idempotent: true as const }
+							: {}),
 						ids: useCaseIdsOf(spec, useCase),
 					};
 				}
@@ -771,6 +778,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 				: {}),
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
+			...(value.idempotent === true ? { idempotent: true as const } : {}),
 			...(isObject(value.input) ? { input: Object.keys(value.input) } : {}),
 			ids: describedUseCaseIdsOf(source, value),
 		};
@@ -961,7 +969,12 @@ export function projectDifferences(
 		operations(file),
 	)) {
 		if (!inApp || !inFile) continue;
-		for (const key of ["implementation", "route", "access"] as const) {
+		for (const key of [
+			"implementation",
+			"route",
+			"access",
+			"idempotent",
+		] as const) {
 			if (canonical(inApp[key]) !== canonical(inFile[key])) {
 				differences.push(
 					`The ${key} of "${inApp.id}" is ${shown(inApp[key])} in the application and ${shown(inFile[key])} in afora.json.`,

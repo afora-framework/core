@@ -7,6 +7,7 @@ import {
 } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { fieldsOfDecl, flagOf } from "./graph";
+import { checkIdempotent } from "./idempotency";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
@@ -451,6 +452,7 @@ function checkGenericUseCase(
 		"deprecated",
 		"route",
 		"access",
+		"idempotent",
 	];
 	for (const key of Object.keys(spec)) {
 		if (!allowed.includes(key)) {
@@ -473,6 +475,7 @@ function checkGenericUseCase(
 	if (spec.access !== undefined) {
 		checkAccess(spec.access, [...path, "access"], {}, issues);
 	}
+	checkIdempotent(spec, path, scope, [], issues);
 	const names = catalog().useCases.map((useCase) => useCase.name);
 	const info =
 		typeof spec.generic === "string" ? genericUseCase(spec.generic) : undefined;
@@ -1084,6 +1087,7 @@ export function checkUseCase(
 		"deprecated",
 		"route",
 		"access",
+		"idempotent",
 		"input",
 		"response",
 		"context",
@@ -1158,6 +1162,7 @@ export function checkUseCase(
 	if (spec.access !== undefined) {
 		checkAccess(spec.access, [...path, "access"], known, issues);
 	}
+	checkIdempotent(spec, path, scope, [inputFields, contextFields], issues);
 
 	const dependencies = checkDependencies(
 		decl,

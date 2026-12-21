@@ -21,6 +21,7 @@ import {
 	type Root,
 	rootOf,
 } from "./graph";
+import { checkIdempotency } from "./idempotency";
 import { checkJobs } from "./jobs";
 import {
 	checkEnum,
@@ -95,6 +96,7 @@ const TOP_LEVEL_KEYS = [
 	"trace",
 	"publishers",
 	"delivery",
+	"idempotency",
 	"queues",
 	"jobs",
 	"schedules",
@@ -1750,6 +1752,7 @@ function check(
 		issues,
 	);
 	checkDelivery(input, scope, issues);
+	checkIdempotency(input, scope, issues);
 	checkJobs(input, scope, issues);
 	checkSchedules(input, scope, issues);
 	checkSubscriptions(input, scope, issues);

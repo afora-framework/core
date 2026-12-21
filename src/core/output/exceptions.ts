@@ -61,6 +61,29 @@ export const Forbidden = exceptionOf({
 	}) => "The caller may not do this.",
 });
 
+/** An idempotency key that cannot be one: empty, too long, or too short for a caller nobody authenticated. A 400. */
+export const InvalidIdempotencyKey = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "InvalidIdempotencyKey",
+	message: ({ reason }: { readonly reason: string }) => reason,
+});
+
+/** An idempotency key was sent before with another input or context. A 422. */
+export const IdempotencyKeyReused = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "IdempotencyKeyReused",
+	message:
+		"This idempotency key was sent with another input: use a new key for a new call.",
+});
+
+/** The call that holds an idempotency key has not ended. A 409: the same call can be sent again later. */
+export const IdempotencyKeyInUse = exceptionOf({
+	layer: ExceptionLayers.Output,
+	name: "IdempotencyKeyInUse",
+	message:
+		"A call with this idempotency key is still running: send it again later, with the same key.",
+});
+
 /**
  * A webhook request whose signature is missing, malformed, expired or wrong
  * (401, unless the output `statuses` say otherwise). The message never says

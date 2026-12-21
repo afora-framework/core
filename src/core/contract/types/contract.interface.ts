@@ -37,6 +37,13 @@ export interface ContractSettings<
 	readonly description?: string;
 	readonly tags?: readonly string[];
 	readonly deprecated?: boolean;
+	/**
+	 * A call repeated with the same key is answered once, as the `idempotent`
+	 * setting of `useCaseOf`: `clientOf` sends a key with each call.
+	 *
+	 * @experimental
+	 */
+	readonly idempotent?: boolean;
 	/** The exceptions (made by `exceptionOf`) a caller should expect; documentation only. */
 	readonly errors?: readonly AnyExceptionClass[];
 }
@@ -73,6 +80,8 @@ export interface UseCaseContract<
 	readonly description: string | undefined;
 	readonly tags: readonly string[];
 	readonly deprecated: boolean;
+	/** Whether a call repeated with the same key is answered once. */
+	readonly idempotent: boolean;
 	readonly errors: readonly AnyExceptionClass[];
 }
 

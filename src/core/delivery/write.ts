@@ -24,18 +24,18 @@ import type {
 	DeliveryRowInput,
 } from "./types/engine.interface";
 
-/** `repository` reading and writing through the providers of `scope`. */
-function scopedTo(
-	repository: DeliveryRepository,
+/** `repository` reading and writing through the providers of `scope`. @internal */
+export function scopedTo<Repository extends object>(
+	repository: Repository,
 	scope: ExecutionScope,
-): DeliveryRepository {
+): Repository {
 	const provider = providerOfRepository(repository);
 	return Object.create(repository, {
 		[ScopeKey]: { value: scope },
 		...(provider === undefined
 			? {}
 			: { provider: { value: scopedProvider(scope, provider) } }),
-	}) as DeliveryRepository;
+	}) as Repository;
 }
 
 /** Whether `error` says that the stored row is not the one that was read. @internal */

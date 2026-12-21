@@ -171,6 +171,11 @@
 					"type": "concept"
 				},
 				{
+					"title": "Idempotency",
+					"path": "docs/idempotency.md",
+					"type": "concept"
+				},
+				{
 					"title": "Subscriptions",
 					"path": "docs/subscriptions.md",
 					"type": "concept"

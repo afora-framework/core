@@ -618,6 +618,8 @@ await AuditEvents.count({ withExpired: true }); // every stored event
 - The provider must leave expired records out, `capabilities.expiry` (`inMemoryProvider` and `@afora/drizzle` do); otherwise every read throws `InvalidRepositoryQuery`. Writes work without it.
 - Records are only left out, not removed: purge them in the database (a TTL, a scheduled `DELETE`).
 
+The keys of [idempotent operations](idempotency.md) are records of this kind, in a repository of their own.
+
 ## Reading older rows
 
 Every read parses the stored rows against the current blueprint. For an entity that declares `schemaVersion`, `previousNames`, or a key with `fill` or `renamedFrom`, the repository first brings each row up to the current shape: its `upgrade` steps from the stored version (`$v`, 1 when absent), then the renames, fills and keys no longer declared, at any depth; the rows of related entities too. Writes store the current shape and `$v`. `app.migrate({ mode: "check" | "apply" })` rewrites the stored rows for good and moves those of previous names. See [Schema evolution](schema-evolution.md).

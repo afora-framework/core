@@ -100,6 +100,7 @@ import {
 	ServiceOutsideExecution,
 	UnusedUseCaseReplacement,
 } from "./exceptions";
+import { idempotentDeclarationOf } from "./idempotent-input";
 import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
@@ -158,6 +159,8 @@ export interface AnyUseCaseClass {
 	readonly route: RouteDeclaration | undefined;
 	/** Who may call it, if it says so (see `AccessDeclaration`). */
 	readonly access: AccessDeclaration | undefined;
+	/** Whether a call repeated with the same key is answered once. */
+	readonly idempotent: boolean;
 	new (
 		// biome-ignore lint/suspicious/noExplicitAny: heterogeneous concrete UseCase constructors
 		input: any,
@@ -402,6 +405,17 @@ export interface UseCaseSettings<
 	 * `execute` or `command.run`, is trusted and not checked.
 	 */
 	readonly access?: AccessDeclaration;
+	/**
+	 * `true` answers a call repeated with the same key once: the caller sends
+	 * the header `Idempotency-Key` (or `idempotencyKey` in a WebSocket
+	 * message), and a repeat gets the stored answer without running the use
+	 * case again. The application says where the answers are kept, in its
+	 * `idempotency`. Not for an input that holds a sensitive value, nor for a
+	 * route that sets cookies. `false` by default.
+	 *
+	 * @experimental
+	 */
+	readonly idempotent?: boolean;
 }
 
 /** `UseCaseSettings` with the `steps` that are its `execute`. */
@@ -498,6 +512,7 @@ const CONTRACT_SETTINGS = [
 	"blueprint",
 	"response",
 	"route",
+	"idempotent",
 	"description",
 	"tags",
 	"deprecated",
@@ -1679,6 +1694,8 @@ type UseCaseStatics<
 	readonly route: RouteDeclaration | undefined;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access: AccessDeclaration | undefined;
+	/** Whether a call repeated with the same key is answered once, from the `idempotent` setting. */
+	readonly idempotent: boolean;
 	/**
 	 * Runs a new instance and gives its response:
 	 * `new UseCase(input, { context }).execute(dependencies)`, with every
@@ -1896,7 +1913,7 @@ function settingsOfContract(
 		}
 	}
 	const { name, blueprint, response, route } = contract;
-	const { description, tags, deprecated, errors } = contract;
+	const { description, tags, deprecated, errors, idempotent } = contract;
 	return {
 		...(implementation as object),
 		name,
@@ -1907,6 +1924,7 @@ function settingsOfContract(
 		tags,
 		deprecated,
 		errors,
+		idempotent,
 	};
 }
 
@@ -1998,6 +2016,15 @@ function declareUseCase(
 		const declared = accessDeclarationOf(settings.access, blueprint);
 		access = typeof declared === "string" ? invalidSetting(declared) : declared;
 	}
+	const declaredIdempotent = idempotentDeclarationOf(settings.idempotent, {
+		blueprint,
+		context,
+		route,
+	});
+	const idempotent =
+		typeof declaredIdempotent === "string"
+			? invalidSetting(declaredIdempotent)
+			: declaredIdempotent;
 	if (settings.steps !== undefined) {
 		validateSteps(
 			{ name, blueprint, context, dependencies, errors, access },
@@ -2027,6 +2054,7 @@ function declareUseCase(
 		]) as readonly AnyExceptionClass[];
 		static readonly route = route;
 		static readonly access = access;
+		static readonly idempotent = idempotent;
 		static run(input: unknown = {}, options?: unknown): Promise<unknown> {
 			// biome-ignore lint/complexity/noThisInStatic: the class it is called on, a subclass
 			return runUseCase(this as unknown as AnyUseCaseClass, input, options);

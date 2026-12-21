@@ -110,6 +110,13 @@ export interface StdUseCaseOptions {
 	readonly route?: RouteSettings;
 	/** Who may call it: the `access` of `useCaseOf`. */
 	readonly access?: AccessDeclaration;
+	/**
+	 * A call repeated with the same key is answered once: the `idempotent` of
+	 * `useCaseOf`. Not for `login`, `refresh` and `logout`, which give tokens.
+	 *
+	 * @experimental
+	 */
+	readonly idempotent?: boolean;
 }
 
 /**

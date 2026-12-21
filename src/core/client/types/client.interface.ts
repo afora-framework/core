@@ -124,20 +124,36 @@ export type ClientResult<Contract extends AnyContract> =
 		: WithoutCookies<ContractResponse<Contract>, CookieKeysOf<Contract>>;
 
 /**
+ * The options of a call of `clientOf`.
+ * @internal
+ */
+export interface ClientCallOptions {
+	/** Aborts the call. */
+	readonly signal?: AbortSignal;
+	/**
+	 * The key of the call, for an `idempotent` contract: send the same one to
+	 * repeat a call whose answer was lost. A new one for each call by default.
+	 *
+	 * @experimental
+	 */
+	readonly idempotencyKey?: string;
+}
+
+/**
  * The function `clientOf` makes for `Contract`: it takes the input of the
- * contract, optional when no key of it is required, and the `signal` that
- * aborts the call, and resolves with its checked response.
+ * contract, optional when no key of it is required, and its options (the
+ * `signal` that aborts it), and resolves with its checked response.
  * @internal
  */
 export type ClientCall<Contract extends AnyContract> =
 	object extends ContractInput<Contract>
 		? (
 				input?: ContractInput<Contract>,
-				options?: { readonly signal?: AbortSignal },
+				options?: ClientCallOptions,
 			) => Promise<ClientResult<Contract>>
 		: (
 				input: ContractInput<Contract>,
-				options?: { readonly signal?: AbortSignal },
+				options?: ClientCallOptions,
 			) => Promise<ClientResult<Contract>>;
 
 /**

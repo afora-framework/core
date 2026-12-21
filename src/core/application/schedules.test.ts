@@ -4,8 +4,10 @@ import { scheduleProblemOf } from "../../experimental";
 import {
 	applicationOf,
 	blueprintOf,
+	type ITracer,
 	inMemoryProvider,
 	memoryLogProvider,
+	memoryTracer,
 	useCaseOf,
 } from "../../index";
 import { Delivery, deliveriesOf } from "../../std/delivery";
@@ -23,6 +25,7 @@ function cleaner(
 		clock = manualClock(START),
 		ran = [] as number[],
 		fails = false,
+		trace = undefined as ITracer | undefined,
 	} = {},
 ) {
 	class Clean extends useCaseOf({
@@ -43,6 +46,7 @@ function cleaner(
 		provider,
 		runtime: { clock },
 		log: { level: "debug", providers: [log] },
+		...(trace === undefined ? {} : { trace }),
 		entities: { Delivery },
 		repositories: { Deliveries },
 		useCases: { Clean },
@@ -218,6 +222,47 @@ describe("the ticks of a schedule", () => {
 		reads = 0;
 		await App.deliveries.drain();
 		expect(reads).toBe(0);
+	});
+
+	test("names every schedule whose tick was not stored (#198)", async () => {
+		const memory = inMemoryProvider();
+		const provider = Object.create(memory, {
+			findOne: {
+				value: async () => {
+					throw new Error("no answer");
+				},
+			},
+		}) as IRepositoryProvider;
+		const schedule = { job: "clean", every: { hours: 1 } };
+		const { App, log } = cleaner({ a: schedule, b: schedule }, { provider });
+		await expect(App.deliveries.drain()).rejects.toThrow("no answer");
+		expect(
+			log.entries
+				.filter(({ event }) => event === "delivery-drain-failed")
+				.map(({ fields }) => fields.schedule),
+		).toEqual(["a", "b"]);
+	});
+
+	test("the log and the span of a run name its schedule, and no other (#198)", async () => {
+		for (const fails of [false, true]) {
+			const trace = memoryTracer();
+			const clock = manualClock("2027-03-11T03:00:00Z");
+			const { App, log } = cleaner(undefined, { trace, clock, fails });
+			await App.deliveries.drain();
+			await App.jobs.clean.enqueue({}, { key: "x" });
+			await App.deliveries.drain();
+			const event = fails ? "delivery-dead" : "delivery-done";
+			expect(
+				log.entries
+					.filter((entry) => entry.event === event)
+					.map(({ fields }) => fields.schedule),
+			).toEqual(["nightly", undefined]);
+			expect(
+				trace.spans
+					.filter(({ name }) => name === "delivery job clean")
+					.map(({ attributes }) => attributes["afora.delivery.schedule"]),
+			).toEqual(["nightly", undefined]);
+		}
 	});
 
 	test("the worker ticks, and nothing does before it starts (#198)", async () => {
