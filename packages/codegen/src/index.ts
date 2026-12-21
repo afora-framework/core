@@ -119,6 +119,7 @@ export type {
 	RepositorySpec,
 	ResolvedSpec,
 	RouteSpec,
+	ScheduleSpec,
 	ServiceCatalogEntry,
 	ServiceSpec,
 	ServiceUseSpec,

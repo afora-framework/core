@@ -51,6 +51,7 @@ import {
 import { checkRemotes } from "./remotes";
 import { checkRepositoryScope } from "./repository-scope";
 import { isRooted } from "./rooted";
+import { checkSchedules } from "./schedules";
 import {
 	checkEnvironmentNames,
 	type Decl,
@@ -97,6 +98,7 @@ const TOP_LEVEL_KEYS = [
 	"idempotency",
 	"queues",
 	"jobs",
+	"schedules",
 	"services",
 	"remotes",
 	...COLLECTIONS,
@@ -1750,6 +1752,7 @@ function check(
 	checkDelivery(input, scope, issues);
 	checkIdempotency(input, scope, issues);
 	checkJobs(input, scope, issues);
+	checkSchedules(input, scope, issues);
 	checkRemotes(
 		input.remotes,
 		(name) => scope.decls.has(name),

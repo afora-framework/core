@@ -272,6 +272,12 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `JobDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a job. |
 | `QueueSettings` | type | experimental | `@afora/core/experimental` | One queue of `applicationOf`. |
 | `QueueDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a queue. |
+| `scheduleProblemOf` | value | experimental | `@afora/core/experimental` | Says why an `every` or a `cron` cannot tick, for a tool that checks a declaration. |
+| `ScheduleCollection` | type | experimental | `@afora/core/experimental` | The `schedules` of `applicationOf`. |
+| `ScheduleSettings` | type | experimental | `@afora/core/experimental` | One schedule of `applicationOf`. |
+| `ScheduleTiming` | type | experimental | `@afora/core/experimental` | The `every` or `cron` of a schedule. |
+| `ScheduleDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives a schedule. |
+| `ScheduleHandle` | type | experimental | `@afora/core/experimental` | The type of `app.schedules.<name>`. |
 | `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
 | `CurrentDeliveryDeclaration` | type | experimental | `@afora/core/experimental` | The type of `CurrentDelivery`. |
 | `CurrentDeliveryInfo` | type | experimental | `@afora/core/experimental` | What `CurrentDelivery` gives. |
@@ -782,6 +788,12 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `JobDescription` | type | How `app.describe()` gives a job. | With `jobOf`. |
 | `QueueSettings` | type | One queue of `applicationOf`. | With `jobOf`. |
 | `QueueDescription` | type | How `app.describe()` gives a queue. | With `jobOf`. |
+| `scheduleProblemOf` | value | Says why an `every` or a `cron` cannot tick, for a tool that checks a declaration. | With `jobOf`. |
+| `ScheduleCollection` | type | The `schedules` of `applicationOf`. | With `jobOf`. |
+| `ScheduleSettings` | type | One schedule of `applicationOf`. | With `jobOf`. |
+| `ScheduleTiming` | type | The `every` or `cron` of a schedule. | With `jobOf`. |
+| `ScheduleDescription` | type | How `app.describe()` gives a schedule. | With `jobOf`. |
+| `ScheduleHandle` | type | The type of `app.schedules.<name>`. | With `jobOf`. |
 | `CurrentDelivery` | value | The dependency that tells a use case which delivery it runs for. | With `jobOf`. |
 | `CurrentDeliveryDeclaration` | type | The type of `CurrentDelivery`. | With `CurrentDelivery`. |
 | `CurrentDeliveryInfo` | type | What `CurrentDelivery` gives. | With `CurrentDelivery`. |

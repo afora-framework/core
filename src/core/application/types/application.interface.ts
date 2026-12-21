@@ -62,6 +62,10 @@ import type {
 	QueueDescription,
 	QueueSettings,
 } from "./jobs.interface";
+import type {
+	ScheduleCollection,
+	ScheduleDescription,
+} from "./schedules.interface";
 
 type Named<Value> = Readonly<Record<string, Value>>;
 
@@ -131,6 +135,7 @@ export interface ApplicationSettings<
 	Collections extends ApplicationCollections,
 	Services extends ServiceFactories = ServiceFactories,
 	Jobs extends JobCollection = JobCollection,
+	Schedules extends ScheduleCollection = ScheduleCollection,
 > {
 	/** The name of the application; the `from` of each declaration it registers. */
 	readonly name: Name;
@@ -232,6 +237,15 @@ export interface ApplicationSettings<
 	 * @experimental
 	 */
 	readonly jobs?: Jobs;
+	/**
+	 * When it enqueues its jobs by itself, by name: `every` so often, or by a
+	 * `cron` expression in UTC. Each pass of `deliveries` enqueues the last tick
+	 * of each, once however many processes run; nothing ticks while none does.
+	 * An application that extends it inherits them.
+	 *
+	 * @experimental
+	 */
+	readonly schedules?: Schedules;
 	/**
 	 * What gives the services of its use cases (see `serviceOf`), by service
 	 * name: a function of the `ServiceScope` of a call (its context, who
@@ -401,6 +415,7 @@ export interface IApplication<
 	Collections extends ApplicationCollections,
 	Services extends ServiceFactories = ServiceFactories,
 	Jobs = unknown,
+	Schedules = unknown,
 > {
 	readonly [Kind]: "application";
 	/** @internal The types of its service factories, inherited ones included. */
@@ -479,7 +494,8 @@ export interface IApplication<
 		Name,
 		MergedCollections<Collections, Others>,
 		Services & InheritedServices<Others>,
-		Jobs & InheritedJobs<Others>
+		Jobs & InheritedJobs<Others>,
+		Schedules & InheritedSchedules<Others>
 	>;
 	/**
 	 * A new application that extends this one with the registrations of
@@ -497,7 +513,7 @@ export interface IApplication<
 	with(
 		replacements: ApplicationReplacementSettings<Collections>,
 		options?: ApplicationReplacementOptions<Collections>,
-	): IApplication<Name, Collections, Services, Jobs>;
+	): IApplication<Name, Collections, Services, Jobs, Schedules>;
 	/** A format-neutral, JSON-serializable graph of its declarations. */
 	describe(): ApplicationDescription;
 	/**
@@ -508,7 +524,7 @@ export interface IApplication<
 	 */
 	start(
 		options?: ApplicationStartOptions,
-	): Promise<IApplication<Name, Collections, Services, Jobs>>;
+	): Promise<IApplication<Name, Collections, Services, Jobs, Schedules>>;
 	/**
 	 * Runs what is stored in its `delivery`, such as the events of
 	 * `outboxEvents`: `drain()` for one pass, `start()` for a process that
@@ -527,6 +543,14 @@ export interface IApplication<
 	 * @experimental
 	 */
 	readonly jobs: Jobs;
+	/**
+	 * Its schedules by name, inherited ones included:
+	 * `app.schedules.nightly.run()` enqueues the job of one now, as a route of
+	 * the staff or a test does. It is empty without `schedules`.
+	 *
+	 * @experimental
+	 */
+	readonly schedules: Schedules;
 	/**
 	 * Stops the worker of its `deliveries`, waiting for what it runs, then
 	 * closes its provider (`close`, if it has one); a provider of
@@ -588,6 +612,10 @@ export type InheritedCommands<Extended extends readonly AnyApplication[]> =
 /** The jobs of the applications of `Extended`, merged. @internal */
 export type InheritedJobs<Extended extends readonly AnyApplication[]> =
 	UnionToIntersection<Extended[number]["jobs"]>;
+
+/** The schedules of the applications of `Extended`, merged. @internal */
+export type InheritedSchedules<Extended extends readonly AnyApplication[]> =
+	UnionToIntersection<Extended[number]["schedules"]>;
 
 /**
  * `Own` with the services of `Extended` merged in, its own winning a name.
@@ -955,6 +983,8 @@ export interface ApplicationDescription {
 	readonly queues?: Readonly<Record<string, QueueDescription>>;
 	/** Its jobs (inherited ones included), by name; present only when it has some. */
 	readonly jobs?: Readonly<Record<string, JobDescription>>;
+	/** Its schedules (inherited ones included), by name; present only when it has some. */
+	readonly schedules?: Readonly<Record<string, ScheduleDescription>>;
 	/** Its `delivery` (or the one of the last extended application), present only when it has one. */
 	readonly delivery?: DeliveryDescription;
 	/** Its `idempotency` (or the one of the last extended application), present only when it has one. */

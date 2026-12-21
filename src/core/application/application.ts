@@ -178,6 +178,13 @@ import {
 	slotsOf,
 } from "./providers";
 import { setStartedApplication, startedApplication } from "./registry";
+import {
+	type ApplicationSchedules,
+	schedulerOf,
+	schedulesDescriptionOf,
+	schedulesOf,
+	setSchedules,
+} from "./schedules";
 import { schemaLockOf, schemaLockProblemsOf } from "./schema";
 import {
 	checkCapabilities,
@@ -203,6 +210,7 @@ import type {
 	IApplication,
 	InheritedCommands,
 	InheritedJobs,
+	InheritedSchedules,
 	MergedCollections,
 	MergedServices,
 	PropertyDescription,
@@ -213,6 +221,10 @@ import type {
 	UseCaseDescription,
 } from "./types/application.interface";
 import type { JobCollection, JobHandles } from "./types/jobs.interface";
+import type {
+	ScheduleCollection,
+	ScheduleHandles,
+} from "./types/schedules.interface";
 
 const KEYS = [
 	"properties",
@@ -1343,6 +1355,7 @@ function describeRegistry(
 	delivery: ApplicationDelivery | undefined,
 	idempotency: ApplicationIdempotency | undefined,
 	jobs: ApplicationJobs,
+	schedules: ApplicationSchedules,
 ): ApplicationDescription {
 	const scope: Scope = {
 		properties: referencesOf(registry, "properties"),
@@ -1522,6 +1535,7 @@ function describeRegistry(
 			? {}
 			: { idempotency: idempotencyDescriptionOf(idempotency) }),
 		...jobsDescriptionOf(jobs),
+		...schedulesDescriptionOf(schedules),
 		...(Object.keys(services).length === 0
 			? {}
 			: {
@@ -1830,6 +1844,7 @@ export function applicationOf<
 	>,
 	Services extends ServiceFactories = Record<never, never>,
 	const Jobs extends JobCollection = Record<never, never>,
+	const Schedules extends ScheduleCollection = Record<never, never>,
 >(
 	settings: ApplicationSettings<
 		Name,
@@ -1847,7 +1862,8 @@ export function applicationOf<
 			exceptions: Exceptions;
 		},
 		Services,
-		Jobs
+		Jobs,
+		Schedules
 	>,
 ): IApplication<
 	Name,
@@ -1868,7 +1884,8 @@ export function applicationOf<
 	>,
 	MergedServices<Services, Extended>,
 	JobHandles<Jobs, Commands & InheritedCommands<Extended>> &
-		InheritedJobs<Extended>
+		InheritedJobs<Extended>,
+	ScheduleHandles<Schedules> & InheritedSchedules<Extended>
 > {
 	const { name } = settings ?? {};
 	if (typeof name !== "string" || name === "") {
@@ -2100,6 +2117,12 @@ export function applicationOf<
 		useCases: registry.useCases.values(),
 		commands: registry.commands.values(),
 	});
+	const schedules = schedulesOf({
+		source: name,
+		schedules: settings.schedules,
+		extended,
+		jobs: jobs.jobs,
+	});
 	// What it replaces, made by `app.with`: its own and inherited.
 	const replaced = replacedOf(
 		extended,
@@ -2276,6 +2299,10 @@ export function applicationOf<
 						boundUseCaseOf.get(useCase) as AnyUseCaseClass,
 					boundCommand: (command) => boundCommandOf.get(command) as AnyCommand,
 				});
+	const scheduler =
+		runner === undefined || schedules.size === 0
+			? undefined
+			: schedulerOf(schedules, runner, runtime);
 
 	// A use case is bound once: a subclass whose dependencies are the bound
 	// repositories and the bound use cases, never mutating the declared class.
@@ -2450,6 +2477,9 @@ export function applicationOf<
 					...(runner === undefined
 						? {}
 						: { targets: { job: runner.targetOf } }),
+					...(scheduler === undefined
+						? {}
+						: { beforeDrain: scheduler.beforeDrain }),
 					publishers,
 					commands: [...registry.commands.values()].map(
 						(entry) => entry.value as AnyCommand,
@@ -2607,6 +2637,7 @@ export function applicationOf<
 		context,
 		deliveries,
 		jobs: runner?.handles ?? Object.freeze({}),
+		schedules: scheduler?.handles ?? Object.freeze({}),
 		...(logger ? { [ApplicationLoggerKey]: logger } : {}),
 		...(tracer ? { [ApplicationTracerKey]: tracer } : {}),
 		...(hasPublishers ? { [ApplicationPublishersKey]: publishers } : {}),
@@ -2872,6 +2903,7 @@ export function applicationOf<
 				delivery,
 				idempotency,
 				jobs,
+				schedules,
 			),
 		get started() {
 			return started;
@@ -3006,6 +3038,7 @@ export function applicationOf<
 	setDelivery(application, delivery);
 	setIdempotency(application, idempotency);
 	setJobs(application, jobs);
+	setSchedules(application, schedules);
 	publisherOrigins.set(application, Object.freeze(origins));
 	serviceSettings.set(application, services);
 	serviceOrigins.set(application, Object.freeze(serviceFrom));
