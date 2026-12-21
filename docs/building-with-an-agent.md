@@ -102,7 +102,7 @@ POST /loans/{id}/return token -> 200 { loan } | 404 | 409 already returned
 
 For this contract it asks who may return a loan, who may borrow a given book, and whether a returned loan still counts against the copies. A token column that says `owner` answers the first kind in the table itself.
 
-A route whose rule it does not know is left out and named, with why, for you or the agent to write; it is never served without its rule unless you answer so. A text with no routes gives questions and no draft. Read the assumptions as you would a pull request: they are what the table did not say. The forms it reads are in [afora.json for an agent](agent-guide.md#from-an-http-contract).
+A route whose rule it does not know is left out and named, with why, for you or the agent to write; it is never served without its rule unless you answer so. Every piece of the table is named by an assumption, a question or the list of what was left out: none is dropped in silence. A draft that would replace a declaration your project has lists what it would lose, and is written only when the call names it in `replace`. A text with no routes gives questions and no draft. Read the assumptions as you would a pull request: they are what the table did not say. The forms it reads are in [afora.json for an agent](agent-guide.md#from-an-http-contract).
 
 ## 3. Review it
 

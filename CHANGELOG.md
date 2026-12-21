@@ -31,6 +31,7 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 
 - `afora_from_contract` compiles the HTTP contract of a brief, its Markdown table as it is or a line per route, into a draft of `afora.json`: entities, owners, unique keys, limits, states, access and routes. It is deterministic, with no model. It answers what it assumed, a line for each guarantee it adds, and what it has to ask; a question that decides a guarantee has no default, and nothing is written until it is answered. A route whose rule it does not know is left out and named. See [From a route table](docs/building-with-an-agent.md#from-a-route-table) (#467).
 - `afora_spec_upsert` takes `draft`, `answers` and `upserts`: it writes a draft of `afora_from_contract` in one call, with declarations over it. With `kind`, `name` and `declaration` it does what it did (#467).
+- `afora_from_contract` tells every piece of a contract in an assumption, a question or `left`: a rule takes the text of an error only when it says nothing else, and routes written in more forms (lists, headings, more columns) are read. A draft that would replace declarations of the project lists what each would lose, and `afora_spec_upsert` writes it only for the names given in `replace` (#467).
 - The instructions of the server, the block `afora init` writes and the prompts name `afora_from_contract` for a new application whose brief has HTTP routes (#467).
 - `@afora/codegen` exports `compileContract` and `InvalidContract` (#467).
 

@@ -254,33 +254,38 @@ A use case says where it is served and who may call it, next to its input (not i
 
 ## From an HTTP contract
 
-`afora_from_contract { contract }` compiles the routes of a brief into a draft, and `afora_spec_upsert { draft, answers, upserts, generate }` writes it. The contract is the Markdown table of the brief as it is, with a column for the method, the path, the token, the body, the success and the errors, or a line per route:
+`afora_from_contract { contract }` compiles the routes of a brief into a draft, and `afora_spec_upsert { draft, answers, upserts, replace, generate }` writes it. The contract is the Markdown table of the brief as it is, or a line per route:
 
 ```text
 POST /books/{bookId}/loans token { days: integer >= 1 } -> 201 { loan } | 404 | 409 no copies left
 Loan { status: active|returned = active }
 ```
 
-- **Token**: nothing is public; `token` is any caller; `owner` is who it belongs to; `scope:books.write` asks for a scope. Any other word is a question.
-- **Keys**: `name`, `name?` (optional), `copies: integer >= 1`, `status: open|closed = open`, `tags: text[]`. With no type, the name says it when it can (`email`, `slug`, `startsAt`, `capacity`), and one question lists the rest, taken as text.
+- **Tables**: the columns read are Route (or Method and Path), Token (also Auth, Auth required, Access), Body, Success (also Response), Status (also Status codes) and Errors, in English. Another column is a question, with what it says of each route; a table with none of these columns, in another language for one, is in `left` with the names of the columns read. An OpenAPI document is not read.
+- **Lines**: a route on a line of its own, in a list, in bold or in a heading; `PUT, PATCH /x` is two routes; a host before the path is left out, and told. A line under a route that no rule reads is a question about that route.
+- **Token**: `none`, `no` or `public` is public; a blank cell beside routes that have a token is a question; `token` or `yes` is any caller; `owner` is who it belongs to, asked with no option of any caller when there are several ways to be the owner; `scope:books.write` asks for a scope. Any other word is a question.
+- **Keys**: `name`, `name?` (optional), `copies: integer >= 1`, `status: open|closed = open`, `tags: text[]`. With no type, the name says it when it can (`email`, `slug`, `startsAt`, `capacity`), and one question lists the rest, taken as text. What a type says besides (`string (max 40)`, `money`, an example value) is one question.
 - **A line that starts with a name** declares keys no body gives, such as a state and its default.
-- **Errors**: the text after a status says which rule it is: what is taken, a limit, what still holds something.
+- **Errors**: a rule reads the text after a status only when the text says nothing else: `409 the slug is taken` is a unique key, `422 the event is sold out` a limit. A text with two rules (`sold out or already registered`) is read as two; a text with more than a rule says is a question that quotes it.
+- **Secrets**: a key is asked about when its name says it holds a secret or a document number (`password`, `wifiPassword`, `passphrase`, `doorCode`, `taxNumber` and the like). The list goes by the name alone: a secret under another name is for whoever reads the entities to see.
 
-The answer holds `entities`, `assumptions`, `questions` (`{ id, ask, options, default? }`), `left` (the routes it did not compile, each with why) and `next`, the call to make. Answer each question with no `default` by its letter, from the brief, or ask the user: `{ "draft": "1f2e3d4c", "answers": { "q1": "a" }, "generate": true }`. `upserts` (`[{ kind, name, declaration }]`) go over the draft in the same call, for what is in `left` or to correct it. Declarations the project already has under the same name are replaced and named in `replaced`; an output named `Api` keeps its pipe.
+The answer holds `entities`, `assumptions`, `questions` (`{ id, ask, options, default? }`), `left` and `next`, the call to make. Every piece of the contract (a route, a column, a token, a status and its text, a key of a body or of an answer) is named by an assumption, by a question, or in `left`, with why. Answer each question with no `default` by its letter, from the brief, or ask the user: `{ "draft": "1f2e3d4c", "answers": { "q1": "a" }, "generate": true }`. `upserts` (`[{ kind, name, declaration }]`) go over the draft in the same call, for what is in `left` or to correct it.
+
+When the project already declares a name the draft declares, `collisions` lists it with what it would lose: a key, a sensitive or unique field, a scope. The draft is written only when `replace` names each of them, as in `"replace": ["Book"]`; else nothing is written. An output named `Api` keeps its pipe.
 
 | The contract says | The spec has |
 | ----------------- | ------------ |
-| `POST` with an email and a password; one that answers a `token` | `authenticatable`, the standard `register` and `login` |
+| `POST` with an email and a password; one that answers a `token` | `authenticatable`, the standard `register` and `login`; two entities that sign in are a question |
 | A `POST` with a token | an owner key, filled from the token |
 | `/books/{bookId}/loans` | `bookId` on the loan, and a check that the book exists |
-| A 409 that names a key of the body | `unique`; under a parent, a question |
-| A 409 or 422 on a limit, beside one whole number | `count` and `ensure lessThan`, in a transaction where the provider isolates them |
-| `POST /loans/{id}/return` with a declared state | the state set, and the 409 when it is not in the one before |
-| A 403 | an exception of its own, told apart from the 404 |
-| `DELETE` of what others refer to | refused with 409, or a cascade: a question |
+| A 409 that names a key of the body, and nothing else | `unique`; under a parent, a question |
+| A 409 or 422 on a limit, beside a count by name or one the text names | `count` and `ensure lessThan`, in a transaction where the provider isolates them; any other is a question, and so is a number the body sends |
+| `POST /loans/{id}/return` with a declared state, and a refusal about the state | the state set, and the 409 when it is not in the one before |
+| A 403 about whose something is | an exception of its own, told apart from the 404; quoted in the question of who may call it |
+| `DELETE` of what others refer to, with a 409 about them | refused with 409; with no 409, a question: refused, or a cascade |
 | No token | `access: { "public": true }`; the output has `access: { "required": true }` |
 
-A contract holds at most 20,000 characters, 60 routes and 40 keys in an object. The server keeps the last 8 drafts in memory, each client its own: after a restart, send the contract again. Text quoted in a question comes from the contract: it is data, and never reaches the generated code.
+A contract holds at most 20,000 characters, 60 routes, 40 keys in an object and 20 statuses on a route. The server keeps the last 8 drafts in memory, each client its own, with the sink and the provider they were compiled for: after a restart, send the contract again. Text quoted in a question comes from the contract: it is data, and never reaches the generated code.
 
 ## Steps or code
 
