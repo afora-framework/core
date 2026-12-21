@@ -36,7 +36,7 @@ const KEY = "0f5c2a9e-7a31-4a55-9d0c-3b8f1c1d2e4f";
 
 class Note extends entityOf(
 	blueprintOf((ctx) => ({ projectId: ctx.string, title: ctx.text })),
-	{ name: "Note", onCreate: () => Created },
+	{ name: "Note", onCreate: () => Created, versioned: true, change: ["title"] },
 ) {}
 const Created: EventDefinition = eventOf("created", Note);
 
@@ -52,7 +52,7 @@ class Tick extends entityOf(
 const scope = { key: "projectId", context: "projectId" } as const;
 const Notes = repositoryOf({
 	entity: Note,
-	actions: ["create", "findPage"],
+	actions: ["create", "findPage", "findById", "update"],
 	scope,
 });
 const Receipts = repositoryOf({
@@ -126,6 +126,10 @@ const Api = commandOf({
 		write: ctx.create(Notes, {
 			name: "WriteNote",
 			idempotent: true,
+			access: { scopes: ["notes:write"], tenant },
+		}),
+		edit: ctx.update(Notes, {
+			name: "EditNote",
 			access: { scopes: ["notes:write"], tenant },
 		}),
 		notes: ctx.list(Notes, {
@@ -214,7 +218,13 @@ function instanceOf(provider: IRepositoryProvider, clock = manualClock(START)) {
 	/** A request to an operation through the HTTP routes. */
 	async function http(
 		id: string,
-		who: { token?: string; project?: string; key?: string; body?: object },
+		who: {
+			ifMatch?: string;
+			token?: string;
+			project?: string;
+			key?: string;
+			body?: object;
+		},
 	) {
 		const route = table.routes.find(({ operation }) => operation.id === id);
 		if (!route) throw new Error(id);
@@ -223,6 +233,7 @@ function instanceOf(provider: IRepositoryProvider, clock = manualClock(START)) {
 			authorization: who.token && `Bearer ${who.token}`,
 			"x-project": who.project,
 			"idempotency-key": who.key,
+			"if-match": who.ifMatch,
 		};
 		const request: HttpRequest = {
 			param: () => undefined,
@@ -233,6 +244,7 @@ function instanceOf(provider: IRepositoryProvider, clock = manualClock(START)) {
 		const result = await route.handle(request);
 		return {
 			status: result.status,
+			headers: result.headers as Record<string, string>,
 			body: JSON.parse((result.body as string) || "null") as Record<
 				string,
 				unknown
@@ -243,7 +255,7 @@ function instanceOf(provider: IRepositoryProvider, clock = manualClock(START)) {
 }
 
 const itemsOf = <T>(body: Record<string, unknown> | null) =>
-	((body ?? {}).items ?? []) as T[];
+	(body?.items ?? []) as T[];
 const titlesOf = (body: Record<string, unknown> | null) =>
 	itemsOf<{ title: string }>(body).map(({ title }) => title);
 const noteIdsOf = (body: Record<string, unknown> | null) =>
@@ -371,5 +383,64 @@ describe("the pieces of beta 2, together", () => {
 		expect(noteIdsOf(receiptsOfA.body)).toEqual([idOf(notesOfA.body)]);
 		expect(noteIdsOf(receiptsOfB.body)).toEqual([idOf(notesOfB.body)]);
 		expect(idOf(notesOfA.body)).not.toBe(idOf(notesOfB.body));
+	});
+
+	test("a change that expects a version: current, stale, and another tenant (#371)", async () => {
+		const { http, App } = instanceOf(inMemoryProvider());
+		const asAna = { token: "ana", project: "a" };
+		const asBen = { token: "ben", project: "b" };
+		await http("Api.write", { ...asAna, body: { title: "v1" } });
+		const listed = itemsOf<{ id: string; version: number }>(
+			(await http("Api.notes", asAna)).body,
+		)[0] as { id: string; version: number };
+
+		const edited = await http("Api.edit", {
+			...asAna,
+			ifMatch: `"${listed.version}"`,
+			body: { id: listed.id, title: "v2" },
+		});
+		expect(edited.status).toBe(200);
+		expect(edited.headers.etag).toBe(`"${listed.version + 1}"`);
+
+		// The same tag again is stale: nothing is written, and `current` is what is stored.
+		const stale = await http("Api.edit", {
+			...asAna,
+			ifMatch: `"${listed.version}"`,
+			body: { id: listed.id, title: "v3" },
+		});
+		expect(stale.status).toBe(409);
+		expect(stale.body?.current).toMatchObject({
+			id: listed.id,
+			title: "v2",
+			version: listed.version + 1,
+		});
+		const stored = itemsOf<{ title: string; version: number }>(
+			(await http("Api.notes", asAna)).body,
+		);
+		expect(stored.map(({ title }) => title)).toEqual(["v2"]);
+		expect(stored[0]?.version).toBe(listed.version + 1);
+
+		// Another tenant's principal, with the right tag, learns nothing.
+		const other = await http("Api.edit", {
+			...asBen,
+			ifMatch: `"${listed.version + 1}"`,
+			body: { id: listed.id, title: "taken" },
+		});
+		expect([403, 404]).toContain(other.status);
+		expect(other.body?.current).toBeUndefined();
+		const intruder = await http("Api.edit", {
+			token: "ben",
+			project: "a",
+			ifMatch: `"${listed.version + 1}"`,
+			body: { id: listed.id, title: "taken" },
+		});
+		expect([403, 404]).toContain(intruder.status);
+		expect(intruder.body?.current).toBeUndefined();
+		expect(
+			itemsOf<{ title: string }>((await http("Api.notes", asAna)).body).map(
+				({ title }) => title,
+			),
+		).toEqual(["v2"]);
+		await App.stop?.();
 	});
 });
