@@ -1,8 +1,18 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.2 — 2026-12-21
 
-### Jobs and queues
+The second beta of 27.2. Work can run later: as a job on a queue, on a schedule, or when an event is raised. A client can repeat a call with an idempotency key, and say with `If-Match` which version its change expects. Access can be checked per tenant, an output can refuse any operation that has no `access`, steps can run on the step engine `@esteira/core`, and the HTTP contract of a brief compiles into a draft of `afora.json`. Jobs, schedules, subscriptions, idempotency and the step engine are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 or on beta 1 do not have to change; what behaves differently comes first, starting with the shorter default answers of the MCP tools.
+
+### What behaves differently from beta 1
+
+- **`afora_schema` answers an outline,** a line per key with its type and whether it may be left out, not a JSON Schema. With `kind: "useCase"` it is about 1,460 tokens where it was 7,800, and with no `kind`, the top-level keys in about 530 where it was 18,600. `full: true` gives the JSON Schema as before, and so does the resource `afora://spec/schema` (#466).
+- **`afora_catalog` with no arguments answers the names by section,** about 730 tokens where it was 6,100. `section: "all"` gives the whole catalog as before; `section`, `name` and `section: "index"` do not change, and `catalogIssues` and `replaced` still come with every answer (#466).
+- **`afora_docs` with `search` answers three pages,** with up to three sections and three excerpts of each, and names others in `more`: about 675 tokens for `owner` where it was 2,350. It no longer searches the changelog, which `name: "changelog"` still gives, and puts the long references after the pages about the term (#466).
+- **A spec may get a note it did not have.** `use_case_not_served` tells a use case that is in no command when every output lists its `commands`, unless others call it and it has no `route`: such an output serves only those, so nothing serves the use case. A note never makes a spec invalid (#466).
+- **`outboxEvents` stores the entity as it was written.** An event holds its entity as the repository call that collected the event left it, and no longer as it is when the use case ends: a change made after the write, which no store has, is not published. Two events of one call carry the same state. With a scoped repository, an event whose entity is no longer of the tenant of the call throws `TenantMismatch`, whose message says that storing the event was refused, and the call rolls back. An entity written by a repository without a scope is not refused because a scoped repository of its class exists. `publishEvents` and handlers, which run in memory after the call, still get the entity as it is then (#202).
+
+### Jobs, queues and schedules
 
 All of it is experimental, and the new exports come from `@afora/core/experimental`.
 
@@ -11,23 +21,62 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - The step `{ enqueue, input, delay?, at?, key?, as? }` does the same, and a step reads `$delivery.id` and `$delivery.attempt`. `CurrentDelivery` gives them to a use case written by hand (#486).
 - The `context` of a job takes `"$input.<key>"`, a required key of its input, such as the tenant of a scoped repository (#486). See [Who it runs as](docs/jobs.md#who-it-runs-as).
 - `deliveryContract` runs a job over the provider too (#486).
+- A job or a subscription whose use case requires a context key its command does not hand it is refused when the application is declared, in `afora.json` too, as it could never run. `lease` and the durations of `backoff` are 100 years at most (#486, #202).
 - `afora.json` has the top-level `queues` and `jobs` and the step `enqueue`. A use case names a job in its dependencies as `"jobs.<name>"`, and the delivery it runs for as `"CurrentDelivery"`. When commands are derived, a use case that a job runs by its name is not served unless it has a `route` (#486). See [Jobs and queues](docs/afora-json.md#jobs-and-queues).
 - `applicationOf({ schedules })` enqueues a job by itself: `{ nightly: { job: "cleanup", cron: "0 3 * * *" }, poll: { job: "sync", every: { minutes: 5 } } }`, each with an optional `input` (#198). `cron` has five fields, in UTC, and `every` is counted from 1970, so that any number of processes store each tick once. Ticks come while `app.deliveries` runs; after a stop only the last one is enqueued, and only within an hour. `app.schedules.<name>.run()` enqueues one now. A job that is not there, an input it does not take and an expression that never happens are refused when the application is declared. See [Schedules](docs/schedules.md).
 - The log lines and the span of a delivery name the schedule that stored it (`schedule`, `afora.delivery.schedule`), and each schedule whose tick could not be stored is logged (#198).
 - `schedules` in `afora.json` is validated, generated and extracted back, and `app.describe()` and `afora_project` show it (#198). See [Schedules](docs/afora-json.md#schedules).
 - `deliveryContract` runs a schedule on two instances over the provider (#198).
 
+### Subscriptions
+
+All of it is experimental, and the new types come from `@afora/core/experimental`.
+
+- `applicationOf({ subscriptions: { confirmOnPaid: { on: "Payment.paid", run: "Bookings.confirm", input, context, queue } } })` runs an operation when an event is raised (#202). The event is stored in the transaction of the command that raised it, and `app.deliveries` runs the operation, at least once, with the retries of any delivery. `input` and `context` take values of the entity, as the write that collected the event left it, as `"$event.<key>"`, so a scoped repository gets its tenant from the event. `extends` inherits subscriptions, and `app.describe()` gives them. See [Subscriptions](docs/subscriptions.md).
+- A subscription that cannot work is refused when the application is declared (#202): an unknown event key, entity, command or operation, a required key nobody gives, or given by a value the event may lack, a sensitive value, a missing `delivery`, a command that may raise the event without `transaction: true`, or operations of steps that always start one another. Two warnings are logged for an event its entity does not declare: `subscription-event-undeclared` on start and `subscription-not-atomic` when it is stored after the commit. `CommandEventFailed` has `details.subscriptions` when that fails.
+- `afora.json` has the top-level `subscriptions`, validated, generated, extracted back and drawn in the diagram of events (#202). New issue codes: `invalid_subscription`, `subscription_conflict`, `subscription_cycle`, `subscription_requires_transaction`, `unknown_event` and `unknown_operation`, and the warning `subscription_event_undeclared`. See [Subscriptions in afora.json](docs/afora-json.md#subscriptions).
+- `afora_project` gives the subscriptions and compares them in `drift`, which no longer reports the repository and the entity that `delivery` generates as missing from `afora.json` (#202).
+
+### Steps on a step engine
+
 - `stepsOf`, from the new entry `@afora/core/steps`, runs the steps of a use case on a step engine, [`@esteira/core`](https://www.npmjs.com/package/@esteira/core): `steps: stepsOf([...])` (#362). The steps, their checks, `describe()`, results, errors, events, transactions and spans are those of a plain list, which `@afora/core` runs by itself as before. Experimental. See [Running on the step engine](docs/use-cases.md#running-on-the-step-engine).
 - `@esteira/core` `^1.0.1` is the first runtime dependency of `@afora/core`. It has no dependencies of its own, and only `@afora/core/steps` loads it: a bundle that does not import that entry does not contain it (#362).
 - The documentation no longer says that steps will never have conditions, loops and expressions. [What steps have, and when to write code](docs/use-cases.md#what-steps-have-and-when-to-write-code) says what there is today, where the forms to come take their meaning from, and that a hand-written `execute` stays a supported way out. `afora.json` and the code generated from it do not change (#362).
 
-### What behaves differently
+### Calls a client can repeat
 
-- **`afora_schema` answers an outline,** a line per key with its type and whether it may be left out, not a JSON Schema. With `kind: "useCase"` it is about 1,460 tokens where it was 7,800, and with no `kind`, the top-level keys in about 530 where it was 18,600. `full: true` gives the JSON Schema as before, and so does the resource `afora://spec/schema` (#466).
-- **`afora_catalog` with no arguments answers the names by section,** about 730 tokens where it was 6,100. `section: "all"` gives the whole catalog as before; `section`, `name` and `section: "index"` do not change, and `catalogIssues` and `replaced` still come with every answer (#466).
-- **`afora_docs` with `search` answers three pages,** with up to three sections and three excerpts of each, and names others in `more`: about 675 tokens for `owner` where it was 2,350. It no longer searches the changelog, which `name: "changelog"` still gives, and puts the long references after the pages about the term (#466).
-- **A spec may get a note it did not have.** `use_case_not_served` tells a use case that is in no command when every output lists its `commands`, unless others call it and it has no `route`: such an output serves only those, so nothing serves the use case. A note never makes a spec invalid (#466).
-- **`outboxEvents` stores the entity as it was written.** An event holds its entity as the repository call that collected the event left it, and no longer as it is when the use case ends: a change made after the write, which no store has, is not published. Two events of one call carry the same state. With a scoped repository, an event whose entity is no longer of the tenant of the call throws `TenantMismatch`, and the call rolls back. `publishEvents` and handlers, which run in memory after the call, still get the entity as it is then (#202).
+All of it is experimental, and the new exports come from `@afora/core/experimental`. See [Idempotency](docs/idempotency.md).
+
+- `idempotent: true`, on `useCaseOf`, `contractOf` and the standard use cases, answers a call sent again with the same key once (#371). The repeat gets the stored answer, with its status and masked, and does not run. The same key with another input is a `422`. One whose first call still runs waits up to 10 seconds, then is a `409`. This holds between instances that share a database. A failure frees the key.
+- `applicationOf({ idempotency: { repository, retention? } })` says where the answers are kept, for a day by default; `IdempotencyKey` and `idempotencyKeysOf` are the entity and its repository. With `transaction: true` the answer is written in the transaction of the change, so that both are kept or neither. Without it, a process that stops between the two lets a retry make the change again, and an answer that could not be stored is logged as `idempotency-not-stored`.
+- A key belongs to the application, the operation, the caller and the tenant, and is stored as a digest. A caller nobody authenticated needs a key of 16 characters at least.
+- The key is the header `Idempotency-Key` in every HTTP sink, and `idempotencyKey` in a message of `@afora/ws`. It is optional, and is in the OpenAPI document, in `app.describe()` and in the served contracts. `clientOf` sends one with each call of an `idempotent` contract.
+- `ClientCallOptions`, the options of a call of `clientOf` and of a remote service (`signal`, and the experimental `idempotencyKey`), is exported as a type from `@afora/core` and `@afora/core/client`, so that the name a hover shows leads to its members.
+- An operation that takes a sensitive value at any depth, gives tokens, sets cookies or is a `get` is refused when it is declared.
+- `afora.json` has `idempotent` on a use case and the top-level `idempotency` (`{ "provider"?, "retention"? }`). New issue codes: `idempotency_conflict`, `invalid_idempotency`, `invalid_idempotent` and `missing_idempotency`. See [Idempotent use cases](docs/afora-json.md#idempotent-use-cases).
+- `idempotencyContract` runs the cases over a provider of your own.
+- An input or context, as sent, nested deeper than a value may be is a `400` for an idempotent call.
+
+### The version a change expects
+
+- The standard `update`, `delete` and `restore` of a versioned entity take an optional `version`: when another one is stored, nothing is written and the call is the `409` `RepositoryConcurrencyConflict` (#371). Every HTTP sink reads it from `If-Match` too. Calls without it do not change. See [The version a change expects](docs/std-use-cases.md#the-version-a-change-expects).
+- The problem of that conflict has the entity as stored now in `current`, masked, only for a caller who may reach it, and only when the conflict comes from the standard update, delete or restore the operation invokes: one raised in a use case it calls, or by a repository `delete` or `restore` with a `version` written by hand, has no `current`. `ContractProblem` has it too. A failed call logged by afora leaves `current` out of the log. A delete at a version of an entity with children compares the stored version before any child is deleted.
+- A successful answer whose only key is a versioned entity has its version as `ETag`.
+- `restore(entityOrId, { version })` and `delete(entityOrId, { version })` of a repository change only that version. A hard delete passes it to `remove` of the provider as `expectedVersion`; the in-memory, Drizzle and DynamoDB providers remove only that version.
+- `describe()`, the served contracts and `contractOf` mark these use cases `versioned`; an `afora.json` contract takes `"versioned": true` with an input `version`.
+
+### Access per tenant
+
+- `access: { scopes, tenant: { context } }` checks the scopes the caller holds in the tenant that context key names, or everywhere (#363). It is the value a repository with a `scope` reads in the same call. A call that names no tenant is a 403 `Forbidden` with the new `details.reason` `"tenant"`. `tenant` needs `scopes`. A use case of the call whose context gives another tenant than the one checked is refused with the same error, before it runs. See [Access per tenant](docs/auth.md#access-per-tenant).
+- `Principal.tenants` holds the scopes of each tenant, `{ "<tenant>": [scopes] }` (#363). An authenticator of your own returns it; `jwt.authenticator({ tenants })`, and `auth.jwt.tenants` in the options of a sink, name the claim of the token that has it, and refuse a token whose claim has another shape.
+- A step checks a scope of the caller with `{ ensure: "holds", value, error }`, in the tenant when the use case declares `access.tenant` and everywhere otherwise (#363). Without a caller, as in a job or a call in process, it fails. See [A scope of the caller](docs/use-cases.md#a-scope-of-the-caller).
+- `afora.json` takes both, validated, generated and extracted back; `afora_project`, the diagram and the tools of `mcpTools` say the tenant (#363). `tenant_from_header` is not given for an operation whose access checks the caller in the tenant of the header.
+- `access.tenant` names the context key of the scoped repositories the use case reaches, its relations and the use cases it calls included: another key, or repositories scoped by two keys, is refused when the use case is declared, and is the issue `invalid_access` in `afora.json` (#363). A use case that reaches no scoped repository may name any key.
+
+### Required access
+
+- `outputOf` takes `access: { required: true }` (#270). An operation with no `access` then makes the declaration throw `InvalidOutputStage`, naming each one; `{ public: true }` still says anyone. The default does not change. The check follows the transforms of the pipe, holds for `.pipe(...)`, for an output an application serves and for every sink, and `describe()` shows it. See [Access](docs/auth.md#refusing-an-operation-with-no-access).
+- `afora.json`: an output takes `access: { "required": true }`, in the schema, generated and extracted back. A use case it serves with no `access` is the issue `access_required` (and `invalid_output_access` for a malformed value), for declared commands as well as derived ones; the operations a `select` removes do not count, and a pipe with another transform or an `import` gets the note `access_decided_in_code`; such an output gets no `served_without_access` note. `afora_project` warns about undeclared operations (not those a `select` removes, nor on an output that requires access) even when no use case declares an access. See [Required access](docs/afora-json.md#required-access).
 
 ### From an HTTP contract
 
@@ -44,47 +93,6 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - The guide of the MCP server (`afora://spec/guide`) and the cards of `afora_docs` no longer show what a spec derives: the `actions` and `relations` of a repository, the commands with nothing of their own to say, the `commands` of an output that serves them, and the statuses of the exceptions. A command is still shown where it sets `transaction` or `events`. The guide says what to leave out, that an output which lists `commands` serves only those, and names a page only for what no card answers (#466).
 - `catalog()` lists `errors` among the `options` of each standard use case, which all of them take (#466).
 - A card fitted to the spec of a project adds to a repository that lists its `actions` the ones its steps call, and gives an exception the `status` it needs, unless an output already maps it (#466).
-
-### Subscriptions
-
-All of it is experimental, and the new types come from `@afora/core/experimental`.
-
-- `applicationOf({ subscriptions: { confirmOnPaid: { on: "Payment.paid", run: "Bookings.confirm", input, context, queue } } })` runs an operation when an event is raised (#202). The event is stored in the transaction of the command that raised it, and `app.deliveries` runs the operation, at least once, with the retries of any delivery. `input` and `context` take values of the entity, as the write that collected the event left it, as `"$event.<key>"`, so a scoped repository gets its tenant from the event. `extends` inherits subscriptions, and `app.describe()` gives them. See [Subscriptions](docs/subscriptions.md).
-- A subscription that cannot work is refused when the application is declared (#202): an unknown event key, entity, command or operation, a required key nobody gives, or given by a value the event may lack, a sensitive value, a missing `delivery`, a command that may raise the event without `transaction: true`, or operations of steps that always start one another. Two warnings are logged for an event its entity does not declare: `subscription-event-undeclared` on start and `subscription-not-atomic` when it is stored after the commit. `CommandEventFailed` has `details.subscriptions` when that fails.
-- `afora.json` has the top-level `subscriptions`, validated, generated, extracted back and drawn in the diagram of events (#202). New issue codes: `invalid_subscription`, `subscription_conflict`, `subscription_cycle`, `subscription_requires_transaction`, `unknown_event` and `unknown_operation`, and the warning `subscription_event_undeclared`. See [Subscriptions in afora.json](docs/afora-json.md#subscriptions).
-- `afora_project` gives the subscriptions and compares them in `drift`, which no longer reports the repository and the entity that `delivery` generates as missing from `afora.json` (#202).
-
-### Access per tenant
-
-- `access: { scopes, tenant: { context } }` checks the scopes the caller holds in the tenant that context key names, or everywhere (#363). It is the value a repository with a `scope` reads in the same call. A call that names no tenant is a 403 `Forbidden` with the new `details.reason` `"tenant"`. `tenant` needs `scopes`. A use case of the call whose context gives another tenant than the one checked is refused with the same error, before it runs. See [Access per tenant](docs/auth.md#access-per-tenant).
-- `Principal.tenants` holds the scopes of each tenant, `{ "<tenant>": [scopes] }` (#363). An authenticator of your own returns it; `jwt.authenticator({ tenants })`, and `auth.jwt.tenants` in the options of a sink, name the claim of the token that has it, and refuse a token whose claim has another shape.
-- A step checks a scope of the caller with `{ ensure: "holds", value, error }`, in the tenant when the use case declares `access.tenant` and everywhere otherwise (#363). Without a caller, as in a job or a call in process, it fails. See [A scope of the caller](docs/use-cases.md#a-scope-of-the-caller).
-- `afora.json` takes both, validated, generated and extracted back; `afora_project`, the diagram and the tools of `mcpTools` say the tenant (#363). `tenant_from_header` is not given for an operation whose access checks the caller in the tenant of the header.
-
-### Access
-
-- `outputOf` takes `access: { required: true }` (#270). An operation with no `access` then makes the declaration throw `InvalidOutputStage`, naming each one; `{ public: true }` still says anyone. The default does not change. The check follows the transforms of the pipe, holds for `.pipe(...)`, for an output an application serves and for every sink, and `describe()` shows it. See [Access](docs/auth.md#refusing-an-operation-with-no-access).
-- `afora.json`: an output takes `access: { "required": true }`, in the schema, generated and extracted back. A use case it serves with no `access` is the issue `access_required` (and `invalid_output_access` for a malformed value), for declared commands as well as derived ones; the operations a `select` removes do not count, and a pipe with another transform or an `import` gets the note `access_decided_in_code`; such an output gets no `served_without_access` note. `afora_project` warns about undeclared operations (not those a `select` removes, nor on an output that requires access) even when no use case declares an access. See [Required access](docs/afora-json.md#required-access).
-
-### Calls a client can repeat
-
-All of it is experimental, and the new exports come from `@afora/core/experimental`. See [Idempotency](docs/idempotency.md).
-
-- `idempotent: true`, on `useCaseOf`, `contractOf` and the standard use cases, answers a call sent again with the same key once (#371). The repeat gets the stored answer, with its status and masked, and does not run. The same key with another input is a `422`. One whose first call still runs waits up to 10 seconds, then is a `409`. This holds between instances that share a database. A failure frees the key.
-- `applicationOf({ idempotency: { repository, retention? } })` says where the answers are kept, for a day by default; `IdempotencyKey` and `idempotencyKeysOf` are the entity and its repository. With `transaction: true` the answer is written in the transaction of the change, so that both are kept or neither. Without it, a process that stops between the two lets a retry make the change again, and an answer that could not be stored is logged as `idempotency-not-stored`.
-- A key belongs to the application, the operation, the caller and the tenant, and is stored as a digest. A caller nobody authenticated needs a key of 16 characters at least.
-- The key is the header `Idempotency-Key` in every HTTP sink, and `idempotencyKey` in a message of `@afora/ws`. It is optional, and is in the OpenAPI document, in `app.describe()` and in the served contracts. `clientOf` sends one with each call of an `idempotent` contract.
-- An operation that takes a sensitive value at any depth, gives tokens, sets cookies or is a `get` is refused when it is declared.
-- `afora.json` has `idempotent` on a use case and the top-level `idempotency` (`{ "provider"?, "retention"? }`). New issue codes: `idempotency_conflict`, `invalid_idempotency`, `invalid_idempotent` and `missing_idempotency`. See [Idempotent use cases](docs/afora-json.md#idempotent-use-cases).
-- `idempotencyContract` runs the cases over a provider of your own.
-
-### The version a change expects
-
-- The standard `update`, `delete` and `restore` of a versioned entity take an optional `version`: when another one is stored, nothing is written and the call is the `409` `RepositoryConcurrencyConflict` (#371). Every HTTP sink reads it from `If-Match` too. Calls without it do not change. See [The version a change expects](docs/std-use-cases.md#the-version-a-change-expects).
-- The problem of that conflict has the entity as stored now in `current`, masked, only for a caller who may reach it. `ContractProblem` has it too.
-- A successful answer whose only key is a versioned entity has its version as `ETag`.
-- `restore(entityOrId, { version })` and `delete(entityOrId, { version })` of a repository change only that version. A hard delete passes it to `remove` of the provider as `expectedVersion`; the in-memory, Drizzle and DynamoDB providers remove only that version.
-- `describe()`, the served contracts and `contractOf` mark these use cases `versioned`; an `afora.json` contract takes `"versioned": true` with an input `version`.
 
 ## 27.2.0-beta.1 — 2026-12-19
 

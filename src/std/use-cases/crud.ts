@@ -5,6 +5,7 @@ import {
 	generatesIds,
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
+import { ShowsCurrent } from "../../core/repository/current";
 import { planQuery } from "../../core/repository/plan";
 import { inspectRepository } from "../../core/repository/state";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
@@ -534,9 +535,10 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			}
 			steps.push({ change: "$item", key: plan.key, value, ifPresent: true });
 		}
+		const meta = metaOf(target, options, "Update");
 		const version = versionOf(target);
 		return {
-			...metaOf(target, options, "Update"),
+			...meta,
 			...version.settings,
 			blueprint: fields(() => ({
 				id: idOf(target),
@@ -626,11 +628,14 @@ function restoreVersion(
 	}: { readonly dependencies: Readonly<Record<string, unknown>> },
 ): unknown {
 	const repository = dependencies.repository as {
-		restore(id: unknown, options?: { readonly version: number }): unknown;
+		restore(
+			id: unknown,
+			options?: { readonly version: number; readonly [ShowsCurrent]?: true },
+		): unknown;
 	};
 	return version === undefined
 		? repository.restore(id)
-		: repository.restore(id, { version });
+		: repository.restore(id, { version, [ShowsCurrent]: true });
 }
 
 /** Brings back a soft-deleted entity. */
@@ -686,9 +691,10 @@ export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 				{ ensure: "true", value: "$owned", error: notFound },
 			);
 		}
+		const meta = metaOf(target, options, "Restore");
 		const version = versionOf(target);
 		return {
-			...metaOf(target, options, "Restore"),
+			...meta,
 			...version.settings,
 			blueprint: fields(() => ({ id: idOf(target), ...version.input })),
 			response: fields(() => ({ [asOf(target, options)]: target.entity })),

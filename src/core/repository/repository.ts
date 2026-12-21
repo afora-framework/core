@@ -46,7 +46,7 @@ import {
 	ScopeKey,
 	scopedProvider,
 } from "../use-case/scope";
-import { assertVersion } from "./current";
+import { assertVersion, ShowsCurrent } from "./current";
 import { decodeCursor, encodeCursor } from "./cursor";
 import {
 	InvalidRepositoryDeclaration,
@@ -1433,6 +1433,22 @@ const remove = writeAction(async (self, target: unknown, options: unknown) => {
 	const state = stateOf(self);
 	const plan: Cascade[] = [];
 	if (state.children !== undefined && state.children.length > 0) {
+		// The version of the row as stored, compared before any child is
+		// deleted: the entity given may be older than it.
+		if (version !== undefined && entity === target) {
+			const stored = await rowToWrite(self, id);
+			if (stored === undefined) {
+				throw new RepositoryEntityNotFound({
+					source: context.name,
+					details: { id },
+				});
+			}
+			assertVersion(
+				context.name,
+				(await self.hydrate(stored)) as object,
+				version,
+			);
+		}
 		await cascadeOf(
 			context.name,
 			state,
@@ -1467,7 +1483,12 @@ const restore = writeAction(async (self, target: unknown, options: unknown) => {
 		});
 	}
 	if (version !== undefined) {
-		assertVersion(context.name, (await self.hydrate(data)) as object, version);
+		assertVersion(
+			context.name,
+			(await self.hydrate(data)) as object,
+			version,
+			(options as { readonly [ShowsCurrent]?: unknown })[ShowsCurrent] === true,
+		);
 	}
 	if (data.deletedAt === undefined) return self.hydrate(data);
 	// Written back in the current shape, as any write is.

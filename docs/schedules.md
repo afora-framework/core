@@ -1,6 +1,6 @@
 # Schedules
 
-A schedule enqueues a [job](jobs.md) by itself: every five minutes, every night at 03:00, on the first of the month. It has no process of its own. Each pass of the [deliveries](deliveries.md) looks at the clock, stores the job of a tick that came, once, and runs it with the others.
+A schedule enqueues a [job](jobs.md) by itself: every five minutes, every night at 03:00, on the first of the month. It has no process of its own. Each pass of the [deliveries](deliveries.md) looks at the clock, stores the job of each tick that came, once however many processes run, and runs it with the others.
 
 It is experimental: import from `@afora/core/experimental`, whose exports may change in any release (see [API tiers](api-tiers.md)).
 

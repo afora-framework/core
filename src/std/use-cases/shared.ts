@@ -307,7 +307,7 @@ export function versionOf(target: UseCaseTargetInfo): {
 			{
 				run: "checkVersion",
 				fn: (entity: object, expected: number | undefined) =>
-					assertVersion(target.repositoryName, entity, expected),
+					assertVersion(target.repositoryName, entity, expected, true),
 				args: ["$item", "$input.version"],
 			},
 		],
@@ -477,9 +477,10 @@ export function entityUseCase(
 	const notFound = errorOf(target, options, "notFound", UseCaseEntityNotFound);
 	const hooked = hooksOf(target, options);
 	const body = steps({ owner, input: hooked.input });
+	const meta = metaOf(target, options, verb);
 	const version = versioned ? versionOf(target) : undefined;
 	return {
-		...metaOf(target, options, verb),
+		...meta,
 		...version?.settings,
 		blueprint: fields(() => ({ id: idOf(target), ...version?.input })),
 		response: fields(() => ({ [asOf(target, options)]: target.entity })),

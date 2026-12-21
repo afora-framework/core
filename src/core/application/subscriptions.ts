@@ -488,6 +488,31 @@ function subscriptionOf(
 		| AnyBlueprint
 		| undefined;
 	check("context", context ?? {}, expected?.properties ?? {}, run);
+	// The command hands its use case the keys both declare: what the use case
+	// requires is given only through them.
+	if (command.context !== undefined && UseCase.context !== undefined) {
+		const handed = command.context.properties;
+		for (const [key, field] of Object.entries(UseCase.context.properties)) {
+			if (
+				!Object.hasOwn(handed, key) &&
+				!isOptionalField(fieldOf(field as BlueprintField) as BlueprintField)
+			) {
+				fail(
+					`"${run}" requires context.${key}, which the command "${commandName}" does not declare, so no delivery could give it: declare it in the context of the command.`,
+				);
+			}
+		}
+		check(
+			"context",
+			Object.fromEntries(
+				Object.entries(context ?? {}).filter(([key]) =>
+					Object.hasOwn(UseCase.context?.properties ?? {}, key),
+				),
+			),
+			UseCase.context.properties,
+			run,
+		);
+	}
 	return {
 		name,
 		on,

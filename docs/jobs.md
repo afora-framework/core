@@ -1,6 +1,6 @@
 # Jobs
 
-A job is a use case, or an operation of a command, that runs later and outside the request that asked for it: a receipt by email, a report, a call to a slow API. It is stored in your database and run by the engine of the [deliveries](deliveries.md), so it survives a crash, is tried again when it fails, and is kept when it keeps failing.
+A job is a use case, or an operation of a command, that runs later and outside the request that asked for it: a receipt by email, a report, a call to a slow API. It is stored in your database and run by the engine of the [deliveries](deliveries.md), so it survives a crash, is tried again when it fails, and is kept as dead, for you to retry or discard, when it keeps failing.
 
 It is experimental: import from `@afora/core/experimental`, whose exports may change in any release (see [API tiers](api-tiers.md)).
 
@@ -93,6 +93,8 @@ In an `afora.json`, the same is [`jobs` and `queues`](afora-json.md#jobs-and-que
 | `backoff`     | The wait after a failure: `first`, then `factor` times the one before it, up to `max`.            | `{ first: { seconds: 10 }, factor: 2, max: { hours: 1 } }`   |
 | `context`     | The context of what it runs, fixed or [taken from the input](#who-it-runs-as).                    | None                                                         |
 
+`lease` and the durations of `backoff` are 100 years at most.
+
 Prefer an operation in `run` when the job writes or raises events: it runs with the `transaction` and the `events` of its command. A use case given alone has neither, and nothing handles the events it raises.
 
 ## Enqueuing
@@ -135,7 +137,7 @@ The input is checked again when the job runs, since the code may have changed si
 
 ### Who it runs as
 
-Nobody. A job has no user: the `access` of the operation is not checked, and the context of the call that enqueued it is not kept. `context` gives what the use case needs, and a required context key that is not there is refused when the application is declared. A sensitive context key cannot be given: `app.describe()` shows `context`.
+Nobody. A job has no user: the `access` of the operation is not checked, and the context of the call that enqueued it is not kept. `context` gives what the use case needs, and a required context key that is not there is refused when the application is declared, also one the use case requires and its command does not hand it: a command gives its use case only the keys both declare. A sensitive context key cannot be given: `app.describe()` shows `context`.
 
 What depends on the call, such as a tenant, is taken from the input: `"$input.<key>"` in `context` is the value of that key, once parsed. The key has to be a required one of the input of `run`. A text that starts with `$` is written `{ literal: "$5" }`.
 

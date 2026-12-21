@@ -231,6 +231,14 @@ describe("subscriptions in afora.json: validation", () => {
 			`invalid_subscription@${on}.context`,
 		],
 		[
+			"a context key of the use case the command does not declare",
+			(c, s) => {
+				c.commands.Desk.context = { fields: { region: "text" } };
+				s.context = { region: "north" };
+			},
+			`invalid_subscription@${on}.context`,
+		],
+		[
 			"an input that is a list",
 			(_, s) => (s.input = []),
 			`invalid_subscription@${on}.input`,

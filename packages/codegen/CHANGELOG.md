@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.2 — 2026-12-21
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
+- A job or a subscription whose use case requires a context key its command does not hand it is `missing_job_context` or `invalid_subscription`, and a `lease` or `backoff` duration over 100 years is `invalid_job` (#486, #202).
+- An `access.tenant` whose context key is not the one of the scoped repositories the use case reaches, or a use case reaching repositories scoped by two keys, is the issue `invalid_access`, as the core refuses it (#363).
 - `queues` and `jobs` in `afora.json`, the step `enqueue`, `$delivery` in steps, and the dependencies `"jobs.<name>"` and `"CurrentDelivery"`, all experimental, are validated, generated and extracted back (#486). Issues: `invalid_job`, `invalid_queue`, `job_conflict`, `missing_job_context`, `queue_conflict`, `sensitive_job_input`, `unknown_job` and `unknown_queue`. The types `JobSpec`, `QueueSpec` and `DurationSpec` are exported.
 - `schedules` in `afora.json`, experimental, is validated, generated and extracted back (#198). Issues: `invalid_schedule`, `missing_schedule_input`, `schedule_conflict` and `unknown_job`. The type `ScheduleSpec` is exported.
 - A use case that a job runs by its name is left out of the derived commands unless it has a `route` (`internal_use_case`). The note is also given for the use cases of a command that only subscriptions run, in place of `command_not_served` (#202).

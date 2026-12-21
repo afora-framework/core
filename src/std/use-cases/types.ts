@@ -567,15 +567,20 @@ type UpdateInput<Repository> = {
 		: Optional<Props<Repository>[Key]>;
 };
 
-/** The version the stored entity must have, optional, in the input of what changes a versioned entity. */
-type Expected<Repository> =
+/**
+ * `Input`, with the version the stored entity must have, optional, for what
+ * changes a versioned entity. One conditional over the whole input: an
+ * intersection with a conditional that gives `unknown` cost about 1,800
+ * instantiations per edit of a command of standard use cases.
+ */
+type Expected<Repository, Input> =
 	EntityOf<Repository> extends {
 		readonly blueprint: {
 			readonly properties: { readonly version: typeof EntityVersion };
 		};
 	}
-		? { readonly version: OptionalProperty<typeof Integer> }
-		: unknown;
+		? Input & { readonly version: OptionalProperty<typeof Integer> }
+		: Input;
 
 type EntityUseCase<
 	Repository extends AnyRepository,
@@ -675,7 +680,7 @@ export type UpdateMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			UpdateInput<Repository> & Expected<Repository>,
+			Expected<Repository, UpdateInput<Repository>>,
 			never,
 			None,
 			Owner,
@@ -685,7 +690,7 @@ export type UpdateMaker = <
 ) => EntityUseCase<
 	Repository,
 	Options,
-	UpdateInput<Repository> & Expected<Repository>,
+	Expected<Repository, UpdateInput<Repository>>,
 	Dependencies
 >;
 
@@ -700,7 +705,7 @@ export type DeleteMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			ById<Repository> & Expected<Repository>,
+			Expected<Repository, ById<Repository>>,
 			never,
 			None,
 			Owner,
@@ -710,7 +715,7 @@ export type DeleteMaker = <
 ) => EntityUseCase<
 	Repository,
 	Options,
-	ById<Repository> & Expected<Repository>,
+	Expected<Repository, ById<Repository>>,
 	Dependencies
 >;
 
@@ -728,7 +733,7 @@ export type RestoreMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			ById<Repository> & Expected<Repository>,
+			Expected<Repository, ById<Repository>>,
 			never,
 			None,
 			Owner,
@@ -738,7 +743,7 @@ export type RestoreMaker = <
 ) => EntityUseCase<
 	Repository,
 	Options,
-	ById<Repository> & Expected<Repository>,
+	Expected<Repository, ById<Repository>>,
 	Dependencies
 >;
 
@@ -1057,12 +1062,12 @@ export interface ResourceUseCases<Repository extends AnyRepository> {
 	readonly update: EntityUseCase<
 		Repository,
 		None,
-		UpdateInput<Repository> & Expected<Repository>
+		Expected<Repository, UpdateInput<Repository>>
 	>;
 	readonly delete: EntityUseCase<
 		Repository,
 		None,
-		ById<Repository> & Expected<Repository>
+		Expected<Repository, ById<Repository>>
 	>;
 }
 

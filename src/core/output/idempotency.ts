@@ -10,6 +10,7 @@ import {
 import { isStale, scopedTo } from "../delivery/write";
 import { Exception } from "../exception/exception";
 import { writeLog } from "../logger/logger";
+import { MAX_VALUE_DEPTH, TOO_DEEP_MESSAGE } from "../parse/depth";
 import { RepositoryUniqueViolation } from "../repository/exceptions";
 import { runtimeOfRepository } from "../repository/state";
 import { withApplicationRuntime } from "../runtime-scope";
@@ -21,6 +22,7 @@ import {
 } from "../use-case/response";
 import { type CallOrigin, OriginKey, SettleKey } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
+import { invalidUseCaseValue } from "../use-case/use-case";
 import {
 	IdempotencyKeyInUse,
 	IdempotencyKeyReused,
@@ -65,7 +67,8 @@ function plainOf(value: unknown): unknown {
 }
 
 /** `sent` in one form, whatever the order of its keys. A file is its name, type and a digest of its bytes. */
-async function canonicalOf(sent: unknown): Promise<unknown> {
+async function canonicalOf(sent: unknown, depth = 0): Promise<unknown> {
+	if (depth > MAX_VALUE_DEPTH) throw TOO_DEEP;
 	if (sent instanceof Blob) {
 		return {
 			file: await sha256(new Uint8Array(await sent.arrayBuffer())),
@@ -75,15 +78,41 @@ async function canonicalOf(sent: unknown): Promise<unknown> {
 	}
 	const value = plainOf(sent);
 	if (typeof value === "bigint") return String(value);
-	if (Array.isArray(value)) return Promise.all(value.map(canonicalOf));
+	if (Array.isArray(value)) {
+		const items: unknown[] = [];
+		for (const item of value) items.push(await canonicalOf(item, depth + 1));
+		return items;
+	}
 	if (!isObject(value)) return value;
 	// Pairs, so that the order is kept for every key, "1" included.
 	const entries: [string, unknown][] = [];
 	for (const key of Object.keys(value).sort()) {
 		if (value[key] === undefined) continue;
-		entries.push([key, await canonicalOf(value[key])]);
+		entries.push([key, await canonicalOf(value[key], depth + 1)]);
 	}
 	return { entries };
+}
+
+/** Thrown by the walks below for a value nested deeper than `MAX_VALUE_DEPTH`. */
+const TOO_DEEP: object = Object.freeze({});
+
+/** The fingerprint of `parsed`, or the 400 of a value nested too deeply. */
+async function boundedFingerprintOf(
+	parsed: unknown,
+	given: unknown,
+	source: string,
+	phase: "input" | "context",
+): Promise<unknown> {
+	try {
+		return await fingerprintOf(parsed, given);
+	} catch (error) {
+		if (error !== TOO_DEEP) throw error;
+		return invalidUseCaseValue(
+			[{ code: "invalid_value", path: [], source, message: TOO_DEEP_MESSAGE }],
+			source,
+			phase,
+		);
+	}
 }
 
 const keysOf = (value: Readonly<Record<string, unknown>>) =>
@@ -101,33 +130,37 @@ const keysOf = (value: Readonly<Record<string, unknown>>) =>
 async function fingerprintOf(
 	parsed: unknown,
 	given: unknown,
+	depth = 0,
 ): Promise<unknown> {
+	if (depth > MAX_VALUE_DEPTH) throw TOO_DEEP;
 	const value = plainOf(parsed);
 	const sent = plainOf(given);
 	if (Array.isArray(value)) {
 		if (!Array.isArray(sent) || sent.length !== value.length) {
-			return { sent: await canonicalOf(sent) };
+			return { sent: await canonicalOf(sent, depth) };
 		}
-		return Promise.all(
-			value.map((item, index) => fingerprintOf(item, sent[index])),
-		);
+		const items: unknown[] = [];
+		for (const [index, item] of value.entries()) {
+			items.push(await fingerprintOf(item, sent[index], depth + 1));
+		}
+		return items;
 	}
 	if (!isObject(value) || value instanceof Blob) {
 		// An object that became a value of its own says less than it did.
 		return isObject(sent) && !(sent instanceof Blob)
-			? { sent: await canonicalOf(sent) }
-			: canonicalOf(value);
+			? { sent: await canonicalOf(sent, depth) }
+			: canonicalOf(value, depth);
 	}
-	if (!isObject(sent)) return { sent: await canonicalOf(sent) };
+	if (!isObject(sent)) return { sent: await canonicalOf(sent, depth) };
 	const keys = keysOf(value);
 	const common = keys.filter((key) => sent[key] !== undefined);
 	const entries: [string, unknown][] = [];
 	for (const key of common) {
-		entries.push([key, await fingerprintOf(value[key], sent[key])]);
+		entries.push([key, await fingerprintOf(value[key], sent[key], depth + 1)]);
 	}
 	return common.length === keys.length && common.length === keysOf(sent).length
 		? { entries }
-		: { entries, sent: await canonicalOf(sent) };
+		: { entries, sent: await canonicalOf(sent, depth) };
 }
 
 /** The options of a call as `command.run` takes them, with its key. */
@@ -358,9 +391,14 @@ export function idempotentRunOf(operation: IdempotentOperation, run: Run): Run {
 				key,
 			]);
 			const fingerprint = await digestOf([
-				await fingerprintOf(parsed.value, input),
+				await boundedFingerprintOf(parsed.value, input, source, "input"),
 				// What else the answer depends on, and who calls when only it says so.
-				await fingerprintOf(context?.value, options.context),
+				await boundedFingerprintOf(
+					context?.value,
+					options.context,
+					source,
+					"context",
+				),
 			]);
 			const claimedBy = crypto.randomUUID();
 			const { row, own } = await claim(store, {

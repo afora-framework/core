@@ -254,7 +254,7 @@ A use case says where it is served and who may call it, next to its input (not i
 
 ## From an HTTP contract
 
-`afora_from_contract { contract }` compiles the routes of a brief into a draft, and `afora_spec_upsert { draft, answers, upserts, replace, generate }` writes it. The contract is the Markdown table of the brief as it is, or a line per route:
+`afora_from_contract { contract }` compiles the routes of a brief into a draft, and `afora_spec_upsert { draft, answers, upserts, replace, generate }` writes it. The compiler is deterministic, with no model, and writes nothing itself; in code, `compileContract` of `@afora/codegen` does the same. The contract is the Markdown table of the brief as it is, or a line per route:
 
 ```text
 POST /books/{bookId}/loans token { days: integer >= 1 } -> 201 { loan } | 404 | 409 no copies left

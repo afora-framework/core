@@ -581,3 +581,65 @@ describe("SEC-56: a free-form JSON object printed as a literal", () => {
 		}
 	});
 });
+
+describe("SEC-72: the tenant the caller is checked in is the one the repositories read", () => {
+	const specOf = (tenant: string, dependencies: Record<string, string>) => ({
+		version: 1,
+		name: "notes",
+		output: { dir: "src/domain" },
+		provider: "inMemory",
+		entities: {
+			Note: { fields: { projectId: "string", title: "text" } },
+			Task: { fields: { orgId: "string", title: "text" } },
+		},
+		repositories: {
+			Notes: {
+				entity: "Note",
+				actions: ["findMany"],
+				scope: { key: "projectId", context: "workspace" },
+			},
+			Tasks: {
+				entity: "Task",
+				actions: ["findMany"],
+				scope: { key: "orgId", context: "org" },
+			},
+		},
+		useCases: {
+			ListNotes: {
+				input: { fields: {} },
+				response: { fields: {} },
+				context: {
+					fields: { projectId: "string", workspace: "string", org: "string" },
+				},
+				access: { scopes: ["notes:read"], tenant: { context: tenant } },
+				dependencies,
+				implementation: { steps: [{ return: {} }] },
+			},
+		},
+	});
+	const accessIssues = (spec: object) =>
+		validateSpec(spec).filter(
+			(issue) =>
+				issue.code === "invalid_access" &&
+				issue.path.join(".") === "useCases.ListNotes.access.tenant.context",
+		);
+
+	test("SEC-72: a tenant key other than the scope of a repository is an error", () => {
+		const [found] = accessIssues(specOf("projectId", { notes: "Notes" }));
+		expect(found?.message).toContain('"projectId"');
+		expect(found?.message).toContain('"workspace"');
+	});
+
+	test("SEC-72: repositories scoped by two context keys are an error naming both", () => {
+		const [found] = accessIssues(
+			specOf("workspace", { notes: "Notes", tasks: "Tasks" }),
+		);
+		expect(found?.message).toContain('"workspace"');
+		expect(found?.message).toContain('"org"');
+	});
+
+	test("SEC-72: the same key, or no scoped repository, is valid", () => {
+		expect(accessIssues(specOf("workspace", { notes: "Notes" }))).toEqual([]);
+		expect(accessIssues(specOf("projectId", {}))).toEqual([]);
+	});
+});
