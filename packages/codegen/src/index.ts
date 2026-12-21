@@ -19,6 +19,13 @@ export {
 	generateClient,
 } from "./client";
 export { specWarnings } from "./complete";
+export {
+	type CompileContractOptions,
+	type CompiledContract,
+	type ContractQuestion,
+	compileContract,
+	InvalidContract,
+} from "./contract";
 export { deriveSpec } from "./derive";
 export {
 	DIAGRAM_FORMATS,

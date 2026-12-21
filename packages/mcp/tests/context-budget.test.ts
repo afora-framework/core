@@ -25,13 +25,18 @@ const BUDGET = {
 		// Raised from 140 on purpose: `derived` (#466) shows what a spec leaves out,
 		// which is about a sixth of it, when an agent has to see it.
 		afora_spec_read: 170,
+		// A route table in, a draft of the spec out (#467).
+		afora_from_contract: 155,
 		afora_project: 275,
 		afora_extract: 220,
 		afora_spec_validate: 240,
 		// Raised from 300 and 210 on purpose: `generate` (phase 4) writes and
 		// generates in one call, which saves a turn of every tool definition.
 		// Lowered from 340: it no longer sends an agent to a page of the docs (#466).
-		afora_spec_upsert: 328,
+		// Raised from 328 on purpose: `draft`, `answers` and `upserts` write what
+		// afora_from_contract compiled, in place of a spec of about 700 tokens (#467).
+		// Raised from 390 with `replace` of afora_spec_upsert (#467).
+		afora_spec_upsert: 414,
 		afora_spec_remove: 265,
 		afora_spec_write: 250,
 		afora_generate: 215,
@@ -44,12 +49,14 @@ const BUDGET = {
 	// AGENTS.md and the Cursor rule, and say which call to make for a new
 	// application and for a change. The guide shrank by as much, so the lean
 	// call costs what it did.
-	instructions: 122,
+	// Raised from 122 with afora_from_contract in the line on a new application (#467).
+	instructions: 137,
 	/**
 	 * The instructions of a server started with `--app`: one sentence more,
 	 * telling an agent to write TypeScript and not an afora.json.
 	 */
-	instructionsWithApp: 150,
+	// Raised from 150 with the same line (#467).
+	instructionsWithApp: 165,
 	resources: {
 		// Lowered from 40_000 and 8_800: the JSON resources carry no indentation (#464).
 		// Raised from 18_500 with the scope of a repository (#352).
@@ -76,7 +83,10 @@ const BUDGET = {
 	// Raised from 2_680 with afora_docs (#465).
 	// Raised from 2_710 with `derived` of afora_spec_read (#466).
 	// Lowered from 2_740 with the descriptions of the tools (#466).
-	totalTools: 2_730,
+	// Raised from 2_730 with afora_from_contract and the draft of afora_spec_upsert:
+	// a brief with a route table then takes about 3 requests where it took 26 (#467).
+	// Raised from 2_940 with `replace` of afora_spec_upsert (#467).
+	totalTools: 2_972,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).
@@ -87,7 +97,10 @@ const BUDGET = {
 	// Raised from 10_820 with the guide (#371).
 	// Raised from 10_820 with the keys queues and jobs (#486).
 	// Raised from 10_830 with the guide (#371, #486).
-	firstCall: 10_835,
+	// Raised from 10_820 with afora_from_contract (#467).
+	// Raised from 11_050 with `replace` of afora_spec_upsert (#467).
+	// Raised from 11_084 with the guide of #371, merged.
+	firstCall: 11_088,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -98,7 +111,10 @@ const BUDGET = {
 	// Raised from 4_710 with the guide (#371).
 	// Raised from 4_710 with the keys queues and jobs (#486).
 	// Raised from 4_720 with the guide (#371, #486).
-	leanCall: 4_725,
+	// Raised from 4_710 with afora_from_contract (#467).
+	// Raised from 4_940 with `replace` of afora_spec_upsert (#467).
+	// Raised from 4_975 with the guide of #371, merged.
+	leanCall: 4_979,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
@@ -106,7 +122,10 @@ const BUDGET = {
 	// Lowered from 4_850 with the guide (#466).
 	// Raised from 4_735 with the guide (#466).
 	// Raised from 4_750 with the guide (#371, #486).
-	leanCallWithApp: 4_755,
+	// Raised from 4_750 with afora_from_contract (#467).
+	// Raised from 4_970 with `replace` of afora_spec_upsert (#467).
+	// Raised from 5_005 with the guide of #371, merged.
+	leanCallWithApp: 5_007,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -248,7 +267,10 @@ const SAMPLE_BUDGET = {
 	// Raised from 5_400 with both (#466).
 	// Raised from 5_455 with the keys queues and jobs (#486).
 	// Raised from 5_460 with the guide (#371, #486).
-	leanCallWithCatalog: 5_465,
+	// Raised from 5_455 with afora_from_contract (#467).
+	// Raised from 5_680 with `replace` of afora_spec_upsert (#467).
+	// Raised from 5_716 with the guide of #371, merged.
+	leanCallWithCatalog: 5_720,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

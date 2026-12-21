@@ -9,7 +9,7 @@
  *   run.json           the brief, model, effort, database and context of the run, and when it started and finished
  *   afora.json, src/domain/   the spec and the generated code
  *
- *   bun scripts/build-with-agent.ts [--runs 5] [--brief 2] [--db memory|sqlite] [--context full|lean|code|cold] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
+ *   bun scripts/build-with-agent.ts [--runs 5] [--brief 2] [--db memory|sqlite] [--context full|lean|code|cold|contract] [--model claude-opus-5-5] [--effort high] [--max-turns 60]
  *
  * --context is what the system prompt carries besides the instructions: `full`
  * (the default, as every run before it) the guide and the whole catalog, `lean`
@@ -20,7 +20,9 @@
  * gets: the system prompt is the server's own instructions, the first message
  * the brief and one line saying the project has afora set up, and the agent
  * reaches the guide and the catalog only through the tools (#462). Its run.json
- * records the entry tool (the first of the tool list).
+ * records the entry tool (the first of the tool list). `contract` is the
+ * server's own instructions and a few lines, for a brief with a route table:
+ * the agent compiles it with afora_from_contract (#467).
  *
  * scripts/eval.ts runs it for N runs per model, brief and database.
  */
@@ -28,7 +30,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
+import { calledContract, withoutContract } from "../eval/contract.ts";
 import {
+	BRIEFS_TEXT,
 	type BriefVersion,
 	CURRENT_BRIEF,
 	isBriefVersion,
@@ -48,21 +52,20 @@ import {
 	codeModeProblemOf,
 	startWorkerd,
 } from "./code-mode.ts";
+import { type Context, isContext } from "./context.ts";
 import { type LoopToolResult, toolLoop } from "./loop.ts";
 import { connectMcp, type McpSession, type RecordedCall } from "./mcp.ts";
-import { agentInstructions } from "./prompts.ts";
+import { agentInstructions, contractInstructions } from "./prompts.ts";
 import { briefText, type Db, isDb, writeDbModule } from "./storage.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 
 /**
  * What the system prompt carries besides the instructions: the guide and the
- * catalog, or the guide alone; `code` is the guide alone, in code mode.
+ * catalog, or the guide alone; `code` is the guide alone, in code mode. `cold`
+ * and `contract` have neither (scripts/context.ts).
  */
-export type Context = "full" | "lean" | "code" | "cold";
-export const CONTEXTS: readonly Context[] = ["full", "lean", "code", "cold"];
-export const isContext = (value: unknown): value is Context =>
-	CONTEXTS.includes(value as Context);
+export { CONTEXTS, type Context, isContext } from "./context.ts";
 
 /**
  * The system prompt: the instructions, then the guide and, with `full` (the
@@ -76,14 +79,16 @@ export async function systemPrompt(
 	brief: BriefVersion = CURRENT_BRIEF,
 	context: Context = "full",
 ): Promise<string> {
-	if (context === "cold") {
+	if (context === "cold" || context === "contract") {
 		const instructions = mcp.client.getInstructions();
 		if (!instructions) {
 			throw new Error(
-				"The MCP server gave no instructions: a cold run needs them.",
+				"The MCP server gave no instructions: a cold or contract run needs them.",
 			);
 		}
-		return instructions;
+		return context === "cold"
+			? instructions
+			: `${instructions}\n\n${contractInstructions(db)}`;
 	}
 	const guide = await mcp.readResource("afora://spec/guide");
 	const instructions = agentInstructions(db, brief, {
@@ -272,7 +277,12 @@ export async function buildAgentRun(
 		startedAt,
 	});
 	if (db === "sqlite") await writeDbModule(dir);
-	const mcp = await connectMcp(dir, db);
+	const connected = await connectMcp(dir, db);
+	// Only `cold` and `contract` are offered afora_from_contract (#467).
+	const mcp =
+		context === "cold" || context === "contract"
+			? connected
+			: withoutContract(connected);
 	let toolset: Toolset | undefined;
 	try {
 		const system = await systemPrompt(mcp, db, version, context);
@@ -317,6 +327,7 @@ export async function buildAgentRun(
 				? { cheapPath: result.cheapPath }
 				: {}),
 			unparsedInputs: result.unparsedInputs,
+			contractTool: await calledContract(dir),
 			startedAt,
 			finishedAt: new Date().toISOString(),
 			stop: result.stop,
@@ -350,11 +361,12 @@ if (import.meta.main) {
 	const brief = Number(values.brief);
 	if (!Number.isInteger(count) || count < 1)
 		throw new Error("--runs must be a positive integer.");
-	if (!isBriefVersion(brief)) throw new Error("--brief must be 1, 2 or 3.");
+	if (!isBriefVersion(brief))
+		throw new Error(`--brief must be ${BRIEFS_TEXT}.`);
 	if (!isDb(values.db)) throw new Error("--db must be memory or sqlite.");
 	const db = values.db;
 	if (!isContext(values.context))
-		throw new Error("--context must be full, lean, code or cold.");
+		throw new Error("--context must be full, lean, code, cold or contract.");
 	const context = values.context;
 
 	for (const name of runNames(count)) {

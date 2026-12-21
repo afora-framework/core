@@ -1681,7 +1681,7 @@ describe("--context cold (#462)", () => {
 			resolve("../../.github/workflows/eval-agent-built.yml"),
 			"utf8",
 		);
-		expect(workflow).toContain("options: [full, lean, code, cold]");
+		expect(workflow).toContain("options: [full, lean, code, cold, contract]");
 	});
 
 	test("the cold prompt holds the brief and one line, and the system prompt is what the server says of itself (#462)", async () => {
