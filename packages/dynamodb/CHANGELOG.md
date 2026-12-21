@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `remove` reads `expectedVersion`: a hard delete of a versioned entity with the version it expects removes the item only at that version, in the condition of the write, and throws `RepositoryConcurrencyConflict` otherwise (#371).
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 ### Added

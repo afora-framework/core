@@ -53,6 +53,53 @@ async function check(provider: IRepositoryProvider, clear: () => unknown) {
 	).toBe(2);
 }
 
+/** A hard delete with a version removes only the row stored at it. */
+async function checkHard(provider: IRepositoryProvider, clear: () => unknown) {
+	const Pages = repositoryOf({
+		entity: Page,
+		actions: ["create", "findById", "update", "delete"],
+		provider,
+	});
+	const conflict = (call: Promise<unknown>) =>
+		expect(
+			call.then(
+				() => undefined,
+				(error) => error,
+			),
+		).resolves.toBeInstanceOf(RepositoryConcurrencyConflict);
+	const { id } = await Pages.create(new Page({ title: "Home" }));
+	const read = (await Pages.findById(id)) as Page;
+	await Pages.update(((await Pages.findById(id)) as Page).change.title("B"));
+	// Read at version 1, stored at version 2 since: the row stays.
+	await conflict(Pages.delete(read, { version: 1 }));
+	await conflict(
+		provider.remove((Pages as unknown as { context: never }).context, id, {
+			expectedVersion: 1,
+		}),
+	);
+	expect((await Pages.findById(id))?.title).toBe("B");
+	await Pages.delete(id, { version: 2 });
+	expect(await Pages.findById(id)).toBeUndefined();
+	// A row stored before the entity was versioned is at version 1.
+	const other = await Pages.create(new Page({ title: "Old" }));
+	await clear();
+	await conflict(
+		provider.remove(
+			(Pages as unknown as { context: never }).context,
+			other.id,
+			{ expectedVersion: 2 },
+		),
+	);
+	await provider.remove(
+		(Pages as unknown as { context: never }).context,
+		other.id,
+		{
+			expectedVersion: 1,
+		},
+	);
+	expect(await Pages.findById(other.id)).toBeUndefined();
+}
+
 describe("the version a change expects", () => {
 	const client = new PGlite();
 	// Without it the WASM runtime ends the process with a nonzero exit code.
@@ -70,6 +117,35 @@ describe("the version a change expects", () => {
 			}),
 			() => sqlite.run("UPDATE pages SET version = NULL"),
 		);
+	});
+
+	it("a hard delete removes only that version, on SQLite and Postgres (#371)", async () => {
+		const sqlite = new Database(":memory:");
+		sqlite.run(table);
+		await checkHard(
+			drizzleProvider({
+				db: drizzleSqlite(sqlite),
+				tables: {
+					Page: drizzleTableOf(Page, { dialect: "sqlite", name: "pages" }),
+				},
+			}),
+			() => sqlite.run("UPDATE pages SET version = NULL"),
+		);
+		const pglite = new PGlite();
+		try {
+			await pglite.exec(table);
+			await checkHard(
+				drizzleProvider({
+					db: drizzlePglite(pglite),
+					tables: {
+						Page: drizzleTableOf(Page, { dialect: "postgres", name: "pages" }),
+					},
+				}),
+				() => pglite.exec("UPDATE pages SET version = NULL"),
+			);
+		} finally {
+			await pglite.close();
+		}
 	});
 
 	it("is compared on Postgres (PGlite) (#371)", async () => {

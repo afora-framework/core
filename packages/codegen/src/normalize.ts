@@ -415,6 +415,9 @@ function canonicalRouting(value: Json): Json {
 	if (value.idempotent !== undefined && value.idempotent !== false) {
 		out.idempotent = value.idempotent;
 	}
+	if (value.versioned !== undefined && value.versioned !== false) {
+		out.versioned = value.versioned;
+	}
 	return out;
 }
 

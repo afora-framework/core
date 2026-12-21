@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { compileRoutes } from "../../adapters";
+import { compileRoutes, contractsDocumentOf } from "../../adapters";
 import { clientOf, fetchTransport } from "../../client";
 import { IdempotencyKey, idempotencyKeysOf } from "../../experimental";
 import {
@@ -8,13 +8,16 @@ import {
 	commandOf,
 	contractOf,
 	entityOf,
+	Forbidden,
 	Integer,
+	InvalidContractDeclaration,
 	openapi,
 	optionalOf,
 	outputOf,
 	RepositoryConcurrencyConflict,
 	repositoryOf,
 	StdUseCases,
+	transformOf,
 	UseCaseEntityNotFound,
 } from "../../index";
 
@@ -59,7 +62,12 @@ const caught = (call: Promise<unknown>) =>
 	);
 
 /** An application that serves the standard use cases of `Page` over HTTP. */
-function siteOf({ deleteStatus = 200 as 200 | 204, statuses = {} } = {}) {
+function siteOf({
+	deleteStatus = 200 as 200 | 204,
+	statuses = {},
+	before = undefined as ((args: { entity?: unknown }) => unknown) | undefined,
+	pipe = [] as readonly unknown[],
+} = {}) {
 	const Pages = pagesOf();
 	const IdempotencyKeys = idempotencyKeysOf();
 	const owner = { context: "userId" } as const;
@@ -67,10 +75,12 @@ function siteOf({ deleteStatus = 200 as 200 | 204, statuses = {} } = {}) {
 		owner,
 		idempotent: true,
 		route: { method: "patch", path: "/pages/{id}" },
+		...((before ? { before, throws: [Forbidden] } : {}) as object),
 	});
 	const Delete = std.delete(Pages, {
 		owner,
 		route: { method: "delete", path: "/pages/{id}", status: deleteStatus },
+		...((before ? { before, throws: [Forbidden] } : {}) as object),
 	});
 	const Restore = std.restore(Pages, {
 		owner,
@@ -102,7 +112,14 @@ function siteOf({ deleteStatus = 200 as 200 | 204, statuses = {} } = {}) {
 		repositories: { Pages, IdempotencyKeys },
 		useCases,
 		commands: { Site },
-		outputs: { Api: outputOf({ name: "Api", commands: [Site], statuses }) },
+		outputs: {
+			Api: outputOf({
+				name: "Api",
+				commands: [Site],
+				statuses,
+				pipe: pipe as never,
+			}),
+		},
 		idempotency: { repository: IdempotencyKeys },
 	});
 	const operations = app.outputs.Api.operations;
@@ -210,17 +227,62 @@ describe("the version a change expects", () => {
 		expect(item.isDeleted).toBe(false);
 	});
 
-	test("a hook before the change does not run for a stale version (#371)", async () => {
+	test("a hook before the change refuses the call before the version is compared (#371)", async () => {
 		const Pages = pagesOf();
-		const { id } = await Pages.create(new Page(values));
-		let ran = 0;
-		const Update = std.update(Pages, {
-			before: () => {
-				ran++;
-			},
+		const locked = await Pages.create(new Page({ ...values, title: "locked" }));
+		const before = ({ entity }: { entity?: unknown }) => {
+			if ((entity as { title?: string }).title === "locked") {
+				throw new Forbidden({ source: "test", details: { reason: "owner" } });
+			}
+		};
+		const id = locked.id;
+		for (const call of [
+			std
+				.update(Pages, { before, throws: [Forbidden] })
+				.run({ id, title: "B", version: 9 }),
+			std
+				.delete(Pages, { before, throws: [Forbidden] })
+				.run({ id, version: 9 }),
+		]) {
+			expect(await caught(call)).toBeInstanceOf(Forbidden);
+		}
+		// Not locked: the version is compared, and a stale one changes nothing.
+		const open = await Pages.create(new Page(values));
+		expect(
+			await caught(
+				std
+					.update(Pages, { before, throws: [Forbidden] })
+					.run({ id: open.id, title: "B", version: 9 }),
+			),
+		).toBeInstanceOf(RepositoryConcurrencyConflict);
+	});
+
+	test("a hard delete removes only the version it expects (#371)", async () => {
+		const Pages = repositoryOf({
+			entity: Page,
+			actions: ["create", "findById", "update", "delete"],
 		});
-		await caught(Update.run({ id, title: "B", version: 9 }));
-		expect(ran).toBe(0);
+		const { id } = await Pages.create(new Page(values));
+		const read = (await Pages.findById(id)) as Page;
+		const other = (await Pages.findById(id)) as Page;
+		await Pages.update(other.change.title("B"));
+		// Read at version 1, stored at version 2 since: the row stays.
+		expect(await caught(Pages.delete(read, { version: 1 }))).toBeInstanceOf(
+			RepositoryConcurrencyConflict,
+		);
+		expect(await caught(Pages.delete(id, { version: 1 }))).toBeInstanceOf(
+			RepositoryConcurrencyConflict,
+		);
+		expect((await Pages.findById(id))?.title).toBe("B");
+		await Pages.delete(id, { version: 2 });
+		expect(await Pages.findById(id)).toBeUndefined();
+		// The use case gives the version to the repository.
+		const again = await Pages.create(new Page(values));
+		const Delete = std.delete(Pages);
+		await caught(Delete.run({ id: again.id, version: 3 }));
+		expect(await Pages.findById(again.id)).toBeDefined();
+		await Delete.run({ id: again.id, version: 1 });
+		expect(await Pages.findById(again.id)).toBeUndefined();
 	});
 
 	test("is compared only in the tenant of the call (#371)", async () => {
@@ -325,6 +387,40 @@ describe("If-Match over HTTP", () => {
 			]);
 		}
 		expect((await send('"3"')).status).toBe(200);
+	});
+
+	test("a call the hook refuses is its 403, without the entity (#371)", async () => {
+		const { call, add } = siteOf({
+			before: () => {
+				throw new Forbidden({ source: "test", details: { reason: "owner" } });
+			},
+		});
+		const id = await add();
+		for (const [operation, body] of [
+			["update", { title: "B" }],
+			["delete", undefined],
+		] as const) {
+			const answer = await call(operation, id, { body, "if-match": '"9"' });
+			expect(answer.status).toBe(403);
+			expect(answer.body.current).toBeUndefined();
+		}
+	});
+
+	test("a transform that replaced invoke leaves the entity out (#371)", async () => {
+		const hide = transformOf({
+			name: "hide",
+			apply: (operation) => ({
+				...operation,
+				invoke: (input, options) => operation.invoke(input, options),
+			}),
+		});
+		const { call, add } = siteOf({ pipe: [hide()] });
+		const answer = await call("update", await add(), {
+			body: { title: "B" },
+			"if-match": '"9"',
+		});
+		expect(answer.status).toBe(409);
+		expect(answer.body.current).toBeUndefined();
 	});
 
 	test("the output may answer it with 412 (#371)", async () => {
@@ -452,6 +548,87 @@ describe("what describes it", () => {
 		for (const word of ["If-Match", "ETag", "current"]) {
 			expect(plain).not.toContain(word);
 		}
+	});
+
+	test("OpenAPI names If-Match and ETag once when the route declares them (#371)", () => {
+		const Pages = repositoryOf({ entity: Page, actions, deletion: "soft" });
+		const Site = commandOf({
+			name: "Site",
+			useCases: {
+				update: std.update(Pages, {
+					route: {
+						method: "patch",
+						path: "/pages/{id}",
+						headers: { version: "If-Match" },
+					},
+				}),
+			},
+		});
+		const served = outputOf({
+			name: "Docs",
+			commands: [Site],
+			pipe: [
+				openapi({
+					info: { title: "Site", version: "1" },
+					responses: { "Site.update": { headers: { etag: '"1"' } } },
+				}),
+			],
+			// biome-ignore lint/suspicious/noExplicitAny: an OpenAPI document
+		}).build() as any;
+		const update = served.paths["/pages/{id}"].patch;
+		const names = (update.parameters as { name: string }[]).map((one) =>
+			one.name.toLowerCase(),
+		);
+		expect(names.filter((name) => name === "if-match")).toHaveLength(1);
+		expect(
+			Object.keys(update.responses["200"].headers).filter(
+				(name) => name.toLowerCase() === "etag",
+			),
+		).toHaveLength(1);
+	});
+
+	test("describe() and the contracts say which operations take a version (#371)", () => {
+		const { app, operations } = siteOf();
+		const { useCases } = app.describe();
+		expect(useCases.UpdatePage?.versioned).toBe(true);
+		expect(useCases.DeletePage?.versioned).toBe(true);
+		expect(useCases.GetPage?.versioned).toBeUndefined();
+		const document = contractsDocumentOf(operations, {
+			contracts: {},
+		}) as unknown as {
+			useCases: Record<string, { versioned?: boolean }>;
+		};
+		expect(document.useCases.UpdatePage?.versioned).toBe(true);
+		expect(document.useCases.GetPage?.versioned).toBeUndefined();
+	});
+
+	test("a contract keeps versioned, which needs an input version (#371)", () => {
+		const settings = {
+			name: "Update",
+			response: blueprintOf((ctx) => ({ title: ctx.string })),
+		};
+		const Update = contractOf({
+			...settings,
+			blueprint: blueprintOf((ctx) => ({
+				id: ctx.string,
+				version: optionalOf(Integer),
+			})),
+			versioned: true,
+		});
+		expect(Update.versioned).toBe(true);
+		expect(
+			contractOf({
+				...settings,
+				blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+			}).versioned,
+		).toBe(false);
+		expect(() =>
+			contractOf({
+				...settings,
+				blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+				versioned: true,
+			}),
+		).toThrow(InvalidContractDeclaration);
 	});
 
 	test("a client reads the entity from the error of the call (#371)", async () => {

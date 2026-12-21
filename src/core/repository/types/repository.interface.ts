@@ -165,10 +165,15 @@ export interface RepositoryIncrement<Entity> {
 	): Promise<EntityInstanceOf<Entity>>;
 }
 
-/** `delete`: destroys the entity (or the one of the id), removes it and gives it. */
+/**
+ * `delete`: destroys the entity (or the one of the id), removes it and gives
+ * it. With `version`, for a versioned entity, only the one stored at that
+ * version: any other is a `RepositoryConcurrencyConflict`.
+ */
 export interface RepositoryDelete<Entity> {
 	delete(
 		entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>,
+		options?: { readonly version?: number | undefined },
 	): Promise<EntityInstanceOf<Entity>>;
 }
 
@@ -388,6 +393,12 @@ export interface ProviderUpdateOptions {
 	readonly expectedVersion?: number;
 }
 
+/** What `remove` of a provider gets after the id. */
+export interface ProviderRemoveOptions {
+	/** The `version` the stored row must hold for it to be removed. */
+	readonly expectedVersion?: number;
+}
+
 /** What `increment` of a provider gets after the deltas. */
 export interface ProviderIncrementOptions {
 	/** Values stored as they are by the same write, e.g. `updatedAt`. */
@@ -508,7 +519,17 @@ export interface IRepositoryProvider<Environment = unknown> {
 		data: RepositoryData,
 		options?: ProviderUpdateOptions,
 	): Promise<void>;
-	remove(context: RepositoryContext<Environment>, id: IdValue): Promise<void>;
+	/**
+	 * With `options.expectedVersion`, removes only when the stored `version`
+	 * is that one, and throws `RepositoryConcurrencyConflict` otherwise; only
+	 * a provider with `capabilities.versioning` is given it, and one that
+	 * does not read it removes the row whatever its version.
+	 */
+	remove(
+		context: RepositoryContext<Environment>,
+		id: IdValue,
+		options?: ProviderRemoveOptions,
+	): Promise<void>;
 	/**
 	 * Adds each of `deltas` to the stored number of its key (a missing one
 	 * counts as 0) and stores `options.set` in the same atomic write, then

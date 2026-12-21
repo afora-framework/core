@@ -492,8 +492,9 @@ export function entityUseCase(
 		errors: distinct(notFound, ...hooked.throws),
 		steps: [
 			...loadSteps(owner, notFound),
-			...(version?.steps ?? []),
 			...hooked.before("$item"),
+			// After `before`, which may refuse the call whatever its version.
+			...(version?.steps ?? []),
 			...body.steps,
 			...hooked.after(body.result),
 			{ return: { [asOf(target, options)]: body.result } },

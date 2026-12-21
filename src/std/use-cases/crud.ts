@@ -1,7 +1,10 @@
 import { listOf } from "../../core/blueprint/list";
 import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
-import { generatesIds } from "../../core/entity/abstract-entity";
+import {
+	generatesIds,
+	isVersionedEntityClass,
+} from "../../core/entity/abstract-entity";
 import { planQuery } from "../../core/repository/plan";
 import { inspectRepository } from "../../core/repository/state";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
@@ -552,8 +555,10 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			errors: distinct(notFound, ...hooks.throws),
 			steps: [
 				...loadSteps(owner, notFound),
-				...version.steps,
 				...hooks.before("$item"),
+				// After `before`, which may refuse the call whatever its version,
+				// and before the changes, so a conflict gives the entity as stored.
+				...version.steps,
 				...steps,
 				{ update: "repository", value: "$item", as: "saved" },
 				...hooks.after("$saved"),
@@ -575,13 +580,40 @@ const remove = useCasePluginOf<"delete", DeleteMaker>("delete", {
 			"Delete",
 			[],
 			() => ({
-				steps: [{ delete: "repository", value: "$item", as: "deleted" }],
+				steps: [
+					// A versioned entity: the repository removes only the version
+					// asked for, even when another write comes in between.
+					isVersionedEntityClass(target.entity)
+						? {
+								run: "deleteVersion",
+								fn: deleteVersion,
+								args: ["$item", "$input.version"],
+								as: "deleted",
+							}
+						: { delete: "repository", value: "$item", as: "deleted" },
+				],
 				result: "$deleted",
 			}),
 			true,
 			true,
 		),
 });
+
+/** Deletes `entity` with the repository of the call, at `version` when one is given. */
+function deleteVersion(
+	entity: unknown,
+	version: number | undefined,
+	{
+		dependencies,
+	}: { readonly dependencies: Readonly<Record<string, unknown>> },
+): unknown {
+	const repository = dependencies.repository as {
+		delete(entity: unknown, options?: { readonly version: number }): unknown;
+	};
+	return version === undefined
+		? repository.delete(entity)
+		: repository.delete(entity, { version });
+}
 
 export { remove as delete_ };
 

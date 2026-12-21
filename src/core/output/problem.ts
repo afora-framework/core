@@ -13,6 +13,12 @@ export const PROBLEM_MEDIA_TYPE = "application/problem+json";
 const INTERNAL = "Internal error.";
 
 /**
+ * The operations whose `invoke` a transform replaced: what they give may
+ * hide keys of the response, so their problems leave the stored entity out.
+ */
+export const replacedInvoke = new WeakSet<object>();
+
+/**
  * An RFC 9457 problem for `error`. `issues` (`path`, `code`, `message`; no
  * values or causes; the first `MAX_ISSUES` at most) is present only for a
  * 400, `trace` only with `debug`, and the `detail` of a 5xx is
@@ -22,7 +28,8 @@ const INTERNAL = "Internal error.";
  * An internal exception (`InvalidUseCaseResponse`, `InvalidUseCaseStep`, ...)
  * is masked and has no `issues` at any status, even one `statuses` chose,
  * unless `debug` is set. `current` is the stored entity, masked, when the
- * call expected another version of it.
+ * call expected another version of it, unless a transform replaced the
+ * `invoke` of `operation`.
  */
 export function problemOf(error: unknown, options: ProblemOptions): Problem {
 	const { status, debug = false, statuses, operation } = options;
@@ -42,7 +49,11 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 				}))
 			: undefined;
 	const current =
-		raised && !masked && status < 500 && options.current !== false
+		raised &&
+		!masked &&
+		status < 500 &&
+		options.current !== false &&
+		!(operation && replacedInvoke.has(operation))
 			? currentOf(raised)
 			: undefined;
 	return {

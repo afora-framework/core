@@ -5706,7 +5706,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 108 exports.
+Tier: adapters. 109 exports.
 
 ### ApplicationDescription
 
@@ -6025,6 +6025,12 @@ leaves out the rows whose `context.expiry.key` is at or before it.
 *interface* · tier: adapters · `import type { ProviderReference } from "@afora/core/adapters"`
 
 How `describe` names a provider of `providersOf`: by its key.
+
+### ProviderRemoveOptions
+
+*interface* · tier: adapters · `import type { ProviderRemoveOptions } from "@afora/core/adapters"`
+
+What `remove` of a provider gets after the id.
 
 ### ProviderUpdateOptions
 
@@ -6445,7 +6451,8 @@ the output declares the exception (its name in `statuses`, or a class of
 An internal exception (`InvalidUseCaseResponse`, `InvalidUseCaseStep`, ...)
 is masked and has no `issues` at any status, even one `statuses` chose,
 unless `debug` is set. `current` is the stored entity, masked, when the
-call expected another version of it.
+call expected another version of it, unless a transform replaced the
+`invoke` of `operation`.
 
 ### propertyLineageOf
 
@@ -6897,7 +6904,9 @@ A queue: how many of its deliveries run at once in each process.
 
 *interface* · tier: experimental · `import type { RepositoryDelete } from "@afora/core/experimental"`
 
-`delete`: destroys the entity (or the one of the id), removes it and gives it.
+`delete`: destroys the entity (or the one of the id), removes it and gives
+it. With `version`, for a versioned entity, only the one stored at that
+version: any other is a `RepositoryConcurrencyConflict`.
 
 ### RepositoryExists
 

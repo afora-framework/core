@@ -72,6 +72,20 @@ export function useCaseOriginOf(
 }
 
 /**
+ * Whether `UseCase` takes the version of the entity it expects: a standard
+ * use case that changes a versioned entity, not a class that extends it with
+ * an input of its own.
+ */
+export function isVersionedUseCase(UseCase: {
+	readonly blueprint: { readonly properties: object };
+}): boolean {
+	return (
+		useCaseOriginOf(UseCase)?.versioned === true &&
+		Object.hasOwn(UseCase.blueprint.properties, "version")
+	);
+}
+
+/**
  * A use case that is made for a repository. `settings.compile` gets what is
  * known of the repository and its entity (`UseCaseTargetInfo`) and the
  * options of the call, and gives the settings of `useCaseOf` with `steps`;

@@ -1088,6 +1088,7 @@ export function checkUseCase(
 		"route",
 		"access",
 		"idempotent",
+		"versioned",
 		"input",
 		"response",
 		"context",
@@ -1163,6 +1164,7 @@ export function checkUseCase(
 		checkAccess(spec.access, [...path, "access"], known, issues);
 	}
 	checkIdempotent(spec, path, scope, [inputFields, contextFields], issues);
+	checkVersioned(spec, path, inputFields, issues);
 
 	const dependencies = checkDependencies(
 		decl,
@@ -1876,6 +1878,36 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				"missing_return",
 				"The steps must end with return.",
 			),
+		);
+	}
+}
+
+/**
+ * Checks the `versioned` of a written use case at `path`: a boolean, true
+ * only on a contract whose input has the key `version`, when the spec tells.
+ */
+function checkVersioned(
+	spec: Readonly<Record<string, unknown>>,
+	path: readonly (string | number)[],
+	input: Readonly<Record<string, unknown>> | undefined,
+	issues: SpecIssue[],
+): void {
+	const { versioned } = spec;
+	if (versioned === undefined || versioned === false) return;
+	const invalid = (message: string) =>
+		issues.push(issue([...path, "versioned"], "invalid_versioned", message));
+	if (versioned !== true) {
+		invalid('"versioned" must be true or false.');
+		return;
+	}
+	if (spec.implementation !== undefined) {
+		invalid(
+			'Only a contract (a use case without "implementation") declares it: the standard update, delete and restore of a versioned entity take the version by themselves.',
+		);
+	}
+	if (input !== undefined && !Object.hasOwn(input, "version")) {
+		invalid(
+			'A versioned contract takes the version it expects: its input needs the key "version".',
 		);
 	}
 }

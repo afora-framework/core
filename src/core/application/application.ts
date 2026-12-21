@@ -114,7 +114,7 @@ import {
 	checkTracer,
 	type ITracer,
 } from "../tracing/tracing";
-import { useCaseOriginOf } from "../use-case/plugin";
+import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { responsePropertiesOf } from "../use-case/response";
 import {
 	type ApplicationReplacements,
@@ -1625,6 +1625,7 @@ function describeRegistry(
 				...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 				...(UseCase.access === undefined ? {} : { access: UseCase.access }),
 				...(UseCase.idempotent ? { idempotent: true } : {}),
+				...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 				input: fieldsDescriptionOf(UseCase.blueprint.properties, scope),
 				...(isBlueprintList(UseCase.response)
 					? {

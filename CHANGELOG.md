@@ -63,7 +63,8 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - The standard `update`, `delete` and `restore` of a versioned entity take an optional `version`: when another one is stored, nothing is written and the call is the `409` `RepositoryConcurrencyConflict` (#371). Every HTTP sink reads it from `If-Match` too. Calls without it do not change. See [The version a change expects](docs/std-use-cases.md#the-version-a-change-expects).
 - The problem of that conflict has the entity as stored now in `current`, masked, only for a caller who may reach it. `ContractProblem` has it too.
 - A successful answer whose only key is a versioned entity has its version as `ETag`.
-- `restore(entityOrId, { version })` of a repository restores only that version.
+- `restore(entityOrId, { version })` and `delete(entityOrId, { version })` of a repository change only that version. A hard delete passes it to `remove` of the provider as `expectedVersion`; the in-memory, Drizzle and DynamoDB providers remove only that version.
+- `describe()`, the served contracts and `contractOf` mark these use cases `versioned`; an `afora.json` contract takes `"versioned": true` with an input `version`.
 
 ## 27.2.0-beta.1 — 2026-12-19
 

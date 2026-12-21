@@ -1377,8 +1377,16 @@ async function cascadeOf(
 	}
 }
 
-/** Destroys `entity` and stores it so: hard or soft as the repository deletes. */
-async function deleteStored(self: Internal, entity: unknown): Promise<void> {
+/**
+ * Destroys `entity` and stores it so: hard or soft as the repository deletes.
+ * A hard delete with `expected` removes only the row stored at that version,
+ * on a provider that checks versions.
+ */
+async function deleteStored(
+	self: Internal,
+	entity: unknown,
+	expected?: number,
+): Promise<void> {
 	const destroyable = entity as {
 		readonly isDeleted: boolean;
 		destroy(): void;
@@ -1387,12 +1395,21 @@ async function deleteStored(self: Internal, entity: unknown): Promise<void> {
 	if (stateOf(self).deletion === "soft") {
 		await writeEntity(self, entity, "delete");
 	} else {
-		await self.provider.remove(self.context, self.dataOf(entity).id as IdValue);
+		const id = self.dataOf(entity).id as IdValue;
+		if (
+			expected !== undefined &&
+			self.provider.capabilities?.versioning === true
+		) {
+			await self.provider.remove(self.context, id, {
+				expectedVersion: expected,
+			});
+		} else await self.provider.remove(self.context, id);
 	}
 }
 
-const remove = writeAction(async (self, target: unknown) => {
+const remove = writeAction(async (self, target: unknown, options: unknown) => {
 	const { context } = self;
+	const { version } = (options ?? {}) as { readonly version?: number };
 	let entity = target;
 	if (isIdValue(target)) {
 		const data = await rowToWrite(self, target);
@@ -1403,6 +1420,9 @@ const remove = writeAction(async (self, target: unknown) => {
 			});
 		}
 		entity = await self.hydrate(data);
+	}
+	if (version !== undefined) {
+		assertVersion(context.name, entity as object, version);
 	}
 	const data = ownDataOf(self, entity);
 	// Checked before `destroy`, which would change the entity for nothing.
@@ -1425,7 +1445,7 @@ const remove = writeAction(async (self, target: unknown) => {
 			for (const child of entities) await deleteStored(view, child);
 		}
 	}
-	await deleteStored(self, entity);
+	await deleteStored(self, entity, version);
 	// Their events go up with the entity deleted, after its own.
 	for (const { entities } of plan) {
 		for (const child of entities) moveEntityEvents(child, entity as object);

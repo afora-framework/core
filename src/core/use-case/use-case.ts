@@ -503,6 +503,7 @@ const CONTRACT_SETTINGS = [
 	"response",
 	"route",
 	"idempotent",
+	"versioned",
 	"description",
 	"tags",
 	"deprecated",

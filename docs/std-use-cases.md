@@ -489,13 +489,15 @@ The problem has the entity as stored now in `current`, so that a client can show
 }
 ```
 
-- **Who sees it.** The version is compared after the entity is found for the caller: the `access`, the tenant and the `owner` come first, and an entity that is not theirs is a `404`, as before. `current` is masked like any response. It is left out of a route that answers `204`, which gives the caller no entity. A transform of the output that hides keys of a response does not see it: hide them in the problem too.
+- **Who sees it.** The version is compared after the entity is found for the caller and after `before`: the `access`, the tenant, the `owner` and a `before` that refuses the call come first, and give their own answer whatever the version. An entity that is not theirs is a `404`, as before. `current` is masked like any response. It is left out of a route that answers `204`, which gives the caller no entity, and out of an operation whose `invoke` a transform of the output replaced, since that transform may hide keys of the response.
 - **`If-Match`.** It takes one version between quotes. `*` asks for no version. A weak tag (`W/"3"`) is read as its version, since a proxy that compresses an answer marks its `ETag` so. A list, or a tag that is no version, is a `400` `InvalidIfMatch`, and so is a header that differs from the `version` of the input. Other operations ignore the header.
 - **`ETag`.** A successful answer whose only key is a versioned entity has its version as `ETag`, also from a use case written by hand. An entity that holds another entity has none, since its version does not change with the other; read `version` from the body. afora does not answer `If-None-Match`.
 - **`412` instead.** A stale change is a `409`, as any other conflict. An output that prefers the status of HTTP says so: `statuses: { RepositoryConcurrencyConflict: 412 }`.
-- **Two at the same moment.** Two calls can both pass the comparison. The repository then lets one `update` write and gives the other a `409` without `current`. A hard `delete` does not compare again as it removes the row.
+- **Two at the same moment.** Two calls can both pass the comparison. The repository then lets one write and gives the other a `409` without `current`. A hard `delete` removes the row only at that version on the in-memory, Drizzle and DynamoDB providers; another provider may remove a row written in between, unless its `remove` reads `expectedVersion`.
 - **With a [key](idempotency.md).** A repeated call gets its stored answer before any version is compared. The version is part of what is compared with the first call.
 - **In a browser.** For another origin, the CORS middleware must allow the header `If-Match` and expose `ETag`.
+
+`describe()` marks these use cases `versioned: true`, and so do the contracts an output serves: a contract made from them by `contractOf` or by `afora client` keeps `versioned: true`, which says that the call takes the version also as `If-Match`.
 
 `client.<name>` of a [contract](use-cases.md#contracts) rejects with `ContractCallFailed`, whose `details.problem.current` is the entity, as JSON that was not checked. If the contract lists the exception in `errors`, that class is raised instead, without `current`.
 

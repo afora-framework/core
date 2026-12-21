@@ -875,7 +875,11 @@ function responsesOf(
 			}
 		: {};
 	const successHeaders: Obj = { ...idHeaders };
-	if (etagKeyOf(operation.response) !== undefined) {
+	// A route that sends its own ETag documents that one.
+	if (
+		etagKeyOf(operation.response) !== undefined &&
+		!Object.keys(route.headers).some((name) => name.toLowerCase() === "etag")
+	) {
 		successHeaders.ETag = {
 			description:
 				"The version of the entity, which If-Match takes to change it.",
@@ -1158,7 +1162,13 @@ export const openapi = sinkOf<OpenAPIDocument, OpenAPISinkOptions>({
 					: queryParametersOf(operation, input)),
 				...placed(route.requestHeaders, "header"),
 				...(operation.idempotent ? [IDEMPOTENCY_PARAMETER] : []),
-				...(operation.versioned ? [IF_MATCH_PARAMETER] : []),
+				// A route that reads If-Match into an input key documents it there.
+				...(operation.versioned &&
+				!Object.values(route.requestHeaders).some(
+					(name) => name.toLowerCase() === "if-match",
+				)
+					? [IF_MATCH_PARAMETER]
+					: []),
 				...placed(route.cookies, "cookie"),
 			];
 			const explicit = security?.operations?.[operation.id];
