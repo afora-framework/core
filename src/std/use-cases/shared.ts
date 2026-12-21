@@ -293,7 +293,10 @@ export function loadSteps(
  * and the step that compares it with the one of `item`, loaded and allowed
  * to the caller. Nothing for any other entity.
  */
-export function versionOf(target: UseCaseTargetInfo): {
+export function versionOf(
+	target: UseCaseTargetInfo,
+	useCase: string,
+): {
 	readonly input: Readonly<Record<string, BlueprintField>>;
 	readonly steps: readonly Step[];
 	readonly settings: Pick<UseCaseCompilation, "versioned">;
@@ -307,7 +310,7 @@ export function versionOf(target: UseCaseTargetInfo): {
 			{
 				run: "checkVersion",
 				fn: (entity: object, expected: number | undefined) =>
-					assertVersion(target.repositoryName, entity, expected, true),
+					assertVersion(target.repositoryName, entity, expected, useCase),
 				args: ["$item", "$input.version"],
 			},
 		],
@@ -477,9 +480,10 @@ export function entityUseCase(
 	const notFound = errorOf(target, options, "notFound", UseCaseEntityNotFound);
 	const hooked = hooksOf(target, options);
 	const body = steps({ owner, input: hooked.input });
-	const version = versioned ? versionOf(target) : undefined;
+	const meta = metaOf(target, options, verb);
+	const version = versioned ? versionOf(target, meta.name) : undefined;
 	return {
-		...metaOf(target, options, verb),
+		...meta,
 		...version?.settings,
 		blueprint: fields(() => ({ id: idOf(target), ...version?.input })),
 		response: fields(() => ({ [asOf(target, options)]: target.entity })),

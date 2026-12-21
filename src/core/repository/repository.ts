@@ -1453,6 +1453,14 @@ const remove = writeAction(async (self, target: unknown, options: unknown) => {
 	return entity;
 });
 
+/** The standard use case that asks a `restore` to keep the entity of its conflict. */
+function shownByOf(options: unknown): string | undefined {
+	const shownBy = (options as { readonly [ShowsCurrent]?: unknown })[
+		ShowsCurrent
+	];
+	return typeof shownBy === "string" ? shownBy : undefined;
+}
+
 const restore = writeAction(async (self, target: unknown, options: unknown) => {
 	const { context } = self;
 	const { version } = (options ?? {}) as { readonly version?: number };
@@ -1471,7 +1479,7 @@ const restore = writeAction(async (self, target: unknown, options: unknown) => {
 			context.name,
 			(await self.hydrate(data)) as object,
 			version,
-			(options as { readonly [ShowsCurrent]?: unknown })[ShowsCurrent] === true,
+			shownByOf(options),
 		);
 	}
 	if (data.deletedAt === undefined) return self.hydrate(data);

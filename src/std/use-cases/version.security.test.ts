@@ -81,16 +81,49 @@ function bankOf() {
 			return { ok: true };
 		}
 	}
+	class Relay extends useCaseOf({
+		name: "Relay",
+		blueprint: blueprintOf((ctx) => ({
+			to: ctx.string,
+			version: ctx.integer,
+			rethrow: ctx.string,
+		})),
+		response: blueprintOf((ctx) => ({ ok: ctx.boolean })),
+		context: Context,
+		dependencies: { UpdateAccount },
+	}) {
+		override async execute() {
+			const { UpdateAccount } = this.dependencies as never as {
+				UpdateAccount(input: unknown): Promise<unknown>;
+			};
+			try {
+				await UpdateAccount({
+					id: this.input.to,
+					balance: 1,
+					version: this.input.version,
+				});
+			} catch (error) {
+				const caught = error as { cause: unknown; origin: unknown };
+				throw this.input.rethrow === "cause" ? caught.cause : caught.origin;
+			}
+			return { ok: true };
+		}
+	}
 	const Bank = commandOf({
 		name: "Bank",
 		context: Context,
-		useCases: { transfer: Transfer, close: Close, update: UpdateAccount },
+		useCases: {
+			transfer: Transfer,
+			close: Close,
+			relay: Relay,
+			update: UpdateAccount,
+		},
 	});
 	const app = applicationOf({
 		name: "bank",
 		entities: { Account },
 		repositories: { Accounts },
-		useCases: { Transfer, Close, UpdateAccount },
+		useCases: { Transfer, Close, Relay, UpdateAccount },
 		commands: { Bank },
 		outputs: { Api: outputOf({ name: "Api", commands: [Bank] }) },
 	}) as never as {
@@ -154,6 +187,20 @@ describe("SEC-73: a stale version gives the entity only for the operation's own 
 		const theirs = await add("bob", "BOB-PRIVATE");
 		for (const restore of [false, true]) {
 			const answer = await send("close", { id: theirs, version: 9, restore });
+			expect([answer.status, answer.body.title]).toEqual([
+				409,
+				"RepositoryConcurrencyConflict",
+			]);
+			expect(answer.body.current).toBeUndefined();
+			expect(JSON.stringify(answer.body)).not.toContain("BOB-PRIVATE");
+		}
+	});
+
+	test("SEC-73: a use case that rethrows the cause or the origin of a dependency's conflict gives a 409 without it", async () => {
+		const { send, add } = bankOf();
+		const theirs = await add("bob", "BOB-PRIVATE");
+		for (const rethrow of ["cause", "origin"]) {
+			const answer = await send("relay", { to: theirs, version: 9, rethrow });
 			expect([answer.status, answer.body.title]).toEqual([
 				409,
 				"RepositoryConcurrencyConflict",
