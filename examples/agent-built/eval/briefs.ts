@@ -40,7 +40,7 @@ export const BRIEF_VERSIONS = Object.keys(BRIEFS).map(
 /** The entry of a version of the brief. */
 export const briefEntry = (version: BriefVersion): Brief => BRIEFS[version];
 
-/** The versions, as a message names them: `1, 2 or 3`. */
+/** The versions, as a message names them: `1, 2, 3 or 4`. */
 export const BRIEFS_TEXT = new Intl.ListFormat("en-GB", {
 	type: "disjunction",
 }).format(BRIEF_VERSIONS.map(String));
