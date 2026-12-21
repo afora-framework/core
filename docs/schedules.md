@@ -116,6 +116,10 @@ A tick is not enqueued again after its delivery is removed: a delivery is kept f
 
 A tick does not wait for the one before it. When a run may take longer than the time between two ticks, put the job in a [queue](jobs.md#queues) of its own with `concurrency: 1`, which holds for each process.
 
+### What you can see
+
+The log line and the span of each attempt name the schedule (`schedule`, `afora.delivery.schedule`), and a tick that could not be stored is logged as `delivery-drain-failed` with its schedule; the next pass tries it again. See [Logging](logging.md#what-afora-logs) and [Tracing](tracing.md#spans-and-attributes). A run asked for with `run()` is a job like any other, and names none.
+
 ## Running one now
 
 `app.schedules.<name>.run()` enqueues the job of a schedule with its input, whatever the clock says, for a route of your staff, a script or a test. It gives `{ id, stored }`, and two calls are two runs:
@@ -133,6 +137,10 @@ Nobody: a schedule has no user, and neither has its job. The `context` is the on
 ## Several applications
 
 `extends` inherits schedules, and two with one name throw `ApplicationConflict`. `app.with` and `testApplicationOf` keep them. `app.describe()` gives them as they are declared, and so does the `afora_project` tool of [`@afora/mcp`](../packages/mcp/README.md).
+
+An application that extends another and has a `provider` or a `delivery` of its own stores its ticks apart, so **the inherited schedules run once in each** when both deliver. Run the deliveries of only one of them, unless they share a store.
+
+Two applications that do not extend one another need [a deliveries table each](deliveries.md#where-they-are-stored).
 
 Renaming a schedule changes the key of its ticks: one that ran in the last hour under the old name runs once more under the new one.
 

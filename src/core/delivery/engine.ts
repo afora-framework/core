@@ -4,7 +4,7 @@ import { Exception, errorMessageOf } from "../exception/exception";
 import { clock, elapsed, type LogLevel, writeLog } from "../logger/logger";
 import { RepositoryEntityNotFound } from "../repository/exceptions";
 import { endSpan, failSpan, runInSpan, startSpan } from "../tracing/tracing";
-import { TICK_KEY } from "./cron";
+import { scheduleOf } from "./cron";
 import { InvalidDeliveryRequest } from "./engine-exceptions";
 import { DeliveryRejected } from "./exceptions";
 import { deliveryReaderOf, type UnreadableDelivery } from "./read";
@@ -236,26 +236,29 @@ export function deliveryEngineOf(
 		row: DeliveryRow,
 		started: number,
 		more: Readonly<Record<string, unknown>> = {},
-	) =>
+	) => {
+		const schedule = scheduleOf(row);
 		writeLog(logger, level, event, {
 			id: row.id,
 			kind: row.kind,
 			queue: row.queue,
 			target: row.target,
+			...(schedule === undefined ? {} : { schedule }),
 			attempt: row.attempts,
 			ms: elapsed(started),
 			...more,
 		});
+	};
 	const storeFailed = (
 		pass: Pass,
 		queue: string,
 		error: unknown,
-		id?: string,
+		of: { readonly id?: string; readonly schedule?: string } = {},
 	) => {
 		pass.failures.push(error);
 		writeLog(logger, "error", "delivery-drain-failed", {
 			queue,
-			...(id === undefined ? {} : { id }),
+			...of,
 			error: errorTextOf(error),
 		});
 	};
@@ -335,7 +338,7 @@ export function deliveryEngineOf(
 			const id = row.next as string;
 			if (await reader.isUnreadable(id, error)) {
 				reportUnreadable(row.queue, "held", { error, id });
-			} else storeFailed(pass, row.queue, error, id);
+			} else storeFailed(pass, row.queue, error, { id });
 			return false;
 		}
 	};
@@ -431,7 +434,7 @@ export function deliveryEngineOf(
 	const handle = async (
 		target: DeliveryTarget,
 		message: DeliveryMessage,
-		queue: string,
+		{ queue, schedule }: { queue: string; schedule: string | undefined },
 	): Promise<void> => {
 		const run = async () => target.handle(message);
 		const span =
@@ -444,6 +447,9 @@ export function deliveryEngineOf(
 							"afora.delivery.kind": message.kind,
 							"afora.delivery.target": message.target,
 							"afora.delivery.queue": queue,
+							...(schedule === undefined
+								? {}
+								: { "afora.delivery.schedule": schedule }),
 							"afora.delivery.attempt": message.attempt,
 						},
 						undefined,
@@ -456,6 +462,17 @@ export function deliveryEngineOf(
 		} catch (error) {
 			failSpan(span, error, ExceptionLayers.Event);
 			throw error;
+		}
+	};
+
+	/** Runs `beforeDrain`, telling each of its failures; does not reject. */
+	const runBefore = async (pass: Pass, queue: string): Promise<void> => {
+		try {
+			await settings.beforeDrain?.(pass.now, (error, schedule) =>
+				storeFailed(pass, queue, error, { schedule }),
+			);
+		} catch (error) {
+			storeFailed(pass, queue, error);
 		}
 	};
 
@@ -480,7 +497,7 @@ export function deliveryEngineOf(
 					maxAttempts: target.maxAttempts,
 					createdAt: row.createdAt,
 				},
-				row.queue,
+				{ queue: row.queue, schedule: scheduleOf(row) },
 			);
 		} catch (error) {
 			failure = { error };
@@ -550,7 +567,7 @@ export function deliveryEngineOf(
 				} catch (error) {
 					places.release();
 					refused.set(row.id, currentTime() + REFUSED_DELAY);
-					storeFailed(pass, queue, error, row.id);
+					storeFailed(pass, queue, error, { id: row.id });
 					// A store that refuses them all is down: no use going on.
 					if (++failed === BATCH) {
 						pass.report.more = true;
@@ -566,7 +583,9 @@ export function deliveryEngineOf(
 				held.set(row.id, claimed);
 				track(
 					deliver(pass, claimed)
-						.catch((error: unknown) => storeFailed(pass, queue, error, row.id))
+						.catch((error: unknown) =>
+							storeFailed(pass, queue, error, { id: row.id }),
+						)
 						.finally(() => {
 							held.delete(row.id);
 							places.release();
@@ -642,7 +661,7 @@ export function deliveryEngineOf(
 					moved++;
 				} catch (error) {
 					// Unless another worker removed it.
-					if (!isStale(error)) storeFailed(pass, queue, error, row.id);
+					if (!isStale(error)) storeFailed(pass, queue, error, { id: row.id });
 				}
 			}
 			if (rows.length < count) return;
@@ -706,11 +725,7 @@ export function deliveryEngineOf(
 				);
 			}
 			const work = (async () => {
-				try {
-					await settings.beforeDrain?.(pass.now);
-				} catch (error) {
-					storeFailed(pass, names.join(", "), error);
-				}
+				await runBefore(pass, names.join(", "));
 				await Promise.all(
 					names.map((queue) =>
 						drainQueue(pass, queue).catch((error: unknown) =>
@@ -744,9 +759,7 @@ export function deliveryEngineOf(
 				tick: async () => {
 					const pass = passOf(halted);
 					// Tracked, so that a stop waits for what it stores.
-					const before = (async () => settings.beforeDrain?.(pass.now))().catch(
-						(error: unknown) => storeFailed(pass, names.join(", "), error),
-					);
+					const before = runBefore(pass, names.join(", "));
 					track(before, active);
 					await before;
 					const cleans = pass.now - cleaned >= CLEAN_EVERY;
@@ -814,7 +827,7 @@ export function deliveryEngineOf(
 			// The next pass removes it, which frees its key; that of a tick stays
 			// taken, or the schedule would store the tick again.
 			row.change.dueAt(
-				row.key?.startsWith(TICK_KEY) ? removableAt() : iso(currentTime()),
+				scheduleOf(row) === undefined ? iso(currentTime()) : removableAt(),
 			);
 			await repository.update(row);
 		},
