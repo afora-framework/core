@@ -307,7 +307,7 @@ export function versionOf(target: UseCaseTargetInfo): {
 			{
 				run: "checkVersion",
 				fn: (entity: object, expected: number | undefined) =>
-					assertVersion(target.repositoryName, entity, expected),
+					assertVersion(target.repositoryName, entity, expected, true),
 				args: ["$item", "$input.version"],
 			},
 		],

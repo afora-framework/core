@@ -5,6 +5,7 @@ import {
 	generatesIds,
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
+import { ShowsCurrent } from "../../core/repository/current";
 import { planQuery } from "../../core/repository/plan";
 import { inspectRepository } from "../../core/repository/state";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
@@ -626,11 +627,14 @@ function restoreVersion(
 	}: { readonly dependencies: Readonly<Record<string, unknown>> },
 ): unknown {
 	const repository = dependencies.repository as {
-		restore(id: unknown, options?: { readonly version: number }): unknown;
+		restore(
+			id: unknown,
+			options?: { readonly version: number; readonly [ShowsCurrent]?: true },
+		): unknown;
 	};
 	return version === undefined
 		? repository.restore(id)
-		: repository.restore(id, { version });
+		: repository.restore(id, { version, [ShowsCurrent]: true });
 }
 
 /** Brings back a soft-deleted entity. */

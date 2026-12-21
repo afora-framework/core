@@ -28,8 +28,9 @@ export const replacedInvoke = new WeakSet<object>();
  * An internal exception (`InvalidUseCaseResponse`, `InvalidUseCaseStep`, ...)
  * is masked and has no `issues` at any status, even one `statuses` chose,
  * unless `debug` is set. `current` is the stored entity, masked, when the
- * call expected another version of it, unless a transform replaced the
- * `invoke` of `operation`.
+ * standard update, delete or restore the operation invokes expected another
+ * version of it (not one of its dependencies, nor a repository call written
+ * by hand), unless a transform replaced the `invoke` of `operation`.
  */
 export function problemOf(error: unknown, options: ProblemOptions): Problem {
 	const { status, debug = false, statuses, operation } = options;
@@ -54,7 +55,7 @@ export function problemOf(error: unknown, options: ProblemOptions): Problem {
 		status < 500 &&
 		options.current !== false &&
 		!(operation && replacedInvoke.has(operation))
-			? currentOf(raised)
+			? currentOf(exception, raised)
 			: undefined;
 	return {
 		type: `urn:afora:exception:${title}`,

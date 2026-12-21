@@ -46,7 +46,7 @@ import {
 	ScopeKey,
 	scopedProvider,
 } from "../use-case/scope";
-import { assertVersion } from "./current";
+import { assertVersion, ShowsCurrent } from "./current";
 import { decodeCursor, encodeCursor } from "./cursor";
 import {
 	InvalidRepositoryDeclaration,
@@ -1467,7 +1467,12 @@ const restore = writeAction(async (self, target: unknown, options: unknown) => {
 		});
 	}
 	if (version !== undefined) {
-		assertVersion(context.name, (await self.hydrate(data)) as object, version);
+		assertVersion(
+			context.name,
+			(await self.hydrate(data)) as object,
+			version,
+			(options as { readonly [ShowsCurrent]?: unknown })[ShowsCurrent] === true,
+		);
 	}
 	if (data.deletedAt === undefined) return self.hydrate(data);
 	// Written back in the current shape, as any write is.
