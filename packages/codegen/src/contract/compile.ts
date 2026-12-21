@@ -424,23 +424,32 @@ function untoldKeys(operation: Operation, useCase: Json): string[] {
 	if (!entity) return [];
 	const keys = keysOf(useCase);
 	const generic = typeof useCase.generic === "string";
-	const named = (shape?: ContractShape): string[] =>
+	/** The keys of a shape, each with the key it is under at the top. */
+	const named = (
+		shape?: ContractShape,
+		top?: string,
+	): { name: string; top: string }[] =>
 		(shape?.fields ?? []).flatMap(({ name, type }) => [
-			name,
+			{ name, top: top ?? name },
 			...(type && "fields" in type
-				? named({ fields: type.fields, list: false })
+				? named({ fields: type.fields, list: false }, top ?? name)
 				: []),
 		]);
-	// A standard use case takes what the entity declares.
-	const taken = (name: string): boolean =>
-		keys.has(name) ||
-		(generic && (entity.fields.has(name) || /^(email|password)$/.test(name)));
-	const body = named(route.body).filter(
-		(name) => !taken(name) && name !== "id",
-	);
-	const answer = named(route.answer).filter(
-		(name) => !keys.has(name) && !(generic && entity.fields.has(name)),
-	);
+	// A standard use case takes what the entity declares, an object with all its keys.
+	const declared = (name: string): boolean =>
+		generic && (entity.fields.has(name) || /^(email|password)$/.test(name));
+	const taken = ({ name, top }: { name: string; top: string }): boolean =>
+		keys.has(name) || declared(top);
+	const body = named(route.body)
+		.filter((key) => !taken(key) && key.name !== "id")
+		.map(({ name }) => name);
+	// A password is masked: never given in an answer.
+	const answer = named(route.answer)
+		.filter(
+			({ name, top }) =>
+				!keys.has(name) && !(generic && entity.fields.has(top)),
+		)
+		.map(({ name }) => name);
 	const shape = route.answer?.name;
 	return [
 		...(body.length > 0 ? [`${body.join(", ")} of its body is not taken`] : []),

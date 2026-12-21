@@ -256,6 +256,42 @@ describe("--context contract (#467)", () => {
 		}
 	});
 
+	test("the docs read through lean say nothing of afora_from_contract or its drafts (#467)", async () => {
+		const dir = join(TMP, "test-contract-docs");
+		made.push(dir);
+		await mkdir(dir, { recursive: true });
+		const real = await connectMcp(dir);
+		const mcp = withoutContract(real);
+		// What names the tool, its section, or a key only a draft takes.
+		const TRACE =
+			/from_contract|HTTP contract|route table|upserts|collisions|`replace`|`answers`|\{ ?draft|"draft":|`draft`/i;
+		try {
+			for (const args of [
+				{ name: "agent-guide" },
+				{ name: "building-with-an-agent" },
+				{ name: "cli" },
+				{ search: "contract" },
+				{ search: "draft" },
+			]) {
+				const { text } = await mcp.callTool("afora_docs", args);
+				expect(text).not.toMatch(TRACE);
+				// The real server has it: the filter is what hides it.
+				if ("name" in args) {
+					expect((await real.callTool("afora_docs", args)).text).toMatch(TRACE);
+				}
+			}
+			const cli = (await mcp.callTool("afora_docs", { name: "cli" })).text;
+			// The rest of a page stays, a row about another tool with it.
+			expect(cli).toContain("| `afora_spec_upsert`");
+			const unknown = await mcp.callTool("afora_spec_upsert", {
+				draft: "00000000",
+			});
+			expect(unknown.text).not.toMatch(TRACE);
+		} finally {
+			await mcp.close();
+		}
+	});
+
 	test("run.json says whether a run called afora_from_contract (#467)", async () => {
 		const dir = join(TMP, "test-contract-called");
 		made.push(dir);

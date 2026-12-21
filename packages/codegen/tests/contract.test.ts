@@ -819,6 +819,12 @@ HEAD /rooms`;
 				),
 			).toBeUndefined();
 		}
+		// A secret inside an object masks the object, whose keys are all still taken.
+		const { left } = compiled(
+			"POST /patients token { name, card: { number, cvv, holder } } -> 201 { patient }",
+			[/yes/],
+		);
+		expect(left).toEqual([]);
 		expect(
 			question(
 				`POST /lodges token { name, wifi: { network, password } } -> 201 { lodge }`,

@@ -37,14 +37,91 @@ export const CONTRACT_TOOL = "afora_from_contract";
 /** The keys of afora_spec_upsert that only a draft of it takes. */
 const DRAFT_KEYS = ["draft", "answers", "upserts", "replace"];
 
-/** A text of the server without what it says of the tool: a sentence that names it is left out. */
-export const withoutContractText = (text: string): string =>
-	text
-		.replace(/, or writes the `draft` of afora_from_contract/g, "")
-		.replace(
-			/From a brief with HTTP routes, call afora_from_contract with them\. Else read/g,
-			"Read",
-		);
+/** What names the tool, its drafts or the keys only a draft takes. */
+const NAMES_IT =
+	/afora_from_contract|HTTP contract|route table|\{ ?draft\b|`draft`|"draft":|\bdrafts\b|\b(?:the|this|a) draft\b(?! `?spec)|`(?:answers|upserts|replace|collisions)`/i;
+
+/** A heading of a section about the tool: the whole section goes. */
+const SECTION = /^(#+)\s+.*(?:HTTP contract|route table)/i;
+
+/** A line without its sentences that name the tool; `undefined` when nothing else is left. */
+function lineWithout(line: string): string | undefined {
+	if (!NAMES_IT.test(line)) return line;
+	const cells = line.trim().startsWith("|")
+		? line.split(/(?<!\\)\|/)
+		: undefined;
+	// A row about the tool (named before its last cell) goes; in another, only the sentences.
+	if (cells?.slice(1, -2).some((cell) => NAMES_IT.test(cell))) {
+		return undefined;
+	}
+	if (!cells && /^\s*(?:[-*+]|\d+[.)])\s/.test(line)) return undefined;
+	const kept = (cells ?? [line])
+		.map((part) =>
+			part
+				.split(/(?<=[.;])\s+/)
+				.filter((sentence) => !NAMES_IT.test(sentence))
+				.join(" "),
+		)
+		.join("|");
+	return /[\p{L}\p{N}]/u.test(kept) ? kept : undefined;
+}
+
+/** A text of the server without what it says of the tool: its sections, its rows and its sentences. */
+export function withoutContractText(text: string): string {
+	try {
+		const parsed: unknown = JSON.parse(text);
+		if (parsed !== null && typeof parsed === "object") {
+			return JSON.stringify(withoutContractValue(parsed));
+		}
+	} catch {}
+	const kept: string[] = [];
+	let section: number | undefined;
+	for (const line of text.split("\n")) {
+		const heading = /^(#+)\s/.exec(line)?.[1]?.length;
+		if (section !== undefined && heading !== undefined && heading <= section) {
+			section = undefined;
+		}
+		if (section !== undefined) continue;
+		if (heading !== undefined && SECTION.test(line)) {
+			section = heading;
+			continue;
+		}
+		const left = lineWithout(line);
+		if (left !== undefined) kept.push(left);
+	}
+	return kept.join("\n");
+}
+
+/** A result of the server as JSON, each of its texts without the tool; a search drops the pages left with no line. */
+function withoutContractValue(value: unknown): unknown {
+	if (typeof value === "string") return withoutContractText(value);
+	if (Array.isArray(value)) {
+		return value
+			.map(withoutContractValue)
+			.filter(
+				(item) =>
+					!(typeof item === "string" && item.trim() === "") &&
+					!(
+						item !== null &&
+						typeof item === "object" &&
+						Array.isArray((item as { lines?: unknown }).lines) &&
+						(item as { lines: unknown[] }).lines.length === 0
+					),
+			);
+	}
+	if (value !== null && typeof value === "object") {
+		const entries = Object.entries(value).map(([key, inner]) => [
+			key,
+			withoutContractValue(inner),
+		]);
+		const object = Object.fromEntries(entries) as Record<string, unknown>;
+		if (Array.isArray(object.lines) && typeof object.matches === "number") {
+			object.matches = object.lines.length;
+		}
+		return object;
+	}
+	return value;
+}
 
 /**
  * The server as the contexts before #467 knew it: no afora_from_contract, in
