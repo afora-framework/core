@@ -309,7 +309,39 @@ describe("--context contract (#467)", () => {
 			const { file } = BRIEFS[version as BriefVersion];
 			expect(await Bun.file(join(import.meta.dir, file)).exists()).toBe(true);
 		}
-		expect(BRIEFS_TEXT).toBe("1, 2 or 3");
+		expect(BRIEFS_TEXT).toBe("1, 2, 3 or 4");
 		expect(() => planOf(["--briefs", "99"], {})).toThrow(BRIEFS_TEXT);
 	});
+});
+
+describe("brief 4, the held-out brief, in the contract context (#467)", () => {
+	test("its route table is the lines of its table, and a contract run is planned for it", async () => {
+		const brief = await briefText(4);
+		const table = tableOf(brief);
+		expect(table.split("\n").every((line) => line.startsWith("|"))).toBe(true);
+		expect(table).toContain("/api/jars/{jarId}/withdrawals");
+		const plan = planOf(
+			["--briefs", "4", "--context", "contract", "--sides", "afora"],
+			{},
+		);
+		expect(plan.briefs).toEqual([4]);
+	});
+
+	// Not tuned to the brief: what the compiler makes of its table is a result.
+	test("the compiler's reading of its table is recorded, not asserted to pass", async () => {
+		const table = tableOf(await briefText(4));
+		const { draft, written } = await build("held-out", table, {});
+		const asked = (draft.questions ?? []).map(
+			({ id, ask }: { id: string; ask: string }) => `${id}: ${ask}`,
+		);
+		console.log(
+			"held-out contract: questions",
+			JSON.stringify(asked),
+			"left",
+			JSON.stringify(draft.left),
+			"written",
+			written.slice(0, 600),
+		);
+		expect(typeof draft.draft).toBe("string");
+	}, 60_000);
 });
