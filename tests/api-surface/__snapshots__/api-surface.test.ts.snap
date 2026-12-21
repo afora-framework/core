@@ -2984,9 +2984,6 @@ exports[`client entry (contract) 1`] = `
   "(internal) ClientCall": [
     "export type ClientCall<Contract extends AnyContract> = object extends ContractInput<Contract> ? (input?: ContractInput<Contract>, options?: ClientCallOptions) => Promise<ClientResult<Contract>> : (input: ContractInput<Contract>, options?: ClientCallOptions) => Promise<ClientResult<Contract>>;",
   ],
-  "(internal) ClientCallOptions": [
-    "export interface ClientCallOptions { readonly signal?: AbortSignal; readonly idempotencyKey?: string; }",
-  ],
   "(internal) ClientResult": [
     "export type ClientResult<Contract extends AnyContract> = Contract["route"] extends { readonly status: 204; } ? undefined : WithoutCookies<ContractResponse<Contract>, CookieKeysOf<Contract>>;",
   ],
@@ -3383,6 +3380,9 @@ exports[`client entry (contract) 1`] = `
   ],
   "AnyParsable": [
     "export interface AnyParsable { readonly "~standard": StandardSchemaV1.Props<unknown, unknown>; safeParse(value: unknown): ParseResult<unknown>; }",
+  ],
+  "ClientCallOptions": [
+    "export interface ClientCallOptions { readonly signal?: AbortSignal; readonly idempotencyKey?: string; }",
   ],
   "ClientOf": [
     "export type ClientOf<Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>> = { readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]>; };",

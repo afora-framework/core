@@ -5182,7 +5182,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 45 exports.
+Tier: stable. 46 exports.
 
 ### AnyContract
 
@@ -5198,6 +5198,13 @@ Anything that parses a value the same two ways: a blueprint, a list, a
 variant (optional or not), or a record class. `safeParse` and
 `~standard.validate` give the same result, never throw for an invalid value,
 and report issue paths from the value itself (a list starts at the index).
+
+### ClientCallOptions
+
+*interface* · tier: stable · `import type { ClientCallOptions } from "@afora/core/client"`
+
+The options of a call of a client made by `clientOf` (and of a remote
+service): the second argument of each of its functions.
 
 ### ClientOf
 
