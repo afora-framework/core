@@ -59,6 +59,7 @@ interface ProjectFacts {
 	readonly useCases: Readonly<Record<string, UseCaseFacts>>;
 	/** Command name -> operation name -> use case name. */
 	readonly commands: Readonly<Record<string, Readonly<Record<string, string>>>>;
+	readonly subscriptions: readonly SubscriptionView[];
 	readonly outputs: Readonly<
 		Record<
 			string,
@@ -76,6 +77,16 @@ interface ProjectFacts {
 			}
 		>
 	>;
+}
+
+/** An operation that runs when an event is raised, as `subscriptions` declares it. */
+interface SubscriptionView {
+	readonly name: string;
+	readonly on: string;
+	readonly run: string;
+	readonly input?: Json;
+	readonly context?: Json;
+	readonly queue?: string;
 }
 
 /** One operation as an output serves it. */
@@ -162,6 +173,8 @@ export interface ProjectView {
 		readonly hooks?: true;
 		readonly routes: readonly RouteView[];
 	}[];
+	/** The operations that run when an event is raised; left out when there are none. */
+	readonly subscriptions?: readonly SubscriptionView[];
 	/** What deserves a look: operations that are open, or closed for lack of an authenticator. */
 	readonly notes: readonly string[];
 	/** What the core has that the project does not use (see `AdviceView`); `[]` when nothing. */
@@ -257,6 +270,32 @@ function scopeViewOf(
 		typeof scope.context === "string"
 		? { scope: { key: scope.key, context: scope.context } }
 		: {};
+}
+
+/** The `subscriptions` of a spec or of a description, without what says nothing. */
+function subscriptionViewsOf(value: unknown): SubscriptionView[] {
+	return Object.entries(isObject(value) ? value : {}).flatMap(
+		([name, subscription]) => {
+			if (!isObject(subscription)) return [];
+			const { on, run, input, context, queue } = subscription;
+			const filled = (key: string, mapping: unknown) =>
+				isObject(mapping) && Object.keys(mapping).length > 0
+					? { [key]: mapping }
+					: {};
+			return [
+				{
+					name,
+					on: String(on),
+					run: String(run),
+					...filled("input", input),
+					...filled("context", context),
+					...(typeof queue === "string" && queue !== "default"
+						? { queue }
+						: {}),
+				},
+			];
+		},
+	);
 }
 
 /** The repository actions that list: they read many rows. */
@@ -475,6 +514,9 @@ function viewOf(facts: ProjectFacts): ProjectView {
 		...facts.jobViews,
 		operations,
 		outputs,
+		...(facts.subscriptions.length > 0
+			? { subscriptions: facts.subscriptions }
+			: {}),
 		notes,
 		advice: adviceOf(facts),
 	};
@@ -611,6 +653,7 @@ export function projectViewOfSpec(
 		repositories: collection("repositories") as Record<string, Json>,
 		useCases,
 		commands,
+		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
 		jobViews: jobViewsOf(source),
 	});
@@ -800,6 +843,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 		repositories,
 		useCases,
 		commands,
+		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
 		jobViews: jobViewsOf(source),
 	});
@@ -832,14 +876,16 @@ const shown = (value: unknown): string =>
  * each; empty when they agree. Compared: which entities, repositories (and
  * their actions and scope), queues, jobs and schedules, operations and outputs exist, how each operation is
  * implemented, the route and the access it declares, the route each
- * output serves it at, and the id strategy of each entity. Fields are not compared: a plugin adds keys the spec
+ * output serves it at, the subscriptions and the id strategy of each entity. Fields are not compared: a plugin adds keys the spec
  * does not list. What a spec inherits with `extends` is in the application
- * only, so with `inherits` those are not reported as missing from the file.
+ * only, so with `inherits` those are not reported as missing from the file;
+ * neither are the names in `generated`, which the file says another way.
  */
 export function projectDifferences(
 	application: ProjectView,
 	file: ProjectView,
 	inherits = false,
+	generated: readonly string[] = [],
 ): string[] {
 	const differences: string[] = [];
 	const names = <Item extends { readonly name: string }>(
@@ -853,7 +899,7 @@ export function projectDifferences(
 		for (const item of inApp) {
 			const other = fileNames.get(item.name);
 			if (other) both.push([item, other]);
-			else if (!inherits) {
+			else if (!inherits && !generated.includes(item.name)) {
 				differences.push(
 					`The ${kind} "${item.name}" is in the application and not in afora.json.`,
 				);
@@ -902,8 +948,9 @@ export function projectDifferences(
 		["queue", "queues"],
 		["job", "jobs"],
 		["schedule", "schedules"],
+		["subscription", "subscriptions"],
 	] as const) {
-		for (const [inApp, inFile] of names(
+		for (const [inApp, inFile] of names<{ readonly name: string }>(
 			kind,
 			application[key] ?? [],
 			file[key] ?? [],

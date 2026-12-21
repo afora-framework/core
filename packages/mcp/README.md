@@ -71,9 +71,10 @@ The descriptions an agent sees are short, since they go with every request; this
   - `services` (`{ name: { import } }`, the factory of each service, run once per call). A use case dependency can also be `"Logger"`, `"CurrentDelivery"`, a job (`"jobs.<name>"`) or a key of `services`;
   - `log` (`{ level?, providers: ["json" | "console" | { import }] }`);
   - `publishers` (`{ key: { import } }`), where event policies such as `publishEvents` publish;
-  - `delivery` (`{ provider?, retention?, queues? }`, experimental), where `outboxEvents` and jobs are stored;
+  - `delivery` (`{ provider?, retention?, queues? }`, experimental), where `outboxEvents`, the events of `subscriptions` and jobs are stored;
   - `queues` (`{ name: { concurrency? } }`) and `jobs` (`{ name: { run, queue?, maxAttempts?, lease?, backoff?, context? } }`), experimental: use cases that run later, which the step `enqueue` asks for;
-  - `schedules` (`{ name: { job, every? | cron?, input? } }`), experimental: when a job is enqueued by itself.
+  - `schedules` (`{ name: { job, every? | cron?, input? } }`), experimental: when a job is enqueued by itself;
+  - `subscriptions` (`{ name: { on, run, input?, context?, queue? } }`, experimental), the operations that run when an event is raised.
 - **`generate: true`** on `afora_spec_upsert` or `afora_spec_write`: when the spec is written, the code is generated in the same call, as `afora_generate` with no arguments does, and its result comes back as `generation` (`{ skipped }` when nothing was written; `{ generated: false, error }` when the spec was written and the generation failed), with a `receipt` beside it. Without it, the result is what it was.
 - **`receipt`.** What the spec just written declares, so nothing has to be read again to confirm it, and the next step:
   - `routes`: each operation an output serves, with its `method`, `path` and `status` (for an HTTP sink), its `access`, and the `owner` key when the standard use case takes `owner`; `output` too when the spec has several;

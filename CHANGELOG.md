@@ -27,12 +27,22 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - **`afora_catalog` with no arguments answers the names by section,** about 730 tokens where it was 6,100. `section: "all"` gives the whole catalog as before; `section`, `name` and `section: "index"` do not change, and `catalogIssues` and `replaced` still come with every answer (#466).
 - **`afora_docs` with `search` answers three pages,** with up to three sections and three excerpts of each, and names others in `more`: about 675 tokens for `owner` where it was 2,350. It no longer searches the changelog, which `name: "changelog"` still gives, and puts the long references after the pages about the term (#466).
 - **A spec may get a note it did not have.** `use_case_not_served` tells a use case that is in no command when every output lists its `commands`, unless others call it and it has no `route`: such an output serves only those, so nothing serves the use case. A note never makes a spec invalid (#466).
+- **`outboxEvents` stores the entity as it was written.** An event holds its entity as the repository call that collected the event left it, and no longer as it is when the use case ends: a change made after the write, which no store has, is not published. Two events of one call carry the same state. With a scoped repository, an event whose entity is no longer of the tenant of the call throws `TenantMismatch`, and the call rolls back. `publishEvents` and handlers, which run in memory after the call, still get the entity as it is then (#202).
 
 ### What an agent reads
 
 - The guide of the MCP server (`afora://spec/guide`) and the cards of `afora_docs` no longer show what a spec derives: the `actions` and `relations` of a repository, the commands with nothing of their own to say, the `commands` of an output that serves them, and the statuses of the exceptions. A command is still shown where it sets `transaction` or `events`. The guide says what to leave out, that an output which lists `commands` serves only those, and names a page only for what no card answers (#466).
 - `catalog()` lists `errors` among the `options` of each standard use case, which all of them take (#466).
 - A card fitted to the spec of a project adds to a repository that lists its `actions` the ones its steps call, and gives an exception the `status` it needs, unless an output already maps it (#466).
+
+### Subscriptions
+
+All of it is experimental, and the new types come from `@afora/core/experimental`.
+
+- `applicationOf({ subscriptions: { confirmOnPaid: { on: "Payment.paid", run: "Bookings.confirm", input, context, queue } } })` runs an operation when an event is raised (#202). The event is stored in the transaction of the command that raised it, and `app.deliveries` runs the operation, at least once, with the retries of any delivery. `input` and `context` take values of the entity, as the write that collected the event left it, as `"$event.<key>"`, so a scoped repository gets its tenant from the event. `extends` inherits subscriptions, and `app.describe()` gives them. See [Subscriptions](docs/subscriptions.md).
+- A subscription that cannot work is refused when the application is declared (#202): an unknown event key, entity, command or operation, a required key nobody gives, or given by a value the event may lack, a sensitive value, a missing `delivery`, a command that may raise the event without `transaction: true`, or operations of steps that always start one another. Two warnings are logged for an event its entity does not declare: `subscription-event-undeclared` on start and `subscription-not-atomic` when it is stored after the commit. `CommandEventFailed` has `details.subscriptions` when that fails.
+- `afora.json` has the top-level `subscriptions`, validated, generated, extracted back and drawn in the diagram of events (#202). New issue codes: `invalid_subscription`, `subscription_conflict`, `subscription_cycle`, `subscription_requires_transaction`, `unknown_event` and `unknown_operation`, and the warning `subscription_event_undeclared`. See [Subscriptions in afora.json](docs/afora-json.md#subscriptions).
+- `afora_project` gives the subscriptions and compares them in `drift`, which no longer reports the repository and the entity that `delivery` generates as missing from `afora.json` (#202).
 
 ### Access per tenant
 

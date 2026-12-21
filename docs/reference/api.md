@@ -449,7 +449,8 @@ Called when an event fails with the `"after-commit"` policy; the next event stil
 
 An event handler failed after the call succeeded (and, with a
 transaction, committed). `handled` events ran before the failure and
-`remaining` events after it were not handled.
+`remaining` events after it were not handled. With `subscriptions`, what
+failed is storing the event for them: they will not run for this call.
 
 ### CommandEventHandler
 
@@ -6621,7 +6622,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 75 exports.
+Tier: experimental (may change in any release). 77 exports.
 
 ### CommandTransactionInfo
 
@@ -7017,6 +7018,18 @@ a token says of the entity. JSON, so it lives in an `afora.json`: the
 secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
 Experimental: it may change in any release.
 
+### SubscriptionDescription
+
+*interface* · tier: experimental · `import type { SubscriptionDescription } from "@afora/core/experimental"`
+
+How `describe` gives one of the `subscriptions` of an application.
+
+### SubscriptionSettings
+
+*interface* · tier: experimental · `import type { SubscriptionSettings } from "@afora/core/experimental"`
+
+One of the `subscriptions` of an application.
+
 ### UseCaseOriginInfo
 
 *interface* · tier: experimental · `import type { UseCaseOriginInfo } from "@afora/core/experimental"`
@@ -7095,7 +7108,8 @@ the deliveries of the application to publish later:
 
 Each event is one delivery, written before the commit: a call that rolls
 back leaves none, and one that commits cannot lose them. The publisher gets
-what `publishEvents` gives it, and the id of the delivery, at least once.
+what `publishEvents` gives it, and the id of the delivery, at least once;
+the entity is as the repository call that collected the event left it.
 The events of one call keep their order. The command needs
 `transaction: true`, and the application a `delivery` whose repository has
 the provider of the others. After the commit each event runs its own

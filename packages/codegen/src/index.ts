@@ -130,6 +130,7 @@ export type {
 	StageCatalogEntry,
 	StepSpec,
 	StepValueSpec,
+	SubscriptionSpec,
 	TypeField,
 	UseCaseImplementationSpec,
 	UseCaseSpec,

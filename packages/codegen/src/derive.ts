@@ -23,6 +23,7 @@ import {
 	type SpecIssue,
 } from "./spec/types";
 import { warningsOf } from "./spec-warnings";
+import { runBySubscriptions } from "./subscriptions";
 import { isContractUseCase, isGeneric } from "./use-case";
 
 type Json = Record<string, unknown>;
@@ -623,8 +624,25 @@ function deriveCommands(
 	const listed = new Set(
 		outputs.flatMap(({ spec }) => stringsOf(spec.commands)),
 	);
-	for (const { name } of declsOf(before, "command").filter(isOwn)) {
+	const subscribed = runBySubscriptions(before, draft.spec);
+	for (const { name, spec } of declsOf(before, "command").filter(isOwn)) {
 		if (listed.has(name)) continue;
+		const operations = Object.entries(
+			isObject(spec.useCases) ? spec.useCases : {},
+		);
+		if (
+			operations.length > 0 &&
+			operations.every(([operation]) => subscribed.has(`${name}.${operation}`))
+		) {
+			for (const useCase of new Set(operations.map(([, held]) => held))) {
+				note(
+					["useCases", String(useCase)],
+					"internal_use_case",
+					`"${useCase}" is run by a subscription, and no output lists its command "${name}", so it is not served. List "${name}" in the "commands" of an output to serve it.`,
+				);
+			}
+			continue;
+		}
 		note(
 			["commands", name],
 			"command_not_served",

@@ -59,7 +59,7 @@ const COMPARE_KINDS = new Set(
 );
 const READ_ACTION =
 	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count)$/;
-const WRITE_ACTIONS = new Set([
+export const WRITE_ACTIONS: ReadonlySet<string> = new Set([
 	"create",
 	"update",
 	"delete",
@@ -1290,7 +1290,12 @@ export function isContractUseCase(decl: Decl): boolean {
 }
 
 const INDEX = /^(?:0|[1-9][0-9]*)$/;
-const PRIMITIVE_SCHEMAS = new Set(["string", "number", "integer", "boolean"]);
+export const PRIMITIVE_SCHEMAS = new Set([
+	"string",
+	"number",
+	"integer",
+	"boolean",
+]);
 
 /**
  * The first segment of `path` that a value of `fields` cannot hold, or
@@ -1313,7 +1318,7 @@ function missingIn(
 }
 
 /** The keys of a record or entity besides its fields: identity keys and those of its plugins. */
-function followedKeysOf(decl: Decl): string[] {
+export function followedKeysOf(decl: Decl): string[] {
 	return [
 		...(decl.kind === "entity" ? identityKeysOf(decl.spec) : []),
 		...(Array.isArray(decl.spec.plugins)

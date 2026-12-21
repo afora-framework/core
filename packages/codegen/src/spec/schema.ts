@@ -620,7 +620,26 @@ const Delivery = Type.Object(
 	{
 		additionalProperties: false,
 		description:
-			"Where outboxEvents stores events; provider is a key of providers.",
+			"Where outboxEvents and subscriptions store events; provider is a key of providers.",
+	},
+);
+
+const Subscriptions = Type.Record(
+	Type.String({ pattern: KEY }),
+	Type.Object(
+		{
+			on: Type.String({ description: '"<Entity>.<event>".' }),
+			run: Type.String({ description: '"<Command>.<operation>".' }),
+			input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+			context: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+			queue: Type.Optional(Type.String({ minLength: 1 })),
+		},
+		{ additionalProperties: false },
+	),
+	{
+		additionalProperties: false,
+		description:
+			'Operations run when an event is raised, by name (kept between deploys): { "confirmOnPaid": { "on": "Payment.paid", "run": "Bookings.confirm", "input": { "paymentId": "$event.id" } } }. "$event.<key>" is a key of the entity; context is written the same way. Needs delivery, and transaction: true on the commands that raise the event.',
 	},
 );
 
@@ -1480,6 +1499,7 @@ export const specSchema = Type.Object(
 		queues: Type.Optional(Queues),
 		jobs: Type.Optional(Jobs),
 		schedules: Type.Optional(Schedules),
+		subscriptions: Type.Optional(Subscriptions),
 		services: Type.Optional(Services),
 		remotes: Type.Optional(Remotes),
 		properties: Type.Optional(

@@ -198,6 +198,15 @@ import {
 	startDeferred,
 	stopProvider,
 } from "./start";
+import {
+	type ApplicationSubscriptions,
+	applicationSubscriptionsOf,
+	setSubscriptions,
+	subscribeCommand,
+	subscriptionTargets,
+	warnUndeclaredEvents,
+	withSubscriptionQueues,
+} from "./subscriptions";
 import type {
 	AnyApplication,
 	ApplicationCollectionKey,
@@ -1353,6 +1362,7 @@ function describeRegistry(
 	runtime: RuntimeServices | undefined,
 	replaced: Replaced | undefined,
 	delivery: ApplicationDelivery | undefined,
+	subscriptions: ApplicationSubscriptions | undefined,
 	idempotency: ApplicationIdempotency | undefined,
 	jobs: ApplicationJobs,
 	schedules: ApplicationSchedules,
@@ -1531,6 +1541,9 @@ function describeRegistry(
 		...(delivery === undefined
 			? {}
 			: { delivery: deliveryDescriptionOf(delivery) }),
+		...(subscriptions === undefined
+			? {}
+			: { subscriptions: subscriptions.described }),
 		...(idempotency === undefined
 			? {}
 			: { idempotency: idempotencyDescriptionOf(idempotency) }),
@@ -2102,6 +2115,16 @@ export function applicationOf<
 		extended,
 		registry.repositories.values(),
 	);
+	const subscriptions = applicationSubscriptionsOf(
+		name,
+		settings.subscriptions,
+		extended,
+		{
+			entities: registry.entities,
+			commands: registry.commands,
+			delivery: delivery !== undefined,
+		},
+	);
 	const idempotency = idempotencyOf(
 		name,
 		settings.idempotency,
@@ -2422,6 +2445,12 @@ export function applicationOf<
 			rebuilt,
 			delivery && (boundByState.get(delivery.state) as object),
 		);
+		subscribeCommand(
+			name,
+			rebuilt,
+			subscriptions,
+			delivery && (boundByState.get(delivery.state) as object),
+		);
 		bindIdempotentOperations(
 			rebuilt,
 			idempotency,
@@ -2473,14 +2502,15 @@ export function applicationOf<
 					source: name,
 					repository: boundByState.get(delivery.state) as DeliveryRepository,
 					retention: delivery.retentionMs,
-					declared: jobs.settings,
-					...(runner === undefined
-						? {}
-						: { targets: { job: runner.targetOf } }),
+					declared: withSubscriptionQueues(subscriptions, jobs.settings),
 					...(scheduler === undefined
 						? {}
 						: { beforeDrain: scheduler.beforeDrain }),
 					publishers,
+					targets: {
+						subscription: subscriptionTargets(subscriptions, commands),
+						...(runner === undefined ? {} : { job: runner.targetOf }),
+					},
 					commands: [...registry.commands.values()].map(
 						(entry) => entry.value as AnyCommand,
 					),
@@ -2557,6 +2587,7 @@ export function applicationOf<
 		if (isLogFactory(declaredLog)) {
 			log?.set(checkLogSettings(await declaredLog.create(context)));
 		}
+		warnUndeclaredEvents(subscriptions, logger);
 		for (const instance of allProviders) {
 			if (!isDeferredProvider(instance)) continue;
 			const made = (await startDeferred(
@@ -2901,6 +2932,7 @@ export function applicationOf<
 				runtime,
 				replaced,
 				delivery,
+				subscriptions,
 				idempotency,
 				jobs,
 				schedules,
@@ -3036,6 +3068,7 @@ export function applicationOf<
 	if (replaced !== undefined) replacedSettings.set(application, replaced);
 	if (test !== undefined) testSettings.set(application, test);
 	setDelivery(application, delivery);
+	setSubscriptions(application, subscriptions);
 	setIdempotency(application, idempotency);
 	setJobs(application, jobs);
 	setSchedules(application, schedules);

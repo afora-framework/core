@@ -29,6 +29,7 @@ import {
 import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
 import { isEntity } from "../entity/entity";
 import type { EntityEvent } from "../entity/event";
+import { keepEventStates } from "../entity/event-state";
 import {
 	type AnyEnvironment,
 	type EnvironmentValue,
@@ -62,12 +63,21 @@ import { AbstractRepository, isRepository } from "../repository/repository";
 import {
 	actionGetters,
 	findState,
+	type RepositoryState,
 	repositoryDeclarationOf,
 	type StrictWritesHolder,
 	StrictWritesKey,
 } from "../repository/state";
-import { scopeKeysOf, scopeLostBy } from "../repository/tenant";
-import type { AnyRepository } from "../repository/types/repository.interface";
+import {
+	assertTenant,
+	scopeKeysOf,
+	scopeLostBy,
+	tenantOf,
+} from "../repository/tenant";
+import type {
+	AnyRepository,
+	RepositoryData,
+} from "../repository/types/repository.interface";
 import {
 	ApplicationRuntimeKey,
 	type RuntimeHolder,
@@ -617,18 +627,96 @@ export function invalidUseCaseValue(
 	});
 }
 
-/** Drains entities by their declared shape, without serialization or snapshots. */
+/** The scoped repositories a use case reaches, by its class. */
+const scopedRepositories = new WeakMap<object, readonly RepositoryState[]>();
+
+/**
+ * The repositories with a `scope` that `owner` reaches: its dependencies,
+ * those of the use cases it calls, and their relations and children.
+ */
+function scopedRepositoriesOf(owner: object): readonly RepositoryState[] {
+	const known = scopedRepositories.get(owner);
+	if (known !== undefined) return known;
+	const seen = new Set<unknown>();
+	const found: RepositoryState[] = [];
+	const add = (state: RepositoryState | undefined): void => {
+		if (state === undefined || seen.has(state)) return;
+		seen.add(state);
+		if (state.scope !== undefined) found.push(state);
+		for (const related of state.relations.values()) add(related);
+		for (const child of state.children ?? []) add(findState(child.repository));
+	};
+	const visit = (UseCase: object): void => {
+		if (seen.has(UseCase)) return;
+		seen.add(UseCase);
+		const { dependencies } = UseCase as Partial<RuntimeDeclaration>;
+		for (const dependency of Object.values(dependencies ?? {})) {
+			if (isRepository(dependency)) add(findState(dependency));
+			else if (typeof dependency === "function") visit(dependency);
+		}
+	};
+	visit(owner);
+	scopedRepositories.set(owner, found);
+	return found;
+}
+
+/**
+ * Throws `TenantMismatch` when `entity`, kept with an event, is not of the
+ * tenant of the call: what the event starts would run in another one.
+ * `collector` is the repository whose call collected it, when one did.
+ */
+function assertEventTenant(
+	entity: object,
+	state: ExecutionState,
+	collector: RepositoryState | undefined,
+): void {
+	const repositories =
+		collector !== undefined && entity instanceof collector.entity
+			? [collector]
+			: scopedRepositoriesOf(state.owner).filter(
+					(repository) => entity instanceof repository.entity,
+				);
+	for (const repository of repositories) {
+		assertTenant(
+			repository.name,
+			tenantOf(repository, repositoryScopeOf(state)),
+			entity as RepositoryData,
+		);
+	}
+}
+
+/**
+ * Takes the events of `entity`. When the command will store one, the entity
+ * is kept as it is now, since it may change before the call ends, and has to
+ * be of the tenant of the call.
+ */
+function takeEvents(
+	entity: { pullEvents(): EntityEvent[] },
+	state: ExecutionState,
+	collector?: RepositoryState,
+): void {
+	const pulled = entity.pullEvents();
+	const stores = state.scope?.storesEvent;
+	if (stores !== undefined) {
+		keepEventStates(pulled, stores, (raised) =>
+			assertEventTenant(raised, state, collector),
+		);
+	}
+	state.events.push(...pulled);
+}
+
+/** Drains entities by their declared shape. */
 function collectEvents(
 	blueprint: AnyUseCaseResponse,
 	value: unknown,
-	events: EntityEvent[],
+	state: ExecutionState,
 ): void {
 	const visited = new WeakSet<object>();
 	const visit = (field: BlueprintField, current: unknown): void => {
 		if (typeof current !== "object" || current === null || visited.has(current))
 			return;
 		visited.add(current);
-		if (isEntity(current)) events.push(...current.pullEvents());
+		if (isEntity(current)) takeEvents(current, state);
 		if (isBlueprintList(field)) {
 			for (const item of current as unknown[]) visit(field.item, item);
 			return;
@@ -657,11 +745,12 @@ function collectEvents(
 function pullEntities(
 	value: unknown,
 	Entity: abstract new (...args: never[]) => object,
-	events: EntityEvent[],
+	state: ExecutionState,
+	repository: RepositoryState | undefined,
 ): void {
 	for (const item of Array.isArray(value) ? value : [value]) {
 		if (isEntity(item) && item instanceof Entity) {
-			events.push(...item.pullEvents());
+			takeEvents(item, state, repository);
 		}
 	}
 }
@@ -824,6 +913,7 @@ function bindRepository(
 ): object {
 	const Entity = repository.entity;
 	const repositoryName = recordNameOf(Entity);
+	const declared = findState(repository);
 	const bound: Record<string, unknown> = Object.create(null);
 	// What the methods of the repository get as `this`: the bound methods, and the
 	// repository for the rest, as the receiver, so that its getters see the view.
@@ -888,8 +978,8 @@ function bindRepository(
 				useCase: source,
 				ms: elapsed(started),
 			});
-			for (const arg of args) pullEntities(arg, Entity, state.events);
-			pullEntities(result, Entity, state.events);
+			for (const arg of args) pullEntities(arg, Entity, state, declared);
+			pullEntities(result, Entity, state, declared);
 			return result;
 		};
 		calls[name] = call;
@@ -909,8 +999,7 @@ function bindRepository(
 	}
 	bound.entity = Entity;
 	bound.actions = repository.actions;
-	const declared = findState(repository)?.scope;
-	if (declared !== undefined) bound.scope = declared;
+	if (declared?.scope !== undefined) bound.scope = declared.scope;
 	return Object.freeze(bound);
 }
 
@@ -1459,7 +1548,7 @@ export abstract class AbstractUseCase<
 						);
 						if (output.issues)
 							invalidUseCaseValue(output.issues, childSource, "response");
-						collectEvents(Child.response, output.value, state.events);
+						collectEvents(Child.response, output.value, state);
 						return output.value;
 					};
 				}
@@ -1504,7 +1593,7 @@ export abstract class AbstractUseCase<
 				const parsed = parseResponse(declaration.response, body);
 				if (parsed.issues)
 					invalidUseCaseValue(parsed.issues, source, "response");
-				collectEvents(declaration.response, parsed.value, state.events);
+				collectEvents(declaration.response, parsed.value, state);
 				writeLog(loggerOfCall(state), "debug", "use-case", {
 					useCase: source,
 					outcome: "ok",

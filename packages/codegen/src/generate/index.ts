@@ -2162,6 +2162,9 @@ export function generate(
 	if (spec.schedules !== undefined && Object.keys(spec.schedules).length > 0) {
 		props.push(["schedules", literal(spec.schedules as Json)]);
 	}
+	if (spec.subscriptions !== undefined) {
+		props.push(["subscriptions", literal(spec.subscriptions)]);
+	}
 	const services = (spec as { services?: Record<string, unknown> }).services;
 	const remoteNames = Object.keys(remotes).sort();
 	if (
