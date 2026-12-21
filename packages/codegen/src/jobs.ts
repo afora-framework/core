@@ -51,7 +51,7 @@ export function jobNameOf(dependency: unknown): string | undefined {
 export const jobDependencyOf = (name: string): string => `${PREFIX}${name}`;
 
 /** The specs `extended` holds, at any depth, each once, the deepest first. */
-function specsOf(extended: ReadonlyMap<string, ResolvedSpec>): {
+export function specsOf(extended: ReadonlyMap<string, ResolvedSpec>): {
 	readonly label: string;
 	readonly spec: Json;
 }[] {
@@ -124,7 +124,7 @@ function targetOf(
 }
 
 /** The name of the use case the job `name` runs. */
-function useCaseOfJob(name: string, scope: Scope): string | undefined {
+export function useCaseOfJob(name: string, scope: Scope): string | undefined {
 	const spec = scope.jobs.get(name)?.spec;
 	return isObject(spec) ? targetOf(spec.run, scope).useCase?.name : undefined;
 }
@@ -181,7 +181,7 @@ export function enqueuesJobs(
 }
 
 /** The fields of `input`, `context`...: a blueprint by name, or fields in place. */
-function fieldsOfRef(
+export function fieldsOfRef(
 	ref: unknown,
 	scope: Scope,
 ): Readonly<Record<string, Field>> | undefined {
@@ -235,7 +235,7 @@ function sensitivePathIn(
 }
 
 /** Whether a value must be given for `field`. */
-const isRequired = (field: Field, scope: Scope): boolean =>
+export const isRequired = (field: Field, scope: Scope): boolean =>
 	!isOptional(field, scope) &&
 	!(field.kind === "enum" && field.default !== undefined) &&
 	!(

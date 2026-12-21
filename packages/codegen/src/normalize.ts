@@ -8,6 +8,7 @@ import { flagOf } from "./graph";
 import { canonicalIdempotency } from "./idempotency";
 import { canonicalJobs } from "./jobs";
 import { type Field, parseField } from "./model";
+import { canonicalSchedules } from "./schedules";
 import { type Scope, scopeOf } from "./scope";
 import { isListResponseSpec, isObject } from "./spec/field";
 import {
@@ -598,7 +599,7 @@ export function normalizeComplete(
 	if (delivery !== undefined) out.delivery = delivery;
 	const idempotency = canonicalIdempotency(spec.idempotency);
 	if (idempotency !== undefined) out.idempotency = idempotency;
-	Object.assign(out, canonicalJobs(spec));
+	Object.assign(out, canonicalJobs(spec), canonicalSchedules(spec));
 	// Services by name in order; a service of the catalog without empty options.
 	if (isObject(spec.services) && Object.keys(spec.services).length > 0) {
 		out.services = Object.fromEntries(

@@ -105,7 +105,8 @@ const BUDGET = {
 	// Raised from 4_820 with `derived` of afora_spec_read (#466).
 	// Lowered from 4_850 with the guide (#466).
 	// Raised from 4_735 with the guide (#466).
-	leanCallWithApp: 4_750,
+	// Raised from 4_750 with the guide (#371, #486).
+	leanCallWithApp: 4_755,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>

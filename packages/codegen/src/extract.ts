@@ -19,6 +19,7 @@ import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { canonicalField, compactSpec } from "./normalize";
+import { describedSchedules } from "./schedules";
 import {
 	DEFAULT_OUTPUT_DIR,
 	type DeliverySpec,
@@ -1043,6 +1044,7 @@ export function extractSpec(
 			: { delivery: deliverySpec(description, delivery) }),
 		...(keys === undefined ? {} : { idempotency: keys }),
 		...describedJobs(description),
+		...describedSchedules(description),
 		...(Object.keys(services).length > 0 ? { services } : {}),
 		...(Object.keys(allProperties).length > 0
 			? { properties: allProperties }
