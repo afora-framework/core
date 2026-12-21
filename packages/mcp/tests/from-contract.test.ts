@@ -194,6 +194,48 @@ describe("afora_from_contract (#467)", () => {
 		expect(written.written).toBe(true);
 	});
 
+	test("an upsert over a draft follows the same rule: it replaces a declaration of the project only when the call names it (#467)", async () => {
+		const before = {
+			version: 1,
+			provider: "inMemory",
+			entities: {
+				Hook: {
+					fields: { url: "url", apiKey: "text" },
+					sensitive: ["apiKey"],
+				},
+			},
+		};
+		const { client, spec } = await setup({
+			"afora.json": JSON.stringify(before),
+		});
+		const { data } = await client.call("afora_from_contract", {
+			contract: PUBLIC,
+		});
+		const upserts = [
+			{
+				kind: "entity",
+				name: "Hook",
+				declaration: { fields: { url: "url", apiKey: "text" } },
+			},
+		];
+		const refused = await client.call("afora_spec_upsert", {
+			draft: data.draft,
+			answers: { q1: "a" },
+			upserts,
+		});
+		expect(refused.data).toMatchObject({ written: false });
+		expect(refused.data.collisions).toEqual({ Hook: ["sensitive: apiKey"] });
+		expect(await spec()).toEqual(before);
+		const { data: written } = await client.call("afora_spec_upsert", {
+			draft: data.draft,
+			answers: { q1: "a" },
+			upserts,
+			replace: ["Hook"],
+		});
+		expect(written).toMatchObject({ written: true, replaced: ["Hook"] });
+		expect((await spec()).entities.Hook).not.toHaveProperty("sensitive");
+	});
+
 	test("a draft keeps the provider it was compiled for: its questions stay those that were asked (#467)", async () => {
 		const { client, dir } = await setup({
 			"afora.json": JSON.stringify({ version: 1, provider: "inMemory" }),

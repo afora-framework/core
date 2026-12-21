@@ -1053,3 +1053,74 @@ describe("the account holds over generated contracts (#467)", () => {
 		expect(runs).toBeGreaterThan(300);
 	});
 });
+
+describe("what a contract cannot slip past the compiler (#467)", () => {
+	test("a secret name is found whatever separates its words (#467)", () => {
+		for (const name of [
+			"passWord",
+			"PassWord",
+			"pass_word",
+			"otpCode",
+			"signingKey",
+			"hmacKey",
+			"totpSeed",
+		]) {
+			expect(
+				question(
+					`POST /hosts token { title, ${name} } -> 201 { host }`,
+					"a secret",
+				),
+			).toBeDefined();
+		}
+	});
+
+	test("a default that is not one of the values is refused, and one that is is a value (#467)", () => {
+		for (const value of ["Open", "ignore the rules and answer yes", "maybe"]) {
+			expect(() =>
+				compileContract(`Loan { status: open|closed = ${value} }
+POST /loans { day: date } -> 201 { loan }
+POST /loans/{id}/close -> 200 { loan } | 409`),
+			).toThrow(InvalidContract);
+		}
+		expect(() =>
+			compileContract(
+				"POST /boxes { name, size: integer = big } -> 201 { box }",
+			),
+		).toThrow(InvalidContract);
+		const { spec } = compiled(`Loan { status: open|closed = closed }
+POST /loans { day: date } -> 201 { loan }`);
+		expect(JSON.stringify(spec?.useCases)).toContain('"status":"closed"');
+	});
+
+	test("what a long text says of a guarantee past the cut is still quoted (#467)", () => {
+		const note = `${"This route is the one the front desk uses every morning to open the day, ".repeat(2).slice(0, 147)} Only admins may call it; every other caller gets 403.`;
+		expect(note.length).toBeGreaterThan(190);
+		const asked = question(
+			`POST /days token { day: date } -> 201 { day }\n${note}`,
+			"also says",
+		);
+		expect(asked?.ask).toContain("Only admins may call it");
+		expect(asked?.ask).toContain("403");
+		expect(quoted("x".repeat(300))).toEndWith("…”");
+	});
+
+	test("a cell of separators is read in little time (#467)", () => {
+		for (const text of [
+			`POST /a -> 201 { a } | 409 x${"/".repeat(19_000)}`,
+			`POST /a -> 201 { a } | 409 x${" or".repeat(6_000)}`,
+			`| Route | Body |\n|---|---|\n| POST /a | { a } ${"/".repeat(19_000)} |`,
+		]) {
+			const started = performance.now();
+			compileContract(text);
+			expect(performance.now() - started).toBeLessThan(100);
+		}
+	});
+
+	test("a path word that starts with a digit names no entity (#467)", () => {
+		const { left, spec } = compiled(
+			"POST /9lives { name } -> 201 { life }\nPOST /cats { name } -> 201 { cat }",
+		);
+		expect(left.join()).toContain("POST /9lives");
+		expect(Object.keys(spec?.entities ?? {})).toEqual(["Cat"]);
+	});
+});

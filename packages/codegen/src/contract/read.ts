@@ -30,7 +30,11 @@ const PROTOTYPE_NAMES: ReadonlySet<string> = new Set([
 /** The most of a text that is quoted; what is cut ends in an ellipsis. */
 const QUOTED = 160;
 
-/** Free text of the contract as it may be quoted: one short line, with no quote, tag or code of its own. */
+/** Words of a guarantee: what a cut text says past the cut that a question cannot leave out. */
+const GUARANTEE =
+	/\b(admins?|administrators?|owners?|only|tenants?|roles?|permissions?|scopes?|forbidden|private|secrets?|never|must|staff|[45]\d\d)\b/i;
+
+/** Free text of the contract as it may be quoted: one line, with no quote, tag or code of its own. A long one is cut, but keeps what it says of a guarantee. */
 export function quoted(text: string): string {
 	const plain = text
 		.replace(/<=/g, "≤")
@@ -38,7 +42,21 @@ export function quoted(text: string): string {
 		.replace(/[<>](?!\s*\d)|[^\p{L}\p{N} .,;:'()/%&+=?!_{}[\]|$€≤≥<>-]+/gu, " ")
 		.replace(/\s+/g, " ")
 		.trim();
-	return `“${plain.length > QUOTED ? `${plain.slice(0, QUOTED)}…` : plain}”`;
+	if (plain.length <= QUOTED) return `“${plain}”`;
+	// The sentences that reach past the cut and hold a guarantee, whole, up to as much again.
+	const kept: string[] = [];
+	let room = QUOTED;
+	let at = 0;
+	for (const sentence of plain.split(/(?<=[.,;!?])\s+/)) {
+		const end = plain.indexOf(sentence, at) + sentence.length;
+		at = end;
+		if (end <= QUOTED || !GUARANTEE.test(sentence) || sentence.length > room) {
+			continue;
+		}
+		kept.push(sentence);
+		room -= sentence.length;
+	}
+	return `“${plain.slice(0, QUOTED)}…${kept.length > 0 ? ` ${kept.join(" ")}` : ""}”`;
 }
 
 /** Whether a text has nothing to read: a dash, a "none". */
@@ -187,7 +205,7 @@ function typeOf(written: string, depth: number): Typed {
 	const kinds = words.filter((word) => word !== "null");
 	const plain = { list: false, optional, ...value };
 	if (kinds.length > 1) {
-		return kinds.every((kind) => /^[A-Za-z0-9][\w-]*$/.test(kind))
+		return kinds.every((kind) => /^[A-Za-z0-9][\w-]{0,63}$/.test(kind))
 			? { ...plain, type: { enum: [...new Set(kinds)] } }
 			: { ...plain, ...noteOf(bare) };
 	}
@@ -212,6 +230,28 @@ function typeOf(written: string, depth: number): Typed {
 		type: { base, ...(numeric ? bounds : {}) },
 		...noteOf((numeric ? rest : word).replace(name, " ")),
 	};
+}
+
+/** Refuses a default that is not one of the values of its key, or not of its type. */
+function checkDefault(name: string, { type, value }: Typed): void {
+	if (value === undefined || type === undefined) return;
+	const fits =
+		"enum" in type
+			? type.enum.includes(String(value))
+			: "base" in type
+				? type.base === "integer"
+					? Number.isInteger(value)
+					: type.base === "number"
+						? typeof value === "number"
+						: type.base === "boolean"
+							? typeof value === "boolean"
+							: true
+				: false;
+	if (!fits) {
+		throw new InvalidContract(
+			`The default of ${name} is not one of its values, nor of its type: write one, as in "status: open|closed = open".`,
+		);
+	}
 }
 
 /** The keys between the braces `text` starts with. */
@@ -253,6 +293,7 @@ function fieldsOf(text: string, depth: number): ContractField[] {
 							? {}
 							: { value: literalOf(defaulted[1]) }),
 					};
+		checkDefault(name, typed);
 		fields.set(name, {
 			name,
 			...typed,
@@ -427,12 +468,25 @@ function errorsOf(text: string): [ContractError[], string] {
 	return [errors, plain.slice(0, found[0]?.at).replaceAll(MARK, " ")];
 }
 
-/** A text without the marks and the words that only join it to what is next. */
-const trimmed = (text: string): string =>
-	text
-		.replace(/\s+/g, " ")
-		.replace(/^[\s,;:|/)–—-]+/, "")
-		.replace(/(?:[\s,;|/(–—-]|\b(?:or|and)$)+$/, "");
+const LEADING = new Set([..." ,;:|/)–—-"]);
+const TRAILING = new Set([..." ,;|/(–—-"]);
+
+/** A text without the marks and the words that only join it to what is next; linear in its length. */
+function trimmed(text: string): string {
+	const plain = text.replace(/\s+/g, " ");
+	let start = 0;
+	while (start < plain.length && LEADING.has(plain[start] as string)) start++;
+	let end = plain.length;
+	for (;;) {
+		while (end > start && TRAILING.has(plain[end - 1] as string)) end--;
+		const word = /(?:^|[^\p{L}\p{N}_])(or|and)$/iu.exec(
+			plain.slice(Math.max(start, end - 4), end),
+		);
+		if (word === null || end - start === 0) break;
+		end -= (word[1] as string).length;
+	}
+	return plain.slice(start, end);
+}
 
 /** The marks of Markdown around a text. */
 const unmarked = (text: string): string => text.replace(/[`]|\*+/g, "").trim();

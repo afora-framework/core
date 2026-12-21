@@ -148,6 +148,8 @@ function partsOf(path: Segments): {
 	let mine = false;
 	let odd = false;
 	for (const segment of path) {
+		// A word that starts with a digit names no entity.
+		if (!segment.param && /^\d/.test(segment.text)) odd = true;
 		if (!segment.param) {
 			if (word !== undefined && SELF.test(word)) mine = true;
 			else if (word !== undefined) odd = true;
