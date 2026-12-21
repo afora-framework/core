@@ -330,6 +330,44 @@ export function tenantContextsOf(
 }
 
 /**
+ * `invalid_access`: an `access.tenant` whose context key is not the one the
+ * scoped repositories the use case reaches read, as the core refuses it.
+ * The caller would be checked in one tenant and the data read in another. A
+ * use case that reaches none may name any key; one that reaches repositories
+ * scoped by two keys cannot be checked in one tenant.
+ */
+export function checkTenantAccess(
+	decl: Decl,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const { access } = decl.spec;
+	if (!isObject(access) || !isObject(access.tenant)) return;
+	const { context } = access.tenant;
+	if (typeof context !== "string" || context === "") return;
+	const named = new Map<string, Decl>();
+	for (const name of dependenciesOf(decl)) {
+		const dependency = scope.decls.get(name);
+		if (dependency !== undefined) named.set(name, dependency);
+	}
+	const keys = [...scopeContextOf(named, scope).keys()];
+	if (keys.length === 0 || (keys.length === 1 && keys[0] === context)) return;
+	const at = ["useCases", decl.name, "access", "tenant", "context"];
+	// A key the context does not have is already reported there.
+	if (issues.some(({ path }) => path.join(".") === at.join("."))) return;
+	const listed = keys.map((key) => `"${key}"`).join(" and ");
+	issues.push(
+		issue(
+			at,
+			"invalid_access",
+			keys.length > 1
+				? `"tenant" checks the caller in one tenant, but the scoped repositories "${decl.name}" reaches read it from the context keys ${listed}: give them one context key.`
+				: `"tenant" reads the tenant from the context key "${context}", but the scoped repositories "${decl.name}" reaches read it from ${listed}: name that key.`,
+		),
+	);
+}
+
+/**
  * Checks that a use case with these `dependencies` declares, as required
  * keys of its context, the ones their scoped repositories need.
  */

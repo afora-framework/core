@@ -1,5 +1,6 @@
 import { Kind } from "../symbols/kind";
 import { accessDeclarationOf } from "./access";
+import { tenantAccessIssue } from "./tenant";
 import { routeDeclarationOf } from "./route";
 import type { AccessDeclaration } from "./types/access.interface";
 import type {
@@ -148,6 +149,8 @@ export function Access(access: AccessDeclaration): UseCaseDecorator {
 		};
 		const declared = accessDeclarationOf(access, UseCase.blueprint);
 		if (typeof declared === "string") return invalid(declared);
+		const tenant = tenantAccessIssue(declared, UseCase.dependencies);
+		if (tenant !== undefined) invalid(tenant);
 		if (UseCase.access !== undefined) {
 			if (sameData(UseCase.access, declared)) return;
 			invalid(

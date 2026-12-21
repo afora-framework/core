@@ -14,6 +14,7 @@ import { checkImport, isImportObject } from "./provider";
 import {
 	checkGenericScope,
 	checkScopeContext,
+	checkTenantAccess,
 	scopeOfRepository,
 } from "./repository-scope";
 import { checkAccess, checkRoute } from "./route";
@@ -474,6 +475,7 @@ function checkGenericUseCase(
 	}
 	if (spec.access !== undefined) {
 		checkAccess(spec.access, [...path, "access"], {}, issues);
+		checkTenantAccess(decl, scope, issues);
 	}
 	checkIdempotent(spec, path, scope, [], issues);
 	const names = catalog().useCases.map((useCase) => useCase.name);
@@ -1162,6 +1164,7 @@ export function checkUseCase(
 	}
 	if (spec.access !== undefined) {
 		checkAccess(spec.access, [...path, "access"], known, issues);
+		checkTenantAccess(decl, scope, issues);
 	}
 	checkIdempotent(spec, path, scope, [inputFields, contextFields], issues);
 	checkVersioned(spec, path, inputFields, issues);

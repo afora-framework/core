@@ -139,7 +139,7 @@ import { executeSteps } from "./steps/run";
 import type { CheckedSteps } from "./steps/types/check.interface";
 import type { UseCaseStep } from "./steps/types/steps.interface";
 import { validateSteps } from "./steps/validate";
-import { missingScopeContext } from "./tenant";
+import { missingScopeContext, tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
@@ -2016,6 +2016,8 @@ function declareUseCase(
 	if (settings.access !== undefined) {
 		const declared = accessDeclarationOf(settings.access, blueprint);
 		access = typeof declared === "string" ? invalidSetting(declared) : declared;
+		const tenant = tenantAccessIssue(access, dependencies);
+		if (tenant !== undefined) invalidSetting(tenant);
 	}
 	const declaredIdempotent = idempotentDeclarationOf(settings.idempotent, {
 		blueprint,

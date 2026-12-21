@@ -50,6 +50,7 @@ All of it is experimental, and the new types come from `@afora/core/experimental
 - `Principal.tenants` holds the scopes of each tenant, `{ "<tenant>": [scopes] }` (#363). An authenticator of your own returns it; `jwt.authenticator({ tenants })`, and `auth.jwt.tenants` in the options of a sink, name the claim of the token that has it, and refuse a token whose claim has another shape.
 - A step checks a scope of the caller with `{ ensure: "holds", value, error }`, in the tenant when the use case declares `access.tenant` and everywhere otherwise (#363). Without a caller, as in a job or a call in process, it fails. See [A scope of the caller](docs/use-cases.md#a-scope-of-the-caller).
 - `afora.json` takes both, validated, generated and extracted back; `afora_project`, the diagram and the tools of `mcpTools` say the tenant (#363). `tenant_from_header` is not given for an operation whose access checks the caller in the tenant of the header.
+- `access.tenant` names the context key of the scoped repositories the use case reaches, its relations and the use cases it calls included: another key, or repositories scoped by two keys, is refused when the use case is declared, and is the issue `invalid_access` in `afora.json` (#363). A use case that reaches no scoped repository may name any key.
 
 ### Access
 

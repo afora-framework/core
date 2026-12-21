@@ -133,6 +133,7 @@ export const ana = {
 - **A call that names no tenant is refused,** with a 403 (`details.reason` is `"tenant"`), even for a caller who holds the scopes everywhere.
 - **`tenant` needs `scopes`.** Without one it throws `InvalidUseCaseDeclaration`: it says where the scopes are held, and does not ask for a membership. For that, give every member of a tenant a scope, such as `project:member`, and ask for it.
 - **The context of the operation declares the key,** or the output throws `InvalidOutputStage`, as for `context`.
+- **It is the key of the scoped repositories the use case reaches,** its own, those of their relations and those of the use cases it calls: another key throws `InvalidUseCaseDeclaration`, and so do repositories scoped by two different keys, since the caller is checked in one tenant. A use case that reaches no scoped repository may name any key. In `afora.json` it is the issue `invalid_access`.
 
 The tenant may then come from a header or a path the client chooses, since the caller is checked in it. An authenticator written by hand returns `tenants`. With `auth.jwt`, `tenants` names the claim that holds them, `{ "<tenant>": [scopes] }`: a token without the claim holds scopes in no tenant, and one whose claim has another shape is a 401. `login` issues the claim from a key of the entity with `token.claims`, as any other.
 

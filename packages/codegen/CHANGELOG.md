@@ -4,6 +4,7 @@
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
+- An `access.tenant` whose context key is not the one of the scoped repositories the use case reaches, or a use case reaching repositories scoped by two keys, is the issue `invalid_access`, as the core refuses it (#363).
 - `queues` and `jobs` in `afora.json`, the step `enqueue`, `$delivery` in steps, and the dependencies `"jobs.<name>"` and `"CurrentDelivery"`, all experimental, are validated, generated and extracted back (#486). Issues: `invalid_job`, `invalid_queue`, `job_conflict`, `missing_job_context`, `queue_conflict`, `sensitive_job_input`, `unknown_job` and `unknown_queue`. The types `JobSpec`, `QueueSpec` and `DurationSpec` are exported.
 - `schedules` in `afora.json`, experimental, is validated, generated and extracted back (#198). Issues: `invalid_schedule`, `missing_schedule_input`, `schedule_conflict` and `unknown_job`. The type `ScheduleSpec` is exported.
 - A use case that a job runs by its name is left out of the derived commands unless it has a `route` (`internal_use_case`). The note is also given for the use cases of a command that only subscriptions run, in place of `command_not_served` (#202).
