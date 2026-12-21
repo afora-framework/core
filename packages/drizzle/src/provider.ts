@@ -467,12 +467,14 @@ function whereOf(
 /**
  * `column` equals the text `value`, and byte for byte: on Postgres as text in the
  * collation "C" (so `citext` and a nondeterministic collation compare
- * exactly), on SQLite in the binary collation (so `NOCASE` does). Another
- * value is compared as `eq` does.
+ * exactly), on SQLite in the binary collation (so `NOCASE` does). A uuid
+ * column and any other value are compared as `eq` does.
  */
 function exactly(mapping: Mapping, column: Column, value: unknown): SQL {
 	if (!fits(column, value)) return sql`1 = 0`;
-	if (typeof value !== "string") return eq(column, toColumn(column, value));
+	// A uuid is equal by value, whatever the case of its text.
+	if (typeof value !== "string" || column.getSQLType() === "uuid")
+		return eq(column, toColumn(column, value));
 	// The plain equality first, which an index of the column serves.
 	return and(
 		eq(column, value),
@@ -662,23 +664,7 @@ function providerOver(
 		if (limit !== undefined || query.offset)
 			builder = builder.limit(limit ?? NO_LIMIT);
 		if (query.offset) builder = builder.offset(query.offset);
-		const rows = ((await builder) as Record<string, unknown>[]).map(
-			dataFromRow,
-		);
-		// A column that compares loosely (a NOCASE collation, citext declared
-		// as text) may still match the rows of another tenant: they are left out.
-		const scope = context.scope?.key;
-		const tenant =
-			scope === undefined || !Object.hasOwn(query.where ?? {}, scope)
-				? undefined
-				: (query.where as Record<string, unknown>)[scope];
-		if (tenant === undefined) return rows;
-		const tenants = isIn(tenant) ? tenant.in : [tenant];
-		return rows.filter((row) =>
-			tenants.some(
-				(value) => !isMissing(value) && value === row[scope as string],
-			),
-		);
+		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 
 	/** Throws when another row holds a unique value of `data`. */

@@ -656,6 +656,45 @@ describe("what a scoped repository refuses (#352)", () => {
 		expect(await provider.count(as("ACME"), { where })).toBe(1);
 	});
 
+	it.each([
+		["char(8)", "acme", "char(8)"],
+		["uuid", "0190A6A0-0000-7000-8000-00000000000A", "uuid"],
+	])("reads its own rows over a %s tenant column", async (_, tenant, type) => {
+		const client = new PGlite();
+		cleanups.push(() => client.close());
+		await client.exec(
+			`CREATE TABLE notes (id text PRIMARY KEY, "tenantId" ${type}, email text, name text)`,
+		);
+		const tenantColumn = customType<{ data: string }>({
+			dataType: () => type,
+		});
+		const provider = drizzleProvider({
+			db: pgDrizzle(client),
+			tables: {
+				Note: pgTable("notes", {
+					id: pgText("id").primaryKey(),
+					tenantId: tenantColumn("tenantId"),
+					email: pgText("email"),
+					name: pgText("name"),
+				}),
+			},
+		});
+		await provider.insert(as(tenant), {
+			id: "a",
+			tenantId: tenant,
+			email: "e",
+			name: "n",
+		});
+		const where = { tenantId: tenant };
+		const mine = await provider.findMany(as(tenant), { where });
+		expect(mine.map((row) => row.id)).toEqual(["a"]);
+		expect(
+			(await provider.findOne(as(tenant), { where: { ...where, id: "a" } }))
+				?.id,
+		).toBe("a");
+		expect(await provider.count(as(tenant), { where })).toBe(1);
+	});
+
 	it("refuses a citext tenant column", async () => {
 		const client = new PGlite({ extensions: { citext } });
 		cleanups.push(() => client.close());
