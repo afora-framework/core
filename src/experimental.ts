@@ -10,6 +10,8 @@
 export { scheduleProblemOf } from "./core/application/schedules";
 // promote when: with `outboxEvents`, the `delivery` of an application and how
 // `describe` gives it.
+// promote when: with the `delivery` of an application, once the declared
+// payload of an event (#417) is what `$event` reads.
 // promote when: with `idempotent`, the `idempotency` of an application and
 // how `describe` gives it.
 export type {
@@ -17,6 +19,8 @@ export type {
 	DeliverySettings,
 	IdempotencyDescription,
 	IdempotencySettings,
+	SubscriptionDescription,
+	SubscriptionSettings,
 } from "./core/application/types/application.interface";
 // promote when: with `jobOf`, the `jobs` and `queues` of an application and how
 // `describe` gives them.

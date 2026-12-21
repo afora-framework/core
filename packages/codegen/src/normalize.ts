@@ -20,6 +20,7 @@ import {
 	type Spec,
 	type SpecIssue,
 } from "./spec/types";
+import { canonicalSubscriptions } from "./subscriptions";
 import { errorNameOf } from "./use-case";
 
 type Json = Record<string, unknown>;
@@ -600,6 +601,9 @@ export function normalizeComplete(
 	const idempotency = canonicalIdempotency(spec.idempotency);
 	if (idempotency !== undefined) out.idempotency = idempotency;
 	Object.assign(out, canonicalJobs(spec), canonicalSchedules(spec));
+	Object.assign(out, canonicalJobs(spec));
+	const subscriptions = canonicalSubscriptions(spec.subscriptions);
+	if (subscriptions !== undefined) out.subscriptions = subscriptions;
 	// Services by name in order; a service of the catalog without empty options.
 	if (isObject(spec.services) && Object.keys(spec.services).length > 0) {
 		out.services = Object.fromEntries(

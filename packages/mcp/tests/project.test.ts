@@ -651,6 +651,90 @@ export const App = applicationOf({ name: "sites", entities: { Page }, repositori
 		]);
 	}, 30_000);
 
+	test("the subscriptions are shown, and compared in drift (#202)", async () => {
+		const { dir, client } = await setup(
+			{
+				"src/app.ts": `import { applicationOf, blueprintOf, commandOf, entityOf, eventOf, inMemoryProvider, repositoryOf, useCaseOf } from "@afora/core";
+import { Delivery, deliveriesOf } from "@afora/core/experimental";
+class Payment extends entityOf(blueprintOf((ctx) => ({ amount: ctx.integer })), { onCreate: () => Paid }) {}
+const Paid = eventOf("paid", Payment);
+const Deliveries = deliveriesOf();
+class Notify extends useCaseOf({
+	name: "Notify",
+	blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+	response: blueprintOf((ctx) => ({ ok: ctx.boolean })),
+}) {
+	async execute() { return { ok: true }; }
+}
+const Desk = commandOf({ name: "Desk", useCases: { notify: Notify } });
+export const App = applicationOf({
+	name: "shop",
+	provider: inMemoryProvider(),
+	entities: { Payment, Delivery },
+	repositories: { Deliveries },
+	commands: { Desk },
+	delivery: { repository: Deliveries },
+	subscriptions: { notifyOnPaid: { on: "Payment.paid", run: "Desk.notify", input: { id: "$event.id" } } },
+});
+`,
+			},
+			{ app: "src/app.ts#App" },
+		);
+		const notifyOnPaid = {
+			on: "Payment.paid",
+			run: "Desk.notify",
+			input: { id: "$event.id" },
+		};
+		const spec = {
+			version: 1,
+			name: "shop",
+			provider: "inMemory",
+			delivery: {},
+			subscriptions: { notifyOnPaid },
+			entities: {
+				Payment: {
+					fields: { amount: "integer" },
+					events: { onCreate: "paid" },
+				},
+			},
+			useCases: {
+				Notify: {
+					input: { fields: { id: "string" } },
+					response: { fields: { ok: "boolean" } },
+					implementation: { import: "../app#Notify" },
+				},
+			},
+			commands: { Desk: { useCases: { notify: "Notify" } } },
+		};
+		const write = (value: unknown) =>
+			writeFile(join(dir, "afora.json"), JSON.stringify(value));
+		await write(spec);
+		for (const source of ["app", "file"]) {
+			const { data } = await client.call("afora_project", { source });
+			expect(data.subscriptions).toEqual([
+				{ name: "notifyOnPaid", ...notifyOnPaid },
+			]);
+			expect(data.drift.differences).toEqual([]);
+		}
+		const queue = "mail";
+		await write({
+			...spec,
+			subscriptions: { notifyOnPaid: { ...notifyOnPaid, queue } },
+		});
+		const changed = await client.call("afora_project");
+		expect(changed.data.drift.differences).toEqual([
+			`The subscription "notifyOnPaid" is ${JSON.stringify({ name: "notifyOnPaid", ...notifyOnPaid })} in the application and ${JSON.stringify({ name: "notifyOnPaid", ...notifyOnPaid, queue })} in afora.json.`,
+		]);
+		const { subscriptions: _subscriptions, ...without } = spec;
+		await write(without);
+		const gone = await client.call("afora_project");
+		expect(gone.data.drift.differences).toEqual([
+			'The subscription "notifyOnPaid" is in the application and not in afora.json.',
+		]);
+		const file = await client.call("afora_project", { source: "file" });
+		expect(file.data).not.toHaveProperty("subscriptions");
+	}, 30_000);
+
 	test("the queues, the jobs and the schedules are shown, and compared in drift (#486) (#198)", async () => {
 		const { dir, client } = await setup(
 			{

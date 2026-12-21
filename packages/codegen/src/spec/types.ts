@@ -560,7 +560,7 @@ export interface UseCaseSpec {
 	 */
 	readonly response: BlueprintRefSpec | FieldSpec;
 	readonly context?: BlueprintRefSpec;
-	/** Key -> name of a use case, repository or environment, of a service (a key of `services`), or `"Logger"`. */
+	/** Key -> name of a use case, repository or environment, of a service (a key of `services`), `"Logger"` or `"CurrentDelivery"`. */
 	readonly dependencies?: Readonly<Record<string, string>>;
 	/** Declared exceptions or core exceptions (by class name) a caller should expect. */
 	readonly errors?: readonly string[];
@@ -672,7 +672,7 @@ export type ScheduleSpec = {
 );
 
 /** The operation that runs when an event is published. */
-interface SubscriptionSpec {
+export interface SubscriptionSpec {
 	/** `"<Entity>.<event>"`, split at the first dot. */
 	readonly on: string;
 	/** `"<Command>.<operation>"`. */
@@ -793,6 +793,7 @@ export interface Spec {
 	readonly queues?: Readonly<Record<string, QueueSpec>>;
 	readonly jobs?: Readonly<Record<string, JobSpec>>;
 	readonly schedules?: Readonly<Record<string, ScheduleSpec>>;
+	/** The operations that run when an event is raised (`applicationOf({ subscriptions })`), by name; they need `delivery`. */
 	readonly subscriptions?: Readonly<Record<string, SubscriptionSpec>>;
 	readonly idempotency?: IdempotencySpec;
 	/**

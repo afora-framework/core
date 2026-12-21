@@ -569,6 +569,10 @@ export function extractSpec(
 			([, value]) => value.from === description.name && !generated.has(value),
 		);
 
+	const subscriptions = own(description.subscriptions ?? {}).map(
+		([name, { from: _from, ...subscription }]) =>
+			[name, structuredClone(subscription)] as const,
+	);
 	const properties = Object.fromEntries(
 		own(description.properties).map(([name, property]) => [
 			name,
@@ -1045,6 +1049,9 @@ export function extractSpec(
 		...(keys === undefined ? {} : { idempotency: keys }),
 		...describedJobs(description),
 		...describedSchedules(description),
+		...(subscriptions.length > 0
+			? { subscriptions: Object.fromEntries(subscriptions) }
+			: {}),
 		...(Object.keys(services).length > 0 ? { services } : {}),
 		...(Object.keys(allProperties).length > 0
 			? { properties: allProperties }
