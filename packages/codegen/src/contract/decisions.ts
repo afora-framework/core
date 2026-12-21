@@ -1,5 +1,5 @@
 import type { Account } from "./account";
-import type { Entity, Model, Operation, Reference } from "./model";
+import type { Entity, EntityField, Model, Operation, Reference } from "./model";
 import { quoted } from "./read";
 import type {
 	ContractError,
@@ -576,7 +576,10 @@ function countedState(
 	if (!state) return {};
 	const chosen = questions.ask(
 		`Which ${entity.repository} count for "${what}"?`,
-		[`only those whose ${state.field} is ${state.value}`, "all of them"],
+		[
+			`only those whose ${state.field} is ${quoted(state.value)}`,
+			"all of them",
+		],
 	);
 	return chosen === 0 ? { state } : {};
 }
@@ -885,7 +888,7 @@ function ruleAction(decision: Decision, questions: Questions): void {
 		const others = state.states.filter((name) => name !== state.to);
 		if (others.length === 1) from = others[0];
 		else {
-			const options = [`only when it is ${initial}`, OTHER];
+			const options = [`only when it is ${quoted(initial)}`, OTHER];
 			const chosen = questions.ask(
 				`${label} answers ${refusal.status}${refusal.text ? ` ${quoted(refusal.text)}` : ""}. From which ${state.field} may it run?`,
 				options,
@@ -1262,6 +1265,7 @@ export function decide(
 	for (const entity of model.entities.values()) ruleSecret(entity, questions);
 	ruleIsolation(decisions, questions, isolates);
 	ruleFieldNotes(model, contract, questions, account);
+	ruleDefaults(model, contract, questions);
 	ruleTypes(unsure, questions);
 	questions.finish();
 	return {
@@ -1443,6 +1447,70 @@ function ruleIsolation(
 	for (const decision of checked) {
 		decision.left ??=
 			"its check does not hold under concurrency on this provider";
+	}
+}
+
+/** Whether a value can be one of a key of this type: a value of the enum, a number, a text of its form. */
+function fits(
+	type: EntityField["type"],
+	value: string | number | boolean,
+): boolean {
+	if (type === undefined) return typeof value === "string";
+	if ("enum" in type) return type.enum.includes(String(value));
+	if (!("base" in type)) return false;
+	const text = typeof value === "string" ? value : undefined;
+	const FORMS: Readonly<Record<string, RegExp>> = {
+		text: /^/,
+		slugText: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+		slug: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+		email: /^[^@\s]+@[^@\s]+$/,
+		url: /^https?:\/\/\S+$/,
+		date: /^\d{4}-\d{2}-\d{2}$/,
+		dateTime: /^\d{4}-\d{2}-\d{2}T\S+$/,
+	};
+	if (type.base === "integer") return Number.isInteger(value);
+	if (type.base === "number") return typeof value === "number";
+	if (type.base === "boolean") return typeof value === "boolean";
+	const form = FORMS[type.base];
+	return text !== undefined && (form?.test(text) ?? false);
+}
+
+/**
+ * Rule: a default of the line of an entity is written, and told; one that
+ * does not fit the type of its key, as the name gives it, is asked, and never
+ * written as it is.
+ */
+function ruleDefaults(
+	model: Model,
+	contract: HttpContract,
+	questions: Questions,
+): void {
+	for (const [name, written] of contract.entities) {
+		const entity = model.entities.get(name);
+		if (!entity) continue;
+		for (const { name: key, value } of written) {
+			const field = entity.fields.get(key);
+			if (value === undefined || !field) continue;
+			const said = quoted(String(value));
+			if (fits(field.type, value)) {
+				questions.assume(
+					`${entity.name}.${key} is ${said} when a create does not give it.`,
+				);
+				continue;
+			}
+			const chosen = questions.ask(
+				`${entity.name}.${key} has the default ${said}, which its type does not take. What then?`,
+				[
+					"no default: a create gives it",
+					"I send the contract again with one that fits",
+				],
+			);
+			questions.afterwards(() => {
+				delete field.value;
+			});
+			if (chosen === 1)
+				questions.resend.push(`the default of ${entity.name}.${key}`);
+		}
 	}
 }
 

@@ -1101,7 +1101,7 @@ POST /loans { day: date } -> 201 { loan }`);
 		);
 		expect(asked?.ask).toContain("Only admins may call it");
 		expect(asked?.ask).toContain("403");
-		expect(quoted("x".repeat(300))).toEndWith("…”");
+		expect(quoted("x".repeat(300))).toContain("…” (cut: 140 more characters)");
 	});
 
 	test("a cell of separators is read in little time (#467)", () => {
@@ -1122,5 +1122,66 @@ POST /loans { day: date } -> 201 { loan }`);
 		);
 		expect(left.join()).toContain("POST /9lives");
 		expect(Object.keys(spec?.entities ?? {})).toEqual(["Cat"]);
+	});
+});
+
+describe("defaults, long quotes and values are told (#467)", () => {
+	const NOTES = "POST /notes token { body } -> 201 { note }";
+
+	test("a default of the entity line is written and told, and one that does not fit its type is asked (#467)", () => {
+		const fits = compiled(
+			`Note { title: text = Untitled, copies: integer = 3 }\n${NOTES}`,
+		);
+		expect(fits.spec?.useCases?.CreateNote?.options?.values).toEqual({
+			title: "Untitled",
+			copies: 3,
+		});
+		expect(fits.assumptions).toContain(
+			"Note.title is “Untitled” when a create does not give it.",
+		);
+		expect(fits.assumptions).toContain(
+			"Note.copies is “3” when a create does not give it.",
+		);
+		// No type, and no name that says one: a text, its default told, and the type asked.
+		const untyped = compileContract(`Note { copies = many }\n${NOTES}`);
+		expect(untyped.assumptions).toContain(
+			"Note.copies is “many” when a create does not give it.",
+		);
+		expect(untyped.questions.map(({ ask }) => ask).join()).toContain(
+			"no type for Note.copies",
+		);
+		// A name that says a type the default does not fit: asked, and never written as it is.
+		const contract = `Note { isOpen = X }\n${NOTES}`;
+		const asked = compileContract(contract).questions.find(({ ask }) =>
+			ask.includes("default"),
+		);
+		expect(asked?.ask).toContain("“X”");
+		expect(asked).not.toHaveProperty("default");
+		for (const want of [/no default/, /send the contract again/]) {
+			expect(
+				JSON.stringify(compiled(contract, [want]).spec ?? {}),
+			).not.toContain('"X"');
+		}
+	});
+
+	test("a cut quote says how much was cut, and keeps whole the sentences after it, within a bound (#467)", () => {
+		expect(quoted("x".repeat(300))).toBe(
+			`“${"x".repeat(160)}…” (cut: 140 more characters)`,
+		);
+		const long = `${"A".repeat(170)}. Refunds go to the card. Only admins may call it.`;
+		const said = quoted(long);
+		expect(said).toContain("Only admins may call it.");
+		expect(said).toContain("Refunds go to the card.");
+		expect(quoted("y ".repeat(2_000)).length).toBeLessThan(400);
+	});
+
+	test("the values of a state are quoted in the options of a question (#467)", () => {
+		const contract = `Loan { status: active|returned = active }
+${BOOKS}POST /books/{bookId}/loans token -> 201 { loan } | 422 no copies left
+POST /loans/{id}/return token -> 200 { loan } | 409 already returned`;
+		const counted = compileContract(contract).questions.find(({ ask }) =>
+			ask.includes("count for"),
+		);
+		expect(counted?.options.a).toBe("only those whose status is “active”");
 	});
 });

@@ -13,6 +13,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `compileContract` compiles an HTTP contract into declarations, assumptions and questions; `InvalidContract` is a contract past its limits. The instructions `init` writes name `afora_from_contract` for a brief with HTTP routes (#467).
 - `compileContract` names every piece of a contract in an assumption, a question or `left`, and reads routes in lists, headings and tables with more columns (#467).
 - `compileContract` refuses a default outside the values of its key, finds secret names whatever separates their words, and keeps what a long quoted text says of a guarantee past the cut (#467).
+- `compileContract` tells each default of the line of an entity, or asks about one that does not fit its type; a cut quote says how much was cut (#467).
 - `catalog().useCases` lists `errors` among the `options` of each (#466).
 - `idempotent` on a use case and the top-level `idempotency` are validated, generated and extracted back (#371). Issues: `idempotency_conflict`, `invalid_idempotency`, `invalid_idempotent` and `missing_idempotency`.
 
