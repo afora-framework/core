@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 621 exports.
+Tier: stable. 622 exports.
 
 ### Access
 
@@ -403,6 +403,13 @@ What `useCaseOf` takes as `steps`: the steps, inferred as a tuple, each
 checked against the values in scope, and the `return` against what the
 response (the collection `Response`, or a list) takes. Steps that are not a tuple (built at
 run time) are checked only when the use case is declared.
+
+### ClientCallOptions
+
+*interface* · tier: stable · `import type { ClientCallOptions } from "@afora/core"`
+
+The options of a call of a client made by `clientOf` (and of a remote
+service): the second argument of each of its functions.
 
 ### ClientOf
 
@@ -5175,7 +5182,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 45 exports.
+Tier: stable. 46 exports.
 
 ### AnyContract
 
@@ -5191,6 +5198,13 @@ Anything that parses a value the same two ways: a blueprint, a list, a
 variant (optional or not), or a record class. `safeParse` and
 `~standard.validate` give the same result, never throw for an invalid value,
 and report issue paths from the value itself (a list starts at the index).
+
+### ClientCallOptions
+
+*interface* · tier: stable · `import type { ClientCallOptions } from "@afora/core/client"`
+
+The options of a call of a client made by `clientOf` (and of a remote
+service): the second argument of each of its functions.
 
 ### ClientOf
 

@@ -128,9 +128,6 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ClientCall": [
     "export type ClientCall<Contract extends AnyContract> = object extends ContractInput<Contract> ? (input?: ContractInput<Contract>, options?: ClientCallOptions) => Promise<ClientResult<Contract>> : (input: ContractInput<Contract>, options?: ClientCallOptions) => Promise<ClientResult<Contract>>;",
   ],
-  "(internal) ClientCallOptions": [
-    "export interface ClientCallOptions { readonly signal?: AbortSignal; readonly idempotencyKey?: string; }",
-  ],
   "(internal) ClientResult": [
     "export type ClientResult<Contract extends AnyContract> = Contract["route"] extends { readonly status: 204; } ? undefined : WithoutCookies<ContractResponse<Contract>, CookieKeysOf<Contract>>;",
   ],
@@ -259,7 +256,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ExceptionDescription { readonly from: string; readonly layer: ExceptionLayers; readonly message?: string; }",
   ],
   "(internal) Expected": [
-    "type Expected<Repository> = EntityOf<Repository> extends { readonly blueprint: { readonly properties: { readonly version: typeof EntityVersion; }; }; } ? { readonly version: OptionalProperty<typeof Integer>; } : unknown;",
+    "type Expected<Repository, Input> = EntityOf<Repository> extends { readonly blueprint: { readonly properties: { readonly version: typeof EntityVersion; }; }; } ? Input & { readonly version: OptionalProperty<typeof Integer>; } : Input;",
   ],
   "(internal) ExpectedAt": [
     "type ExpectedAt<Expected, Key> = Expected extends object ? Key extends keyof Expected ? Expected[Key] : never : never;",
@@ -1173,6 +1170,9 @@ exports[`exports of the package and their declarations 1`] = `
   "CheckedSteps": [
     "export type CheckedSteps<Steps, Input extends IBlueprintCollection, Context extends IBlueprintCollection | undefined, Dependencies, Response extends IBlueprintCollection | AnyBlueprintList | undefined = undefined> = [ Steps ] extends [ readonly [ unknown, ...unknown[] ] ] ? CheckSteps<Steps, Dependencies, StepsInitialScope<Input, Context, Dependencies>, Response> : Steps;",
   ],
+  "ClientCallOptions": [
+    "export interface ClientCallOptions { readonly signal?: AbortSignal; readonly idempotencyKey?: string; }",
+  ],
   "ClientOf": [
     "export type ClientOf<Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>> = { readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]>; };",
   ],
@@ -1282,7 +1282,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type DeclaredRecordInstance<Properties extends IBlueprintCollection, Change extends readonly string[], Members = unknown, Sensitive extends string = never> = AbstractRecord<Properties, Sensitive> & Readonly<BlueprintValue<Properties>> & RecordChanges<Properties, Change> & Members;",
   ],
   "DeleteMaker": [
-    "export type DeleteMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "delete">, options?: Options & Hookable<Repository, ById<Repository> & Expected<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, ById<Repository> & Expected<Repository>, Dependencies>;",
+    "export type DeleteMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "delete">, options?: Options & Hookable<Repository, Expected<Repository, ById<Repository>>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, Expected<Repository, ById<Repository>>, Dependencies>;",
   ],
   "DeletedAt": [
     "export declare class DeletedAt extends DeletedAt_base { }",
@@ -2186,7 +2186,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ResourceOptions<Actions extends readonly ResourceAction[] = readonly ResourceAction[]> { readonly path: string; readonly actions?: Actions; readonly access?: AccessDeclaration | { readonly [Action in ResourceAction]?: AccessDeclaration; }; }",
   ],
   "ResourceUseCases": [
-    "export interface ResourceUseCases<Repository extends AnyRepository> { readonly create: EntityUseCase<Repository, None, CreateInput<Repository, None>>; readonly get: EntityUseCase<Repository, None, ById<Repository>>; readonly list: StepsUseCaseConstructor<{ readonly limit: OptionalProperty<typeof Integer>; readonly offset: OptionalProperty<typeof Integer>; }, { readonly items: IBlueprintList<EntityOf<Repository>>; readonly total: typeof Integer; readonly limit: typeof Integer; readonly offset: typeof Integer; }, { readonly repository: Repository; }>; readonly update: EntityUseCase<Repository, None, UpdateInput<Repository> & Expected<Repository>>; readonly delete: EntityUseCase<Repository, None, ById<Repository> & Expected<Repository>>; }",
+    "export interface ResourceUseCases<Repository extends AnyRepository> { readonly create: EntityUseCase<Repository, None, CreateInput<Repository, None>>; readonly get: EntityUseCase<Repository, None, ById<Repository>>; readonly list: StepsUseCaseConstructor<{ readonly limit: OptionalProperty<typeof Integer>; readonly offset: OptionalProperty<typeof Integer>; }, { readonly items: IBlueprintList<EntityOf<Repository>>; readonly total: typeof Integer; readonly limit: typeof Integer; readonly offset: typeof Integer; }, { readonly repository: Repository; }>; readonly update: EntityUseCase<Repository, None, Expected<Repository, UpdateInput<Repository>>>; readonly delete: EntityUseCase<Repository, None, Expected<Repository, ById<Repository>>>; }",
   ],
   "ResponseBlueprint": [
     "export type ResponseBlueprint<Output extends UseCaseOutput> = Output extends AnyBlueprintList ? Output : IBlueprint<Extract<Output, IBlueprintCollection>>;",
@@ -2201,7 +2201,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ResponseValue<Output extends UseCaseOutput> = Output extends AnyBlueprintList ? Readonly<BlueprintListValue<Output>> : BlueprintValue<Extract<Output, IBlueprintCollection>>;",
   ],
   "RestoreMaker": [
-    "export type RestoreMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "restore">, options?: Options & Hookable<Repository, ById<Repository> & Expected<Repository>, never, None, Owner, Dependencies, false>) => EntityUseCase<Repository, Options, ById<Repository> & Expected<Repository>, Dependencies>;",
+    "export type RestoreMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "restore">, options?: Options & Hookable<Repository, Expected<Repository, ById<Repository>>, never, None, Owner, Dependencies, false>) => EntityUseCase<Repository, Options, Expected<Repository, ById<Repository>>, Dependencies>;",
   ],
   "Route": [
     "export declare function Route<Method extends RouteSettings["method"]>(method: Method, options?: Omit<RouteFields, "path"> & RouteBody<Method>): UseCaseDecorator;",
@@ -2491,7 +2491,7 @@ exports[`exports of the package and their declarations 1`] = `
     "UnusedUseCaseReplacement: import("../../index.js").DeclaredExceptionClass<{ readonly replacements: readonly string[]; }>",
   ],
   "UpdateMaker": [
-    "export type UpdateMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update">, options?: Options & Hookable<Repository, UpdateInput<Repository> & Expected<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, UpdateInput<Repository> & Expected<Repository>, Dependencies>;",
+    "export type UpdateMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update">, options?: Options & Hookable<Repository, Expected<Repository, UpdateInput<Repository>>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, Expected<Repository, UpdateInput<Repository>>, Dependencies>;",
   ],
   "UpdatedAt": [
     "export declare class UpdatedAt extends UpdatedAt_base { }",
@@ -2984,9 +2984,6 @@ exports[`client entry (contract) 1`] = `
   "(internal) ClientCall": [
     "export type ClientCall<Contract extends AnyContract> = object extends ContractInput<Contract> ? (input?: ContractInput<Contract>, options?: ClientCallOptions) => Promise<ClientResult<Contract>> : (input: ContractInput<Contract>, options?: ClientCallOptions) => Promise<ClientResult<Contract>>;",
   ],
-  "(internal) ClientCallOptions": [
-    "export interface ClientCallOptions { readonly signal?: AbortSignal; readonly idempotencyKey?: string; }",
-  ],
   "(internal) ClientResult": [
     "export type ClientResult<Contract extends AnyContract> = Contract["route"] extends { readonly status: 204; } ? undefined : WithoutCookies<ContractResponse<Contract>, CookieKeysOf<Contract>>;",
   ],
@@ -3383,6 +3380,9 @@ exports[`client entry (contract) 1`] = `
   ],
   "AnyParsable": [
     "export interface AnyParsable { readonly "~standard": StandardSchemaV1.Props<unknown, unknown>; safeParse(value: unknown): ParseResult<unknown>; }",
+  ],
+  "ClientCallOptions": [
+    "export interface ClientCallOptions { readonly signal?: AbortSignal; readonly idempotencyKey?: string; }",
   ],
   "ClientOf": [
     "export type ClientOf<Contracts extends Readonly<Record<string, AnyContract & { readonly route: { readonly path: string; }; }>>> = { readonly [Key in keyof Contracts]: ClientCall<Contracts[Key]>; };",

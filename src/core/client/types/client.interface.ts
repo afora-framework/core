@@ -126,11 +126,11 @@ export type ClientResult<Contract extends AnyContract> =
 		: WithoutCookies<ContractResponse<Contract>, CookieKeysOf<Contract>>;
 
 /**
- * The options of a call of `clientOf`.
- * @internal
+ * The options of a call of a client made by `clientOf` (and of a remote
+ * service): the second argument of each of its functions.
  */
 export interface ClientCallOptions {
-	/** Aborts the call. */
+	/** Aborts the call: its promise rejects once the signal is aborted. */
 	readonly signal?: AbortSignal;
 	/**
 	 * The key of the call, for an `idempotent` contract: send the same one to
