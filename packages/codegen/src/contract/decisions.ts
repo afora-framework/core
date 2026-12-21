@@ -13,7 +13,6 @@ import {
 	leastOf,
 	mentions,
 	onlyAbout,
-	plural,
 	rulesIn,
 	saysLimit,
 	saysOwner,
@@ -219,7 +218,7 @@ function sourcesOf(entity: Entity, model: Model, depth = 0): readonly Source[] {
 	}
 	// Two ways to be the owner never read the same.
 	const labels = own.map(({ label }) => label);
-	return own.slice(0, 5).map((source, index) =>
+	return own.slice(0, 5).map((source) =>
 		labels.indexOf(source.label) === labels.lastIndexOf(source.label)
 			? source
 			: {
@@ -1040,10 +1039,16 @@ function readingOf(
 		if (status !== 409 || !onlyAbout(text, "taken", names)) return undefined;
 		if (other.length === 0) return told();
 		if (other.length > 1) return undefined;
-		return told(
-			(entity.unique.add(other[0] as string),
-			`${entity.name}.${other[0]} is unique across every ${entity.name}: 409.`),
-		);
+		const [key] = other as [string];
+		return {
+			exact: true,
+			run: () => {
+				entity.unique.add(key);
+				questions.assume(
+					`${entity.name}.${key} is unique across every ${entity.name}: 409.`,
+				);
+			},
+		};
 	}
 	if (kind === "create") {
 		const limit = saysLimit(text);
@@ -1189,7 +1194,7 @@ function ruleChildren(
 	cascades: Set<Entity>,
 ): void {
 	const { operation } = decision;
-	const { entity, route, label } = operation;
+	const { entity, label } = operation;
 	if (operation.kind !== "delete" || !entity) return;
 	const children = childrenOf(entity, model);
 	if (children.length === 0) return;

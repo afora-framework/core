@@ -30,6 +30,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
+import { calledContract, withoutContract } from "../eval/contract.ts";
 import {
 	BRIEFS_TEXT,
 	type BriefVersion,
@@ -276,7 +277,12 @@ export async function buildAgentRun(
 		startedAt,
 	});
 	if (db === "sqlite") await writeDbModule(dir);
-	const mcp = await connectMcp(dir, db);
+	const connected = await connectMcp(dir, db);
+	// Only `cold` and `contract` are offered afora_from_contract (#467).
+	const mcp =
+		context === "cold" || context === "contract"
+			? connected
+			: withoutContract(connected);
 	let toolset: Toolset | undefined;
 	try {
 		const system = await systemPrompt(mcp, db, version, context);
@@ -321,6 +327,7 @@ export async function buildAgentRun(
 				? { cheapPath: result.cheapPath }
 				: {}),
 			unparsedInputs: result.unparsedInputs,
+			contractTool: await calledContract(dir),
 			startedAt,
 			finishedAt: new Date().toISOString(),
 			stop: result.stop,

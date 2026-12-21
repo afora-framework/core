@@ -130,9 +130,11 @@ describe("afora_from_contract (#467)", () => {
 		const { data } = await client.call("afora_from_contract", {
 			contract: PUBLIC,
 		});
+		expect(data.collisions).toEqual({ Part: [] });
 		const { data: written } = await client.call("afora_spec_upsert", {
 			draft: data.draft,
 			answers: { q1: "a" },
+			replace: ["Part"],
 		});
 		expect(written).toMatchObject({ written: true, replaced: ["Part"] });
 		expect(written.assumptions.join()).toContain("The output Api was there");
@@ -142,6 +144,77 @@ describe("afora_from_contract (#467)", () => {
 			...before.outputs.Api,
 			access: { required: true },
 		});
+	});
+
+	test("a draft that would replace a declaration lists what it loses, and is refused unless the call names it (#467)", async () => {
+		const before = {
+			version: 1,
+			provider: "inMemory",
+			entities: {
+				Part: {
+					fields: { name: "text", code: "text", pin: "text" },
+					sensitive: ["pin"],
+					unique: ["code", "name"],
+				},
+			},
+			repositories: { Parts: { entity: "Part" } },
+			useCases: {
+				GetPart: {
+					generic: "get",
+					repository: "Parts",
+					route: { method: "get", path: "/parts/{id}" },
+					access: { scopes: ["parts:read"] },
+				},
+			},
+		};
+		const { client, spec } = await setup({
+			"afora.json": JSON.stringify(before),
+		});
+		const { data } = await client.call("afora_from_contract", {
+			contract: PUBLIC,
+		});
+		expect(data.collisions.Part).toEqual(
+			expect.arrayContaining(["fields.pin", "sensitive: pin", "unique: name"]),
+		);
+		expect(data.collisions.GetPart).toContain("access.scopes: parts:read");
+		expect(data.next).toContain('"replace": ["Part","Parts","GetPart"]');
+		const refused = await client.call("afora_spec_upsert", {
+			draft: data.draft,
+			answers: { q1: "a" },
+			replace: ["Part", "Parts"],
+		});
+		expect(refused.data).toMatchObject({ written: false });
+		expect(Object.keys(refused.data.collisions)).toEqual(["GetPart"]);
+		expect(await spec()).toEqual(before);
+		const { data: written } = await client.call("afora_spec_upsert", {
+			draft: data.draft,
+			answers: { q1: "a" },
+			replace: ["Part", "Parts", "GetPart"],
+		});
+		expect(written.written).toBe(true);
+	});
+
+	test("a draft keeps the provider it was compiled for: its questions stay those that were asked (#467)", async () => {
+		const { client, dir } = await setup({
+			"afora.json": JSON.stringify({ version: 1, provider: "inMemory" }),
+		});
+		const contract = `POST /halls token { name, capacity: integer } -> 201 { hall }
+POST /halls/{hallId}/seats token { row } -> 201 { seat } | 409 the hall is full`;
+		const { data } = await client.call("afora_from_contract", { contract });
+		const answers = Object.fromEntries(
+			data.questions.map(({ id }: { id: string }) => [id, "a"]),
+		);
+		// Another provider in between would ask one more question, and move the ids.
+		await Bun.write(
+			join(dir, "afora.json"),
+			JSON.stringify({ version: 1, provider: { use: "elsewhere" } }),
+		);
+		const { data: written } = await client.call("afora_spec_upsert", {
+			draft: data.draft,
+			answers,
+		});
+		expect(written.unknown).toBeUndefined();
+		expect(written.questions).toBeUndefined();
 	});
 
 	test("a draft lives in one server: another client and a restart ask for the contract again (#467)", async () => {
@@ -215,6 +288,8 @@ describe("afora_from_contract (#467)", () => {
 			{ draft, upserts: {} },
 			{ draft, upserts: [{ kind: "entity", name: "Part" }] },
 			{ kind: "entity", name: "Part", declaration, answers: { q1: "a" } },
+			{ kind: "entity", name: "Part", declaration, replace: ["Part"] },
+			{ draft, replace: "Part" },
 			{ kind: "entity", name: "Part" },
 			{ name: "Part", declaration },
 		]) {

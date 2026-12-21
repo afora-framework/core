@@ -7,9 +7,15 @@ import {
 	BRIEFS_TEXT,
 	type BriefVersion,
 } from "./eval/briefs.ts";
-import { tableOf, upsertOfDraft } from "./eval/contract.ts";
+import {
+	CONTRACT_TOOL,
+	calledContract,
+	tableOf,
+	upsertOfDraft,
+	withoutContract,
+} from "./eval/contract.ts";
 import { EVAL_JWT_SECRET, type Evaluation } from "./eval/invariants.ts";
-import { systemPrompt } from "./scripts/build-with-agent.ts";
+import { systemPrompt, toolsOf } from "./scripts/build-with-agent.ts";
 import { connectMcp } from "./scripts/mcp.ts";
 import { planOf } from "./scripts/plan.ts";
 import { briefText } from "./scripts/storage.ts";
@@ -219,6 +225,48 @@ describe("--context contract (#467)", () => {
 		// The table, the draft and the sentence that ends the run.
 		expect(stdout).toMatch(/afora\s+3\s+memory\s+3\s+~9 /);
 	}, 60_000);
+
+	test("lean offers afora_from_contract nowhere, so a contract run is measured against it; cold keeps the real server (#467)", async () => {
+		const dir = join(TMP, "test-contract-lean");
+		made.push(dir);
+		await mkdir(dir, { recursive: true });
+		const real = await connectMcp(dir);
+		const mcp = withoutContract(real);
+		try {
+			const tools = await toolsOf(mcp);
+			const read = await mcp.callTool("afora_spec_read", {});
+			const said = JSON.stringify([
+				await systemPrompt(mcp, "memory", 3, "lean"),
+				tools,
+				read.text,
+			]);
+			expect(said).not.toContain(CONTRACT_TOOL);
+			expect(said).not.toContain('"draft"');
+			expect(read.text).toContain("afora_catalog");
+			expect(
+				(await mcp.callTool(CONTRACT_TOOL, { contract: "GET /a -> 200 { a }" }))
+					.isError,
+			).toBe(true);
+			// The real server, as cold and contract get it, offers it.
+			expect((await toolsOf(real)).map(({ name }) => name)).toContain(
+				CONTRACT_TOOL,
+			);
+		} finally {
+			await mcp.close();
+		}
+	});
+
+	test("run.json says whether a run called afora_from_contract (#467)", async () => {
+		const dir = join(TMP, "test-contract-called");
+		made.push(dir);
+		await mkdir(dir, { recursive: true });
+		expect(await calledContract(dir)).toBe(false);
+		await writeFile(
+			join(dir, "tool-calls.json"),
+			JSON.stringify([{ tool: "afora_spec_read" }, { tool: CONTRACT_TOOL }]),
+		);
+		expect(await calledContract(dir)).toBe(true);
+	});
 
 	test("a brief is one entry of eval/briefs.ts, with its file (#467)", async () => {
 		for (const version of BRIEF_VERSIONS) {

@@ -1,7 +1,7 @@
 import type { Spec } from "@afora/codegen";
 import { ToolError } from "../extract";
 import { type Project, targetSpec } from "../spec-file";
-import { compileInProject } from "./from-contract";
+import { collisionsOf, compileInProject } from "./from-contract";
 import {
 	checkGenerate,
 	GENERATE_INPUT,
@@ -65,6 +65,20 @@ function answersOf(value: unknown): Readonly<Record<string, string>> {
 	return value as Record<string, string>;
 }
 
+/** The names in `replace`: the declarations of the project a draft may replace. */
+function namesOf(value: unknown): readonly string[] {
+	if (value === undefined) return [];
+	if (
+		!Array.isArray(value) ||
+		!value.every((name) => typeof name === "string")
+	) {
+		throw new ToolError(
+			'`replace` must list the names of the declarations a draft may replace, as in ["Book"].',
+		);
+	}
+	return value;
+}
+
 /** The declarations of a collection of `spec`. */
 const collectionIn = (spec: Json, key: string): Json =>
 	isObject(spec[key]) ? (spec[key] as Json) : {};
@@ -106,11 +120,13 @@ async function writeDraft(args: Json, project: Project): Promise<unknown> {
 	const upserts = upsertsOf(args.upserts);
 	const file = await targetSpec(project, args.spec);
 	const { spec, source } = await currentSpec(project, file);
+	const replace = namesOf(args.replace);
 	const { compiled } = await compileInProject(
 		project,
 		spec,
 		draft.contract,
 		answers,
+		draft.options,
 	);
 	const { questions, unanswered, unknown, resend, left } = compiled;
 	if (compiled.spec === undefined) {
@@ -144,6 +160,19 @@ async function writeDraft(args: Json, project: Project): Promise<unknown> {
 	}
 
 	const before = spec as unknown as Json;
+	// A declaration of the project is replaced only when the call names it.
+	const collisions = Object.fromEntries(
+		Object.entries(collisionsOf(before, compiled.spec)).filter(
+			([name]) => !replace.includes(name),
+		),
+	);
+	if (Object.keys(collisions).length > 0) {
+		return {
+			written: false,
+			collisions,
+			hint: `Nothing was written: the draft replaces declarations of the project, and each would lose what \`collisions\` lists. Name in \`replace\` those it may replace, as in "replace": ${JSON.stringify(Object.keys(collisions))}; to keep one, rename it in the contract or write it in \`upserts\`.`,
+		};
+	}
 	let next: Json = { ...before };
 	const assumptions = compiled.assumptions.filter(
 		(line) => !draft.told.has(line),
@@ -217,6 +246,11 @@ export const aforaSpecUpsertTool: ToolDefinition = {
 				type: "object",
 				description: '{ "q1": "a" }',
 			},
+			replace: {
+				type: "array",
+				items: { type: "string" },
+				description: "Of the draft: what it may replace.",
+			},
 			upserts: {
 				type: "array",
 				items: { type: "object" },
@@ -231,7 +265,7 @@ export const aforaSpecUpsertTool: ToolDefinition = {
 	async handle(args, project) {
 		checkGenerate(args.generate);
 		if (args.draft !== undefined) return writeDraft(args, project);
-		for (const key of ["answers", "upserts"]) {
+		for (const key of ["answers", "upserts", "replace"]) {
 			if (args[key] !== undefined) {
 				throw new ToolError(`\`${key}\` goes with a \`draft\`.`);
 			}

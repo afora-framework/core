@@ -130,6 +130,8 @@ export interface ScriptedRunJson {
 	readonly cheapPath?: boolean;
 	/** The tool inputs of the run that did not parse (harness 2). */
 	readonly unparsedInputs?: number;
+	/** Whether the run called afora_from_contract (#467); only `cold` and `contract` are offered it. */
+	readonly contractTool?: boolean;
 	/** When the making of the run started and finished, as ISO times. */
 	readonly startedAt?: string;
 	readonly finishedAt?: string;
@@ -259,6 +261,7 @@ export async function writeRunJson(
 		entryTool,
 		cheapPath,
 		unparsedInputs,
+		contractTool,
 		startedAt,
 		finishedAt,
 		codeMode,
@@ -279,6 +282,6 @@ export async function writeRunJson(
 	const commit = checkoutCommit();
 	await writeFile(
 		join(dir, "run.json"),
-		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, harness: CURRENT_HARNESS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(commit ? { commit } : {}), repairs: await serverRepairs(), ...(context ? { context } : {}), ...(entryTool ? { entryTool } : {}), ...(cheapPath !== undefined ? { cheapPath } : {}), ...(unparsedInputs ? { unparsedInputs } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
+		`${JSON.stringify({ brief, db, checks: CURRENT_CHECKS, harness: CURRENT_HARNESS, model, effort, scripted: true, ...(version ? { aforaVersion: version } : {}), ...labelled, ...(commit ? { commit } : {}), repairs: await serverRepairs(), ...(context ? { context } : {}), ...(entryTool ? { entryTool } : {}), ...(cheapPath !== undefined ? { cheapPath } : {}), ...(unparsedInputs ? { unparsedInputs } : {}), ...(contractTool !== undefined ? { contractTool } : {}), ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(stop ? { stop } : {}), ...(codeMode ? { codeMode } : {}), ...(error ? { error } : {}), ...(sha ? { transcriptSha256: sha } : {}), ...(await usageFields(dir)) })}\n`,
 	);
 }

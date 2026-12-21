@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
+import type { CompileContractOptions } from "@afora/codegen";
 
 /** A contract an agent sent, compiled again with its answers when it is written. */
 export interface Draft {
 	readonly contract: string;
 	/** The assumptions already told, so that a write answers only the new ones. */
 	readonly told: ReadonlySet<string>;
+	/** The sink and the provider it was compiled for: the questions stay those that were asked. */
+	readonly options: CompileContractOptions;
 }
 
 /** How many contracts a server keeps; the oldest goes first. */
@@ -19,10 +22,17 @@ const KEPT = 8;
 export class Drafts {
 	private readonly kept = new Map<string, Draft>();
 
-	add(contract: string, told: readonly string[]): string {
-		const id = createHash("sha256").update(contract).digest("hex").slice(0, 8);
+	add(
+		contract: string,
+		told: readonly string[],
+		options: CompileContractOptions,
+	): string {
+		const id = createHash("sha256")
+			.update(JSON.stringify([contract, options]))
+			.digest("hex")
+			.slice(0, 8);
 		this.kept.delete(id);
-		this.kept.set(id, { contract, told: new Set(told) });
+		this.kept.set(id, { contract, told: new Set(told), options });
 		for (const oldest of this.kept.keys()) {
 			if (this.kept.size <= KEPT) break;
 			this.kept.delete(oldest);
