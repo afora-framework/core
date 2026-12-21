@@ -536,7 +536,7 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			steps.push({ change: "$item", key: plan.key, value, ifPresent: true });
 		}
 		const meta = metaOf(target, options, "Update");
-		const version = versionOf(target, meta.name);
+		const version = versionOf(target);
 		return {
 			...meta,
 			...version.settings,
@@ -619,31 +619,23 @@ function deleteVersion(
 
 export { remove as delete_ };
 
-/**
- * Restores the entity of `id` with the repository of the call, at `version`
- * when one is given, the conflict kept for `useCase`.
- */
-function restoreVersionOf(useCase: string) {
-	return (
-		id: unknown,
-		version: number | undefined,
-		{
-			dependencies,
-		}: { readonly dependencies: Readonly<Record<string, unknown>> },
-	): unknown => {
-		const repository = dependencies.repository as {
-			restore(
-				id: unknown,
-				options?: {
-					readonly version: number;
-					readonly [ShowsCurrent]?: string;
-				},
-			): unknown;
-		};
-		return version === undefined
-			? repository.restore(id)
-			: repository.restore(id, { version, [ShowsCurrent]: useCase });
+/** Restores the entity of `id` with the repository of the call, at `version` when one is given. */
+function restoreVersion(
+	id: unknown,
+	version: number | undefined,
+	{
+		dependencies,
+	}: { readonly dependencies: Readonly<Record<string, unknown>> },
+): unknown {
+	const repository = dependencies.repository as {
+		restore(
+			id: unknown,
+			options?: { readonly version: number; readonly [ShowsCurrent]?: true },
+		): unknown;
 	};
+	return version === undefined
+		? repository.restore(id)
+		: repository.restore(id, { version, [ShowsCurrent]: true });
 }
 
 /** Brings back a soft-deleted entity. */
@@ -700,7 +692,7 @@ export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 			);
 		}
 		const meta = metaOf(target, options, "Restore");
-		const version = versionOf(target, meta.name);
+		const version = versionOf(target);
 		return {
 			...meta,
 			...version.settings,
@@ -723,7 +715,7 @@ export const restore = useCasePluginOf<"restore", RestoreMaker>("restore", {
 				version.settings.versioned
 					? {
 							run: "restoreVersion",
-							fn: restoreVersionOf(meta.name),
+							fn: restoreVersion,
 							args: [id, "$input.version"],
 							as: "item",
 						}

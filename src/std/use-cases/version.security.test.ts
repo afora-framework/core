@@ -222,3 +222,80 @@ describe("SEC-73: a stale version gives the entity only for the operation's own 
 		expect(answer.body.current).toMatchObject({ iban: "ANA-1", version: 1 });
 	});
 });
+
+describe("SEC-73: the entity is kept for the use case that compared the version, not for its name", () => {
+	test("SEC-73: a use case named like its standard dependency that rethrows its conflict gives a 409 without it", async () => {
+		const Accounts = repositoryOf({
+			entity: Account,
+			actions: ["create", "findById", "update"],
+		});
+		const Dependency = StdUseCases.context.update(Accounts, {});
+		const Context = blueprintOf((ctx) => ({ userId: ctx.string }));
+		class Lookalike extends useCaseOf({
+			name: Dependency.useCaseName,
+			blueprint: blueprintOf((ctx) => ({
+				to: ctx.string,
+				version: ctx.integer,
+				rethrow: ctx.string,
+			})),
+			response: blueprintOf((ctx) => ({ ok: ctx.boolean })),
+			context: Context,
+			dependencies: { Dependency },
+		}) {
+			override async execute() {
+				const { Dependency } = this.dependencies as never as {
+					Dependency(input: unknown): Promise<unknown>;
+				};
+				try {
+					await Dependency({
+						id: this.input.to,
+						balance: 1,
+						version: this.input.version,
+					});
+				} catch (error) {
+					const caught = error as { cause: unknown; origin: unknown };
+					throw this.input.rethrow === "cause" ? caught.cause : caught.origin;
+				}
+				return { ok: true };
+			}
+		}
+		const Bank = commandOf({
+			name: "Bank",
+			context: Context,
+			useCases: { relay: Lookalike },
+		});
+		const output = outputOf({ name: "Api", commands: [Bank] });
+		const { routes } = compileRoutes(
+			output.operations as never,
+			{ context: { headers: { userId: "x-user" } } },
+			{ output: { name: "Api", statuses: {} } },
+			{ source: "test" },
+		);
+		const account = new Account({
+			ownerId: "bob",
+			balance: 100,
+			iban: "BOB-PRIVATE",
+		});
+		await Accounts.create(account);
+		for (const rethrow of ["cause", "origin"]) {
+			const headers: Record<string, string> = {
+				"x-user": "ana",
+				"content-type": "application/json",
+			};
+			const result = await (routes[0] as (typeof routes)[number]).handle({
+				param: () => undefined,
+				query: () => ({}),
+				header: (name: string) => headers[name.toLowerCase()],
+				text: async () =>
+					JSON.stringify({ to: String(account.id), version: 9, rethrow }),
+			} as never);
+			const body = JSON.parse(result.body as string);
+			expect([result.status, body.title]).toEqual([
+				409,
+				"RepositoryConcurrencyConflict",
+			]);
+			expect(body.current).toBeUndefined();
+			expect(result.body as string).not.toContain("BOB-PRIVATE");
+		}
+	});
+});

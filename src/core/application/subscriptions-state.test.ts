@@ -375,14 +375,21 @@ describe("the tenant of a stored event (#202)", () => {
 	function north(
 		act: (sales: Writes) => Promise<Sale>,
 		policy: keyof typeof policies,
-		{ outer = false, repository = ScopedSales as unknown as typeof Sales } = {},
+		{
+			outer = false,
+			repository = ScopedSales as unknown as typeof Sales,
+			scopedToo = false,
+		} = {},
 	) {
 		class Sell extends useCaseOf({
 			name: "Sell",
 			blueprint: nothing,
 			response,
 			context,
-			dependencies: { sales: repository },
+			dependencies: {
+				sales: repository,
+				...(scopedToo ? { scoped: ScopedSales } : {}),
+			} as { sales: typeof repository },
 		}) {
 			override async execute({ sales = this.dependencies.sales } = {}) {
 				return { sale: await act(sales as unknown as Writes) };
@@ -420,7 +427,11 @@ describe("the tenant of a stored event (#202)", () => {
 			provider: inMemoryProvider(),
 			records: { Home },
 			entities: { Sale, Delivery },
-			repositories: { Sales: repository, Deliveries },
+			repositories: {
+				Sales: repository,
+				Deliveries,
+				...(scopedToo ? { ScopedSales } : {}),
+			},
 			useCases: { Sell },
 			commands: {
 				Till: commandOf({
@@ -532,6 +543,21 @@ describe("the tenant of a stored event (#202)", () => {
 		const act = moved["a change after the write, on the entity it returns"];
 		const { run } = north(act, "nothing");
 		expect(await run()).toBeDefined();
+	});
+
+	test("an entity an unscoped repository wrote is not refused for a scoped one of its class (#202)", async () => {
+		const act = moved["a change after the write, on the entity it returns"];
+		const { run, deliveries } = north(act, "subscriptions", {
+			repository: Sales,
+			scopedToo: true,
+		});
+		await run();
+		expect(await deliveries()).toBe(1);
+	});
+
+	test("refusing an event of another tenant says so (#202)", async () => {
+		const { run } = north(stay, "subscriptions", { outer: true });
+		await expect(run()).rejects.toThrow(/event/);
 	});
 
 	test("an unscoped repository does not say the tenant (#202)", async () => {

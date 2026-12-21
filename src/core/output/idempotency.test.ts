@@ -690,6 +690,22 @@ describe("the fingerprint holds what parsing moved or dropped", () => {
 		});
 	}
 
+	test("a value nested too deep is a 400, not a 500 (#371)", async () => {
+		// No context is declared, so only what was sent holds it.
+		const { call, runs } = counterOf();
+		let deep: unknown = 1;
+		for (let i = 0; i < 20_000; i++) deep = { a: deep };
+		const error = await caught(() =>
+			call({ item: "tea" }, { context: { deep } }),
+		);
+		expect(statusOf(error)).toBe(400);
+		expect(runs()).toBe(0);
+		let shallow: unknown = 1;
+		for (let i = 0; i < 50; i++) shallow = [shallow];
+		await call({ item: "tea" }, { context: { shallow } });
+		expect(runs()).toBe(1);
+	});
+
 	test("a generated id does not change it (#371)", async () => {
 		let runs = 0;
 		class Item extends entityOf(

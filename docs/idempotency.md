@@ -119,7 +119,7 @@ An [event policy](commands.md#event-policies) that runs after the commit and fai
 
 A browser sends `Idempotency-Key` to another origin only when the server allows it: add the header to the allowed headers of your CORS middleware, such as `cors({ allowHeaders: ["Content-Type", "Authorization", "Idempotency-Key"] })` in Hono.
 
-A transform of the output that wraps `invoke` runs for a repeated call too. What it gets then is the stored answer: plain JSON, already masked, not the records and entities the use case returned. Read keys from it, and do not call methods of an entity or expect a sensitive value.
+A transform of the output that wraps `invoke` runs for a repeated call too, and code that calls `operation.invoke` itself gets a repeated call answered the same way. What either gets then is the stored answer: plain JSON, already masked, not the records and entities the use case returned. Read keys from it, and do not call methods of an entity or expect a sensitive value.
 
 ## What is stored
 

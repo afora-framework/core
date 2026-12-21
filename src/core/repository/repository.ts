@@ -1433,6 +1433,22 @@ const remove = writeAction(async (self, target: unknown, options: unknown) => {
 	const state = stateOf(self);
 	const plan: Cascade[] = [];
 	if (state.children !== undefined && state.children.length > 0) {
+		// The version of the row as stored, compared before any child is
+		// deleted: the entity given may be older than it.
+		if (version !== undefined && entity === target) {
+			const stored = await rowToWrite(self, id);
+			if (stored === undefined) {
+				throw new RepositoryEntityNotFound({
+					source: context.name,
+					details: { id },
+				});
+			}
+			assertVersion(
+				context.name,
+				(await self.hydrate(stored)) as object,
+				version,
+			);
+		}
 		await cascadeOf(
 			context.name,
 			state,
@@ -1453,14 +1469,6 @@ const remove = writeAction(async (self, target: unknown, options: unknown) => {
 	return entity;
 });
 
-/** The standard use case that asks a `restore` to keep the entity of its conflict. */
-function shownByOf(options: unknown): string | undefined {
-	const shownBy = (options as { readonly [ShowsCurrent]?: unknown })[
-		ShowsCurrent
-	];
-	return typeof shownBy === "string" ? shownBy : undefined;
-}
-
 const restore = writeAction(async (self, target: unknown, options: unknown) => {
 	const { context } = self;
 	const { version } = (options ?? {}) as { readonly version?: number };
@@ -1479,7 +1487,7 @@ const restore = writeAction(async (self, target: unknown, options: unknown) => {
 			context.name,
 			(await self.hydrate(data)) as object,
 			version,
-			shownByOf(options),
+			(options as { readonly [ShowsCurrent]?: unknown })[ShowsCurrent] === true,
 		);
 	}
 	if (data.deletedAt === undefined) return self.hydrate(data);

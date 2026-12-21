@@ -58,7 +58,11 @@ import {
 import { parseField } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
-import { InvalidRepositoryDeclaration } from "../repository/exceptions";
+import { keepConflictFrame } from "../repository/current";
+import {
+	InvalidRepositoryDeclaration,
+	TenantMismatch,
+} from "../repository/exceptions";
 import { AbstractRepository, isRepository } from "../repository/repository";
 import {
 	actionGetters,
@@ -671,20 +675,35 @@ function assertEventTenant(
 	state: ExecutionState,
 	collector: RepositoryState | undefined,
 ): void {
+	// The repository that collected it, else the last one that wrote it: an
+	// unscoped repository of its class says no tenant.
+	const writer = collector ?? lastWriters.get(entity);
 	const repositories =
-		collector !== undefined && entity instanceof collector.entity
-			? [collector]
+		writer !== undefined && entity instanceof writer.entity
+			? [writer]
 			: scopedRepositoriesOf(state.owner).filter(
 					(repository) => entity instanceof repository.entity,
 				);
 	for (const repository of repositories) {
-		assertTenant(
-			repository.name,
-			tenantOf(repository, repositoryScopeOf(state)),
-			entity as RepositoryData,
-		);
+		try {
+			assertTenant(
+				repository.name,
+				tenantOf(repository, repositoryScopeOf(state)),
+				entity as RepositoryData,
+			);
+		} catch (error) {
+			if (!(error instanceof TenantMismatch)) throw error;
+			throw new TenantMismatch({
+				source: repository.name,
+				details: error.details,
+				message: `"${repository.name}" refused to store an event of an entity whose "${error.details.key}" is not the one of the call.`,
+			});
+		}
 	}
 }
+
+/** The repository whose call last took the events of each entity. */
+const lastWriters = new WeakMap<object, RepositoryState>();
 
 /**
  * Takes the events of `entity`. When the command will store one, the entity
@@ -751,6 +770,7 @@ function pullEntities(
 ): void {
 	for (const item of Array.isArray(value) ? value : [value]) {
 		if (isEntity(item) && item instanceof Entity) {
+			if (repository !== undefined) lastWriters.set(item, repository);
 			takeEvents(item, state, repository);
 		}
 	}
@@ -1588,7 +1608,10 @@ export abstract class AbstractUseCase<
 						span === undefined
 							? perform()
 							: runInSpan(tracer as ITracer, span, perform),
-				);
+				).catch((error: unknown) => {
+					keepConflictFrame(error);
+					throw error;
+				});
 				// The view `withStatus` made carries the status of this call.
 				const { status, body } = takeStatus(returned);
 				const parsed = parseResponse(declaration.response, body);
