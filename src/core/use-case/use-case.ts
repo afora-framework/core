@@ -58,6 +58,7 @@ import {
 import { parseField } from "../parse/parse";
 import type { Issue } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
+import { keepConflictFrame } from "../repository/current";
 import { InvalidRepositoryDeclaration } from "../repository/exceptions";
 import { AbstractRepository, isRepository } from "../repository/repository";
 import {
@@ -1588,7 +1589,10 @@ export abstract class AbstractUseCase<
 						span === undefined
 							? perform()
 							: runInSpan(tracer as ITracer, span, perform),
-				);
+				).catch((error: unknown) => {
+					keepConflictFrame(error);
+					throw error;
+				});
 				// The view `withStatus` made carries the status of this call.
 				const { status, body } = takeStatus(returned);
 				const parsed = parseResponse(declaration.response, body);
