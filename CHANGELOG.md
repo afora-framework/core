@@ -46,6 +46,18 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - `outputOf` takes `access: { required: true }` (#270). An operation with no `access` then makes the declaration throw `InvalidOutputStage`, naming each one; `{ public: true }` still says anyone. The default does not change. The check follows the transforms of the pipe, holds for `.pipe(...)`, for an output an application serves and for every sink, and `describe()` shows it. See [Access](docs/auth.md#refusing-an-operation-with-no-access).
 - `afora.json`: an output takes `access: { "required": true }`, in the schema, generated and extracted back. A use case it serves with no `access` is the issue `access_required` (and `invalid_output_access` for a malformed value), for declared commands as well as derived ones; the operations a `select` removes do not count, and a pipe with another transform or an `import` gets the note `access_decided_in_code`; such an output gets no `served_without_access` note. `afora_project` warns about undeclared operations (not those a `select` removes, nor on an output that requires access) even when no use case declares an access. See [Required access](docs/afora-json.md#required-access).
 
+### Calls a client can repeat
+
+All of it is experimental, and the new exports come from `@afora/core/experimental`. See [Idempotency](docs/idempotency.md).
+
+- `idempotent: true`, on `useCaseOf`, `contractOf` and the standard use cases, answers a call sent again with the same key once (#371). The repeat gets the stored answer, with its status and masked, and does not run. The same key with another input is a `422`. One whose first call still runs waits up to 10 seconds, then is a `409`. This holds between instances that share a database. A failure frees the key.
+- `applicationOf({ idempotency: { repository, retention? } })` says where the answers are kept, for a day by default; `IdempotencyKey` and `idempotencyKeysOf` are the entity and its repository. With `transaction: true` the answer is written in the transaction of the change, so that both are kept or neither. Without it, a process that stops between the two lets a retry make the change again, and an answer that could not be stored is logged as `idempotency-not-stored`.
+- A key belongs to the application, the operation, the caller and the tenant, and is stored as a digest. A caller nobody authenticated needs a key of 16 characters at least.
+- The key is the header `Idempotency-Key` in every HTTP sink, and `idempotencyKey` in a message of `@afora/ws`. It is optional, and is in the OpenAPI document, in `app.describe()` and in the served contracts. `clientOf` sends one with each call of an `idempotent` contract.
+- An operation that takes a sensitive value at any depth, gives tokens, sets cookies or is a `get` is refused when it is declared.
+- `afora.json` has `idempotent` on a use case and the top-level `idempotency` (`{ "provider"?, "retention"? }`). New issue codes: `idempotency_conflict`, `invalid_idempotency`, `invalid_idempotent` and `missing_idempotency`. See [Idempotent use cases](docs/afora-json.md#idempotent-use-cases).
+- `idempotencyContract` runs the cases over a provider of your own.
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The first beta of 27.2. A repository can keep the rows of each tenant apart, the events of a command can be stored with its change and delivered afterwards, an `afora.json` leaves out what its declarations already say and has a name collision repaired on write, and one command sets up an agent. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 do not have to change; what behaves differently comes first.

@@ -67,8 +67,10 @@ const BUDGET = {
 		// id costs about 300 tokens, the page it stands for thousands.
 		// Lowered from 1_960: no table of pages, and an example without what is derived (#466).
 		// Raised from 1_850: an output that lists `commands` serves only those (#466).
+		// Raised from 1_865: `idempotency` among the top-level keys (#371).
 		// Raised from 1_865 with the keys queues and jobs (#486).
-		"afora://spec/guide": 1_870,
+		// Raised from 1_870: the three keys together (#371, #486).
+		"afora://spec/guide": 1_875,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).
@@ -82,8 +84,10 @@ const BUDGET = {
 	// Lowered from 10_850 with the guide (#466).
 	// Raised from 10_735 with the guide and `errors` in the options of the catalog (#466).
 	// Raised from 10_790 with the kind `holds` in the catalog (#363).
+	// Raised from 10_820 with the guide (#371).
 	// Raised from 10_820 with the keys queues and jobs (#486).
-	firstCall: 10_830,
+	// Raised from 10_830 with the guide (#371, #486).
+	firstCall: 10_835,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -91,15 +95,18 @@ const BUDGET = {
 	// Raised from 4_780 with `derived` of afora_spec_read (#466).
 	// Lowered from 4_810 with the guide (#466).
 	// Raised from 4_695 with the guide (#466).
+	// Raised from 4_710 with the guide (#371).
 	// Raised from 4_710 with the keys queues and jobs (#486).
-	leanCall: 4_720,
+	// Raised from 4_720 with the guide (#371, #486).
+	leanCall: 4_725,
 	/** The lean call of a server started with `--app`. */
 	// Raised from 4_500 with afora_docs (#465).
 	// Raised from 4_530 with the list of cards in the guide (#465).
 	// Raised from 4_820 with `derived` of afora_spec_read (#466).
 	// Lowered from 4_850 with the guide (#466).
 	// Raised from 4_735 with the guide (#466).
-	leanCallWithApp: 4_750,
+	// Raised from 4_750 with the guide (#371, #486).
+	leanCallWithApp: 4_755,
 };
 
 const limitOf = (item: ContextItem): number | undefined =>
@@ -226,9 +233,9 @@ const SAMPLE_BUDGET = {
 		'afora_catalog {"section":"services"}': 390,
 		afora_spec_read: 120,
 		// The shape of the largest kind, and one of three pages a search finds (#466).
-		// Raised from 1_470 with `access.tenant` and the kind `holds` (#363).
-		// Raised from 1_490 with the step enqueue (#486).
-		'afora_schema {"kind":"useCase"}': 1_510,
+		// Raised from 1_470 with `access.tenant`, the kind `holds` (#363) and `idempotent` (#371).
+		// Raised from 1_520 with the step enqueue (#486).
+		'afora_schema {"kind":"useCase"}': 1_540,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
@@ -239,7 +246,8 @@ const SAMPLE_BUDGET = {
 	// Lowered from 11_335: the names and not the whole catalog (#466).
 	// Raised from 5_400 with both (#466).
 	// Raised from 5_455 with the keys queues and jobs (#486).
-	leanCallWithCatalog: 5_460,
+	// Raised from 5_460 with the guide (#371, #486).
+	leanCallWithCatalog: 5_465,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

@@ -624,6 +624,28 @@ const Delivery = Type.Object(
 	},
 );
 
+const Idempotency = Type.Object(
+	{
+		provider: Type.Optional(Type.String()),
+		retention: Type.Optional(
+			Type.Record(
+				Type.String({ pattern: "^(days|hours|minutes|seconds)$" }),
+				Type.Number({ exclusiveMinimum: 0 }),
+				{
+					additionalProperties: false,
+					minProperties: 1,
+					description: "1 minute to 100 years; default 1 day.",
+				},
+			),
+		),
+	},
+	{
+		additionalProperties: false,
+		description:
+			"Where idempotent use cases keep answers; provider is a key of providers.",
+	},
+);
+
 const EntityExpires = Type.Union(
 	[
 		Type.Object(
@@ -1214,6 +1236,12 @@ const UseCaseAccess = Type.Union(
 	},
 );
 
+const UseCaseIdempotent = Type.Boolean({
+	default: false,
+	description:
+		"A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency.",
+});
+
 const GenericUseCaseDeclaration = Type.Object(
 	{
 		generic: Type.String({
@@ -1236,6 +1264,7 @@ const GenericUseCaseDeclaration = Type.Object(
 		deprecated: Type.Optional(Type.Boolean({ default: false })),
 		route: Type.Optional(UseCaseRoute),
 		access: Type.Optional(UseCaseAccess),
+		idempotent: Type.Optional(UseCaseIdempotent),
 	},
 	{
 		additionalProperties: false,
@@ -1251,6 +1280,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 		deprecated: Type.Optional(Type.Boolean({ default: false })),
 		route: Type.Optional(UseCaseRoute),
 		access: Type.Optional(UseCaseAccess),
+		idempotent: Type.Optional(UseCaseIdempotent),
 		input: BlueprintRef,
 		response: Type.Union([BlueprintRef, FieldRef], {
 			description:
@@ -1446,6 +1476,7 @@ export const specSchema = Type.Object(
 		),
 		publishers: Type.Optional(Publishers),
 		delivery: Type.Optional(Delivery),
+		idempotency: Type.Optional(Idempotency),
 		queues: Type.Optional(Queues),
 		jobs: Type.Optional(Jobs),
 		schedules: Type.Optional(Schedules),

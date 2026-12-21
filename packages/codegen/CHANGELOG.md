@@ -10,6 +10,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The `access` of a use case takes `tenant: { context }`, beside `scopes`, and `ensure` takes `holds`, a scope of the caller (#363). Both round-trip. `tenant_from_header` is not given when the access checks the caller in that tenant. The new warning `holds_without_caller` is for an operation whose steps use `holds` while its access is absent or public.
 - `deriveSpec` and `checkSpec` give the note `use_case_not_served`: a use case that no command holds, when every output lists its `commands`, unless others call it and it has no `route` (#466).
 - `catalog().useCases` lists `errors` among the `options` of each (#466).
+- `idempotent` on a use case and the top-level `idempotency` are validated, generated and extracted back (#371). Issues: `idempotency_conflict`, `invalid_idempotency`, `invalid_idempotent` and `missing_idempotency`.
 
 ## 27.2.0-beta.1 — 2026-12-19
 

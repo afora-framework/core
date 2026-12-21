@@ -22,11 +22,14 @@ export type OutputStatuses = Readonly<Record<string, number>>;
  * (`null` or absent for an anonymous caller). An operation with an `access`
  * checks the principal before it runs. `native` is the native request of the
  * sink (e.g. the Hono context), given to the factories of services.
+ * `idempotencyKey` is the key the caller sent, which only an `idempotent`
+ * operation reads.
  */
 export interface OperationCallOptions {
 	readonly context?: unknown;
 	readonly principal?: Principal | null;
 	readonly native?: unknown;
+	readonly idempotencyKey?: string;
 }
 
 /**
@@ -60,6 +63,8 @@ export interface OperationDescriptor {
 	readonly route?: RouteDeclaration;
 	/** Who may call it, as the use case declares (`access` or `@Access`), if it does. */
 	readonly access?: AccessDeclaration;
+	/** Present when a call repeated with the same `idempotencyKey` is answered once. */
+	readonly idempotent?: true;
 	/** Set by transforms; `{}` initially. */
 	readonly meta: Readonly<Record<string, unknown>>;
 	/**

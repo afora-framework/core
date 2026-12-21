@@ -50,6 +50,13 @@ function scopeContextOf(
 	return required;
 }
 
+/** The context keys that say in which tenant a use case with `dependencies` works. @internal */
+export function scopeContextKeysOf(
+	dependencies: UseCaseCollection,
+): readonly string[] {
+	return [...scopeContextOf(dependencies).keys()];
+}
+
 /**
  * Why a use case of `context` cannot run with `dependencies`: the first
  * context key a scoped repository needs that it does not declare as a

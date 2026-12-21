@@ -2,16 +2,13 @@ import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { Kind } from "../symbols/kind";
 import { respondedWith } from "../use-case/response";
-import {
-	type CallOrigin,
-	type CheckedTenant,
-	OriginKey,
-	StatusKey,
-} from "../use-case/scope";
+import { type CheckedTenant, OriginKey, StatusKey } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
+import { scopeContextKeysOf } from "../use-case/tenant";
 import type { AnyUseCaseClass } from "../use-case/use-case";
 import { accessGuardOf } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
+import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
 import { isStage } from "./stage";
 import type {
 	AnyOutput,
@@ -103,26 +100,38 @@ export function operationOf(
 	});
 }
 
+/** The keys of the context that say in which tenant `UseCase` runs: those of its repositories, and the one its access names. */
+function tenantKeysOf(UseCase: AnyUseCaseClass): readonly string[] {
+	const { tenant } = (UseCase.access ?? {}) as {
+		readonly tenant?: { readonly context?: unknown };
+	};
+	const named = typeof tenant?.context === "string" ? [tenant.context] : [];
+	return [...new Set([...scopeContextKeysOf(UseCase.dependencies), ...named])];
+}
+
 /**
  * `run` with who calls and the native request of `options`, for the
- * factories of services (see `serviceOf`), and the `tenant` a guard checked,
- * for the use cases of the call.
+ * factories of services (see `serviceOf`), the key of the call, and the
+ * `tenant` a guard checked, for the use cases of the call.
  */
 function withOrigin(
 	run: { readonly context?: unknown } | undefined,
 	options: OperationCallOptions | undefined,
 	tenant?: CheckedTenant,
-):
-	| { readonly context?: unknown; readonly [OriginKey]?: CallOrigin }
-	| undefined {
+): KeyedRunOptions {
 	if (
 		options === undefined ||
-		(options.principal === undefined && options.native === undefined)
+		(options.principal === undefined &&
+			options.native === undefined &&
+			options.idempotencyKey === undefined)
 	) {
 		return run;
 	}
 	return {
 		...run,
+		...(options.idempotencyKey === undefined
+			? {}
+			: { idempotencyKey: options.idempotencyKey }),
 		[OriginKey]: {
 			...(options.principal === undefined
 				? {}
@@ -149,7 +158,7 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			},
 		) => Promise<unknown>;
 		// The body, or a view of it by `withStatus` when the use case chose a status.
-		const run = async (
+		const runOnce = async (
 			op: string,
 			input: unknown,
 			options?: { context?: unknown },
@@ -163,6 +172,20 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			});
 			return status === undefined ? value : withStatus(status, value as object);
 		};
+		// With a key, a repeated call gets the answer of the first.
+		const run = UseCase.idempotent
+			? idempotentRunOf(
+					{
+						id,
+						command,
+						input: UseCase.blueprint,
+						context,
+						response: UseCase.response,
+						tenantKeys: tenantKeysOf(UseCase),
+					},
+					runOnce,
+				)
+			: runOnce;
 		// Made once: a call only compares the caller with what was declared.
 		const guard =
 			UseCase.access === undefined
@@ -192,6 +215,7 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			errors: UseCase.errors,
 			...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
+			...(UseCase.idempotent ? { idempotent: true } : {}),
 			meta: Object.freeze({}),
 			invoke: guard
 				? async (input: unknown, options?: OperationCallOptions) => {

@@ -253,6 +253,16 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `DeliveryQueueSettings` | type | experimental | `@afora/core/experimental` | How many deliveries of a queue run at once. |
 | `deliveryContract` | value | experimental | `@afora/core/experimental` | Contract kit of the deliveries over a provider. Not in `@afora/core/testing`, whose exports follow semver: its cases rest on experimental names. |
 | `DeliveryContractOptions` | type | experimental | `@afora/core/experimental` | Options of `deliveryContract`. |
+| `IdempotencyKey` | value | experimental | `@afora/core/experimental` | A key a caller sent and the answer it got: an entity. |
+| `idempotencyKeysOf` | value | experimental | `@afora/core/experimental` | The repository of `IdempotencyKey`. |
+| `IdempotencySettings` | type | experimental | `@afora/core/experimental` | The `idempotency` of `applicationOf`. |
+| `IdempotencyDescription` | type | experimental | `@afora/core/experimental` | How `app.describe()` gives `idempotency`. |
+| `InvalidIdempotencyKey` | value | experimental | `@afora/core/experimental` | The 400 of a key that cannot be one. |
+| `IdempotencyKeyReused` | value | experimental | `@afora/core/experimental` | The 422 of a key sent with another input. |
+| `IdempotencyKeyInUse` | value | experimental | `@afora/core/experimental` | The 409 of a key whose first call still runs. |
+| `idempotencyContract` | value | experimental | `@afora/core/experimental` | Contract kit of idempotent operations over a provider. |
+| `IdempotencyContractOptions` | type | experimental | `@afora/core/experimental` | Options of `idempotencyContract`. |
+| `IdempotencyContractOrder` | value | experimental | `@afora/core/experimental` | The entity the cases of `idempotencyContract` write. |
 | `jobOf` | value | experimental | `@afora/core/experimental` | The dependency on a job, whose `enqueue` stores it. |
 | `JobReference` | type | experimental | `@afora/core/experimental` | What `jobOf` gives. |
 | `JobHandle` | type | experimental | `@afora/core/experimental` | The type of `app.jobs.<name>`. |
@@ -759,6 +769,16 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `DeliveryQueueSettings` | type | How many deliveries of a queue run at once. | With `Delivery`. |
 | `deliveryContract` | value | Contract kit of the deliveries over a provider. Not in `@afora/core/testing`, whose exports follow semver: its cases rest on experimental names. | With `Delivery`, to `@afora/core/testing`, once a provider outside this repository runs it. |
 | `DeliveryContractOptions` | type | Options of `deliveryContract`. | With `deliveryContract`. |
+| `IdempotencyKey` | value | A key a caller sent and the answer it got: an entity. | Two instances on a Postgres server have run it in CI for one minor release without a change to the stored shape. |
+| `idempotencyKeysOf` | value | The repository of `IdempotencyKey`. | With `IdempotencyKey`. |
+| `IdempotencySettings` | type | The `idempotency` of `applicationOf`. | With `IdempotencyKey`. |
+| `IdempotencyDescription` | type | How `app.describe()` gives `idempotency`. | With `IdempotencyKey`. |
+| `InvalidIdempotencyKey` | value | The 400 of a key that cannot be one. | With `IdempotencyKey`. |
+| `IdempotencyKeyReused` | value | The 422 of a key sent with another input. | With `IdempotencyKey`. |
+| `IdempotencyKeyInUse` | value | The 409 of a key whose first call still runs. | With `IdempotencyKey`. |
+| `idempotencyContract` | value | Contract kit of idempotent operations over a provider. | With `IdempotencyKey`, to `@afora/core/testing`. |
+| `IdempotencyContractOptions` | type | Options of `idempotencyContract`. | With `idempotencyContract`. |
+| `IdempotencyContractOrder` | value | The entity the cases of `idempotencyContract` write. | With `idempotencyContract`. |
 | `jobOf` | value | The dependency on a job, whose `enqueue` stores it. | The queues have another backend, and the jobs of `@afora/mvc` are built on it without a change to its shape. |
 | `JobReference` | type | What `jobOf` gives. | With `jobOf`. |
 | `JobHandle` | type | The type of `app.jobs.<name>`. | With `jobOf`. |

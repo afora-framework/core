@@ -12,6 +12,7 @@ import {
 import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
 import { fieldsOfDecl, orderOf } from "../graph";
+import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
 import { declaredBy, jobNameOf } from "../jobs";
 import { type Field, parseField, parseFields } from "../model";
 import { defaultMessageOf, normalizeComplete } from "../normalize";
@@ -1089,6 +1090,7 @@ function genericUseCaseDoc(
 	if (spec.deprecated === true) props.push(["deprecated", "true"]);
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
+	if (spec.idempotent === true) props.push(["idempotent", "true"]);
 	return [
 		"export const ",
 		decl.name,
@@ -1149,6 +1151,7 @@ function useCaseDoc(
 	if (spec.deprecated === true) props.push(["deprecated", "true"]);
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
+	if (spec.idempotent === true) props.push(["idempotent", "true"]);
 	const implementation = spec.implementation as {
 		steps?: Record<string, unknown>[];
 	};
@@ -1213,6 +1216,7 @@ function contractDoc(decl: Decl, e: Emitter, scope: Scope): Doc {
 	}
 	if (spec.deprecated === true) props.push(["deprecated", "true"]);
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
+	if (spec.idempotent === true) props.push(["idempotent", "true"]);
 	return [
 		"export const ",
 		decl.name,
@@ -1750,6 +1754,7 @@ export function generate(
 			...catalog().reservedDeclarationNames,
 			...takenNames,
 			...(spec.delivery === undefined ? [] : [DELIVERIES]),
+			...(spec.idempotency === undefined ? [] : [IDEMPOTENCY_KEYS]),
 			...own
 				.filter(
 					(decl) =>
@@ -1839,16 +1844,20 @@ export function generate(
 		}
 	}
 
-	// The repository of `delivery`, beside those the spec declares.
-	if (spec.delivery !== undefined) {
+	// The repositories of `delivery` and `idempotency`, beside those the spec declares.
+	for (const [name, factory, setting] of [
+		[DELIVERIES, "deliveriesOf", spec.delivery],
+		[IDEMPOTENCY_KEYS, "idempotencyKeysOf", spec.idempotency],
+	] as const) {
+		if (setting === undefined) continue;
 		const e = emitters.get("repositories.ts") ?? emitterOf("repositories.ts");
 		emitters.set("repositories.ts", e);
-		const { provider } = spec.delivery;
+		const { provider } = setting;
 		bodies.set("repositories.ts", [
 			...(bodies.get("repositories.ts") ?? []),
 			[
-				`export const ${DELIVERIES} = `,
-				e.bind(EXPERIMENTAL, "deliveriesOf", providers.taken),
+				`export const ${name} = `,
+				e.bind(EXPERIMENTAL, factory, providers.taken),
 				"(",
 				provider === undefined
 					? ""
@@ -1900,6 +1909,7 @@ export function generate(
 		...Object.values(isObject(spec.providers) ? spec.providers : {}),
 		...repositoriesDecls.map((decl) => decl.spec.provider),
 		spec.delivery?.provider,
+		spec.idempotency?.provider,
 	]) {
 		const entry = tablesEntryOf(value);
 		if (entry) tableEntries.add(entry);
@@ -1925,6 +1935,12 @@ export function generate(
 			tablesEntryOf(spec.delivery.provider ?? spec.provider) === entry
 		) {
 			stored.set(DELIVERY, DELIVERY_INDEXES);
+		}
+		if (
+			spec.idempotency !== undefined &&
+			tablesEntryOf(spec.idempotency.provider ?? spec.provider) === entry
+		) {
+			stored.set(IDEMPOTENCY_KEY, {});
 		}
 		const dialects = dialectsOf(tables);
 		for (const dialect of dialects) {
@@ -1959,8 +1975,9 @@ export function generate(
 					callHuggingLast(
 						factory,
 						[
-							entity === DELIVERY && spec.delivery !== undefined
-								? e.bind(EXPERIMENTAL, DELIVERY, providers.taken)
+							(entity === DELIVERY && spec.delivery !== undefined) ||
+							(entity === IDEMPOTENCY_KEY && spec.idempotency !== undefined)
+								? e.bind(EXPERIMENTAL, entity, providers.taken)
 								: e.ref(entity),
 						],
 						props,
@@ -2105,6 +2122,19 @@ export function generate(
 			]),
 		]);
 	}
+	if (spec.idempotency !== undefined) {
+		app.generated("repositories.ts", IDEMPOTENCY_KEYS);
+		const { retention } = spec.idempotency;
+		props.push([
+			"idempotency",
+			objectDoc([
+				["repository", IDEMPOTENCY_KEYS],
+				...(retention === undefined
+					? []
+					: [["retention", literal(retention)] as const]),
+			]),
+		]);
+	}
 	if (spec.queues !== undefined && Object.keys(spec.queues).length > 0) {
 		props.push(["queues", literal(spec.queues as Json)]);
 	}
@@ -2190,13 +2220,14 @@ export function generate(
 				}
 				return [name, app.ref(name)];
 			});
-		if (spec.delivery !== undefined) {
+		for (const [setting, entity, repository] of [
+			[spec.delivery, DELIVERY, DELIVERIES],
+			[spec.idempotency, IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS],
+		] as const) {
+			if (setting === undefined) continue;
 			if (kind === "entity") {
-				entries.push([
-					DELIVERY,
-					app.bind(EXPERIMENTAL, DELIVERY, providers.taken),
-				]);
-			} else if (kind === "repository") entries.push([DELIVERIES, DELIVERIES]);
+				entries.push([entity, app.bind(EXPERIMENTAL, entity, providers.taken)]);
+			} else if (kind === "repository") entries.push([repository, repository]);
 			entries.sort(([a], [b]) => (a < b ? -1 : 1));
 		}
 		if (entries.length > 0) {
