@@ -21,6 +21,20 @@ export interface CronProblem {
 /** What the key of a delivery stored by a schedule starts with. @internal */
 export const TICK_KEY = "schedule:";
 
+/** The key of the tick of the schedule `name` at `time`. @internal */
+export const tickKeyOf = (name: string, time: number): string =>
+	`${TICK_KEY}${name}:${new Date(time).toISOString()}`;
+
+/** The schedule whose tick stored the delivery `row`, if one did. @internal */
+export function scheduleOf(row: {
+	readonly kind: string;
+	readonly key?: string | undefined;
+}): string | undefined {
+	return row.kind === "job" && row.key?.startsWith(TICK_KEY)
+		? row.key.slice(TICK_KEY.length).split(":", 1)[0]
+		: undefined;
+}
+
 const MINUTE = 60_000;
 const MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
 const WEEKDAYS = "SUN MON TUE WED THU FRI SAT".split(" ");

@@ -89,6 +89,14 @@ export const CurrentDeliveryKey: unique symbol = Symbol("afora.call.delivery");
 export const StatusKey: unique symbol = Symbol("afora.call.status");
 
 /**
+ * Key of the options of `command.run` that takes a function to call with
+ * what the use case gave (a `CallOutcome`), after its events are stored and
+ * before its transaction commits: what it throws rolls the call back. Not
+ * exported by the package.
+ */
+export const SettleKey: unique symbol = Symbol("afora.call.settle");
+
+/**
  * What an application made by `app.with` (or extending one) replaces for
  * the use cases it binds: the repositories, by the declaration they replace
  * (as `ExecutionScope.replacements`), and the variables of the

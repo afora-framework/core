@@ -188,6 +188,7 @@ describe("catalog", () => {
 					"deprecated",
 					"route",
 					"access",
+					"idempotent",
 					...info.options,
 				].sort(),
 			]);

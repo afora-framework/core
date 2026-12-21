@@ -111,8 +111,9 @@ Which application's logger: the one that bound the use case or command (`App.use
 | `command`         | debug         | `command` (`Name.operation`), `ms`      | A command operation returned (after its transaction).        |
 | `use-case-failed` | warn or error | `useCase`, `ms`, `exception`            | A use case threw.                                            |
 | `command-failed`  | warn or error | `command`, `ms`, `exception`            | A command threw outside any use case (its context, its env). |
+| `idempotency-not-stored` | warn          | `operation`, `error` (its name)         | The answer of an [idempotent](idempotency.md) call could not be stored; the call succeeded. |
 
-The [deliveries](deliveries.md) of an application write one line per attempt, with `id`, `kind`, `queue`, `target`, `attempt` and `ms`, never the payload:
+The [deliveries](deliveries.md) of an application write one line per attempt, with `id`, `kind`, `queue`, `target`, `attempt` and `ms`, never the payload, and with `schedule` when a [schedule](schedules.md) stored it:
 
 | Event                     | Level | More fields                | When                                                                                       |
 | ------------------------- | ----- | -------------------------- | ------------------------------------------------------------------------------------------ |
@@ -122,7 +123,7 @@ The [deliveries](deliveries.md) of an application write one line per attempt, wi
 | `delivery-lease-lost`     | warn  |                            | It took longer than its lease, and another worker had it meanwhile.                        |
 | `delivery-overdue`        | warn  |                            | It still ran here when its lease ended: another process may run it too.                    |
 | `delivery-unknown-target` | warn  | `nextAt`                   | This process does not know what it is for.                                                 |
-| `delivery-drain-failed`   | error | `queue`, `error`           | The store failed; only these fields, and `id` when it was one delivery.                    |
+| `delivery-drain-failed`   | error | `queue`, `error`           | The store failed; only these, and `id` or `schedule` when it was of one.                      |
 | `delivery-unreadable`     | error | `queue`, `status`, `error` | A stored row cannot be read; once in each process, only these fields, and `id` when known. |
 | `delivery-stop-timeout`   | warn  | `running`                  | `stop` gave up waiting for that many deliveries; only this field.                          |
 

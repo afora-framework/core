@@ -569,6 +569,7 @@ export function contractsDocumentFrom(
 				: { description: operation.description }),
 			...(operation.tags.length > 0 ? { tags: [...operation.tags] } : {}),
 			...(operation.deprecated ? { deprecated: true } : {}),
+			...(operation.idempotent ? { idempotent: true } : {}),
 			route: routeOf(route),
 			input: {
 				fields: writer.fields(

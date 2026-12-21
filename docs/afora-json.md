@@ -402,7 +402,7 @@ When an output leaves `commands` out, a use case that a job runs by its name is 
 }
 ```
 
-`input` is the same for every run, and has to hold what the use case of the job requires (`missing_schedule_input`). `every` goes from one minute to 365 days, and an expression that never happens is refused (`invalid_schedule`). A schedule may name a job of a spec this one extends. Nothing ticks unless the [deliveries run](schedules.md#running).
+`input` is the same for every run, and has to hold what the use case of the job requires (`missing_schedule_input`). Its keys are checked here, and its values only when the application is declared: `{ "days": "x" }` for an integer passes `validateSpec`, and `applicationOf` refuses it. `every` goes from one minute to 365 days, and an expression that never happens is refused (`invalid_schedule`). A schedule may name a job of a spec this one extends. Nothing ticks unless the [deliveries run](schedules.md#running).
 
 ## Services
 
@@ -1152,6 +1152,27 @@ A `{name}` segment of a route path is a scalar key of the input, read from the p
 }
 ```
 <!-- /card -->
+
+### Idempotent use cases
+
+`"idempotent": true` on a use case answers a call sent again with the same `Idempotency-Key` once (experimental, see [Idempotency](idempotency.md)). The top-level `idempotency` says where the answers are kept:
+
+```json afora:partial
+{
+	"idempotency": { "provider": "main", "retention": { "days": 1 } },
+	"useCases": {
+		"CreateOrder": {
+			"generic": "create",
+			"repository": "Orders",
+			"idempotent": true
+		}
+	}
+}
+```
+
+`idempotency` generates the repository `IdempotencyKeys` and registers it with the entity `IdempotencyKey`, so no declaration may take either name (`name_collision`), and a catalog provider that makes tables gets one for it. `provider` is a key of `providers`; `"idempotency": {}` uses the provider of the application. For a command with `"transaction": true` it has to be the provider of its repositories (`invalid_idempotency`). `retention` goes from one minute to 100 years, one day by default. A spec inherits the `idempotency` of one it extends, and has only one (`idempotency_conflict`). Extraction gives both keys back.
+
+A use case that reads with `get`, sets cookies, takes a sensitive value or gives tokens cannot be idempotent (`invalid_idempotent`). A sensitive value inside a record or a nested blueprint is found when the use case is declared, not by the validator.
 
 ## Catalogs: providers, stages, event policies and services
 

@@ -147,6 +147,14 @@ import {
 	UnregisteredUseCaseDependency,
 } from "./exceptions";
 import {
+	type ApplicationIdempotency,
+	bindIdempotentOperations,
+	checkIdempotencyReplaced,
+	idempotencyDescriptionOf,
+	idempotencyOf,
+	setIdempotency,
+} from "./idempotency";
+import {
 	type ApplicationJobs,
 	jobRunnerOf,
 	jobsDescriptionOf,
@@ -1345,6 +1353,7 @@ function describeRegistry(
 	runtime: RuntimeServices | undefined,
 	replaced: Replaced | undefined,
 	delivery: ApplicationDelivery | undefined,
+	idempotency: ApplicationIdempotency | undefined,
 	jobs: ApplicationJobs,
 	schedules: ApplicationSchedules,
 ): ApplicationDescription {
@@ -1522,6 +1531,9 @@ function describeRegistry(
 		...(delivery === undefined
 			? {}
 			: { delivery: deliveryDescriptionOf(delivery) }),
+		...(idempotency === undefined
+			? {}
+			: { idempotency: idempotencyDescriptionOf(idempotency) }),
 		...jobsDescriptionOf(jobs),
 		...schedulesDescriptionOf(schedules),
 		...(Object.keys(services).length === 0
@@ -1612,6 +1624,7 @@ function describeRegistry(
 				deprecated: UseCase.deprecated,
 				...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 				...(UseCase.access === undefined ? {} : { access: UseCase.access }),
+				...(UseCase.idempotent ? { idempotent: true } : {}),
 				input: fieldsDescriptionOf(UseCase.blueprint.properties, scope),
 				...(isBlueprintList(UseCase.response)
 					? {
@@ -2089,6 +2102,12 @@ export function applicationOf<
 		extended,
 		registry.repositories.values(),
 	);
+	const idempotency = idempotencyOf(
+		name,
+		settings.idempotency,
+		extended,
+		registry.repositories.values(),
+	);
 	const jobs = jobsOf({
 		source: name,
 		jobs: settings.jobs,
@@ -2110,6 +2129,7 @@ export function applicationOf<
 		(settings as { readonly [ReplacedKey]?: Replaced })[ReplacedKey],
 	);
 	checkDeliveryReplaced(name, delivery, replaced?.repositories);
+	checkIdempotencyReplaced(name, idempotency, replaced?.repositories);
 	const replacedEnvironments = new Map<
 		object,
 		Readonly<Record<string, unknown>>
@@ -2152,6 +2172,7 @@ export function applicationOf<
 		runtime !== undefined ||
 		hasPublishers ||
 		delivery !== undefined ||
+		idempotency !== undefined ||
 		hasServices ||
 		replaced !== undefined;
 
@@ -2401,7 +2422,15 @@ export function applicationOf<
 			rebuilt,
 			delivery && (boundByState.get(delivery.state) as object),
 		);
-		if (bindsProviders || delivery !== undefined) verifyCommand(rebuilt);
+		bindIdempotentOperations(
+			rebuilt,
+			idempotency,
+			idempotency && (boundByState.get(idempotency.state) as object),
+			name,
+		);
+		if (bindsProviders || delivery !== undefined || idempotency !== undefined) {
+			verifyCommand(rebuilt);
+		}
 		if (hasPublishers) bindPublishers(rebuilt, publishers);
 		boundCommandOf.set(entry.value, rebuilt);
 		commands[entry.name] = rebuilt;
@@ -2750,6 +2779,7 @@ export function applicationOf<
 				replacedRepositories.set(entry.key, { name: key, value: fake });
 			}
 			checkDeliveryReplaced(name, delivery, replacedRepositories);
+			checkIdempotencyReplaced(name, idempotency, replacedRepositories);
 			checkComplete(name, options, given.repositories, (key) => {
 				if (!registry.repositories.has(key)) {
 					unregistered(`repository "${key}"`);
@@ -2871,6 +2901,7 @@ export function applicationOf<
 				runtime,
 				replaced,
 				delivery,
+				idempotency,
 				jobs,
 				schedules,
 			),
@@ -3005,6 +3036,7 @@ export function applicationOf<
 	if (replaced !== undefined) replacedSettings.set(application, replaced);
 	if (test !== undefined) testSettings.set(application, test);
 	setDelivery(application, delivery);
+	setIdempotency(application, idempotency);
 	setJobs(application, jobs);
 	setSchedules(application, schedules);
 	publisherOrigins.set(application, Object.freeze(origins));

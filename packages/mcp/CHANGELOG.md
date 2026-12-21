@@ -14,6 +14,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `afora_from_contract` compiles the HTTP contract of a brief into a draft, and `afora_spec_upsert` takes `draft`, `answers` and `upserts` (#467).
 - A draft of `afora_from_contract` lists in `collisions` the declarations of the project it would replace, with what each would lose; `afora_spec_upsert` writes it only for the names given in `replace`. A draft keeps the sink and the provider it was compiled for (#467).
 - The guide and the cards no longer show what a spec derives, and the guide no longer lists pages to read (#466).
+- `afora_project` shows which operations are `idempotent`, and lists a difference with the application in `drift` (#371).
 
 ## 27.2.0-beta.1 — 2026-12-19
 

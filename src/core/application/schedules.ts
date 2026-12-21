@@ -1,5 +1,6 @@
-import { type Cron, cronOf, lastTimeOf, TICK_KEY } from "../delivery/cron";
+import { type Cron, cronOf, lastTimeOf, tickKeyOf } from "../delivery/cron";
 import { millisecondsOf } from "../delivery/duration";
+import type { DeliveryEngineSettings } from "../delivery/types/engine.interface";
 import { frozenJson, type JsonValue } from "../json";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
 import { issuesSummaryOf } from "../use-case/use-case";
@@ -220,7 +221,7 @@ export interface Scheduler {
 	/** `app.schedules`. */
 	readonly handles: Readonly<Record<string, ScheduleHandle>>;
 	/** Enqueues the last tick of each schedule, before a pass of the engine. */
-	readonly beforeDrain: (now: number) => Promise<void>;
+	readonly beforeDrain: NonNullable<DeliveryEngineSettings["beforeDrain"]>;
 }
 
 /** Enqueues the jobs of `schedules`. */
@@ -248,8 +249,7 @@ export function schedulerOf(
 				}),
 			),
 		),
-		async beforeDrain(now) {
-			const failures: unknown[] = [];
+		async beforeDrain(now, failed) {
 			for (const { name, job, input, timing } of schedules.values()) {
 				const tick = tickOf(timing, now);
 				if (tick === undefined || stored.get(name) === tick) continue;
@@ -257,17 +257,16 @@ export function schedulerOf(
 					await runner.enqueueOnce(
 						job,
 						input,
-						`${TICK_KEY}${name}:${new Date(tick).toISOString()}`,
+						tickKeyOf(name, tick),
 						// Due in this pass, and not before what waits already.
 						new Date(now).toISOString(),
 					);
 					stored.set(name, tick);
 				} catch (error) {
 					// The others still tick, and the next pass tries this one again.
-					failures.push(error);
+					failed(error, name);
 				}
 			}
-			if (failures.length > 0) throw failures[0];
 		},
 	};
 }
