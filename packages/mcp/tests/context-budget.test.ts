@@ -254,7 +254,8 @@ const SAMPLE_BUDGET = {
 		// The shape of the largest kind, and one of three pages a search finds (#466).
 		// Raised from 1_470 with `access.tenant`, the kind `holds` (#363) and `idempotent` (#371).
 		// Raised from 1_520 with the step enqueue (#486).
-		'afora_schema {"kind":"useCase"}': 1_540,
+		// Raised from 1_540 with `versioned` on a contract (#371).
+		'afora_schema {"kind":"useCase"}': 1_570,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

@@ -65,6 +65,8 @@ export interface OperationDescriptor {
 	readonly access?: AccessDeclaration;
 	/** Present when a call repeated with the same `idempotencyKey` is answered once. */
 	readonly idempotent?: true;
+	/** Present when its optional input `version` is the one the stored entity must have: `If-Match` over HTTP. */
+	readonly versioned?: true;
 	/** Set by transforms; `{}` initially. */
 	readonly meta: Readonly<Record<string, unknown>>;
 	/**
@@ -290,6 +292,11 @@ export interface Problem {
 		readonly code: string;
 		readonly message: string;
 	}[];
+	/**
+	 * The entity as stored now, masked: only when a standard use case met
+	 * another `version` than the one the call expects.
+	 */
+	readonly current?: unknown;
 	/** Only with `debug`. */
 	readonly trace?: string;
 }
@@ -298,11 +305,13 @@ export interface Problem {
  * What `problemOf` takes: the HTTP `status` of the problem, `debug`, which
  * adds the `trace` and the real `detail` of a 5xx, and what the output
  * declares (`statuses`, the `operation` and its `errors`): the `detail` of a
- * declared exception is kept at any status.
+ * declared exception is kept at any status. `current: false` leaves the
+ * entity of a version conflict out, for a caller its success gives none.
  */
 export interface ProblemOptions {
 	readonly status: number;
 	readonly debug?: boolean;
 	readonly statuses?: OutputStatuses;
 	readonly operation?: Pick<OperationDescriptor, "errors">;
+	readonly current?: boolean;
 }

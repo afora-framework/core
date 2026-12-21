@@ -879,6 +879,11 @@ export interface UseCaseDescription {
 	readonly access?: AccessDeclaration;
 	/** Present when a call repeated with the same key is answered once. */
 	readonly idempotent?: true;
+	/**
+	 * Present when it takes the version of the entity it expects, as its
+	 * input `version` or in If-Match.
+	 */
+	readonly versioned?: true;
 	readonly input: FieldsDescription;
 	/** The fields of the response blueprint; `{}` when the response is a list (see `responseList`). */
 	readonly response: FieldsDescription;

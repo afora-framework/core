@@ -44,6 +44,15 @@ export interface ContractSettings<
 	 * @experimental
 	 */
 	readonly idempotent?: boolean;
+	/**
+	 * The use case takes the version of the entity it expects, as its input
+	 * `version` or in the header If-Match, as the standard `update`, `delete`
+	 * and `restore` of a versioned entity do; documentation only. The input
+	 * needs the key `version`.
+	 *
+	 * @experimental
+	 */
+	readonly versioned?: boolean;
 	/** The exceptions (made by `exceptionOf`) a caller should expect; documentation only. */
 	readonly errors?: readonly AnyExceptionClass[];
 }
@@ -82,6 +91,8 @@ export interface UseCaseContract<
 	readonly deprecated: boolean;
 	/** Whether a call repeated with the same key is answered once. */
 	readonly idempotent: boolean;
+	/** Whether it takes the version of the entity it expects (If-Match). */
+	readonly versioned: boolean;
 	readonly errors: readonly AnyExceptionClass[];
 }
 

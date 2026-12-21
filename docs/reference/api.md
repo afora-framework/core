@@ -5707,7 +5707,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 108 exports.
+Tier: adapters. 109 exports.
 
 ### ApplicationDescription
 
@@ -5942,7 +5942,8 @@ An RFC 9457 problem.
 What `problemOf` takes: the HTTP `status` of the problem, `debug`, which
 adds the `trace` and the real `detail` of a 5xx, and what the output
 declares (`statuses`, the `operation` and its `errors`): the `detail` of a
-declared exception is kept at any status.
+declared exception is kept at any status. `current: false` leaves the
+entity of a version conflict out, for a caller its success gives none.
 
 ### PropertyDescription
 
@@ -6025,6 +6026,12 @@ leaves out the rows whose `context.expiry.key` is at or before it.
 *interface* · tier: adapters · `import type { ProviderReference } from "@afora/core/adapters"`
 
 How `describe` names a provider of `providersOf`: by its key.
+
+### ProviderRemoveOptions
+
+*interface* · tier: adapters · `import type { ProviderRemoveOptions } from "@afora/core/adapters"`
+
+What `remove` of a provider gets after the id.
 
 ### ProviderUpdateOptions
 
@@ -6274,6 +6281,8 @@ only reads, coerces and runs:
   it is a 401.
 - The header `Idempotency-Key` of an `idempotent` operation is the key of
   the call: a repeat gets the stored answer.
+- `If-Match` of a `versioned` operation is the `version` of its input, and
+  an answer that is one versioned entity has its version as `ETag`.
 - Success is the route status with the response as JSON (sensitive values
   masked by `toJSON`), or no body for `204`, plus the `responses` headers.
   A use case that returns `withStatus(status, body)` sends the body with
@@ -6442,7 +6451,9 @@ the output declares the exception (its name in `statuses`, or a class of
 `operation.errors`, except afora's internal ones), so internal messages do not leak.
 An internal exception (`InvalidUseCaseResponse`, `InvalidUseCaseStep`, ...)
 is masked and has no `issues` at any status, even one `statuses` chose,
-unless `debug` is set.
+unless `debug` is set. `current` is the stored entity, masked, when the
+call expected another version of it, unless a transform replaced the
+`invoke` of `operation`.
 
 ### propertyLineageOf
 
@@ -6894,7 +6905,9 @@ A queue: how many of its deliveries run at once in each process.
 
 *interface* · tier: experimental · `import type { RepositoryDelete } from "@afora/core/experimental"`
 
-`delete`: destroys the entity (or the one of the id), removes it and gives it.
+`delete`: destroys the entity (or the one of the id), removes it and gives
+it. With `version`, for a versioned entity, only the one stored at that
+version: any other is a `RepositoryConcurrencyConflict`.
 
 ### RepositoryExists
 
@@ -6946,7 +6959,9 @@ The `forEachPage` method of a repository, for the actions that list it.
 *interface* · tier: experimental · `import type { RepositoryRestore } from "@afora/core/experimental"`
 
 `restore`: brings back a soft-deleted entity (or the one of the id) and
-gives it, alive; only for a repository with `deletion: "soft"`.
+gives it, alive; only for a repository with `deletion: "soft"`. With
+`version`, for a versioned entity, only the one stored at that version:
+any other is a `RepositoryConcurrencyConflict`.
 
 ### RepositoryUpdate
 
