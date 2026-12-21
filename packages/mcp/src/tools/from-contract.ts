@@ -85,13 +85,18 @@ export function collisionsOf(
 		const held = isObject(spec[key]) ? spec[key] : {};
 		for (const [name, declaration] of Object.entries(declarations)) {
 			if (!Object.hasOwn(held, name)) continue;
-			const after = leaves(declaration);
-			collisions[name] = [...leaves(held[name])]
-				.filter(([path, leaf]) => after.get(path) !== leaf)
-				.map(([path]) => path);
+			collisions[name] = lostBy(held[name], declaration);
 		}
 	}
 	return collisions;
+}
+
+/** What a declaration loses when `after` replaces it: each path whose value is not the same. */
+export function lostBy(before: unknown, after: unknown): string[] {
+	const kept = leaves(after);
+	return [...leaves(before)]
+		.filter(([path, leaf]) => kept.get(path) !== leaf)
+		.map(([path]) => path);
 }
 
 /** What a draft decides for every open question with its first option: enough to name what it declares. */

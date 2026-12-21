@@ -12,6 +12,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `deriveSpec` and `checkSpec` give the note `use_case_not_served`: a use case that no command holds, when every output lists its `commands`, unless others call it and it has no `route` (#466).
 - `compileContract` compiles an HTTP contract into declarations, assumptions and questions; `InvalidContract` is a contract past its limits. The instructions `init` writes name `afora_from_contract` for a brief with HTTP routes (#467).
 - `compileContract` names every piece of a contract in an assumption, a question or `left`, and reads routes in lists, headings and tables with more columns (#467).
+- `compileContract` refuses a default outside the values of its key, finds secret names whatever separates their words, and keeps what a long quoted text says of a guarantee past the cut (#467).
 - `catalog().useCases` lists `errors` among the `options` of each (#466).
 - `idempotent` on a use case and the top-level `idempotency` are validated, generated and extracted back (#371). Issues: `idempotency_conflict`, `invalid_idempotency`, `invalid_idempotent` and `missing_idempotency`.
 

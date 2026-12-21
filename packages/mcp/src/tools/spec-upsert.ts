@@ -1,7 +1,7 @@
 import type { Spec } from "@afora/codegen";
 import { ToolError } from "../extract";
 import { type Project, targetSpec } from "../spec-file";
-import { collisionsOf, compileInProject } from "./from-contract";
+import { collisionsOf, compileInProject, lostBy } from "./from-contract";
 import {
 	checkGenerate,
 	GENERATE_INPUT,
@@ -161,10 +161,18 @@ async function writeDraft(args: Json, project: Project): Promise<unknown> {
 
 	const before = spec as unknown as Json;
 	// A declaration of the project is replaced only when the call names it.
+	// The upserts follow the same rule as the draft they go over.
+	const replacing: Record<string, string[]> = {
+		...collisionsOf(before, compiled.spec),
+	};
+	for (const { kind, name, declaration } of upserts) {
+		const held = collectionIn(before, COLLECTION_OF[kind]);
+		if (Object.hasOwn(held, name)) {
+			replacing[name] = lostBy(held[name], declaration);
+		}
+	}
 	const collisions = Object.fromEntries(
-		Object.entries(collisionsOf(before, compiled.spec)).filter(
-			([name]) => !replace.includes(name),
-		),
+		Object.entries(replacing).filter(([name]) => !replace.includes(name)),
 	);
 	if (Object.keys(collisions).length > 0) {
 		return {
@@ -183,15 +191,10 @@ async function writeDraft(args: Json, project: Project): Promise<unknown> {
 			"`provider` is inMemory, as the spec had none: what it keeps is gone when the process stops.",
 		);
 	}
-	const replaced: string[] = [];
+	// What the project had and the call replaces, by the draft or by an upsert.
+	const replaced = Object.keys(replacing);
 	for (const [key, declarations] of Object.entries(compiled.spec)) {
-		const held = collectionIn(before, key);
-		replaced.push(
-			...Object.keys(declarations).filter(
-				(name) => Object.hasOwn(held, name) && key !== "outputs",
-			),
-		);
-		next[key] = { ...held, ...declarations };
+		next[key] = { ...collectionIn(before, key), ...declarations };
 	}
 	// An output the project has keeps how it serves; only the access is added.
 	const api = collectionIn(before, "outputs").Api;

@@ -124,9 +124,11 @@ export function typeByName(name: string): FieldType | undefined {
  * whoever reads the entities to see.
  */
 const SECRET =
-	/(password|passwd|passphrase|passcode|pass_?code|secret|token|credential|api_?key|private_?key|access_?key|encryption_?key|(^|_)pwd|Pwd|(^|_)pin$|Pin$|(^|_)otp$|Otp$|(access|door|join|pin|security|gate|entry|lock|alarm|unlock|invite|invitation|recovery|backup|verification|activation|reset|safe|key)_?code|combination$|cvv|cvc|card_?(number|no)$|account_?(number|no)$|(tax|vat|passport|licen[cs]e|national|social_?security|insurance|identity|document)_?(id|number|no)$|(^|_)(ssn|iban|cpf|cnpj|nif)$|Ssn$|Iban$)/i;
+	/(password|passwd|passphrase|passcode|pass_?code|secret|token|credential|api_?key|private_?key|access_?key|encryption_?key|(^|_)pwd|Pwd|(^|_)pin$|Pin$|(^|_)otp$|Otp$|(access|door|join|pin|security|gate|entry|lock|alarm|unlock|invite|invitation|recovery|backup|verification|activation|reset|safe|key|otp|totp|mfa|2fa|auth)_?code|(otp|totp|mfa|2fa)_?(seed|secret)|(signing|hmac|master|session|encryption|decryption|secret|shared)_?key|combination$|cvv|cvc|card_?(number|no)$|account_?(number|no)$|(tax|vat|passport|licen[cs]e|national|social_?security|insurance|identity|document)_?(id|number|no)$|(^|_)(ssn|iban|cpf|cnpj|nif)$|Ssn$|Iban$)/i;
 export const isSecretName = (name: string): boolean =>
-	SECRET.test(name.replace(/([a-z0-9])([A-Z])/g, "$1_$2"));
+	SECRET.test(name.replace(/([a-z0-9])([A-Z])/g, "$1_$2")) ||
+	// `passWord`, `pass_word` and `pass-word` are a password too.
+	SECRET.test(name.replace(/[_-]/g, "").toLowerCase());
 
 /** A key that reaches a person. */
 export const isPersonalName = (name: string): boolean =>
