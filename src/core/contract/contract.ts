@@ -124,6 +124,18 @@ export function contractOf<
 		route as RouteDeclaration | undefined,
 	);
 	if (typeof idempotent === "string") invalid(idempotent);
+	const { versioned = false } = settings;
+	if (typeof versioned !== "boolean") {
+		invalid("Expected versioned to be a boolean.");
+	}
+	if (
+		versioned &&
+		!Object.hasOwn((blueprint as AnyBlueprint).properties, "version")
+	) {
+		invalid(
+			"A versioned contract takes the version it expects: its input needs the key version.",
+		);
+	}
 	const contract = {
 		name,
 		blueprint,
@@ -133,6 +145,7 @@ export function contractOf<
 		tags: Object.freeze([...tags]),
 		deprecated,
 		idempotent,
+		versioned,
 		errors: Object.freeze([...errors]),
 	};
 	// Not enumerable: a copy (`{ ...contract }`) is the inline settings of
@@ -156,6 +169,7 @@ const SETTINGS = [
 	"tags",
 	"deprecated",
 	"idempotent",
+	"versioned",
 	"errors",
 ];
 

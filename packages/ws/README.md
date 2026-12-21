@@ -81,6 +81,8 @@ export const App = applicationOf({
 
 An operation declared `idempotent` takes `"idempotencyKey"` beside `op`: the same message sent again with it gets the first answer, also from another socket or instance ([Idempotency](../../docs/idempotency.md)).
 
+A standard `update`, `delete` or `restore` of a versioned entity takes the `version` it expects in `input`; when another one is stored, the problem has the entity in `current` ([The version a change expects](../../docs/std-use-cases.md#the-version-a-change-expects)).
+
 The push goes to every socket subscribed to the topic, including the one that made the call, after the call succeeded and committed.
 
 ## Adapters

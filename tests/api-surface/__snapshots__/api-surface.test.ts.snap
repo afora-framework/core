@@ -258,6 +258,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ExceptionDescription": [
     "export interface ExceptionDescription { readonly from: string; readonly layer: ExceptionLayers; readonly message?: string; }",
   ],
+  "(internal) Expected": [
+    "type Expected<Repository> = EntityOf<Repository> extends { readonly blueprint: { readonly properties: { readonly version: typeof EntityVersion; }; }; } ? { readonly version: OptionalProperty<typeof Integer>; } : unknown;",
+  ],
   "(internal) ExpectedAt": [
     "type ExpectedAt<Expected, Key> = Expected extends object ? Key extends keyof Expected ? Expected[Key] : never : never;",
   ],
@@ -322,7 +325,7 @@ exports[`exports of the package and their declarations 1`] = `
     "interface Hookable<Repository extends AnyRepository, Input extends IBlueprintCollection, Omitted, Values, Owner, Dependencies extends UseCaseCollection, Loaded extends boolean, Computes extends boolean = false> { readonly omit?: readonly Omitted[]; readonly computed?: Computes extends true ? readonly Omitted[] : never; readonly values?: Values; readonly owner?: Owner; readonly dependencies?: Dependencies; readonly throws?: readonly AnyExceptionClass[]; readonly before?: NoInfer<HookOptionsOf<Repository, Shape<Omitted, Values, Owner>, Input, Dependencies, Loaded, Given<Repository, Omitted>>["before"]>; readonly after?: NoInfer<HookOptionsOf<Repository, Shape<Omitted, Values, Owner>, Input, Dependencies, Loaded, Given<Repository, Omitted>>["after"]>; }",
   ],
   "(internal) IRepositoryProvider": [
-    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
+    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
   ],
   "(internal) IdField": [
     "type IdField<Repository> = FieldAt<Props<Repository>, "id">;",
@@ -482,7 +485,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type None = Record<never, never>;",
   ],
   "(internal) OperationDescriptor": [
-    "export interface OperationDescriptor { readonly kind: "operation"; readonly version: 1; readonly id: string; readonly command: string; readonly name: string; readonly useCase: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly input: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly context?: AnyBlueprint; readonly errors: readonly AnyExceptionClass[]; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly meta: Readonly<Record<string, unknown>>; invoke(input: unknown, options?: OperationCallOptions): Promise<unknown>; }",
+    "export interface OperationDescriptor { readonly kind: "operation"; readonly version: 1; readonly id: string; readonly command: string; readonly name: string; readonly useCase: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly input: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly context?: AnyBlueprint; readonly errors: readonly AnyExceptionClass[]; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly versioned?: true; readonly meta: Readonly<Record<string, unknown>>; invoke(input: unknown, options?: OperationCallOptions): Promise<unknown>; }",
   ],
   "(internal) Optional": [
     "type Optional<Field> = Field extends AnyPropertyConstructor ? OptionalProperty<Field> : Field extends AnyBlueprintList ? OptionalBlueprintList<Field> : Field extends AnyBlueprint ? OptionalBlueprint<Field> : Field extends AnyRecordClass ? OptionalRecord<Field> : never;",
@@ -608,6 +611,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) ProviderReference": [
     "export interface ProviderReference { readonly kind: "ref"; readonly key: string; }",
   ],
+  "(internal) ProviderRemoveOptions": [
+    "export interface ProviderRemoveOptions { readonly expectedVersion?: number; }",
+  ],
   "(internal) ProviderUpdateOptions": [
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
   ],
@@ -693,7 +699,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type RepositoryData = Readonly<Record<string, unknown>>;",
   ],
   "(internal) RepositoryDelete": [
-    "export interface RepositoryDelete<Entity> { delete(entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>): Promise<EntityInstanceOf<Entity>>; }",
+    "export interface RepositoryDelete<Entity> { delete(entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>, options?: { readonly version?: number | undefined; }): Promise<EntityInstanceOf<Entity>>; }",
   ],
   "(internal) RepositoryExists": [
     "export interface RepositoryExists<Entity> { exists(query?: RepositoryQuery<Entity>): Promise<boolean>; }",
@@ -726,7 +732,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type RepositoryOf<Entity extends AnyRepositoryEntity, Actions extends readonly RepositoryAction<Entity>[], Environment = Readonly<Record<never, never>>, Keyset extends boolean = true> = AbstractRepository<Entity, Actions, Environment> & RepositoryMethods<Entity, Keyset extends true ? Actions[number] : Exclude<Actions[number], "findCursor">>;",
   ],
   "(internal) RepositoryRestore": [
-    "export interface RepositoryRestore<Entity> { restore(entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>): Promise<EntityInstanceOf<Entity>>; }",
+    "export interface RepositoryRestore<Entity> { restore(entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>, options?: { readonly version?: number | undefined; }): Promise<EntityInstanceOf<Entity>>; }",
   ],
   "(internal) RepositorySchema": [
     "export interface RepositorySchema { readonly version: number; readonly key: string; readonly previousNames: readonly string[]; }",
@@ -943,7 +949,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "job" | "service"; readonly ref: string; }",
   ],
   "(internal) UseCaseDescription": [
-    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
+    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly versioned?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
   ],
   "(internal) UseCaseInstanceContext": [
     "type UseCaseInstanceContext<Context extends IBlueprintCollection | undefined> = { readonly context: Context extends IBlueprintCollection ? Readonly<BlueprintValue<Context>> : undefined; };",
@@ -1240,7 +1246,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ContractPath<Contract extends AnyContract> = Contract["route"] extends { readonly path: infer Path extends string; } ? Path : undefined;",
   ],
   "ContractProblem": [
-    "export interface ContractProblem { readonly type: string; readonly title: string; readonly status?: number; readonly detail?: string; readonly layer?: string; readonly issues?: readonly unknown[]; readonly trace?: string; }",
+    "export interface ContractProblem { readonly type: string; readonly title: string; readonly status?: number; readonly detail?: string; readonly layer?: string; readonly issues?: readonly unknown[]; readonly current?: unknown; readonly trace?: string; }",
   ],
   "ContractResponse": [
     "export type ContractResponse<Contract extends AnyContract> = Contract extends UseCaseContract<IBlueprintCollection, infer Output, infer _Route> ? ResponseValue<Output> : never;",
@@ -1249,7 +1255,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ContractRouteOf<Route extends RouteSettings | undefined> = Route extends RouteSettings ? Omit<Route, "method"> & { readonly method: Lowercase<Route["method"]>; } : undefined;",
   ],
   "ContractSettings": [
-    "export interface ContractSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteSettings | undefined = undefined> { readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseSetting<Output>; readonly route?: Route; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly idempotent?: boolean; readonly errors?: readonly AnyExceptionClass[]; }",
+    "export interface ContractSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteSettings | undefined = undefined> { readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseSetting<Output>; readonly route?: Route; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly idempotent?: boolean; readonly versioned?: boolean; readonly errors?: readonly AnyExceptionClass[]; }",
   ],
   "CreateMaker": [
     "export type CreateMaker = <Repository extends AnyRepository, const Options extends StdCreateOptions<Repository> & StdComputedOption<Repository> = None, const Omitted extends KeyOf<Repository> = never, const Values = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "create">, options?: Options & Hookable<Repository, CreateInput<Repository, Shape<Omitted, Values, Owner>>, Omitted, Values, Owner, Dependencies, false, true>) => EntityUseCase<Repository, Options, CreateInput<Repository, Options>, Dependencies>;",
@@ -1276,7 +1282,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type DeclaredRecordInstance<Properties extends IBlueprintCollection, Change extends readonly string[], Members = unknown, Sensitive extends string = never> = AbstractRecord<Properties, Sensitive> & Readonly<BlueprintValue<Properties>> & RecordChanges<Properties, Change> & Members;",
   ],
   "DeleteMaker": [
-    "export type DeleteMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "delete">, options?: Options & Hookable<Repository, ById<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, ById<Repository>, Dependencies>;",
+    "export type DeleteMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "delete">, options?: Options & Hookable<Repository, ById<Repository> & Expected<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, ById<Repository> & Expected<Repository>, Dependencies>;",
   ],
   "DeletedAt": [
     "export declare class DeletedAt extends DeletedAt_base { }",
@@ -2180,7 +2186,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ResourceOptions<Actions extends readonly ResourceAction[] = readonly ResourceAction[]> { readonly path: string; readonly actions?: Actions; readonly access?: AccessDeclaration | { readonly [Action in ResourceAction]?: AccessDeclaration; }; }",
   ],
   "ResourceUseCases": [
-    "export interface ResourceUseCases<Repository extends AnyRepository> { readonly create: EntityUseCase<Repository, None, CreateInput<Repository, None>>; readonly get: EntityUseCase<Repository, None, ById<Repository>>; readonly list: StepsUseCaseConstructor<{ readonly limit: OptionalProperty<typeof Integer>; readonly offset: OptionalProperty<typeof Integer>; }, { readonly items: IBlueprintList<EntityOf<Repository>>; readonly total: typeof Integer; readonly limit: typeof Integer; readonly offset: typeof Integer; }, { readonly repository: Repository; }>; readonly update: EntityUseCase<Repository, None, UpdateInput<Repository>>; readonly delete: EntityUseCase<Repository, None, ById<Repository>>; }",
+    "export interface ResourceUseCases<Repository extends AnyRepository> { readonly create: EntityUseCase<Repository, None, CreateInput<Repository, None>>; readonly get: EntityUseCase<Repository, None, ById<Repository>>; readonly list: StepsUseCaseConstructor<{ readonly limit: OptionalProperty<typeof Integer>; readonly offset: OptionalProperty<typeof Integer>; }, { readonly items: IBlueprintList<EntityOf<Repository>>; readonly total: typeof Integer; readonly limit: typeof Integer; readonly offset: typeof Integer; }, { readonly repository: Repository; }>; readonly update: EntityUseCase<Repository, None, UpdateInput<Repository> & Expected<Repository>>; readonly delete: EntityUseCase<Repository, None, ById<Repository> & Expected<Repository>>; }",
   ],
   "ResponseBlueprint": [
     "export type ResponseBlueprint<Output extends UseCaseOutput> = Output extends AnyBlueprintList ? Output : IBlueprint<Extract<Output, IBlueprintCollection>>;",
@@ -2195,7 +2201,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ResponseValue<Output extends UseCaseOutput> = Output extends AnyBlueprintList ? Readonly<BlueprintListValue<Output>> : BlueprintValue<Extract<Output, IBlueprintCollection>>;",
   ],
   "RestoreMaker": [
-    "export type RestoreMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "restore">, options?: Options & Hookable<Repository, ById<Repository>, never, None, Owner, Dependencies, false>) => EntityUseCase<Repository, Options, ById<Repository>, Dependencies>;",
+    "export type RestoreMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "restore">, options?: Options & Hookable<Repository, ById<Repository> & Expected<Repository>, never, None, Owner, Dependencies, false>) => EntityUseCase<Repository, Options, ById<Repository> & Expected<Repository>, Dependencies>;",
   ],
   "Route": [
     "export declare function Route<Method extends RouteSettings["method"]>(method: Method, options?: Omit<RouteFields, "path"> & RouteBody<Method>): UseCaseDecorator;",
@@ -2485,7 +2491,7 @@ exports[`exports of the package and their declarations 1`] = `
     "UnusedUseCaseReplacement: import("../../index.js").DeclaredExceptionClass<{ readonly replacements: readonly string[]; }>",
   ],
   "UpdateMaker": [
-    "export type UpdateMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update">, options?: Options & Hookable<Repository, UpdateInput<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, UpdateInput<Repository>, Dependencies>;",
+    "export type UpdateMaker = <Repository extends AnyRepository, const Options extends StdEntityOptions<Repository> = None, const Owner = undefined, const Dependencies extends UseCaseCollection = None>(repository: Repository & UseCaseTarget<Repository, "findById" | "update">, options?: Options & Hookable<Repository, UpdateInput<Repository> & Expected<Repository>, never, None, Owner, Dependencies, true>) => EntityUseCase<Repository, Options, UpdateInput<Repository> & Expected<Repository>, Dependencies>;",
   ],
   "UpdatedAt": [
     "export declare class UpdatedAt extends UpdatedAt_base { }",
@@ -2503,7 +2509,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type UseCaseCollection = Readonly<Record<string, UseCaseDependency>>;",
   ],
   "UseCaseCompilation": [
-    "export interface UseCaseCompilation extends Omit<UseCaseStepsSettings<any, any, any, any>, "steps"> { readonly steps: readonly Readonly<Record<string, unknown>>[]; readonly index?: string; }",
+    "export interface UseCaseCompilation extends Omit<UseCaseStepsSettings<any, any, any, any>, "steps"> { readonly steps: readonly Readonly<Record<string, unknown>>[]; readonly index?: string; readonly versioned?: boolean; }",
   ],
   "UseCaseConstructor": [
     "export type UseCaseConstructor<Input extends IBlueprintCollection, Output extends UseCaseOutput, Dependencies extends UseCaseCollection, Context extends IBlueprintCollection | undefined = undefined> = (abstract new (input: BlueprintInput<Input>, ...options: OptionsArgs<Context>) => AbstractUseCase<Input, Output, Dependencies> & UseCaseInstanceContext<Context>) & UseCaseStatics<Input, Output, Dependencies, Context>;",
@@ -2512,7 +2518,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type UseCaseContext<Class extends { readonly context: unknown; }> = Class["context"] extends IBlueprint<infer Properties> ? Readonly<BlueprintValue<Properties>> : undefined;",
   ],
   "UseCaseContract": [
-    "export interface UseCaseContract<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteDeclaration | undefined = RouteDeclaration | undefined> { readonly [Kind]: "contract"; readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseBlueprint<Output>; readonly route: Route; readonly description: string | undefined; readonly tags: readonly string[]; readonly deprecated: boolean; readonly idempotent: boolean; readonly errors: readonly AnyExceptionClass[]; }",
+    "export interface UseCaseContract<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteDeclaration | undefined = RouteDeclaration | undefined> { readonly [Kind]: "contract"; readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseBlueprint<Output>; readonly route: Route; readonly description: string | undefined; readonly tags: readonly string[]; readonly deprecated: boolean; readonly idempotent: boolean; readonly versioned: boolean; readonly errors: readonly AnyExceptionClass[]; }",
   ],
   "UseCaseDeclaration": [
     "export interface UseCaseDeclaration<Input extends IBlueprintCollection, Output extends UseCaseOutput, Dependencies extends UseCaseCollection, Context extends IBlueprintCollection | undefined = undefined, Steps extends readonly UseCaseStep<Dependencies>[] | undefined = undefined, Strict extends boolean = false> extends UseCaseSettings<Input, Output, Dependencies, Context> { readonly steps?: [ Strict ] extends [ true ] ? CheckedSteps<Steps, NoInfer<Input>, NoInfer<Context>, NoInfer<Dependencies>, NoInfer<Output>> : Steps; readonly strictSteps?: Strict; }",
@@ -3394,7 +3400,7 @@ exports[`client entry (contract) 1`] = `
     "export type ContractPath<Contract extends AnyContract> = Contract["route"] extends { readonly path: infer Path extends string; } ? Path : undefined;",
   ],
   "ContractProblem": [
-    "export interface ContractProblem { readonly type: string; readonly title: string; readonly status?: number; readonly detail?: string; readonly layer?: string; readonly issues?: readonly unknown[]; readonly trace?: string; }",
+    "export interface ContractProblem { readonly type: string; readonly title: string; readonly status?: number; readonly detail?: string; readonly layer?: string; readonly issues?: readonly unknown[]; readonly current?: unknown; readonly trace?: string; }",
   ],
   "ContractResponse": [
     "export type ContractResponse<Contract extends AnyContract> = Contract extends UseCaseContract<IBlueprintCollection, infer Output, infer _Route> ? ResponseValue<Output> : never;",
@@ -3403,7 +3409,7 @@ exports[`client entry (contract) 1`] = `
     "export type ContractRouteOf<Route extends RouteSettings | undefined> = Route extends RouteSettings ? Omit<Route, "method"> & { readonly method: Lowercase<Route["method"]>; } : undefined;",
   ],
   "ContractSettings": [
-    "export interface ContractSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteSettings | undefined = undefined> { readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseSetting<Output>; readonly route?: Route; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly idempotent?: boolean; readonly errors?: readonly AnyExceptionClass[]; }",
+    "export interface ContractSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteSettings | undefined = undefined> { readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseSetting<Output>; readonly route?: Route; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly idempotent?: boolean; readonly versioned?: boolean; readonly errors?: readonly AnyExceptionClass[]; }",
   ],
   "ExceptionLayers": [
     "export declare enum ExceptionLayers { Schema = "schema", Property = "property", Blueprint = "blueprint", Record = "record", Entity = "entity", UseCase = "use-case", Repository = "repository", Environment = "environment", Event = "event", Command = "command", Application = "application", Output = "output", Interface = "interface", Service = "service" }",
@@ -3464,7 +3470,7 @@ exports[`client entry (contract) 1`] = `
     "export interface TransportRequest { readonly contract: string; readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; readonly path: string; readonly headers: Readonly<Record<string, string>>; readonly body?: string; readonly signal?: AbortSignal; }",
   ],
   "UseCaseContract": [
-    "export interface UseCaseContract<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteDeclaration | undefined = RouteDeclaration | undefined> { readonly [Kind]: "contract"; readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseBlueprint<Output>; readonly route: Route; readonly description: string | undefined; readonly tags: readonly string[]; readonly deprecated: boolean; readonly idempotent: boolean; readonly errors: readonly AnyExceptionClass[]; }",
+    "export interface UseCaseContract<Input extends IBlueprintCollection, Output extends UseCaseOutput, Route extends RouteDeclaration | undefined = RouteDeclaration | undefined> { readonly [Kind]: "contract"; readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseBlueprint<Output>; readonly route: Route; readonly description: string | undefined; readonly tags: readonly string[]; readonly deprecated: boolean; readonly idempotent: boolean; readonly versioned: boolean; readonly errors: readonly AnyExceptionClass[]; }",
   ],
   "UseCaseOutput": [
     "export type UseCaseOutput = IBlueprintCollection | AnyBlueprintList;",
@@ -4268,7 +4274,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface HttpResult { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly cookies: readonly string[]; readonly body: string | null; }",
   ],
   "IRepositoryProvider": [
-    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
+    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
   ],
   "InvalidJwtOptions": [
     "InvalidJwtOptions: import("../../index.js").DeclaredExceptionClass<{ readonly reason: string; }>",
@@ -4301,7 +4307,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface MigrationJournalEntry { readonly entity: string; readonly plan: SchemaPlan; readonly checksum: string; readonly appliedAt: string; }",
   ],
   "OperationDescriptor": [
-    "export interface OperationDescriptor { readonly kind: "operation"; readonly version: 1; readonly id: string; readonly command: string; readonly name: string; readonly useCase: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly input: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly context?: AnyBlueprint; readonly errors: readonly AnyExceptionClass[]; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly meta: Readonly<Record<string, unknown>>; invoke(input: unknown, options?: OperationCallOptions): Promise<unknown>; }",
+    "export interface OperationDescriptor { readonly kind: "operation"; readonly version: 1; readonly id: string; readonly command: string; readonly name: string; readonly useCase: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly input: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly context?: AnyBlueprint; readonly errors: readonly AnyExceptionClass[]; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly versioned?: true; readonly meta: Readonly<Record<string, unknown>>; invoke(input: unknown, options?: OperationCallOptions): Promise<unknown>; }",
   ],
   "OperationRoute": [
     "export interface OperationRoute { readonly method: OpenAPIMethod; readonly path: string; readonly parameters: readonly string[]; readonly status: RouteStatus; readonly statuses: readonly number[]; readonly headers: { readonly [name: string]: string; }; readonly body: boolean; readonly query: readonly string[]; readonly requestHeaders: { readonly [inputKey: string]: string; }; readonly cookies: { readonly [inputKey: string]: string; }; readonly setCookies: { readonly [responseKey: string]: RouteCookie; }; }",
@@ -4313,10 +4319,10 @@ exports[`adapters entry (contract) 1`] = `
     "PROBLEM_MEDIA_TYPE = "application/problem+json"",
   ],
   "Problem": [
-    "export interface Problem { readonly type: string; readonly title: string; readonly status: number; readonly detail: string; readonly layer?: string; readonly issues?: readonly { readonly path: readonly (string | number)[]; readonly code: string; readonly message: string; }[]; readonly trace?: string; }",
+    "export interface Problem { readonly type: string; readonly title: string; readonly status: number; readonly detail: string; readonly layer?: string; readonly issues?: readonly { readonly path: readonly (string | number)[]; readonly code: string; readonly message: string; }[]; readonly current?: unknown; readonly trace?: string; }",
   ],
   "ProblemOptions": [
-    "export interface ProblemOptions { readonly status: number; readonly debug?: boolean; readonly statuses?: OutputStatuses; readonly operation?: Pick<OperationDescriptor, "errors">; }",
+    "export interface ProblemOptions { readonly status: number; readonly debug?: boolean; readonly statuses?: OutputStatuses; readonly operation?: Pick<OperationDescriptor, "errors">; readonly current?: boolean; }",
   ],
   "PropertyDescription": [
     "export interface PropertyDescription { readonly name: string; readonly optional: boolean; readonly sensitive: boolean; readonly unique: boolean; readonly schema: Readonly<Record<string, unknown>>; readonly lineage?: PropertyLineageDescription; }",
@@ -4350,6 +4356,9 @@ exports[`adapters entry (contract) 1`] = `
   ],
   "ProviderReference": [
     "export interface ProviderReference { readonly kind: "ref"; readonly key: string; }",
+  ],
+  "ProviderRemoveOptions": [
+    "export interface ProviderRemoveOptions { readonly expectedVersion?: number; }",
   ],
   "ProviderUpdateOptions": [
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
@@ -4427,7 +4436,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "job" | "service"; readonly ref: string; }",
   ],
   "UseCaseDescription": [
-    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
+    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly versioned?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
   ],
   "WEBHOOK_SCHEMES": [
     "WEBHOOK_SCHEMES: readonly [ "stripe", "github", "standard-webhooks", "hmac-sha256" ]",
@@ -4936,7 +4945,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface IRecordPlugin<Record extends AnyRecordClass = AnyRecordClass, Name extends string = string> { readonly [Kind]: "record-plugin"; readonly name: Name; readonly version: string; readonly description?: string; readonly record: Record; readonly keys: readonly string[]; readonly members: readonly string[]; readonly options: RecordSettings<IBlueprintCollection>; readonly requires: readonly AnyRecordPlugin[]; is(value: unknown): value is InstanceType<Record>; toJSON(): RecordPluginDescriptor; }",
   ],
   "(internal) IRepositoryProvider": [
-    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
+    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
   ],
   "(internal) ISchema": [
     "export interface ISchema<SchemaType extends TSchema, Value = Static<SchemaType>> { match(value: unknown): value is Value; matchShape(value: unknown): boolean; errors(value: unknown): string[]; toString(): string; get type(): ISchemaType<SchemaType, Value>; }",
@@ -5110,6 +5119,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) ProviderQuery": [
     "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly now?: string; }",
+  ],
+  "(internal) ProviderRemoveOptions": [
+    "export interface ProviderRemoveOptions { readonly expectedVersion?: number; }",
   ],
   "(internal) ProviderUpdateOptions": [
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
@@ -5529,7 +5541,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface RepositoryCreate<Entity> { create(entity: RepositoryCreateInput<Entity>): Promise<EntityInstanceOf<Entity>>; }",
   ],
   "RepositoryDelete": [
-    "export interface RepositoryDelete<Entity> { delete(entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>): Promise<EntityInstanceOf<Entity>>; }",
+    "export interface RepositoryDelete<Entity> { delete(entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>, options?: { readonly version?: number | undefined; }): Promise<EntityInstanceOf<Entity>>; }",
   ],
   "RepositoryExists": [
     "export interface RepositoryExists<Entity> { exists(query?: RepositoryQuery<Entity>): Promise<boolean>; }",
@@ -5553,7 +5565,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface RepositoryIncrement<Entity> { increment(entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>, deltas: RepositoryIncrementDeltas<Entity>, options?: RepositoryIncrementOptions<Entity>): Promise<EntityInstanceOf<Entity>>; }",
   ],
   "RepositoryRestore": [
-    "export interface RepositoryRestore<Entity> { restore(entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>): Promise<EntityInstanceOf<Entity>>; }",
+    "export interface RepositoryRestore<Entity> { restore(entity: EntityInstanceOf<Entity> | EntityIdOf<Entity>, options?: { readonly version?: number | undefined; }): Promise<EntityInstanceOf<Entity>>; }",
   ],
   "RepositoryUpdate": [
     "export interface RepositoryUpdate<Entity> { update(entity: EntityInstanceOf<Entity>): Promise<EntityInstanceOf<Entity>>; }",
@@ -5592,7 +5604,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface SubscriptionSettings { readonly on: string; readonly run: string; readonly input?: Readonly<Record<string, unknown>>; readonly context?: Readonly<Record<string, unknown>>; readonly queue?: string; }",
   ],
   "UseCaseOriginInfo": [
-    "export interface UseCaseOriginInfo { readonly plugin: AnyUseCasePlugin; readonly repository: AnyRepository; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }",
+    "export interface UseCaseOriginInfo { readonly plugin: AnyUseCasePlugin; readonly repository: AnyRepository; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; readonly versioned?: true; }",
   ],
   "ValueMask": [
     "export interface ValueMask { readonly [key: string]: true | ValueMask | undefined; }",
@@ -5864,7 +5876,7 @@ exports[`steps entry (not contract) 1`] = `
     "export interface IRecord<Properties extends IBlueprintCollection, Sensitive extends string = never> { readonly [Meta]: { readonly blueprint: IBlueprint<Properties>; readonly options: RecordSettings<Properties>; }; toJSON(): RecordJson<Properties, Sensitive>; }",
   ],
   "(internal) IRepositoryProvider": [
-    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
+    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
   ],
   "(internal) ISchema": [
     "export interface ISchema<SchemaType extends TSchema, Value = Static<SchemaType>> { match(value: unknown): value is Value; matchShape(value: unknown): boolean; errors(value: unknown): string[]; toString(): string; get type(): ISchemaType<SchemaType, Value>; }",
@@ -5983,6 +5995,9 @@ exports[`steps entry (not contract) 1`] = `
   ],
   "(internal) ProviderQuery": [
     "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly now?: string; }",
+  ],
+  "(internal) ProviderRemoveOptions": [
+    "export interface ProviderRemoveOptions { readonly expectedVersion?: number; }",
   ],
   "(internal) ProviderUpdateOptions": [
     "export interface ProviderUpdateOptions { readonly expectedVersion?: number; }",
@@ -6569,7 +6584,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface IRecord<Properties extends IBlueprintCollection, Sensitive extends string = never> { readonly [Meta]: { readonly blueprint: IBlueprint<Properties>; readonly options: RecordSettings<Properties>; }; toJSON(): RecordJson<Properties, Sensitive>; }",
   ],
   "(internal) IRepositoryProvider": [
-    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
+    "export interface IRepositoryProvider<Environment = unknown> { findOne(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<RepositoryData | undefined>; findMany(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<readonly RepositoryData[]>; insert(context: RepositoryContext<Environment>, data: RepositoryData): Promise<void | { readonly id: IdValue; }>; update(context: RepositoryContext<Environment>, data: RepositoryData, options?: ProviderUpdateOptions): Promise<void>; remove(context: RepositoryContext<Environment>, id: IdValue, options?: ProviderRemoveOptions): Promise<void>; increment?(context: RepositoryContext<Environment>, id: IdValue, deltas: Readonly<Record<string, number>>, options?: ProviderIncrementOptions): Promise<RepositoryData>; count(context: RepositoryContext<Environment>, query?: ProviderQuery): Promise<number>; readonly capabilities?: ProviderCapabilities; transaction?<Result>(run: (provider: IRepositoryProvider<Environment>) => Promise<Result>): Promise<Result>; close?(): void | Promise<void>; migrate?(context: RepositoryContext<Environment>, plan: SchemaPlan): Promise<void | ProviderMigrationResult>; readonly journal?: MigrationJournal; }",
   ],
   "(internal) ISchema": [
     "export interface ISchema<SchemaType extends TSchema, Value = Static<SchemaType>> { match(value: unknown): value is Value; matchShape(value: unknown): boolean; errors(value: unknown): string[]; toString(): string; get type(): ISchemaType<SchemaType, Value>; }",
@@ -6715,7 +6730,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface OperationCallOptions { readonly context?: unknown; readonly principal?: Principal | null; readonly native?: unknown; readonly idempotencyKey?: string; }",
   ],
   "(internal) OperationDescriptor": [
-    "export interface OperationDescriptor { readonly kind: "operation"; readonly version: 1; readonly id: string; readonly command: string; readonly name: string; readonly useCase: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly input: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly context?: AnyBlueprint; readonly errors: readonly AnyExceptionClass[]; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly meta: Readonly<Record<string, unknown>>; invoke(input: unknown, options?: OperationCallOptions): Promise<unknown>; }",
+    "export interface OperationDescriptor { readonly kind: "operation"; readonly version: 1; readonly id: string; readonly command: string; readonly name: string; readonly useCase: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly input: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly context?: AnyBlueprint; readonly errors: readonly AnyExceptionClass[]; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly versioned?: true; readonly meta: Readonly<Record<string, unknown>>; invoke(input: unknown, options?: OperationCallOptions): Promise<unknown>; }",
   ],
   "(internal) OptionalKeys": [
     "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TOptional<TSchema> ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
@@ -6803,6 +6818,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) ProviderReference": [
     "export interface ProviderReference { readonly kind: "ref"; readonly key: string; }",
+  ],
+  "(internal) ProviderRemoveOptions": [
+    "export interface ProviderRemoveOptions { readonly expectedVersion?: number; }",
   ],
   "(internal) ProviderSlot": [
     "export type ProviderSlot<Key extends string = string> = IRepositoryProvider & { readonly [Kind]: "provider-slot"; readonly key: Key; };",
@@ -7099,7 +7117,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface UseCaseDependencyDescription { readonly kind: "use-case" | "repository" | "environment" | "logger" | "delivery" | "job" | "service"; readonly ref: string; }",
   ],
   "(internal) UseCaseDescription": [
-    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
+    "export interface UseCaseDescription { readonly from: string; readonly name: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly versioned?: true; readonly input: FieldsDescription; readonly response: FieldsDescription; readonly responseList?: Extract<FieldDescription, { readonly kind: "list"; }>; readonly context?: FieldsDescription; readonly refs?: { readonly input?: string; readonly response?: string; readonly context?: string; }; readonly errors: readonly ({ readonly kind: "exception"; readonly ref: string; } | { readonly kind: "core"; readonly name: string; })[]; readonly dependencies: Readonly<Record<string, UseCaseDependencyDescription>>; readonly implementation: { readonly kind: "steps"; readonly steps: readonly UseCaseStepDescription[]; } | { readonly kind: "opaque"; }; readonly generic?: { readonly name: string; readonly version: string; readonly repository: string; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; }; }",
   ],
   "(internal) UseCaseInput": [
     "export type UseCaseInput<Class extends Declaration> = BlueprintInput<Class["blueprint"]["properties"]>;",
@@ -11001,6 +11019,11 @@ exports[`afora.json schema 1`] = `
                     "type": "string",
                   },
                   "type": "array",
+                },
+                "versioned": {
+                  "default": false,
+                  "description": "Only on a contract with an input version: it also takes that version as If-Match.",
+                  "type": "boolean",
                 },
               },
               "required": [

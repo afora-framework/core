@@ -1,6 +1,7 @@
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { Kind } from "../symbols/kind";
+import { isVersionedUseCase } from "../use-case/plugin";
 import { respondedWith } from "../use-case/response";
 import { type CheckedTenant, OriginKey, StatusKey } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
@@ -9,6 +10,7 @@ import type { AnyUseCaseClass } from "../use-case/use-case";
 import { accessGuardOf } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
 import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
+import { replacedInvoke } from "./problem";
 import { isStage } from "./stage";
 import type {
 	AnyOutput,
@@ -216,6 +218,7 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
+			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			meta: Object.freeze({}),
 			invoke: guard
 				? async (input: unknown, options?: OperationCallOptions) => {
@@ -334,7 +337,7 @@ function transformed(
 			// What a new `invoke` resolves with is masked by the declared
 			// response, even when it is a copy of what the use case gave.
 			const invoke = result.invoke;
-			next.push(
+			const replaced =
 				invoke === operation.invoke
 					? result
 					: Object.freeze({
@@ -349,8 +352,13 @@ function transformed(
 									await invoke.call(this, input, options),
 								);
 							},
-						}),
-			);
+						});
+			// What it gives may hide keys of the response: a problem leaves the
+			// stored entity out.
+			if (invoke !== operation.invoke || replacedInvoke.has(operation)) {
+				replacedInvoke.add(replaced);
+			}
+			next.push(replaced);
 		}
 		current = next;
 	}

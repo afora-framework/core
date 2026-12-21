@@ -1300,6 +1300,13 @@ const WrittenUseCaseDeclaration = Type.Object(
 		route: Type.Optional(UseCaseRoute),
 		access: Type.Optional(UseCaseAccess),
 		idempotent: Type.Optional(UseCaseIdempotent),
+		versioned: Type.Optional(
+			Type.Boolean({
+				default: false,
+				description:
+					"Only on a contract with an input version: it also takes that version as If-Match.",
+			}),
+		),
 		input: BlueprintRef,
 		response: Type.Union([BlueprintRef, FieldRef], {
 			description:

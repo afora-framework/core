@@ -68,6 +68,14 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - `afora.json` has `idempotent` on a use case and the top-level `idempotency` (`{ "provider"?, "retention"? }`). New issue codes: `idempotency_conflict`, `invalid_idempotency`, `invalid_idempotent` and `missing_idempotency`. See [Idempotent use cases](docs/afora-json.md#idempotent-use-cases).
 - `idempotencyContract` runs the cases over a provider of your own.
 
+### The version a change expects
+
+- The standard `update`, `delete` and `restore` of a versioned entity take an optional `version`: when another one is stored, nothing is written and the call is the `409` `RepositoryConcurrencyConflict` (#371). Every HTTP sink reads it from `If-Match` too. Calls without it do not change. See [The version a change expects](docs/std-use-cases.md#the-version-a-change-expects).
+- The problem of that conflict has the entity as stored now in `current`, masked, only for a caller who may reach it. `ContractProblem` has it too.
+- A successful answer whose only key is a versioned entity has its version as `ETag`.
+- `restore(entityOrId, { version })` and `delete(entityOrId, { version })` of a repository change only that version. A hard delete passes it to `remove` of the provider as `expectedVersion`; the in-memory, Drizzle and DynamoDB providers remove only that version.
+- `describe()`, the served contracts and `contractOf` mark these use cases `versioned`; an `afora.json` contract takes `"versioned": true` with an input `version`.
+
 ## 27.2.0-beta.1 — 2026-12-19
 
 The first beta of 27.2. A repository can keep the rows of each tenant apart, the events of a command can be stored with its change and delivered afterwards, an `afora.json` leaves out what its declarations already say and has a name collision repaired on write, and one command sets up an agent. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 do not have to change; what behaves differently comes first.
