@@ -71,6 +71,8 @@ export interface Model {
 	readonly entities: ReadonlyMap<string, Entity>;
 	/** The entity that signs in. */
 	readonly account?: Entity;
+	/** The keys written with two types: `Book.copies` as an integer here and a text there. */
+	readonly conflicts: readonly string[];
 }
 
 /** The keys of an answer that are about the page or the session, not the resource. */
@@ -121,7 +123,8 @@ export function resourceKey(
 }
 
 const has = (shape: ContractShape | undefined, name: string): boolean =>
-	shape?.fields.some((field) => field.name === name) ?? false;
+	shape?.name === name ||
+	(shape?.fields.some((field) => field.name === name) ?? false);
 
 /** Whether an answer holds many: `[book]`, `{ books }`, `{ items, total }`. */
 function answersMany(answer: ContractShape | undefined): boolean {
@@ -160,6 +163,7 @@ function partsOf(path: Segments): {
 
 class Builder {
 	readonly entities = new Map<string, Entity>();
+	readonly conflicts: string[] = [];
 	/** The entity each word of a path is about. */
 	private readonly named = new Map<string, string>();
 
@@ -219,7 +223,33 @@ class Builder {
 			});
 			return;
 		}
-		if (type !== undefined) known.type = type;
+		if (field.type !== undefined && known.type !== undefined) {
+			const [one, other] = [known.type, field.type];
+			const same =
+				"base" in one && "base" in other
+					? one.base === other.base &&
+						[one.min, one.max].every(
+							(bound, at) =>
+								bound === undefined ||
+								[other.min, other.max][at] === undefined ||
+								bound === [other.min, other.max][at],
+						)
+					: JSON.stringify(one) === JSON.stringify(other);
+			if (!same) {
+				this.conflicts.push(`${entity.name}.${field.name}`);
+			} else if ("base" in one && "base" in other) {
+				// The bounds one place gives are kept where another gives none.
+				known.type = {
+					...one,
+					...other,
+					...{ min: other.min ?? one.min, max: other.max ?? one.max },
+				};
+				if (known.type.min === undefined)
+					delete (known.type as { min?: number }).min;
+				if (known.type.max === undefined)
+					delete (known.type as { max?: number }).max;
+			}
+		} else if (type !== undefined) known.type = type;
 		if (taken) known.optional &&= field.optional;
 		if (field.value !== undefined) known.value ??= field.value;
 	}
@@ -388,6 +418,7 @@ export function modelOf(
 		operations,
 		entities: builder.entities,
 		...(account === undefined ? {} : { account }),
+		conflicts: [...new Set(builder.conflicts)],
 	};
 }
 
@@ -426,6 +457,21 @@ function fieldsOf(
 		for (const field of route.body?.fields ?? []) {
 			if (entity.account && /^(email|password)$/.test(field.name)) continue;
 			builder.field(entity, { ...field, optional: true }, false);
+		}
+	}
+	// A type an answer gives, where no body gives one.
+	for (const { route, entity } of operations) {
+		if (!entity) continue;
+		const key = resourceKey(route.answer);
+		const keys =
+			key?.type && "fields" in key.type
+				? key.type.fields
+				: (route.answer?.fields ?? []);
+		for (const { name, type } of keys) {
+			const known = entity.fields.get(name);
+			if (known && known.type === undefined && type !== undefined) {
+				known.type = type;
+			}
 		}
 	}
 	for (const entity of builder.entities.values()) {

@@ -1,13 +1,22 @@
+import type { Account } from "./account";
 import type { Entity, Model, Operation, Reference } from "./model";
 import { quoted } from "./read";
-import type { ContractError, ContractQuestion } from "./types";
+import type {
+	ContractError,
+	ContractField,
+	ContractQuestion,
+	HttpContract,
+} from "./types";
 import {
 	isPersonalName,
 	isSecretName,
 	leastOf,
 	mentions,
-	saysHolds,
+	onlyAbout,
+	plural,
+	rulesIn,
 	saysLimit,
+	saysOwner,
 	saysTaken,
 	stateOf,
 } from "./words";
@@ -65,6 +74,16 @@ export interface Decision {
 	};
 	/** Why it is not compiled. */
 	left?: string;
+	/** The 403 or 404 of the contract that says whose something is. */
+	readonly refusals: ContractError[];
+	/** Whether a question or an assumption said who may call it. */
+	ownerTold: boolean;
+	/** Of an action: the refusal that is its state check. */
+	refusal?: ContractError;
+	/** Of a delete: whether its 409 is what is under it. */
+	holds: boolean;
+	/** Whether it checks before it writes, which only an isolating provider holds. */
+	checks: boolean;
 }
 
 export interface Decisions {
@@ -99,6 +118,10 @@ class Questions {
 	/** The index of the option chosen: the first while there is no answer. */
 	ask(ask: string, options: readonly string[], defaultOption?: number): number {
 		const id = `q${this.questions.length + 1}`;
+		// Two options are never the same text.
+		const texts = options.map((option, index) =>
+			options.indexOf(option) === index ? option : `${option} (${index + 1})`,
+		);
 		const answer = this.answers.get(id)?.trim().toLowerCase();
 		const chosen = answer ? LETTERS.indexOf(answer) : -1;
 		const valid =
@@ -107,7 +130,7 @@ class Questions {
 			id,
 			ask,
 			options: Object.fromEntries(
-				options.map((option, index) => [LETTERS[index], option]),
+				texts.map((option, index) => [LETTERS[index], option]),
 			),
 			...(defaultOption === undefined
 				? {}
@@ -127,8 +150,16 @@ class Questions {
 		this.later.push(change);
 	}
 
+	/** Done after every `afterwards`: what reads what they changed. */
+	last(change: () => void): void {
+		this.final.push(change);
+	}
+
+	private readonly final: (() => void)[] = [];
+
 	finish(): void {
 		for (const change of this.later) change();
+		for (const change of this.final) change();
 		const ids = new Set(this.questions.map(({ id }) => id));
 		for (const id of this.answers.keys()) {
 			if (!ids.has(id)) this.unknown.push(id);
@@ -186,7 +217,16 @@ function sourcesOf(entity: Entity, model: Model, depth = 0): readonly Source[] {
 			});
 		}
 	}
-	return own.slice(0, 5);
+	// Two ways to be the owner never read the same.
+	const labels = own.map(({ label }) => label);
+	return own.slice(0, 5).map((source, index) =>
+		labels.indexOf(source.label) === labels.lastIndexOf(source.label)
+			? source
+			: {
+					...source,
+					label: `${source.label} (by ${[...source.through.map(({ field }) => field), source.key].join(".")})`,
+				},
+	);
 }
 
 const isPublic = ({ route }: Operation): boolean => route.token.kind === "none";
@@ -212,29 +252,65 @@ function ruleNoToken(model: Model, questions: Questions): void {
 }
 
 /** Rule: a word in the token column that is not one of HTTP is asked. */
-function ruleTokenWord(decision: Decision, questions: Questions): void {
+function ruleTokenWord(
+	decision: Decision,
+	questions: Questions,
+	account: Account,
+): void {
 	const { route, label } = decision.operation;
 	if (route.token.kind !== "other") return;
+	account.tell(route.token);
+	// A mark that may say "none" as well as "yes" offers both.
+	const either = /^(x|any|\?+|optional|maybe|-?\*)$/i.test(route.token.word);
 	const chosen = questions.ask(
 		`${label} asks for ${quoted(route.token.word)}. Who is it?`,
-		["any caller with a valid token", OTHER],
+		[
+			"any caller with a valid token",
+			OTHER,
+			...(either ? ["no token: I send the contract again with none"] : []),
+		],
 	);
 	if (chosen === 1) decision.left = "who may call it is yours to write";
+	if (chosen === 2) questions.resend.push(`the token of ${label}`);
 }
+
+/** The refusals of an operation that say whose something is, quoted. */
+const refusalsOf = (decisions: readonly Decision[]): string => {
+	const said = decisions.flatMap(({ refusals }) =>
+		refusals.map(
+			({ status, text }) => `${status}${text ? ` ${quoted(text)}` : ""}`,
+		),
+	);
+	return said.length === 0
+		? ""
+		: ` The contract answers ${[...new Set(said)].join(", ")}.`;
+};
 
 /**
  * Rule: a route with a token on one entity asks who may read it, or change
  * it: the caller who created it, through what it belongs to, or any. `owner`
- * in the contract decides it when there is one way to be the owner. Asked
- * once for all that read an entity and once for all that change it.
+ * in the contract decides it when there is one way to be the owner, and is
+ * asked apart, with no "any caller", when there are several. Asked once for
+ * all that read an entity and once for all that change it.
  */
 function ruleAuthority(
 	decisions: readonly Decision[],
 	model: Model,
 	questions: Questions,
+	account: Account,
 ): void {
 	const reads = (decision: Decision) =>
 		/^(get|list)$/.test(decision.operation.kind);
+	for (const decision of decisions) {
+		const { operation } = decision;
+		if (
+			operation.route.token.kind === "owner" &&
+			!/^(get|list|update|delete|action|create)$/.test(operation.kind)
+		) {
+			account.tell(operation.route.token);
+			decision.left = "the contract says “owner”, and no rule says who owns it";
+		}
+	}
 	for (const entity of model.entities.values()) {
 		for (const read of [true, false]) {
 			const about = decisions.filter(
@@ -243,7 +319,8 @@ function ruleAuthority(
 					/^(get|list|update|delete|action)$/.test(decision.operation.kind) &&
 					reads(decision) === read &&
 					!isPublic(decision.operation) &&
-					decision.operation.route.token.kind !== "scopes",
+					decision.operation.route.token.kind !== "scopes" &&
+					decision.left === undefined,
 			);
 			const asked: Decision[] = [];
 			const sources = sourcesOf(entity, model);
@@ -256,34 +333,44 @@ function ruleAuthority(
 					else if (own) decision.authority = own;
 					else
 						decision.left = `nothing in the contract says which ${entity.name} is the caller's`;
-				} else if (
-					operation.route.token.kind === "owner" &&
-					sources.length === 1
-				) {
-					decision.authority = sources[0] as Source;
-					questions.assume(
-						`${operation.label}: ${(sources[0] as Source).label}.`,
-					);
+					decision.ownerTold = true;
+					account.tell(operation.route.token);
+				} else if (operation.route.token.kind === "owner") {
+					account.tell(operation.route.token);
+					if (sources.length === 1) {
+						decision.authority = sources[0] as Source;
+						decision.ownerTold = true;
+						questions.assume(
+							`${operation.label}: ${(sources[0] as Source).label}.`,
+						);
+					} else if (sources.length === 0) {
+						decision.left = `the contract says “owner”, and nothing in it says who owns a ${entity.name}`;
+					} else asked.push(decision);
 				} else asked.push(decision);
 			}
-			if (asked.length === 0) continue;
-			const onlyOwner = asked.every(
+			const owners = asked.filter(
 				({ operation }) => operation.route.token.kind === "owner",
 			);
-			const options = [
-				...sources.map(({ label }) => label),
-				...(onlyOwner ? [] : ["any caller with a valid token"]),
-				OTHER,
-			];
-			const routes = asked.map(({ operation }) => operation.label).join(", ");
-			const chosen = questions.ask(
-				`Who may ${read ? "read" : "change"} ${/^([AEIO]|U(?!s|ni))/.test(entity.name) ? "an" : "a"} ${entity.name} (${routes})?`,
-				options,
-			);
-			for (const decision of asked) {
-				if (chosen === options.length - 1) {
-					decision.left = "who may call it is yours to write";
-				} else decision.authority = sources[chosen] ?? "any";
+			const others = asked.filter((decision) => !owners.includes(decision));
+			for (const group of [owners, others]) {
+				if (group.length === 0) continue;
+				const onlyOwner = group === owners;
+				const options = [
+					...sources.map(({ label }) => label),
+					...(onlyOwner ? [] : ["any caller with a valid token"]),
+					OTHER,
+				];
+				const routes = group.map(({ operation }) => operation.label).join(", ");
+				const chosen = questions.ask(
+					`Who may ${read ? "read" : "change"} ${/^([AEIO]|U(?!s|ni))/.test(entity.name) ? "an" : "a"} ${entity.name} (${routes})?${onlyOwner ? " The contract says “owner”." : ""}${refusalsOf(group)}`,
+					options,
+				);
+				for (const decision of group) {
+					decision.ownerTold = true;
+					if (chosen === options.length - 1) {
+						decision.left = "who may call it is yours to write";
+					} else decision.authority = sources[chosen] ?? "any";
+				}
 			}
 		}
 	}
@@ -294,10 +381,14 @@ function ruleNamed(
 	decision: Decision,
 	model: Model,
 	questions: Questions,
+	account: Account,
 ): void {
 	const { operation, named } = decision;
 	const { entity, route, label } = operation;
 	if (operation.kind !== "create" || !entity || isPublic(operation)) return;
+	const owner = route.token.kind === "owner";
+	if (owner) account.tell(route.token);
+	let asked = false;
 	for (const reference of entity.references.values()) {
 		const { entity: target, field } = reference;
 		const sources =
@@ -305,7 +396,9 @@ function ruleNamed(
 				? sourcesOf(entity, model).filter(({ claim }) => claim === field)
 				: sourcesOf(target, model);
 		if (sources.length === 0) continue;
-		if (route.token.kind === "owner" && sources.length === 1) {
+		asked = true;
+		decision.ownerTold = true;
+		if (owner && sources.length === 1) {
 			named.set(field, sources[0] as Source);
 			questions.assume(
 				`${label}: the ${target?.name ?? field} it names must be the caller's.`,
@@ -319,38 +412,58 @@ function ruleNamed(
 					? only
 					: `${only.replace("who created it", `who created that ${what}`)}`,
 			),
-			"any caller with a valid token",
+			...(owner ? [] : ["any caller with a valid token"]),
 			OTHER,
 		];
 		const chosen = questions.ask(
-			`Who may call ${label} for a given ${what}?`,
+			`Who may call ${label} for a given ${what}?${owner ? " The contract says “owner”." : ""}${refusalsOf([decision])}`,
 			options,
 		);
 		if (chosen === options.length - 1) {
 			decision.left = "who may call it is yours to write";
 		} else named.set(field, sources[chosen] ?? "any");
 	}
+	if (owner && !asked) {
+		decision.ownerTold = true;
+		questions.assume(
+			`${label}: the caller owns the ${entity.name} it creates, as the contract says “owner”.`,
+		);
+	}
 }
 
-/** Rule: a change with no token, beside routes that have one, is asked: it may have been left out. */
-function rulePublicChange(
-	decision: Decision,
-	model: Model,
-	questions: Questions,
-): void {
-	const { operation } = decision;
-	if (
-		!isPublic(operation) ||
-		!/^(update|delete|action)$/.test(operation.kind) ||
-		model.operations.every(isPublic)
-	) {
-		return;
-	}
-	const chosen = questions.ask(
-		`${operation.label} asks for no token. May anyone call it?`,
-		["yes, anyone", "no: I send the contract again, with its token"],
+/**
+ * Rule: routes whose token is left blank, beside routes that have one, are
+ * asked about: a blank may be a token left out. One that says "none" is not.
+ */
+function ruleUnmarked(model: Model, questions: Questions): void {
+	const { operations } = model;
+	if (operations.every(isPublic)) return;
+	const blank = operations.filter(
+		(operation) =>
+			operation.route.token.kind === "none" &&
+			!operation.route.token.said &&
+			!/^(register|login|other)$/.test(operation.kind),
 	);
-	if (chosen === 1) questions.resend.push(`the token of ${operation.label}`);
+	if (blank.length === 0) return;
+	const labels = blank.map(({ label }) => label);
+	const one = labels.length === 1;
+	const chosen = questions.ask(
+		one
+			? `${labels[0]} asks for no token. May anyone call it?`
+			: `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)} ask for no token, beside routes that do. May anyone call them?`,
+		[
+			`yes, anyone`,
+			`no: I send the contract again, with ${one ? "its token" : "their tokens"}`,
+		],
+	);
+	if (chosen === 1) questions.resend.push(`the token of ${labels.join(", ")}`);
+}
+
+/** Rule: what is the caller's needs a token to know who the caller is. */
+function ruleSelf(decision: Decision): void {
+	if (decision.operation.self && isPublic(decision.operation)) {
+		decision.left = "it is the caller's, and asks for no token";
+	}
 }
 
 /** Rule: what reaches a person, in an answer anyone can read, is asked. */
@@ -372,15 +485,40 @@ function rulePersonal(decision: Decision, questions: Questions): void {
 	if (chosen === 1) decision.left = "what it may show is yours to write";
 }
 
+/** The keys of an object field, by their path, all the way down. */
+const pathsOf = (
+	fields: readonly ContractField[],
+	at: string,
+): { path: string; field: ContractField }[] =>
+	fields.flatMap((field) => [
+		{ path: `${at}.${field.name}`, field },
+		...(field.type && "fields" in field.type
+			? pathsOf(field.type.fields, `${at}.${field.name}`)
+			: []),
+	]);
+
 /** Rule: a key that holds a secret by its name is asked, and is masked in every answer when it is one. */
 function ruleSecret(entity: Entity, questions: Questions): void {
-	for (const name of entity.fields.keys()) {
-		if (!isSecretName(name)) continue;
+	for (const field of entity.fields.values()) {
+		const inner =
+			field.type && "fields" in field.type
+				? pathsOf(field.type.fields, `${entity.name}.${field.name}`)
+				: [];
+		const secret = [
+			...(isSecretName(field.name) ? [`${entity.name}.${field.name}`] : []),
+			...inner
+				.filter(({ field: one }) => isSecretName(one.name))
+				.map(({ path }) => path),
+		];
+		if (secret.length === 0) continue;
+		// A secret inside an object masks the whole of it.
 		const chosen = questions.ask(
-			`Is ${entity.name}.${name} a secret, masked in every answer?`,
+			inner.length === 0
+				? `Is ${secret[0]} a secret, masked in every answer?`
+				: `Is ${secret.join(", ")} a secret? Then ${entity.name}.${field.name} is masked whole in every answer.`,
 			["yes", "no, callers read it"],
 		);
-		if (chosen === 0) entity.sensitive.add(name);
+		if (chosen === 0) entity.sensitive.add(field.name);
 	}
 }
 
@@ -446,25 +584,54 @@ function countedState(
 
 /**
  * Rule: a 409 or 422 that says a limit is reached is a count against it, in
- * the transaction of the call. One whole number on what the route names is
- * the limit; none or several, or a number in the text, is asked.
+ * the transaction of the call. A count on what the route names is the limit
+ * when it is one by its name, or when the text names it and says nothing
+ * else; any other is asked. A number the body sends may be what each one
+ * counts for: that is asked too, as steps do not add amounts up.
  */
 function ruleLimit(
 	decision: Decision,
 	error: ContractError,
 	model: Model,
 	questions: Questions,
+	exact: boolean,
 ): void {
 	const { operation } = decision;
 	const entity = operation.entity as Entity;
 	const { label, route } = operation;
+	decision.checks = true;
+	const body = (route.body?.fields ?? []).filter(
+		({ name, list }) => !list && !entity.references.has(name),
+	);
 	if (
-		route.body?.fields.some(
+		body.some(
 			({ name }) => leastOf(name) !== undefined && wholeNumber(entity, name),
 		)
 	) {
 		decision.left = `its ${error.status} compares an amount the caller sends, which steps do not add up: write it in code`;
 		return;
+	}
+	const amounts = body.filter(({ name }) => {
+		const type = entity.fields.get(name)?.type;
+		return (
+			type === undefined ||
+			("base" in type && /^(integer|number)$/.test(type.base))
+		);
+	});
+	if (amounts.length > 0) {
+		const chosen = questions.ask(
+			`${label} answers ${error.status} ${quoted(error.text)}, and takes ${amounts.map(({ name }) => name).join(", ")}. What does each ${entity.name} count for?`,
+			[
+				"one",
+				...amounts.map(
+					({ name }) =>
+						`its ${name}: leave the route out, I write it, as steps do not add amounts up`,
+				),
+			],
+		);
+		if (chosen > 0) {
+			decision.left = `its ${error.status} counts ${amounts[chosen - 1]?.name}, which steps do not add up: write it in code`;
+		}
 	}
 	const references = [...entity.references.values()];
 	const limits = references.flatMap((reference) =>
@@ -481,13 +648,14 @@ function ruleLimit(
 	const said = limits.filter(({ field }) => mentions(error.text, field));
 	const number = /\b(\d{1,6})\b/.exec(error.text)?.[1];
 	const many = entity.repository;
+	const counts = known.filter(({ field }) => leastOf(field) !== undefined);
 	const certain =
-		number !== undefined
+		number !== undefined || !exact
 			? undefined
-			: known.length === 1
-				? known[0]
-				: said.length === 1 && said[0]?.known
-					? said[0]
+			: said.length === 1 && said[0]?.known
+				? said[0]
+				: said.length === 0 && counts.length === 1
+					? counts[0]
 					: undefined;
 	const guardOf = (
 		where: readonly string[],
@@ -569,6 +737,7 @@ function ruleTaken(
 	error: ContractError,
 	model: Model,
 	questions: Questions,
+	exact: boolean,
 ): void {
 	const { operation } = decision;
 	const entity = operation.entity as Entity;
@@ -595,12 +764,23 @@ function ruleTaken(
 	};
 	const statusOfUnique = error.status === 409;
 	const [only] = said;
-	if (only && said.length === 1 && references.length === 0 && statusOfUnique) {
+	if (references.length > 0) decision.checks = true;
+	if (
+		exact &&
+		only &&
+		said.length === 1 &&
+		references.length === 0 &&
+		statusOfUnique
+	) {
 		unique(only.name);
 		return;
 	}
-	const of = (reference: Reference): string =>
-		reference.entity?.name ?? reference.field;
+	const of = (reference: Reference): string => {
+		const name = reference.entity?.name ?? reference.field;
+		return references.filter((other) => other.entity?.name === name).length > 1
+			? `${name} (${reference.field})`
+			: name;
+	};
 	const keys = said.length > 0 ? said : references.length > 0 ? scalar : [];
 	const choices: {
 		readonly text: string;
@@ -684,7 +864,7 @@ function ruleTaken(
 function ruleAction(decision: Decision, questions: Questions): void {
 	const { operation } = decision;
 	if (operation.kind !== "action") return;
-	const { route, label, verb = "" } = operation;
+	const { label, verb = "" } = operation;
 	const entity = operation.entity as Entity;
 	const states = [...entity.fields.values()].flatMap(
 		({ name, type, value }) => {
@@ -699,9 +879,7 @@ function ruleAction(decision: Decision, questions: Questions): void {
 		decision.left = `the contract does not say what it changes: declare the states, as in "${entity.name} { status: open|closed = open }", one named after the last word of the path`;
 		return;
 	}
-	const refusal = route.errors.find(
-		({ status }) => status === 409 || status === 422,
-	);
+	const { refusal } = decision;
 	const initial = String(state.value ?? state.states[0]);
 	let from: string | undefined;
 	if (refusal) {
@@ -728,105 +906,257 @@ function ruleAction(decision: Decision, questions: Questions): void {
 	);
 }
 
-/** Whether an entity refers to something that belongs to someone. */
-const namesOwned = (entity: Entity, model: Model): boolean =>
-	[...entity.references.values()].some(
-		({ entity: target }) => target && sourcesOf(target, model).length > 0,
-	);
+/** The names a text of an error may use: of the entity, of what it refers to, of the path and of the one who signs in. */
+function namesOf(operation: Operation, model: Model): string[] {
+	const { entity, route } = operation;
+	const near = [
+		...(entity ? [entity] : []),
+		...[...(entity?.references.values() ?? [])].flatMap(({ entity: one }) =>
+			one ? [one] : [],
+		),
+		...operation.parents.flatMap(({ entity: one }) => (one ? [one] : [])),
+		...(model.account ? [model.account] : []),
+	];
+	return [
+		...near.flatMap((one) => [
+			one.name,
+			one.key,
+			one.repository,
+			...one.fields.keys(),
+			...one.references.keys(),
+		]),
+		...route.path.filter(({ param }) => !param).map(({ text }) => text),
+		...(route.body?.fields ?? []).map(({ name }) => name),
+	];
+}
 
-/** Rule: every error the contract lists is given by a rule, by afora itself, or asked. */
+/** What a rule does with an error, and whether the text says nothing besides. */
+interface Reading {
+	readonly exact: boolean;
+	run(error: ContractError): void;
+}
+
+/** The 403 or 404 of the contract that says whose something is: the question of who may call it quotes it. */
+function ownerRefusals(operation: Operation, model: Model): ContractError[] {
+	if (isPublic(operation)) return [];
+	const names = namesOf(operation, model);
+	return operation.route.errors.filter(
+		({ status, text }) =>
+			(status === 403 || status === 404) &&
+			(status === 403 ? text === "" || saysOwner(text) : saysOwner(text)) &&
+			onlyAbout(text, "owner", names),
+	);
+}
+
+/** How a rule reads an error of `decision`; `undefined` when none does. */
+function readingOf(
+	decision: Decision,
+	error: ContractError,
+	model: Model,
+	questions: Questions,
+): Reading | undefined {
+	const { operation } = decision;
+	const { route, kind, entity } = operation;
+	const { status, text } = error;
+	const names = namesOf(operation, model);
+	const told = (assumption?: string): Reading => ({
+		exact: true,
+		run: () => {
+			if (assumption) questions.assume(assumption);
+		},
+	});
+	if (!entity) return undefined;
+	if (status === 400) {
+		return onlyAbout(text, "invalid", names) ? told() : undefined;
+	}
+	if (status >= 500) {
+		return onlyAbout(text, "server")
+			? told("An error no rule expects answers 500, with no detail.")
+			: undefined;
+	}
+	if (status === 401) {
+		return (kind === "login" || !isPublic(operation)) &&
+			onlyAbout(text, "signedOut", names)
+			? told()
+			: undefined;
+	}
+	if (decision.refusals.includes(error)) {
+		return {
+			exact: true,
+			run: () => {
+				if (!decision.ownerTold) {
+					unhandled(decision, error, questions);
+					return;
+				}
+				if (status === 403) decision.forbidden = true;
+				questions.last(() => {
+					const any =
+						decision.authority === "any" &&
+						[...decision.named.values()].every((who) => who === "any");
+					if (any && !decision.left) {
+						questions.assume(
+							`${operation.label} never answers its ${status} ${quoted(text)}: any caller with a token may, as answered.`,
+						);
+					}
+				});
+			},
+		};
+	}
+	if (
+		status === 404 &&
+		(/^(get|update|delete|action)$/.test(kind) ||
+			operation.parents.length > 0 ||
+			entity.references.size > 0)
+	) {
+		return onlyAbout(text, "missing", names)
+			? told("An id that names nothing answers 404.")
+			: undefined;
+	}
+	if (status !== 409 && status !== 422) return undefined;
+	if (kind === "action") {
+		const states = [...entity.fields.values()].flatMap(({ type, name }) =>
+			type && "enum" in type ? [name, ...type.enum] : [],
+		);
+		const verb = operation.verb ?? "";
+		const about = onlyAbout(text, "state", [
+			...names,
+			...states,
+			verb,
+			`${verb.replace(/e$/, "")}ed`,
+		]);
+		if (!about || decision.refusal) return undefined;
+		return {
+			exact: true,
+			run: (refusal) => {
+				decision.refusal = refusal;
+				decision.checks = true;
+			},
+		};
+	}
+	if (kind === "register") {
+		const other = [...entity.fields.keys()].filter((name) =>
+			mentions(text, name),
+		);
+		if (status !== 409 || !onlyAbout(text, "taken", names)) return undefined;
+		if (other.length === 0) return told();
+		if (other.length > 1) return undefined;
+		return told(
+			(entity.unique.add(other[0] as string),
+			`${entity.name}.${other[0]} is unique across every ${entity.name}: 409.`),
+		);
+	}
+	if (kind === "create") {
+		const limit = saysLimit(text);
+		const taken = saysTaken(text) || (status === 409 && text === "");
+		const exactLimit = limit && onlyAbout(text, "limit", names);
+		const exactTaken = taken && onlyAbout(text, "taken", names);
+		if (exactLimit || (limit && !taken)) {
+			return {
+				exact: exactLimit,
+				run: (one) => ruleLimit(decision, one, model, questions, exactLimit),
+			};
+		}
+		if (exactTaken || (taken && !limit)) {
+			return {
+				exact: exactTaken,
+				run: (one) => ruleTaken(decision, one, model, questions, exactTaken),
+			};
+		}
+		return undefined;
+	}
+	if (kind === "update" && status === 409 && onlyAbout(text, "taken", names)) {
+		const said = (route.body?.fields ?? []).filter(({ name }) =>
+			mentions(text, name),
+		);
+		const name = said[0]?.name;
+		if (name === undefined || said.length !== 1) return undefined;
+		const holds = () => {
+			const type = entity.fields.get(name)?.type;
+			return (
+				entity.unique.has(name) ||
+				(type !== undefined && "base" in type && type.base === "slug")
+			);
+		};
+		return {
+			exact: true,
+			run: () => {
+				if (entity.references.size === 0 && !holds()) {
+					entity.unique.add(name);
+					questions.assume(
+						`${entity.name}.${name} is unique across every ${entity.name}: 409.`,
+					);
+					return;
+				}
+				// Unique across all, as a create decided, else a check to write.
+				questions.last(() => {
+					if (holds()) {
+						questions.assume(
+							`${operation.label}: ${entity.name}.${name} is unique across every ${entity.name}: 409.`,
+						);
+					} else {
+						decision.left ??= `its 409 compares ${name} under what it belongs to, which an update does not check: write it in code`;
+					}
+				});
+			},
+		};
+	}
+	if (kind === "delete" && status === 409) {
+		const children = childrenOf(entity, model);
+		const under = children.flatMap(({ entity: child }) => [
+			child.name,
+			child.repository,
+		]);
+		if (children.length > 0 && onlyAbout(text, "holds", [...names, ...under])) {
+			return { exact: true, run: () => (decision.holds = true) };
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Rule: every error the contract lists is given by a rule, by afora itself,
+ * or asked. A text with two rules in one is read as two; a text with more
+ * than a rule says is asked, quoted.
+ */
 function ruleErrors(
 	decision: Decision,
 	model: Model,
 	questions: Questions,
+	account: Account,
 ): void {
 	const { operation } = decision;
 	const { route, kind, entity } = operation;
 	if (!entity || kind === "other") return;
 	for (const error of route.errors) {
-		const { status, text } = error;
-		if (status === 400 || status >= 500 || decision.left?.includes("code"))
-			continue;
-		if (status === 401 && (kind === "login" || !isPublic(operation))) continue;
-		if (status === 403 && !isPublic(operation)) {
-			if (kind !== "create" || namesOwned(entity, model)) {
-				decision.forbidden = true;
-				continue;
-			}
-		}
-		if (
-			status === 404 &&
-			(/^(get|update|delete|action)$/.test(kind) ||
-				operation.parents.length > 0 ||
-				entity.references.size > 0)
-		) {
+		account.tell(error);
+		const reading = readingOf(decision, error, model, questions);
+		if (reading?.exact) {
+			reading.run(error);
 			continue;
 		}
-		if (kind === "action" && (status === 409 || status === 422)) continue;
-		if (status === 409 || status === 422) {
-			if (kind === "register") {
-				const other = [...entity.fields.keys()].filter((name) =>
-					mentions(text, name),
-				);
-				if (status === 409 && other.length === 0) continue;
-				if (status === 409 && other.length === 1) {
-					entity.unique.add(other[0] as string);
-					questions.assume(
-						`${entity.name}.${other[0]} is unique across every ${entity.name}: 409.`,
-					);
-					continue;
-				}
+		const parts = rulesIn(error.text).map((text) => ({ ...error, text }));
+		const read =
+			kind === "action" || parts.length < 2
+				? []
+				: parts.map((part) => ({
+						part,
+						reading: readingOf(decision, part, model, questions),
+					}));
+		if (read.some(({ reading: one }) => one?.exact)) {
+			for (const { part, reading: one } of read) {
+				if (one?.exact) one.run(part);
+				else unhandled(decision, part, questions);
 			}
-			if (kind === "create") {
-				if (saysLimit(text)) {
-					ruleLimit(decision, error, model, questions);
-					continue;
-				}
-				if (saysTaken(text) || (status === 409 && text === "")) {
-					ruleTaken(decision, error, model, questions);
-					continue;
-				}
-			}
-			if (kind === "update" && status === 409) {
-				const said = (route.body?.fields ?? []).filter(({ name }) =>
-					mentions(text, name),
-				);
-				const name = said[0]?.name;
-				if (name !== undefined && said.length === 1) {
-					const type = entity.fields.get(name)?.type;
-					if (
-						entity.unique.has(name) ||
-						(type && "base" in type && type.base === "slug")
-					) {
-						continue;
-					}
-					// The same key refused when one is created: decided there.
-					if (
-						model.operations.some(
-							(other) =>
-								other.kind === "create" &&
-								other.entity === entity &&
-								other.route.errors.some((refused) =>
-									mentions(refused.text, name),
-								),
-						)
-					) {
-						continue;
-					}
-					if (entity.references.size === 0) {
-						entity.unique.add(name);
-						questions.assume(
-							`${entity.name}.${name} is unique across every ${entity.name}: 409.`,
-						);
-						continue;
-					}
-				}
-			}
-			if (kind === "delete" && status === 409 && saysHolds(text)) {
-				if (childrenOf(entity, model).length > 0) continue;
-			}
+			continue;
 		}
-		unhandled(decision, error, questions);
+		if (reading) reading.run(error);
+		else unhandled(decision, error, questions);
+	}
+	const either = route.errors.filter(({ or }) => or !== undefined);
+	if (either.length > 0) {
+		questions.assume(
+			`${operation.label} answers ${either.map(({ status, or }) => `${status} and not ${or}`).join(", ")}, of the two the contract allows.`,
+		);
 	}
 }
 
@@ -864,7 +1194,7 @@ function ruleChildren(
 	const children = childrenOf(entity, model);
 	if (children.length === 0) return;
 	const names = children.map((child) => child.entity.repository).join(" and ");
-	if (route.errors.some(({ status }) => status === 409)) {
+	if (decision.holds) {
 		questions.assume(`${label}: refused with 409 while it has ${names}.`);
 		return;
 	}
@@ -878,11 +1208,13 @@ function ruleChildren(
 
 // ------------------------------------------------------------------ in order
 
-/** Runs the rules on `model`, with what was answered so far. */
+/** Runs the rules on `model`, with what was answered so far; marks in `account` what they told. */
 export function decide(
 	model: Model,
+	contract: HttpContract,
 	answers: ReadonlyMap<string, string>,
 	isolates: boolean,
+	account: Account,
 ): Decisions {
 	const questions = new Questions(answers);
 	const cascades = new Set<Entity>();
@@ -898,22 +1230,33 @@ export function decide(
 			named: new Map(),
 			forbidden: false,
 			guards: [],
+			refusals: ownerRefusals(operation, model),
+			ownerTold: false,
+			holds: false,
+			checks: false,
 		}),
 	);
 	const unsure = unsureTypes(model);
 	ruleNoToken(model, questions);
-	for (const decision of decisions) ruleTokenWord(decision, questions);
-	ruleAuthority(decisions, model, questions);
+	ruleUnmarked(model, questions);
+	ruleLogins(decisions, questions);
 	for (const decision of decisions) {
-		ruleNamed(decision, model, questions);
-		rulePublicChange(decision, model, questions);
+		ruleSelf(decision);
+		ruleTokenWord(decision, questions, account);
+	}
+	ruleAuthority(decisions, model, questions, account);
+	for (const decision of decisions) {
+		ruleNamed(decision, model, questions, account);
 		rulePersonal(decision, questions);
-		ruleErrors(decision, model, questions);
+		ruleErrors(decision, model, questions, account);
 		ruleAction(decision, questions);
 		ruleChildren(decision, model, questions, cascades);
+		ruleNotes(decision, questions, account);
 	}
+	ruleColumns(contract, decisions, questions, account);
 	for (const entity of model.entities.values()) ruleSecret(entity, questions);
 	ruleIsolation(decisions, questions, isolates);
+	ruleFieldNotes(model, contract, questions, account);
 	ruleTypes(unsure, questions);
 	questions.finish();
 	return {
@@ -927,6 +1270,154 @@ export function decide(
 	};
 }
 
+/** Rule: two entities that sign in share a token whose subject is an id: which one it is, is asked. */
+function ruleLogins(
+	decisions: readonly Decision[],
+	questions: Questions,
+): void {
+	const logins = decisions.filter(
+		({ operation }) => operation.kind === "login",
+	);
+	const [first] = logins;
+	const others = logins.filter(
+		({ operation }) => operation.entity !== first?.operation.entity,
+	);
+	if (!first || others.length === 0) return;
+	const names = [
+		...new Set(logins.map(({ operation }) => operation.entity?.name)),
+	];
+	const chosen = questions.ask(
+		`${names.join(" and ")} both sign in, and a token says only an id. Which one signs in here?`,
+		[
+			`only ${first.operation.entity?.name}: leave out ${others.map(({ operation }) => operation.label).join(", ")}, I write it`,
+			"I send the contract again with one log-in",
+		],
+	);
+	for (const decision of others) {
+		decision.left = "a second entity that signs in needs a token of its own";
+	}
+	if (chosen === 1) questions.resend.push("one log-in");
+}
+
+/** Rule: what a route says that no rule reads is asked, quoted: leave the route out, or serve it without. */
+function ruleNotes(
+	decision: Decision,
+	questions: Questions,
+	account: Account,
+): void {
+	const { operation } = decision;
+	const { notes } = operation.route;
+	if (notes.length === 0 || operation.kind === "other") return;
+	account.tell(...notes);
+	const chosen = questions.ask(
+		`${operation.label} also says ${notes.map(({ text }) => quoted(text)).join(", ")}, which no rule reads. What then?`,
+		["leave the route out, I write it", "serve it without it"],
+	);
+	if (chosen === 0) decision.left ??= "what it also says is yours to write";
+	else {
+		questions.assume(
+			`${operation.label} is served without what it also says, as answered.`,
+		);
+	}
+}
+
+/** Rule: a column the reader does not know is asked about, with what it says of each route. */
+function ruleColumns(
+	contract: HttpContract,
+	decisions: readonly Decision[],
+	questions: Questions,
+	account: Account,
+): void {
+	for (const column of contract.columns) {
+		if (column.cells.length === 0) continue;
+		account.tell(column);
+		const about = column.cells.flatMap(({ route, text }) => {
+			const decision = decisions.find(
+				({ operation }) => operation.route === route,
+			);
+			return decision ? [{ decision, text }] : [];
+		});
+		const chosen = questions.ask(
+			`The column ${quoted(column.name)} is not read. It says: ${about.map(({ decision, text }) => `${decision.operation.label} ${quoted(text)}`).join("; ")}. What then?`,
+			[
+				"leave out the routes where it says something, I write them",
+				"serve them without it",
+			],
+		);
+		for (const { decision } of about) {
+			if (chosen === 0) {
+				decision.left ??= `what its ${quoted(column.name)} says is yours to write`;
+			}
+		}
+		if (chosen === 1) {
+			questions.assume(
+				`The routes are served without what the column ${quoted(column.name)} says, as answered.`,
+			);
+		}
+	}
+}
+
+/**
+ * Rule: a key whose type says more than is read (`string (max 40)`, `money`),
+ * a value in a body, where no default goes, or a key with two types is asked
+ * about, all in one question.
+ */
+function ruleFieldNotes(
+	model: Model,
+	contract: HttpContract,
+	questions: Questions,
+	account: Account,
+): void {
+	const said: { where: string; text: string; field?: ContractField }[] = [];
+	const visit = (fields: readonly ContractField[], at: string): void => {
+		for (const { path, field } of pathsOf(fields, at)) {
+			if (field.note !== undefined) {
+				said.push({ where: path, text: field.note, field });
+			}
+		}
+	};
+	for (const [name, fields] of contract.entities) visit(fields, name);
+	for (const { route, label, kind } of model.operations) {
+		const fields = route.body?.fields ?? [];
+		visit(fields, label);
+		if (/^(create|register|update|action)$/.test(kind)) {
+			for (const field of fields) {
+				if (field.value !== undefined) {
+					said.push({
+						where: `${label} ${field.name}`,
+						text: `= ${field.value}`,
+						field,
+					});
+				}
+			}
+		}
+		for (const answer of route.answer?.fields ?? []) {
+			visit([answer], label);
+		}
+	}
+	for (const name of model.conflicts) {
+		said.push({ where: name, text: "has two types" });
+	}
+	if (said.length === 0) return;
+	for (const { field } of said) account.tell(field);
+	const chosen = questions.ask(
+		`These keys say more than what is read: ${said.map(({ where, text }) => `${where} ${quoted(text)}`).join("; ")}. What then?`,
+		[
+			"declare them as read, without it: what else they say is mine to add",
+			"I send the contract again with each written as it is read, as in “{ title: string, copies: integer >= 1 }”",
+		],
+	);
+	if (chosen === 1) {
+		questions.resend.push(
+			`the keys ${said.map(({ where }) => where).join(", ")}`,
+		);
+	} else {
+		questions.assume(
+			`Declared as read, without what else they say: ${said.map(({ where }) => where).join(", ")}.`,
+		);
+	}
+}
+
 /** Rule: a check before a write holds under concurrency only where the provider runs transactions one at a time. */
 function ruleIsolation(
 	decisions: readonly Decision[],
@@ -934,16 +1425,7 @@ function ruleIsolation(
 	isolates: boolean,
 ): void {
 	if (isolates) return;
-	const checked = decisions.filter(({ operation }) =>
-		operation.route.errors.some(
-			({ status, text }) =>
-				(operation.kind === "action" && (status === 409 || status === 422)) ||
-				(operation.kind === "create" &&
-					(saysLimit(text) ||
-						((operation.entity?.references.size ?? 0) > 0 &&
-							(status === 409 || saysTaken(text))))),
-		),
-	);
+	const checked = decisions.filter(({ checks }) => checks);
 	if (checked.length === 0) return;
 	const chosen = questions.ask(
 		`The provider of this project is not known to run transactions one at a time, so two calls at once can both pass the check of ${checked.map(({ operation }) => operation.label).join(", ")}. What then?`,

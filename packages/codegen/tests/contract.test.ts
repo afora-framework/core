@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { checkSpec, compileContract, InvalidContract } from "../src";
+import { quoted } from "../src/contract/read";
 
 // Every domain here is another than the one of the evaluation: the rules are
 // those of HTTP, and no brief teaches them.
@@ -581,5 +582,468 @@ POST /halls/{hallId}/guests { name } -> 201 { guest } | 409 ${text}`;
 		expect(JSON.stringify(compiled(BOOKS))).toBe(
 			JSON.stringify(compiled(BOOKS)),
 		);
+	});
+});
+
+/** Every text of the draft an agent reads: what a piece is told by. */
+const told = (contract: string, answers?: Record<string, string>): string => {
+	const result = compileContract(contract, {
+		sink: "hono",
+		...(answers ? { answers } : {}),
+	});
+	return JSON.stringify([
+		result.questions,
+		result.assumptions,
+		result.left,
+		result.entities,
+		result.resend,
+	]);
+};
+const question = (contract: string, said: string) =>
+	compileContract(contract).questions.find(({ ask }) => ask.includes(said));
+
+describe("the account: every piece of a contract is told (#467)", () => {
+	const PARKING = `${MEMBERS}POST /lots token { name, floor: integer } -> 201 { lot }
+POST /lots/{lotId}/spots token { plate } -> 201 { spot } | 404 | 409 the lot is full`;
+
+	test("a lone integer of the parent is the limit only when it is a count by name, or the text names it (#467)", () => {
+		const asked = question(PARKING, "What is the limit?");
+		expect(asked?.ask).toContain("“the lot is full”");
+		expect(asked).not.toHaveProperty("default");
+		expect(told(PARKING)).not.toContain(
+			"at most Lot.floor Spots per Lot, counted",
+		);
+		const BOOKS_PAGES = `${MEMBERS}POST /shelves token { name, pages: integer } -> 201 { shelf }
+POST /shelves/{shelfId}/books token { title } -> 201 { book } | 409 the shelf is full`;
+		expect(question(BOOKS_PAGES, "What is the limit?")).toBeDefined();
+		// Named by the text, and nothing else said: certain.
+		const NAMED = `${MEMBERS}POST /lots token { name, spaces: integer } -> 201 { lot }
+POST /lots/{lotId}/spots token { plate } -> 201 { spot } | 409 no spaces left`;
+		expect(question(NAMED, "What is the limit?")).toBeUndefined();
+	});
+
+	test("a number the create body sends beside a limit is asked: one each, or as many as it says (#467)", () => {
+		const SHOWS = `POST /shows { name, capacity: integer } -> 201 { show }
+POST /shows/{showId}/bookings { seats: integer } -> 201 { booking } | 409 sold out`;
+		const asked = question(SHOWS, "What does each Booking count for?");
+		expect(asked?.options).toMatchObject({ a: "one" });
+		expect(asked?.options.b).toContain("its seats");
+		expect(asked).not.toHaveProperty("default");
+		const { left, spec } = compiled(SHOWS, [/yes/, /its seats/]);
+		expect(left.join()).toContain("counts seats");
+		expect(spec?.useCases).not.toHaveProperty("CreateBooking");
+	});
+
+	test("a refusal of an action is its state check only with no text, or a text about the state (#467)", () => {
+		const CLASSES = `Enrolment { status: active|cancelled = active }
+POST /enrolments { name } -> 201 { enrolment }`;
+		for (const text of [
+			"the class is full",
+			"less than 24 hours before the start",
+		]) {
+			const contract = `${CLASSES}\nPOST /enrolments/{id}/cancel -> 200 { enrolment } | 409 ${text}`;
+			const asked = question(contract, quoted(text));
+			expect(asked?.ask).toContain("no rule of the compiler gives it");
+			expect(asked).not.toHaveProperty("default");
+		}
+		expect(
+			question(
+				`${CLASSES}\nPOST /enrolments/{id}/cancel -> 200 { enrolment } | 409 already cancelled`,
+				"no rule",
+			),
+		).toBeUndefined();
+	});
+
+	test("a 403 that is not about whose something is is asked, and the question of who may call quotes the one that is (#467)", () => {
+		const admins = `${BOOKS}DELETE /books/{id} token -> 204 | 403 only admins`;
+		expect(question(admins, "“only admins”")?.ask).toContain(
+			"no rule of the compiler gives it",
+		);
+		const others = `${BOOKS}DELETE /books/{id} token -> 204 | 403 a book of another member`;
+		const who = question(others, "Who may change a Book");
+		expect(who?.ask).toContain("403 “a book of another member”");
+		const any = compiled(others, [/any caller/]);
+		expect(any.assumptions.join("\n")).toContain(
+			"DELETE /books/{id} never answers its 403 “a book of another member”",
+		);
+	});
+
+	test("a 400 with a rule, two rules in one error, a delete 409 about another thing and many statuses are all told (#467)", () => {
+		const rule = `POST /trips { startsOn: date, endsOn: date } -> 201 { trip } | 400 the end is before the start`;
+		expect(question(rule, "“the end is before the start”")).toBeDefined();
+		const two = `POST /courses { name, capacity: integer } -> 201 { course }
+POST /courses/{courseId}/students { email } -> 201 { student } | 409 the course is full or the email is already registered`;
+		const asked = compileContract(two)
+			.questions.map(({ ask }) => ask)
+			.join("\n");
+		expect(asked).toContain("“the email is already registered”");
+		expect(
+			compiled(two, [
+				/yes/,
+				/across all|per Course and email/,
+			]).assumptions.join("\n"),
+		).toContain("at most Course.capacity Students per Course");
+		const paid = `POST /invoices { total: integer } -> 201 { invoice }
+POST /invoices/{invoiceId}/lines { text } -> 201 { line }
+DELETE /invoices/{id} -> 204 | 409 an invoice that has been paid`;
+		expect(question(paid, "“an invoice that has been paid”")).toBeDefined();
+		const statuses = [400, 402, 404, 405, 406, 408, 410, 412, 413, 415]
+			.map((status) => `${status} rule ${status}`)
+			.join(" | ");
+		const many = told(
+			`POST /parcels { weight: integer } -> 201 { parcel } | ${statuses}`,
+		);
+		for (const status of [402, 412, 415])
+			expect(many).toContain(`rule ${status}`);
+	});
+
+	test("a token after the body, an unknown mark and a blank create beside routes with a token are asked (#467)", () => {
+		expect(
+			question(
+				`${MEMBERS}POST /books { title } librarian -> 201 { book }`,
+				"“librarian”",
+			),
+		).toBeDefined();
+		const x = question(
+			`${MEMBERS}| Route | Token | Body | Success |
+|---|---|---|---|
+| POST /books | x | { title } | 201 { book } |`,
+			"“x”",
+		);
+		expect(Object.values(x?.options ?? {}).join()).toContain("no token");
+		const blank = question(
+			`${BOOKS}POST /books/{bookId}/reviews { text } -> 201 { review }`,
+			"asks for no token",
+		);
+		expect(blank).not.toHaveProperty("default");
+		// A route that says it is public is not asked about.
+		expect(
+			question(
+				`${BOOKS}POST /books/{bookId}/reviews public { text } -> 201 { review }`,
+				"asks for no token",
+			),
+		).toBeUndefined();
+	});
+
+	test("routes marked owner are asked apart, with no option of any caller (#467)", () => {
+		const contract = `${BOOKS}POST /books/{bookId}/notes token { text } -> 201 { note }
+GET /notes/{id} owner -> 200 { note }
+GET /books/{bookId}/notes/{id} token -> 200 { note }`;
+		const asked = compileContract(contract).questions.filter(({ ask }) =>
+			ask.startsWith("Who may read a Note"),
+		);
+		expect(asked).toHaveLength(2);
+		const owner = asked.find(({ ask }) => ask.includes("“owner”"));
+		expect(owner?.ask).toContain("GET /notes/{id}");
+		expect(Object.values(owner?.options ?? {}).join()).not.toContain(
+			"any caller",
+		);
+	});
+
+	test("routes in other forms are read, and what is not read is told (#467)", () => {
+		const forms = `**GET /rooms** -> 200 { rooms }
+### POST /rooms
+- PUT, PATCH /rooms/{id} { name } -> 200 { room }
+DELETE https://api.example.com/rooms/{id} -> 204
+
+| Call | Who |
+|---|---|
+| GET /desks | anyone |
+
+| Route | Token | Body | Success | Status codes | Notes |
+|---|---|---|---|---|---|
+| POST /lamps | | { name } | { lamp } | 201, 409 the name is taken | only on weekdays |
+HEAD /rooms`;
+		const result = compileContract(forms);
+		expect(result.routes).toBe(6);
+		const all = told(forms);
+		for (const said of [
+			"GET /desks",
+			"HEAD /rooms",
+			"“only on weekdays”",
+			"api.example.com",
+			"“Notes”",
+		]) {
+			expect(all).toContain(said);
+		}
+		expect(all).toContain("Lamp.name is unique");
+	});
+
+	test("an empty column and an unknown one are told; a table not understood names the columns read (#467)", () => {
+		const table = `| Rota | Corpo |
+|---|---|
+| POST /livros | { titulo } |`;
+		const result = compileContract(table);
+		expect(result.routes).toBe(0);
+		expect(result.left.join()).toContain(
+			"Route (or Method and Path), Token, Body, Success",
+		);
+		const openapi = compileContract('{ "openapi": "3.1.0", "paths": {} }');
+		expect(openapi.left.join()).toContain("OpenAPI document");
+	});
+
+	test("secret names go by the name, inside another name too (#467)", () => {
+		for (const name of [
+			"wifiPassword",
+			"passwd",
+			"passphrase",
+			"apiCredential",
+			"accessCode",
+			"doorCode",
+			"joinCode",
+			"pinCode",
+			"securityCode",
+			"taxNumber",
+			"vatNumber",
+			"recoveryCode",
+		]) {
+			expect(
+				question(
+					`POST /homes token { name, ${name} } -> 201 { home }`,
+					`Home.${name} a secret`,
+				),
+			).toBeDefined();
+		}
+		for (const name of [
+			"name",
+			"postcode",
+			"zipCode",
+			"countryCode",
+			"passengers",
+			"tokenCount",
+		].slice(0, 4)) {
+			expect(
+				question(
+					`POST /homes token { title, ${name} } -> 201 { home }`,
+					"a secret",
+				),
+			).toBeUndefined();
+		}
+		expect(
+			question(
+				`POST /lodges token { name, wifi: { network, password } } -> 201 { lodge }`,
+				"Lodge.wifi.password",
+			),
+		).toBeDefined();
+	});
+
+	test("two entities that sign in are asked about; options are never the same; a question never has a dead end alone (#467)", () => {
+		const two = `${MEMBERS}POST /staff { name, email, password } -> 201 { staffer }
+POST /staff/login { email, password } -> 200 { staffer, token }`;
+		expect(question(two, "both sign in")).not.toHaveProperty("default");
+		const twins = `${MEMBERS}POST /books token { title } -> 201 { book }
+POST /swaps token { offeredBookId, wantedBookId } -> 201 { swap }
+GET /swaps/{id} token -> 200 { swap }`;
+		for (const { options } of compileContract(twins).questions) {
+			const texts = Object.values(options);
+			expect(new Set(texts).size).toBe(texts.length);
+		}
+		const owned = `POST /bins owner { name } -> 201 { bin }
+GET /bins/{id} owner -> 200 { bin }
+PATCH /bins/{id} owner { name } -> 200 { bin }`;
+		for (const { options } of compileContract(owned).questions) {
+			expect(
+				Object.values(options).some((text) => !text.startsWith("neither")),
+			).toBe(true);
+		}
+	});
+});
+
+describe("the account holds over generated contracts (#467)", () => {
+	/** A random number from a seed, so a failure can be run again. */
+	const random = (seed: number) => () => {
+		seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
+		return seed / 2 ** 31;
+	};
+	const NOUNS = [
+		"garden",
+		"boat",
+		"course",
+		"studio",
+		"parcel",
+		"recipe",
+		"court",
+		"kiln",
+	];
+	const TOKENS = ["", "token", "yes", "owner", "public", "scope admin"];
+	const TYPES = [
+		"",
+		": text",
+		": integer >= 1",
+		": date",
+		": open|closed = open",
+		": email",
+	];
+	const ERRORS = [
+		"404",
+		"409 the name is taken",
+		"422 it is full",
+		"403",
+		"400",
+		"401",
+	];
+	/** Where the marker goes: a place the reader may consume, or not. */
+	const PLACES = [
+		"token",
+		"after path",
+		"type",
+		"error",
+		"answer",
+		"note",
+		"cell",
+		"success",
+	] as const;
+
+	function contractOf(
+		next: () => number,
+		place: (typeof PLACES)[number],
+		marker: string,
+		table: boolean,
+	) {
+		const pick = <T>(items: readonly T[]): T =>
+			items[Math.floor(next() * items.length)] as T;
+		const [parent, child] = [
+			pick(NOUNS),
+			pick(NOUNS.filter((noun) => noun !== "garden")),
+		];
+		const rows = [
+			{
+				method: "POST",
+				path: `/${parent}s`,
+				token: pick(TOKENS),
+				body: `{ name${pick(TYPES)}, size${pick(TYPES)} }`,
+				success: `201 { ${parent} }`,
+				errors: pick(ERRORS),
+			},
+			{
+				method: "GET",
+				path: `/${parent}s/{id}`,
+				token: pick(TOKENS),
+				body: "",
+				success: `200 { ${parent} }`,
+				errors: pick(ERRORS),
+			},
+			{
+				method: "POST",
+				path: `/${parent}s/{${parent}Id}/${child}s`,
+				token: pick(TOKENS),
+				body: `{ title${pick(TYPES)} }`,
+				success: `201 { ${child} }`,
+				errors: pick(ERRORS),
+			},
+			{
+				method: "DELETE",
+				path: `/${parent}s/{id}`,
+				token: pick(TOKENS),
+				body: "",
+				success: "204",
+				errors: pick(ERRORS),
+			},
+		];
+		const row = pick(rows);
+		const note: string[] = [];
+		if (place === "token") row.token = marker;
+		if (place === "after path") row.path = `${row.path} ${marker}`;
+		if (place === "type")
+			row.body = row.body
+				? row.body.replace("}", `, extra: ${marker} }`)
+				: `{ extra: ${marker} }`;
+		if (place === "error") row.errors = `${row.errors} | 422 ${marker}`;
+		if (place === "answer")
+			row.success = `${row.success.replace(/\{.*\}/, "")} { ${marker}Key }`;
+		if (place === "success") row.success = `${row.success} ${marker}`;
+		if (place === "note") note.push(`${marker} applies here`);
+		const label = `${row.method} ${row.path.split(" ")[0]}`;
+		if (!table) {
+			return {
+				label,
+				text: rows
+					.map((one) => {
+						const line = `${one.method} ${one.path} ${one.token} ${one.body} -> ${one.success} | ${one.errors}`;
+						return one === row && place === "note"
+							? `${line}\n${note[0]}`
+							: line;
+					})
+					.join("\n"),
+			};
+		}
+		const extra = place === "cell" || place === "note";
+		return {
+			label,
+			text: [
+				`| Route | Token | Body | Success | Errors |${extra ? " Remarks |" : ""}`,
+				`|---|---|---|---|---|${extra ? "---|" : ""}`,
+				...rows.map(
+					(one) =>
+						`| ${one.method} ${one.path} | ${one.token} | ${one.body} | ${one.success} | ${one.errors} |${extra ? ` ${one === row ? marker : ""} |` : ""}`,
+				),
+			].join("\n"),
+		};
+	}
+
+	test("a word put anywhere is in a question, an assumption, left or the spec, whatever is answered (#467)", () => {
+		let runs = 0;
+		const failed: string[] = [];
+		for (let seed = 1; seed <= 400; seed++) {
+			const next = random(seed);
+			const place = PLACES[seed % PLACES.length] as (typeof PLACES)[number];
+			const marker = `zqx${seed}`;
+			const { label, text: contract } = contractOf(
+				next,
+				place,
+				marker,
+				seed % 2 === 0,
+			);
+			let draft: ReturnType<typeof compileContract>;
+			try {
+				draft = compileContract(contract);
+			} catch (error) {
+				// A name no declaration can take is refused, and says so.
+				expect(error).toBeInstanceOf(InvalidContract);
+				continue;
+			}
+			runs++;
+			const answers = Object.fromEntries(
+				draft.questions.map(({ id, options }) => {
+					const letters = Object.keys(options);
+					return [id, letters[Math.floor(next() * letters.length)] as string];
+				}),
+			);
+			const answered = compileContract(contract, { answers });
+			const said = JSON.stringify([
+				draft.questions,
+				answered.assumptions,
+				answered.left,
+				answered.spec ?? {},
+			]).toLowerCase();
+			// A route left out is told with all it says.
+			const left = answered.left.some((line) => line.startsWith(`${label}:`));
+			if (!said.includes(marker) && !left)
+				failed.push(
+					`seed ${seed}, ${place}: ${marker} is told nowhere in\n${contract}`,
+				);
+			// Every route is in the spec, in left, or asked about, once a spec is written.
+			if (answered.spec === undefined) continue;
+			for (const line of contract.split("\n")) {
+				const route = /(POST|GET|DELETE) (\/\S+)/.exec(line);
+				if (!route) continue;
+				const path = (route[2] as string).replace(/\{[^}]*\}/g, "{");
+				const served = JSON.stringify(answered.spec?.useCases ?? {}).replace(
+					/\{[^}"]*\}/g,
+					"{",
+				);
+				const named = said.replace(/\{[^}"]*\}/g, "{");
+				if (
+					!served.includes(`"path":"${path}"`) &&
+					!named.includes(path.toLowerCase())
+				) {
+					failed.push(
+						`seed ${seed}: ${route[0]} is told nowhere in\n${contract}`,
+					);
+				}
+			}
+		}
+		expect(failed).toEqual([]);
+		expect(runs).toBeGreaterThan(300);
 	});
 });

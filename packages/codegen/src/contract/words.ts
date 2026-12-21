@@ -118,10 +118,15 @@ export function typeByName(name: string): FieldType | undefined {
 	return base === undefined ? undefined : { base };
 }
 
-/** A key that holds a secret or a document number, which a response may have to leave out. */
+/**
+ * A key that holds a secret or a document number, which a response may have to
+ * leave out. It goes by the name alone: a secret under another name is for
+ * whoever reads the entities to see.
+ */
 const SECRET =
-	/(secret|token|api_?key|private_?key|(^|_)pin$|Pin$|passcode|cvv|card_?number|(^|_)(ssn|iban|tax_?id)$)/i;
-export const isSecretName = (name: string): boolean => SECRET.test(name);
+	/(password|passwd|passphrase|passcode|pass_?code|secret|token|credential|api_?key|private_?key|access_?key|encryption_?key|(^|_)pwd|Pwd|(^|_)pin$|Pin$|(^|_)otp$|Otp$|(access|door|join|pin|security|gate|entry|lock|alarm|unlock|invite|invitation|recovery|backup|verification|activation|reset|safe|key)_?code|combination$|cvv|cvc|card_?(number|no)$|account_?(number|no)$|(tax|vat|passport|licen[cs]e|national|social_?security|insurance|identity|document)_?(id|number|no)$|(^|_)(ssn|iban|cpf|cnpj|nif)$|Ssn$|Iban$)/i;
+export const isSecretName = (name: string): boolean =>
+	SECRET.test(name.replace(/([a-z0-9])([A-Z])/g, "$1_$2"));
 
 /** A key that reaches a person. */
 export const isPersonalName = (name: string): boolean =>
@@ -139,9 +144,71 @@ export const saysTaken = (text: string): boolean =>
 		text,
 	);
 
-/** An error that says something is left under what is deleted. */
-export const saysHolds = (text: string): boolean =>
-	/\b(still|has|have|with|contains?|not empty|in use|referenced)\b/i.test(text);
+// What the text of an error is about. A rule takes a text only when every word
+// of it is one of the rule, a name the contract has or a word that says nothing
+// on its own: what a text says besides is another rule, and a question.
+
+/** Words that say nothing on their own. No negation is one of them. */
+const PLAIN: ReadonlySet<string> = new Set(
+	"a an the is are was were be been being of for this that these those to on in at it its with by from and or as if when there any has have had does do did which given".split(
+		" ",
+	),
+);
+
+/** The words of each rule. */
+const ABOUT = {
+	missing:
+		/^(no|not|such|found|exists?|unknown|missing|doesn|t|invalid|wrong|id|none|nothing|absent)$/,
+	owner:
+		/^(no|not|such|found|exists?|unknown|missing|doesn|t|another|others?|someone|somebody|else|s|belongs?|belonging|owns?|owned|owner|owners|callers?|theirs|yours?|their|only|forbidden|allowed|who|created|creator|authori[sz]ed)$/,
+	limit:
+		/^(sold|out|stock|full|fully|booked|capacity|limit|reached|quota|exceed\w*|too|many|most|maximum|max|left|available|remain\w*|no|more|places?|spots?|already)$/,
+	taken:
+		/^(taken|already|exists?|existing|duplicated?|duplicates?|use|used|unique|twice|registered|one|another|same|conflict|not)$/,
+	holds:
+		/^(still|contains?|containing|having|not|empty|use|used|referenced|remain\w*|exists?|attached|linked|left|under|inside|one|them)$/,
+	state:
+		/^(already|not|no|longer|only|while|unless|until|must|can|cannot|may|still|yet|state|status|wrong|invalid|once|twice|current|currently|conflict)$/,
+	invalid:
+		/^(invalid|malformed|missing|validation|body|fields?|keys?|input|request|bad|wrong|required|failed|fails|errors?|payload|json|unknown|extra|undeclared|types?|incorrect|not|valid|values?|format|data)$/,
+	signedOut:
+		/^(no|not|missing|invalid|expired|malformed|unauthenticated|authenticat\w*|authori[sz]\w*|unauthori[sz]ed|login|log|logged|sign|signed|unknown|wrong|bad|incorrect|credentials?|bearer|header|valid|without|tokens?|sessions?|password|email|required|jwt|absent|account|user)$/,
+	server: /^(internal|server|unexpected|errors?|failure|something|went|wrong)$/,
+} as const;
+
+const wordsOf = (text: string): string[] =>
+	text
+		.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+		.toLowerCase()
+		.match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Whether a text says nothing but what the rule is about. An empty one says nothing else. */
+export function onlyAbout(
+	text: string,
+	rule: keyof typeof ABOUT,
+	names: readonly string[] = [],
+): boolean {
+	const known = new Set(
+		names
+			.flatMap(wordsOf)
+			.flatMap((word) => [word, singular(word), plural(word)]),
+	);
+	return wordsOf(text).every(
+		(word) => PLAIN.has(word) || ABOUT[rule].test(word) || known.has(word),
+	);
+}
+
+/** A refusal that says whose something is, or only that the caller is refused. */
+export const saysOwner = (text: string): boolean =>
+	/\b(another|others?|else|owns?|owned|owners?|belongs?|belonging|theirs|yours?|creator|created)\b/i.test(
+		text,
+	);
+
+/** The rules a text gives in one: `sold out or already registered` is two. */
+export const rulesIn = (text: string): string[] =>
+	text
+		.split(/\s*(?:[;,/]|\bor\b|\band\b)\s*/i)
+		.filter((part) => wordsOf(part).length > 0);
 
 /** Whether `text` names the key: `buyerEmail` as `buyer email`, or by its last word. */
 export function mentions(text: string, key: string): boolean {

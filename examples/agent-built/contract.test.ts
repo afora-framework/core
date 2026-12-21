@@ -46,12 +46,13 @@ async function build(
 }
 
 /**
- * The answers each brief gives to what its table leaves open: an event is read
- * and changed by the organizer who created it. Brief 2 says it in its table.
+ * The answers each brief gives to what its table leaves open: anyone buys a
+ * ticket, and an event is read and changed by the organizer who created it.
+ * Brief 2 says the second in its table.
  */
 const REFERENCE = {
-	2: {},
-	3: { q1: "a", q2: "a" },
+	2: { q1: "a" },
+	3: { q1: "a", q2: "a", q3: "a" },
 } as const;
 
 describe("the specs compiled from the briefs (#467)", () => {

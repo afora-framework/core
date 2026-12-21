@@ -1,4 +1,5 @@
 import { catalog } from "../catalog";
+import { Account, guardsOf } from "./account";
 import {
 	type CompiledField,
 	fieldSpec,
@@ -6,13 +7,15 @@ import {
 	operationSpec,
 } from "./build";
 import { childrenOf, decide } from "./decisions";
-import { type Entity, modelOf } from "./model";
+import { type Entity, modelOf, type Operation, resourceKey } from "./model";
 import { quoted, readContract } from "./read";
 import {
 	type ContractQuestion,
+	type ContractShape,
 	type HttpContract,
 	InvalidContract,
 } from "./types";
+import { camel, pascal, singular } from "./words";
 
 /** What the compiler needs besides the contract. */
 export interface CompileContractOptions {
@@ -147,7 +150,9 @@ export function compileContract(
 			unanswered: PROSE_QUESTIONS.map(({ id }) => id),
 			unknown: [],
 			resend: [],
-			left: read.unread.map((text) => `not read: ${quoted(text)}`),
+			left: read.unread.map(
+				({ why, text }) => `${why}${text ? `: ${quoted(text)}` : ""}`,
+			),
 			routes: 0,
 		};
 	}
@@ -194,16 +199,45 @@ function compileRead(
 	options: CompileContractOptions,
 ): CompiledContract {
 	const model = modelOf(read, new Set(catalog().reservedDeclarationNames));
-	const decided = decide(model, answers, options.isolates ?? true);
+	const account = new Account();
+	const decided = decide(
+		model,
+		read,
+		answers,
+		options.isolates ?? true,
+		account,
+	);
 	const { decisions, cascades } = decided;
+	const scoped: string[] = [];
+	// Who may call and when it refuses: a route is never served with one of them untold.
+	for (const decision of decisions) {
+		const { token } = decision.operation.route;
+		if (token.kind === "none" || token.kind === "caller") account.tell(token);
+		if (token.kind === "scopes" && !decision.left) {
+			account.tell(token);
+			scoped.push(
+				`${decision.operation.label}: any caller whose token has the scope ${token.scopes.join(" and ")}.`,
+			);
+		}
+		if (decision.left || decision.operation.kind === "other") continue;
+		const untold = guardsOf(decision.operation.route).find(
+			({ piece }) => !account.has(piece),
+		);
+		if (untold) decision.left = `no rule reads ${quoted(untold.text)}`;
+	}
 
 	const useCases: Record<string, unknown> = {};
 	const exceptions: Record<string, unknown> = {};
 	const served = new Set<Entity>();
 	const left: string[] = read.unread.map(
-		(text) => `not read as a route: ${quoted(text)}`,
+		({ why, text }) => `${why}${text ? `: ${quoted(text)}` : ""}`,
 	);
-	const assumptions = [...decided.assumptions];
+	for (const column of read.columns) {
+		if (column.cells.length === 0) {
+			left.push(`the column ${quoted(column.name)} says nothing of any route`);
+		}
+	}
+	const assumptions = [...decided.assumptions, ...scoped];
 	const publics: string[] = [];
 	for (const decision of decisions) {
 		const built = operationSpec(decision, model, decisions, {
@@ -215,6 +249,23 @@ function compileRead(
 			continue;
 		}
 		useCases[built.name] = built.useCase;
+		const { entity, route, label } = decision.operation;
+		const under = resourceKey(route.answer)?.name;
+		if (
+			entity &&
+			under !== undefined &&
+			under !== "items" &&
+			camel(singular(under)) !== entity.key
+		) {
+			assumptions.push(
+				`${label} answers the ${entity.name} under ${quoted(under)}.`,
+			);
+		}
+		left.push(
+			...untoldKeys(decision.operation, built.useCase).map(
+				(text) => `${decision.operation.label}: ${text}`,
+			),
+		);
 		for (const entity of built.uses) served.add(entity);
 		assumptions.push(...built.assumptions);
 		if (decision.public) publics.push(decision.operation.label);
@@ -243,6 +294,16 @@ function compileRead(
 		assumptions.push(
 			"What belongs to someone else answers 404, as if it did not exist.",
 		);
+	}
+	if (read.hosts.length > 0) {
+		assumptions.push(
+			`Only the paths are served: ${read.hosts.map(quoted).join(", ")} is where it is deployed.`,
+		);
+	}
+	for (const name of read.entities.keys()) {
+		if (!model.entities.has(name)) {
+			left.push(`${name} is declared, and no route names it`);
+		}
 	}
 	if (read.prose) {
 		assumptions.push(
@@ -332,6 +393,66 @@ function compileRead(
 		left,
 		routes: read.routes.length,
 	};
+}
+
+/** The keys a use case takes and answers, all the way down. */
+function keysOf(useCase: Json): Set<string> {
+	const keys = new Set<string>();
+	const visit = (value: unknown): void => {
+		if (Array.isArray(value)) value.forEach(visit);
+		else if (value && typeof value === "object") {
+			for (const [key, inner] of Object.entries(value)) {
+				keys.add(key);
+				visit(inner);
+			}
+		}
+	};
+	visit(useCase.response);
+	visit(useCase.input);
+	const options = (useCase.options ?? {}) as Json;
+	if (typeof options.as === "string") keys.add(options.as);
+	if (useCase.generic === "login") keys.add("token");
+	if (useCase.generic === "list") {
+		for (const key of ["items", "total", "limit", "offset"]) keys.add(key);
+	}
+	return keys;
+}
+
+/** The keys of the body and of the answer of a route that its use case neither takes nor gives. */
+function untoldKeys(operation: Operation, useCase: Json): string[] {
+	const { route, entity } = operation;
+	if (!entity) return [];
+	const keys = keysOf(useCase);
+	const generic = typeof useCase.generic === "string";
+	const named = (shape?: ContractShape): string[] =>
+		(shape?.fields ?? []).flatMap(({ name, type }) => [
+			name,
+			...(type && "fields" in type
+				? named({ fields: type.fields, list: false })
+				: []),
+		]);
+	// A standard use case takes what the entity declares.
+	const taken = (name: string): boolean =>
+		keys.has(name) ||
+		(generic && (entity.fields.has(name) || /^(email|password)$/.test(name)));
+	const body = named(route.body).filter(
+		(name) => !taken(name) && name !== "id",
+	);
+	const answer = named(route.answer).filter(
+		(name) => !keys.has(name) && !(generic && entity.fields.has(name)),
+	);
+	const shape = route.answer?.name;
+	return [
+		...(body.length > 0 ? [`${body.join(", ")} of its body is not taken`] : []),
+		...(answer.length > 0
+			? [`${answer.join(", ")} of its answer is not given`]
+			: []),
+		...(shape !== undefined &&
+		shape !== "token" &&
+		pascal(singular(shape)) !== entity.name
+			? [`it answers ${quoted(shape)}, and gives a ${entity.name}`]
+			: []),
+	];
 }
 
 /** The guarantees that come with what is declared, whatever the route. */
