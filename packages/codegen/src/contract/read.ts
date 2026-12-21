@@ -43,20 +43,32 @@ export function quoted(text: string): string {
 		.replace(/\s+/g, " ")
 		.trim();
 	if (plain.length <= QUOTED) return `“${plain}”`;
-	// The sentences that reach past the cut and hold a guarantee, whole, up to as much again.
-	const kept: string[] = [];
-	let room = QUOTED;
+	// The sentences that reach past the cut, whole: those of a guarantee
+	// first, then the others in order, up to as much again.
+	const later: { text: string; start: number; end: number }[] = [];
 	let at = 0;
-	for (const sentence of plain.split(/(?<=[.,;!?])\s+/)) {
-		const end = plain.indexOf(sentence, at) + sentence.length;
-		at = end;
-		if (end <= QUOTED || !GUARANTEE.test(sentence) || sentence.length > room) {
-			continue;
-		}
-		kept.push(sentence);
-		room -= sentence.length;
+	for (const text of plain.split(/(?<=[.,;!?])\s+/)) {
+		const start = plain.indexOf(text, at);
+		at = start + text.length;
+		if (at > QUOTED) later.push({ text, start, end: at });
 	}
-	return `“${plain.slice(0, QUOTED)}…${kept.length > 0 ? ` ${kept.join(" ")}` : ""}”`;
+	const kept = new Set<(typeof later)[number]>();
+	let room = QUOTED;
+	for (const sentence of [
+		...later.filter(({ text }) => GUARANTEE.test(text)),
+		...later.filter(({ text }) => !GUARANTEE.test(text)),
+	]) {
+		if (sentence.text.length > room) continue;
+		kept.add(sentence);
+		room -= sentence.text.length;
+	}
+	const shown = later.filter((sentence) => kept.has(sentence));
+	const covered = shown.reduce(
+		(sum, { start, end }) => sum + end - Math.max(start, QUOTED),
+		0,
+	);
+	const cut = plain.length - QUOTED - covered;
+	return `“${plain.slice(0, QUOTED)}…${shown.map(({ text }) => ` ${text}`).join("")}”${cut > 0 ? ` (cut: ${cut} more characters)` : ""}`;
 }
 
 /** Whether a text has nothing to read: a dash, a "none". */
