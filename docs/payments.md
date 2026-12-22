@@ -56,6 +56,7 @@ Amounts are `moneyOf` values (`MoneyValue`): an integer of minor units and its I
 | `capture(payment, { amount? })` | Captures an authorized payment, all of it or `amount`. Optional capability.                                      |
 | `refund(payment, { amount?, id? })` | Refunds all that is left of a payment, or `amount`. Optional capability.                                     |
 | `subscribe(plan, customer)` / `cancel(id)` | A subscription of a customer to a plan, ids at the gateway. Optional capabilities, declared together.   |
+| `findSubscription(id)`         | The `Subscription` with this id as it is now, cancelled or not; `PaymentNotFound` when there is none. Optional capability. |
 | `verifyWebhook(request)`       | Checks the signature and gives the normalized `PaymentEvent`s. Optional capability.                               |
 | `methods`, `capabilities`, `supports(method)`, `has(capability)`, `methodOf(name)` | What the gateway declares.                                    |
 
@@ -74,7 +75,63 @@ These are refused with `InvalidPaymentRequest` before the gateway's own code run
 
 A method the gateway does not take throws `PaymentMethodNotSupported`; a capability it does not declare, or that the method lacks (a Pix payment has no capture), throws `PaymentCapabilityMissing`. `charge` requires `input` in its type when the method's input has a required field (`returnUrl` for `card`), and leaves it optional otherwise.
 
-`PaymentEvent` is one of `paid`, `failed`, `refunded` (the amount of that refund) and `subscription.cancelled`, each with the `id` of the event at the gateway (the key to process it once) and its `method`. `verifyWebhook` gives a list, since a Pix notification can carry several transactions; an event the contract has no type for gives none.
+A `Subscription` is `{ id, plan, customer, status, currentPeriodEnd?, cancelAtPeriodEnd?, reference? }`. `status` is `active`, `past_due` (it was active, and a renewal was not paid), `incomplete` (not in force: its first payment has not gone through, or the gateway holds it paused) or `cancelled`. `currentPeriodEnd` is a `Date`, `cancelAtPeriodEnd` says that a cancellation is scheduled for it, and `reference` is the application's own, when the gateway holds one.
+
+`PaymentEvent` is one of `paid`, `failed`, `refunded` (the amount of that refund), `subscription.started`, `subscription.updated`, `subscription.payment_failed` (these three with the `subscription`) and `subscription.cancelled` (with the `subscriptionId`), each with the `id` of the event at the gateway (the key to process it once) and its `method`. `verifyWebhook` gives a list, since a Pix notification can carry several transactions; an event the contract has no type for gives none.
+
+## Keeping a copy of a subscription
+
+An application that sells plans usually keeps a copy of each subscription, to decide what an account may do without calling the gateway each time. Four events say that it changed:
+
+| Event                         | When                                                                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `subscription.started`        | It is active for the first time.                                                                                       |
+| `subscription.updated`        | A renewal, a change of plan or of status, a cancellation scheduled for the end of the period or withdrawn.             |
+| `subscription.payment_failed` | A payment of it failed: a renewal (`status` is `past_due`) or the first one (`incomplete`).                            |
+| `subscription.cancelled`      | It ended.                                                                                                              |
+
+A gateway may deliver an event twice, and two events out of order, so the `subscription` an event carries can be older than the copy. Take the event as news that something changed, read the subscription with `findSubscription`, and store what it says:
+
+```ts
+import type { PaymentEvent, PaymentGateway, Subscription } from "@afora/payments";
+
+export async function syncSubscription(
+	payments: PaymentGateway,
+	event: PaymentEvent,
+	store: (subscription: Subscription) => Promise<void>,
+) {
+	switch (event.type) {
+		case "subscription.started":
+		case "subscription.updated":
+		case "subscription.payment_failed":
+			return store(await payments.findSubscription(event.subscription.id));
+		case "subscription.cancelled":
+			return store(await payments.findSubscription(event.subscriptionId));
+	}
+}
+```
+
+`store` writes the copy by the id of the subscription, so the same event twice writes the same thing. Two events handled at the same time can still read in one order and write in the other: handle those of one subscription one at a time, for example in a transaction that locks the copy before it reads the gateway.
+
+- **Days of grace.** A renewal that was not paid is `past_due`, not `incomplete`, so an account that paid before can keep its access for some days. Count them from when the copy became `past_due`: a gateway may move `currentPeriodEnd` to the new period before that period is paid.
+- **A scheduled cancellation** keeps the subscription `active` with `cancelAtPeriodEnd: true` until `currentPeriodEnd`; `subscription.cancelled` comes then.
+
+In a test, `raise` of `memoryGateway()` moves a subscription and gives the event, with no network:
+
+```ts
+import { memoryGateway } from "@afora/payments/testing";
+
+const payments = memoryGateway();
+const { id } = await payments.subscribe("plan_pro", "customer_1");
+
+const failed = payments.raise("subscription.payment_failed", id);
+const [event] = await payments.verifyWebhook(await payments.webhookOf([failed]));
+// event.type is "subscription.payment_failed", and the gateway holds it as past_due.
+
+payments.raise("subscription.updated", id); // paid at last: active, for 30 days more
+payments.raise("subscription.updated", id, { cancelAtPeriodEnd: true });
+payments.raise("subscription.cancelled", id);
+```
 
 ## Methods
 
@@ -92,6 +149,7 @@ The BR Code helpers are exported: `readBrCode(text)` reads the EMV fields and ch
 - `charge`, `capture` and `refund` go to the gateway of the payment's method; a method with no route throws `PaymentMethodNotSupported`, and a route whose gateway lacks the capability throws `PaymentCapabilityMissing`;
 - `find` asks each gateway in order until one has the payment;
 - `subscribe` and `cancel` go to the first gateway that declares them;
+- `findSubscription` asks each gateway that declares it, in order, until one has the subscription;
 - a webhook goes to the gateway of its `route` (a method or a gateway name, set on the request); without one, to each gateway that verifies webhooks until one trusts it.
 
 Capabilities are per method. On any gateway, `has(capability, method)` also follows the method's own rules, so `has("capture", "pix")` is `false`. `capabilities` and `has(capability)` say whether any route has one; `has(capability, method)` says whether the route of `method` does, and that is what the kit checks for `capture` and `refund`. A router of card on a gateway that captures and refunds and Pix on one that does neither passes the kit. A route whose gateway does not take its method throws `InvalidPaymentDeclaration` at declaration.
@@ -102,9 +160,9 @@ Capabilities are per method. On any gateway, `has(capability, method)` also foll
 
 ## Testing
 
-`memoryGateway(options?)` is a gateway in memory for `card` and `pix`, with every capability and no network. `pay(id)` and `fail(id)` move a payment as a payer would, `webhookOf(events)` signs a webhook its `verifyWebhook` trusts, and `calls()` lists the calls that reached its own code, so a test can check that a refusal made none. It keeps its own limits too: a refund above what it holds as captured is refused by its own code, even when two refunds pass the shared checks at once. `options` choose the `methods`, the `capabilities` and a `decline` rule.
+`memoryGateway(options?)` is a gateway in memory for `card` and `pix`, with every capability and no network. `pay(id)` and `fail(id)` move a payment as a payer would, `raise(type, id, change?)` moves a subscription as the provider would and gives its event, `webhookOf(events)` signs a webhook its `verifyWebhook` trusts, and `calls()` lists the calls that reached its own code, so a test can check that a refusal made none. It keeps its own limits too: a refund above what it holds as captured is refused by its own code, even when two refunds pass the shared checks at once. `options` choose the `methods`, the `capabilities` and a `decline` rule.
 
-`paymentGatewayContract({ describe, it, expect }, settings)` is the contract test kit, built on `serviceContract` of `@afora/core/testing`. It runs against any gateway, and tests only what the gateway declares: each method it takes is charged and found; each capability it declares is exercised and its effect read back with `find` (a partial refund kept, a whole refund that makes the payment `refunded`, two whole refunds at once that refund once, a capture and a partial capture that make it `paid`, a stale copy that refunds or captures nothing more, a subscription cancelled; `find` gives the payment of the id asked for), and each it does not declare must throw `PaymentCapabilityMissing`; `capture` and `refund` are checked per method, `capture` for every method that has a capture step (`authorize` gives the intent whose payment `settle` makes authorized, for a method that is not built in); the refusals above are checked for each. `settings` give `create` (a factory that returns the gateway, not a promise), and when the gateway needs them: `settle(gateway, payment)`, how the test environment makes a payment paid, required when the gateway declares `capture` or `refund`; `webhook.request(gateway, { event, timestamp, valid })`, how the provider signs a request (and `timestamped: false` when its signature covers no timestamp); `subscription: { plan, customer }`, required when it declares `subscribe`; `unexercised`, the declared capabilities a test account cannot exercise (a live sandbox where no payer settles), named on purpose; `intents` for a method that is not built in; `use`, the name of its catalog entry.
+`paymentGatewayContract({ describe, it, expect }, settings)` is the contract test kit, built on `serviceContract` of `@afora/core/testing`. It runs against any gateway, and tests only what the gateway declares: each method it takes is charged and found; each capability it declares is exercised and its effect read back with `find` (a partial refund kept, a whole refund that makes the payment `refunded`, two whole refunds at once that refund once, a capture and a partial capture that make it `paid`, a stale copy that refunds or captures nothing more, a subscription cancelled and, with `findSubscription`, read back; with `verifyWebhook` too, each event of a subscription, one delivered twice and two out of order; `find` gives the payment of the id asked for), and each it does not declare must throw `PaymentCapabilityMissing`; `capture` and `refund` are checked per method, `capture` for every method that has a capture step (`authorize` gives the intent whose payment `settle` makes authorized, for a method that is not built in); the refusals above are checked for each. `settings` give `create` (a factory that returns the gateway, not a promise), and when the gateway needs them: `settle(gateway, payment)`, how the test environment makes a payment paid, required when the gateway declares `capture` or `refund`; `webhook.request(gateway, { event, timestamp, valid })`, how the provider signs a request (and `timestamped: false` when its signature covers no timestamp); `subscription: { plan, customer }`, required when it declares `subscribe`; `unexercised`, the declared capabilities a test account cannot exercise (a live sandbox where no payer settles), named on purpose; `intents` for a method that is not built in; `use`, the name of its catalog entry.
 
 ```ts
 import { describe, expect, it } from "bun:test";
@@ -134,13 +192,13 @@ A bad signature, a stale timestamp and a changed body must each throw `InvalidWe
 
 Both adapters call their provider through `fetch`, and both are **experimental**. Each is promoted to stable when the kit also passes against the provider's test mode or sandbox in a scheduled CI job, not only against fixtures. Until then their options and behavior may change in any release.
 
-**Stripe.** `stripe({ secretKey, webhookSecrets?, tolerance?, apiBase?, fetch? })` is a gateway for `card`. A charge is a Checkout Session: its `url` is the redirect and its id is the payment id. `capture` and `refund` go through the session's PaymentIntent, `subscribe` creates a subscription of a customer to a price, and `verifyWebhook`, declared when `webhookSecrets` are given, reads `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `refund.created` and `refund.updated` (one `refunded` event per refund: from `refund.created` when the refund is created `succeeded`, and from `refund.updated` only when `previous_attributes.status` shows it turned `succeeded`; a pending, failed or canceled refund gives none) and `customer.subscription.deleted`. Amounts are converted between ISO 4217 minor units and Stripe's own form: ISK and UGX go as a multiple of 100, MGA in whole units, and the three-decimal currencies with a last digit of 0. An amount with no exact form there (10.50 MGA), or a currency Stripe writes in no known form (IQD, LYD and the other non-two-decimal codes outside its tables), is refused with `InvalidPaymentRequest` before any call. `webhookSecrets` and `tolerance` are checked when the adapter is made, as `http({ webhooks })` checks its own (`InvalidPaymentDeclaration`). `stripePayments({ secretKey: { env }, webhookSecret?: { env } })` is the same gateway as a catalog builder (`{ "use": "stripe" }` in an `afora.json`), which reads the secrets from the process variables the options name. `packages/payments/tests/stripe-live.test.ts` runs the kit against Stripe's test mode when `STRIPE_SECRET_KEY` is an `sk_test_` key, is skipped without one, and fails on a live key.
+**Stripe.** `stripe({ secretKey, webhookSecrets?, tolerance?, apiBase?, fetch? })` is a gateway for `card`. A charge is a Checkout Session: its `url` is the redirect and its id is the payment id. `capture` and `refund` go through the session's PaymentIntent, `subscribe` creates a subscription of a customer to a price, `findSubscription` reads one, and `verifyWebhook`, declared when `webhookSecrets` are given, reads `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `refund.created` and `refund.updated` (one `refunded` event per refund: from `refund.created` when the refund is created `succeeded`, and from `refund.updated` only when `previous_attributes.status` shows it turned `succeeded`; a pending, failed or canceled refund gives none), and those of a subscription. `customer.subscription.created` gives `subscription.started` when it is active; one created incomplete gives it from the `customer.subscription.updated` that says its first payment went through. Any other `updated`, and `paused` and `resumed`, give `subscription.updated`. `invoice.payment_failed` of a subscription gives `subscription.payment_failed`, and `customer.subscription.deleted` gives `subscription.cancelled`. A failed invoice does not hold its subscription, so `verifyWebhook` reads it from Stripe, after the signature is checked: when that call fails, or takes more than 10 seconds, the webhook fails with `PaymentGatewayFailed` and Stripe sends it again. A subscription the key does not see, such as one of the other mode, gives no event. For an event of a connected account, the read names that account; `findSubscription(id)` cannot name one, and reads only the account of the key. Stripe's `past_due` and `unpaid` are both `past_due`, and `trialing` is `active`. At `unpaid` Stripe's retries are over: no payment comes by itself, so the days of grace must have an end of their own. The period and the subscription of an invoice are read where the API versions since `2025-03-31.basil` put them, and where the earlier ones did. The endpoint must be subscribed to these events at Stripe. Amounts are converted between ISO 4217 minor units and Stripe's own form: ISK and UGX go as a multiple of 100, MGA in whole units, and the three-decimal currencies with a last digit of 0. An amount with no exact form there (10.50 MGA), or a currency Stripe writes in no known form (IQD, LYD and the other non-two-decimal codes outside its tables), is refused with `InvalidPaymentRequest` before any call. `webhookSecrets` and `tolerance` are checked when the adapter is made, as `http({ webhooks })` checks its own (`InvalidPaymentDeclaration`). `stripePayments({ secretKey: { env }, webhookSecret?: { env } })` is the same gateway as a catalog builder (`{ "use": "stripe" }` in an `afora.json`), which reads the secrets from the process variables the options name. `packages/payments/tests/stripe-live.test.ts` runs the kit against Stripe's test mode when `STRIPE_SECRET_KEY` is an `sk_test_` key, is skipped without one, and fails on a live key.
 
 **API Pix.** `apiPix({ baseUrl, oauth, key, fetch?, webhook? })` is a gateway for `pix` over the Pix API specification, for any provider that follows it: `PUT /cob/{txid}` for an immediate charge and `PUT /cobv/{txid}` for one with a due date, `GET` of both, refunds by `PUT /pix/{e2eid}/devolucao/{id}`, and the webhook body (`{ "pix": [...] }`). Tokens come from OAuth2 client credentials (`oauth: { clientId, clientSecret, tokenUrl?, scope? }`) and are kept until they expire. Mutual TLS comes from the `fetch` the application passes, one that presents the client certificate (Bun's `tls` option, an undici `Agent`, a Workers mTLS binding); the package opens no TLS connection of its own. The specification authenticates webhooks by mutual TLS at the server; `webhook` adds a signature check on top (`{ scheme: "hmac-sha256", header, secrets }`, or another scheme of `@afora/core/adapters`), and without it `verifyWebhook` is not declared. The `webhook` options are checked when the adapter is made, with `webhookOptionsIssue` of `@afora/core/adapters`: a misspelled scheme, a missing `header`, a bad `tolerance`, an unknown key or no secret throws `InvalidPaymentDeclaration`.
 
 ## Writing a gateway
 
-A gateway is a function that returns `paymentGatewayOf({ name, methods, charge, find, capabilities })`. `charge` gets an intent already checked (and its input parsed) and gives `{ id, status, instructions }`; `find` gives a `Payment` or throws `PaymentNotFound`; `capabilities` holds the optional `capture`, `refund`, `subscribe` with `cancel`, and `verifyWebhook`, each called only after the shared checks. `paymentGatewayOf` runs captures and refunds of one payment one at a time, but only within one process: the gateway must still let the provider refuse a refund above what is left, so two processes cannot refund the same amount twice. What the gateway throws is an exception of the layer `service` (`PaymentDeclined`, `PaymentNotFound`, `PaymentGatewayFailed`, or one of its own), except `InvalidWebhookSignature` for a webhook it does not trust.
+A gateway is a function that returns `paymentGatewayOf({ name, methods, charge, find, capabilities })`. `charge` gets an intent already checked (and its input parsed) and gives `{ id, status, instructions }`; `find` gives a `Payment` or throws `PaymentNotFound`; `capabilities` holds the optional `capture`, `refund`, `subscribe` with `cancel`, `findSubscription`, and `verifyWebhook`, each called only after the shared checks. `paymentGatewayOf` runs captures and refunds of one payment one at a time, but only within one process: the gateway must still let the provider refuse a refund above what is left, so two processes cannot refund the same amount twice. What the gateway throws is an exception of the layer `service` (`PaymentDeclined`, `PaymentNotFound`, `PaymentGatewayFailed`, or one of its own), except `InvalidWebhookSignature` for a webhook it does not trust.
 
 ```ts
 import {
@@ -226,7 +284,7 @@ A gateway published as a package, such as a third-party Pix package, does three 
 | `PaymentMethodNotSupported` | service | A method the gateway (or the router) has no route for.                                     |
 | `PaymentCapabilityMissing`  | service | A capability the gateway does not declare, or the method lacks.                            |
 | `PaymentDeclined`           | service | The gateway refused the payment.                                                           |
-| `PaymentNotFound`           | service | No payment with this id.                                                                   |
+| `PaymentNotFound`           | service | No payment, or no subscription, with this id.                                              |
 | `PaymentGatewayFailed`      | service | The gateway could not be reached, or answered with an error not mapped to another.         |
 | `InvalidPaymentResponse`    | service | The gateway answered with something the contract does not allow.                           |
 | `InvalidBrCode`             | service | A BR Code that is not well formed, or whose CRC16 does not match.                          |

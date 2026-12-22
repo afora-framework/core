@@ -12,7 +12,7 @@ export const PaymentDeclined = exceptionOf({
 		"The payment was declined.",
 });
 
-/** The gateway has no payment with this id. */
+/** The gateway has no payment, or no subscription, with this id. */
 export const PaymentNotFound = exceptionOf({
 	layer: ExceptionLayers.Service,
 	name: "PaymentNotFound",
@@ -22,8 +22,8 @@ export const PaymentNotFound = exceptionOf({
 
 /**
  * A call to a capability the gateway does not declare (`capture`, `refund`,
- * `subscribe`, `cancel`, `verifyWebhook`), or that the method of the payment
- * does not have (a Pix payment has no capture).
+ * `subscribe`, `cancel`, `findSubscription`, `verifyWebhook`), or that the
+ * method of the payment does not have (a Pix payment has no capture).
  */
 export const PaymentCapabilityMissing = exceptionOf({
 	layer: ExceptionLayers.Service,

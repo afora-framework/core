@@ -79,6 +79,7 @@ describe("paymentRouterOf", () => {
 			"refund",
 			"subscribe",
 			"cancel",
+			"findSubscription",
 			"verifyWebhook",
 		]);
 	});
