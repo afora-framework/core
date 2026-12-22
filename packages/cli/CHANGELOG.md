@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `afora mcp --probe` adds the tool `afora_probe` (#468).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.1. See the [root CHANGELOG](../../CHANGELOG.md).

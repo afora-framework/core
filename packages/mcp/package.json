@@ -74,7 +74,7 @@
 	},
 	"scripts": {
 		"typecheck": "bun check",
-		"build": "rm -rf dist && bun scripts/docs.ts && bun build ./src/index.ts ./src/cli.ts ./src/bin.ts ./src/extract-child.ts ./src/experimental.ts ./src/testing.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
+		"build": "rm -rf dist && bun scripts/docs.ts && bun build ./src/index.ts ./src/cli.ts ./src/bin.ts ./src/extract-child.ts ./src/probe-child.ts ./src/experimental.ts ./src/testing.ts --outdir ./dist --target node --format esm --splitting --packages external --tsconfig-override tsconfig.build.json && tsc -p tsconfig.build.json && bun ../../scripts/add-dts-extensions.ts dist",
 		"test": "bun test --path-ignore-patterns=tests/workerd/**",
 		"test:workerd": "bun test tests/workerd"
 	},

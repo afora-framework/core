@@ -82,6 +82,12 @@ Each write also answers `guarantees`, which compares the spec before and after: 
 
 Steps 4 and 5 fit in one call: with `generate: true`, a write that is valid also generates and type-checks, and answers a `receipt` of what the spec declares (the routes with their access and owner, the commands in a transaction, the unique keys, the masked fields, the warnings that remain) and `next`, which is `"done"` or the one step left. It lists declarations; your tests still say how the application behaves.
 
+### Calling what was built
+
+Start the server with `--probe` and it has one more tool, `afora_probe`. It generates the application of `afora.json` on repositories in memory, runs it in a subprocess and calls each HTTP operation as its declaration allows, then as it refuses: with no token, as another caller, with a key that is not declared, with a unique key twice, past a limit with several calls at once. The answer is `ok` and how many checks ran, with `failed` for what did not hold and `skipped` for what it could not check.
+
+It checks what the spec declares, so an owner nobody declared is not reported, and it does not replace the tests of your rules. It needs Bun on the `PATH`, and it runs only code generated from the spec: a spec that imports a module of the project, or uses a package other than `@afora/core`, `@afora/hono` and `@afora/elysia`, is refused.
+
 When the agent needs to know how something works (`access`, routes, events), `afora_docs` answers from the documentation packaged with the version it runs, rather than what it remembers of another one: with `need`, a rule and a fragment of `afora.json` for one thing to do; with `name`, a page or a section.
 
 The server never writes an invalid `afora.json`, so the agent cannot leave it half broken between two calls. A rule that does not fit a declaration goes in a function the spec imports (`{ "import": "./rules.ts#canPublish" }`): see [When steps are not enough](afora-json.md#when-steps-are-not-enough).

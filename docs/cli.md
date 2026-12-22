@@ -369,6 +369,7 @@ An [MCP](https://modelcontextprotocol.io) server on standard input and output, r
 | `--policies`    | The same for the event policies of a command: `{ name, module, export }[]`; `publishEvents` and `outboxEvents` are built in.                                                                   | None                  |
 | `--services`    | The same for the service builders of the top-level `services`: `{ name, module, export, description?, options? }[]`; none is built in. `afora_catalog` lists them.         | None                  |
 | `--no-discover` | Reads the catalogs only from the flags.                                                                                                                                    | Found and flags       |
+| `--probe`       | Adds the tool `afora_probe`, which runs the application of `afora.json` in memory. Needs Bun on the `PATH`.                                                                | Off                   |
 | `-h`, `--help`  | Prints the usage and exits `0`.                                                                                                                                            |                       |
 
 The catalog paths are resolved from `--project` here, not from the current directory as for the other commands. The catalogs found in the packages of the project ([Catalogs](#catalogs)) are read again on each tool call, so a package installed while the server runs is listed by the next `afora_catalog`, each entry with its `package`, without a restart.
@@ -400,6 +401,7 @@ Any MCP client that starts a stdio server takes the same command and arguments; 
 | `afora_generate`      | `dryRun: true` returns the files; otherwise writes them, then runs `tsc --noEmit -p <project>` of the project's `node_modules/typescript` when there is a `tsconfig.json`, and returns the diagnostics of the generated files. |
 | `afora_diagram`       | A diagram of the project as Mermaid or PlantUML text (`view`: `entities`, `operations` or `events`), from `afora.json` or the application; an invalid `afora.json` gives its issues. Writes nothing.                           |
 | `afora_docs`          | The documentation of the installed version: with `need`, a rule and an `afora.json` fragment for one thing to do; a page or a section by `name`; the three pages that match a `search` best; or the list of pages. Only the pages packaged with the server can be read. |
+| `afora_probe`         | Only with `--probe`: runs the application of `afora.json` in memory, calls each HTTP operation and returns what does not hold. |
 
 Three resources are available as well: `afora://spec/schema` (the JSON Schema of `afora.json`), `afora://catalog` and `afora://spec/guide` (a short guide for the agent), and two prompts, `afora:new` and `afora:change`. The [mcp README](../packages/mcp/README.md) has the details of each tool and of what the server runs.
 

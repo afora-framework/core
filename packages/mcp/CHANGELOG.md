@@ -7,6 +7,7 @@
 - `afora_spec_upsert` takes `ops`, a JSON Patch or a merge patch, and `accept` (#468).
 - Every write of a spec answers `guarantees: { lost, added }`; a write with `ops` that loses one is refused unless `accept` lists it (#468).
 - The instructions and the guide point at `about` and `ops` for a change (#468).
+- `--probe` (`createServer({ probe: true })`) adds `afora_probe`: it runs the application of `afora.json` in memory and returns what does not hold (#468).
 
 ## 27.2.0-beta.2 — 2026-12-21
 

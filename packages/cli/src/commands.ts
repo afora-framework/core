@@ -129,7 +129,7 @@ export const COMMANDS: readonly Command[] = [
 	{
 		name: "mcp",
 		owner: "mcp",
-		flags: { ...CATALOG, project: string, app: string },
+		flags: { ...CATALOG, project: string, app: string, probe: boolean },
 		args: [0, 0],
 	},
 ];

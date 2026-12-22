@@ -38,7 +38,7 @@ Usage:
                                                     write a package for afora that builds, passes
                                                     the contract test of its kind and is found by
                                                     afora check (no network, nothing overwritten)
-  afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover]
+  afora mcp [--project dir] [--app <file.ts>#App] [--providers module] [--stages module] [--policies module] [--services module] [--no-discover] [--probe]
                                                     run the MCP server of the project on stdio
                                                     (needs @afora/mcp)
   afora --version                                   the versions of the afora packages
