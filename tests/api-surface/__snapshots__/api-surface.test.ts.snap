@@ -89,9 +89,6 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) BlueprintFactoryContext": [
     "export type BlueprintFactoryContext<Sources extends readonly BlueprintSource[]> = Sources extends readonly [ infer Head, ...infer Tail extends readonly BlueprintSource[] ] ? Override<Head extends { readonly factories?: infer Factories; } ? NonNullable<Factories> extends infer Defined extends IBlueprintFactories ? string extends keyof Defined ? Record<never, never> : Defined : Record<never, never> : Record<never, never>, BlueprintFactoryContext<Tail>> : Record<never, never>;",
   ],
-  "(internal) Both": [
-    "type Both<Union> = (Union extends unknown ? (value: Union) => void : never) extends (value: infer All) => void ? All : never;",
-  ],
   "(internal) ById": [
     "type ById<Repository> = { readonly id: IdField<Repository>; };",
   ],
@@ -391,7 +388,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface ExceptionDescription { readonly from: string; readonly layer: ExceptionLayers; readonly message?: string; }",
   ],
   "(internal) Existing": [
-    "type Existing<Expression, Scope> = [ Expression ] extends [ { readonly exists: \`$\${infer Path}\`; } ] ? AtPath<Path, Scope> : [ Expression ] extends [ { readonly and: readonly (infer Each)[]; } ] ? Both<Each extends unknown ? Existing<Each, Scope> : never> : unknown;",
+    "type Existing<Expression, Scope> = [ Expression ] extends [ { readonly exists: \`$\${infer Path}\`; } ] ? AtPath<Path, Scope> : [ Expression ] extends [ { readonly and: readonly (infer Each)[]; } ] ? (Each extends unknown ? (value: Existing<Each, Scope>) => void : never) extends (value: infer All) => void ? All : never : unknown;",
   ],
   "(internal) Expected": [
     "type Expected<Repository, Input> = EntityOf<Repository> extends { readonly blueprint: { readonly properties: { readonly version: typeof EntityVersion; }; }; } ? Input & { readonly version: OptionalProperty<typeof Integer>; } : Input;",
@@ -446,7 +443,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type Get<Value, Key extends string> = unknown extends Value ? unknown : [ GetDefined<NonNullable<Value>, Key> ] extends [ infer Found ] ? [ Found ] extends [ never ] ? never : Found | (Value extends null | undefined ? undefined : never) : never;",
   ],
   "(internal) GetDefined": [
-    "type GetDefined<Value, Key extends string> = Value extends readonly unknown[] ? Key extends \`\${number}\` ? Key extends keyof Value ? Value[Key] : Value[number] : Key extends "length" ? number : never : Key extends keyof Value ? Value[Key] : never;",
+    "type GetDefined<Value, Key extends string> = Value extends readonly unknown[] ? Key extends \`\${number}\` ? Key extends keyof Value ? Value[number] & Value[Key] : Value[number] : Key extends "length" ? number : never : Key extends keyof Value ? Value[Key] : never;",
   ],
   "(internal) Given": [
     "type Given<Repository, Omitted> = [ Omitted ] extends [ never ] ? never : BlueprintValue<{ readonly [Key in Omitted & KeyOf<Repository>]: Props<Repository>[Key]; }>;",
@@ -1061,10 +1058,10 @@ exports[`exports of the package and their declarations 1`] = `
     "type SchemaValueType<SchemaType extends TSchema, Optional extends boolean = false> = Optional extends true ? TOptional<SchemaType> : SchemaType;",
   ],
   "(internal) ScopeAfter": [
-    "type ScopeAfter<Step, Result, Dependencies, Scope, Response> = [ Step ] extends [ { readonly as: infer Name extends string; } ] ? Scope & { readonly [Key in Name]: Result; } : [ Step ] extends [ { readonly when: infer Condition; } ] ? [ Step ] extends [ { readonly return: unknown; } ] ? Scope & Remaining<Condition, Scope> : Scope : [ Step ] extends [ { readonly ensure: "exists"; readonly value: \`$\${infer Name}\`; } ] ? Name extends keyof Scope ? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]>; } : Name extends \`delivery.\${string}\` ? "delivery" extends keyof Scope ? Scope : Scope & { readonly delivery: CurrentDeliveryInfo; } : Scope : [ Step ] extends [ { readonly ensure: infer Expression extends object; } ] ? Scope & Existing<Expression, Scope> : [ Step ] extends [ { readonly cases: infer Chooser; } ] ? ScopeAfterCases<EndOfCases<Step, Chooser, Dependencies, Scope, Response>, Scope> : [ Step ] extends [ { readonly try: infer Tried; readonly catch: infer Handlers; } ] ? ScopeAfterCases<EndOf<Tried, Dependencies, Scope, Response> | EndOfHandlers<Handlers, Dependencies, Scope, Response>, Scope> : Scope;",
+    "type ScopeAfter<Step, Result, Dependencies, Scope, Response> = [ Step ] extends [ { readonly as: infer Name extends string; } ] ? Scope & { readonly [Key in Name]: Result; } : [ Step ] extends [ { readonly when: infer Condition; } ] ? [ Step ] extends [ { readonly return: unknown; } ] ? Scope & Remaining<Condition, Scope> : Scope : [ Step ] extends [ { readonly ensure: "exists"; readonly value: \`$\${infer Name}\`; } ] ? Scope & AtPath<Name, Scope> : [ Step ] extends [ { readonly ensure: infer Expression extends object; } ] ? Scope & Existing<Expression, Scope> : [ Step ] extends [ { readonly cases: infer Chooser; } ] ? ScopeAfterCases<EndOfCases<Step, Chooser, Dependencies, Scope, Response>, Scope> : [ Step ] extends [ { readonly try: infer Tried; readonly catch: infer Handlers; } ] ? ScopeAfterCases<EndOf<Tried, Dependencies, Scope, Response> | EndOfHandlers<Handlers, Dependencies, Scope, Response>, Scope> : Scope;",
   ],
   "(internal) ScopeAfterCases": [
-    "type ScopeAfterCases<Ends, Scope> = [ Ends ] extends [ never ] ? Scope : Scope & { readonly [Name in Exclude<keyof Ends, keyof Scope>]: Ends[Name]; };",
+    "type ScopeAfterCases<Ends, Scope> = [ Ends ] extends [ never ] ? Scope : Scope & { readonly [Name in Extract<keyof Ends, string>]: Ends[Name]; };",
   ],
   "(internal) ScopeIn": [
     "type ScopeIn<Field, Chooser, Scope> = Field extends "present" ? Chooser extends \`$\${infer Path}\` ? Scope & AtPath<Path, Scope> : Scope : Scope;",
