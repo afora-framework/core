@@ -6,6 +6,7 @@ import {
 	type UseCaseIds,
 	useCaseIdsOf,
 } from "@afora/codegen";
+import { sequencesViewOf } from "./sequence-view";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
@@ -128,6 +129,8 @@ export interface ProjectView {
 	readonly entities: readonly {
 		readonly name: string;
 		readonly fields: readonly string[];
+		/** The numbers `create` assigns, by key, with the key each is counted by (`null` for none). */
+		readonly sequences?: Readonly<Record<string, string | null>>;
 		readonly plugins: readonly string[];
 		/** How its id is made (`entities.<Name>.id`), and its type on the wire. */
 		readonly id: EntityIdView;
@@ -491,6 +494,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 		entities: Object.entries(facts.entities).map(([name, entity]) => ({
 			name,
 			fields: Object.keys(isObject(entity.fields) ? entity.fields : {}),
+			...sequencesViewOf(entity.fields),
 			plugins: (Array.isArray(entity.plugins) ? entity.plugins : []).map(
 				(plugin) =>
 					typeof plugin === "string"

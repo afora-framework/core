@@ -18,6 +18,7 @@ import type { IdStrategy } from "../../core/entity/types/id.interface";
 import type { EntityVersion } from "../../core/entity/version";
 import type { OptionalProperty } from "../../core/property/types/optional-property.type";
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
+import type { SequenceMark } from "../../core/property/types/property-type.interface";
 import type { RecordSensitiveKeys } from "../../core/record/types/plugin.interface";
 import type {
 	AnyRepository,
@@ -528,7 +529,9 @@ type CreateInput<Repository, Options, Filled = Defaulted> = {
 				? `${Key}Id`
 				: HoldsEntity<Props<Repository>[Key]> extends true
 					? never
-					: Key]: Props<Repository>[Key] extends AnyRepositoryEntity
+					: Props<Repository>[Key] extends SequenceMark
+						? never
+						: Key]: Props<Repository>[Key] extends AnyRepositoryEntity
 		? FieldAt<PropertiesOf<Props<Repository>[Key]>, "id">
 		: Props<Repository>[Key] extends Filled
 			? // A parameter of the path of the route is always given.

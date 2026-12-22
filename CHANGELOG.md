@@ -34,6 +34,12 @@ All of it is experimental.
 - A standard `refresh` whose `token` has no `refresh` is refused when the spec is validated, with `invalid_generic_option` at `useCases.<Name>.options.token`. Before, only the type check of the generated code told it. A `login` whose `token` has no `refresh`, beside a `refresh` of the same entity, gets the new warning `login_without_refresh_token` (#553).
 - An `auth.check` whose repository lists its `actions` without `findById`, or that the spec does not declare, gets the new warning `auth_check_without_find_by_id`. Before, only the build of the output told it (#526).
 
+### Sequences
+
+- `ctx.sequence({ per: "projectId" })` (`sequenceOf`) is a number `create` assigns, counted from 1 inside each value of a key of the entity, and inside each tenant of a repository with a `scope` (#353). No input takes it and it never changes. Concurrent creates get different numbers: consecutive in memory and with `@afora/drizzle`, also when a transaction rolls back; unique and increasing with `@afora/dynamodb`, where a failed create may leave a gap. The number of a removed row is not given again, and the first one follows the highest already stored. See [Sequences](docs/repositories.md#sequences).
+- A provider assigns the numbers with `capabilities.sequences`, and a repository with `create` over one without it is refused with the new `UnsupportedSequence`. `InvalidSequence` is a sequence declared wrong. `sequenceCounterOf` and `sequenceNumberOf` (`@afora/core/adapters`) help a provider of your own, and `providerContract` has the cases (#353).
+- `afora.json` has the field `{ "sequence": { "per" } }`, validated (`invalid_sequence`), generated and extracted back (#353). See [Sequences in afora.json](docs/afora-json.md#sequences).
+
 ### Payments
 
 - The optional capability `subscriptionCheckout({ plan, customer?, reference, returnUrl, cancelUrl?, quantity? })` opens a page of the gateway where someone subscribes for the first time, and the `reference` comes back in every event that carries the subscription (#557). In the Stripe adapter it is a Checkout Session. `subscribe` does not change. A customer the gateway does not know is the new `PaymentCustomerNotFound`. See [Starting a subscription](docs/payments.md#starting-a-subscription).
@@ -43,6 +49,7 @@ All of it is experimental.
 - `Subscription` has `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference`, all optional (#559).
 - The optional capability `findSubscription(id)` reads a subscription as the gateway holds it now, so that a copy is right even when events arrive twice or out of order (#559). See [Keeping a copy of a subscription](docs/payments.md#keeping-a-copy-of-a-subscription).
 - `memoryGateway().raise(type, id, change?)` moves a subscription and gives its event, to test a renewal and the days of grace with no network. `paymentGatewayContract` covers the new events and capability for a gateway that declares `findSubscription` (#559).
+
 ### Tables of a new database
 
 - `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). The `applied` of a `MigrationJournal` is also given the `context` of the repository; one that takes two arguments works as before. See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).

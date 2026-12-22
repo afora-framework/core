@@ -239,6 +239,7 @@ function placesIn(
 				: [];
 		case "enum":
 		case "file":
+		case "sequence":
 			return [];
 		case "type": {
 			const decl = scope.decls.get(field.type);
