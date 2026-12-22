@@ -97,7 +97,7 @@ export const App = applicationOf({
 });
 ```
 
-`TracedDelivery` is `Delivery` with one more optional key, `trace`. A table made for `Delivery` needs the column first: a nullable text column named `trace`. **`app.migrate` does not add it** to a table that exists, so add it with a statement or a migration of your own (`ALTER TABLE delivery ADD COLUMN trace text`), and only then change the entity. An application that keeps `Delivery` works as before, with no link, and rows stored before the column link to nothing. An application written in `afora.json` keeps `Delivery`, and `afora extract` warns when it writes one that has `TracedDelivery` as such.
+`TracedDelivery` is `Delivery` with one more optional key, `trace`. A table made for `Delivery` needs the column first: a nullable text column named `trace`. **`app.migrate` does not add it** to a table that exists, so add it with a statement or a migration of your own (`ALTER TABLE delivery ADD COLUMN trace text`), and only then change the entity. An application that keeps `Delivery` works as before, with no link, and rows stored before the column link to nothing. An `afora.json` cannot name `TracedDelivery`: the application it generates keeps `Delivery`, and `afora extract` warns when it writes a `TracedDelivery` as `Delivery`.
 
 **While two versions run.** In memory and on `@afora/dynamodb`, a process still on `Delivery` cannot read a row that `TracedDelivery` stored with its `trace`: the row [stays where it is](deliveries.md#running-them) and is logged as `delivery-unreadable`. `TracedDelivery` reads the rows of both. On SQL, `Delivery` does not read the column.
 

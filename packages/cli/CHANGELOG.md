@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.3 — 2026-12-22
 
-- `afora mcp --probe` adds the tool `afora_probe` (#468).
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- `afora mcp --probe` adds the tool `afora_probe`, off by default: it runs the application of `afora.json` in memory and returns what does not hold (#468).
 - `afora dev --run "<command>" --trace` prints each request the command handles as a tree, when the application has no `trace` of its own (#490).
 
 ## 27.2.0-beta.2 — 2026-12-21

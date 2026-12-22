@@ -71,7 +71,7 @@ Ask in domain terms: "a blog with users who sign up with an email and a password
 | ---- | ---- | ------------------- |
 | 1 | `afora_spec_read` | The spec as it is, with its issues, or how to create it; with `about`, one declaration and what it refers to. `afora_project` gives the project as a map: entities, operations, their routes and who may call them. |
 | 2 | `afora_from_contract`, when you give a route table | A draft of the spec, what was inferred and what it has to ask: see [From a route table](#from-a-route-table). With it, the next two steps are one call. |
-| 3 | `afora_catalog` | The names a spec can use, by section, and what one is, with the cards that use it, with `about`, or a `section` with its rules: the std properties and record plugins, reserved keys, repository rules, the providers and stages. |
+| 3 | `afora_catalog` | The names a spec can use, by section; with `about`, what one of them is and the cards that use it; with `section`, its entries and rules: the std properties and record plugins, reserved keys, repository rules, the providers and stages. |
 | 4 | `afora_spec_write` for a new application, `afora_spec_upsert` for a change | The whole spec at once; for a change, a patch of what changes (`ops`) or one declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the shape of a kind of declaration when the agent needs it. |
 | 5 | `generate: true` on the write, or `afora_generate` | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
 | 6 | `afora_diagram` | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did. |
@@ -82,15 +82,15 @@ Each write also answers `guarantees`, which compares the spec before and after: 
 
 Steps 4 and 5 fit in one call: with `generate: true`, a write that is valid also generates and type-checks, and answers a `receipt` of what the spec declares (the routes with their access and owner, the commands in a transaction, the unique keys, the masked fields, the warnings that remain) and `next`, which is `"done"` or the one step left. It lists declarations; your tests still say how the application behaves.
 
+When the agent needs to know how something works (`access`, routes, events), `afora_docs` answers from the documentation packaged with the version it runs, rather than what it remembers of another one: with `need`, a rule and a fragment of `afora.json` for one thing to do; with `name`, a page or a section.
+
+The server never writes an invalid `afora.json`, so the agent cannot leave it half broken between two calls. A rule that does not fit a declaration goes in a function the spec imports (`{ "import": "./rules.ts#canPublish" }`): see [When steps are not enough](afora-json.md#when-steps-are-not-enough).
+
 ### Calling what was built
 
 Start the server with `--probe` and it has one more tool, `afora_probe`. It generates the application of `afora.json` on repositories in memory, runs it in a subprocess and calls each HTTP operation as its declaration allows, then as it refuses: with no token, as another caller, with a key that is not declared, with a unique key twice, past a limit with several calls at once. The answer is `ok` and how many checks ran, with `failed` for what did not hold and `skipped` for what it could not check. When nothing failed and something was skipped, it says `partial` and not `ok`.
 
-It checks what the spec declares, so an owner nobody declared is not reported, and it does not replace the tests of your rules. It needs Bun on the `PATH`, and it runs only code generated from the spec: a spec that imports a module of the project, or uses a package other than `@afora/core`, `@afora/hono` and `@afora/elysia`, is refused. The packages are those the project resolves, the `paths` of its `tsconfig.json` included.
-
-When the agent needs to know how something works (`access`, routes, events), `afora_docs` answers from the documentation packaged with the version it runs, rather than what it remembers of another one: with `need`, a rule and a fragment of `afora.json` for one thing to do; with `name`, a page or a section.
-
-The server never writes an invalid `afora.json`, so the agent cannot leave it half broken between two calls. A rule that does not fit a declaration goes in a function the spec imports (`{ "import": "./rules.ts#canPublish" }`): see [When steps are not enough](afora-json.md#when-steps-are-not-enough).
+It checks what the spec declares, so an owner nobody declared is not reported, and it does not replace the tests of your rules. It needs Bun on the `PATH`, and it runs only code generated from the spec: a spec that imports a module of the project, or uses a package other than `@afora/core`, `@afora/hono`, `@afora/elysia` and `typebox`, is refused. The packages are those the project resolves, the `paths` of its `tsconfig.json` included.
 
 ### From a route table
 

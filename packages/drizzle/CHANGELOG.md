@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.3 — 2026-12-22
 
 - Sequences (#353): `capabilities.sequences` is `true`, with consecutive numbers across connections, also when a transaction rolls back. The counters are in the table `afora_sequences`, which `drizzleSequencesTable(dialect)` gives and a database whose entities have a sequence needs; `migrations` creates it, and `drizzleCatalogOf` has codegen write it. See [Sequences](README.md#sequences).
 - `drizzleProvider({ migrations, createTables: true })` creates the tables the database lacks when `app.migrate` runs, from the Drizzle tables the provider has: columns with their defaults, primary key, unique keys (composite within a scope), checks, foreign keys and indexes, on SQLite and Postgres (#555). It works on the first run, with no lock, and with `migrations: { file }` the same DDL goes to the file. A table that exists is never dropped or recreated, and without the option nothing changes. See [The first run of a project](README.md#the-first-run-of-a-project).

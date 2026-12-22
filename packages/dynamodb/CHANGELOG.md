@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.3 — 2026-12-22
 
 - Sequences (#353): `capabilities.sequences` is `true`. The numbers are unique and increasing, kept in items of the same table; a create that fails may leave a gap. `migrateTable` copies the counters. See [Sequences](README.md#sequences).
 
