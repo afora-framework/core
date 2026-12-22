@@ -1,11 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import {
+	blueprintOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+	useCaseOf,
+} from "@afora/core";
+import {
 	card,
 	InvalidPaymentRequest,
 	InvalidPaymentResponse,
 	PaymentCapabilityMissing,
 	PaymentCustomerNotFound,
 	PaymentNotFound,
+	Payments,
 	paymentGatewayOf,
 	paymentRouterOf,
 	type SubscriptionCheckout,
@@ -136,6 +144,56 @@ describe("subscriptionCheckout of the in-memory gateway", () => {
 			subscription: { id: subscription.id, reference: "account-1" },
 		});
 		expect(() => gateway.completeCheckout("missing")).toThrow(PaymentNotFound);
+	});
+});
+
+class Account extends entityOf(
+	blueprintOf((ctx) => ({ owner: ctx.string, customer: ctx.string })),
+	{ unique: ["owner"] },
+) {}
+const Accounts = repositoryOf({
+	entity: Account,
+	actions: ["create", "findByOwner"],
+	provider: inMemoryProvider(),
+});
+
+/** As docs/payments.md says: the customer comes from the caller's record. */
+class Subscribe extends useCaseOf({
+	name: "Subscribe",
+	blueprint: blueprintOf(() => ({})),
+	response: blueprintOf((ctx) => ({ checkout: ctx.string })),
+	context: blueprintOf((ctx) => ({ userId: ctx.string })),
+	access: { context: { userId: "subject" } },
+	dependencies: { accounts: Accounts, payments: Payments },
+}) {
+	override async execute({
+		accounts = this.dependencies.accounts,
+		payments = this.dependencies.payments,
+	} = {}) {
+		const account = await accounts.findByOwner(this.context.userId);
+		const { id } = await payments.subscriptionCheckout({
+			...request,
+			...(account ? { customer: account.customer } : {}),
+		});
+		return { checkout: id };
+	}
+}
+
+describe("the customer of a subscriptionCheckout", () => {
+	test("is read from the caller's record, and is a new one without a record (#557)", async () => {
+		const payments = memoryGateway();
+		await Accounts.create(new Account({ owner: "ana", customer: "cus_ana" }));
+		const customerOf = async (userId: string) => {
+			const { checkout } = await new Subscribe(
+				{},
+				{ context: { userId } },
+			).execute({
+				payments,
+			});
+			return payments.completeCheckout(checkout).customer;
+		};
+		expect(await customerOf("ana")).toBe("cus_ana");
+		expect(await customerOf("bia")).toStartWith("customer_memory_");
 	});
 });
 

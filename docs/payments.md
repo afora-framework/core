@@ -107,7 +107,7 @@ class SubscribeAccount extends useCaseOf({
 }
 ```
 
-The request is `{ plan, customer?, reference, returnUrl, cancelUrl?, quantity? }`. `customer` is the id of one at the gateway, when the application has it; the gateway makes one otherwise. `returnUrl` and `cancelUrl` follow the rules of the input of `card`, and `quantity` is a positive integer, 1 by default. What does not fit is refused with `InvalidPaymentRequest` before any call.
+The request is `{ plan, customer?, reference, returnUrl, cancelUrl?, quantity? }`. `customer` is the id of one at the gateway, when the application has it; the gateway makes one otherwise. It comes from the caller's own record, never from the input of the operation: the page may show the email and the saved card of that customer, and the subscription is charged to them. `returnUrl` and `cancelUrl` follow the rules of the input of `card`, and `quantity` is a positive integer, 1 by default. What does not fit is refused with `InvalidPaymentRequest` before any call.
 
 **The return to `returnUrl` proves nothing.** Anyone can open that address, and someone who paid may never reach it. The subscription counts when `subscription.started` arrives by webhook, and its `subscription.reference` says which account it is for. The `id` that `subscriptionCheckout` gives is the one of the checkout, not of the subscription. Each call opens another checkout, and two completed ones are two subscriptions: check the copy of the account before opening one.
 
