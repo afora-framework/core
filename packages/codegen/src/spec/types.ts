@@ -708,6 +708,18 @@ export type AccessSpec =
 			readonly tenant?: { readonly context: string };
 	  };
 
+/** One of the `limits` of a use case, as the core declares it. */
+interface LimitSpec {
+	readonly max: number;
+	/**
+	 * `"subject"`, `"claims.<name>"`, `"context.<key>"` or `"input.<key>"`; a
+	 * list is one count for the values together.
+	 */
+	readonly per: string | readonly string[];
+	/** `{ "minutes": 15 }`: 1 second to 366 days. */
+	readonly window: DurationSpec;
+}
+
 export interface UseCaseSpec {
 	readonly description?: string;
 	readonly tags?: readonly string[];
@@ -716,6 +728,8 @@ export interface UseCaseSpec {
 	readonly access?: AccessSpec;
 	/** A repeated call with the same key is answered once. Needs the top-level `idempotency`. */
 	readonly idempotent?: boolean;
+	/** How many times it may be called in a window of time, before a 429. Experimental. */
+	readonly limits?: readonly LimitSpec[];
 	readonly input: BlueprintRefSpec;
 	/**
 	 * A blueprint, or a list written as a field: `"Article[]"`,
@@ -764,6 +778,8 @@ export interface GenericUseCaseSpec {
 	readonly access?: AccessSpec;
 	/** A repeated call with the same key is answered once. Needs the top-level `idempotency`. */
 	readonly idempotent?: boolean;
+	/** How many times it may be called in a window of time, before a 429. Experimental. */
+	readonly limits?: readonly LimitSpec[];
 	/** Only a use case written in the spec has them (`UseCaseSpec`). */
 	readonly input?: undefined;
 	readonly response?: undefined;

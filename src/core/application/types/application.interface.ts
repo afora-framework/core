@@ -45,6 +45,7 @@ import type { ITracer } from "../../tracing/tracing";
 import type { ServiceFactories, ServiceOptions } from "../../use-case/service";
 import type { UseCaseStepDescription } from "../../use-case/steps/types/steps.interface";
 import type { AccessDeclaration } from "../../use-case/types/access.interface";
+import type { UseCaseLimit } from "../../use-case/types/limits.interface";
 import type { RouteDeclaration } from "../../use-case/types/route.interface";
 import type {
 	AnyExceptionClass,
@@ -189,7 +190,7 @@ export interface ApplicationSettings<
 	/**
 	 * The runtime services of everything it runs: its use cases, commands and
 	 * outputs, the entities they build, its repositories. Each service given
-	 * (`clock`, `idGenerator`, `random`, `hasher`) replaces the one of `configure` for
+	 * (`clock`, `idGenerator`, `random`, `hasher`, `counter`) replaces the one of `configure` for
 	 * them; one not given falls back to `configure`, then to the default, and
 	 * `withRuntime` comes before all. An application that extends it inherits
 	 * them, its own winning each service (see `docs/runtime.md`).
@@ -889,6 +890,8 @@ export interface UseCaseDescription {
 	readonly route?: RouteDeclaration;
 	/** Who may call it, from the `access` setting or `@Access`. */
 	readonly access?: AccessDeclaration;
+	/** How many times it may be called, from the `limits` setting. */
+	readonly limits?: readonly UseCaseLimit[];
 	/** Present when a call repeated with the same key is answered once. */
 	readonly idempotent?: true;
 	/**
@@ -1036,6 +1039,7 @@ export interface ApplicationDescription {
 		readonly idGenerator?: { readonly kind: "opaque" };
 		readonly random?: { readonly kind: "opaque" };
 		readonly hasher?: { readonly kind: "opaque" };
+		readonly counter?: { readonly kind: "opaque" };
 	};
 	/** Its publishers (inherited ones included), by key, with the application that declared each; present only when it has some. */
 	readonly publishers?: Readonly<Record<string, { readonly from: string }>>;

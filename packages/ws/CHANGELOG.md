@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A message refused by a limit answers a problem of status 429, with `code` and `retryAfter` (#272).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.2. See the [root CHANGELOG](../../CHANGELOG.md).

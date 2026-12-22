@@ -353,7 +353,7 @@ const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 	},
 	{
 		action: "patch",
-		rule: 'Stores some keys in its "change" in one atomic write that does not read first: patch(id, { usedAt }, { where? }) gives the entity as stored, or undefined when none matched. null clears an optional key; where takes equality, { in }, or null for no value. Not for an entity that does something on a change (onSet, a constructor).',
+		rule: 'Stores keys of its "change" in one atomic write, with no read: patch(id, { usedAt }, { where? }) gives the entity as stored, or undefined when none matched. null clears an optional key; where takes equality, { in }, or null for no value. Not for an entity with onSet or a constructor.',
 	},
 	{
 		action: "count",
@@ -468,11 +468,18 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"takesTokenKeys",
 		...GENERIC_HOOKS,
 	],
-	login: ["as", "token", "sessions"],
+	login: ["as", "token", "sessions", "attempts"],
 	changePassword: ["as", "owner", "token", ...GENERIC_HOOKS],
 	refresh: ["token", "sessions"],
 	logout: ["owner", "token", "sessions"],
-	emailLinkStart: ["job", "expiresIn", "before", "dependencies", "throws"],
+	emailLinkStart: [
+		"job",
+		"expiresIn",
+		"attempts",
+		"before",
+		"dependencies",
+		"throws",
+	],
 	emailLinkSend: [
 		"links",
 		"mail",
