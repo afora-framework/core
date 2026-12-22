@@ -661,6 +661,39 @@ describe("app.migrate", () => {
 		expect(check.entities.Entry?.upgraded).toBe(3);
 	});
 
+	test("reports the notes of a provider on what it left undone", async () => {
+		const notes = ['removed "slug": the table has no column "slug".'];
+		for (const [result, expected] of [
+			[{ notes }, { deferred: false, notes }],
+			[{ deferred: true, notes } as const, { deferred: true, notes }],
+			[{ notes: [] }, { deferred: false }],
+			[undefined, { deferred: false }],
+		] as const) {
+			const { provider } = await seeded();
+			const Providers = providersOf({
+				main: {
+					...provider,
+					capabilities: provider.capabilities,
+					async migrate() {
+						return result;
+					},
+				},
+			});
+			const app = applicationOf({
+				name: "cms",
+				entities: { Entry },
+				repositories: { Entries },
+				providers: Providers,
+				provider: Providers.main,
+			});
+			const { Entry: report } = (await app.migrate({ mode: "apply" })).entities;
+			expect(report).toMatchObject(expected);
+			expect(report?.notes).toEqual(
+				"notes" in expected ? expected.notes : undefined,
+			);
+		}
+	});
+
 	test("reports the rows a provider holds in a legacy layout, before and after apply moves them", async () => {
 		const { provider } = await seeded();
 		let left = 2;

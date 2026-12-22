@@ -484,11 +484,15 @@ export interface RepositoryContext<Environment = unknown> {
 }
 
 /**
- * What `IRepositoryProvider.migrate` gives when it did not apply the plan to
- * the store (it wrote it to a file to be run later): `app.migrate` skips the
- * backfill of the entity and reports it `deferred`.
+ * What `IRepositoryProvider.migrate` may give. With `deferred` it did not
+ * apply the plan to the store (it wrote it to a file to be run later):
+ * `app.migrate` skips the backfill of the entity and reports it `deferred`.
+ * `notes` says what of the plan it left undone, for the report.
  */
-export type ProviderMigrationResult = { readonly deferred: true };
+export type ProviderMigrationResult = {
+	readonly deferred?: true;
+	readonly notes?: readonly string[];
+};
 
 /**
  * How a repository reads and writes: plain values of its entity, by its
@@ -588,7 +592,7 @@ export interface IRepositoryProvider<Environment = unknown> {
 	 * `plan.destructive`. Gives `{ deferred: true }` when it did not apply
 	 * the plan to the store (it wrote it to a file to be run later): the
 	 * backfill of the entity is then skipped, as its rows cannot be written
-	 * in the new shape yet.
+	 * in the new shape yet. `{ notes }` says what of the plan it left undone.
 	 */
 	migrate?(
 		context: RepositoryContext<Environment>,

@@ -39,6 +39,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { driverFailure, shielded } from "./driver-error";
 import { evolutionOf, snakeCaseOf } from "./migrate";
+import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import { scopeOfTable } from "./scope-registry";
 import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
 
@@ -640,14 +641,18 @@ export function violatedKey(
 			if (named !== undefined) {
 				for (const [key, column] of Object.entries(mapping.columns)) {
 					if (key === scope) continue;
-					const names = [`${table}_${column.name}_unique`];
-					if (scope !== undefined && mapping.columns[scope])
-						names.push(
-							`${table}_${mapping.columns[scope].name}_${column.name}_unique`,
-						);
+					const tenant = scope && mapping.columns[scope]?.name;
+					const within = tenant ? [[tenant, column.name]] : [];
+					const names = [[column.name], ...within].flatMap((columns) =>
+						[columns, columns.map(snakeCaseOf)].flatMap((each) => [
+							uniqueNameOf(table, each),
+							distinctUniqueNameOf(table, each),
+						]),
+					);
 					for (const name of [...names])
 						names.push(name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`));
-					if (names.includes(named)) return key;
+					if (names.some((name) => storedNameOf(name, true) === named))
+						return key;
 				}
 			}
 			return "id";

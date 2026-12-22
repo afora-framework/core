@@ -660,7 +660,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type ProviderKeyset<Provider> = undefined extends Provider ? true : Provider extends { readonly capabilities?: infer Capabilities; } ? [ NonNullable<Capabilities> ] extends [ { readonly keyset?: infer Keyset; } ] ? true extends Keyset ? true : false : false : false;",
   ],
   "(internal) ProviderMigrationResult": [
-    "export type ProviderMigrationResult = { readonly deferred: true; };",
+    "export type ProviderMigrationResult = { readonly deferred?: true; readonly notes?: readonly string[]; };",
   ],
   "(internal) ProviderQuery": [
     "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly now?: string; }",
@@ -1453,7 +1453,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type EntityKeyOf<Entity> = keyof EntityPropertiesOf<Entity> & string;",
   ],
   "EntityMigrationReport": [
-    "export interface EntityMigrationReport { readonly scanned: number; readonly upToDate: number; readonly upgraded: number; readonly removalPending: number; readonly invalid: readonly SchemaMigrationInvalidRow[]; readonly movedFromPreviousNames: number; readonly removedKeys: readonly string[]; readonly deferred: boolean; readonly alreadyApplied: boolean; readonly legacyRemaining?: number; }",
+    "export interface EntityMigrationReport { readonly scanned: number; readonly upToDate: number; readonly upgraded: number; readonly removalPending: number; readonly invalid: readonly SchemaMigrationInvalidRow[]; readonly movedFromPreviousNames: number; readonly removedKeys: readonly string[]; readonly deferred: boolean; readonly alreadyApplied: boolean; readonly notes?: readonly string[]; readonly legacyRemaining?: number; }",
   ],
   "EntityNonUniqueKeyOf": [
     "export type EntityNonUniqueKeyOf<Entity> = string extends EntityUniqueKeyOf<Entity> ? EntityKeyOf<Entity> : Exclude<EntityKeyOf<Entity>, EntityUniqueKeyOf<Entity>>;",
@@ -4511,7 +4511,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type ProviderKeyset<Provider> = undefined extends Provider ? true : Provider extends { readonly capabilities?: infer Capabilities; } ? [ NonNullable<Capabilities> ] extends [ { readonly keyset?: infer Keyset; } ] ? true extends Keyset ? true : false : false : false;",
   ],
   "ProviderMigrationResult": [
-    "export type ProviderMigrationResult = { readonly deferred: true; };",
+    "export type ProviderMigrationResult = { readonly deferred?: true; readonly notes?: readonly string[]; };",
   ],
   "ProviderQuery": [
     "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly now?: string; }",
@@ -5304,7 +5304,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface ProviderIncrementOptions { readonly set?: RepositoryData; readonly create?: RepositoryData; readonly now?: string; }",
   ],
   "(internal) ProviderMigrationResult": [
-    "export type ProviderMigrationResult = { readonly deferred: true; };",
+    "export type ProviderMigrationResult = { readonly deferred?: true; readonly notes?: readonly string[]; };",
   ],
   "(internal) ProviderQuery": [
     "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly now?: string; }",
@@ -6240,7 +6240,7 @@ exports[`steps entry (not contract) 1`] = `
     "export interface ProviderIncrementOptions { readonly set?: RepositoryData; readonly create?: RepositoryData; readonly now?: string; }",
   ],
   "(internal) ProviderMigrationResult": [
-    "export type ProviderMigrationResult = { readonly deferred: true; };",
+    "export type ProviderMigrationResult = { readonly deferred?: true; readonly notes?: readonly string[]; };",
   ],
   "(internal) ProviderQuery": [
     "export interface ProviderQuery extends RepositoryQuery { readonly after?: readonly unknown[]; readonly index?: string; readonly now?: string; }",
@@ -6725,7 +6725,7 @@ exports[`testing entry (contract) 1`] = `
     "export type EntityKeyOf<Entity> = keyof EntityPropertiesOf<Entity> & string;",
   ],
   "(internal) EntityMigrationReport": [
-    "export interface EntityMigrationReport { readonly scanned: number; readonly upToDate: number; readonly upgraded: number; readonly removalPending: number; readonly invalid: readonly SchemaMigrationInvalidRow[]; readonly movedFromPreviousNames: number; readonly removedKeys: readonly string[]; readonly deferred: boolean; readonly alreadyApplied: boolean; readonly legacyRemaining?: number; }",
+    "export interface EntityMigrationReport { readonly scanned: number; readonly upToDate: number; readonly upgraded: number; readonly removalPending: number; readonly invalid: readonly SchemaMigrationInvalidRow[]; readonly movedFromPreviousNames: number; readonly removedKeys: readonly string[]; readonly deferred: boolean; readonly alreadyApplied: boolean; readonly notes?: readonly string[]; readonly legacyRemaining?: number; }",
   ],
   "(internal) EntityNonUniqueKeyOf": [
     "export type EntityNonUniqueKeyOf<Entity> = string extends EntityUniqueKeyOf<Entity> ? EntityKeyOf<Entity> : Exclude<EntityKeyOf<Entity>, EntityUniqueKeyOf<Entity>>;",
@@ -7081,7 +7081,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface ProviderIncrementOptions { readonly set?: RepositoryData; readonly create?: RepositoryData; readonly now?: string; }",
   ],
   "(internal) ProviderMigrationResult": [
-    "export type ProviderMigrationResult = { readonly deferred: true; };",
+    "export type ProviderMigrationResult = { readonly deferred?: true; readonly notes?: readonly string[]; };",
   ],
   "(internal) ProviderOperation": [
     "export type ProviderOperation = "findOne" | "findMany" | "insert" | "update" | "remove" | "count" | "increment" | "migrate";",

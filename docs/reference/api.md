@@ -6109,9 +6109,10 @@ infers only the `capabilities` of a provider: one without them keeps
 
 *type* · tier: adapters · `import type { ProviderMigrationResult } from "@afora/core/adapters"`
 
-What `IRepositoryProvider.migrate` gives when it did not apply the plan to
-the store (it wrote it to a file to be run later): `app.migrate` skips the
-backfill of the entity and reports it `deferred`.
+What `IRepositoryProvider.migrate` may give. With `deferred` it did not
+apply the plan to the store (it wrote it to a file to be run later):
+`app.migrate` skips the backfill of the entity and reports it `deferred`.
+`notes` says what of the plan it left undone, for the report.
 
 ### ProviderQuery
 

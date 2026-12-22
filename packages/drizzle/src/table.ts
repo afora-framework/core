@@ -28,7 +28,8 @@ import {
 	text as sqliteText,
 	uniqueIndex as sqliteUniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { scopedUniqueNameOf, snakeCaseOf } from "./migrate";
+import { snakeCaseOf } from "./migrate";
+import { uniqueNameOf } from "./names";
 import { entityNameOf } from "./provider";
 import { scopeOfTable } from "./scope-registry";
 
@@ -429,11 +430,10 @@ export function drizzleTableOf<Dialect extends DrizzleDialect>(
 						name: string;
 					}[];
 					return make(
-						scopedUniqueNameOf(
-							tableName,
+						uniqueNameOf(tableName, [
 							(first as { name: string }).name,
 							(second as { name: string }).name,
-						),
+						]),
 					).on(...([first, second] as [never, never]));
 				});
 	const extra = (table: Record<string, unknown>) => [
