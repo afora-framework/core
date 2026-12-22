@@ -93,7 +93,7 @@ class SubscribeAccount extends useCaseOf({
 	blueprint: blueprintOf((ctx) => ({ accountId: ctx.string })),
 	response: blueprintOf((ctx) => ({ redirectUrl: ctx.url })),
 	dependencies: { payments: Payments },
-	access: { owner: "accountId" },
+	access: { owner: { input: "accountId" } },
 }) {
 	override async execute({ payments = this.dependencies.payments } = {}) {
 		const { redirectUrl } = await payments.subscriptionCheckout({
