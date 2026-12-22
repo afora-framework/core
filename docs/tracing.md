@@ -97,7 +97,12 @@ export const App = applicationOf({
 });
 ```
 
-`TracedDelivery` is `Delivery` with one more optional key, `trace`. A table made for `Delivery` needs the column first: add `trace`, a text column that takes null, then change the entity. An application that keeps `Delivery` works as before, with no link, and rows stored before the column link to nothing. An application written in `afora.json` keeps `Delivery`.
+`TracedDelivery` is `Delivery` with one more optional key, `trace`. A table made for `Delivery` needs the column first: a nullable text column named `trace`. **`app.migrate` does not add it** to a table that exists, so add it with a statement or a migration of your own (`ALTER TABLE delivery ADD COLUMN trace text`), and only then change the entity. An application that keeps `Delivery` works as before, with no link, and rows stored before the column link to nothing. An application written in `afora.json` keeps `Delivery`, and `afora extract` warns when it writes one that has `TracedDelivery` as such.
+
+**While two versions run.** In memory and on `@afora/dynamodb`, a process still on `Delivery` cannot read a row that `TracedDelivery` stored with its `trace`: the row [stays where it is](deliveries.md#running-them) and is logged as `delivery-unreadable`. `TracedDelivery` reads the rows of both. On SQL, `Delivery` does not read the column.
+
+- **To deploy:** on SQL, add the column, then deploy. Elsewhere, deploy `TracedDelivery` with no `trace` in the application, and turn the `trace` on once no process is on `Delivery`: with no trace, the rows are stored without the key. If the `trace` is on already, the old processes leave the new rows to the new ones.
+- **To go back to `Delivery`:** on SQL, deploy it, and drop the column, if you want to, once no process is on `TracedDelivery`. Elsewhere, first deploy `TracedDelivery` with no `trace`, wait until no row with the key is left, those that are done (kept for the `retention`) and dead included, then deploy `Delivery`.
 
 The identifier says nothing of the request: with `@afora/otel` it is the W3C `traceparent` of the span, and the span of the delivery has a link to it. Each attempt links to the same span.
 

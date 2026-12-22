@@ -59,8 +59,9 @@ interface KeptRequest extends Kept {
 	from: string | undefined;
 }
 
-/** A name for a line of a terminal: with no control character. */
-const lineOf = (name: string) => name.replace(/\p{Cc}/gu, "?");
+/** A name for a line of a terminal: with no control character, nor one that is not seen, reorders the text or breaks the line. */
+const lineOf = (name: string) =>
+	name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
 
 /** The outcome of `span`: `ok`, `skipped`, `running`, or `error` with what failed. */
 function outcomeOf({ status, attributes, ms }: RecentSpan): string {

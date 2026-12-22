@@ -49,8 +49,9 @@ export class Delivery extends entityOf(DeliveryFields, settings) {}
 
 /**
  * `Delivery` with one more key, `trace`: the span that stored it, which the
- * span of each attempt then links to. A table made for `Delivery` gets the
- * column from a migration; until then, keep `Delivery`. Register it in the
+ * span of each attempt then links to. A table made for `Delivery` needs the
+ * column before, from a statement of your own (`app.migrate` does not add it);
+ * until then, keep `Delivery`. Register it in the
  * place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
  * `entities: { Delivery: TracedDelivery }`.
  */

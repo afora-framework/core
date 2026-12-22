@@ -1154,6 +1154,18 @@ export async function main(
 				...(outputDir ? { outputDir } : {}),
 				...(Object.keys(imports).length > 0 ? { imports } : {}),
 			});
+			const { delivery, repositories, entities } = (
+				app as Parameters<typeof extractSpec>[0]
+			).describe();
+			const stored = repositories[delivery?.repository ?? ""]?.entity ?? "";
+			if (
+				spec.delivery &&
+				Object.hasOwn(entities[stored]?.fields ?? {}, "trace")
+			) {
+				warn(
+					"delivery: the application stores TracedDelivery, and the code generated from this spec stores Delivery, with no link between traces. Off SQL, Delivery does not read the rows that have a trace.",
+				);
+			}
 			say(JSON.stringify(spec, null, "\t"));
 			return 0;
 		}
