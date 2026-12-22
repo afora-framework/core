@@ -73,7 +73,8 @@ const BUDGET = {
 		// sequences enter the schema (#358, #359, #360, #353), then `catch` and
 		// `retry` (#361). Raised for beta 4: computed values (#609), the step
 		// `increment` (#605) and the `limits` of a use case (#276).
-		"afora://spec/schema": 21_800,
+		// Raised from 21_800 with `include` (#355), beside the limits of beta 4.
+		"afora://spec/schema": 22_100,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).

@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 634 exports.
+Tier: stable. 635 exports.
 
 ### Access
 
