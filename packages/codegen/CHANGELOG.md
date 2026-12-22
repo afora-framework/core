@@ -2,11 +2,13 @@
 
 ## Unreleased
 
+- `checkSpec` gives the note `owner_not_declared`: an operation that any authenticated caller can use on an entity with an owner, with nothing in the spec that compares the two (#271).
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - The action `patch` and the step `patch` are validated, generated and extracted back. An action an entity cannot have is `patch_unavailable`, and a key of `set` that is not a change key is `invalid_change_key` (#608).
 - The `change` step with `from`, `keys`, `clear` and `trim`, and `clear` in the one with `key` and `value`, are validated, generated and extracted back (#357).
 - A field takes `"clearable": true`, in the input of a use case: `null` is a value of it. It is `invalid_field` in a record, an entity or an environment. The clients made from contracts and the standalone validators read it; the generated `runtime.ts` of the validators has a few more lines (#418).
+- The generated `application.ts` refuses a use case class, named by `implementation.import`, that declares another `route`, `access`, `input`, `response`, `context` or `errors` than the spec. The code of a spec without one does not change (#603).
 - Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
 
 ## 27.2.0-beta.3 — 2026-12-22
