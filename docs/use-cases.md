@@ -851,7 +851,7 @@ A `change` with `from` and `keys` applies a partial update in one step: each key
 - A key that is absent or `undefined` in `from` keeps what the record has. Any other value goes through the property of the key, as `record.change[key](value)` does.
 - `clear: "null"` clears an optional key given `null`, as an input field made with [`clearableOf`](blueprints.md#a-key-that-null-clears) gives it. `clear: "empty"` clears it for `null` and for `""` too, as a form sends an emptied field. Without `clear`, both go to the property.
 - `trim: true` trims texts before they are compared and changed, so that spaces alone are empty.
-- An empty value for a required key is refused with the error of the record (`PropertyRequired`), and nothing of it is stored. That is not an error of the input: to answer a 400 at the key, give the input a field that refuses it, such as `ctx.optional.text`.
+- An empty value that the input gives for a required key is `InvalidUseCaseInput`, a 400 with an issue at the key of the input, and the record does not change. One that comes from elsewhere (a literal, a result, a computed value) is `PropertyRequired`, a 500: the steps are wrong, not the call. A value the property refuses for another reason is a 500 too, so give the input a field with the same rules.
 - `keys` holds change keys of the record, each once. A sensitive key is refused, as in the standard `update`: change it with `key` and `value`. A `clear` that reaches no optional key is refused at declaration when the record is known there, and when the step runs otherwise.
 
 `clear` works in the form with `key` and `value` too, for that key.

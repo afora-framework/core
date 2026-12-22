@@ -1,4 +1,5 @@
 import { fieldOf } from "../blueprint/callable";
+import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { recordFieldOf } from "../blueprint/record-field";
@@ -264,6 +265,13 @@ function sameField(
 	if (left === undefined || right === undefined) return false;
 	const [a, b] = [fieldOf(left), fieldOf(right)] as [unknown, unknown];
 	if (a === b) return true;
+	// One that takes `null` is not the optional field it is made of.
+	const [takes, other] = [clearedFieldOf(a), clearedFieldOf(b)];
+	if (takes !== undefined || other !== undefined) {
+		return (
+			takes !== undefined && other !== undefined && sameField(takes, other)
+		);
+	}
 	if (isProperty(a)) return isProperty(b) && sameProperty(a, b);
 	const record = recordFieldOf(a);
 	if (record !== undefined) {

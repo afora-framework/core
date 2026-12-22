@@ -32,7 +32,7 @@
 
 ### Changing part of an entity
 
-- A `change` step takes several keys from one object: `{ change: "$project", from: "$input", keys: ["name", "tagline"], clear: "empty", trim: true, as: "changed" }`. A key left out keeps its value. `clear: "null"` or `"empty"` clears an optional key, in the form with `key` and `value` too, and is refused at declaration on a required one. It runs on the interpreter and on the step engine, `strictSteps` checks the keys, and `afora.json` validates it, generates it and extracts it back (#357).
+- A `change` step takes several keys from one object: `{ change: "$project", from: "$input", keys: ["name", "tagline"], clear: "empty", trim: true, as: "changed" }`. A key left out keeps its value. `clear: "null"` or `"empty"` clears an optional key, in the form with `key` and `value` too, and is refused when it reaches only required keys. An input that empties a required key is a 400 at that key. It runs on the interpreter and on the step engine, `strictSteps` checks the keys, and `afora.json` validates it, generates it and extracts it back (#357).
 - `clearableOf(field)` is an optional field of an input that takes `null` too, `{ "type": "text", "clearable": true }` in `afora.json`. A record or an entity refuses it (#418).
 
 ### Limits
