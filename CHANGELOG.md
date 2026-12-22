@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### What behaves differently from beta 2
+
+- **The `default` of an enum fills the key in `create` and `register`.** In the input of these two standard use cases, a key whose enum declares a `default` is now optional, and the entity gets the default when the input leaves it out: a call that was a `400` succeeds. An optional enum with a `default` gets it too, where the key stayed absent. `before` and `after` see the input with the default in it. The input types, OpenAPI, the contracts and the generated clients say the same. The constructor of the entity, `update`, an enum without `default` and the `default` of any other property or of `.with()`, the demo value, do not change (#554). See [What follows the properties](docs/std-use-cases.md#the-use-cases).
+- **`afora.json` no longer takes a `default` for a given value** in the `context` of a job, and in the input of a schedule or of an `enqueue` step whose use case is written in the spec. Such a required key is `missing_job_context`, `missing_schedule_input` or `invalid_step` when nothing gives it, as the call would fail without it (#554).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The second beta of 27.2. Work can run later: as a job on a queue, on a schedule, or when an event is raised. A client can repeat a call with an idempotency key, and say with `If-Match` which version its change expects. Access can be checked per tenant, an output can refuse any operation that has no `access`, steps can run on the step engine `@esteira/core`, and the HTTP contract of a brief compiles into a draft of `afora.json`. Jobs, schedules, subscriptions, idempotency and the step engine are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 or on beta 1 do not have to change; what behaves differently comes first, starting with the shorter default answers of the MCP tools.

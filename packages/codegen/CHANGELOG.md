@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The `default` of an enum makes its key optional in the input of the generated `create` and `register` (#554).
+- A required key with a `default` that nothing gives is told in the `context` of a job, the input of a schedule and that of an `enqueue` step (#554).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

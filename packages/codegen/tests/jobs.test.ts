@@ -212,6 +212,16 @@ describe("jobs: validation", () => {
 			"sensitive_job_input@jobs.sendReceipt.run",
 		],
 		[
+			"a required context key with a default nobody gives (#554)",
+			(c) => {
+				c.commands.Billing.context.fields.locale = {
+					type: "string",
+					with: { default: "en" },
+				};
+			},
+			"missing_job_context@jobs.chargeOrder.context",
+		],
+		[
 			"a required context key nobody gives",
 			(c) => delete c.jobs.chargeOrder.context.actor,
 			"missing_job_context@jobs.chargeOrder.context",

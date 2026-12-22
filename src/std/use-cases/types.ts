@@ -513,8 +513,13 @@ type VersionKey<Repository> =
 		? "version" | ScopeKeyOf<Repository>
 		: ScopeKeyOf<Repository>;
 
-/** The input of `create`: the keys of the entity, an entity it holds by `<key>Id`. */
-type CreateInput<Repository, Options> = {
+/** An enum declared with `default`: optional in the input of `create`. */
+type Defaulted = {
+	readonly type: { readonly inputDefault: string | number };
+};
+
+/** The input of `create`: the keys of the entity, an entity it holds by `<key>Id`, an enum with a default optional. The hooks see it filled, with `Filled` as `never`. */
+type CreateInput<Repository, Options, Filled = Defaulted> = {
 	readonly [Key in KeyOf<Repository> as Key extends "id"
 		? NaturalIdKey<Repository>
 		: Key extends LeftOut<Options> | VersionKey<Repository>
@@ -525,7 +530,9 @@ type CreateInput<Repository, Options> = {
 					? never
 					: Key]: Props<Repository>[Key] extends AnyRepositoryEntity
 		? FieldAt<PropertiesOf<Props<Repository>[Key]>, "id">
-		: Props<Repository>[Key];
+		: Props<Repository>[Key] extends Filled
+			? Optional<Props<Repository>[Key]>
+			: Props<Repository>[Key];
 };
 
 type ChangeKey<Repository> =
@@ -610,7 +617,7 @@ export type CreateMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			CreateInput<Repository, Shape<Omitted, Values, Owner>>,
+			CreateInput<Repository, Shape<Omitted, Values, Owner>, never>,
 			Omitted,
 			Values,
 			Owner,
@@ -890,7 +897,7 @@ export type RegisterMaker = <
 	options?: Options &
 		Hookable<
 			Repository,
-			CreateInput<Repository, Shape<Omitted, Values, Owner>>,
+			CreateInput<Repository, Shape<Omitted, Values, Owner>, never>,
 			Omitted,
 			Values,
 			Owner,

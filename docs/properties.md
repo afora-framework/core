@@ -88,6 +88,8 @@ const Post = blueprintOf((ctx) => ({
 }));
 ```
 
+The `default` given to `enumOf` is also a value for the entity: the standard [`create` and `register`](std-use-cases.md#the-use-cases) take such a key as optional, and the entity gets the default when the input leaves it out. Nothing else fills it: the constructor of an entity or a record, `update` and the input of a use case written by hand ask for the key as before. The `default` of any other property, and the one given to `.with()`, an enum's included, is only its demo value.
+
 ## Unions
 
 A property can hold one of several shapes: give it a union as its schema. When the shapes are objects with properties of their own (to trim, to mask, to report by key), use a [variant field](blueprints.md#one-of-several-blueprints) instead, whose variants are blueprints.

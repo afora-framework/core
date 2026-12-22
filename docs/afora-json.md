@@ -164,6 +164,8 @@ They are generated as `.with({ fill, renamedFrom })` and the options of `entityO
 
 ## Variant fields
 
+**The default of an enum.** `{ "enum": ["draft", "published"], "default": "draft" }`, on a field or in `properties`, makes the key optional in the input of the standard `create` and `register`, and the entity gets `"draft"` when the input leaves it out. An enum without `default` is required. `update`, and the `input` and `context` of a use case written in the spec, do not use it. `with.default`, of any type, is only the demo value.
+
 A field that holds one of several objects, told apart by the value of one key ([`variantOf`](blueprints.md#one-of-several-blueprints)), is `{ "variant": { "key", "of" } }`, next to the `type`, `enum` and `fields` forms. `of` maps the value of the key to each variant: the name of a declared blueprint, record or entity, or a blueprint declared in place (`{ "fields": {...} }`). `optional` and `list` apply as to the other forms; `with`, `fill` and `renamedFrom` do not.
 
 ```json
