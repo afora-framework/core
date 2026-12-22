@@ -7,7 +7,6 @@ import {
 	applicationOf,
 	blueprintOf,
 	entityOf,
-	type RepositoryUniqueViolation,
 	repositoryOf,
 } from "@afora/core";
 import { schemaLockOf } from "@afora/core/adapters";
@@ -643,7 +642,7 @@ describe("the 63 bytes Postgres keeps of a name", () => {
 		const { Agreements } = app.repositories;
 		await Agreements.create({ [One]: "a", [Two]: "a" });
 		const error = await Agreements.create({ [One]: "b", [Two]: "a" }).catch(
-			(thrown: RepositoryUniqueViolation) => thrown,
+			(thrown: Any) => thrown,
 		);
 		expect(error.details.key).toBe(Two);
 
