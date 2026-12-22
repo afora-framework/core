@@ -289,7 +289,7 @@ One table serves every entity. It has two columns, `counter` (`text`, the primar
 - What it does after it does hold one: a use case that reads, then calls a service, then writes keeps its connection during the call. Call the service first when you can.
 - A nested one makes its savepoint at its own first query.
 - A database that cannot be reached is an error of the first query. When the connection is lost, the call rejects and nothing is stored, also when the work caught the error.
-- An operation that the work started and did not wait for ends before the commit.
+- An operation that the work started and did not wait for ends before the commit. A nested one still open by then is rejected and rolled back.
 
 The provider sets no isolation level: a transaction runs at the default of the database. On a synchronous SQLite driver transactions run one at a time, so a use case that reads and then writes on what it read (seats sold against a capacity) cannot interleave with another call. On Postgres (read committed) and MySQL (repeatable read) two transactions can read the same count and both write, so a limit there needs a unique key (one row per seat) or a use case written in code. An asynchronous SQLite driver (libsql) goes through `db.transaction`, and the provider does not run its transactions one at a time, so a limit there is held the same way.
 

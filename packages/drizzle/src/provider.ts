@@ -41,6 +41,12 @@ import { driverFailure, shielded } from "./driver-error";
 import { lazyTransactions, type Transaction } from "./lazy-transaction";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
+import {
+	hasEnded,
+	type OpenNested,
+	openNested,
+	runNested,
+} from "./open-nested";
 import { scopeOfTable } from "./scope-registry";
 import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
 
@@ -1348,8 +1354,7 @@ function leave(lane: Lane): void {
 }
 
 const assertAlive = (alive: () => boolean): void => {
-	if (!alive())
-		invalid("The transaction has ended; its provider cannot be used.");
+	if (!alive()) throw hasEnded();
 };
 
 /** Runs the operations of a scope of `lane`, which fail once `alive()` is false. */
@@ -1402,10 +1407,15 @@ let savepoints = 0;
 function nestedTransactions(
 	settings: Settings,
 	exec: Executor,
-	outer?: { readonly lane: Lane; readonly alive: () => boolean },
+	outer?: {
+		readonly lane: Lane;
+		readonly alive: () => boolean;
+		readonly nested: OpenNested;
+	},
 ): Transaction {
-	return async <Result>(
+	const transact = async <Result>(
 		run: (provider: IRepositoryProvider) => Promise<Result>,
+		stopped: Promise<never>,
 	) => {
 		// What `run` threw passes as it is; a failure of the driver (to begin,
 		// commit or roll back) leaves without the SQL or its parameters.
@@ -1426,13 +1436,21 @@ function nestedTransactions(
 			return (await exec.transaction(async (tx: Executor) => {
 				left();
 				let alive = true;
+				const nested = openNested();
 				try {
-					return await run(scoped(settings, tx, lane, () => alive));
+					// The one around may have ended while this one began.
+					if (outer) assertAlive(outer.alive);
+					return await Promise.race([
+						run(scoped(settings, tx, lane, () => alive, nested)),
+						stopped,
+					]);
 				} catch (error) {
 					failure = { error };
 					throw error;
 				} finally {
 					alive = false;
+					// One nested that nobody waited for rolls back before this one ends.
+					await nested.end(hasEnded());
 					// An insert holding its savepoint ends before the transaction does.
 					await enter(lane);
 					entered = true;
@@ -1445,6 +1463,7 @@ function nestedTransactions(
 			left();
 		}
 	};
+	return (run) => runNested(outer?.nested, (stopped) => transact(run, stopped));
 }
 
 function scoped(
@@ -1452,11 +1471,12 @@ function scoped(
 	tx: Executor,
 	lane: Lane,
 	alive: () => boolean,
+	nested: OpenNested,
 ): IRepositoryProvider {
 	return providerOver(settings, tx, {
 		guard: whileAlive(lane, alive),
 		alone: aloneIn(lane, alive),
-		transaction: nestedTransactions(settings, tx, { lane, alive }),
+		transaction: nestedTransactions(settings, tx, { lane, alive, nested }),
 	});
 }
 
