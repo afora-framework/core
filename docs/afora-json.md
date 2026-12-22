@@ -766,7 +766,7 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 	"errors": ["EventNotFound", "EventSoldOut"],
 	"implementation": {
 		"steps": [
-			{ "find": "events.findById", "args": ["$input.eventId"], "as": "event" },
+			{ "find": "events.findById", "args": ["$input.eventId"], "lock": true, "as": "event" },
 			{ "ensure": "exists", "value": "$event", "error": "EventNotFound" },
 			{ "find": "tickets.count", "args": [{ "where": { "event": "$input.eventId" } }], "as": "sold" },
 			{ "ensure": "lessThan", "value": "$sold", "other": "$event.capacity", "error": "EventSoldOut" },
@@ -778,7 +778,7 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 }
 ```
 
-`lessThan` keeps refusing once the count has passed the limit (5 sold of 3), where `notEquals` would let the sale through. Both sides must be finite numbers or both `Date`s (compared by time); anything else throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. The guard reads and then writes, so two concurrent calls can both read 2 of 3: the command that holds it sets `transaction: true`, on Postgres the `find` of the event also takes `"lock": true`, so the second call waits for the first, and on MySQL or libsql a unique key holds the limit (see [Lock a row](repositories.md#lock-a-row)).
+`lessThan` keeps refusing once the count has passed the limit (5 sold of 3), where `notEquals` would let the sale through. Both sides must be finite numbers or both `Date`s (compared by time); anything else throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. The guard reads and then writes, so two concurrent calls can both read 2 of 3: the command that holds it sets `transaction: true`, on Postgres the `"lock": true` of the event makes the second call wait for the first, and on MySQL or libsql a unique key holds the limit (see [Lock a row](repositories.md#lock-a-row)).
 
 `"lock": true` goes on a `find` of `findById` or `findBy<Key>`: any other action, and any other value, is `invalid_lock`. A command without `"transaction": true` that may reach one, itself or through a `call`, and a job that runs such a use case by its name, are `lock_without_transaction`. A derived command that holds one gets the transaction on every provider. A provider that cannot lock (DynamoDB, libsql) is told when the code runs.
 
