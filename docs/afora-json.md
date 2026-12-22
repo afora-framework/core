@@ -162,6 +162,8 @@ An entity takes `schemaVersion`, `previousNames` and `upgrade` (each step an imp
 
 They are generated as `.with({ fill, renamedFrom })` and the options of `entityOf`, and extracted back (`entities.<Name>.upgrade.<n>` in `imports` for a step). `afora-codegen schema lock src/app.ts#App [--out afora.lock.json]` writes the [schema lock](schema-evolution.md#the-lock), and `afora-codegen schema check src/app.ts#App [--lock afora.lock.json]` fails in CI when the lock is stale, a change lacks its declaration or a version was not bumped, printing an `upgrade` stub for each missing step.
 
+**The default of an enum.** `{ "enum": ["draft", "published"], "default": "draft" }`, on a field or in `properties`, makes the key optional in the input of the standard `create` and `register`, and the entity gets `"draft"` when the input leaves it out. An enum without `default` is required. `update`, and the `input` and `context` of a use case written in the spec, do not use it. An enum inside a nested blueprint or a list is not filled, and a key that is a parameter of the route's path stays required. `with.default`, of any type, is only the demo value.
+
 ## Variant fields
 
 A field that holds one of several objects, told apart by the value of one key ([`variantOf`](blueprints.md#one-of-several-blueprints)), is `{ "variant": { "key", "of" } }`, next to the `type`, `enum` and `fields` forms. `of` maps the value of the key to each variant: the name of a declared blueprint, record or entity, or a blueprint declared in place (`{ "fields": {...} }`). `optional` and `list` apply as to the other forms; `with`, `fill` and `renamedFrom` do not.
