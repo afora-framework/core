@@ -90,6 +90,7 @@ A read through a declared index queries its GSI instead of the partition (see [I
 - `scopes`: a repository can declare a `scope`, which keeps its tenants apart. See [Tenants](#tenants).
 - `sequences`: `create` assigns the numbers of a `ctx.sequence`. See [Sequences](#sequences).
 - `transactions` is **not** a capability: DynamoDB writes up to 100 items at once, without reads in between, so `commandOf({ transaction: true })` cannot run on it.
+- `groups` is **not** a capability: the children of many parents are a query for each here, so a read with [`include`](../../docs/repositories.md#include) throws `InvalidRepositoryDeclaration`, and a step with it is refused when the application is declared or starts. Read the children with a query of their own, over an index that starts with the key of the parent.
 - `generatedIds` is **not** a capability: DynamoDB has no auto-increment, so an entity declared with `Serial` ids cannot be created through it (`repositoryOf` with `create` throws `UnsupportedIdentity`). Use UUIDs (the default), `Uuid` or a natural `Key`.
 
 ## Tenants

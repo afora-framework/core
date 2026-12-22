@@ -22,7 +22,8 @@ import type {
 } from "./types/schema.interface";
 
 /**
- * The provider of `inMemoryProvider`: it runs transactions, reads by cursor,
+ * The provider of `inMemoryProvider`: it runs transactions, reads by cursor
+ * and by group,
  * honors expected versions, increments atomically, leaves expired records
  * out, assigns `Serial` ids and the numbers of sequences, and keeps the
  * tenants of scoped repositories apart.
@@ -41,6 +42,7 @@ export type InMemoryProvider = IRepositoryProvider & {
 	readonly capabilities: {
 		readonly transactions: true;
 		readonly keyset: true;
+		readonly groups: true;
 		readonly versioning: true;
 		readonly atomic: true;
 		readonly expiry: true;
@@ -217,6 +219,7 @@ function scopeOf(initial: Store, root: boolean, counters: Counters) {
 		capabilities: Object.freeze({
 			transactions: true,
 			keyset: true,
+			groups: true,
 			versioning: true,
 			atomic: true,
 			patch: true,

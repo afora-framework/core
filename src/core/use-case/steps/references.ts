@@ -1,3 +1,4 @@
+import { isView } from "../../view/view";
 import type { StepExpression } from "./types/expression.interface";
 
 /** The names a step cannot bind with `as`: they are roots or escapes of values. */
@@ -186,6 +187,8 @@ export function resolveValue(
 
 /** A copy of the data in `value`, frozen; classes and functions are kept as they are. */
 export function freezeData<Value>(value: Value): Value {
+	// A view, frozen already, is known by what it is.
+	if (isView(value)) return value;
 	if (Array.isArray(value)) {
 		return Object.freeze(value.map(freezeData)) as Value;
 	}

@@ -143,6 +143,14 @@ describe("Property.with", () => {
 		);
 	});
 
+	test("pads and cuts by character, never leaving a lone surrogate (#381)", () => {
+		const Emoji = StringProperty.with({ default: "😀😀😀" });
+		expect(Emoji.with({ max: 2 }).demo().value).toBe("😀😀");
+		expect(Emoji.with({ min: 5 }).demo().value).toBe("😀😀😀😀😀");
+		const Mixed = StringProperty.with({ default: "a😀" });
+		expect(Mixed.with({ min: 5 }).demo().value).toBe("a😀a😀a");
+	});
+
 	test("an inherited demo value is replaced by the first valid example (#381)", () => {
 		expect(Integer.with({ min: 1, examples: [0, 7, 9] }).demo().value).toBe(7);
 		expect(

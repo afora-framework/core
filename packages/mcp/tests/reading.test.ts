@@ -161,9 +161,9 @@ describe("afora_schema answers an outline (#466)", () => {
 				]).toEqual([kind, key, true]);
 			}
 		}
-		// Raised from 1_500: `access.tenant` (#363), `idempotent` and `versioned` (#371) and enqueue (#486), then for expressions (#358), cases (#359), each (#360), catch and retry (#361), computed values (#609), increment (#605), `limits` (#276), lock (#606), the change of several keys (#357), patch (#608), try (#607) and service (#356).
+		// Raised from 1_500: `access.tenant` (#363), `idempotent` and `versioned` (#371) and enqueue (#486), then for expressions (#358), cases (#359), each (#360), catch and retry (#361), computed values (#609), increment (#605), `limits` (#276), lock (#606), the change of several keys (#357), patch (#608), `include` (#355), try (#607) and service (#356).
 		expect(await tokensOf("afora_schema", { kind: "useCase" })).toBeLessThan(
-			2_380,
+			2_390,
 		);
 		// Raised from 825 with `clearable` (#418), which every field holds.
 		expect(await tokensOf("afora_schema", { kind: "entity" })).toBeLessThan(

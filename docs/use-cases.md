@@ -150,6 +150,68 @@ const articles = await new RecentArticles({ limit: 10 }).execute();
 
 The list validates the array and each item, with its bounds (`minItems`, `maxItems`); an invalid item is an `InvalidUseCaseResponse` whose issue paths start with the index (`[1, "title"]`, read `"1.title"` in the message). Its items may be blueprints, records, entities or properties, and the events of the entities in it are collected as for any response. The array is frozen and typed read-only: `UseCaseResponse<typeof RecentArticles>`, a dependency function and the `execute` of a steps use case give `readonly { slug: string; title: string }[]` (an override of `execute` keeps the type it returns). HTTP outputs send the array as the JSON body, OpenAPI documents it as `type: array` with the items, and the MCP and WebSocket sinks send it as is. A list has no keys, so `route.setCookie` is rejected with it at declaration; respond with a blueprint (`{ items, token }`) to set a cookie or to add paging later. The response must not be optional.
 
+## A view as the response
+
+Experimental. A **view** says once what a response shows of an entity, a record or a blueprint. `viewOf(Source, fields)` gives a blueprint, so the view is the `response` of a use case, or a field of one, and the contract, the OpenAPI document and the client have the same type without writing it again. `present` makes the view of a value or of a list.
+
+```ts
+import { blueprintOf, entityOf, viewOf } from "@afora/core";
+
+class Author extends entityOf(blueprintOf((ctx) => ({ name: ctx.text }))) {}
+class Post extends entityOf(
+	blueprintOf((ctx) => ({
+		title: ctx.text,
+		tags: ctx.listOf(ctx.string),
+		author: Author,
+	})),
+) {}
+
+const AuthorView = viewOf(Author, { id: "$.id", name: "$.name" });
+const PostView = viewOf(Post, {
+	id: "$.id",
+	title: "$.title",
+	firstTag: "$.tags.0",
+	author: { view: AuthorView, of: "$.author" },
+	summary: {
+		run: "summary",
+		args: ["$.title", "$.author.name"],
+		params: blueprintOf((ctx) => ({ title: ctx.text, name: ctx.text })),
+		fn: (title: string, name: string) => `${title}, by ${name}`,
+		returns: blueprintOf((ctx) => ({ summary: ctx.string })).properties.summary,
+	},
+});
+
+const author = new Author({ name: "Ana" });
+const post = new Post({ title: "Hi", tags: [], author });
+PostView.present(post); // { id, title: "Hi", author: { id, name: "Ana" }, summary: "Hi, by Ana" }
+PostView.present([post]); // a list of those
+```
+
+| Field                                  | What it gives                                                                                                           |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `"$.author.name"`                      | The value at a path of the source, through its blueprints, records, entities and lists (`$.tags.0`). `"$"` is the source. |
+| `{ view, of }`                         | Another view, of the value at `of`, or of each item when it is a list. The view is of the class the path holds.        |
+| `{ run, fn, args, params, returns }`   | What `fn` gives for `args`: paths, or JSON values. `params` checks them first, and `returns` is the field of the answer. |
+
+- The values are those of `toJSON`: a date is its text. A field is optional when something on its path may be missing: an optional key, or an item of a list.
+- What is sensitive in the source is masked in the view, whatever the path, and is never given to `fn`, alone or inside a value: such an argument is refused.
+- `fn` answers at once. A view reads nothing: load what it shows before, with the [relations](repositories.md) of a repository or an [`include`](repositories.md#include).
+- For the result of a read with `include`, name the children: `viewOf(Project, { name: "$.entity.name", languages: { view: LanguageView, of: "$.languages" } }, { include: { languages: Language } })`, or `{ count: true }` for a number. The paths then start at `$.entity` and at the name of each include.
+- A path the source lacks is an error of TypeScript, and an `InvalidViewDeclaration` that names the field when the module loads. `present` throws `InvalidViewValue` for a value of another class.
+- In an application, list the views among its `blueprints`: `describe()` gives each with what it is of and its fields.
+
+In [steps](#steps), a `return` makes the view, as its whole value or in one of its fields:
+
+<!-- docs:code skip: two steps of a steps array, shown alone -->
+```ts
+{ find: "posts.findMany", as: "posts" },
+{ return: { total: "$total", items: { view: PostView, of: "$posts" } } },
+```
+
+With `strictSteps`, TypeScript checks that `of` is what the view takes, or a list of it, and that the response takes what the view gives.
+
+These views are data. The view hosts of [`@afora/mvc`](views.md), which put a screen together from a contract, are another thing: a screen may well show what one of these views gives.
+
 ## Routes
 
 A use case can say where it is served over HTTP, next to its input, instead of in the options of a sink:
@@ -643,7 +705,7 @@ class HashOnly extends useCaseOf({
 
 | Step                                                   | Does                                                                                                                                                                               | Result (`as`) |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `{ find: "<repo>.<action>", args?, lock?, as? }`       | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count` (not `forEachPage`); with `lock: true`, on `findBy*` only, it [holds the row](repositories.md#lock-a-row)                                                               | its result    |
+| `{ find: "<repo>.<action>", args?, include?, lock?, as? }`       | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count` (not `forEachPage`); with `lock: true`, on `findBy*` only, it [holds the row](repositories.md#lock-a-row); `include` loads [children](#children-with-a-find) with what it finds (experimental)                                                               | its result    |
 | `{ ensure, value, other?, error, details? }`           | `ensure` is `exists`, `absent`, `true`, `false`, `equals`, `notEquals` (structural equality as in queries), `lessThan`, `atMost`, `atLeast` or `greaterThan` (order; see below), or `holds` (a [scope of the caller](#a-scope-of-the-caller)); the six comparisons require `other`, the rest refuse it; on failure throws `new error({ source, details })` | none          |
 | `{ ensure: <expression>, error, details? }`            | throws the same way unless the [expression](#expressions) is `true` (experimental)                                                                                                 | none          |
 | `{ build: Class, values, as }`                         | `new Class(values)`, a record or entity                                                                                                                                            | the instance  |
@@ -678,6 +740,29 @@ The check alone does not stop two concurrent calls from reading the same count; 
 **The delivery.** In a use case run by a [job](jobs.md), `$delivery.id` and `$delivery.attempt` are those of the delivery. They are `undefined` when the use case was called in another way, so ensure one `exists` before a step that requires it. An earlier step that binds `as: "delivery"` takes the name.
 
 `useCaseOf` validates the steps at declaration and throws `InvalidUseCaseStep` (`UseCase` layer, `details: { index, reason, code, pointer? }`) for an unknown or malformed step, a bad or repeated `as`, a reference to an unbound name, a `$context` without a declared context, a path of `$input` or `$context` the blueprint lacks at any depth (`$input.address.zipp`, `$input.tags.first`, `$input.name.length` below a string; a list has its indices and its `length`, a number, as in `$input.tags.length`; below a key of a record that its blueprint lacks but its class has, such as a getter, the path is not followed), an unknown repository, action, use case or environment, a `find` of a write action, a `build` that is not a record class, an `ensure.error` or a class of a `catch` missing from `errors`, a `retry` out of its bounds, a `change.key` that is not a change key of the class `build` made, and a missing, repeated or misplaced `return`. For a step inside a list of `cases`, or a part of an expression, `pointer` says where it is from the step at `index`. A `change` or `invoke` on something that is not a record, or on a member it lacks, throws `InvalidUseCaseStep` with the `index` while the steps run. In an application, the classes of `build`, `ensure.error` and `catch` must be registered (`UnregisteredApplicationReference`); `describe()` gives `implementation: { kind: "steps", steps }` with them by name (`"User"`, `"UserAlreadyExists"`, or `{ core: "RepositoryUniqueViolation" }` for an exported exception) and `run.fn` as `{ kind: "opaque" }` (its `params` by their fields, as the `input` of a use case). A subclass that overrides `execute` is hand-written, so it is `{ kind: "opaque" }`.
+
+#### Children with a find
+
+Experimental. `include` loads the children of each entity a `find` gives, or their number, with one query for each include:
+
+<!-- docs:code skip: two steps of a steps array, shown alone -->
+```ts
+{
+	find: "projects.findById",
+	args: ["$input.id"],
+	include: {
+		languages: { orderBy: [{ key: "code" }], limit: 20 },
+		versions: { count: true },
+	},
+	as: "project",
+},
+{ return: { name: "$project.entity.name", languages: "$project.languages", versions: "$project.versions" } },
+```
+
+- Each key is a repository in `dependencies` whose `parents` name the repository read, so `describe()` and the graph show what the use case reads. An include that is not one, or a relation no `parents` declares, is an `InvalidUseCaseStep` (`invalid_include`) when the use case is declared.
+- `as` is `{ entity, languages, versions }`, or a list of those for a read that gives a list (in `items` for `findPage` and `findCursor`). With `strictSteps`, TypeScript knows both.
+- The options are `where`, `orderBy`, `limit` (per entity), `count` and `by`, whose values take references. What each does, and what the provider needs, is in [Include](repositories.md#include).
+- A repository is included once in a step: for its children and their number, use two steps.
 
 #### A scope of the caller
 

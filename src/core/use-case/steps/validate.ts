@@ -26,6 +26,7 @@ import type { AnyExceptionClass } from "../use-case";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./attempts";
 import { changeShapeOf, changesFrom, checkChangeKeys } from "./change";
 import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
+import { includeProblem } from "./includes";
 import { isStepOf } from "./kind";
 import type { StepPosition } from "./list";
 import { lockRefusal, locksInArgs } from "./locks";
@@ -40,6 +41,7 @@ import {
 	RESERVED_NAMES,
 	walkValue,
 } from "./references";
+import { withoutViews } from "./views";
 
 /** What `validateSteps` needs to know of the use case being declared. */
 export interface StepsDeclaration {
@@ -68,7 +70,7 @@ const CALLING = new Set<string>([
 /** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING` `catch` and `retry`. */
 const SHAPES = {
 	patch: PATCH_SHAPE,
-	find: { required: ["find"], optional: ["args", "lock", "as"] },
+	find: { required: ["find"], optional: ["args", "include", "lock", "as"] },
 	ensure: {
 		required: ["ensure", "value", "error"],
 		optional: ["other", "details"],
@@ -961,6 +963,11 @@ export function validateSteps(
 					}
 					repositoryOf(at, repository, action as string);
 					checkArgs(at, record.args);
+					if (record.include !== undefined) {
+						const wrong = includeProblem(record, declaration.dependencies);
+						if (wrong) fail(at, wrong.code, wrong.reason, wrong.path);
+						checkValue(at, record.include, "include");
+					}
 					if (record.lock !== undefined) {
 						const refused = lockRefusal(
 							record,
@@ -1217,7 +1224,13 @@ export function validateSteps(
 					break;
 				}
 				case "return": {
-					checkValue(at, record.return, "return");
+					checkValue(
+						at,
+						withoutViews(record.return, (reason, path) =>
+							fail(at, "invalid_view", reason, ["return", ...path]),
+						),
+						"return",
+					);
 					if (record.when !== undefined) break;
 					returned = true;
 					if (index !== list.length - 1) {

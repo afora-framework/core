@@ -44,7 +44,7 @@ const QUERY_OPTIONS = [
 
 /** Validates query structure and optionally normalizes domain values for storage. */
 export function prepareQuery(
-	context: RepositoryContext,
+	context: Pick<RepositoryContext, "entity" | "name">,
 	input: unknown = {},
 	map: (key: string, value: unknown) => unknown = (_key, value) => value,
 	options: readonly string[] = QUERY_OPTIONS,
@@ -269,6 +269,22 @@ function rowsAfter(
 	return rows.filter((row) => compareRows(orders, row, position) > 0);
 }
 
+/** The rows of `group` of a query: the first ones of each value of its key, or how many there are. */
+function groupRows(
+	rows: readonly RepositoryData[],
+	{ key, limit, count }: NonNullable<ProviderQuery["group"]>,
+): RepositoryData[] {
+	const seen = new Map<unknown, number>();
+	const first = rows.filter((row) => {
+		const held = seen.get(row[key]) ?? 0;
+		seen.set(row[key], held + 1);
+		return limit === undefined || held < limit;
+	});
+	return count === true
+		? [...seen].map(([group, count]) => ({ group, count }))
+		: first;
+}
+
 /** The rows of `query` after ordering, `after`, offset and limit. */
 export function selectRows(
 	rows: Iterable<RepositoryData>,
@@ -284,6 +300,7 @@ export function selectRows(
 		query.after === undefined
 			? ordered
 			: rowsAfter(ordered, query.orderBy ?? [], query.after);
+	if (query.group !== undefined) return groupRows(matched, query.group);
 	const start = query.offset ?? 0;
 	return matched.slice(
 		start,

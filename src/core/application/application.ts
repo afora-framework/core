@@ -137,14 +137,17 @@ import {
 	type ServiceFactory,
 } from "../use-case/service";
 import { describeSteps } from "../use-case/steps/describe";
+import { boundIncludeRefusal, includesOf } from "../use-case/steps/includes";
 import { locksOf } from "../use-case/steps/locks";
 import { everyStep, exceptionsOf } from "../use-case/steps/nested";
 import { interpretedStepsOf } from "../use-case/steps/run";
+import { viewsIn } from "../use-case/steps/views";
 import {
 	type AnyUseCaseClass,
 	isUseCaseClass,
 	markBoundUseCase,
 } from "../use-case/use-case";
+import { viewDefinitionOf } from "../view/view";
 import { applicationDeliveriesOf, withoutDeliveries } from "./deliveries";
 import {
 	ApplicationAlreadyStarted,
@@ -199,6 +202,7 @@ import {
 import { schemaLockOf, schemaLockProblemsOf } from "./schema";
 import {
 	checkCapabilities,
+	checkIncludes,
 	checkLocks,
 	checkTransactions,
 	deferredEnvironments,
@@ -240,12 +244,14 @@ import type {
 	ProviderReference,
 	RecordDescription,
 	UseCaseDescription,
+	ViewDescription,
 } from "./types/application.interface";
 import type { JobCollection, JobHandles } from "./types/jobs.interface";
 import type {
 	ScheduleCollection,
 	ScheduleHandles,
 } from "./types/schedules.interface";
+import { unregisteredInView, viewDescriptionOf } from "./views";
 
 const KEYS = [
 	"properties",
@@ -928,6 +934,41 @@ function validate(source: string, registry: Registry): void {
 	}
 }
 
+/** Checks that what each view is made of is registered: what describes it, by name. */
+function validateViews(source: string, registry: Registry): void {
+	const registered = new Set<object>(
+		(["blueprints", "records", "entities"] as const).flatMap((collection) =>
+			[...registry[collection].values()].map((entry) => entry.key),
+		),
+	);
+	for (const entry of registry.blueprints.values()) {
+		const definition = viewDefinitionOf(entry.value);
+		const missing = definition && unregisteredInView(definition, registered);
+		if (missing === undefined) continue;
+		throw new UnregisteredApplicationReference({
+			source,
+			details: { holder: `view "${entry.name}"`, reference: missing },
+		});
+	}
+}
+
+/** `{ view }` for the blueprint of a view, else nothing. */
+function describedView(
+	blueprint: unknown,
+	scope: Scope,
+): { readonly view?: ViewDescription } {
+	const view = viewDescriptionOf(blueprint, {
+		nameOf: (key) =>
+			(scope.entities.get(key) ??
+				scope.records.get(key) ??
+				scope.blueprints.get(key)) as string,
+		field: (field) => fieldDescriptionOf(field, scope),
+		fields: (params) =>
+			fieldsDescriptionOf((params as AnyBlueprint).properties, scope),
+	});
+	return view === undefined ? {} : { view };
+}
+
 /** Checks that every environment of every command is registered (its use cases are registered with it). */
 function validateCommands(source: string, registry: Registry): void {
 	const environments = new Set(
@@ -1005,6 +1046,7 @@ function validateUseCases(
 	const repositories = known("repositories");
 	const environments = known("environments");
 	const exceptions = known("exceptions");
+	const blueprints = known("blueprints");
 	for (const entry of registry.useCases.values()) {
 		const UseCase = entry.value as AnyUseCaseClass;
 		for (const [key, dependency] of Object.entries(UseCase.dependencies)) {
@@ -1080,6 +1122,13 @@ function validateUseCases(
 						holder,
 						reference: `${isEntityClass(step.build) ? "entity" : "record"} "${recordNameOf(step.build as object)}"`,
 					},
+				});
+			}
+			for (const view of viewsIn(step.return)) {
+				if (blueprints.has(view.properties)) continue;
+				throw new UnregisteredApplicationReference({
+					source,
+					details: { holder, reference: "a view, in blueprints" },
 				});
 			}
 			for (const Thrown of exceptionsOf(
@@ -1426,6 +1475,7 @@ function describeRegistry(
 								(blueprint as AnyBlueprint).properties,
 								scope,
 							),
+						view: (view) => scope.blueprints.get(view.properties) as string,
 					}),
 				} as const);
 	};
@@ -1605,6 +1655,7 @@ function describeRegistry(
 				(entry.value as AnyBlueprint).properties,
 				scope,
 			),
+			...describedView(entry.value, scope),
 		})),
 		records: each("records", (entry) => recordDescriptionOf(entry, scope)),
 		entities: each("entities", (entry) => recordDescriptionOf(entry, scope)),
@@ -1949,6 +2000,7 @@ export function applicationOf<
 	const hasServices = Object.keys(services).length > 0;
 	validateUseCases(name, registry, services);
 	validateCommands(name, registry);
+	validateViews(name, registry);
 	validateOutputs(name, registry);
 
 	// The providers of `providersOf`, by key: those of the extended
@@ -2480,6 +2532,10 @@ export function applicationOf<
 		boundUseCaseOf.set(entry.value, bound);
 		useCases[entry.name] = bound;
 	}
+	const refusedInclude = boundIncludeRefusal(
+		Object.values(useCases) as AnyUseCaseClass[],
+	);
+	if (refusedInclude !== undefined) invalid(name, refusedInclude);
 
 	// With a provider a command is rebuilt over the bound use cases, with the
 	// same settings, and its transaction check runs now, on the bound providers.
@@ -2668,6 +2724,13 @@ export function applicationOf<
 							commandTransactionProvider(command as object) === instance,
 					)
 					.map(([key]) => key),
+			);
+			checkIncludes(
+				name,
+				made,
+				includesOf(Object.values(useCases) as AnyUseCaseClass[]).filter(
+					({ repository }) => repository.provider === instance,
+				),
 			);
 			checkLocks(
 				name,
