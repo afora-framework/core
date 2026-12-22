@@ -3,6 +3,7 @@ import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
 import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
 import { isDeclaredException } from "../../core/exception/exception";
+import { hasPlugin } from "../../core/record/plugin";
 import { assertVersion } from "../../core/repository/current";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
 import { isPlain } from "../../core/use-case/steps/references";
@@ -73,6 +74,33 @@ const COMMON = [
 /** The options of the use cases that write: `before`, `after`, `dependencies`, `throws`. */
 export const HOOKS = ["before", "after", "dependencies", "throws"] as const;
 
+/** The use cases over one entity that would go around the rules of a team. */
+const AROUND_TEAM = ["Create", "Register", "Restore", "Delete"];
+
+/**
+ * The members of a team are changed by the use cases of the team, which hold
+ * its row and keep an owner; the others read them, or change the keys the
+ * application adds, inside one tenant or for the member itself.
+ */
+function refuseTeamRows(
+	target: UseCaseTargetInfo,
+	options: Options,
+	verb: string,
+): void {
+	if (!hasPlugin(target.entity, "teamMember")) return;
+	if (AROUND_TEAM.includes(verb)) {
+		target.unavailable(
+			"its entity has the teamMember plugin: a member is made, given a role and removed by the use cases of its team (teamCreate, teamRole, teamRemove), which keep an owner",
+		);
+	}
+	const { owner } = options;
+	if (target.scope?.key === "teamId") return;
+	if (isPlain(owner) && owner.key === "memberId") return;
+	target.unavailable(
+		'its entity has the teamMember plugin, and this repository gives the members of every team: use one with scope: { key: "teamId", context }, or owner: { key: "memberId", context } for the memberships of the caller',
+	);
+}
+
 /** The name, description, tags, `deprecated`, route, access, `idempotent` and `limits` of the use case. */
 export function metaOf(
 	target: UseCaseTargetInfo,
@@ -102,6 +130,7 @@ export function metaOf(
 	if (name !== undefined && (typeof name !== "string" || name === "")) {
 		target.unavailable("the option name must be a non-empty string");
 	}
+	refuseTeamRows(target, options, verb);
 	return {
 		name: (name as string | undefined) ?? `${verb}${target.entityName}`,
 		...(description === undefined

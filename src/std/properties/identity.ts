@@ -1,5 +1,5 @@
 import { Type } from "typebox";
-import { databaseIdOf, idOf, vouchedIdOf } from "../../core/entity/id";
+import { databaseIdOf, idKeyOf, idOf, vouchedIdOf } from "../../core/entity/id";
 import { propertyOf } from "../../core/property/property";
 import { generateId, makesDefaultIds } from "../runtime";
 import { toSlug } from "./to-slug";
@@ -49,20 +49,8 @@ export class SerialKey extends propertyOf({
 	default: 1,
 }) {}
 
-const UUID_ANY_CASE = new RegExp(ANY_UUID, "i");
-
-/**
- * An id as an id strategy makes it, in one form for comparing: a UUID in
- * lower case (as `Id` and `Uuid` keep it), any other text as is, a number as
- * its decimal text. @internal
- */
-export function idKeyOf(id: string | number): string {
-	return typeof id === "number"
-		? String(id)
-		: UUID_ANY_CASE.test(id)
-			? id.toLowerCase()
-			: id;
-}
+/** An id as an id strategy makes it, in one form for comparing. @internal */
+export { idKeyOf };
 
 /**
  * The id of an entity of any id strategy, held by another record (as
@@ -76,10 +64,7 @@ export class OwnerId extends propertyOf({
 		Type.Integer({ minimum: 1 }),
 	]),
 	default: "01a173d2-051c-77bb-8166-a371e999573e",
-	preHandle: (value) =>
-		typeof value === "string" && UUID_ANY_CASE.test(value)
-			? value.toLowerCase()
-			: value,
+	preHandle: (value) => (typeof value === "string" ? idKeyOf(value) : value),
 }) {}
 
 /**

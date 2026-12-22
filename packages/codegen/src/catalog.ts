@@ -7,6 +7,7 @@ import {
 	stageKindOf,
 } from "@afora/core/adapters";
 import { ENSURE_KINDS, type EnsureKindInfo } from "./ensure-kinds";
+import { isOfTeam } from "./team";
 
 /** The key a versioned entity adds to its identity. */
 const VERSION_KEY = "version";
@@ -314,18 +315,23 @@ function build(): Catalog {
 			"App",
 			"Providers",
 		].sort(),
-		useCases: core.StdUseCases.list.map((plugin) => {
-			const { name, version, description, requires } = plugin.toJSON();
-			return {
-				name,
-				version,
-				...(description === undefined ? {} : { description }),
-				actions: requires.actions,
-				plugins: requires.plugins,
-				options: [...(GENERIC_OPTIONS[name] ?? []), "errors"],
-				...(GENERIC_IDS[name] === undefined ? {} : { ids: GENERIC_IDS[name] }),
-			};
-		}),
+		// An afora.json does not declare the team those of a team need.
+		useCases: core.StdUseCases.list
+			.filter(({ name }) => !isOfTeam(name))
+			.map((plugin) => {
+				const { name, version, description, requires } = plugin.toJSON();
+				return {
+					name,
+					version,
+					...(description === undefined ? {} : { description }),
+					actions: requires.actions,
+					plugins: requires.plugins,
+					options: [...(GENERIC_OPTIONS[name] ?? []), "errors"],
+					...(GENERIC_IDS[name] === undefined
+						? {}
+						: { ids: GENERIC_IDS[name] }),
+				};
+			}),
 	};
 }
 
@@ -565,6 +571,8 @@ export function scalarPluginKeys(name: string): readonly string[] {
 		}
 	).blueprint;
 	return Object.keys(properties).filter((key) => {
+		// What a member is told by comes from its other keys, and is no tenant.
+		if (name === "teamMember" && key === "membership") return false;
 		const property = properties[key] as RuntimeProperty | undefined;
 		if (typeof property?.type?.schema?.type?.Type !== "function") return false;
 		if (property.type.optional === true) return false;

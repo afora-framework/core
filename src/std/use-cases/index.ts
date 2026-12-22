@@ -11,6 +11,7 @@ import {
 	unpublish,
 	untag,
 } from "./lifecycle";
+import { teamCreate, teamRemove, teamRole } from "./team";
 import type { StdUseCasePlugins } from "./types";
 
 /**
@@ -21,7 +22,8 @@ import type { StdUseCasePlugins } from "./types";
  * with those record plugins; `register`, `login` and `changePassword`
  * for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
  * `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
- * email. `StdUseCases.context` is that `ctx`.
+ * email; `teamCreate`, `teamRole` and `teamRemove` for the members of a team.
+ * `StdUseCases.context` is that `ctx`.
  */
 // Annotated: inferring the catalog from twenty plugins is costly to check.
 export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
@@ -45,4 +47,7 @@ export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
 	emailLinkStart,
 	emailLinkSend,
 	emailLinkFinish,
+	teamCreate,
+	teamRole,
+	teamRemove,
 ) as unknown as IUseCaseCatalog<StdUseCasePlugins>;

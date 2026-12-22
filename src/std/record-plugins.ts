@@ -2,6 +2,7 @@ import { currentTime } from "../core/clock";
 import { recordPluginOf } from "../core/record/plugin";
 import { recordPluginCatalogOf } from "../core/record/plugin-catalog";
 import { recordOf } from "../core/record/record";
+import { membershipOf } from "../core/team/registry";
 import { blueprintOf } from "./blueprint";
 import { idKeyOf, OwnerId } from "./properties/identity";
 import { Password } from "./properties/password";
@@ -205,6 +206,40 @@ const EmailLink = recordPluginOf("emailLink", EmailLinkRecord, {
 });
 
 /**
+ * Who is in a team: the team, the account, its role and `membership`, which
+ * names both, so that an account is once in a team whatever repository
+ * stores it. `role` has no `change`, so no input takes it: `assignRole` sets
+ * it. The entity of the repository given as `members` to `teamOf` has it.
+ *
+ * @public Exported so declarations can name the plugin's class.
+ */
+export class TeamMemberRecord extends recordOf(
+	blueprintOf((ctx) => ({
+		teamId: OwnerId,
+		memberId: OwnerId,
+		role: ctx.string,
+		membership: ctx.string,
+	})),
+	{
+		unique: ["membership"],
+		derive: {
+			membership: ({ teamId, memberId }) => membershipOf(teamId, memberId),
+		},
+	},
+) {
+	/** Gives the member another role. */
+	assignRole(role: string): this {
+		return this.set("role", role);
+	}
+}
+
+/** The role of an account in a team, for `teamOf`. */
+const TeamMember = recordPluginOf("teamMember", TeamMemberRecord, {
+	description:
+		"The role of an account in a team, once for each team: for the option members of teamOf.",
+});
+
+/**
  * The standard plugins, by name, for `options.plugins` to pick from, as
  * `(ctx) => [ctx.publishable, ctx.taggable]`, and to resolve their
  * descriptors.
@@ -217,4 +252,5 @@ export const StdRecordPlugins = recordPluginCatalogOf(
 	Authenticatable,
 	Session,
 	EmailLink,
+	TeamMember,
 );

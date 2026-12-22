@@ -1,0 +1,533 @@
+import { fieldOf } from "../../core/blueprint/callable";
+import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
+import { isIdValue } from "../../core/entity/id";
+import { Exception } from "../../core/exception/exception";
+import { coerceTextValues } from "../../core/output/coerce";
+import { Forbidden } from "../../core/output/exceptions";
+import { parseField } from "../../core/parse/parse";
+import {
+	RepositoryConcurrencyConflict,
+	RepositoryEntityNotFound,
+} from "../../core/repository/exceptions";
+import { inspectRepository } from "../../core/repository/state";
+import { TeamNeedsOwner } from "../../core/team/exceptions";
+import { membershipOf, scopesOfRole } from "../../core/team/registry";
+import { isTeam } from "../../core/team/team";
+import type { AnyTeam } from "../../core/team/types/team.interface";
+import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
+import { useCasePluginOf } from "../../core/use-case/plugin";
+import { isPlain } from "../../core/use-case/steps/references";
+import { useCaseTargetOf } from "../../core/use-case/target";
+import type {
+	UseCaseCompilation,
+	UseCaseTargetInfo,
+} from "../../core/use-case/types/plugin.interface";
+import { enumOf } from "../properties/enum";
+import { OwnerId } from "../properties/identity";
+import type { RunOptions } from "./auth";
+import { createCompilation } from "./crud";
+import {
+	asOf,
+	checkOptions,
+	distinct,
+	errorOf,
+	fields,
+	HOOKS,
+	hooksOf,
+	joinDependencies,
+	metaOf,
+	type Options,
+	type Step,
+} from "./shared";
+import type { TeamCreateMaker, TeamRemoveMaker, TeamRoleMaker } from "./types";
+
+/** How many times a member is written again when another write came first. */
+const WRITE_TRIES = 5;
+
+type Id = string | number;
+
+/** A member of a team, as the steps read and change it. */
+interface Member {
+	readonly id: Id;
+	readonly teamId: Id;
+	readonly memberId: Id;
+	readonly role: string;
+	assignRole(role: string): unknown;
+}
+
+/** The repository of the members, as the steps call it. */
+interface MembersRepository {
+	findMany(query: object): Promise<readonly Member[]>;
+	count(query: object): Promise<number>;
+	create(values: object): Promise<Member>;
+	update(member: Member): Promise<Member>;
+	delete(member: Member): Promise<Member>;
+}
+
+/** Who calls: a member, its account in the form the accounts have. */
+interface Caller {
+	readonly id: Id;
+	readonly member: Member;
+	/** The scopes of its role; none for a role the team does not declare. */
+	readonly held: readonly string[];
+	readonly owns: boolean;
+}
+
+const is = (error: unknown, Class: Parameters<Exception["is"]>[0]): boolean =>
+	error instanceof Exception && error.is(Class);
+
+/**
+ * What the use cases of `team` check and read, for the use case `source`.
+ * Every read of a member names the team too: the unique index of a table made
+ * for a scoped repository starts with it.
+ */
+function rulesOf(team: AnyTeam, source: string) {
+	const { owner, manage } = team;
+	const accountId = (
+		inspectRepository(team.accounts) as NonNullable<
+			ReturnType<typeof inspectRepository>
+		>
+	).entity.blueprint;
+	const membersOf = ({ dependencies }: RunOptions) =>
+		dependencies.members as MembersRepository;
+	const forbidden = (
+		reason: "tenant" | "owner" | "scope",
+		scopes?: readonly string[],
+	): never => {
+		throw new Forbidden({
+			source,
+			details: { reason, ...(scopes === undefined ? {} : { scopes }) },
+		});
+	};
+
+	/**
+	 * The id of who calls, as the accounts store it. What cannot be one, such
+	 * as the `apiKey:<id>` of a key where ids are numbers, is no account.
+	 */
+	const accountOf = (subject: unknown): Id => {
+		const id = accountId.properties.id as BlueprintField;
+		const given =
+			typeof subject === "string"
+				? coerceTextValues(accountId, { id: subject }).id
+				: subject;
+		const parsed = parseField(id, given, ["id"], source);
+		return parsed.issues === undefined && isIdValue(parsed.value)
+			? parsed.value
+			: forbidden("tenant");
+	};
+
+	const memberOf = async (
+		teamId: Id,
+		account: Id,
+		run: RunOptions,
+	): Promise<Member | undefined> => {
+		const membership = membershipOf(teamId, account);
+		const [found] = await membersOf(run).findMany({
+			where: { teamId, membership },
+			limit: 1,
+		});
+		// Compared here too: a store may match without regard to case.
+		return found !== undefined &&
+			membershipOf(found.teamId, found.memberId) === membership
+			? found
+			: undefined;
+	};
+
+	/** The caller as a member of the team, as it is stored now; a stranger and a team that is not there are told alike. */
+	const callerOf = async (
+		teamId: Id,
+		subject: unknown,
+		run: RunOptions,
+	): Promise<Caller> => {
+		const id = accountOf(subject);
+		const member = (await memberOf(teamId, id, run)) ?? forbidden("tenant");
+		return {
+			id,
+			member,
+			held: scopesOfRole(team, member.role),
+			owns: member.role === owner,
+		};
+	};
+
+	/** Refuses a caller whose role does not manage the members. */
+	const mustManage = ({ held }: Caller): void => {
+		if (!held.includes(manage)) forbidden("scope", [manage]);
+	};
+
+	/** Refuses a caller who may not give, change or take away `role`: one of an owner, or with a scope they lack. */
+	const mustHold = ({ held, owns }: Caller, role: string): void => {
+		if (owns) return;
+		if (role === owner || !Object.hasOwn(team.roles, role)) {
+			forbidden("owner");
+		}
+		const lacking = scopesOfRole(team, role).filter(
+			(scope) => !held.includes(scope),
+		);
+		if (lacking.length > 0) forbidden("scope", lacking);
+	};
+
+	/** Refuses to take the role of `member` when they are the only owner: right only while the row of the team is held. */
+	const mustNotBeLastOwner = async (
+		{ teamId, role }: Member,
+		run: RunOptions,
+	): Promise<void> => {
+		if (role !== owner) return;
+		const owners = await membersOf(run).count({
+			where: { teamId, role: owner },
+		});
+		if (owners <= 1) throw new TeamNeedsOwner({ source });
+	};
+
+	return {
+		accountOf,
+		memberOf,
+		callerOf,
+		membersOf,
+		mustManage,
+		mustHold,
+		mustNotBeLastOwner,
+		forbidden,
+	};
+}
+
+/** The option `team`, checked: a team of the repository the use case is made for. */
+function teamOption(target: UseCaseTargetInfo, options: Options): AnyTeam {
+	const { team } = options;
+	if (!isTeam(team)) {
+		return target.unavailable(
+			"the option team must be a team declared by teamOf",
+		);
+	}
+	const stateOf = (repository: unknown) => inspectRepository(repository)?.state;
+	if (stateOf(team.teams) !== stateOf(target.repository)) {
+		target.unavailable(
+			`the team "${team.name}" is of another repository: make the use case for the one it gives as teams`,
+		);
+	}
+	return team;
+}
+
+/**
+ * The context key of who calls: the one `access` fills from the subject. It
+ * is asked for, since a key the request may set would let anyone name the
+ * caller.
+ */
+function callerKeyOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+	team: AnyTeam,
+): string {
+	const access = isPlain(options.access) ? options.access : {};
+	const filled = Object.entries(isPlain(access.context) ? access.context : {});
+	const keys = filled
+		.filter(([, value]) => value === "subject")
+		.map(([key]) => key);
+	const [key] = keys;
+	if (key === undefined || keys.length > 1) {
+		return target.unavailable(
+			'it needs an access that fills one context key with who calls (access: { context: { userId: "subject" } }): the role of a caller the request names would be anyone\'s',
+		);
+	}
+	if (filled.some(([name]) => name === team.context) && key === team.context) {
+		target.unavailable(
+			`access.context fills "${key}", which says the team of the call, with who calls`,
+		);
+	}
+	const { tenant } = access;
+	if (isPlain(tenant) && tenant.context !== team.context) {
+		target.unavailable(
+			`access.tenant reads the tenant from "${String(tenant.context)}", and the team "${team.name}" from "${team.context}"`,
+		);
+	}
+	return key;
+}
+
+/** The dependencies every use case of a team has, less the repository of the tenant. */
+const dependenciesOf = (team: AnyTeam) => ({
+	members: team.members,
+	accounts: team.accounts,
+});
+
+/**
+ * The steps every change of a team starts with. The caller is read before the
+ * row of the team is held, so that a stranger never holds it, and again
+ * after, since another call may have changed them while this one waited:
+ * `$caller` is the second.
+ */
+function enterSteps(
+	rules: ReturnType<typeof rulesOf>,
+	team: AnyTeam,
+	callerKey: string,
+): Step[] {
+	const args = [`$context.${team.context}`, `$context.${callerKey}`];
+	return [
+		{ run: "knowCaller", fn: rules.callerOf, args },
+		{
+			find: "repository.findById",
+			args: [args[0]],
+			lock: true,
+			as: "team",
+		},
+		{
+			run: "enterTeam",
+			fn: (held: unknown, teamId: Id, subject: unknown, run: RunOptions) =>
+				held === undefined
+					? rules.forbidden("tenant")
+					: rules.callerOf(teamId, subject, run),
+			args: ["$team", ...args],
+			as: "caller",
+		},
+	];
+}
+
+/** What `teamRole` and `teamRemove` share: one member of the team of the call, named by its account. */
+function memberCompilation(
+	target: UseCaseTargetInfo,
+	options: Options,
+	verb: "TeamRole" | "TeamRemove",
+	input: (team: AnyTeam) => Readonly<Record<string, BlueprintField>>,
+	check: (
+		rules: ReturnType<typeof rulesOf>,
+		team: AnyTeam,
+	) => (
+		caller: Caller,
+		member: Member,
+		input: { readonly role?: string },
+		run: RunOptions,
+	) => Promise<void>,
+	write: (
+		rules: ReturnType<typeof rulesOf>,
+	) => (
+		member: Member,
+		input: { readonly role?: string },
+		run: RunOptions,
+	) => Promise<Member>,
+): UseCaseCompilation {
+	checkOptions(target, options, ["team", "as", ...HOOKS]);
+	const team = teamOption(target, options);
+	const callerKey = callerKeyOf(target, options, team);
+	const meta = metaOf(target, options, verb);
+	const hooks = hooksOf(target, options);
+	const notFound = errorOf(target, options, "notFound", UseCaseEntityNotFound);
+	const rules = rulesOf(team, meta.name as string);
+	const as = asOf(target, options);
+	return {
+		...meta,
+		blueprint: fields(() => ({
+			memberId: accountField(team),
+			...input(team),
+		})),
+		response: fields(() => ({ [as]: memberEntity(team) })),
+		context: fields(() => ({
+			[team.context]: target.field("id").field,
+			[callerKey]: OwnerId,
+		})),
+		dependencies: joinDependencies(
+			target,
+			{ repository: target.repository, ...dependenciesOf(team) },
+			hooks,
+		),
+		errors: distinct(Forbidden, notFound, TeamNeedsOwner, ...hooks.throws),
+		steps: [
+			...enterSteps(rules, team, callerKey),
+			{
+				run: "findMember",
+				fn: rules.memberOf,
+				args: [`$context.${team.context}`, "$input.memberId"],
+				as: "member",
+			},
+			{
+				run: "checkMember",
+				// Whether the member is there is told to who manages, or is them.
+				fn: check(rules, team),
+				args: ["$caller", "$member", "$input"],
+			},
+			{ ensure: "exists", value: "$member", error: notFound },
+			// The input that was checked is the one that is written, whatever
+			// `before` gives back.
+			...hooks.before("$member"),
+			{
+				run: "writeMember",
+				fn: write(rules),
+				args: ["$member", "$input"],
+				as: "written",
+			},
+			...hooks.after("$written"),
+			{ return: { [as]: "$written" } },
+		],
+	};
+}
+
+const memberEntity = (team: AnyTeam) => useCaseTargetOf(team.members).entity;
+
+/** The field of the id of an account. */
+const accountField = (team: AnyTeam): BlueprintField =>
+	fieldOf(useCaseTargetOf(team.accounts).field("id").field) as BlueprintField;
+
+/** Makes a team and its first owner, who calls. */
+export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
+	"teamCreate",
+	{
+		description:
+			"Builds the entity of a team from the input, as create, and makes who calls its first owner. Experimental.",
+		requires: { actions: ["create", "findById"] },
+		compile: (target, options) => {
+			// Those of `create`, but `owner`: who owns is a member with that role.
+			checkOptions(target, options, [
+				"team",
+				"as",
+				"omit",
+				"computed",
+				"values",
+				"relations",
+				...HOOKS,
+			]);
+			const team = teamOption(target, options);
+			const callerKey = callerKeyOf(target, options, team);
+			const meta = metaOf(target, options, "TeamCreate");
+			const { steps, dependencies, context, errors, ...made } =
+				createCompilation(target, options, "Create", undefined, [], undefined, [
+					"team",
+				]);
+			const own = dependenciesOf(team);
+			for (const key of Object.keys(own)) {
+				if (Object.hasOwn(dependencies ?? {}, key)) {
+					target.unavailable(
+						`dependencies.${key} is a name the use case gives its own dependency`,
+					);
+				}
+			}
+			const rules = rulesOf(team, meta.name as string);
+			const stored = steps.findIndex((step) => Object.hasOwn(step, "create"));
+			return {
+				...made,
+				...meta,
+				context: fields(() => ({
+					...context?.properties,
+					[callerKey]: OwnerId,
+				})),
+				dependencies: { ...dependencies, ...own },
+				errors: distinct(Forbidden, ...(errors ?? [])),
+				steps: [
+					{
+						run: "knowFounder",
+						fn: async (subject: unknown, run: RunOptions) => {
+							const id = rules.accountOf(subject);
+							const accounts = run.dependencies.accounts as {
+								findById(id: Id): Promise<object | undefined>;
+							};
+							// A key of an API, or an account that is gone, owns nothing.
+							return (await accounts.findById(id)) === undefined
+								? rules.forbidden("tenant")
+								: id;
+						},
+						args: [`$context.${callerKey}`],
+						as: "founder",
+					},
+					...steps.slice(0, stored + 1),
+					{
+						run: "addOwner",
+						fn: (teamId: Id, memberId: Id, run: RunOptions) =>
+							rules
+								.membersOf(run)
+								.create({ teamId, memberId, role: team.owner }),
+						args: ["$item.id", "$founder"],
+					},
+					// Nobody else sees the team yet. It holds the row as every use
+					// case of the team does, so that a command with no transaction,
+					// or a store with none, is refused when it is declared.
+					{
+						find: "repository.findById",
+						args: ["$item.id"],
+						lock: true,
+						as: "held",
+					},
+					...steps.slice(stored + 1),
+				],
+			};
+		},
+	},
+);
+
+/** Gives a member of a team another role. */
+export const teamRole = useCasePluginOf<"teamRole", TeamRoleMaker>("teamRole", {
+	description:
+		"Gives a member of the team of the call another role, none with a scope the caller lacks, and keeps an owner. Experimental.",
+	requires: { actions: ["findById"] },
+	compile: (target, options) =>
+		memberCompilation(
+			target,
+			options,
+			"TeamRole",
+			(team) => ({
+				role: enumOf(Object.keys(team.roles), { name: "teamRole" }),
+			}),
+			(rules, { owner }) =>
+				async (caller, member, { role }, run) => {
+					rules.mustManage(caller);
+					if (member === undefined) return;
+					rules.mustHold(caller, member.role);
+					rules.mustHold(caller, role as string);
+					if (role !== owner) await rules.mustNotBeLastOwner(member, run);
+				},
+			(rules) =>
+				async (member, { role }, run) => {
+					const members = rules.membersOf(run);
+					const checked = member.role;
+					let current: Member | undefined = member;
+					for (let tries = WRITE_TRIES; ; tries--) {
+						if (current === undefined) return member;
+						current.assignRole(role as string);
+						try {
+							return await members.update(current);
+						} catch (error) {
+							// Another key of the member was written since: only a use case
+							// that holds the row of the team changes a role.
+							if (tries <= 1 || !is(error, RepositoryConcurrencyConflict)) {
+								throw error;
+							}
+							current = await rules.memberOf(
+								member.teamId,
+								member.memberId,
+								run,
+							);
+							if (current?.role !== checked) throw error;
+						}
+					}
+				},
+		),
+});
+
+/** Removes a member of a team, or lets the caller leave it. */
+export const teamRemove = useCasePluginOf<"teamRemove", TeamRemoveMaker>(
+	"teamRemove",
+	{
+		description:
+			"Removes a member of the team of the call, none with a scope the caller lacks, or lets the caller leave, and keeps an owner. Experimental.",
+		requires: { actions: ["findById"] },
+		compile: (target, options) =>
+			memberCompilation(
+				target,
+				options,
+				"TeamRemove",
+				() => ({}),
+				(rules) => async (caller, member, _input, run) => {
+					if (member === undefined || member.id !== caller.member.id) {
+						rules.mustManage(caller);
+						if (member === undefined) return;
+						rules.mustHold(caller, member.role);
+					}
+					await rules.mustNotBeLastOwner(member, run);
+				},
+				(rules) => async (member, _input, run) => {
+					try {
+						return await rules.membersOf(run).delete(member);
+					} catch (error) {
+						// Gone already, by a use case of the application.
+						if (is(error, RepositoryEntityNotFound)) return member;
+						throw error;
+					}
+				},
+			),
+	},
+);

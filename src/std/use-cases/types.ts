@@ -36,6 +36,7 @@ import type {
 	EntityInstanceOf,
 	RepositoryScope,
 } from "../../core/repository/types/repository.interface";
+import type { Team } from "../../core/team/types/team.interface";
 import type { ServiceDeclaration } from "../../core/use-case/service";
 import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
 import type { UseCaseLimit } from "../../core/use-case/types/limits.interface";
@@ -51,6 +52,8 @@ import type {
 	UseCaseCollection,
 } from "../../core/use-case/use-case";
 import type { Email } from "../properties/contact";
+import type { EnumClass } from "../properties/enum";
+import type { OwnerId } from "../properties/identity";
 import type { PlainPassword } from "../properties/password";
 import type {
 	BooleanProperty,
@@ -1268,6 +1271,153 @@ export type EmailLinkFinishMaker = <
 	{ readonly repository: Repository }
 >;
 
+/** What the option `team` and the `access` of a use case of a team must say. */
+interface TeamOptions<Repository extends AnyRepository>
+	extends StdUseCaseOptions {
+	/** The team, declared by `teamOf` over the repository the use case is made for. */
+	// biome-ignore lint/suspicious/noExplicitAny: a team of any members and roles over the repository
+	readonly team: Team<Repository, any, any, any, any>;
+	/** Who calls: it fills one context key with `"subject"`, whose role is then read from the store. */
+	readonly access: Exclude<AccessDeclaration, { readonly public: true }> & {
+		readonly context: { readonly [contextKey: string]: string };
+	};
+	/**
+	 * The key of the response that holds the entity.
+	 *
+	 * @default "item"
+	 */
+	readonly as?: string;
+}
+
+/** The context key `access` fills with who calls. */
+type CallerKey<Options> = Options extends {
+	readonly access: { readonly context: infer Filled };
+}
+	? {
+			[Key in keyof Filled]: Filled[Key] extends "subject" ? Key : never;
+		}[keyof Filled] &
+			string
+	: never;
+
+type TeamAt<Options> = Options extends { readonly team: infer Declared }
+	? Declared
+	: never;
+type MembersOf<Declared> = Declared extends {
+	readonly members: infer Members extends AnyRepository;
+}
+	? Members
+	: never;
+type AccountsOf<Declared> = Declared extends {
+	readonly accounts: infer Accounts;
+}
+	? Accounts
+	: never;
+
+/** The context of a use case of a team: the team of the call, and who calls. */
+type TeamContext<Repository, Options> = {
+	readonly [Key in CallerKey<Options>]: typeof OwnerId;
+} & (TeamAt<Options> extends { readonly context: infer Key extends string }
+	? { readonly [Name in Key]: IdField<Repository> }
+	: unknown);
+
+type RoleOf<Declared> = Declared extends { readonly roles: infer Roles }
+	? keyof Roles & string
+	: never;
+
+/** `before` and `after` of a use case over a member, which run while the row of the team is held. */
+interface TeamHooks<Declared, Input, Dependencies extends UseCaseCollection> {
+	/** Repositories, use cases or environments the hooks use, by name. */
+	readonly dependencies?: Dependencies;
+	/** Runs once the caller may do it, before the write, with the member as stored; what it gives back is not read. */
+	readonly before?: (args: {
+		readonly input: Input;
+		readonly entity: EntityInstanceOf<EntityOf<MembersOf<Declared>>>;
+		readonly dependencies: DependencyFunctions<Dependencies>;
+		readonly context: unknown;
+	}) => unknown;
+	/** Runs after the write, in the same transaction, with the member written. */
+	readonly after?: (args: {
+		readonly input: Input;
+		readonly entity: EntityInstanceOf<EntityOf<MembersOf<Declared>>>;
+		readonly dependencies: DependencyFunctions<Dependencies>;
+		readonly context: unknown;
+	}) => unknown;
+	/** Exceptions (made by `exceptionOf`) the hooks may throw. */
+	readonly throws?: readonly AnyExceptionClass[];
+}
+
+/** `teamCreate`: makes a team and its first owner, who calls. Experimental. */
+export type TeamCreateMaker = <
+	Repository extends AnyRepository,
+	const Options extends TeamOptions<Repository> &
+		Omit<StdCreateOptions<Repository>, "owner" | "access"> &
+		StdComputedOption<Repository>,
+	const Omitted extends KeyOf<Repository> = never,
+	const Values = None,
+	const Dependencies extends UseCaseCollection = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "create" | "findById">,
+	options: Options &
+		Hookable<
+			Repository,
+			CreateInput<Repository, Shape<Omitted, Values, undefined>, never>,
+			Omitted,
+			Values,
+			undefined,
+			Dependencies,
+			false,
+			true
+		>,
+) => StepsUseCaseConstructor<
+	CreateInput<Repository, Options>,
+	EntityResponse<Repository, Options>,
+	{ readonly repository: Repository } & Dependencies,
+	{ readonly [Key in CallerKey<Options>]: typeof OwnerId }
+>;
+
+/** `teamRole`: gives a member of the team of the call another role. Experimental. */
+export type TeamRoleMaker = <
+	Repository extends AnyRepository,
+	const Options extends TeamOptions<Repository>,
+	const Declared,
+	const Dependencies extends UseCaseCollection = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options & { readonly team: Declared } & NoInfer<
+			TeamHooks<
+				Declared,
+				{ readonly memberId: string | number; readonly role: RoleOf<Declared> },
+				Dependencies
+			>
+		> & { readonly dependencies?: Dependencies },
+) => StepsUseCaseConstructor<
+	{
+		readonly memberId: IdField<AccountsOf<TeamAt<Options>>>;
+		readonly role: EnumClass<RoleOf<TeamAt<Options>>[]>;
+	},
+	EntityResponse<MembersOf<TeamAt<Options>>, Options>,
+	{ readonly repository: Repository } & Dependencies,
+	TeamContext<Repository, Options>
+>;
+
+/** `teamRemove`: removes a member of the team of the call, or lets the caller leave it. Experimental. */
+export type TeamRemoveMaker = <
+	Repository extends AnyRepository,
+	const Options extends TeamOptions<Repository>,
+	const Declared,
+	const Dependencies extends UseCaseCollection = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById">,
+	options: Options & { readonly team: Declared } & NoInfer<
+			TeamHooks<Declared, { readonly memberId: string | number }, Dependencies>
+		> & { readonly dependencies?: Dependencies },
+) => StepsUseCaseConstructor<
+	{ readonly memberId: IdField<AccountsOf<TeamAt<Options>>> },
+	EntityResponse<MembersOf<TeamAt<Options>>, Options>,
+	{ readonly repository: Repository } & Dependencies,
+	TeamContext<Repository, Options>
+>;
+
 /**
  * The standard use cases, by name: what the `useCases` of `commandOf` gets
  * to pick from, each called with a repository and its options.
@@ -1293,6 +1443,9 @@ export interface StdUseCaseContext {
 	readonly emailLinkStart: EmailLinkStartMaker;
 	readonly emailLinkSend: EmailLinkSendMaker;
 	readonly emailLinkFinish: EmailLinkFinishMaker;
+	readonly teamCreate: TeamCreateMaker;
+	readonly teamRole: TeamRoleMaker;
+	readonly teamRemove: TeamRemoveMaker;
 }
 
 /** The plugins of `StdUseCases`, by name. */

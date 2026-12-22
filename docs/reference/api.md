@@ -3274,7 +3274,8 @@ pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
-email. `StdUseCases.context` is that `ctx`.
+email; `teamCreate`, `teamRole` and `teamRemove` for the members of a team.
+`StdUseCases.context` is that `ctx`.
 
 ### StepArgs
 
@@ -7019,7 +7020,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 104 exports.
+Tier: experimental (may change in any release). 110 exports.
 
 ### CommandTransactionInfo
 
@@ -7227,6 +7228,14 @@ not dead, an invalid option; `details.reason` says what.
 *const* · tier: experimental · `import { InvalidIdempotencyKey } from "@afora/core/experimental"`
 
 An idempotency key that cannot be one: empty, too long, or too short for a caller nobody authenticated. A 400.
+
+### InvalidTeamDeclaration
+
+*const* · tier: experimental · `import { InvalidTeamDeclaration } from "@afora/core/experimental"`
+
+`teamOf` was given what cannot be a team: a repository it cannot use, an
+entity without the record plugin, or roles that contradict each other.
+`source` is the name of the team.
 
 ### JobCollection
 
@@ -7574,6 +7583,30 @@ How `describe` gives one of the `subscriptions` of an application.
 
 One of the `subscriptions` of an application.
 
+### Team
+
+*interface* · tier: experimental · `import type { Team } from "@afora/core/experimental"`
+
+A team declared by `teamOf`: its repositories, its roles and who owns.
+
+### TeamNeedsOwner
+
+*const* · tier: experimental · `import { TeamNeedsOwner } from "@afora/core/experimental"`
+
+The change would leave a team with no owner (`teamRole`, `teamRemove`). A 409.
+
+### TeamRoles
+
+*type* · tier: experimental · `import type { TeamRoles } from "@afora/core/experimental"`
+
+The roles of a team: the scopes each one holds, by the name the application gives it.
+
+### TeamSettings
+
+*interface* · tier: experimental · `import type { TeamSettings } from "@afora/core/experimental"`
+
+What `teamOf` takes.
+
 ### TracedDelivery
 
 *class* · tier: experimental · `import { TracedDelivery } from "@afora/core/experimental"`
@@ -7774,6 +7807,24 @@ lists, without validating it. A record instance is read by its `toJSON`, so
 what is sensitive stays masked; a plain object is copied as it is. A key
 missing from `value` is left out. `selector` is a mask or a blueprint or
 record class, as for `sliceOf`.
+
+### teamOf
+
+*function* · tier: experimental · `import { teamOf } from "@afora/core/experimental"`
+
+Declares a team, for the option `team` of `teamCreate`, `teamRole` and
+`teamRemove` and for `auth.team` of an output: the repositories of the
+tenant, of its members and of the accounts, the scopes of each role, which
+one owns and the scope that manages. Experimental.
+
+Its repositories have no `scope`: joining a team, or creating one, happens
+before a call is in it, and the use cases name the team in every read. To
+list the members of a team, declare another repository of the same entity
+with one.
+
+Throws `InvalidTeamDeclaration` for a repository or an entity the use cases
+cannot rely on, for an owner that lacks a scope of another role or
+`manage`, and for a second team over the same entity of members.
 
 ### tracedDeliveriesOf
 

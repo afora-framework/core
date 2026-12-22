@@ -120,7 +120,10 @@ describe("catalog", () => {
 	test("lists the standard use cases, with what each needs", () => {
 		const { useCases } = catalog();
 		expect(useCases.map((useCase) => useCase.name)).toEqual(
-			StdUseCases.list.map((plugin) => plugin.name),
+			// Those of a team need one, which a spec does not declare yet (#643).
+			StdUseCases.list
+				.map((plugin) => plugin.name)
+				.filter((name) => !name.startsWith("team")),
 		);
 		expect(useCases.find((useCase) => useCase.name === "publish")).toEqual({
 			name: "publish",
@@ -201,6 +204,42 @@ describe("validation", () => {
 	test("the fixture is valid and fits the schema", () => {
 		expect(validateSpec(blog)).toEqual([]);
 		expect(Value.Check(specSchema, blog)).toBe(true);
+	});
+
+	test("the members of a team are read in one tenant or by the caller, as the core asks (#643)", () => {
+		const over = (generic: string, repository: object, options?: object) =>
+			codes({
+				version: 1,
+				entities: {
+					Member: { fields: {}, plugins: ["teamMember"], versioned: true },
+				},
+				repositories: {
+					Members: {
+						entity: "Member",
+						actions: ["findById", "findPage", "create", "delete"],
+						...repository,
+					},
+				},
+				useCases: {
+					Go: {
+						generic,
+						repository: "Members",
+						...(options === undefined ? {} : { options }),
+					},
+				},
+			});
+		const refused = ["invalid_generic_option@useCases.Go.options"];
+		const scope = { scope: { key: "teamId", context: "workspaceId" } };
+		for (const generic of ["create", "delete"])
+			expect([generic, over(generic, scope)]).toEqual([generic, refused]);
+		expect(over("teamRole", scope)).toEqual([
+			"unknown_generic@useCases.Go.generic",
+		]);
+		expect(over("list", {})).toEqual(refused);
+		expect(over("list", scope)).toEqual([]);
+		expect(
+			over("list", {}, { owner: { key: "memberId", context: "userId" } }),
+		).toEqual([]);
 	});
 
 	const cases: [string, (spec: Draft) => void, string][] = [

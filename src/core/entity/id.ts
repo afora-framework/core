@@ -125,3 +125,19 @@ export function isIdValue(value: unknown): value is IdValue {
 		(typeof value === "number" && Number.isFinite(value))
 	);
 }
+
+const UUID_ANY_CASE =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * An id as an id strategy makes it, in one form for comparing: a UUID in
+ * lower case (as `Id` and `Uuid` keep it), any other text as is, a number as
+ * its decimal text. @internal
+ */
+export function idKeyOf(id: string | number): string {
+	return typeof id === "number"
+		? String(id)
+		: UUID_ANY_CASE.test(id)
+			? id.toLowerCase()
+			: id;
+}

@@ -1,0 +1,186 @@
+# Teams
+
+**Experimental**, in every part: it may change in any release.
+
+A team is a tenant with people in it: a workspace, a project, a clinic. Each person has a role there, and the role says what they may do. The application names the roles; afora keeps the rules that are the same everywhere: a team always has an owner, and nobody gives, changes or takes away more than they hold.
+
+- [Declaring a team](#declaring-a-team)
+- [The use cases](#the-use-cases)
+- [Who may do what](#who-may-do-what)
+- [What holds when calls run at once](#what-holds-when-calls-run-at-once)
+- [Reading the members](#reading-the-members)
+- [What is refused](#what-is-refused)
+- [What stays with the application](#what-stays-with-the-application)
+
+## Declaring a team
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+} from "@afora/core";
+import { teamOf } from "@afora/core/experimental";
+
+const provider = inMemoryProvider();
+
+class Workspace extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.string })),
+	{ name: "Workspace" },
+) {}
+class Account extends entityOf(
+	blueprintOf((ctx) => ({ email: ctx.email })),
+	{ name: "Account", unique: ["email"] },
+) {}
+class Member extends entityOf(
+	blueprintOf((ctx) => ({ nickname: ctx.optional.string })),
+	{
+		name: "Member",
+		versioned: true,
+		change: ["nickname"],
+		plugins: (ctx) => [ctx.teamMember],
+	},
+) {}
+
+const Workspaces = repositoryOf({
+	entity: Workspace,
+	actions: ["create", "findById"],
+	provider,
+});
+const Accounts = repositoryOf({
+	entity: Account,
+	actions: ["create", "findById"],
+	provider,
+});
+const Members = repositoryOf({
+	entity: Member,
+	actions: ["findMany", "count", "create", "update", "delete"],
+	provider,
+});
+
+const Crew = teamOf({
+	name: "Crew",
+	teams: Workspaces,
+	members: Members,
+	accounts: Accounts,
+	context: "workspaceId",
+	roles: {
+		owner: ["entries:read", "entries:write", "members:manage"],
+		editor: ["entries:read", "entries:write"],
+		reader: ["entries:read"],
+	},
+	owner: "owner",
+	manage: "members:manage",
+});
+
+const caller = { context: { userId: "subject" } } as const;
+
+const Teams = commandOf({
+	name: "Teams",
+	transaction: true,
+	useCases: (ctx) => ({
+		create: ctx.teamCreate(Workspaces, { team: Crew, access: caller }),
+		role: ctx.teamRole(Workspaces, { team: Crew, access: caller }),
+		remove: ctx.teamRemove(Workspaces, { team: Crew, access: caller }),
+	}),
+});
+```
+
+| Setting    | What it says                                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------------------- |
+| `teams`    | The repository of the tenant, with `findById` (and `create`, for `teamCreate`).                                      |
+| `members`  | The repository of the members, with `findMany`, `count`, `create`, `update` and `delete`.                            |
+| `accounts` | The repository of who signs in, with `findById`. The id of an account is the subject of its token.                   |
+| `context`  | The context key that says the team of a call: the one the `scope` of your other repositories names.                  |
+| `roles`    | The scopes of each role, by its name. A role may hold none.                                                          |
+| `owner`    | The role that owns. It lists `manage` and every scope of the other roles.                                            |
+| `manage`   | The scope a member needs to change the role of others or remove them.                                                |
+
+The three repositories have no `scope`: creating a team happens before a call is in one. The use cases name the team in every read themselves.
+
+The record plugin `teamMember` gives the entity of members four keys: `teamId`, `memberId` (the id of the account), `role`, and `membership`, a unique key made from the first two, so that an account is once in a team. Keys of your own are optional, since nothing gives them to a new member. The entity is `versioned: true`: a write of a member that was read before a change of role is then refused, and never brings the old role back.
+
+## The use cases
+
+The first argument is the repository given as `teams`, and `team` and `access` are required.
+
+| Use case     | Input                                | Response              | What it does                                                 |
+| ------------ | ------------------------------------ | --------------------- | ------------------------------------------------------------ |
+| `teamCreate` | the keys of the tenant, as `create`  | `{ <as>: tenant }`    | Stores the tenant and makes who calls its first owner.       |
+| `teamRole`   | `{ memberId, role }`                 | `{ <as>: member }`    | Gives a member another role.                                 |
+| `teamRemove` | `{ memberId }`                       | `{ <as>: member }`    | Removes a member, or lets the caller leave.                  |
+
+- **`memberId` is the id of the account**, not of the row of the member.
+- **The caller** is the context key that `access.context` fills with `"subject"`. An access that fills none, or two, is refused when the use case is declared: the request would otherwise say who is calling. The context of `teamRole` and `teamRemove` also has the key named by the team.
+- **`teamCreate`** takes the options of [`create`](std-use-cases.md#options) but `owner`. The others take `as`, `notFound`, `before`, `after`, `dependencies` and `throws`. Their hooks run while the team is held, once the caller may do it: keep them short, and call no service there. The input that was checked is the one that is written, so what `before` gives back is not read.
+
+| Error                   | Status | When                                                                                                    |
+| ----------------------- | ------ | ------------------------------------------------------------------------------------------------------- |
+| `Forbidden`             | 403    | `details.reason` is `"tenant"` (not a member, or no such team), `"scope"` (with the `scopes` that lack) or `"owner"`. |
+| `UseCaseEntityNotFound` | 404    | The caller manages, and the account is not in the team.                                                 |
+| `TeamNeedsOwner`        | 409    | The team would have no owner.                                                                           |
+
+## Who may do what
+
+- **Changing or removing someone needs `manage`.** Leaving needs no scope.
+- **Nobody goes past what they hold.** A member with `manage` gives a role only if they hold each of its scopes, and changes or removes only who has such a role. This holds for their own role too.
+- **Only an owner makes, changes or removes an owner,** and also a member whose stored role the team no longer declares.
+- **The role is read from the store at each call,** not from the token, so a role taken away stops working in these use cases at once.
+- **A stranger learns nothing.** Someone out of the team gets the same answer for a team that exists and one that does not, and who does not manage is not told whether an account is a member.
+- **An administrator of the platform is a stranger** in a team they are not in. For support, give the application a use case of its own.
+- **An API key is not a member**: its caller is not an account, so it changes no team.
+
+## What holds when calls run at once
+
+Each use case holds the row of the tenant until its transaction ends, and reads the caller again once it holds it. Two owners who leave at the same time run one after the other, and the second is refused. A manager who loses the role while their call waits is refused with the role they have by then.
+
+That needs a command with `transaction: true` and a provider whose reads can hold a row (`capabilities.locks`): without the first the command throws when it is declared, and without the second the declaration that has the provider does (the use case, the command or the application). In memory, `@afora/drizzle` on Postgres and on synchronous SQLite have it; `@afora/dynamodb` does not.
+
+- On Postgres this is right at `read committed`, the default. At a stricter level, a call that waited fails and must be tried again.
+- An operation that changes several teams in one transaction must take them in one order, by id, or two of them may wait for each other (`RepositoryDeadlock`).
+
+## Reading the members
+
+A repository of the same entity with a `scope` gives the members of one team, and the standard `list` works over it:
+
+<!-- docs:code continue -->
+```ts
+const TeamMembers = repositoryOf({
+	entity: Member,
+	actions: ["findPage"],
+	scope: { key: "teamId", context: "workspaceId" },
+	provider,
+});
+const People = commandOf({
+	name: "People",
+	useCases: (ctx) => ({
+		list: ctx.list(TeamMembers, {
+			access: { scopes: ["entries:read"], tenant: { context: "workspaceId" } },
+		}),
+	}),
+});
+```
+
+For the teams of the caller, use `list` over a repository without a scope, with `owner: { key: "memberId", context: "userId" }`. `update` works in the same two ways, for the keys of your own.
+
+With `@afora/drizzle` both repositories use one table, derived with `scope: "teamId"`.
+
+## What is refused
+
+Over an entity with `teamMember`, these throw `UseCaseUnavailable` when they are declared:
+
+- `create`, `register`, `restore` and `delete`, always: only the use cases of the team keep its rules.
+- the others, over a repository that is neither scoped by `teamId` nor owned by `memberId`: they would reach the members of every team.
+
+`teamOf` throws `InvalidTeamDeclaration` for a repository that has a `scope`, lacks an action or, for members, deletes softly; for an entity of members without the plugin, not versioned, with `expires`, with one of the four keys in `change` or with a required key of its own; for an owner that lacks a scope; and for a second team over the same entity.
+
+## What stays with the application
+
+- **A use case written by hand** over the repository of members can break the rules. Go through `teamRole` and `teamRemove`.
+- **An account deleted elsewhere** is still a member, and still counts as an owner. Remove it from its teams first.
+- **Deleting a team** leaves its members in the store, unless the members declare it their [parent](repositories.md#parents) or the database has a foreign key.
+- **Renaming a role** is a change of data: update the rows and the declaration together. Until then the members with the old name hold nothing.
+- **A table that exists** needs `membership` filled before it is unique: it is `JSON.stringify([teamId, memberId])`, both as text, with a UUID in lower case.
+- **Scopes in a token** keep their value until it expires. Issue short tokens, and read what must stop at once from the store.
