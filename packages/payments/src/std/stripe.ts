@@ -143,6 +143,9 @@ const moneyOf = (amount: unknown, currency: unknown): MoneyValue => {
 	};
 };
 
+/** Milliseconds the read of a subscription while verifying a webhook may take. */
+const EVENT_READ_TIMEOUT = 10_000;
+
 /** The id of a field Stripe gives as an id, or as the object when it is expanded. */
 const idOf = (value: unknown): string | undefined => {
 	const id = typeof value === "string" ? value : objectOf(value).id;
@@ -237,6 +240,7 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 		path: string,
 		fields?: Readonly<Record<string, string | number | undefined>>,
 		idempotencyKey?: string,
+		extra: { readonly account?: string; readonly timeout?: number } = {},
 	): Promise<Json> {
 		const headers: Record<string, string> = {
 			authorization: `Bearer ${options.secretKey}`,
@@ -246,11 +250,18 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 		}
 		if (idempotencyKey !== undefined)
 			headers["idempotency-key"] = idempotencyKey;
-		const { status, body } = await call(NAME, fetcher, `${base}${path}`, {
-			method,
-			headers,
-			...(fields === undefined ? {} : { body: formOf(fields) }),
-		});
+		if (extra.account !== undefined) headers["stripe-account"] = extra.account;
+		const { status, body } = await call(
+			NAME,
+			fetcher,
+			`${base}${path}`,
+			{
+				method,
+				headers,
+				...(fields === undefined ? {} : { body: formOf(fields) }),
+			},
+			extra.timeout,
+		);
 		const json = objectOf(body);
 		if (status >= 200 && status < 300) return json;
 		const error = objectOf(json.error);
@@ -344,10 +355,31 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 		return id;
 	}
 
-	const findSubscription = async (id: string): Promise<Subscription> =>
-		subscriptionOf(
-			await request("GET", `/v1/subscriptions/${encodeURIComponent(id)}`),
-		);
+	const subscriptionPath = (id: string) =>
+		`/v1/subscriptions/${encodeURIComponent(id)}`;
+
+	/**
+	 * The subscription an event names, read from the account the event is of,
+	 * within a time limit, as Stripe waits for the answer to its webhook.
+	 * `undefined` when the key sees no such subscription (one of the other
+	 * mode, say): sending the event again would not change that.
+	 */
+	const subscriptionOfEvent = async (
+		id: string,
+		account: string | undefined,
+	): Promise<Subscription | undefined> => {
+		try {
+			return subscriptionOf(
+				await request("GET", subscriptionPath(id), undefined, undefined, {
+					timeout: EVENT_READ_TIMEOUT,
+					...(account === undefined ? {} : { account }),
+				}),
+			);
+		} catch (error) {
+			if (error instanceof PaymentNotFound) return undefined;
+			throw error;
+		}
+	};
 
 	return paymentGatewayOf({
 		name: NAME,
@@ -456,13 +488,17 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 					),
 				);
 			},
-			findSubscription,
+			async findSubscription(subscriptionId) {
+				return subscriptionOf(
+					await request("GET", subscriptionPath(subscriptionId)),
+				);
+			},
 			...(secrets.length === 0
 				? {}
 				: {
 						async verifyWebhook(webhook) {
 							await verifiedOrThrow(NAME, scheme, secrets, webhook);
-							return eventsOf(jsonBodyOf(NAME, webhook), findSubscription);
+							return eventsOf(jsonBodyOf(NAME, webhook), subscriptionOfEvent);
 						},
 					}),
 		},
@@ -472,11 +508,14 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 /**
  * The normalized events of a Stripe event; one the contract has no type for
  * gives none. A failed invoice names its subscription and does not hold it,
- * so `find` reads that one.
+ * so `find` reads that one; when it is not there, there is nothing to tell.
  */
 async function eventsOf(
 	body: unknown,
-	find: (subscriptionId: string) => Promise<Subscription>,
+	find: (
+		subscriptionId: string,
+		account: string | undefined,
+	) => Promise<Subscription | undefined>,
 ): Promise<readonly PaymentEvent[]> {
 	const event = objectOf(body);
 	const object = objectOf(objectOf(event.data).object);
@@ -564,12 +603,15 @@ async function eventsOf(
 			const subscriptionId =
 				idOf(details.subscription) ?? idOf(object.subscription);
 			if (subscriptionId === undefined) return [];
+			// `account` is there for an event of a connected account.
+			const subscription = await find(subscriptionId, idOf(event.account));
+			if (subscription === undefined) return [];
 			return [
 				{
 					type: "subscription.payment_failed",
 					id,
 					method: "card",
-					subscription: await find(subscriptionId),
+					subscription,
 				},
 			];
 		}

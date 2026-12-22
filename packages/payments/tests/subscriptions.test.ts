@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
 	card,
 	InvalidPaymentRequest,
 	InvalidPaymentResponse,
 	PaymentCapabilityMissing,
 	type PaymentEvent,
+	PaymentGatewayFailed,
 	PaymentNotFound,
 	paymentGatewayOf,
 	paymentRouterOf,
@@ -200,6 +201,74 @@ describe("the Stripe adapter gives the changes of a subscription", () => {
 	});
 });
 
+describe("the read of the subscription of a failed invoice", () => {
+	const webhookOf = (event: unknown) =>
+		stripeWebhookOf(JSON.stringify(event), {
+			timestamp: Math.floor(Date.now() / 1000),
+		});
+	const over = (
+		fetch: (url: string, init?: RequestInit) => Promise<Response>,
+	) =>
+		stripe({
+			secretKey: STRIPE_TEST_KEY,
+			webhookSecrets: STRIPE_WEBHOOK_SECRET,
+			fetch,
+		});
+
+	test("names the connected account of the event, and only then (#559)", async () => {
+		const accounts: (string | null)[] = [];
+		const gateway = over(async (_url, init) => {
+			accounts.push(new Headers(init?.headers).get("stripe-account"));
+			return Response.json(subscriptionUpdated.data.object);
+		});
+		expect(
+			await gateway.verifyWebhook(
+				webhookOf({ ...invoiceFailed, account: "acct_Fixture" }),
+			),
+		).toMatchObject([{ type: "subscription.payment_failed" }]);
+		await gateway.verifyWebhook(webhookOf(invoiceFailed));
+		expect(accounts).toEqual(["acct_Fixture", null]);
+	});
+
+	test("gives no event for a subscription the key cannot see, and throws any other failure (#559)", async () => {
+		const { deliver } = stripeOver();
+		expect(await deliver(invoiceFailed)).toEqual([]);
+		for (const status of [401, 403, 429, 500]) {
+			await expect(
+				over(async () =>
+					Response.json({ error: { type: "api_error" } }, { status }),
+				).verifyWebhook(webhookOf(invoiceFailed)),
+			).rejects.toBeInstanceOf(PaymentGatewayFailed);
+		}
+	});
+
+	test("has a time limit, for the answer and for its body (#559)", async () => {
+		const real = AbortSignal.timeout.bind(AbortSignal);
+		const timeout = spyOn(AbortSignal, "timeout").mockImplementation(() =>
+			real(20),
+		);
+		try {
+			const signals: unknown[] = [];
+			for (const answer of [
+				() => new Promise<Response>(() => {}),
+				async () => new Response(new ReadableStream({ start() {} })),
+			]) {
+				const gateway = over((_url, init) => {
+					signals.push(init?.signal);
+					return answer();
+				});
+				await expect(
+					gateway.verifyWebhook(webhookOf(invoiceFailed)),
+				).rejects.toBeInstanceOf(PaymentGatewayFailed);
+			}
+			expect(signals.every((each) => each instanceof AbortSignal)).toBe(true);
+			expect(timeout.mock.calls).toEqual([[10_000], [10_000]]);
+		} finally {
+			timeout.mockRestore();
+		}
+	});
+});
+
 /** An application's copy, kept as docs/payments.md says: read, then store. */
 function copyOf(gateway: MemoryGateway) {
 	const copies = new Map<string, Subscription>();
@@ -318,6 +387,16 @@ describe("findSubscription", () => {
 		expect(await answering(started).findSubscription("sub_1Fixture")).toEqual(
 			started,
 		);
+	});
+
+	test("a router over two in-memory gateways finds the subscription of each (#559)", async () => {
+		const first = memoryGateway({ methods: ["card"] });
+		const second = memoryGateway({ methods: ["pix"] });
+		const router = paymentRouterOf({ card: first, pix: second });
+		const one = await first.subscribe("plan_1", "customer_1");
+		const two = await second.subscribe("plan_2", "customer_2");
+		expect((await router.findSubscription(one.id)).plan).toBe("plan_1");
+		expect((await router.findSubscription(two.id)).plan).toBe("plan_2");
 	});
 
 	test("a router asks each gateway that declares it until one has the subscription (#559)", async () => {

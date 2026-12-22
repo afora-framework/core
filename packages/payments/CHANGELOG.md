@@ -5,6 +5,9 @@
 ### What behaves differently
 
 - `PaymentEvent`, `Subscription["status"]` and `PaymentCapability` have more members, so a `switch` that is exhaustive today stops type checking until it handles them. The Stripe adapter gives `past_due` where it gave `incomplete` for a subscription whose renewal was not paid (#559).
+- `PaymentGateway` has the member `findSubscription`, which an object written by hand must add. Gateways made by `paymentGatewayOf` and `paymentRouterOf` are not affected (#559).
+- `subscribe` and `cancel` give `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference` too, when the gateway has them, which a response blueprint of exactly the earlier keys refuses (#559).
+- `verifyWebhook` of the Stripe adapter reads the subscription of a failed invoice from Stripe, for 10 seconds at most (#559).
 
 ### Added
 
