@@ -13,6 +13,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The client takes any value for a sensitive `json`, whose mask keeps its shape, in place of text (#354).
 - A `find` step takes `include`, experimental: validated (`invalid_include`), generated and extracted back, and the actions of the repositories it names are derived (#355).
 - Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
+- The `with` of `url` takes `hosts: "public"` and `protocols`, which `validateSpec` refused. The generated code, `extractSpec` and the validators carry them; the validators report a host that is not public with `private_host` (#275).
 - A `find` step takes `"lock": true`, validated, generated and extracted back. New issue codes: `invalid_lock` and `lock_without_transaction`. A derived command that holds one gets `"transaction": true` (#606).
 - The step `increment`, experimental, is validated, generated and extracted back, and gives a repository with no `actions` the one it needs (#605). A key of `by` that is not a number in the `change` list of the entity is `invalid_change_key`. It counts as a write for `retry_after_write` and `read_then_write_without_transaction`.
 - The option `attempts` of `login` and `emailLinkStart`, experimental, is validated (`invalid_generic_option`), generated and extracted back (#272).

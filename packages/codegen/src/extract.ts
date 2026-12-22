@@ -16,6 +16,7 @@ import type {
 	ViewDescription,
 } from "@afora/core/adapters";
 import { genericUseCase, stdProperty } from "./catalog";
+import { chainedWith } from "./chained-with";
 import { isEmailLink } from "./email-link";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
@@ -264,7 +265,7 @@ class Extraction {
 					return { ...inner, ...evolution };
 				}
 				if (inner.kind !== "type") return this.opaqueFor(property);
-				const merged = { ...(inner.with ?? {}), ...options };
+				const merged = chainedWith(inner.type, inner.with, options);
 				const { with: _with, ...rest } = inner;
 				return {
 					...rest,

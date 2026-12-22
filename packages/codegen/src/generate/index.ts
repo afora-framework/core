@@ -43,6 +43,7 @@ import {
 	type SpecIssue,
 	type StageCatalogEntry,
 } from "../spec/types";
+import { contextCallOf } from "../url-options";
 import {
 	errorNameOf,
 	isContractUseCase,
@@ -450,7 +451,7 @@ function itemDoc(field: Field, e: Emitter, ctx: Ctx): Doc {
 	if (/^[a-z]/.test(field.type)) {
 		ctx.used = true;
 		return options
-			? callWithObject(`ctx.${field.type}`, options)
+			? callWithObject(contextCallOf(field.type, field.with), options)
 			: `ctx.${field.type}`;
 	}
 	const name = e.ref(field.type);
