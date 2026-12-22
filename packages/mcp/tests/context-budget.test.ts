@@ -72,9 +72,9 @@ const BUDGET = {
 		// Raised from 21_000 for beta 3: expressions, `when`, `cases`, `each` and
 		// sequences enter the schema (#358, #359, #360, #353), then `catch` and
 		// `retry` (#361). Raised for beta 4: computed values (#609), the step
-		// `increment` (#605) and the `limits` of a use case (#276).
-		// Raised from 21_800 with `derive` of a record and an entity (#416).
-		"afora://spec/schema": 22_000,
+		// `increment` (#605), the `limits` of a use case (#276) and
+		// `derive` of a record and an entity (#416).
+		"afora://spec/schema": 22_100,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -291,8 +291,8 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_540 with `versioned` on a contract (#371).
 		// Raised from 1_570 with the expression an `ensure` takes (#358).
 		// Raised from 1_800 with catch and retry (#361).
-		// Raised from 1_930 with `limits` (#276).
-		'afora_schema {"kind":"useCase"}': 1_975,
+		// Raised from 1_930 with the step increment (#605) and `limits` (#276).
+		'afora_schema {"kind":"useCase"}': 2_090,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

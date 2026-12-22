@@ -591,6 +591,20 @@ export type StepSpec =
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
+			/** Adds to number keys of a stored entity in one atomic write. Experimental. */
+			readonly increment: string;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValueSpec;
+			/** What to add to each key: a number, or a reference to one. */
+			readonly by: { readonly [key: string]: StepValueSpec };
+			/** The entity to create when the id holds none. */
+			readonly create?: StepValueSpec;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
 			readonly call: string;
 			readonly input: StepValueSpec;
 			readonly as?: string;

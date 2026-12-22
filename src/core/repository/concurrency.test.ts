@@ -281,6 +281,49 @@ describe("increment", () => {
 		expect((await Counters.findById(id))?.views).toBe(20);
 	});
 
+	test("a delta whose sum the key could not hold is refused, and the row stays readable (#605)", async () => {
+		class Pack extends entityOf(
+			blueprintOf((ctx) => ({
+				units: ctx.integer,
+				dozens: ctx.integer.with({ multipleOf: 12 }),
+				price: ctx.number.with({ multipleOf: 0.1 }),
+				weight: ctx.number,
+			})),
+			{ change: ["units", "dozens", "price", "weight"] },
+		) {}
+		const Packs = repositoryOf({
+			entity: Pack,
+			provider: inMemoryProvider(),
+			actions: ["create", "increment", "findById"],
+		});
+		const { id } = await Packs.create({
+			units: 1,
+			dozens: 12,
+			price: 0.1,
+			weight: 1,
+		});
+		for (const [deltas, message] of [
+			[{ units: 0.5 }, "Expected an integer."],
+			[{ units: 1, dozens: 6 }, "Expected a multiple of 12."],
+			[{ price: 0.25 }, "Expected a multiple of 0.1."],
+		] as const) {
+			const error = await Packs.increment(id, deltas).catch((caught) => caught);
+			expect(error).toBeInstanceOf(InvalidRepositoryIncrement);
+			expect(error.details.issues).toMatchObject([
+				{ code: "invalid_value", message },
+			]);
+		}
+		expect((await Packs.findById(id))?.units).toBe(1);
+		const next = await Packs.increment(id, {
+			units: -1,
+			dozens: 24,
+			price: 0.2,
+			weight: 0.5,
+		});
+		expect([next.units, next.dozens, next.weight]).toEqual([0, 36, 1.5]);
+		expect((await Packs.findById(id))?.price).toBeCloseTo(0.3);
+	});
+
 	test("only numeric keys of the change list, at type level and at runtime", async () => {
 		const Counters = make();
 		const { id } = await Counters.create({ name: "a", views: 0 });

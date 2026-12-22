@@ -549,6 +549,13 @@ describe('ensure "holds"', () => {
 		expect(await run(publisher, { projectId: "b" })).toBe("NotAllowed");
 	});
 
+	test("a computed scope is taken, and one in a literal is data (#609)", () => {
+		const expr = { concat: ["entries:", "publish"] };
+		expect(() => ensures({}, { expr })).not.toThrow();
+		expect(() => ensures({}, { literal: "$scope" })).not.toThrow();
+		expect(() => ensures({}, { literal: { expr } })).toThrow(/takes a scope/);
+	});
+
 	test("asks the same on the step engine (#363)", async () => {
 		const steps = stepsOf([
 			{ ensure: "holds", value: "entries:publish", error: NotAllowed },

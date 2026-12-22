@@ -9,7 +9,7 @@ import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { LINK_ACTIONS } from "./email-link";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
-import { everyStepOf } from "./nested-steps";
+import { everyStepOf, isStepOf } from "./nested-steps";
 import { isImportObject } from "./provider";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
@@ -157,7 +157,13 @@ const NOT_FOUND_BY_STEPS: ReadonlySet<string> = new Set([
 	"increment",
 	"forEachPage",
 ]);
-const WRITE_STEPS = ["create", "update", "delete", "restore"] as const;
+const WRITE_STEPS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+] as const;
 /** What the option `sessions` of a standard use case calls, as the validator asks. */
 const SESSION_ACTIONS = ["create", "findById", "increment", "delete"];
 
@@ -283,8 +289,7 @@ function usesOfUseCase(useCase: Decl, path: Path, uses: Uses): void {
 			}
 		}
 		for (const kind of WRITE_STEPS) {
-			if (Object.hasOwn(step, kind))
-				uses.add(repositoryOf(step[kind]), kind, here);
+			if (isStepOf(step, kind)) uses.add(repositoryOf(step[kind]), kind, here);
 		}
 	}
 }
@@ -374,7 +379,8 @@ function deriveActions(draft: Draft): void {
 
 /**
  * The entity a use case names itself: of the repository of a standard one; of
- * the first write of its steps, else of the first `find`; else the only one
+ * the first write of its steps (an `increment`, which counts beside it, only
+ * when there is no other), else of the first `find`; else the only one
  * among the repositories it declares. `decided` is false when it names none
  * and the use cases it calls may tell.
  */
@@ -396,11 +402,13 @@ function ownEntityOf(
 		typeof key === "string" && Object.hasOwn(dependencies, key)
 			? stored(dependencies[key])
 			: undefined;
-	for (const step of steps) {
-		const kind = WRITE_STEPS.find((name) => Object.hasOwn(step, name));
+	const writes = steps.flatMap((step) => {
+		const kind = WRITE_STEPS.find((name) => isStepOf(step, name));
 		const entity = kind && at(step[kind]);
-		if (entity !== undefined) return { decided: true, entity };
-	}
+		return entity === undefined ? [] : [{ kind, entity }];
+	});
+	const written = writes.find(({ kind }) => kind !== "increment") ?? writes[0];
+	if (written !== undefined) return { decided: true, entity: written.entity };
 	for (const step of steps) {
 		if (typeof step.find !== "string") continue;
 		const entity = at(step.find.split(".")[0]);
