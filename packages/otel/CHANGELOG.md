@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 27.2.0-beta.3 — 2026-12-22
 
 ### Added
 
