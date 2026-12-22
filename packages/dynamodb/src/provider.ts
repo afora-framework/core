@@ -14,7 +14,12 @@ import type {
 	RepositoryContext,
 	RepositoryData,
 } from "@afora/core/adapters";
-import { matchesQuery, selectRows } from "@afora/core/adapters";
+import {
+	matchesQuery,
+	selectRows,
+	sequenceCounterOf,
+	sequenceNumberOf,
+} from "@afora/core/adapters";
 import type { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
 	BatchGetCommand,
@@ -30,6 +35,7 @@ import {
 import { type BatchGetPage, batchGetAll, type ItemKey } from "./batch";
 import {
 	byteLength,
+	counterKey,
 	entityPk,
 	indexPartitionOf,
 	indexSortKeyOf,
@@ -116,8 +122,8 @@ const DEFAULT_GSIS = ["gsi1", "gsi2", "gsi3", "gsi4", "gsi5"] as const;
 
 /**
  * The provider of `dynamoDbProvider`: it reads by cursor, honors expected
- * versions, increments atomically, leaves expired records out and keeps the
- * tenants of scoped repositories apart. It has no
+ * versions, increments atomically, leaves expired records out, keeps the
+ * tenants of scoped repositories apart and numbers sequences. It has no
  * transactions: DynamoDB only writes up to 100 items at once, without reads
  * in between.
  */
@@ -128,6 +134,8 @@ export type DynamoDbProvider = IRepositoryProvider & {
 		readonly atomic: true;
 		readonly expiry: true;
 		readonly scopes: true;
+		/** Unique and increasing; a `create` that fails may leave a gap. */
+		readonly sequences: true;
 		/** `true` unless the option `indexes` is `false`. */
 		readonly indexes: boolean;
 	};
@@ -477,6 +485,7 @@ export function documentClientOf(
  * - entity: `pk = E#<context.name>`,       `sk = <id>`,             `data`, `m`
  * - marker: `pk = U#<context.name>#<key>`, `sk = <encoded value>`,  `id`
  *   (`pk = T#<[name, key, scope key, tenant]>` in a scoped repository)
+ * - counter: `pk = S#<[context.name, counter]>`, `sk = "n"`,              `n`
  *
  * Unique keys other than `id` are enforced with marker items written in the
  * same transaction as the entity. Reads get their candidates by `id`, through
@@ -1531,6 +1540,144 @@ export function dynamoDbProvider(
 		return writeSteps(context, steps);
 	}
 
+	// ── sequences ───────────────────────────────────────────────────────────
+
+	/** The sequences whose counters were started, or are being so. */
+	const started = new Map<string, Promise<void>>();
+
+	/** The key of a counter, checked to be one DynamoDB takes. */
+	const counterAt = (
+		context: RepositoryContext,
+		counter: Parameters<typeof counterKey>[1],
+	): ItemKey => {
+		const key = counterKey(context.name, counter);
+		if (byteLength(key.pk) > MAX_PARTITION_KEY_BYTES) {
+			throw new DynamoDbLimitExceeded({
+				source: context.name,
+				details: {
+					reason: `The values a sequence of "${context.name}" is counted by make a partition key of more than ${MAX_PARTITION_KEY_BYTES} bytes, the most DynamoDB holds.`,
+				},
+			});
+		}
+		return key;
+	};
+
+	/**
+	 * Starts the counters of the sequence `key` after the highest number
+	 * stored in each, once for the table: the rows of the repository are read
+	 * whole, then an item says so. A counter that is there is kept, as another
+	 * process may be using it.
+	 */
+	function startCounters(
+		context: RepositoryContext,
+		key: string,
+	): Promise<void> {
+		const { where } = sequenceCounterOf(context, key, {});
+		const mark = counterAt(context, [key, Object.keys(where)]);
+		const known = started.get(mark.pk);
+		if (known !== undefined) return known;
+		const starting = (async () => {
+			const found = await db.send(
+				new GetCommand({ TableName, Key: mark, ConsistentRead: true }),
+			);
+			if (found.Item !== undefined) return;
+			const highest = new Map<string, number>();
+			const older = context.sequences?.[key]?.renamedFrom?.[key] ?? key;
+			for (const row of await partition(context)) {
+				const number = sequenceNumberOf(row[key] ?? row[older]);
+				if (number === undefined) continue;
+				const { id } = sequenceCounterOf(context, key, row);
+				highest.set(id, Math.max(highest.get(id) ?? 0, number));
+			}
+			for (const [id, n] of highest) {
+				await write(context, [
+					{
+						Put: {
+							TableName,
+							Item: { ...counterAt(context, id), n },
+							...NEW_ITEM,
+						},
+					},
+				]);
+			}
+			await write(context, [{ Put: { TableName, Item: { ...mark } } }]);
+		})();
+		started.set(mark.pk, starting);
+		starting.catch(() => started.delete(mark.pk));
+		return starting;
+	}
+
+	/** Adds 1 to the counter at `Key`; `undefined` when it must be there and is not. */
+	async function nextOf(
+		context: RepositoryContext,
+		Key: ItemKey,
+		present: boolean,
+	): Promise<number | undefined> {
+		for (let attempt = 1; attempt <= attempts; attempt++) {
+			try {
+				const { Attributes } = await db.send(
+					new UpdateCommand({
+						TableName,
+						Key,
+						UpdateExpression: "SET #n = if_not_exists(#n, :zero) + :one",
+						...(present ? { ConditionExpression: "attribute_exists(pk)" } : {}),
+						ExpressionAttributeNames: { "#n": "n" },
+						ExpressionAttributeValues: { ":zero": 0, ":one": 1 },
+						ReturnValues: "UPDATED_NEW",
+					}),
+				);
+				return sequenceNumberOf(Attributes?.n);
+			} catch (error) {
+				const failure = writeFailureOf(error);
+				if (failure === undefined) throw error;
+				if (failure.kind === "condition") return undefined;
+				await sleep(backoffOf(attempt, baseDelayMs));
+			}
+		}
+		return exhausted(context, "UpdateItem");
+	}
+
+	/**
+	 * The numbers of the sequences of `data`, about to be inserted: the next
+	 * of each counter, or the one it comes with (`app.migrate` moves a row),
+	 * which the next ones are then higher than. They are taken before the
+	 * entity is written, so an insert that fails leaves a gap.
+	 */
+	async function numbersOf(
+		context: RepositoryContext,
+		data: RepositoryData,
+	): Promise<Record<string, number>> {
+		const numbers: Record<string, number> = {};
+		for (const key of Object.keys(context.sequences ?? {})) {
+			const Key = counterAt(context, sequenceCounterOf(context, key, data).id);
+			const given = sequenceNumberOf(data[key]);
+			if (given !== undefined) {
+				await startCounters(context, key);
+				// A failed condition: the counter is past it already.
+				await write(context, [
+					{
+						Put: {
+							TableName,
+							Item: { ...Key, n: given },
+							ConditionExpression: "attribute_not_exists(pk) OR #n < :n",
+							ExpressionAttributeNames: { "#n": "n" },
+							ExpressionAttributeValues: { ":n": given },
+						},
+					},
+				]);
+				numbers[key] = given;
+				continue;
+			}
+			let next = await nextOf(context, Key, true);
+			if (next === undefined) {
+				await startCounters(context, key);
+				next = await nextOf(context, Key, false);
+			}
+			numbers[key] = next as number;
+		}
+		return numbers;
+	}
+
 	/**
 	 * Replaces `previous` by `data`, moving the markers of the unique values
 	 * that changed (or whose tenant did, or that were written before the
@@ -1799,6 +1946,7 @@ export function dynamoDbProvider(
 			atomic: true,
 			expiry: true,
 			scopes: true,
+			sequences: true,
 			indexes: gsis !== false,
 		}),
 
@@ -1851,7 +1999,13 @@ export function dynamoDbProvider(
 		insert: logged("insert", async (context, data: RepositoryData) => {
 			const value = storable(data) as Record<string, unknown>;
 			await assertMoved(context);
+			const sequences =
+				context.sequences === undefined
+					? undefined
+					: await numbersOf(context, data);
+			if (sequences !== undefined) Object.assign(value, sequences);
 			if (!(await create(context, value))) throw uniqueViolation(context, "id");
+			return sequences && { id: value.id as string, sequences };
 		}),
 
 		update: logged(

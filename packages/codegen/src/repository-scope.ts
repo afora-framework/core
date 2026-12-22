@@ -3,9 +3,11 @@
  * and the context key that gives it. Not the scope of `./scope`, which holds
  * the names of the declarations.
  */
+
 import { identityKeysOf, recordPlugin, scalarPluginKeys } from "./catalog";
 import { fieldsOfDecl, rootOf } from "./graph";
 import type { Field } from "./model";
+import { everyStepOf } from "./nested-steps";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { RepositoryScopeSpec, SpecIssue } from "./spec/types";
@@ -45,7 +47,7 @@ function propertyChain(type: string, scope: Scope): Decl[] {
 
 /** Whether a field may be absent: by its own modifier, or by its property. */
 export function isOptional(field: Field, scope: Scope): boolean {
-	if (field.optional) return true;
+	if (field.optional || field.kind === "sequence") return true;
 	if (field.kind !== "type" || field.list !== undefined) return false;
 	if (
 		propertyChain(field.type, scope).some((decl) => decl.spec.optional === true)
@@ -57,10 +59,11 @@ export function isOptional(field: Field, scope: Scope): boolean {
 }
 
 /** Whether a field holds one text or number; a type that is not known, or opaque, is not refused here. */
-function holdsTextOrNumber(field: Field, scope: Scope): boolean {
+export function holdsTextOrNumber(field: Field, scope: Scope): boolean {
 	if (field.list !== undefined) return false;
 	if (field.kind === "enum") return true;
 	// An amount in one currency is an integer; any other is an object.
+	if (field.kind === "sequence") return true;
 	if (field.kind === "money") return typeof field.currency === "string";
 	if (field.kind !== "type") return false;
 	const decl = scope.decls.get(field.type);
@@ -282,14 +285,8 @@ function cascadeContextOf(repository: Decl, scope: Scope): Map<string, string> {
 
 /** The repositories the steps of a use case delete from, by the name of the dependency. */
 function deletedIn(decl: Decl): string[] {
-	const { implementation } = decl.spec;
-	if (!isObject(implementation) || !Array.isArray(implementation.steps)) {
-		return [];
-	}
 	return stringsIn(
-		implementation.steps.map((step) =>
-			isObject(step) ? step.delete : undefined,
-		),
+		everyStepOf(decl.spec.implementation).map(({ step }) => step.delete),
 	);
 }
 

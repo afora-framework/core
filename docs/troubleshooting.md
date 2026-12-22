@@ -136,6 +136,10 @@ A query the repository cannot run: for example a sensitive key as an order of a 
 
 The entity has ids the database assigns (`entityOf(blueprint, { id: Serial })`). `UnsupportedIdentity` means its provider cannot assign them: `@afora/dynamodb` has no auto-increment, so a repository with `create` is refused when it is declared or bound; use the default UUID ids, `Uuid` or `Key` there. It is also what `create` throws when a new `Serial` entity was given an id of its own. `UnstoredEntity` means an entity built in memory, with no id yet, was given to `update`, `delete`, `restore` or `increment`, or held by another entity: `create` it first, and use the entity `create` gives back. See [Ids the database assigns](entities.md#ids-the-database-assigns).
 
+### InvalidSequence, UnsupportedSequence
+
+`InvalidSequence` is a `ctx.sequence({ per })` declared wrong: `details.reason` says which key and why. `UnsupportedSequence` means the provider of a repository with `create` does not assign the numbers (`capabilities.sequences`), or that `create` was given an entity that already has one: leave the key out. With `@afora/drizzle`, an error naming the table `afora_sequences` means the database lacks it. See [Sequences](repositories.md#sequences).
+
 ## Environment and startup
 
 ### InvalidEnvironment, InvalidApplicationEnvironment

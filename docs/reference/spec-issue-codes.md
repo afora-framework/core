@@ -60,12 +60,13 @@ There is no fix when no repository is involved, or when the new name is already 
 | `identity_key`              | A field uses a key every entity already has (`id`, `createdAt`, `updatedAt`, `deletedAt`, or the `expires` key); remove it from the fields. |
 | `invalid_enum`              | An `enum` is not a non-empty array of unique strings or numbers, has no valid `name`, or its `default` or `fill` is not one of its values. |
 | `invalid_environment_field` | A variable of an environment is a list, a file, an object or one of several objects: an environment holds properties only.        |
-| `invalid_field`             | A field is not a type name (with optional `[]` and `?`) or an object with exactly one of `type`, `enum`, `file`, `money`, `fields` or `variant`; also a bad `optional`, `fill` or `renamedFrom`. |
+| `invalid_field`             | A field is not a type name (with optional `[]` and `?`) or an object with exactly one of `type`, `enum`, `file`, `money`, `sequence`, `fields` or `variant`; also a bad `optional`, `fill` or `renamedFrom`. |
 | `invalid_fields`            | `fields` is not an object of fields by key.                                                                                       |
 | `invalid_file`              | A `file` field is malformed (`types`, `maxBytes` or `name`), or a file is used where it cannot be (for example as a unique key).  |
 | `invalid_key`               | A field key is not an identifier (letters, digits, `_` or `$`, not starting with a digit).                                        |
 | `invalid_list`              | `list` is not `true` or an object of `minItems` and `maxItems`, an option is not a non-negative integer, or `minItems` is above `maxItems`. |
 | `invalid_money`             | A `money` field is malformed: its `currency` is not an ISO 4217 code (or a list of them), `nonNegative` is not a boolean, or no amount is accepted. |
+| `invalid_sequence`          | A `sequence` is not `{ "per"?: key }`, is not a field of an entity itself, or is in `change`; its `per` is not a required, non-sensitive field holding a text, a number or an entity, or is in `change`; or the key is in `unique` while its `per` is not the key of the repository's `scope`. |
 | `invalid_property`          | A declared property does not have exactly one of `base`, `enum`, `file`, `money` or `opaque`, or its `optional`, `opaque`, `import`, `ref` or `base` is malformed. |
 | `invalid_variant`           | A `variant` is malformed (`key` or `of`), names something that is not a declaration, names a record or entity as two variants, or a variant declares the key the variant is told apart by. |
 | `invalid_with`              | `with` is not an object, refines an opaque property, names an option the property does not have, or gives an option the wrong kind of value (`pattern`, `multipleOf`, `min` above `max`...); also `with` on something that is not a property. |
@@ -164,13 +165,13 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_import`       | An `import` is not `{ "import": "./file.ts#name" }` (module, `#`, exported name), for example the `fn` of a `run` step, an event handler, a service, a publisher or a schema upgrade. |
 | `invalid_reference`    | A string starting with `$` is not a valid reference, `$context` is used by a use case with no context, or the root is reserved.  |
 | `invalid_expression`   | An [expression](../use-cases.md#expressions) of a step has an unknown operator, operands the operator does not take, or more levels or nodes than allowed. |
-| `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`. |
+| `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`, or a `cases` has no list, or lists that do not go together, or an `each` has no steps, a `limit` that is not a positive integer, or `collect` without `as`. |
 | `invalid_step_name`    | The name a step binds (`as`, or the name of a `run`) is not an identifier, is reserved, or is bound twice.                       |
 | `invalid_value`        | A value of a step holds something other than JSON values and references.                                                         |
-| `misplaced_return`     | `return` is not the last step, or appears more than once.                                                                        |
-| `missing_return`       | `steps` is empty or does not end with `return`.                                                                                  |
+| `misplaced_return`     | `return` is not the last step, or appears more than once without a `when`, or a step follows a `cases` in which every list returns. |
+| `missing_return`       | `steps` is empty or does not end with a `return` without `when`, or with a `cases` in which every list returns. |
 | `run_without_params`   | A `run` step gives `args` without `params`, the blueprint that names them.                                                       |
-| `unbound_reference`    | A reference uses a name that no earlier step binds.                                                                              |
+| `unbound_reference`    | A reference uses a name that no earlier step binds, or that only some lists of an earlier `cases` do. |
 | `undeclared_error`     | `ensure.error` names an exception that is not listed in the `errors` of the use case.                                            |
 | `unknown_action`       | A step calls an action the repository does not have, or `find` names an action that is not a read (including `forEachPage`, which cannot be a step); also an unknown action in `actions` of a repository. |
 | `unknown_dependency`   | A step names a repository, use case or environment that is not a dependency of the use case.                                     |

@@ -15,6 +15,7 @@ import { fieldsOfDecl, orderOf } from "../graph";
 import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
 import { declaredBy, jobNameOf } from "../jobs";
 import { type Field, parseField, parseFields } from "../model";
+import { listsOf } from "../nested-steps";
 import { defaultMessageOf, normalizeComplete } from "../normalize";
 import { pipeKindOf } from "../output";
 import { POLICY_MODULES } from "../policy";
@@ -27,6 +28,7 @@ import {
 } from "../remotes";
 import { scopeOfRepository } from "../repository-scope";
 import { type Decl, type Scope, scopeOf } from "../scope";
+import { sequenceKeysOf } from "../sequence";
 import { isIdentifier, isListResponseSpec, isObject } from "../spec/field";
 import {
 	type CodegenOptions,
@@ -341,7 +343,8 @@ function evolutionOptions(field: Field): Record<string, unknown> {
 		field.kind === "inline" ||
 		field.kind === "variant" ||
 		field.kind === "file" ||
-		field.kind === "money"
+		field.kind === "money" ||
+		field.kind === "sequence"
 	)
 		return {};
 	return {
@@ -419,6 +422,13 @@ function itemDoc(field: Field, e: Emitter, ctx: Ctx): Doc {
 	if (field.kind === "money") {
 		ctx.used = true;
 		return call("ctx.money", moneyArgs(field));
+	}
+	if (field.kind === "sequence") {
+		ctx.used = true;
+		return call(
+			"ctx.sequence",
+			field.per === undefined ? [] : [literal({ per: field.per })],
+		);
 	}
 	if (field.kind === "inline") return blueprintDoc(field.fields, e, false);
 	if (field.kind === "variant") {
@@ -1002,7 +1012,22 @@ function stepDoc(
 	scope: Scope,
 	providers: Providers,
 ): Doc {
+	const listDoc = (steps: unknown) =>
+		stepsDoc(steps as Record<string, unknown>[], e, scope, providers);
+	const nested = new Set(listsOf(step).map(([[field]]) => field));
 	const props = Object.entries(step).map(([key, value]): [string, Doc] => {
+		if (nested.has(key)) {
+			return [
+				key,
+				key === "of"
+					? objectDoc(
+							Object.entries(value as Record<string, unknown>).map(
+								([name, steps]) => [name, listDoc(steps)] as const,
+							),
+						)
+					: listDoc(value),
+			];
+		}
 		if (key === "build") return [key, e.ref(value as string)];
 		if (key === "error" && Object.hasOwn(step, "ensure")) {
 			const name = errorNameOf(value) as string;
@@ -1023,6 +1048,27 @@ function stepDoc(
 		return [key, literal(value)];
 	});
 	return objectDoc(props);
+}
+
+/** A list of steps, each on a line of its own unless it is short. */
+function stepsDoc(
+	steps: readonly Record<string, unknown>[],
+	e: Emitter,
+	scope: Scope,
+	providers: Providers,
+): Doc {
+	if (steps.length === 0) return "[]";
+	const docs = steps.map((step) => stepDoc(step, e, scope, providers));
+	return group(
+		[
+			"[",
+			indent([softline, join([",", line], docs)]),
+			ifBreak(","),
+			softline,
+			"]",
+		],
+		steps.length > 1 && steps.every((step) => Object.keys(step).length > 1),
+	);
 }
 
 /** A standard use case: the plugin of `StdUseCases` called with its repository and options. */
@@ -1158,24 +1204,9 @@ function useCaseDoc(
 	const maker = e.use("useCaseOf");
 	if (implementation.steps) {
 		const steps = implementation.steps;
-		const docs = steps.map((step) => stepDoc(step, e, scope, providers));
-		const forced =
-			steps.length > 1 && steps.every((step) => Object.keys(step).length > 1);
 		// TypeScript checks the references and values of the generated steps too.
 		props.push(["strictSteps", "true"]);
-		props.push([
-			"steps",
-			group(
-				[
-					"[",
-					indent([softline, join([",", line], docs)]),
-					ifBreak(","),
-					softline,
-					"]",
-				],
-				forced,
-			),
-		]);
+		props.push(["steps", stepsDoc(steps, e, scope, providers)]);
 		return [
 			"export class ",
 			decl.name,
@@ -1986,6 +2017,27 @@ export function generate(
 					";",
 				]);
 				declared.push([entity, local]);
+			}
+			const counted = [...stored.keys()].some((name) => {
+				const decl = scope.decls.get(name);
+				return decl !== undefined && sequenceKeysOf(decl).length > 0;
+			});
+			if (counted && tables.sequences !== undefined) {
+				body.push([
+					"/** The counters of the sequences. */",
+					hardline,
+					"export const aforaSequencesTable = ",
+					call(
+						e.bind(
+							tables.module ?? entry.module,
+							tables.sequences,
+							providers.taken,
+						),
+						[literal(dialect)],
+					),
+					";",
+				]);
+				declared.push(["afora_sequences", "aforaSequencesTable"]);
 			}
 			body.push([
 				"/** The table of each entity, by name, for the provider. */",
