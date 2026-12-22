@@ -134,6 +134,12 @@ describe("the contract names no provider", () => {
 				"pix",
 				"paid",
 				"subscription.cancelled",
+				"subscription.started",
+				"subscription.payment_failed",
+				"past_due",
+				"findSubscription",
+				"subscriptionCheckout",
+				"customerPortal",
 				"verifyWebhook",
 			]) {
 				expect(literals.has(literal)).toBe(true);
