@@ -7,6 +7,7 @@ import {
 	normalizeSpec,
 	type Spec,
 	type StepSpec,
+	specGraphOf,
 	specSchema,
 	specWarnings,
 	validateSpec,
@@ -239,6 +240,12 @@ describe("when, return and cases in afora.json", () => {
 		const draft = await create({});
 		expect((await publish({ id: draft.id })).entry.title).toBe("Reached");
 	}, 120_000);
+
+	test("the graph of the spec has what the steps of a case use (#359)", () => {
+		const graph = JSON.stringify(specGraphOf(cms(upsert)));
+		expect(graph).toContain("repositoryActions.create");
+		expect(graph).toContain("repositoryActions.update");
+	});
 
 	test("what is wrong inside a case is reported where it is (#359)", () => {
 		expect(
