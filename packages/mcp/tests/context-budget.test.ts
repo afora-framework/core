@@ -82,15 +82,16 @@ const BUDGET = {
 		// Raised from 23_600 with the step try (#607).
 		// Raised from 23_800 with the step service (#356).
 		// Raised from 23_990 with `derive` of a record and an entity (#416).
-		"afora://spec/schema": 24_100,
+		// Raised with `teams` and the use cases that name one (#643).
+		"afora://spec/schema": 24_410,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
 		// Raised from 6_640 with the action `patch` (#608).
 		// Raised with the two exceptions of a view (#354).
 		// Raised with the record plugin of the members of a team (#643).
-		// Raised with the plugin and the two use cases of the API keys (#642).
-		"afora://catalog": 6_990,
+		// Raised with `teams` and the use cases that name one (#643).
+		"afora://catalog": 7_140,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -102,8 +103,8 @@ const BUDGET = {
 		// Raised from 1_865: `idempotency` among the top-level keys (#371).
 		// Raised from 1_865 with the keys queues and jobs (#486).
 		// Raised from 1_870: the three keys together (#371, #486).
-		// Raised from 1_875 with the plugins emailLink and apiKey (#642).
-		"afora://spec/guide": 1_880,
+		// Raised with the key `teams` and its card (#643).
+		"afora://spec/guide": 1_890,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).
@@ -132,9 +133,8 @@ const BUDGET = {
 	// Raised from 11_150 with the email link in the catalog (#560).
 	// Raised with the two exceptions of a view (#354).
 	// Raised with the record plugin of the members of a team (#643).
-	// Raised with the plugin and the two use cases of the API keys (#642).
-	// Raised with the API keys and the teams, merged (#642, #643).
-	firstCall: 11_950,
+	// Raised with `teams` and the use cases that name one (#643).
+	firstCall: 12_115,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -296,15 +296,15 @@ const SAMPLE_BUDGET = {
 		// Raised from 745 with the names of the email link (#560).
 		// Raised from 820 with UseCaseLimitReached (#272).
 		// Raised with the record plugin of the members of a team (#643).
-		// Raised with the plugin and the two use cases of the API keys (#642).
-		afora_catalog: 885,
+		// Raised with `teams` and the use cases that name one (#643).
+		afora_catalog: 950,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
 		// Raised with the two exceptions of a view (#354).
 		// Raised with the record plugin of the members of a team (#643).
-		// Raised with the plugin and the two use cases of the API keys (#642).
-		'afora_catalog {"section":"all"}': 7_485,
+		// Raised with `teams` and the use cases that name one (#643).
+		'afora_catalog {"section":"all"}': 7_635,
 		'afora_catalog {"section":"index"}': 260,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -338,9 +338,8 @@ const SAMPLE_BUDGET = {
 	// Raised from 5_716 with the guide of #371, merged.
 	// Raised from 5_720 with the kind `sequence` (#353).
 	// Raised from 5_730 with the names of the email link (#560).
-	// Raised with the plugin and the two use cases of the API keys (#642).
-	// Raised with the API keys and the teams, merged (#642, #643).
-	leanCallWithCatalog: 5_850,
+	// Raised with `teams` and the use cases that name one (#643).
+	leanCallWithCatalog: 5_925,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

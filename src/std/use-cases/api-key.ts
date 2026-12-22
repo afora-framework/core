@@ -11,15 +11,10 @@ import { optionalOf } from "../../core/blueprint/optional";
 import { currentTime } from "../../core/clock";
 import { millisecondsOf } from "../../core/delivery/duration";
 import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
-import { Exception } from "../../core/exception/exception";
 import { Forbidden, Unauthenticated } from "../../core/output/exceptions";
 import type { Issue } from "../../core/parse/types/parse.interface";
-import {
-	InvalidRepositoryDeclaration,
-	InvalidRepositoryQuery,
-	RepositoryConcurrencyConflict,
-} from "../../core/repository/exceptions";
 import type { AnyRepositoryEntity } from "../../core/repository/types/repository.interface";
+import { registerFreeKeyMaker, teamOfKeys } from "../../core/team/registry";
 import { holdsScope } from "../../core/use-case/access";
 import { type CallerOptions, readsCaller } from "../../core/use-case/caller";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
@@ -32,12 +27,20 @@ import { StringProperty } from "../properties/primitives";
 import { DateTime } from "../properties/time";
 import { createCompilation } from "./crud";
 import {
+	heldAgain,
+	type Key,
+	type KeysRepository,
+	revoked,
+} from "./revoke-keys";
+import {
 	checkOptions,
 	entityUseCase,
 	errorOf,
+	fields,
 	metaOf,
 	type Options,
 } from "./shared";
+import { type Caller, enterTeamOf } from "./team";
 import type { ApiKeyCreateMaker, ApiKeyRevokeMaker } from "./types";
 
 /** The keys the plugin gives the entity, which only these use cases write. */
@@ -51,10 +54,12 @@ const KEYS = [
 ];
 /** The longest `maxLife`, 100 years: a date past the year 9999 cannot be stored. */
 const MAX_LIFE = 36_500 * 86_400_000;
-/** How many times a key is revoked again when another write came first and its row cannot be held. */
-const REVOKE_TRIES = 50;
-/** The longest wait before one of them, in milliseconds: at random, so that it falls out of step with the writers. */
-const REVOKE_WAIT = 10;
+
+/** What `apiKeyCreate` reads of its input besides the keys of the entity. */
+interface KeyInput {
+	readonly scopes: readonly string[];
+	readonly expiresAt?: string;
+}
 
 /** What both use cases need of the entity. */
 function checkEntity(target: UseCaseTargetInfo): void {
@@ -103,12 +108,29 @@ function settingsOf(target: UseCaseTargetInfo, options: Options) {
 	return { scopes: scopes as readonly string[], prefix, life };
 }
 
+/** What the option `team` adds: the caller read in the team, while its row is held. */
+function enteredTeam(
+	target: UseCaseTargetInfo,
+	options: Options,
+	name: string,
+) {
+	const ending = teamOfKeys(target.entity);
+	if (options.team === undefined) {
+		return ending === undefined
+			? undefined
+			: target.unavailable(
+					`the team "${ending.name}" ends these keys with who made them, so it needs the option team: a key made while its maker is removed would stay`,
+				);
+	}
+	return enterTeamOf(target, options, name, ending);
+}
+
 /** Makes an API key and answers it once. */
 export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 	"apiKeyCreate",
 	{
 		description:
-			"Makes an API key with scopes its caller holds, stores its digest and answers the key once. Experimental.",
+			"Makes an API key with scopes its caller holds, answered once. Experimental.",
 		requires: { actions: ["create"], plugins: ["apiKey"] },
 		compile: (target, options) => {
 			checkOptions(target, options, [
@@ -120,6 +142,7 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 				"scopes",
 				"prefix",
 				"maxLife",
+				"team",
 			]);
 			if (options.idempotent === true) {
 				target.unavailable(
@@ -162,6 +185,7 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 			const { name } = metaOf(target, options, "Create");
 			const { scope } = target;
 			if (scope) keepTenantOfKeys(target.entity, scope.key);
+			const entered = enteredTeam(target, options, name as string);
 
 			/** The end of a key that asks for `given`, or the issue of the input. */
 			const endOf = (given: string | undefined): string | undefined => {
@@ -195,63 +219,76 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 				return given;
 			};
 
-			const make = readsCaller(
-				async (
-					input: {
-						readonly scopes: readonly string[];
-						readonly expiresAt?: string;
-					},
-					{ context, principal }: CallerOptions,
-				) => {
-					// A job, or a call in process: nobody whose scopes a key could have.
-					if (principal === undefined) {
-						throw new Unauthenticated({ source: name });
-					}
-					// It would outlive the key that made it, revoked or expired.
-					if (isApiKeySubject(principal.subject)) {
-						throw new Forbidden({
-							source: name,
-							details: { reason: "apiKey" },
-						});
-					}
-					const asked = [...new Set(input.scopes)];
-					const tenant = scope && {
-						value: (context as Readonly<Record<string, unknown>> | undefined)?.[
-							scope.context
-						],
-					};
-					const missing = asked.filter(
-						(item) => !holdsScope(principal, item, tenant),
-					);
-					if (missing.length > 0) {
-						throw new Forbidden({
-							source: name,
-							details: { reason: "scope", scopes: missing },
-						});
-					}
-					const expiresAt = endOf(input.expiresAt);
-					return {
-						...(await newApiKey(
-							target.entity as unknown as AnyRepositoryEntity,
-							prefix,
-							scope && { key: scope.key, value: tenant?.value },
-						)),
-						scopes: asked,
-						createdBy: principal.subject,
-						expiresAt,
-						revokedAt: undefined,
-					};
-				},
-			);
+			const make = async (
+				input: KeyInput,
+				caller: Caller | undefined,
+				{ context, principal }: CallerOptions,
+			) => {
+				// A job, or a call in process: nobody whose scopes a key could have.
+				if (principal === undefined) {
+					throw new Unauthenticated({ source: name });
+				}
+				// It would outlive the key that made it, revoked or expired.
+				if (isApiKeySubject(principal.subject)) {
+					throw new Forbidden({
+						source: name,
+						details: { reason: "apiKey" },
+					});
+				}
+				const asked = [...new Set(input.scopes)];
+				const tenant = scope && {
+					value: (context as Readonly<Record<string, unknown>> | undefined)?.[
+						scope.context
+					],
+				};
+				// In a team, what counts is the role as it is while the team is held.
+				const missing = asked.filter((item) =>
+					caller === undefined
+						? !holdsScope(principal, item, tenant)
+						: !caller.held.includes(item),
+				);
+				if (missing.length > 0) {
+					throw new Forbidden({
+						source: name,
+						details: { reason: "scope", scopes: missing },
+					});
+				}
+				const expiresAt = endOf(input.expiresAt);
+				return {
+					...(await newApiKey(
+						target.entity as unknown as AnyRepositoryEntity,
+						prefix,
+						scope && { key: scope.key, value: tenant?.value },
+					)),
+					scopes: asked,
+					createdBy:
+						caller === undefined ? principal.subject : String(caller.id),
+					expiresAt,
+					revokedAt: undefined,
+				};
+			};
 
-			return createCompilation(
+			const compiled = createCompilation(
 				target,
 				options,
 				"Create",
-				(input) => [{ run: "makeKey", fn: make, args: [input], as: "made" }],
+				(input) => [
+					...(entered?.steps ?? []),
+					{
+						run: "makeKey",
+						fn: readsCaller(
+							entered === undefined
+								? (given: KeyInput, run: CallerOptions) =>
+										make(given, undefined, run)
+								: make,
+						),
+						args: entered === undefined ? [input] : [input, "$caller"],
+						as: "made",
+					},
+				],
 				[Forbidden],
 				undefined,
-				["scopes", "prefix", "maxLife"],
+				["scopes", "prefix", "maxLife", "team"],
 				{
 					values: {
 						digest: "$made.digest",
@@ -277,32 +314,27 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 					],
 				},
 			);
+			if (entered === undefined) {
+				registerFreeKeyMaker(target.entity, name as string);
+				return compiled;
+			}
+			return {
+				...compiled,
+				context: fields(() => ({
+					...compiled.context?.properties,
+					...entered.context(),
+				})),
+				dependencies: { ...compiled.dependencies, ...entered.dependencies },
+			};
 		},
 	},
 );
-
-/** An entity of `apiKey`, as the steps revoke it. */
-interface Key {
-	readonly id: unknown;
-	readonly isRevoked: boolean;
-	revoke(): unknown;
-}
-
-interface KeysRepository {
-	findById(
-		id: unknown,
-		options?: { readonly lock?: boolean },
-	): Promise<Key | undefined>;
-	/** Writes only the version that was read, as the entity is versioned. */
-	update(key: Key): Promise<Key>;
-}
 
 /** Ends an API key. */
 export const apiKeyRevoke = useCasePluginOf<"apiKeyRevoke", ApiKeyRevokeMaker>(
 	"apiKeyRevoke",
 	{
-		description:
-			"Revokes an API key, which stops on the next request; a key revoked before keeps its date. Experimental.",
+		description: "Revokes an API key. Experimental.",
 		requires: { actions: ["findById", "update"], plugins: ["apiKey"] },
 		compile: (target, options) => {
 			checkOptions(target, options, ["as", "owner"]);
@@ -319,54 +351,13 @@ export const apiKeyRevoke = useCasePluginOf<"apiKeyRevoke", ApiKeyRevokeMaker>(
 				{ dependencies }: Omit<CallerOptions, "principal">,
 			): Promise<Key> => {
 				const repository = dependencies.repository as KeysRepository;
-				let holds = true;
-				/**
-				 * The key as it is now, its row held where the command has a
-				 * transaction and its provider locks: no other write comes first
-				 * again. Elsewhere, a plain read after a wait.
-				 */
-				const readAgain = async (): Promise<Key | undefined> => {
-					if (holds) {
-						try {
-							return await repository.findById(found.id, { lock: true });
-						} catch (error) {
-							if (
-								!(error instanceof Exception) ||
-								!(
-									error.is(InvalidRepositoryQuery) ||
-									error.is(InvalidRepositoryDeclaration)
-								)
-							) {
-								throw error;
-							}
-							holds = false;
-						}
-					}
-					await new Promise<void>((resolve) =>
-						setTimeout(resolve, Math.random() * REVOKE_WAIT),
-					);
-					return repository.findById(found.id);
-				};
-				/** Another write came first: a revocation is of the key as it is now. */
-				const settle = async (key: Key, tries: number): Promise<Key> => {
-					if (key.isRevoked) return key;
-					key.revoke();
-					try {
-						return await repository.update(key);
-					} catch (error) {
-						if (
-							tries <= 1 ||
-							!(error instanceof Exception) ||
-							!error.is(RepositoryConcurrencyConflict)
-						) {
-							throw error;
-						}
-						const again = await readAgain();
-						if (!again) throw new notFound({ source: name });
-						return settle(again, tries - 1);
-					}
-				};
-				return settle(found, REVOKE_TRIES);
+				const ended = await revoked(
+					found,
+					repository,
+					heldAgain(found.id, repository, () => repository.findById(found.id)),
+				);
+				if (!ended) throw new notFound({ source: name });
+				return ended;
 			};
 			return entityUseCase(target, options, "Revoke", [], () => ({
 				steps: [

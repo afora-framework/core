@@ -6,6 +6,7 @@ import {
 	commandOf,
 	entityOf,
 	Key,
+	outputOf,
 	repositoryOf,
 	StdUseCases,
 } from "@afora/core";
@@ -55,6 +56,16 @@ const TeamMembers = repositoryOf({
 	actions: ["findMany", "findPage"],
 	scope: { key: "teamId", context: "spaceId" },
 });
+class SpaceKey extends entityOf(
+	blueprintOf((ctx) => ({ spaceId: ctx.string })),
+	{ name: "SpaceKey", versioned: true, plugins: (ctx) => [ctx.apiKey] },
+) {}
+const Keys = repositoryOf({
+	entity: SpaceKey,
+	actions: ["create", "findMany", "update"],
+	scope: { key: "spaceId", context: "spaceId" },
+});
+const AllKeys = repositoryOf({ entity: SpaceKey, actions: ["findMany"] });
 const Crew = teamOf({
 	name: "Crew",
 	teams: Spaces,
@@ -64,6 +75,7 @@ const Crew = teamOf({
 	roles: { boss: ["crew:manage"], manager: ["crew:manage"], reader: [] },
 	owner: "boss",
 	manage: "crew:manage",
+	keys: Keys,
 });
 const inCrew = {
 	team: Crew,
@@ -76,8 +88,10 @@ const Crews = commandOf({
 		create: ctx.teamCreate(Spaces, inCrew),
 		role: ctx.teamRole(Spaces, inCrew),
 		remove: ctx.teamRemove(Spaces, inCrew),
+		key: ctx.apiKeyCreate(Keys, { ...inCrew, scopes: ["crew:manage"] }),
 	}),
 });
+const Api = outputOf({ name: "Api", commands: [Crews] });
 const Lists = commandOf({
 	name: "Lists",
 	useCases: {
@@ -91,9 +105,10 @@ async function build(provider: Provider) {
 	const App = applicationOf({
 		name: "crew-store",
 		provider,
-		entities: { Space, Person, Member },
-		repositories: { Spaces, People, Members, TeamMembers },
+		entities: { Space, Person, Member, SpaceKey },
+		repositories: { Spaces, People, Members, TeamMembers, Keys, AllKeys },
 		commands: { Crews, Lists },
+		outputs: { Api },
 	});
 	await App.migrate({ mode: "apply" });
 	const { repositories, commands } = App;
@@ -137,6 +152,15 @@ async function build(provider: Provider) {
 					{ memberId },
 					{ context: { spaceId, userId } },
 				),
+			),
+		key: (spaceId: string, subject: string) =>
+			answer(
+				App.outputs.Api.operations
+					.find(({ name }) => name === "key")
+					?.invoke(
+						{ scopes: ["crew:manage"] },
+						{ context: { spaceId }, principal: { subject, scopes: [] } },
+					) as Promise<unknown>,
 			),
 		list: async (spaceId: string) =>
 			(await commands.Lists.run("list", {}, { context: { spaceId } })).items,
@@ -238,6 +262,36 @@ const cases: Record<string, (store: Store) => Promise<void>> = {
 			);
 		}
 	},
+	"a key made while its maker is removed does not stay": async (
+		store: Store,
+	) => {
+		const { AllKeys, Members, person, found, remove, key } = store;
+		for (let round = 0; round < ROUNDS; round++) {
+			const [boss, manager] = [await person(), await person()];
+			const space = await found(boss);
+			await Members.create({
+				teamId: space,
+				memberId: manager,
+				role: "manager",
+			});
+			expect(await key(space, manager)).toBe("done");
+			expect(await key(space, boss)).toBe("done");
+			const [removed, made] = await Promise.all([
+				remove(space, boss, manager),
+				key(space, manager),
+			]);
+			expect(removed).toBe("done");
+			expect(["done", "Forbidden"]).toContain(made);
+			const keys = await AllKeys.findMany({ where: { spaceId: space } });
+			expect(keys).toHaveLength(made === "done" ? 3 : 2);
+			for (const { createdBy, isRevoked } of keys) {
+				expect([createdBy, isRevoked]).toEqual([
+					createdBy,
+					createdBy === manager,
+				]);
+			}
+		}
+	},
 };
 
 /** Accounts and tenants whose ids are texts of their own, some of which look like JSON. */
@@ -305,6 +359,10 @@ for (const [name, open] of Object.entries(stores)) {
 									Member: drizzleTableOf(Member, {
 										dialect,
 										scope: "teamId",
+									}),
+									SpaceKey: drizzleTableOf(SpaceKey, {
+										dialect,
+										scope: "spaceId",
 									}),
 								},
 							} as DrizzleProviderOptions),

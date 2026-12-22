@@ -29,6 +29,7 @@ import type {
 } from "./spec/types";
 import { warningsOf } from "./spec-warnings";
 import { runBySubscriptions } from "./subscriptions";
+import { TEAM_ACTIONS } from "./team";
 import { isContractUseCase, isGeneric } from "./use-case";
 import { collectionOfDecl } from "./views";
 
@@ -345,11 +346,22 @@ function usesIn(scope: Scope): Uses {
 			uses.add(name, "findById", [...path, "parents"]);
 		}
 	}
-	// `auth.check` of a sink reads the entity of each token, and `auth.apiKey` each key.
+	// What the use cases of a team call, as `teamOf` asks of each repository.
+	for (const { name, spec, via } of scope.teams.values()) {
+		if (via !== undefined || !isObject(spec)) continue;
+		for (const [key, actions] of Object.entries(TEAM_ACTIONS)) {
+			for (const action of actions) {
+				if (spec[key] === undefined) continue;
+				uses.add(spec[key], action, ["teams", name, key]);
+			}
+		}
+	}
+	// `auth.check` of a sink reads the entity of each token, `auth.apiKey` each
+	// key and `auth.team` each member.
 	for (const output of declsOf(scope, "output").filter(isOwn)) {
 		for (const { auth, path } of authsOf(output)) {
-			for (const { option, repository } of repositoriesOfAuth(auth)) {
-				uses.add(repository, "findById", [...path, option]);
+			for (const { option, repository, action } of repositoriesOfAuth(auth)) {
+				uses.add(repository, action, [...path, option]);
 			}
 		}
 	}

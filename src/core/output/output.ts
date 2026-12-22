@@ -10,6 +10,7 @@ import {
 	resolveTracer,
 	traced,
 } from "../tracing/tracing";
+import { isPrincipal, isTenantValue } from "../use-case/access";
 import { UseCaseLimitReached } from "../use-case/exceptions";
 import { useCaseLimitsOf } from "../use-case/limits";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
@@ -19,6 +20,8 @@ import {
 	type CheckedTenant,
 	OriginKey,
 	StatusKey,
+	TenantScopesKey,
+	type TenantScopesReader,
 } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
@@ -169,6 +172,28 @@ function withSpanOf(
 	return span === undefined ? run : { ...run, [CallerSpanKey]: span };
 }
 
+/**
+ * The options of a call with the scopes its caller holds in the tenant it
+ * names, read by the sink that has `auth.team`. The guard, the limits and the
+ * use case get the same caller.
+ */
+async function withTenantScopes(
+	{ tenantOf }: ReturnType<typeof accessGuardOf>,
+	options:
+		| (OperationCallOptions & {
+				readonly [TenantScopesKey]?: TenantScopesReader;
+		  })
+		| undefined,
+): Promise<OperationCallOptions | undefined> {
+	const read = options?.[TenantScopesKey];
+	const principal = options?.principal;
+	if (!read || !tenantOf || !isPrincipal(principal)) return options;
+	const { value } = tenantOf(principal, options?.context);
+	return isTenantValue(value)
+		? { ...options, principal: await read(principal, value as string | number) }
+		: options;
+}
+
 /** The options of a call as an output that traces it gives them. */
 type TracedCallOptions = OperationCallOptions & {
 	readonly [CallerSpanKey]?: ITraceSpan;
@@ -313,8 +338,9 @@ function operationsOfCommand(
 				name,
 				UseCase,
 				guard
-					? async (input, options, span) => {
-							const call = guard(input, options);
+					? async (input, given, span) => {
+							const options = await withTenantScopes(guard, given);
+							const call = guard.check(input, options);
 							await limit?.({
 								input,
 								context: call.options?.context,

@@ -36,7 +36,7 @@ import type {
 	EntityInstanceOf,
 	RepositoryScope,
 } from "../../core/repository/types/repository.interface";
-import type { Team } from "../../core/team/types/team.interface";
+import type { AnyTeam, Team } from "../../core/team/types/team.interface";
 import type { ServiceDeclaration } from "../../core/use-case/service";
 import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
 import type { UseCaseLimit } from "../../core/use-case/types/limits.interface";
@@ -1295,6 +1295,12 @@ export interface StdApiKeyOptions {
 	readonly prefix?: string;
 	/** The longest a key may live: one that asks for no `expiresAt` gets this one. Without it, a key may have no end. */
 	readonly maxLife?: EntityDuration;
+	/**
+	 * The team whose members make the keys, declared by `teamOf` with this
+	 * repository as `keys`: the scopes are those of the role of the caller, read
+	 * while the team is held. `access.context` then says who calls.
+	 */
+	readonly team?: AnyTeam;
 	readonly idempotent?: false;
 }
 
@@ -1322,7 +1328,11 @@ export type ApiKeyCreateMaker = <
 		readonly key: typeof StringProperty;
 	},
 	{ readonly repository: Repository },
-	OwnerContext<Repository, Options>
+	Options extends { readonly team: AnyTeam }
+		? OwnerContext<Repository, Options> & {
+				readonly [Key in CallerKey<Options>]: typeof OwnerId;
+			}
+		: OwnerContext<Repository, Options>
 >;
 
 /** `apiKeyRevoke`: ends an API key, by id; the first date stays. Experimental. */

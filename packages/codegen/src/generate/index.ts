@@ -43,6 +43,7 @@ import {
 	type Spec,
 	type SpecIssue,
 	type StageCatalogEntry,
+	type TeamSpec,
 } from "../spec/types";
 import { contextCallOf } from "../url-options";
 import {
@@ -304,6 +305,15 @@ class Emitter {
 	generated(file: string, name: string): string {
 		const names = this.local.get(file) ?? new Set<string>();
 		this.local.set(file, names.add(name));
+		return name;
+	}
+
+	/** The team `name`, from `teams.ts` or from the extended spec that has it. */
+	team(name: string): string {
+		const via = this.scope.teams.get(name)?.via;
+		if (via === undefined) return this.generated("teams.ts", name);
+		const names = this.extended.get(via) ?? new Set<string>();
+		this.extended.set(via, names.add(name));
 		return name;
 	}
 
@@ -1221,6 +1231,10 @@ function genericUseCaseDoc(
 			props.push([key, e.ref(value as string)]);
 			continue;
 		}
+		if (key === "team") {
+			props.push([key, e.team(value as string)]);
+			continue;
+		}
 		if (isServiceOption(spec.generic, key)) {
 			props.push([key, dependencyDoc(value as string, e, scope, providers)]);
 			continue;
@@ -1271,6 +1285,39 @@ function genericUseCaseDoc(
 		", ",
 		objectDoc(props, true),
 		")",
+		";",
+	];
+}
+
+/** A team: `teamOf`, over its repositories. */
+function teamDoc(
+	name: string,
+	{ teams, members, accounts, keys, ...settings }: TeamSpec,
+	e: Emitter,
+	providers: Providers,
+): Doc {
+	return [
+		"export const ",
+		name,
+		" = ",
+		callWithObject(
+			e.bind(EXPERIMENTAL, "teamOf", providers.taken),
+			objectDoc(
+				[
+					["name", literal(name)],
+					["teams", e.ref(teams)],
+					["members", e.ref(members)],
+					["accounts", e.ref(accounts)],
+					...Object.entries(settings).map(
+						([key, value]) => [key, literal(value as Json)] as [string, Doc],
+					),
+					...(keys === undefined
+						? []
+						: [["keys", e.ref(keys)] as [string, Doc]]),
+				],
+				true,
+			),
+		),
 		";",
 	];
 }
@@ -1876,7 +1923,7 @@ export function generate(
 	}
 
 	// Extended specs: where to import them from, and under which name their App.
-	const takenNames = new Set(scope.decls.keys());
+	const takenNames = new Set([...scope.decls.keys(), ...scope.teams.keys()]);
 	const extendedInfo = new Map<string, { from: string; alias: string }>();
 	for (const [index, [ref, resolved]] of [...scope.extended].entries()) {
 		const outDir = resolved.spec.output?.dir ?? DEFAULT_OUTPUT_DIR;
@@ -2178,6 +2225,16 @@ export function generate(
 		}
 	}
 
+	const teams = Object.entries(spec.teams ?? {});
+	if (teams.length > 0) {
+		const e = emitterOf("teams.ts");
+		emitters.set("teams.ts", e);
+		bodies.set(
+			"teams.ts",
+			teams.map(([name, team]) => teamDoc(name, team, e, providers)),
+		);
+	}
+
 	const importsOf = (e: Emitter): Doc[] => {
 		const imports: [string, Doc][] = [];
 		if (e.core.size > 0)
@@ -2451,6 +2508,10 @@ export function generate(
 			...(inheritedByRef.get(decl.via) ?? []),
 			decl.name,
 		]);
+	}
+	for (const { name, via } of scope.teams.values()) {
+		if (via === undefined) continue;
+		inheritedByRef.set(via, [...(inheritedByRef.get(via) ?? []), name]);
 	}
 	for (const [ref, names] of inheritedByRef) {
 		const info = extendedInfo.get(ref) as { from: string };

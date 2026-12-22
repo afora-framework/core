@@ -238,8 +238,7 @@ export class TeamMemberRecord extends recordOf(
 /** The role of an account in a team, for `teamOf`. */
 const TeamMember = keepPluginKeys(
 	recordPluginOf("teamMember", TeamMemberRecord, {
-		description:
-			"The role of an account in a team, once for each team: for the option members of teamOf.",
+		description: "The role of an account in a team: for the members of teamOf.",
 	}),
 );
 
@@ -277,8 +276,7 @@ export class ApiKeyRecord extends recordOf(
 /** An API key, stored as a digest, with `revoke` and `isRevoked`. */
 const ApiKey = keepPluginKeys(
 	recordPluginOf("apiKey", ApiKeyRecord, {
-		description:
-			"An API key, stored as a digest: its visible prefix, scopes, who made it, and when it expires or was revoked, with revoke and isRevoked.",
+		description: "An API key, stored as a digest.",
 	}),
 );
 

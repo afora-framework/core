@@ -49,6 +49,7 @@ beforeAll(() => {
 					"@afora/core": "src/index.ts",
 					"@afora/core/adapters": "src/adapters.ts",
 					"@afora/core/client": "src/client.ts",
+					"@afora/core/experimental": "src/experimental.ts",
 					"@afora/hono": "packages/hono/src/index.ts",
 					"@afora/drizzle": "packages/drizzle/src/index.ts",
 				}),
@@ -650,5 +651,62 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		// Held everywhere, the scope counts in any tenant.
 		const root = await token(U2, { scopes: ["entries:write"] });
 		expect(await create("other", root)).toBe(200);
+	});
+
+	test("team-members: who is in a team acts by their role, and an owner stays (#643)", async () => {
+		const sink = sinkOf(["C"]);
+		Object.assign(sink.outputs.Api.pipe[0]?.options as object, {
+			context: { headers: { workspaceId: "x-workspace" } },
+			auth: { jwt: { secret: { env: "JWT_SECRET" } } },
+		});
+		const over = [
+			...frag("team-members"),
+			{
+				useCases: {
+					Join: {
+						generic: "register",
+						repository: "Users",
+						access: { public: true },
+					},
+				},
+			},
+			{
+				commands: {
+					C: {
+						transaction: true,
+						useCases: {
+							join: "Join",
+							open: "CreateWorkspace",
+							role: "GiveRole",
+							remove: "RemoveMember",
+						},
+					},
+				},
+			},
+			sink,
+		];
+		expect(specWarnings(specOf(over), {}, CATALOG)).toEqual([]);
+		const call = await serve(over);
+		const join = async (email: string) => {
+			const { body } = await call("POST", "/c/join", {
+				name: "One",
+				email,
+				password: "Str0ng-enough!",
+			});
+			return body.item.id as string;
+		};
+		const [ana, bia] = [await join("ana@x.dev"), await join("bia@x.dev")];
+		const asAna = await token(ana);
+		const opened = await call("POST", "/c/open", { title: "Docs" }, asAna);
+		expect(opened.status).toBe(200);
+		const at = { "x-workspace": opened.body.item.id as string };
+		const role = async (memberId: string, to: string, as?: string) =>
+			(await call("POST", "/c/role", { memberId, role: to }, as, at)).status;
+		expect(await role(ana, "reader")).toBe(401);
+		expect(await role(ana, "reader", await token(bia))).toBe(403);
+		expect(await role(ana, "reader", asAna)).toBe(409);
+		expect(await role(bia, "reader", asAna)).toBe(404);
+		const leave = await call("POST", "/c/remove", { memberId: ana }, asAna, at);
+		expect(leave.status).toBe(409);
 	});
 });

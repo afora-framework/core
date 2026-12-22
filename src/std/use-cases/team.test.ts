@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { teamOf } from "../../experimental";
 import {
+	applicationOf,
 	blueprintOf,
 	commandOf,
 	entityOf,
@@ -24,15 +25,19 @@ const ROLES = {
 } as const;
 
 /** A team over entities of its own, since each entity of members has one team. */
-function setup(id: typeof Id | typeof Serial = Id) {
+function setup(id: typeof Id | typeof Serial = Id, prefix = "") {
 	const provider = inMemoryProvider();
 	class Workspace extends entityOf(
 		blueprintOf((ctx) => ({ title: ctx.string })),
-		{ name: "Workspace" },
+		{ name: `${prefix}Workspace` as string },
 	) {}
 	class Person extends entityOf(
 		blueprintOf((ctx) => ({ email: ctx.email })),
-		{ name: "Person", unique: ["email"], ...(id === Id ? {} : { id }) } as {
+		{
+			name: `${prefix}Person`,
+			unique: ["email"],
+			...(id === Id ? {} : { id }),
+		} as {
 			name: string;
 			unique: ["email"];
 		},
@@ -40,7 +45,7 @@ function setup(id: typeof Id | typeof Serial = Id) {
 	class Member extends entityOf(
 		blueprintOf((ctx) => ({ nickname: ctx.optional.string })),
 		{
-			name: "Member",
+			name: `${prefix}Member` as string,
 			versioned: true,
 			change: ["nickname"],
 			plugins: (ctx) => [ctx.teamMember],
@@ -659,5 +664,66 @@ describe("what is refused when it is declared (#643)", () => {
 			}),
 		).toContain('requires "title"');
 		expect(team({ members: made.People })).toContain("lacks the action");
+	});
+});
+
+describe("the description of an application (#643)", () => {
+	const appOf = (
+		made: ReturnType<typeof setup>,
+		name: string,
+		more: object = {},
+	) =>
+		applicationOf({
+			name,
+			entities: {
+				[`${name}Workspace`]: made.Workspaces.entity,
+				[`${name}Person`]: made.People.entity,
+				[`${name}Member`]: made.Member,
+			},
+			repositories: {
+				[`${name}Spaces`]: made.Workspaces,
+				[`${name}People`]: made.People,
+				[`${name}Members`]: made.Members,
+			},
+			useCases: {
+				[`${name}Remove`]: ctx.teamRemove(made.Workspaces, {
+					name: `${name}Remove`,
+					team: made.Crew,
+					access: caller,
+				}),
+			},
+			...more,
+		} as never);
+
+	test("gives each team by name, and a use case names its own (#643)", () => {
+		const Base = appOf(setup(Id, "Base"), "Base");
+		const expected = {
+			Crew: {
+				from: "Base",
+				teams: "BaseSpaces",
+				members: "BaseMembers",
+				accounts: "BasePeople",
+				context: "workspaceId",
+				roles: ROLES,
+				owner: "boss",
+				manage: "crew:manage",
+			},
+		};
+		const described = Base.describe();
+		expect(described.teams as unknown).toEqual(expected);
+		expect(
+			(described.useCases as Record<string, { generic?: unknown }>).BaseRemove
+				?.generic,
+		).toMatchObject({ options: { team: "Crew" } });
+		const More = applicationOf({ name: "More", extends: [Base] } as never);
+		expect(More.describe().teams as unknown).toEqual(expected);
+		expect(applicationOf({ name: "None" }).describe().teams).toBeUndefined();
+	});
+
+	test("two teams of one name are refused (#643)", () => {
+		const Base = appOf(setup(Id, "Base"), "Base");
+		expect(() =>
+			appOf(setup(Id, "Other"), "Other", { extends: [Base] }),
+		).toThrow('Two teams are named "Crew"');
 	});
 });

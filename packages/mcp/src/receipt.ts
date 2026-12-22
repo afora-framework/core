@@ -95,6 +95,7 @@ const INHERITED = [
 	"useCases",
 	"commands",
 	"exceptions",
+	"teams",
 ] as const;
 
 /** `spec` with the declarations it inherits beside its own, its own first. */
@@ -249,6 +250,10 @@ const OWNERLESS = new Set([
 	"emailLinkStart",
 	"emailLinkSend",
 	"emailLinkFinish",
+	// Who calls is read in the members of the team.
+	"teamCreate",
+	"teamRole",
+	"teamRemove",
 ]);
 
 /**

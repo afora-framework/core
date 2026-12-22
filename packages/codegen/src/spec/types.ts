@@ -928,6 +928,25 @@ export type ScheduleSpec = {
 	| { readonly cron: string; readonly every?: undefined }
 );
 
+/** Who is in a tenant and with which role (`teamOf`), for the standard use cases of a team. Experimental. */
+export interface TeamSpec {
+	/** The repository of the tenant, without a `scope`, as the other two. */
+	readonly teams: string;
+	/** The repository of the members, of an entity with the plugin `teamMember`. */
+	readonly members: string;
+	readonly accounts: string;
+	/** The context key that says the team of a call. */
+	readonly context: string;
+	/** The scopes of each role, by its name. */
+	readonly roles: Readonly<Record<string, readonly string[]>>;
+	/** The role that owns, which holds every scope of the others. */
+	readonly owner: string;
+	/** The scope that manages the members. */
+	readonly manage: string;
+	/** The scoped repository of the API keys that end with who made them. */
+	readonly keys?: string;
+}
+
 /** The operation that runs when an event is published. */
 export interface SubscriptionSpec {
 	/** `"<Entity>.<event>"`, split at the first dot. */
@@ -1078,6 +1097,8 @@ export interface Spec {
 	readonly queues?: Readonly<Record<string, QueueSpec>>;
 	readonly jobs?: Readonly<Record<string, JobSpec>>;
 	readonly schedules?: Readonly<Record<string, ScheduleSpec>>;
+	/** The teams that `teamCreate`, `teamRole` and `teamRemove` name, by PascalCase name. */
+	readonly teams?: Readonly<Record<string, TeamSpec>>;
 	/** The operations that run when an event is raised (`applicationOf({ subscriptions })`), by name; they need `delivery`. */
 	readonly subscriptions?: Readonly<Record<string, SubscriptionSpec>>;
 	readonly idempotency?: IdempotencySpec;

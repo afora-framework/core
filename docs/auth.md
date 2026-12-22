@@ -292,7 +292,7 @@ export const BoxOffice = commandOf({
 
 | `per`             | Counts per                                                                                                                          |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `"subject"`       | who calls, with the claim `iss` when the authenticator gives one. Needs an `access` that asks who calls, if only `{}`                              |
+| `"subject"`       | who calls, with the claim `iss` when the authenticator gives one. Needs an `access` that asks who calls, if only `{}`               |
 | `"claims.<name>"` | a claim of who calls, such as an organization. Needs the same                                                                       |
 | `"context.<key>"` | a key of the context, such as the address of the caller. [Where it comes from](#limiting-attempts) decides whether it can be forged |
 | `"input.<key>"`   | a key of the input, as its property gives it: `ctx.email` trims and lowercases, a `string` does not                                 |
@@ -1113,7 +1113,7 @@ Experimental. `apiKeyCreate` answers `{ item, key }`, the key only once; a calle
 
 ### What a request with a key may do
 
-- **The caller is the key.** Its subject is `apiKey:<Entity>:<id>`, with the name of the entity of the key, never the id alone, so no one is taken for a user, or for a key of another entity, whose id is the same. Its `scopes` are those of the key: it does not follow what the person who made it gains or loses later. Revoke the keys of someone who leaves (`createdBy`).
+- **The caller is the key.** Its subject is `apiKey:<Entity>:<id>`, with the name of the entity of the key, never the id alone, so no one is taken for a user, or for a key of another entity, whose id is the same. Its `scopes` are those of the key: it does not follow what the person who made it gains or loses later. Revoke the keys of someone who leaves (`createdBy`), or let [their team](teams.md#the-api-keys-of-a-team) do it.
 - **One 401** answers a key that is unknown, revoked or expired. It does not say which.
 - **A key and a token are told apart by their form,** never by trying one and then the other. With `header`, as `"header": "x-api-key"`, keys come in a header of their own. A token whose subject starts with `apiKey:` is refused when the sink takes keys.
 - **An `authenticator` given in the hooks of the sink replaces `auth.apiKey` too,** as it does `auth.jwt`. To take keys there, use [`apiKeysOf`](#keys-in-other-outputs).

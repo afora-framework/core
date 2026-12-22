@@ -20,7 +20,7 @@ import {
 import { IDEMPOTENCY_HEADER } from "../use-case/idempotent";
 import { respondedWith, responseJsonOf } from "../use-case/response";
 import { HEADER_NAME } from "../use-case/route";
-import { CallerSpanKey } from "../use-case/scope";
+import { CallerSpanKey, TenantScopesKey } from "../use-case/scope";
 import { takeStatus } from "../use-case/status";
 import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
@@ -63,6 +63,7 @@ import {
 import { tracerOfOperation } from "./output";
 import { outputValueOf, PROBLEM_MEDIA_TYPE, problemOf } from "./problem";
 import { statusOf } from "./status";
+import { teamAuthOf, teamOptionIssue } from "./team-auth";
 import type {
 	Authenticator,
 	CompiledRoute,
@@ -115,7 +116,7 @@ export const HTTP_OPTION_KEYS = [
 /** The options of `auth` that say who calls, at least one of which is there. */
 const AUTHENTICATES = ["jwt", "apiKey"];
 /** Every option of `auth`: the others apply to who was authenticated. */
-const AUTH_KEYS = [...AUTHENTICATES, "check"];
+const AUTH_KEYS = [...AUTHENTICATES, "check", "team"];
 
 /**
  * Why the {@link HttpOptions} are not valid, naming them `where.<option>`;
@@ -176,10 +177,15 @@ export function httpOptionsIssue(
 	if (auth !== undefined) {
 		if (
 			!isObject(auth) ||
-			AUTHENTICATES.every((key) => auth[key] === undefined) ||
+			// The hooks may say who calls for `auth.team`: known with the routes.
+			[...AUTHENTICATES, "team"].every((key) => auth[key] === undefined) ||
 			Object.keys(auth).some((key) => !AUTH_KEYS.includes(key))
 		) {
-			return `Expected ${where}.auth to be { jwt: { secret, ... }, check?: { repository, versionFrom }, apiKey?: { repository, header?, tenant? } }, with jwt, apiKey or both.`;
+			return `Expected ${where}.auth to be { jwt: { secret, ... }, check?: { repository, versionFrom }, apiKey?: { repository, header?, tenant? }, team?: { repository } }, with jwt, apiKey or both.`;
+		}
+		if (auth.team !== undefined) {
+			const bad = teamOptionIssue(auth, `${where}.auth`);
+			if (bad) return bad;
 		}
 		if (auth.apiKey !== undefined) {
 			const bad = apiKeyOptionIssue(auth.apiKey, `${where}.auth.apiKey`);
@@ -515,6 +521,13 @@ export function compileRoutes(
 		);
 	}
 	const checkToken = tokenCheckOf(options, context, settings);
+	const teamAuth = teamAuthOf(
+		operations,
+		options,
+		context,
+		settings,
+		authenticator !== undefined,
+	);
 	const routes = operationRoutes(operations, options, source);
 	const debug = options.debug === true;
 	const maxParts = options.maxParts ?? DEFAULT_MAX_PARTS;
@@ -730,6 +743,8 @@ export function compileRoutes(
 					if (principal && checkToken && !apiKeyOriginOf(principal)) {
 						await checkToken(principal);
 					}
+					// auth.team: only the store says what a caller holds in a tenant.
+					if (principal && teamAuth) principal = teamAuth.strip(principal);
 				}
 
 				let input: unknown;
@@ -895,6 +910,9 @@ export function compileRoutes(
 					if (idempotencyKey !== undefined) call = { ...call, idempotencyKey };
 				}
 
+				if (teamAuth && guarded) {
+					call = { ...call, [TenantScopesKey]: teamAuth.read } as typeof call;
+				}
 				if (tracing) {
 					call = { ...call, [CallerSpanKey]: tracing.span } as typeof call;
 				}
