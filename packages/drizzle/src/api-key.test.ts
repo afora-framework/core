@@ -12,6 +12,7 @@ import { apiKeysOf } from "@afora/core/experimental";
 import { manualClock } from "@afora/core/testing";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
+import { integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import {
 	type DrizzleProviderOptions,
@@ -170,6 +171,40 @@ const stores = {
 		return drizzlePglite(client);
 	},
 } satisfies Record<string, () => Promise<unknown>>;
+
+test("an id a uuid column cannot hold is refused before Postgres reads it (#642)", async () => {
+	const client = new PGlite();
+	clients.push(client);
+	await client.exec(
+		`CREATE TABLE team_key (${columnsOf("jsonb").replace("id text", "id uuid")})`,
+	);
+	// A table written by hand, whose id is a uuid.
+	const written = pgTable("team_key", {
+		id: uuid("id").primaryKey(),
+		createdAt: text("createdAt").notNull(),
+		updatedAt: text("updatedAt"),
+		deletedAt: text("deletedAt"),
+		version: integer("version"),
+		name: text("name").notNull(),
+		teamId: text("teamId").notNull(),
+		digest: text("digest").notNull(),
+		prefix: text("prefix").notNull(),
+		scopes: jsonb("scopes").notNull(),
+		createdBy: text("createdBy").notNull(),
+		expiresAt: text("expiresAt"),
+		revokedAt: text("revokedAt"),
+	});
+	const { made, read } = await build(
+		drizzleProvider({
+			db: drizzlePglite(client) as unknown as DrizzleProviderOptions["db"],
+			tables: { TeamKey: written },
+		}),
+	);
+	expect(await read(made.key)).toMatchObject({ claims: { teamId: "a" } });
+	for (const id of ["~00", "nobody", "7"]) {
+		expect(await read(`key_${"a".repeat(43)}_${id}`)).toBe(REFUSED);
+	}
+});
 
 for (const dialect of ["sqlite", "postgres"] as const) {
 	describe(`API keys on ${dialect}`, () => {

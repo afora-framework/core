@@ -2,6 +2,7 @@ import { currentTime } from "../clock";
 import { coerceTextValues } from "../output/coerce";
 import { InvalidOutputStage, Unauthenticated } from "../output/exceptions";
 import type { AuthRequest } from "../output/types/http.interface";
+import type { ParseResult } from "../parse/types/parse.interface";
 import { recordNameOf } from "../record/name";
 import { hasPlugin } from "../record/plugin";
 import { inspectRepository, runtimeOfRepository } from "../repository/state";
@@ -23,6 +24,8 @@ const KEY =
 	/^([A-Za-z][A-Za-z0-9_]{0,31}_[A-Za-z0-9_-]{43})_((?:[A-Za-z0-9-]|~[0-9A-F]{2})+)$/;
 /** How many characters of the secret are stored in clear, to tell a key from another. */
 const SHOWN = 6;
+/** The longest id a key is read by, as the key writes it: a store has a limit for its own. */
+const MAX_ID = 1024;
 const SUBJECT = "apiKey:";
 
 /** Whether `prefix` can start the keys. @internal */
@@ -53,9 +56,21 @@ const origins = new WeakMap<object, ApiKeyOrigin>();
 export const apiKeyOriginOf = (principal: object): ApiKeyOrigin | undefined =>
 	origins.get(principal);
 
-/** What is stored of the start of a key of `entity`, all of it but the id. */
-const digestOf = (entity: object, start: string): Promise<string> =>
-	digestOfSecret(`api-key:${recordNameOf(entity)}`, start);
+/**
+ * What is stored of the start of a key of `entity`, all of it but the id. That
+ * of a key which belongs to a tenant names `tenant`, the key that holds it: who
+ * reads keys without knowing they have one computes another digest and refuses
+ * them, in any process and whatever was declared first.
+ */
+const digestOf = (
+	entity: object,
+	start: string,
+	tenant: string | undefined,
+): Promise<string> =>
+	digestOfSecret(
+		`api-key:${recordNameOf(entity)}${tenant === undefined ? "" : `:${tenant}`}`,
+		start,
+	);
 
 /** `id` in letters, digits and `-`: any other byte is `~` and its two hex digits. */
 const idTextOf = (id: unknown): string =>
@@ -70,13 +85,18 @@ const idTextOf = (id: unknown): string =>
 
 /**
  * The start of a new key of `entity`, with what is stored of it: the key ends
- * with the id of its entity (see `apiKeyOf`). @internal
+ * with the id of its entity (see `apiKeyOf`). `tenant` is the scope key of the
+ * repository that makes it, if any. @internal
  */
-export async function newApiKey(entity: object, prefix: string) {
+export async function newApiKey(
+	entity: object,
+	prefix: string,
+	tenant?: string,
+) {
 	const start = `${prefix}_${newSecret()}`;
 	return {
 		start,
-		digest: await digestOf(entity, start),
+		digest: await digestOf(entity, start, tenant),
 		prefix: start.slice(0, start.length - SECRET_LENGTH + SHOWN),
 	};
 }
@@ -92,7 +112,11 @@ export const apiKeyOf = (start: string, id: unknown): string =>
 /** By entity of keys, the key that holds their tenant, once a scoped repository makes them. */
 const tenants = new WeakMap<object, string>();
 
-/** Says that the keys of `entity` belong to the tenant in `key`: nothing reads them without it. @internal */
+/**
+ * Says that the keys of `entity` belong to the tenant in `key`, so that a
+ * reader without it is refused with the reason and not by each key (see
+ * `digestOf`). @internal
+ */
 export function keepTenantOfKeys(entity: object, key: string): void {
 	tenants.set(entity, key);
 }
@@ -177,22 +201,43 @@ export function apiKeysOf(options: ApiKeysOptions): ApiKeys {
 		return principal;
 	};
 
-	/** The id a key ends with, as the entity has it: a number is text in a key. */
+	const idField = entity.blueprint.properties.id as unknown as {
+		safeParse(value: unknown): ParseResult<unknown>;
+	};
+	/**
+	 * The id a key ends with, as the entity has it: a number is text in a key.
+	 * Anyone may send one, so what no id can be is refused before the store,
+	 * which could fail on it.
+	 */
 	const idOf = (text: string): unknown => {
+		if (text.length > MAX_ID) throw refused();
+		let id: string;
 		try {
-			const id = decodeURIComponent(text.replaceAll("~", "%"));
-			return coerceTextValues(entity.blueprint, { id }).id;
+			id = decodeURIComponent(text.replaceAll("~", "%"));
 		} catch {
 			throw refused();
 		}
+		const value = coerceTextValues(entity.blueprint, { id }).id;
+		if (
+			/\p{Cc}/u.test(id) ||
+			(typeof value === "number" &&
+				(String(value) !== id || Math.abs(value) > Number.MAX_SAFE_INTEGER)) ||
+			idField.safeParse(value).issues
+		) {
+			throw refused();
+		}
+		return value;
 	};
 
 	const read = async (start: string, id: string): Promise<Principal> => {
-		const digest = await digestOf(entity, start);
+		const digests = [await digestOf(entity, start, undefined)];
+		if (tenant !== undefined) {
+			digests.push(await digestOf(entity, start, tenant));
+		}
 		const row = await (repository as KeyRepository).findById(idOf(id));
 		if (
 			!row ||
-			row.digest !== digest ||
+			!digests.includes(row.digest as string) ||
 			(row.revokedAt ?? undefined) !== undefined ||
 			((row.expiresAt ?? undefined) !== undefined &&
 				!(timeOf(row.expiresAt) > currentTime()))
