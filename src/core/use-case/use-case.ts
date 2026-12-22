@@ -30,6 +30,7 @@ import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
 import { isEntity } from "../entity/entity";
 import { type EntityEvent, eventMark, returnEvents } from "../entity/event";
 import { keepEventStates } from "../entity/event-state";
+import { recordsSnapshot } from "../entity/snapshot";
 import {
 	type AnyEnvironment,
 	type EnvironmentValue,
@@ -108,6 +109,7 @@ import {
 	UnusedUseCaseReplacement,
 } from "./exceptions";
 import { idempotentDeclarationOf } from "./idempotent-input";
+import { limitsDeclarationOf, setUseCaseLimits } from "./limits";
 import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
@@ -149,6 +151,7 @@ import type { UseCaseStep } from "./steps/types/steps.interface";
 import { validateSteps } from "./steps/validate";
 import { missingScopeContext, tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
+import type { UseCaseLimit } from "./types/limits.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
 /** A concrete UseCase declaration, usable as a dependency. */
@@ -424,6 +427,17 @@ export interface UseCaseSettings<
 	 * @experimental
 	 */
 	readonly idempotent?: boolean;
+	/**
+	 * How many times the use case may be called in a window of time, by who
+	 * calls or by a value of the call (see `UseCaseLimit`):
+	 * `[{ max: 4, per: ["subject", "input.eventId"], window: { days: 1 } }]`.
+	 * Enforced by every output after `access` and before the use case runs,
+	 * with a 429 (`UseCaseLimitReached`); a call made in process is not
+	 * counted. The counts live in the `counter` of the runtime.
+	 *
+	 * @experimental
+	 */
+	readonly limits?: readonly UseCaseLimit[];
 }
 
 /** `UseCaseSettings` with the `steps` that are its `execute`. */
@@ -500,6 +514,12 @@ export interface UseCaseImplementation<
 	readonly context?: IBlueprint<Exclude<Context, undefined>>;
 	/** Who may call the use case through an output, as the `access` setting of `useCaseOf`. */
 	readonly access?: AccessDeclaration;
+	/**
+	 * How many times it may be called, as the `limits` setting of `useCaseOf`.
+	 *
+	 * @experimental
+	 */
+	readonly limits?: readonly UseCaseLimit[];
 	/** What the use case does, as data, as the `steps` setting of `useCaseOf`. */
 	readonly steps?: [Strict] extends [true]
 		? CheckedSteps<
@@ -629,18 +649,21 @@ function retryRefusalOf(state: ExecutionState): string | undefined {
  * Runs one attempt of a step (see `StepHost.attempt`). In a transaction it has
  * one of its own, a savepoint in SQL: a statement that fails on Postgres
  * aborts the transaction it is in, and the next attempt would fail with it.
- * The events queued before the attempt go back to their entities.
+ * The events queued before the attempt go back to their entities, and in a
+ * transaction what is reached from `held` is as it was, as its rows are.
  */
 async function attemptIn<Result>(
 	state: ExecutionState,
 	run: () => Promise<Result>,
+	held: () => readonly unknown[],
 ): Promise<Result> {
 	const { scope, childScope } = state;
 	const collected = state.events.length;
 	const mark = eventMark();
-	const [held] = scope?.providers ?? [];
+	const [only] = scope?.providers ?? [];
+	let putBack: (() => void) | undefined;
 	try {
-		const [declared, provider] = held ?? [];
+		const [declared, provider] = only ?? [];
 		if (
 			scope === undefined ||
 			declared === undefined ||
@@ -648,6 +671,7 @@ async function attemptIn<Result>(
 		) {
 			return await run();
 		}
+		putBack = recordsSnapshot(held());
 		const providers = new Map(scope.providers);
 		// A `try` may come after a write, which the steps in it come after too.
 		if (written.has(scope.providers)) written.add(providers);
@@ -666,6 +690,7 @@ async function attemptIn<Result>(
 		return result;
 	} catch (error) {
 		returnEvents(state.events.splice(collected), mark);
+		putBack?.();
 		throw error;
 	}
 }
@@ -1701,10 +1726,10 @@ export abstract class AbstractUseCase<
 						delivery: state.scope?.delivery,
 						enqueue: (name, value, options) =>
 							enqueueJob(state, source, name, value, options),
-						attempt: (run) => attemptIn(state, run),
+						attempt: (run, held) => attemptIn(state, run, held),
 						retryRefusal: () => retryRefusalOf(state),
-						guarded: (run) =>
-							state.scope?.providers.size ? attemptIn(state, run) : run(),
+						guarded: (run, held) =>
+							state.scope?.providers.size ? attemptIn(state, run, held) : run(),
 						tryRefusal: () => nestingRefusalOf(state, "try"),
 						trace:
 							span === undefined
@@ -2042,7 +2067,7 @@ function settingsOfContract(
 		Array.isArray(implementation)
 	) {
 		fail(
-			"Expected the settings that implement the contract: { dependencies?, context?, access?, steps? }.",
+			"Expected the settings that implement the contract: { dependencies?, context?, access?, limits?, steps? }.",
 		);
 	}
 	for (const key of Object.keys(implementation as object)) {
@@ -2158,6 +2183,11 @@ function declareUseCase(
 		const tenant = tenantAccessIssue(access, dependencies);
 		if (tenant !== undefined) invalidSetting(tenant);
 	}
+	let limits: readonly UseCaseLimit[] | undefined;
+	if (settings.limits !== undefined) {
+		const declared = limitsDeclarationOf(settings.limits, blueprint, access);
+		limits = typeof declared === "string" ? invalidSetting(declared) : declared;
+	}
 	const declaredIdempotent = idempotentDeclarationOf(settings.idempotent, {
 		blueprint,
 		context,
@@ -2203,6 +2233,7 @@ function declareUseCase(
 		}
 	}
 	Object.defineProperty(DeclaredUseCase, "name", { value: name });
+	if (limits !== undefined) setUseCaseLimits(DeclaredUseCase, limits);
 	if (settings.steps !== undefined) {
 		const steps = freezeData(settings.steps) as readonly Step[];
 		Object.defineProperty(DeclaredUseCase, "steps", { value: steps });

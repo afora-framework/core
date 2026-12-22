@@ -71,9 +71,11 @@ const BUDGET = {
 		// Agents read the outline of a spec and not the schema since #466.
 		// Raised from 21_000 for beta 3: expressions, `when`, `cases`, `each` and
 		// sequences enter the schema (#358, #359, #360, #353), then `catch` and
-		// `retry` (#361). Raised for beta 4: computed values (#609) and the step
-		// `increment` (#605). Raised from 21_700 with the step service (#356).
-		"afora://spec/schema": 21_900,
+		// `retry` (#361). Raised for beta 4: computed values (#609), the step
+		// `increment` (#605) and the `limits` of a use case (#276).
+		// Raised from 21_800 with the step try beside them (#607), and from 22_100 with
+		// the step service (#356).
+		"afora://spec/schema": 22_400,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -275,7 +277,8 @@ const SAMPLE_BUDGET = {
 		// Lowered from 6_560: the names by section (#466). The whole of it is `section: "all"`.
 		// Raised from 705: `errors` beside each, and how to get the whole (#466).
 		// Raised from 745 with the names of the email link (#560).
-		afora_catalog: 820,
+		// Raised from 820 with UseCaseLimitReached (#272).
+		afora_catalog: 825,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		'afora_catalog {"section":"all"}': 7_130,
@@ -289,8 +292,8 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_540 with `versioned` on a contract (#371).
 		// Raised from 1_570 with the expression an `ensure` takes (#358).
 		// Raised from 1_800 with catch and retry (#361).
-		// Raised from 1_930 with the step try (#607).
-		'afora_schema {"kind":"useCase"}': 2_010,
+		// Raised from 1_930 with `limits` (#276), then with the step try (#607).
+		'afora_schema {"kind":"useCase"}': 2_060,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

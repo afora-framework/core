@@ -1471,6 +1471,8 @@ function manualScope(
 	db: Executor,
 	root: { held: Promise<void> | undefined } | undefined,
 	alive: () => boolean,
+	/** Of the transaction it is in: why a savepoint of it could not be undone. */
+	broken?: { by?: { readonly error: unknown } },
 ): IRepositoryProvider {
 	const state = root ?? { held: undefined };
 	/** Runs a statement of the transaction; a driver error leaves without the SQL. */
@@ -1512,21 +1514,40 @@ function manualScope(
 				throw error;
 			}
 			let open = true;
+			// SQLite ends the whole transaction on some errors: every scope of it
+			// has ended then, as what one wrote would be outside of it.
+			const whole = broken ?? {};
 			try {
 				const result = await run(
-					manualScope(settings, db, state, () => open && alive()),
+					manualScope(
+						settings,
+						db,
+						state,
+						() => open && whole.by === undefined && alive(),
+						whole,
+					),
 				);
 				open = false;
+				if (whole.by !== undefined) throw whole.by.error;
 				await statement(
 					root === undefined ? sql`COMMIT` : sql.raw(`RELEASE ${name}`),
 				);
 				return result;
 			} catch (error) {
 				open = false;
-				if (root === undefined) await statement(sql`ROLLBACK`);
+				if (whole.by !== undefined) {
+					// It may still be open, and there is nothing more to say if not.
+					if (root === undefined) {
+						await statement(sql`ROLLBACK`).catch(() => {});
+					}
+				} else if (root === undefined) await statement(sql`ROLLBACK`);
 				else {
-					await statement(sql.raw(`ROLLBACK TO ${name}`));
-					await statement(sql.raw(`RELEASE ${name}`));
+					try {
+						await statement(sql.raw(`ROLLBACK TO ${name}`));
+						await statement(sql.raw(`RELEASE ${name}`));
+					} catch {
+						whole.by = { error };
+					}
 				}
 				throw error;
 			} finally {

@@ -343,6 +343,45 @@ describe("owner_not_declared", () => {
 		expect(paths(trying([{ ensure: owned, error: "NotFound" }]))).toEqual([]);
 	});
 
+	test("a check a catch goes on after guards only what is in its try (#607)", () => {
+		const owned = {
+			ensure: { eq: ["$doc.ownerId", "$context.userId"] },
+			error: "NotFound",
+		};
+		const attempt = (list: unknown[], ...handlers: object[]) => ({
+			try: list,
+			catch: handlers,
+		});
+		const checked = (...handlers: object[]) =>
+			paths(acting(finding([attempt([owned], ...handlers)])));
+		const none = { return: { title: "none" } };
+		const noted = ["useCases.Act"];
+		expect(checked({ steps: [] })).toEqual(noted);
+		expect(checked({ on: ["NotFound"], steps: [] })).toEqual(noted);
+		expect(
+			checked({ steps: [{ when: { exists: "$input.id" }, ...none }] }),
+		).toEqual(noted);
+		expect(checked({ steps: [none] })).toEqual([]);
+		expect(checked({ on: ["TypeError"], steps: [] })).toEqual([]);
+		// The first entry for the error is the one that runs.
+		expect(checked({ on: ["NotFound"], steps: [none] }, { steps: [] })).toEqual(
+			[],
+		);
+		// An inner entry that ends the use case leaves the outer one nothing.
+		const inner = attempt([owned], { steps: [none] });
+		expect(paths(acting(finding([attempt([inner], { steps: [] })])))).toEqual(
+			[],
+		);
+		// The find is in the list too, which ends with the check.
+		const useCase = finding([owned]);
+		const [found, exists, check] = useCase.implementation.steps;
+		useCase.implementation.steps = [
+			attempt([found, exists, check], { steps: [] }),
+			none,
+		];
+		expect(paths(acting(useCase))).toEqual([]);
+	});
+
 	test("what is decided in code cannot be read, so it has none (#271)", () => {
 		const { implementation: _steps, ...declared } = finding();
 		expect(

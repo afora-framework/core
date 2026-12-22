@@ -1172,6 +1172,7 @@ function genericUseCaseDoc(
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
+	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
 	return [
 		"export const ",
 		decl.name,
@@ -1233,6 +1234,7 @@ function useCaseDoc(
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
+	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
 	const implementation = spec.implementation as {
 		steps?: Record<string, unknown>[];
 	};

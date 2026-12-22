@@ -838,7 +838,7 @@ Experimental. `find`, `create`, `update`, `delete`, `restore`, `call`, `service`
 - **In a transaction** (a command with `transaction: true`), each attempt has a transaction of its own inside it, a savepoint in SQL, so that what a failed one wrote is undone. On Postgres it is also what lets the next one run: there, a statement that fails aborts the transaction it is in. A `delay` keeps the transaction open.
 - **In a transaction, not after a write.** Once the call has written, a step with `retry` throws `InvalidUseCaseStep` (`retry_unavailable`) before it runs, whether or not it would have needed another attempt. A second item of an `each` comes after the writes of the first. Put the step before the writes, or run the use case in a command without a transaction. The validation of an `afora.json` reports it (`retry_after_write`), for the writes that the steps show.
 - **The writes seen are those of the methods of a repository**, called from the steps or from code. One that a method of your own makes in another way, through `provider.insert` or `super.create`, is not seen, and a step with `retry` after it is not refused. Its attempts still have a savepoint each, so the write stays and only what a failed attempt did is undone.
-- **What a `run` changed in memory is not undone**, such as an entity it was given. An event it raised on that entity stays there too, and the next attempt raises another: raise it in a step after the one with `retry`.
+- **What a `run` changed in memory stays when the writes stay**, such as an entity it was given. An event it raised on that entity stays there too, and the next attempt raises another: raise it in a step after the one with `retry`. Where an attempt has a savepoint, the entities in scope are put back with it, as [after a `try`](#steps-after-an-error).
 
 #### A call to a service
 
@@ -892,6 +892,7 @@ Experimental. `try` holds a list of steps, and its `catch` says what follows whe
 The first entry whose `on` and `when` match runs its `steps`, and the use case goes on after the step. An entry with neither is for every error, and must be the last. An empty list of `steps` goes on without doing anything.
 
 - **`on`** has names of errors, as [`catch` and `retry`](#errors-and-retries) know them. **`when`** is an [expression](#expressions) over the names in scope at the step.
+- **Prefer `on`.** An entry with neither also handles a refusal of access or of the tenant, so what a check in the list refused would go on.
 - **`as`** binds `{ name }`, the name of the error, in the `steps` of its entry. The message and the details are not there, as they may hold what the answer must not show.
 - **An error that no entry is for passes through unchanged,** and so does one of the `steps` of an entry: only a `try` around it can catch it. `InvalidUseCaseStep` always passes through, as it says that a step cannot run as it is written (`args` that are not a list, an argument its `params` refuse).
 - **Names** follow the rule of `cases`: one that a list binds is in scope after the step only when every list that does not return binds it. What the list of `try` bound is not in scope in `catch`.
@@ -899,9 +900,9 @@ The first entry whose `on` and `when` match runs its `steps`, and the use case g
 
 What the failed list did depends on the command:
 
-- **In a transaction** (a command with `transaction: true`), the list has a savepoint of its own. When it fails, what it wrote, the events it collected and the jobs it stored are undone before the `catch` runs, and what came before the step stays. It may come after a write. On Postgres it is also what lets the next steps run, since a statement that fails there aborts what it is in.
+- **In a transaction** (a command with `transaction: true`), the list has a savepoint of its own. When it fails, what it wrote, the events it collected and the jobs it stored are undone before the `catch` runs, and what came before the step stays. The entities in scope are put back with their rows: values, `version`, `deletedAt` and the events they raised, so the `catch` can change and write them again. It may come after a write. On Postgres it is also what lets the next steps run, since a statement that fails there aborts what it is in.
 - **Without one nothing is undone.** What the list wrote before it failed stays, with its events and its jobs, so the steps of the `catch` find it there.
-- **What is not in the database is never undone**: a message sent, a call to another system, an entity the list changed in memory.
+- **The rest is never undone**: a message sent, a call to another system, a plain object a `run` changed, what the class of an entity keeps outside its blueprint.
 - A provider with no savepoints refuses the step, before the list runs: `InvalidUseCaseStep`, with the code `try_unavailable`. It is told then and not at declaration, as only what is open knows. `inMemoryProvider()` and `@afora/drizzle` have savepoints.
 
 A `retry` in the list runs its attempts first, and the `catch` gets the last error. It is refused there too after a write.

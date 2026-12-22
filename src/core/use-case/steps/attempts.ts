@@ -24,7 +24,8 @@ export function namesOf(error: unknown): readonly string[] {
 			? namesOf(error.cause)
 			: [error.name];
 	}
-	return error instanceof Error
+	// Code may give an error a name that is not a text.
+	return error instanceof Error && typeof error.name === "string"
 		? [error.name, UNEXPECTED_ERROR]
 		: [UNEXPECTED_ERROR];
 }

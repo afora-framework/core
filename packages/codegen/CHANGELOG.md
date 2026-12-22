@@ -9,6 +9,8 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
 - Steps take `try` with its `catch`, experimental: validated, generated and extracted back (#607). `specWarnings` has the new warning `unknown_handled_exception`, for a name in `on` that no known exception has.
 - Steps take `service`, experimental: validated, generated and extracted back, its dependency derived (#356). An entry of the service catalog may state its `methods`, with how many arguments each takes, which `check` verifies the steps against (`unknown_method`, `invalid_args`).
+- The option `attempts` of `login` and `emailLinkStart`, experimental, is validated (`invalid_generic_option`), generated and extracted back (#272).
+- The `limits` of a use case, experimental, are validated (the new issue `invalid_limits`), generated and extracted back, and a generated client has `UseCaseLimitReached` in the errors of the contract (#276).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

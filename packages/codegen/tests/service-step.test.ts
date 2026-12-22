@@ -184,6 +184,7 @@ describe("the service step in afora.json", () => {
 				{ service: "nope.index" },
 				{ service: "posts.findById" },
 				{ service: "search.constructor" },
+				{ service: "search.$index" },
 				{ service: "search.index", args: ["$nope"] },
 				{ service: "search.index", input: {} },
 				{ service: "search.index", catch: { TypeError: "Nope" } },
@@ -194,9 +195,10 @@ describe("the service step in afora.json", () => {
 			"unknown_dependency@1/service",
 			"unknown_dependency@2/service",
 			"invalid_step@3/service",
-			"unbound_reference@4/args",
-			"invalid_step@5/input",
-			"unknown_exception@6/catch/TypeError",
+			"invalid_step@4/service",
+			"unbound_reference@5/args",
+			"invalid_step@6/input",
+			"unknown_exception@7/catch/TypeError",
 		]);
 	});
 
@@ -242,7 +244,13 @@ describe("the service step in afora.json", () => {
 
 	test("the methods of an entry are counts by name (#356)", () => {
 		const [entry] = services;
-		for (const methods of [[], { put: -1 }, { put: [3, 2] }, { "a b": 1 }]) {
+		for (const methods of [
+			[],
+			{ put: -1 },
+			{ put: [3, 2] },
+			{ "a b": 1 },
+			{ $a: 1 },
+		]) {
 			const options = { services: [{ ...entry, methods }] } as object;
 			expect(issues([done], undefined, options)).toEqual([
 				"invalid_service_catalog@",

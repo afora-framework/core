@@ -1,10 +1,17 @@
 import { everyStepOf } from "./nested-steps";
 import { type Decl, issue, type Scope } from "./scope";
-import { isIdentifier, isObject } from "./spec/field";
+import { isObject } from "./spec/field";
 import type { ServiceCatalogEntry, SpecIssue } from "./spec/types";
 
 type Path = readonly (string | number)[];
 type Meant = Parameters<typeof issue>[3];
+
+/**
+ * Whether a step can name the method `name`: the pattern of the core, which
+ * takes no `$`, and nothing that every object has.
+ */
+const isMethodName = (name: string): boolean =>
+	/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !(name in Object.prototype);
 
 /** The `[dependency, method]` a `service` step names, when it names both. */
 export function serviceCallOf(
@@ -64,7 +71,7 @@ export function checkServiceStep(
 				),
 			},
 		);
-	} else if (!isIdentifier(method) || method in Object.prototype) {
+	} else if (!isMethodName(method)) {
 		fail(
 			"invalid_step",
 			`"${method}" cannot be the method of a service.`,
@@ -87,7 +94,7 @@ export function isServiceMethods(value: unknown): boolean {
 		isObject(value) &&
 		Object.entries(value).every(
 			([name, count]) =>
-				isIdentifier(name) &&
+				isMethodName(name) &&
 				(isCount(count) ||
 					(Array.isArray(count) &&
 						count.length === 2 &&

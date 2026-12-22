@@ -14,6 +14,9 @@ export interface StepOutput extends StepEnding {
 	readonly result: unknown;
 }
 
+/** Everything the names in scope hold. */
+export type Held = () => readonly unknown[];
+
 /** What the step that binds a name gave; `undefined` until that step ran. */
 export type Bound = (name: string) => StepOutput | undefined;
 
@@ -38,14 +41,23 @@ export interface StepsCall {
 	child(): StepsCall;
 }
 
-/** A new call; `frameOf` makes what a step reads, from what gives the value bound to a name. */
-export function stepsCallOf(frameOf: (bound: Bound) => StepFrame): StepsCall {
+/**
+ * A new call; `frameOf` makes what a step reads, from what gives the value
+ * bound to a name and what gives all of them.
+ */
+export function stepsCallOf(
+	frameOf: (bound: Bound, held: Held) => StepFrame,
+): StepsCall {
 	let returned: StepOutput | undefined;
-	const callIn = (around: Bound): StepsCall => {
+	const callIn = (around: Bound, heldAround: Held): StepsCall => {
 		const names = new Map<string, StepOutput>();
 		const bound: Bound = (name) => names.get(name) ?? around(name);
+		const held: Held = () => [
+			...heldAround(),
+			...[...names.values()].map(({ result }) => result),
+		];
 		return {
-			frame: frameOf(bound),
+			frame: frameOf(bound, held),
 			names,
 			get returned() {
 				return returned;
@@ -53,10 +65,13 @@ export function stepsCallOf(frameOf: (bound: Bound) => StepFrame): StepsCall {
 			set returned(output) {
 				returned = output;
 			},
-			child: () => callIn(bound),
+			child: () => callIn(bound, held),
 		};
 	};
-	return callIn(() => undefined);
+	return callIn(
+		() => undefined,
+		() => [],
+	);
 }
 
 const NOTHING: StepOutput = Object.freeze({ result: undefined });

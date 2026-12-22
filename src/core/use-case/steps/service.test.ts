@@ -263,7 +263,7 @@ test("what is wrong in one is said at declaration (#356)", () => {
 	for (const service of ["search", "search.", "a.b.c", 1]) {
 		expect(declared({ service })).toBe("invalid_step@0");
 	}
-	for (const method of ["constructor", "__proto__", "toString", "a-b"]) {
+	for (const method of ["constructor", "__proto__", "toString", "a-b", "$a"]) {
 		expect(declared({ service: `search.${method}` })).toBe("invalid_step@0");
 	}
 	expect(declared({ service: "nope.index" })).toBe("unknown_dependency@0");
