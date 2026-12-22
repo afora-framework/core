@@ -71,7 +71,7 @@ Ask in domain terms: "a blog with users who sign up with an email and a password
 | ---- | ---- | ------------------- |
 | 1 | `afora_spec_read` | The spec as it is, with its issues, or how to create it. `afora_project` gives the project as a map: entities, operations, their routes and who may call them. |
 | 2 | `afora_from_contract`, when you give a route table | A draft of the spec, what was inferred and what it has to ask: see [From a route table](#from-a-route-table). With it, the next two steps are one call. |
-| 3 | `afora_catalog` | The names a spec can use, by section, and what each is with `name` or `section`: the std properties and record plugins, reserved keys, repository rules, the providers and stages. |
+| 3 | `afora_catalog` | The names a spec can use, by section, and what one is, with the cards that use it, with `about`, or a `section` with its rules: the std properties and record plugins, reserved keys, repository rules, the providers and stages. |
 | 4 | `afora_spec_write` for a new application, `afora_spec_upsert` for a change | The whole spec at once, or one declaration at a time. The whole spec is validated on each write, and an invalid one is not written. `afora_schema` gives the shape of a kind of declaration when the agent needs it. |
 | 5 | `generate: true` on the write, or `afora_generate` | The TypeScript, written into `output.dir`, and the type errors of the generated files, which the agent fixes in the spec. |
 | 6 | `afora_diagram` | The entities, the operations or the events as a Mermaid or PlantUML diagram, to show what the change did. |

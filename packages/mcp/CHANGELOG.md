@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The `ids` of `afora_project` are bounded, from the file and from the application, and say so with `truncated` (#525).
+- `codeModeTool` takes any source of tools, `{ tools, call }`, and `authoringTools` of `@afora/mcp/experimental` gives the tools of the authoring server in that shape; a failure the agent can act on reaches the code as a 400 problem with its text (#450, #451).
+- `afora_catalog` takes `about`: one entry of the catalog with the cards that use it, in place of a section (#475).
 
 ## 27.2.0-beta.2 — 2026-12-21
 
