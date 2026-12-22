@@ -174,6 +174,7 @@ test("describe gives the step as declared (#608)", () => {
 	});
 	const app = applicationOf({
 		name: "keys",
+		entities: { Key },
 		repositories: { Keys: keys },
 		commands: { Keys: commandOf({ name: "Keys", useCases: { use: Use } }) },
 	} as never);
