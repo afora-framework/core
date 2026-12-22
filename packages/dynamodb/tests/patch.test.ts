@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
 	blueprintOf,
-	Exception,
 	entityOf,
 	InvalidRepositoryQuery,
 	repositoryOf,
@@ -108,7 +107,7 @@ describe("patch over DynamoDB", () => {
 		const indexes = { byEmail: { where: ["n"], orderBy: "status" } };
 		await expect(
 			patch({ status: "x".repeat(1_100) }, { indexes }),
-		).rejects.toThrow(Exception);
+		).rejects.toThrow(InvalidRepositoryQuery);
 		expect(await provider.patch?.(contextOf(), "", {})).toBeUndefined();
 		expect(commands).toHaveLength(0);
 	});

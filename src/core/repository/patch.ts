@@ -24,6 +24,27 @@ import type {
 /** The members of an entity class that run on a change, or decide what one is. */
 const OWN_CHANGES = ["onSet", "onSetAll", "set", "change"];
 
+/** Every constructor a class writes: in its body, or in that of a class inside it. */
+const CONSTRUCTOR =
+	/(?<![.\w$])["']?constructor["']?(?:\s|\/\*[\s\S]*?\*\/)*\(/g;
+/** A constructor that only hands its arguments to `super`, as a transpiler writes one. */
+const HANDS_ON =
+	/^["']?constructor["']?\s*\(\s*(?:\.\.\.\s*([\w$]+)\s*)?\)\s*\{\s*super\s*\(\s*\.\.\.\s*(?:\1|arguments)\s*\)\s*;?\s*\}/;
+
+/**
+ * Whether the constructor of `Class` does more than hand its arguments to
+ * `super`. One of `...args`, or of defaults, has the length of none, so its
+ * source is read: what is not known to be harmless counts as a rule.
+ */
+function hasOwnConstructor(Class: { readonly length: number }): boolean {
+	if (Class.length > 0) return true;
+	const source = Function.prototype.toString.call(Class);
+	if (source.startsWith("function")) return true;
+	return [...source.matchAll(CONSTRUCTOR)].some(
+		({ index }) => !HANDS_ON.test(source.slice(index)),
+	);
+}
+
 /** Whether a class of `Entity`, below the one `entityOf` made, declares its own constructor or a member that runs on a change. */
 function ownRuleOf(Entity: object): string | undefined {
 	for (
@@ -37,8 +58,7 @@ function ownRuleOf(Entity: object): string | undefined {
 			Object.hasOwn((current as { prototype: object }).prototype, member),
 		);
 		if (own !== undefined) return `declares ${own}`;
-		// The constructor of an empty subclass takes `...args`, which counts as none.
-		if (current.length > 0) return "declares a constructor";
+		if (hasOwnConstructor(current)) return "declares a constructor";
 	}
 	return undefined;
 }

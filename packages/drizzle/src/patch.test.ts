@@ -2,7 +2,6 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import {
 	blueprintOf,
-	Exception,
 	entityOf,
 	RepositoryUniqueViolation,
 	repositoryOf,
@@ -132,7 +131,7 @@ describe("patch over Drizzle", () => {
 			() =>
 				provider.patch?.(as("one"), "a", { status: "x" }, { absent: ["nope"] }),
 		]) {
-			await expect(work()).rejects.toThrow(Exception);
+			await expect(work()).rejects.toThrow('"nope" has no column');
 		}
 	});
 });

@@ -1,6 +1,12 @@
 import { isOptionalField } from "../../blueprint/is-optional";
 import type { AnyRecordClass } from "../../blueprint/types/blueprint.interface";
-import { isPlain } from "./references";
+import type { Issue } from "../../parse/types/parse.interface";
+import {
+	isComputedValue,
+	isLiteralEscape,
+	isPlain,
+	parseReference,
+} from "./references";
 
 type Method = (...args: unknown[]) => unknown;
 type Json = Readonly<Record<string, unknown>>;
@@ -44,6 +50,25 @@ function sensitiveOf(
 
 const sensitiveReason = (key: string): string =>
 	`"${key}" is sensitive: a change of several keys does not take it, change it with key and value.`;
+
+/** Why a `clear` that reaches no optional key of `Class` is refused; `undefined` when it reaches one. */
+function clearReason(
+	Class: AnyRecordClass,
+	keys: readonly unknown[],
+	{ clear }: Json,
+	several: boolean,
+): string | undefined {
+	if (
+		clear === undefined ||
+		keys.some((key) => isOptionalKey(Class, key as string))
+	) {
+		return undefined;
+	}
+	const { name } = Class as unknown as { readonly name: string };
+	return several
+		? `change.clear needs an optional key, and every one of change.keys is required in ${name}.`
+		: `change.clear needs an optional key, and "${String(keys[0])}" is required in ${name}.`;
+}
 
 /**
  * Checks the keys of a `change` step and how it clears them; `known` is the
@@ -97,17 +122,8 @@ export function checkChangeKeys(
 	if (sensitive !== undefined) {
 		fail("invalid_change_key", sensitiveReason(sensitive));
 	}
-	if (
-		clear !== undefined &&
-		!keys.some((key) => isOptionalKey(known, key as string))
-	) {
-		fail(
-			"invalid_step",
-			several
-				? `change.clear needs an optional key, and every one of change.keys is required in ${name}.`
-				: `change.clear needs an optional key, and "${String(keys[0])}" is required in ${name}.`,
-		);
-	}
+	const unclearable = clearReason(known, keys, step, several);
+	if (unclearable !== undefined) fail("invalid_step", unclearable);
 }
 
 /** What a step gives a key for `given`: trimmed, and `undefined` when `clear` says it is no value. */
@@ -120,18 +136,56 @@ function clearedValue(given: unknown, { clear, trim }: Json): unknown {
 		: value;
 }
 
+/** Where in the input `raw`, a value of a step, comes from; `undefined` when it is made of anything else. */
+function inputPathOf(raw: unknown): readonly string[] | undefined {
+	const reference = typeof raw === "string" ? parseReference(raw) : undefined;
+	return reference?.root === "input" ? reference.path : undefined;
+}
+
+/** Where in the input the value of `key` comes from, in the `from` of a step. */
+function inputPathIn(
+	from: unknown,
+	key: string,
+): readonly string[] | undefined {
+	if (isPlain(from) && !isLiteralEscape(from) && !isComputedValue(from)) {
+		return inputPathOf(from[key]);
+	}
+	const path = inputPathOf(from);
+	return path && [...path, key];
+}
+
 /**
  * Runs a `change` step on `record`, and gives whether it changed something: a
  * key whose value is absent is left as it is with `ifPresent`, and always when
  * the values come from an object. A key is cleared by changing it to
- * `undefined`, which the record refuses for a required one, as any change.
+ * `undefined`. A required one is refused before anything changes: through
+ * `refuse`, with an issue for each, when the input gave the empty value, and by
+ * the record otherwise, as any change.
  */
 export async function runChange(
 	step: Json,
 	record: Json,
 	value: (raw: unknown) => unknown,
 	invalid: (reason: string) => never,
+	refuse: (issues: readonly Issue[]) => never,
 ): Promise<boolean> {
+	const Class = record.constructor as unknown as AnyRecordClass | undefined;
+	const several = changesFrom(step);
+	/** The issue of a required key that the input empties. */
+	const emptied = (
+		key: string,
+		path: readonly string[] | undefined,
+	): Issue[] =>
+		path === undefined ||
+		Class?.blueprint === undefined ||
+		isOptionalKey(Class, key)
+			? []
+			: [{ code: "required", message: "is required", path, source: key }];
+	const checkClear = (keys: readonly unknown[]) => {
+		if (Class?.blueprint === undefined) return;
+		const reason = clearReason(Class, keys, step, several);
+		if (reason !== undefined) invalid(reason);
+	};
 	const namespace = record.change as Record<string, Method> | undefined;
 	const change = (key: string): Method => {
 		if (
@@ -143,11 +197,18 @@ export async function runChange(
 		}
 		return (namespace as Record<string, Method>)[key] as Method;
 	};
-	if (!changesFrom(step)) {
-		const set = change(step.key as string);
+	if (!several) {
+		const key = step.key as string;
+		const set = change(key);
+		checkClear([key]);
 		const given = value(step.value);
 		if (step.ifPresent === true && given === undefined) return false;
-		await set(clearedValue(given, step));
+		const next = clearedValue(given, step);
+		if (given !== undefined && next === undefined) {
+			const issues = emptied(key, inputPathOf(step.value));
+			if (issues.length > 0) refuse(issues);
+		}
+		await set(next);
 		return true;
 	}
 	const sensitive = sensitiveOf(
@@ -158,17 +219,22 @@ export async function runChange(
 	const methods = (step.keys as readonly string[]).map(
 		(key) => [key, change(key)] as const,
 	);
+	checkClear(step.keys as readonly string[]);
 	const from = value(step.from);
 	if (from === undefined) return false;
 	if (!isPlain(from)) invalid("change.from must resolve to an object.");
-	let changed = false;
-	for (const [key, set] of methods) {
-		const given = Object.hasOwn(from as Json, key)
+	const given = methods.flatMap(([key, set]) => {
+		const held = Object.hasOwn(from as Json, key)
 			? (from as Json)[key]
 			: undefined;
-		if (given === undefined) continue;
-		await set(clearedValue(given, step));
-		changed = true;
-	}
-	return changed;
+		return held === undefined
+			? []
+			: [{ key, set, next: clearedValue(held, step) }];
+	});
+	const issues = given.flatMap(({ key, next }) =>
+		next === undefined ? emptied(key, inputPathIn(step.from, key)) : [],
+	);
+	if (issues.length > 0) refuse(issues);
+	for (const { set, next } of given) await set(next);
+	return given.length > 0;
 }

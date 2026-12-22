@@ -7,6 +7,8 @@ import {
 	inMemoryProvider,
 	repositoryOf,
 } from "../../../index";
+import { problemOf } from "../../output/problem";
+import { statusOf } from "../../output/status";
 import { invalidStep, RUNNERS } from "./steps.fixtures";
 
 const Missing = exceptionOf({
@@ -82,10 +84,62 @@ describe.each(RUNNERS)(
 
 		test("a required key given an empty text is refused at that key (#357)", async () => {
 			const error = await several({ name: " " }).catch((e) => e);
-			expect(error.name).toBe("PropertyRequired");
-			expect(error.message).toBe(
-				'Property "name" of record "Project" is required.',
-			);
+			expect(error.name).toBe("InvalidUseCaseInput");
+			expect(statusOf(error)).toBe(400);
+			expect(
+				(problemOf(error, { status: 400 }) as { issues?: unknown }).issues,
+			).toMatchObject([{ code: "required", path: ["name"] }]);
+			// The path is the one of the input, not of the record.
+			const renamed = changing({
+				from: { tagline: "$input.name", name: "$input.tagline" },
+				keys: ["tagline", "name"],
+				clear: "empty",
+			});
+			const other = await renamed({ name: "x", tagline: "" }).catch((e) => e);
+			expect(
+				(problemOf(other, { status: 400 }) as { issues?: unknown }).issues,
+			).toMatchObject([{ code: "required", path: ["tagline"] }]);
+			// A value the input did not give is no error of the caller.
+			const made = changing({
+				from: { tagline: "a", name: "" },
+				keys: ["tagline", "name"],
+				clear: "empty",
+			});
+			expect((await made({}).catch((e) => e)).name).toBe("PropertyRequired");
+		});
+
+		test("a clear that reaches no optional key is refused as the step runs, when the record is known only then (#357)", async () => {
+			const Projects = repositoryOf({
+				entity: Project,
+				provider: inMemoryProvider(),
+				actions: ["create", "findById"],
+			});
+			const { id } = await Projects.create({ name: "One" });
+			for (const step of [
+				{ from: "$input", keys: ["name"] },
+				{ key: "name", value: "$input.name" },
+			]) {
+				const Case = stepsCase({
+					blueprint: blueprintOf((ctx) => ({
+						id: ctx.id,
+						name: ctx.optional.string,
+					})),
+					response: ProjectResponse,
+					dependencies: { projects: Projects },
+					steps: [
+						{ find: "projects.findById", args: ["$input.id"], as: "project" },
+						{ change: "$project", ...step, clear: "empty" },
+						{ return: { project: "$project" } },
+					],
+				});
+				const error = await new Case({ id, name: "Two" })
+					.execute()
+					.catch((e: unknown) => e);
+				expect(error).toMatchObject({ name: "InvalidUseCaseStep" });
+				expect(
+					JSON.stringify((error as { details: unknown }).details),
+				).toContain("change.clear needs an optional key");
+			}
 		});
 
 		test('clear "null" clears on null only, for one key or several (#357)', async () => {

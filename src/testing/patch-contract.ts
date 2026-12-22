@@ -231,12 +231,34 @@ export function patchCases(kit: PatchCases): void {
 	it("a patch in a transaction that fails is undone", async () => {
 		const { provider, context, data, id, stored } = await fixture();
 		if (!has(provider, "transactions") || !provider.transaction) return;
-		await failure(
+		const undo = new Error("undo");
+		let patched: RepositoryData | undefined;
+		let seen: RepositoryData | undefined;
+		const error = await failure(
 			provider.transaction(async (tx) => {
-				await patchOf(tx)(context, id, { name: "Bia" });
-				throw new Error("undo");
+				patched = await patchOf(tx)(context, id, { name: "Bia" });
+				seen = await tx.findOne(context, { where: { id } });
+				throw undo;
 			}),
 		);
+		expect(error).toBe(undo);
+		expect(patched).toEqual({ ...data, name: "Bia" });
+		expect(seen).toEqual({ ...data, name: "Bia" });
 		expect(await stored()).toEqual(data);
+	});
+
+	it("a patch in a transaction that commits is stored, one that matches nothing included", async () => {
+		const { provider, context, data, id, stored } = await fixture({
+			name: "queued",
+		});
+		if (!has(provider, "transactions") || !provider.transaction) return;
+		const where = { name: "queued" };
+		const given = await provider.transaction(async (tx) => [
+			await patchOf(tx)(context, id, { name: "running" }, { where }),
+			await patchOf(tx)(context, id, { name: "taken" }, { where }),
+		]);
+		const expected = { ...data, name: "running" };
+		expect(given).toEqual([expected, undefined]);
+		expect(await stored()).toEqual(expected);
 	});
 }

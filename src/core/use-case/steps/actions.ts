@@ -4,6 +4,7 @@ import type { JobEnqueueOptions } from "../../delivery/job";
 import type { Issue } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
+import { invalidUseCaseValue } from "../use-case";
 import { runChange } from "./change";
 import { evaluateExpression, pointerOf } from "./expression";
 import type { StepHost } from "./host";
@@ -265,7 +266,9 @@ export async function runStep(
 	}
 	if (Object.hasOwn(step, "change")) {
 		const record = target("change");
-		const changed = await runChange(step, record, value, invalid);
+		const changed = await runChange(step, record, value, invalid, (issues) =>
+			invalidUseCaseValue(issues, useCaseName, "input"),
+		);
 		return changed ? { result: record } : { result: record, skipped: true };
 	}
 	if (Object.hasOwn(step, "invoke")) {

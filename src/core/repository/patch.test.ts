@@ -344,6 +344,43 @@ describe("a repository that cannot have patch", () => {
 		}
 	});
 
+	test("a constructor whose arguments do not count is found, one that hands them on is none (#608)", () => {
+		const Base = entityOf(fields, options);
+		type Args = ConstructorParameters<typeof Base>;
+		class Rest extends Base {
+			constructor(...args: Args) {
+				super(...args);
+				if (this.start > this.end) throw new Error("range");
+			}
+		}
+		class Defaulted extends Base {
+			constructor(value = {} as Args[0]) {
+				super(value);
+			}
+		}
+		class Quoted extends Base {
+			constructor(...args: Args) {
+				super(...args);
+				Object.freeze(this);
+			}
+		}
+		class Below extends Rest {}
+		for (const Entity of [Rest, Defaulted, Quoted, Below]) {
+			expect(refusal(Entity)).toContain("declares a constructor");
+		}
+		class HandsOn extends Base {
+			constructor(...args: Args) {
+				super(...args);
+			}
+		}
+		class Method extends Base {
+			get kind() {
+				return this.constructor.name;
+			}
+		}
+		for (const Entity of [HandsOn, Method]) expect(refusal(Entity)).toBe("");
+	});
+
 	test("is refused for a plugin with a hook, upgrade steps, and no change key (#608)", () => {
 		const plugin = recordPluginOf(
 			"counted",

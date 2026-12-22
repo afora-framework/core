@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	repositoryOf,
+	useCaseOf,
+} from "@afora/core";
 import { SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
 import { drizzleProvider, drizzleTableOf } from "./index";
@@ -76,6 +82,50 @@ describe.skipIf(url === undefined)("patch on a Postgres server", () => {
 			expect(stored?.worker).toBe(won[0]?.worker);
 			expect(stored?.version).toBe(2);
 		}
+	});
+
+	it("in a transaction it commits, is undone, and still lets one call take the row (#608)", async () => {
+		const [one, two] = sides();
+		const workOf = (jobs: Jobs) => {
+			class Take extends useCaseOf({
+				name: "Take",
+				blueprint: blueprintOf((ctx) => ({
+					id: ctx.string,
+					fail: ctx.boolean,
+				})),
+				response: blueprintOf((ctx) => ({ taken: ctx.boolean })),
+				dependencies: { jobs },
+			}) {
+				override async execute({ jobs = this.dependencies.jobs } = {}) {
+					const { id, fail } = this.input;
+					const taken = await jobs.patch(
+						id,
+						{ status: "running" },
+						{ where: { status: "queued" } },
+					);
+					const seen = await jobs.findById(id);
+					if (fail) throw new Error(`undo ${taken?.status} ${seen?.status}`);
+					return { taken: taken !== undefined };
+				}
+			}
+			return commandOf({
+				name: "Work",
+				useCases: { take: Take },
+				transaction: true,
+			});
+		};
+		const works = [workOf(one), workOf(two)] as const;
+		const { id } = await one.create({ status: "queued" });
+		const take = (side: 0 | 1, fail: boolean) =>
+			works[side].run("take", { id, fail });
+		await expect(take(0, true)).rejects.toThrow("undo running running");
+		expect((await one.findById(id))?.status).toBe("queued");
+		const given = await Promise.all(
+			Array.from({ length: 8 }, (_, call) => take(call % 2 ? 1 : 0, false)),
+		);
+		expect(given.filter(({ taken }) => taken)).toHaveLength(1);
+		const stored = await one.findById(id);
+		expect([stored?.status, stored?.version]).toEqual(["running", 2]);
 	});
 
 	it("patches of different keys on two pools keep both (#608)", async () => {
