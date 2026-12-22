@@ -34,11 +34,18 @@ const options: CodegenOptions = {
 	],
 };
 
+/**
+ * The one recorded run whose spec is refused since 27.1.0-rc.2: a field where a
+ * query option goes, which answered 500 to every ticket (#459).
+ */
+const REFUSED = "2026-12-15T18-49-58-claude-sonnet-5-5-b2-memory-10";
+
 /** The specs agents wrote in the recorded runs of the evaluation. */
 const runs: [string, Draft][] = readdirSync(
 	join(root, "examples/agent-built/runs"),
 )
 	.sort()
+	.filter((run) => run !== REFUSED)
 	.map((run) => `examples/agent-built/runs/${run}/afora.json`)
 	.filter((path) => existsSync(join(root, path)))
 	.map((path) => [path, readSpec(path)]);
@@ -1196,12 +1203,25 @@ function writtenBy(run: string): Draft | undefined {
 }
 
 describe("the recorded runs", () => {
+	test("the run left out is refused, and only for its query (#459)", () => {
+		const spec = JSON.parse(
+			readFileSync(
+				join(root, `examples/agent-built/runs/${REFUSED}/afora.json`),
+				"utf8",
+			),
+		);
+		const codes = validateSpec(spec, {}, options).map((i) => i.code);
+		expect(codes.length).toBeGreaterThan(0);
+		expect(new Set(codes)).toEqual(new Set(["unknown_query_option"]));
+	});
+
 	test("derive(minimize(spec)) equals normalize(spec) for every run (#466)", () => {
 		const folder = "examples/agent-built/runs";
 		const kept = new Map(runs);
 		const unwritten: string[] = [];
 		let smaller = 0;
 		for (const run of readdirSync(join(root, folder)).sort()) {
+			if (run === REFUSED) continue;
 			const path = `${folder}/${run}`;
 			const spec = kept.get(`${path}/afora.json`) ?? writtenBy(path);
 			if (spec === undefined) {

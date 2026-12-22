@@ -32,6 +32,11 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `init` takes `--agent codex` (`.codex/config.toml` and `AGENTS.md`), and without `--agent` sets up each client whose files are there. The instructions it writes are shorter, exported as `AGENT_INSTRUCTIONS` and `AGENT_STEPS`. The MCP entry runs `npx` without Bun, an empty folder gets a `tsconfig.json`, and a later run keeps `--app`.
 - `init` refuses a file that is not UTF-8 or cannot be written before it writes any. Files are replaced whole, JSON is edited as text, and `--dry-run` prints what `init` sets rather than the files.
 
+## 27.1.0-rc.2 — 2026-12-22
+
+- `validateSpec` refuses `find` step query arguments that are not valid query options (with `suggestion: "where"` when the key names a field of the entity), unknown `where` keys, and invalid `limit`, `offset`, `withDeleted`, `withExpired` or `orderBy` values (#459). See the [root CHANGELOG](../../CHANGELOG.md).
+- `multipleOf` in the validators that `afora-codegen validators` writes follows TypeBox 1.4.9: the remainder of a decimal is compared by the size of the value, no longer by a fixed tolerance. Generate them again to take it.
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 - More issues carry `suggestion`: a field named in `unique`, `sensitive` or `change`, the `entity` of a repository, an exception in `errors` or `ensure.error`, a dependency, a `layer`, and a `$reference` whose first name binds nothing. Codes, paths and the order of issues do not change. See the [root CHANGELOG](../../CHANGELOG.md).
