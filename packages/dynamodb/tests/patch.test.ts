@@ -107,7 +107,7 @@ describe("patch over DynamoDB", () => {
 		const indexes = { byEmail: { where: ["n"], orderBy: "status" } };
 		await expect(
 			patch({ status: "x".repeat(1_100) }, { indexes }),
-		).rejects.toThrow(InvalidRepositoryQuery);
+		).rejects.toThrow("takes more than 1024 bytes");
 		expect(await provider.patch?.(contextOf(), "", {})).toBeUndefined();
 		expect(commands).toHaveLength(0);
 	});
