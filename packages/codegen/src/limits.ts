@@ -5,8 +5,8 @@
  */
 import { isLimitMax, windowProblem } from "./attempts";
 import { canonicalDuration } from "./delivery";
-import { flagOf } from "./graph";
-import type { Field } from "./model";
+import { fieldsOfDecl, flagOf, rootOf } from "./graph";
+import { type Field, parseFields } from "./model";
 import { isOptional } from "./repository-scope";
 import { issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -17,6 +17,46 @@ type Fields = Readonly<Record<string, Field>>;
 
 const KEYS = ["max", "per", "window"];
 const PER = /^(?:subject|(?:claims|context|input)\.[^.]+)$/;
+
+/** Whether `field` takes any JSON, which may be an object. */
+function isJson(field: Field, scope: Scope): boolean {
+	const root = field.kind === "type" ? rootOf(field.type, scope) : undefined;
+	return root?.kind === "std" && root.info.name === "json";
+}
+
+/**
+ * The contexts the calls of the use case `name` come with: that of each
+ * command that has it, which is the `own` of the use case when the command
+ * declares none. In no command it is the `own` one, if there is any. Those the spec does not
+ * tell are left out.
+ */
+export function contextsOf(
+	name: string,
+	own: { readonly declared: boolean; readonly fields: Fields | undefined },
+	scope: Scope,
+): readonly Fields[] {
+	const fieldsOf = (context: unknown): Fields | undefined => {
+		if (isObject(context))
+			return parseFields(context.fields, [], []) ?? undefined;
+		const decl =
+			typeof context === "string" ? scope.decls.get(context) : undefined;
+		return decl && fieldsOfDecl(decl);
+	};
+	const ofUseCase = own.declared ? own.fields : {};
+	const commands = [...scope.decls.values()].filter(
+		({ kind, spec }) =>
+			kind === "command" &&
+			isObject(spec.useCases) &&
+			Object.values(spec.useCases).includes(name),
+	);
+	const found =
+		commands.length > 0
+			? commands.map(({ spec }) =>
+					spec.context === undefined ? ofUseCase : fieldsOf(spec.context),
+				)
+			: [own.declared ? own.fields : undefined];
+	return found.filter((fields) => fields !== undefined);
+}
 
 /** Why `key` cannot tell the calls of a limit apart, or `undefined`. */
 function keyProblem(
@@ -31,7 +71,8 @@ function keyProblem(
 	}
 	if (
 		field.list !== undefined ||
-		["inline", "variant", "file"].includes(field.kind)
+		["inline", "variant", "file"].includes(field.kind) ||
+		isJson(field, scope)
 	) {
 		return `"${path}" is not a scalar key.`;
 	}
@@ -51,7 +92,7 @@ export function checkLimits(
 	spec: Json,
 	path: readonly (string | number)[],
 	scope: Scope,
-	known: { readonly input?: Fields; readonly context?: Fields },
+	known: { readonly input?: Fields; readonly contexts?: readonly Fields[] },
 	issues: SpecIssue[],
 ): void {
 	const { limits, access } = spec;
@@ -92,11 +133,17 @@ export function checkLimits(
 		}
 		for (const each of paths as string[]) {
 			const [side, key = ""] = each.split(".") as [string, string?];
-			const fields =
-				side === "input" || side === "context" ? known[side] : undefined;
+			const holding =
+				side === "context"
+					? known.contexts
+					: side === "input" && known.input !== undefined
+						? [known.input]
+						: undefined;
 			const problem =
-				fields !== undefined
-					? keyProblem(fields, each, key, scope)
+				holding !== undefined
+					? holding
+							.map((fields) => keyProblem(fields, each, key, scope))
+							.find((found) => found !== undefined)
 					: (side === "subject" || side === "claims") &&
 							(!isObject(access) || access.public === true)
 						? `"${each}" needs an "access" that asks who calls, if only {}.`

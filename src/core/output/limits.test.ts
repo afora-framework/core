@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Type } from "typebox";
 import { compileRoutes, type HttpRequest } from "../../adapters";
 import {
 	type LimitCounter,
@@ -11,12 +12,15 @@ import {
 	commandOf,
 	contractOf,
 	entityOf,
+	enumOf,
 	implementationOf,
 	inMemoryProvider,
+	jsonOf,
 	listOf,
 	openapi,
 	optionalOf,
 	outputOf,
+	recordOf,
 	repositoryOf,
 	UseCaseLimitReached,
 	useCaseOf,
@@ -251,6 +255,138 @@ describe("limits of a use case (#276)", () => {
 		expect(ran).toHaveLength(0);
 	});
 
+	test("a counter that fails is logged, and the caller is not told why (#276)", async () => {
+		const down = () => {
+			throw new Error("connect ECONNREFUSED redis:6379");
+		};
+		const logs: unknown[] = [];
+		const { Buy } = build([{ max: 5, per: "context.address", window: DAY }], {
+			access: { public: true },
+		});
+		const Shop = commandOf({ name: "Shop", useCases: { buy: Buy } });
+		const App = applicationOf({
+			name: "shop",
+			useCases: { Buy },
+			commands: { Shop },
+			outputs: { Api: outputOf({ name: "Api", commands: [Shop] }) },
+			runtime: { counter: { add: down, undo: down, reset: down } },
+			log: {
+				providers: [{ write: (entry: unknown) => void logs.push(entry) }],
+			},
+		});
+		await expect(
+			App.outputs.Api.operations[0]?.invoke(
+				{ eventId: "e1", email: "ana@example.com", tags: [] },
+				{ context: { address: "a" } } as never,
+			),
+		).rejects.toThrow();
+		expect(logs).toEqual([
+			expect.objectContaining({ level: "error", event: "limit-not-counted" }),
+		]);
+		expect(JSON.stringify(logs)).toContain("ECONNREFUSED");
+	});
+
+	test("a call one limit refuses spends none of the others (#276)", async () => {
+		const day = { max: 3, per: "subject", window: DAY } as const;
+		const minute = { max: 1, per: "subject", window: { minutes: 1 } } as const;
+		const { buy, clock } = build([day, minute]);
+		expect([await buy(), await buy(), await buy(), await buy()]).toEqual([
+			"sold",
+			REACHED,
+			REACHED,
+			REACHED,
+		]);
+		clock.advance({ minutes: 2 });
+		expect(await buy()).toBe("sold");
+		clock.advance({ minutes: 2 });
+		expect(await buy()).toBe("sold");
+		clock.advance({ minutes: 2 });
+		expect(await buy()).toBe(REACHED);
+	});
+
+	test("a count that cannot be taken back does not change the answer (#276)", async () => {
+		const { buy } = build(
+			[
+				{ max: 3, per: "subject", window: DAY },
+				{ max: 1, per: "subject", window: { minutes: 1 } },
+			],
+			{
+				access: known,
+				counter: {
+					...memoryCounter(),
+					undo: () => {
+						throw new Error("down");
+					},
+				},
+			},
+		);
+		expect([await buy(), await buy()]).toEqual(["sold", REACHED]);
+	});
+
+	test("an input that is a record is counted as any other (#276)", async () => {
+		class Order extends recordOf(
+			blueprintOf((ctx) => ({
+				eventId: ctx.text,
+				email: ctx.email,
+				tags: listOf(ctx.string),
+			})),
+		) {}
+		const { buy, operation } = build([
+			{ max: 1, per: "input.eventId", window: DAY },
+		]);
+		const input = new Order({
+			eventId: "e1",
+			email: "ana@example.com",
+			tags: [],
+		});
+		const order = () =>
+			(operation as NonNullable<typeof operation>).invoke(input, {
+				principal: { subject: "ana", scopes: [] },
+				context: { address: "a" },
+			} as never);
+		await order();
+		await expect(order()).rejects.toBeInstanceOf(UseCaseLimitReached);
+		expect(await buy()).toBe(REACHED);
+	});
+
+	test("a class may have a static limits of its own (#276)", async () => {
+		const blueprint = blueprintOf((ctx) => ({ eventId: ctx.text }));
+		const response = blueprintOf((ctx) => ({ ok: ctx.boolean }));
+		class Plain extends useCaseOf({ name: "Plain", blueprint, response }) {
+			static readonly limits = { rows: 100 };
+			override async execute() {
+				return { ok: Plain.limits.rows === 100 };
+			}
+		}
+		class Limited extends useCaseOf({
+			name: "Limited",
+			blueprint,
+			response,
+			limits: [{ max: 1, per: "input.eventId", window: DAY }],
+		}) {
+			static readonly limits = 7;
+			override async execute() {
+				return { ok: Limited.limits === 7 };
+			}
+		}
+		const Shop = commandOf({
+			name: "Shop",
+			useCases: { plain: Plain, limited: Limited },
+		});
+		const { operations } = outputOf({ name: "Api", commands: [Shop] });
+		const of = (name: string) =>
+			operations.find((operation) => operation.name === name) as NonNullable<
+				(typeof operations)[number]
+			>;
+		expect(of("plain").limits).toBeUndefined();
+		expect(of("limited").limits).toHaveLength(1);
+		const call = (name: string) => of(name).invoke({ eventId: "e1" } as never);
+		await call("plain");
+		await call("plain");
+		await call("limited");
+		await expect(call("limited")).rejects.toBeInstanceOf(UseCaseLimitReached);
+	});
+
 	test("a call in process is trusted, as it is for access (#276)", async () => {
 		const { App } = build([{ max: 1, per: "subject", window: DAY }]);
 		const call = () =>
@@ -388,6 +524,54 @@ describe("the declaration of limits (#276)", () => {
 				limits: [{ ...one, per: "input.code" }],
 			}),
 		).toThrow("sensitive");
+	});
+
+	test("refuses a key that takes any JSON (#276)", () => {
+		const declare = (key: "any" | "shape" | "level" | "amount") => () =>
+			useCaseOf({
+				name: "X",
+				blueprint: blueprintOf((ctx) => ({
+					any: ctx.json,
+					shape: jsonOf({
+						schema: Type.Union([Type.String(), Type.Object({})]),
+					}),
+					level: enumOf(["low", "high"]),
+					amount: ctx.number,
+				})),
+				response: blueprintOf(() => ({})),
+				limits: [{ ...one, per: `input.${key}` }],
+			});
+		expect(declare("any")).toThrow("scalar key");
+		expect(declare("shape")).toThrow("scalar key");
+		expect(declare("level")).not.toThrow();
+		expect(declare("amount")).not.toThrow();
+	});
+
+	test("counts per every scalar property of Std (#276)", () => {
+		for (const key of [
+			"id",
+			"slug",
+			"email",
+			"phone",
+			"url",
+			"ip",
+			"string",
+			"text",
+			"number",
+			"integer",
+			"boolean",
+			"date",
+			"dateTime",
+		] as const) {
+			expect(() =>
+				useCaseOf({
+					name: "X",
+					blueprint: blueprintOf((ctx) => ({ key: ctx[key] })),
+					response: blueprintOf(() => ({})),
+					limits: [{ ...one, per: "input.key" }],
+				}),
+			).not.toThrow();
+		}
 	});
 
 	test("refuses to count per the caller of an operation that asks for none (#276)", () => {

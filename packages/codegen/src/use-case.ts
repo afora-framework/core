@@ -13,7 +13,7 @@ import { checkRefreshToken } from "./generic-token";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
-import { checkLimits } from "./limits";
+import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
 import {
@@ -1238,11 +1238,11 @@ export function checkUseCase(
 		scope,
 		{
 			...(inputFields ? { input: inputFields } : {}),
-			...(context === undefined
-				? { context: {} }
-				: contextFields
-					? { context: contextFields }
-					: {}),
+			contexts: contextsOf(
+				decl.name,
+				{ declared: spec.context !== undefined, fields: contextFields },
+				scope,
+			),
 		},
 		issues,
 	);

@@ -121,6 +121,7 @@ import {
 	checkTracer,
 	type ITracer,
 } from "../tracing/tracing";
+import { useCaseLimitsOf } from "../use-case/limits";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { responsePropertiesOf } from "../use-case/response";
 import {
@@ -975,7 +976,7 @@ function validateOutputs(source: string, registry: Registry): void {
 
 /** Whether `UseCase` counts its calls: one with `limits`, or a standard one with `attempts`. */
 const countsCalls = (UseCase: AnyUseCaseClass): boolean =>
-	UseCase.limits !== undefined ||
+	useCaseLimitsOf(UseCase) !== undefined ||
 	useCaseOriginOf(UseCase)?.options.attempts !== undefined;
 
 /** Whether `UseCase`, or one it depends on, counts its calls. */
@@ -1647,6 +1648,7 @@ function describeRegistry(
 		}),
 		useCases: each("useCases", (entry) => {
 			const UseCase = entry.value as AnyUseCaseClass;
+			const limits = useCaseLimitsOf(UseCase);
 			return {
 				from: entry.from,
 				name: UseCase.useCaseName,
@@ -1657,7 +1659,7 @@ function describeRegistry(
 				deprecated: UseCase.deprecated,
 				...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 				...(UseCase.access === undefined ? {} : { access: UseCase.access }),
-				...(UseCase.limits === undefined ? {} : { limits: UseCase.limits }),
+				...(limits === undefined ? {} : { limits }),
 				...(UseCase.idempotent ? { idempotent: true } : {}),
 				...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 				input: fieldsDescriptionOf(UseCase.blueprint.properties, scope),

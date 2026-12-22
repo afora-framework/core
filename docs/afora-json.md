@@ -1331,7 +1331,7 @@ A use case that reads with `get`, sets cookies, takes a sensitive value or gives
 }
 ```
 
-For a use case written in the spec, the keys of `per` are checked against its input and context; for a standard one, only the shape is, and the generated code checks the rest when it loads (`invalid_limits`). Where the counts live is not in the file: it is `configure({ counter })`.
+For a use case written in the spec, the keys of `per` are checked against its input and the context of the commands that have it, or its own; for a standard one, only the shape is, and the generated code checks the rest when it loads (`invalid_limits`). Where the counts live is not in the file: it is `configure({ counter })`.
 
 ## Catalogs: providers, stages, event policies and services
 

@@ -108,7 +108,7 @@ import {
 	UnusedUseCaseReplacement,
 } from "./exceptions";
 import { idempotentDeclarationOf } from "./idempotent-input";
-import { limitsDeclarationOf } from "./limits";
+import { limitsDeclarationOf, setUseCaseLimits } from "./limits";
 import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
@@ -171,8 +171,6 @@ export interface AnyUseCaseClass {
 	readonly access: AccessDeclaration | undefined;
 	/** Whether a call repeated with the same key is answered once. */
 	readonly idempotent: boolean;
-	/** How many times it may be called, if it says so (see `UseCaseLimit`). */
-	readonly limits: readonly UseCaseLimit[] | undefined;
 	new (
 		// biome-ignore lint/suspicious/noExplicitAny: heterogeneous concrete UseCase constructors
 		input: any,
@@ -1840,8 +1838,6 @@ type UseCaseStatics<
 	readonly access: AccessDeclaration | undefined;
 	/** Whether a call repeated with the same key is answered once, from the `idempotent` setting. */
 	readonly idempotent: boolean;
-	/** How many times it may be called, from the `limits` setting. */
-	readonly limits: readonly UseCaseLimit[] | undefined;
 	/**
 	 * Runs a new instance and gives its response:
 	 * `new UseCase(input, { context }).execute(dependencies)`, with every
@@ -2208,13 +2204,13 @@ function declareUseCase(
 		static readonly route = route;
 		static readonly access = access;
 		static readonly idempotent = idempotent;
-		static readonly limits = limits;
 		static run(input: unknown = {}, options?: unknown): Promise<unknown> {
 			// biome-ignore lint/complexity/noThisInStatic: the class it is called on, a subclass
 			return runUseCase(this as unknown as AnyUseCaseClass, input, options);
 		}
 	}
 	Object.defineProperty(DeclaredUseCase, "name", { value: name });
+	if (limits !== undefined) setUseCaseLimits(DeclaredUseCase, limits);
 	if (settings.steps !== undefined) {
 		const steps = freezeData(settings.steps) as readonly Step[];
 		Object.defineProperty(DeclaredUseCase, "steps", { value: steps });

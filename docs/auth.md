@@ -303,10 +303,10 @@ export const BoxOffice = commandOf({
 | a list            | the values together: one count per person and event. For two limits that each count alone, declare two                              |
 
 - **Every output enforces them,** inside `invoke` of the operation: after the `access`, and before the use case runs. A call made in process is trusted and not counted, as for `access`.
-- **Every call that gets there counts,** also one that fails later and one repeated with an [idempotency key](idempotency.md). They are counted in the order declared, and the first limit that is passed refuses the call. For failed sign-ins only, use [`attempts`](#limiting-attempts).
+- **Every call that gets there counts,** also one that fails later and one repeated with an [idempotency key](idempotency.md). They are counted in the order declared, and the first limit that is passed refuses the call, which then spends none of the others. For failed sign-ins only, use [`attempts`](#limiting-attempts).
 - **A key without a value never shares a count.** A key of the input or of the context must be required, scalar and not sensitive, or the declaration is refused. A value that its property refuses is the usual 400 of the use case, and the call counts nowhere. A claim the caller lacks, or a blank text, is a 403 (`Forbidden`, with `details.reason` `"limit"`).
 - **The answer** is the 429 of [Limiting attempts](#limiting-attempts), with the `code` `"limit_reached"`. The operation has `UseCaseLimitReached` among its `errors`, so the OpenAPI document and the generated clients know it. A contract you write yourself lists it in its `errors`.
-- **The counts** live in the same counter as those of `attempts`, with the same rules: fixed windows, in the memory of the application unless you give one that the instances share, only a digest of the values, and a call refused when the counter fails. Each operation counts on its own, `BoxOffice.buy` here.
+- **The counts** live in the same counter as those of `attempts`, with the same rules: fixed windows, in the memory of the application unless you give one that the instances share, only a digest of the values, and a call refused when the counter fails, which the error `limit-not-counted` of the log tells. Each operation counts on its own, `BoxOffice.buy` here.
 
 ## In the OpenAPI document
 

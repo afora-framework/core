@@ -2,11 +2,14 @@ import type {
 	AnyBlueprint,
 	BlueprintField,
 } from "../blueprint/types/blueprint.interface";
+import { errorMessageOf } from "../exception/exception";
 import { currentCounter } from "../limits/counter";
 import { countWithin, limitKeyOf, windowMsOf } from "../limits/limit";
+import { type ILogger, writeLog } from "../logger/logger";
 import { parseField } from "../parse/parse";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
 import { isPublicAccess } from "../use-case/access";
+import { UseCaseLimitReached } from "../use-case/exceptions";
 import { limitKeyIssue, limitPathsOf } from "../use-case/limits";
 import type {
 	AccessDeclaration,
@@ -36,9 +39,8 @@ function fieldReaderOf(
 ): (values: unknown) => unknown {
 	return (values) => {
 		let value: unknown =
-			typeof values === "object" &&
-			values !== null &&
-			Object.hasOwn(values, key)
+			// A record holds its values in getters of its class.
+			typeof values === "object" && values !== null
 				? (values as Record<string, unknown>)[key]
 				: undefined;
 		for (const field of fields) {
@@ -59,7 +61,7 @@ const tells = (value: unknown): value is string | number | boolean =>
 /**
  * The check of the `limits` of the operation `id`, made once: it counts a
  * call under each of them, in order, and throws `UseCaseLimitReached` at the
- * first that is past its `max`. A call whose key has no value is never
+ * first that is past its `max`, once it took back what it counted before. A call whose key has no value is never
  * counted with others: it is refused with `Forbidden`, or left to the use
  * case when the value is one its field refuses.
  *
@@ -77,9 +79,11 @@ export function limitGuardOf(
 		readonly input: AnyBlueprint;
 		/** The runtime of the application that runs it. */
 		readonly runtime: RuntimeServices | undefined;
+		/** Where a counter that fails is told. */
+		readonly logger: () => ILogger | undefined;
 	},
 ): (call: LimitedCall) => Promise<void> {
-	const { access, input, runtime } = operation;
+	const { access, input, runtime, logger } = operation;
 	const invalid = (reason: string): never => {
 		throw new InvalidOutputStage({
 			source: id,
@@ -156,16 +160,37 @@ export function limitGuardOf(
 		}
 		if (refused) return;
 		const counter = currentCounter();
-		for (const { values, limit } of keys) {
-			const { path, max, windowMs } = limit;
-			// The window is part of the key: ten a minute and a hundred a day are two counts.
-			const key = await limitKeyOf("limits", id, path, [windowMs, ...values]);
-			await countWithin(
-				counter,
-				key,
-				{ max, windowMs },
-				{ source: id, code: "limit_reached" },
-			);
+		const counted: [key: string, resetsAt: number][] = [];
+		try {
+			for (const { values, limit } of keys) {
+				const { path, max, windowMs } = limit;
+				// The window is part of the key: ten a minute and a hundred a day are two counts.
+				const key = await limitKeyOf("limits", id, path, [windowMs, ...values]);
+				const resetsAt = await countWithin(
+					counter,
+					key,
+					{ max, windowMs },
+					{ source: id, code: "limit_reached" },
+				);
+				counted.push([key, resetsAt]);
+			}
+		} catch (error) {
+			// The caller gets a masked 500: only the log says that the counter is down.
+			if (!(error instanceof UseCaseLimitReached)) {
+				writeLog(logger(), "error", "limit-not-counted", {
+					operation: id,
+					exception: { message: errorMessageOf(error) },
+				});
+			}
+			// A refused call spends none of the other limits.
+			for (const [key, resetsAt] of counted) {
+				try {
+					await counter.undo(key, resetsAt);
+				} catch {
+					// The call stays counted until the window ends.
+				}
+			}
+			throw error;
 		}
 	};
 	return (call) =>

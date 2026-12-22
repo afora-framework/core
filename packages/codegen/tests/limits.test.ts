@@ -37,7 +37,12 @@ const spec: Spec = {
 	useCases: {
 		Buy: {
 			input: {
-				fields: { eventId: "text", note: "text?", code: "password" },
+				fields: {
+					eventId: "text",
+					note: "text?",
+					code: "password",
+					data: "json?",
+				},
 			},
 			context: { fields: { address: "text" } },
 			response: { fields: { eventId: "text" } },
@@ -85,6 +90,7 @@ describe("limits in afora.json (#276)", () => {
 		["an unknown per", [{ ...first, per: "address" }], ".0.per"],
 		["an input key there is not", [{ ...first, per: "input.x" }], ".0.per"],
 		["an optional input key", [{ ...first, per: "input.note" }], ".0.per"],
+		["an input key of any JSON", [{ ...first, per: "input.data" }], ".0.per"],
 		["a sensitive input key", [{ ...first, per: "input.code" }], ".0.per"],
 		["a context key there is not", [{ ...first, per: "context.x" }], ".0.per"],
 		["the same twice", [first, { ...first, max: 9 }], ".1"],
@@ -94,6 +100,42 @@ describe("limits in afora.json (#276)", () => {
 				copy.useCases.Buy.limits = given;
 			}),
 		).toEqual([`invalid_limits@useCases.Buy.limits${at}`]);
+	});
+
+	test("checks a context key against the command that has the use case (#276)", () => {
+		const moved = (fields: object | undefined) => (copy: Draft) => {
+			delete copy.useCases.Buy.context;
+			if (fields) copy.commands.Shop.context = { fields };
+		};
+		expect(issuesOf(moved({ address: "text" }))).toEqual([]);
+		const at = "invalid_limits@useCases.Buy.limits.1.per";
+		expect(issuesOf(moved({ address: "text?" }))).toEqual([at]);
+		expect(issuesOf(moved({ other: "text" }))).toEqual([at]);
+		expect(issuesOf(moved(undefined))).toEqual([at]);
+		// Each command that has it, and a context by name.
+		expect(
+			issuesOf((copy) => {
+				moved({ address: "text" })(copy);
+				copy.commands.Kiosk = { useCases: { buy: "Buy" } };
+			}),
+		).toEqual([at]);
+		expect(
+			issuesOf((copy) => {
+				moved(undefined)(copy);
+				copy.blueprints = { Visit: { fields: { address: "text" } } };
+				copy.commands.Shop.context = "Visit";
+			}),
+		).toEqual([]);
+	});
+
+	test("a use case that counts per the context of its command is generated and loads (#276)", async () => {
+		const copy: Draft = structuredClone(spec);
+		copy.commands.Shop.context = copy.useCases.Buy.context;
+		delete copy.useCases.Buy.context;
+		const dir = await makeProject(generate(copy));
+		projects.push(dir);
+		const { App } = await import(join(dir, "src/domain/index.ts"));
+		expect(normalizeSpec(extractSpec(App))).toEqual(normalizeSpec(copy));
 	});
 
 	test("refuses to count per a caller nobody asks for (#276)", () => {

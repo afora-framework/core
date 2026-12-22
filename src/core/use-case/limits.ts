@@ -4,11 +4,62 @@ import type {
 } from "../blueprint/types/blueprint.interface";
 import { isLimitMax, windowMsOf } from "../limits/limit";
 import { parseField } from "../parse/parse";
+import { isProperty } from "../property/is-property";
 import { sensitivePathOf } from "../record/sensitive";
+import { rawTypeOf } from "../schema/schema";
 import { isPublicAccess } from "./access";
 import { isScalarKey } from "./route";
 import type { AccessDeclaration } from "./types/access.interface";
 import type { UseCaseLimit, UseCaseLimitKey } from "./types/limits.interface";
+
+/**
+ * Where a use case class holds its `limits`: a symbol, because a class of an
+ * application may have a static `limits` of its own.
+ */
+const UseCaseLimitsKey = Symbol("useCaseLimits");
+
+/** Gives `UseCase` its `limits`, which a class that extends it keeps. @internal */
+export function setUseCaseLimits(
+	UseCase: object,
+	limits: readonly UseCaseLimit[],
+): void {
+	Object.defineProperty(UseCase, UseCaseLimitsKey, { value: limits });
+}
+
+/** The `limits` that `UseCase` was declared with, if any. @internal */
+export const useCaseLimitsOf = (
+	UseCase: object,
+): readonly UseCaseLimit[] | undefined =>
+	(UseCase as { readonly [UseCaseLimitsKey]?: readonly UseCaseLimit[] })[
+		UseCaseLimitsKey
+	];
+
+/** The types of a JSON Schema whose values tell one call from another. */
+const TELLING: readonly unknown[] = ["string", "number", "integer", "boolean"];
+
+/**
+ * Whether every value of `schema` is a text, a number or a boolean (or
+ * `null`, which is refused when it comes). A schema that does not say, as
+ * that of `json`, takes objects too.
+ */
+function isTelling(schema: unknown): boolean {
+	const { type, anyOf, oneOf, allOf, ...rest } = (schema ?? {}) as Record<
+		string,
+		unknown
+	>;
+	if (type !== undefined) {
+		return [type]
+			.flat()
+			.every((each) => TELLING.includes(each) || each === "null");
+	}
+	if ("const" in rest) return typeof rest.const !== "object";
+	if (Array.isArray(rest.enum)) {
+		return rest.enum.every((value) => typeof value !== "object");
+	}
+	const either = anyOf ?? oneOf;
+	if (Array.isArray(either)) return either.every(isTelling);
+	return Array.isArray(allOf) && allOf.some(isTelling);
+}
 
 const PER = /^(?:subject|(?:claims|context|input)\.[^.]+)$/;
 
@@ -29,10 +80,12 @@ export function limitKeyIssue(
 	side: "input" | "context",
 ): string | undefined {
 	const path = `limits count per "${side}.${key}"`;
-	if (blueprint === undefined || !isScalarKey(blueprint, key)) {
-		return `${path}, which is not a scalar key of the ${side}.`;
-	}
+	const notScalar = `${path}, which is not a scalar key of the ${side}.`;
+	if (blueprint === undefined || !isScalarKey(blueprint, key)) return notScalar;
 	const field = blueprint.properties[key] as BlueprintField;
+	if (!isProperty(field) || !isTelling(rawTypeOf(field.type.schema))) {
+		return notScalar;
+	}
 	if (parseField(field, undefined, [key], side).issues === undefined) {
 		return `${path}, which may be absent: the calls without it would share one count. Make the key required.`;
 	}

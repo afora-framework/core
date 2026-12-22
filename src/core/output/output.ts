@@ -1,6 +1,7 @@
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
+import { resolveLogger } from "../logger/logger";
 import { ApplicationRuntimeKey, type RuntimeHolder } from "../runtime-scope";
 import { Kind } from "../symbols/kind";
 import {
@@ -10,6 +11,7 @@ import {
 	traced,
 } from "../tracing/tracing";
 import { UseCaseLimitReached } from "../use-case/exceptions";
+import { useCaseLimitsOf } from "../use-case/limits";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { respondedWith } from "../use-case/response";
 import {
@@ -267,15 +269,17 @@ function operationsOfCommand(
 						UseCase.blueprint,
 						UseCase.dependencies,
 					);
+		const limits = useCaseLimitsOf(UseCase);
 		const limit =
-			UseCase.limits === undefined
+			limits === undefined
 				? undefined
 				: limitGuardOf(id, {
-						limits: UseCase.limits,
+						limits,
 						access: UseCase.access,
 						contexts: [command.context, UseCase.context],
 						input: UseCase.blueprint,
 						runtime: (UseCase as RuntimeHolder)[ApplicationRuntimeKey],
+						logger: () => resolveLogger(undefined, UseCase),
 					});
 		return Object.freeze({
 			kind: "operation" as const,
@@ -298,7 +302,7 @@ function operationsOfCommand(
 					: Object.freeze([...UseCase.errors, UseCaseLimitReached]),
 			...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
-			...(UseCase.limits === undefined ? {} : { limits: UseCase.limits }),
+			...(limits === undefined ? {} : { limits }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
