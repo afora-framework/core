@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `auth.check` also reads `deletedAt` of the entity (SEC-89).
 - `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
 
 ## 27.1.0-rc.2 — 2026-12-22
