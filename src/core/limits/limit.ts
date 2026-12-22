@@ -40,16 +40,18 @@ export async function limitKeyOf(
 /**
  * Counts one more under `key`, and throws `UseCaseLimitReached` when that is
  * past `max`. A count that is not a number is past it; a counter that fails
- * passes its error up, so the call is refused either way. @internal
+ * passes its error up, so the call is refused either way. Gives when the
+ * window ends, for `undo`. @internal
  */
 export async function countWithin(
 	counter: LimitCounter,
 	key: string,
 	{ max, windowMs }: { readonly max: number; readonly windowMs: number },
 	refused: { readonly source: string; readonly code: LimitCode },
-): Promise<void> {
+): Promise<number> {
 	const { count, resetsAt } = await counter.add(key, windowMs);
-	if (count <= max) return;
+	// Compared as it is, null, "" and false would be 0.
+	if (typeof count === "number" && count <= max) return resetsAt;
 	const left = resetsAt - currentTime();
 	throw new UseCaseLimitReached({
 		source: refused.source,

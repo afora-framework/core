@@ -512,7 +512,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface LimitCount { readonly count: number; readonly resetsAt: number; }",
   ],
   "(internal) LimitCounter": [
-    "export interface LimitCounter { add(key: string, windowMs: number): LimitCount | Promise<LimitCount>; undo(key: string): unknown; reset(key: string): unknown; }",
+    "export interface LimitCounter { add(key: string, windowMs: number): LimitCount | Promise<LimitCount>; undo(key: string, resetsAt: number): unknown; reset(key: string): unknown; }",
   ],
   "(internal) ListInput": [
     "type ListInput<Repository, Options> = [ WhereKeys<Options> ] extends [ never ] ? { readonly limit: OptionalProperty<typeof Integer>; readonly offset: OptionalProperty<typeof Integer>; } : { readonly [Key in WhereKeys<Options> & KeyOf<Repository>]: FieldAt<Props<Repository>, Key>; } & { readonly limit: OptionalProperty<typeof Integer>; readonly offset: OptionalProperty<typeof Integer>; };",
@@ -5793,7 +5793,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface LimitCount { readonly count: number; readonly resetsAt: number; }",
   ],
   "LimitCounter": [
-    "export interface LimitCounter { add(key: string, windowMs: number): LimitCount | Promise<LimitCount>; undo(key: string): unknown; reset(key: string): unknown; }",
+    "export interface LimitCounter { add(key: string, windowMs: number): LimitCount | Promise<LimitCount>; undo(key: string, resetsAt: number): unknown; reset(key: string): unknown; }",
   ],
   "LimitCounterContractOptions": [
     "export interface LimitCounterContractOptions { readonly wait?: (ms: number) => Promise<void> | void; }",
@@ -7039,7 +7039,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface LimitCount { readonly count: number; readonly resetsAt: number; }",
   ],
   "(internal) LimitCounter": [
-    "export interface LimitCounter { add(key: string, windowMs: number): LimitCount | Promise<LimitCount>; undo(key: string): unknown; reset(key: string): unknown; }",
+    "export interface LimitCounter { add(key: string, windowMs: number): LimitCount | Promise<LimitCount>; undo(key: string, resetsAt: number): unknown; reset(key: string): unknown; }",
   ],
   "(internal) ListShape": [
     "type ListShape<Item, Mode extends FieldMode, Optional extends boolean> = Optional extends true ? FieldValue<Item, Mode>[] | undefined : FieldValue<Item, Mode>[];",

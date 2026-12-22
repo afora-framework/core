@@ -74,9 +74,11 @@ export function memoryCounter(
 			window.resetsAt = Math.min(window.resetsAt, now + windowMs);
 			return { count: window.count, resetsAt: window.resetsAt };
 		},
-		undo(key: string) {
+		undo(key: string, resetsAt: number) {
 			const window = openOf(key, currentTime());
-			if (window !== undefined && window.count > 0) window.count--;
+			// A window that ends later is not the one that counted it.
+			if (window === undefined || window.resetsAt > resetsAt) return;
+			if (window.count > 0) window.count--;
 		},
 		reset(key: string) {
 			windows.delete(key);

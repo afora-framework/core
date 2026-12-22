@@ -850,7 +850,7 @@ The answer has the header `Retry-After`, and the body the same number, for the c
 }
 ```
 
-**Where the counts live.** By default, in the memory of the process: each application has its own counter, of 50,000 keys at most (`memoryCounter({ maxKeys })`), that forgets the windows that ended. When it is full it forgets the lowest counts first. A restart starts the counts again, and with several instances, or on a platform that starts many, each counts on its own, so the limit is that many times looser. Give those one counter they share, with `configure({ counter })`, the `runtime` of the application or `withRuntime` ([Runtime](runtime.md#the-counter-of-limits)). It is code, and not in `afora.json`, as the hasher is. Over Redis, with any client that runs a script:
+**Where the counts live.** By default, in the memory of the process: each application has its own counter, of 50,000 keys at most (`memoryCounter({ maxKeys })`), that forgets the windows that ended. When it is full it forgets the lowest counts first, so under a flood of new keys a small `max` can be lost: its counts never grow above the others. A store with room for every key does not have this. A restart starts the counts again, and with several instances, or on a platform that starts many, each counts on its own, so the limit is that many times looser. Give those one counter they share, with `configure({ counter })`, the `runtime` of the application or `withRuntime` ([Runtime](runtime.md#the-counter-of-limits)). It is code, and not in `afora.json`, as the hasher is. Over Redis, with any client that runs a script:
 
 <!-- docs:code continue -->
 ```ts
@@ -870,8 +870,10 @@ const ADD = `
 		redis.call("PEXPIRE", KEYS[1], ARGV[1])
 	end
 	return { count, redis.call("PTTL", KEYS[1]) }`;
+// Not in a window that ends later: another one, which did not count it.
 const UNDO = `
-	if tonumber(redis.call("GET", KEYS[1]) or "0") > 0 then
+	if tonumber(redis.call("GET", KEYS[1]) or "0") > 0
+		and redis.call("PTTL", KEYS[1]) <= tonumber(ARGV[1]) + 500 then
 		redis.call("DECR", KEYS[1])
 	end`;
 
@@ -885,7 +887,7 @@ const counter: LimitCounter = {
 		])) as [number, number];
 		return { count, resetsAt: Date.now() + left };
 	},
-	undo: (key) => run(UNDO, keyOf(key), []),
+	undo: (key, resetsAt) => run(UNDO, keyOf(key), [resetsAt - Date.now()]),
 	reset: (key) => run(`redis.call("DEL", KEYS[1])`, keyOf(key), []),
 };
 

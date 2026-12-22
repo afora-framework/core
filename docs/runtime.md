@@ -108,7 +108,7 @@ The logger's `at` keeps the real time: logs are about when things happened. The 
 
 ## The counter of limits
 
-**Experimental.** The option [`attempts`](auth.md#limiting-attempts) counts in a `LimitCounter`: an object with `add(key, windowMs)`, `undo(key)` and `reset(key)`. By default each application has one in memory, `memoryCounter()`, and a use case that runs in no application uses one of the process. Several instances need one that they share: `configure({ counter })`. [Limiting attempts](auth.md#limiting-attempts) has an example over Redis, and what happens when the store fails.
+**Experimental.** The option [`attempts`](auth.md#limiting-attempts) counts in a `LimitCounter`: an object with `add(key, windowMs)`, `undo(key, resetsAt)` and `reset(key)`. By default each application has one in memory, `memoryCounter()`, and a use case that runs in no application uses one of the process. Several instances need one that they share: `configure({ counter })`. [Limiting attempts](auth.md#limiting-attempts) has an example over Redis, and what happens when the store fails.
 
 ## `configure` and `resetRuntime`
 
