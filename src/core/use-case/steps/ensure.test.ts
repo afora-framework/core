@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import * as core from "../../../index";
 import {
 	blueprintOf,
 	ExceptionLayers,
 	entityOf,
 	exceptionOf,
 	inMemoryProvider,
+	RepositoryEntityNotFound,
 	repositoryOf,
 	useCaseOf,
 } from "../../../index";
+import { isDeclaredException } from "../../exception/exception";
 import {
 	InvalidCredentials,
 	invalidStep,
@@ -301,6 +304,65 @@ describe("ensure", () => {
 			const error = await buy("c").catch((e) => e);
 			expect(error.is(EventSoldOut)).toBe(true);
 			expect(await Tickets.count({ where: { event: "show" } })).toBe(2);
+		});
+
+		test("no core exception fails while building its own message (#460)", async () => {
+			const exceptions = Object.values(core).filter(isDeclaredException);
+			expect(exceptions.length).toBeGreaterThan(0);
+			for (const CoreException of exceptions) {
+				const Case = stepsCase({
+					errors: [CoreException],
+					steps: [
+						{ run: "nothing", fn: () => undefined, as: "nothing" },
+						{ ensure: "exists", value: "$nothing", error: CoreException },
+						{ return: {} },
+					],
+				});
+				const error = await new Case(sample).execute().catch((e) => e);
+				expect(error).toBeInstanceOf(CoreException);
+				expect(typeof (error as Error).message).toBe("string");
+			}
+		});
+
+		test("RepositoryEntityNotFound keeps its formatted message with details (#460)", async () => {
+			const WithDetails = stepsCase({
+				errors: [RepositoryEntityNotFound],
+				steps: [
+					{ run: "nothing", fn: () => undefined, as: "nothing" },
+					{
+						ensure: "exists",
+						value: "$nothing",
+						error: RepositoryEntityNotFound,
+						details: { id: "42" },
+					},
+					{ return: {} },
+				],
+			});
+			const withDetails = await new WithDetails(sample)
+				.execute()
+				.catch((e) => e);
+			expect(withDetails).toBeInstanceOf(RepositoryEntityNotFound);
+			expect((withDetails as Error).message).toContain("42");
+
+			const WithoutDetails = stepsCase({
+				errors: [RepositoryEntityNotFound],
+				steps: [
+					{ run: "nothing", fn: () => undefined, as: "nothing" },
+					{
+						ensure: "exists",
+						value: "$nothing",
+						error: RepositoryEntityNotFound,
+					},
+					{ return: {} },
+				],
+			});
+			const withoutDetails = await new WithoutDetails(sample)
+				.execute()
+				.catch((e) => e);
+			expect(withoutDetails).toBeInstanceOf(RepositoryEntityNotFound);
+			expect((withoutDetails as Error).message).toBe(
+				"RepositoryEntityNotFound",
+			);
 		});
 	});
 });

@@ -58,7 +58,9 @@
 		"test": "bun test"
 	},
 	"devDependencies": {
+		"@hono/bun": "^1.0.3",
 		"@types/bun": "^1.4.4",
+		"hono": "^5.0.1",
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {

@@ -53,6 +53,31 @@ const COMPARE_KINDS = new Set(
 );
 const READ_ACTION =
 	/^(?:findBy.+|findManyBy.+|findMany|exists|findPage|findCursor|explain|count)$/;
+const QUERY_OPTIONS = [
+	"where",
+	"orderBy",
+	"limit",
+	"offset",
+	"withDeleted",
+	"withExpired",
+];
+const QUERY_ACTION_OPTIONS: Readonly<Record<string, readonly string[]>> = {
+	findMany: QUERY_OPTIONS,
+	exists: QUERY_OPTIONS,
+	findPage: QUERY_OPTIONS,
+	count: QUERY_OPTIONS,
+	findCursor: [
+		"where",
+		"orderBy",
+		"limit",
+		"withDeleted",
+		"withExpired",
+		"after",
+	],
+	explain: ["where", "orderBy", "limit", "offset", "withDeleted", "after"],
+};
+const isRef = (value: unknown): value is string =>
+	typeof value === "string" && value.startsWith("$");
 const WRITE_ACTIONS = new Set([
 	"create",
 	"update",
@@ -1611,6 +1636,177 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 					fail("unknown_action", `"${action}" is not a read action.`, "find");
 				} else repository(repo, action, "find");
 				checkArgs(step.args);
+				const queryOptions =
+					parts.length === 2 && action
+						? QUERY_ACTION_OPTIONS[action]
+						: undefined;
+				const repoDep =
+					parts.length === 2 && repo ? ctx.dependencies.get(repo) : undefined;
+				if (
+					queryOptions &&
+					repoDep?.kind === "repository" &&
+					Array.isArray(step.args)
+				) {
+					const entity =
+						typeof repoDep.spec.entity === "string"
+							? scope.decls.get(repoDep.spec.entity)
+							: undefined;
+					const entityKeys =
+						entity?.kind === "entity" ? entityKeysOf(entity) : undefined;
+					if (step.args.length > 1) {
+						issues.push(
+							issue(
+								[...here, "args"],
+								"invalid_args",
+								`"${action}" takes at most one query argument, got ${step.args.length}.`,
+							),
+						);
+					} else if (step.args.length === 1) {
+						const query = step.args[0];
+						if (!isRef(query)) {
+							if (!isObject(query)) {
+								issues.push(
+									issue(
+										[...here, "args", 0],
+										"invalid_args",
+										`"${action}" expects a query object (options: ${queryOptions.join(", ")}).`,
+									),
+								);
+							} else {
+								for (const [key, val] of Object.entries(query)) {
+									const optionPath = [...here, "args", 0, key];
+									if (!queryOptions.includes(key)) {
+										if (entityKeys?.includes(key)) {
+											// Direct object: Levenshtein distance in `issue()` would not match a field name to "where".
+											issues.push({
+												path: optionPath,
+												code: "unknown_query_option",
+												message: `"${key}" is not a query option of "${action}"; it is a field of "${entity?.name}". Put field filters under "where".`,
+												suggestion: "where",
+											});
+										} else {
+											issues.push(
+												issue(
+													optionPath,
+													"unknown_query_option",
+													`"${key}" is not a query option of "${action}". Valid options: ${queryOptions.join(", ")}.`,
+													{ name: key, among: queryOptions },
+												),
+											);
+										}
+										continue;
+									}
+									if (isRef(val)) continue;
+									if (key === "where") {
+										if (!isObject(val)) {
+											issues.push(
+												issue(
+													optionPath,
+													"invalid_args",
+													'"where" must be an object.',
+												),
+											);
+										} else if (entityKeys) {
+											for (const whereKey of Object.keys(val)) {
+												if (!entityKeys.includes(whereKey)) {
+													issues.push(
+														issue(
+															[...optionPath, whereKey],
+															"unknown_key",
+															`"${whereKey}" is not a key of "${entity?.name}".`,
+															{ name: whereKey, among: entityKeys },
+														),
+													);
+												}
+											}
+										}
+									} else if (key === "limit" || key === "offset") {
+										const min =
+											key === "limit" && action === "findCursor" ? 1 : 0;
+										if (
+											typeof val !== "number" ||
+											!Number.isSafeInteger(val) ||
+											val < min
+										) {
+											issues.push(
+												issue(
+													optionPath,
+													"invalid_args",
+													`Expected ${min === 1 ? "a positive" : "a nonnegative"} integer for "${key}".`,
+												),
+											);
+										}
+									} else if (key === "withDeleted" || key === "withExpired") {
+										if (typeof val !== "boolean") {
+											issues.push(
+												issue(
+													optionPath,
+													"invalid_args",
+													`Expected "${key}" to be a boolean.`,
+												),
+											);
+										}
+									} else if (key === "orderBy") {
+										if (!Array.isArray(val)) {
+											issues.push(
+												issue(
+													optionPath,
+													"invalid_args",
+													'Expected "orderBy" to be an array.',
+												),
+											);
+										} else {
+											for (const [orderIndex, order] of val.entries()) {
+												if (isRef(order)) continue;
+												const orderPath = [...optionPath, orderIndex];
+												if (
+													!isObject(order) ||
+													typeof order.key !== "string" ||
+													Object.keys(order).some(
+														(k) => k !== "key" && k !== "direction",
+													)
+												) {
+													issues.push(
+														issue(
+															orderPath,
+															"invalid_args",
+															'Expected an order with "key" and optional "direction".',
+														),
+													);
+													continue;
+												}
+												if (entityKeys && !entityKeys.includes(order.key)) {
+													issues.push(
+														issue(
+															[...orderPath, "key"],
+															"unknown_key",
+															`"${order.key}" is not a key of "${entity?.name}".`,
+															{ name: order.key, among: entityKeys },
+														),
+													);
+												}
+												if (
+													order.direction !== undefined &&
+													!isRef(order.direction) &&
+													order.direction !== "asc" &&
+													order.direction !== "desc"
+												) {
+													issues.push(
+														issue(
+															[...orderPath, "direction"],
+															"invalid_args",
+															'Expected order direction "asc" or "desc".',
+														),
+													);
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
 				break;
 			}
 			case "ensure": {

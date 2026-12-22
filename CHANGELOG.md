@@ -83,6 +83,25 @@ All of it is experimental, and the new exports come from `@afora/core/experiment
 - `--context cold` measures [a cold start](examples/agent-built/README.md#a-cold-start), with only the instructions of the MCP server (#462). Its target is not measured yet. Each run records its commit and whether the server repairs specs.
 - A tool input that does not parse, or does not match the schema of its tool, is answered with an error and the run goes on; before, one that did not parse ended the run (#441). Each run records the version of its harness, and no published run was scored again.
 
+## 27.1.0-rc.2 — 2026-12-22
+
+The second release candidate of 27.1. It fixes the two bugs found in the agent-built evaluation of 27.1.0-rc.1 (#458).
+
+### Fixed
+
+- **`find` step query arguments (#459)**: `validateSpec` now refuses repository query action arguments that are not valid query options (suggesting `where` when the key names a field of the entity), unknown `where` keys, and invalid `limit`, `offset`, `withDeleted`, `withExpired` or `orderBy` values. `strictSteps` also rejects unknown keys in query objects by mapping them to `never` in `CheckKeys`.
+- **`ensure` with exceptions that format `details` (#460)**: when `ensure` raises an exception whose message reads keys from `details` (such as `RepositoryEntityNotFound`) and no `details` were given, it now falls back to raising the exception with its own name as the message instead of failing with a `TypeError` (500), so HTTP sinks answer 404 `application/problem+json`.
+
+### Changed
+
+- `@afora/hono` takes hono 5 beside hono 4.13.14 or later. The Bun and Workers adapters of hono 5 are packages of their own, `@hono/bun` and `@hono/cloudflare-workers`, and the README of `@afora/ws` imports them from there.
+- The validators of `afora-codegen validators` check `multipleOf` as TypeBox 1.4.9 does.
+
+### The agent-built evaluation
+
+- Two recorded runs of rc.1 give another result, replayed on this release: one whose application answered 500 to every ticket is refused by the validation of #459, and one passes with the fix of #460.
+- The baseline of the second evaluation is published: 30 runs on the commit of the afora side (27.1.0-beta.5) with version 2 of the checks. It held every invariant in 15 of 15 runs on brief 2, where afora held it in 14 of 15, and in 0 of 15 on brief 3, where afora held it in 14 of 15; undeclared keys are its only failure. Its median cost per run is $0.131 and $0.066, below afora's $0.383 and $0.359. See [the second evaluation](examples/agent-built/README.md#the-second-evaluation).
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 The first release candidate of 27.1. It fixes what the review of 27.1.0-beta.6 found in `@afora/mcp`, in the suggestions of `@afora/codegen` and in the docs an agent reads. The agent-built evaluation now records what each run and each tool call costs, and can make an afora run in code mode; its round on this release, 60 runs of the afora side in the `lean`, `full` and `code` contexts, is in [examples/agent-built/README.md](examples/agent-built/README.md#the-third-evaluation) and [eval/RESULTS.md](examples/agent-built/eval/RESULTS.md).
