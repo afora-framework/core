@@ -69,7 +69,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
 - `plugins`: Std record plugins (publishable, archivable, taggable, ownable (adds `ownerId`), authenticatable, session); their keys cannot be declared again.
 - Repository actions: `findById`; `findBy<Key>` only for unique keys (id, `unique`, slug fields, unique plugin keys such as
   `email` of authenticatable); `findManyBy<Key>` only for keys that are not unique; `create`, `update`, `delete`, `restore` (only with `"deletion": "soft"`),
-  `increment` (atomic `increment(id, { views: 1 }, { create? })`, for the number keys of the entity's `change`; not a step), `count`, and the
+  `increment` (atomic `increment(id, { views: 1 }, { create? })`, for the number keys of the entity's `change`), `count`, and the
   queries `findMany`, `exists`, `findPage` (no key needed; `where`, `orderBy`, `limit`, `offset` at runtime) and
   `findCursor` (pages by position: `after` is the `next` of the page before, no `offset`), and `forEachPage`
   (walks every page with a function, stops with `until` and resumes from `next`; called from TypeScript, never a step).
@@ -145,7 +145,8 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   `error` a declared exception name or a core one, listed in `errors`; optional `details`; experimental: in place of a kind, a condition
   `{ "and": [{ "eq": ["$a.status", "x"] }, { "not": "$b" }] }` with eq ne lt lte gt gte in and or not exists coalesce concat, and no `value`), `build` (a record or
   entity name, `values`, `as`), `change` ($ref, `key` in the class's change keys, `value`), `invoke` ($ref, `method`, `args`),
-  `create` / `update` / `delete` / `restore` (repository key, `value`), `call` (use case key, `input`) and `run` (a unique name, `fn` is
+  `create` / `update` / `delete` / `restore` (repository key, `value`), experimental `increment` (repository key, `id`, `by` `{ "used": 1 }`,
+  optional `create` with the values when the id holds none; atomic, so a quota is `increment` + `ensure atMost` on its `as`), `call` (use case key, `input`) and `run` (a unique name, `fn` is
   `{ "import": "../x.ts#fn" }`, `args`; the function gets (...args, { context })). `as` binds the result.
 - Experimental: `find` takes `include`, the children to load with each entity, by repository dependency whose `parents` name the repository read:
   `{ "find": "projects.findById", "args": ["$input.id"], "include": { "languages": { "limit": 20 }, "versions": { "count": true } }, "as": "project" }`, then
@@ -155,7 +156,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   runs one list. A name bound in a list is in scope after it only when every list that does not return binds it, `default` (or both `present` and `absent`) included.
   `{ "each": "$list", "item": "one", "steps": [steps], "collect": "$saved", "limit": 100, "as": "all" }` runs the steps per item, in order; `collect` and `as`
   go together, and `limit` throws before running. The item and what the steps bind are not in scope after it.
-- Experimental: `find`, `create`, `update`, `delete`, `restore`, `call` and `run` take `"catch": { "<exception name>": "<one of errors>" }` (rethrows, the original as cause)
+- Experimental: `find`, `create`, `update`, `delete`, `restore`, `increment`, `call` and `run` take `"catch": { "<exception name>": "<one of errors>" }` (rethrows, the original as cause)
   and `"retry": { "times": 3, "delay": 50, "when": ["<exception name>"] }` (`times` 1 to 10 more, `delay` in ms). In a command with a transaction, no `retry` after a write.
 - Values: `"$input.key"`, `"$context.key"`, `"$env.<dependency>.VAR"`, `"$name.path.0"` (a bound result); `"$now"` (the time of the call, ISO in UTC); a literal;
   `{ "literal": "$5" }` for a string that starts with $; an object/array of values; or, experimental, `{ "expr": <condition as above> }`:
@@ -306,7 +307,7 @@ A contract holds at most 20,000 characters, 60 routes, 40 keys in an object and 
 A use case is implemented by `steps` or by code, and both keep the same declared input, response, context and errors.
 
 **Steps are for a rule that is a sequence.** They read, check, build, change, store and return, in order: `find`, `ensure`, `build`, `change`,
-`invoke`, `create`, `update`, `delete`, `restore`, `call`, `run`, `return`. The spec then governs the whole rule: the validator checks every
+`invoke`, `create`, `update`, `delete`, `restore`, `increment`, `call`, `run`, `return`. The spec then governs the whole rule: the validator checks every
 reference, and the rule round-trips as data. Use steps when the rule reads as "find this, make sure of that, write, return".
 
 **Steps loop only with `each`**, have conditions only in `ensure`, `when` and `cases`, and only `{ "expr" }` as a computed value: a rule that is data must stay readable as a list. So:
