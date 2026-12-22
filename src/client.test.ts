@@ -30,6 +30,7 @@ const LEAVES: Record<string, string> = {
 	"core/record/name.ts": "the check of a declared name, which parsing reads",
 	"core/entity/id.ts": "the id strategy of the Std `Id` property",
 	"core/entity/exceptions.ts": "the exception of an invalid id strategy",
+	"core/entity/sequence-of.ts": "the property of `ctx.sequence` in Std",
 	"core/use-case/route.ts":
 		"the check of the route of a contract, which reads the input and the response",
 	"core/use-case/idempotent.ts":

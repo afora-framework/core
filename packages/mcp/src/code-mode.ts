@@ -536,6 +536,15 @@ function end(
 	}
 }
 
+/** Whether `value` has the text content `outcomeOf` reads. */
+function isToolResult(value: unknown): value is McpToolResult {
+	if (!isObject(value) || !Array.isArray(value.content)) return false;
+	const [first] = value.content as unknown[];
+	return (
+		first === undefined || (isObject(first) && typeof first.text === "string")
+	);
+}
+
 /** The caller of a source: `extra.principal`, when it is one. */
 function principalOf(extra: McpCallExtra | undefined) {
 	const principal = extra?.principal as unknown;
@@ -685,17 +694,20 @@ export function codeModeTool(
 
 	const allowAnonymous = options.allowAnonymous === true;
 
-	// `mcp.call` never rejects; a source may, and its error is not for the code.
+	// `mcp.call` never rejects and always answers a result; a source may do
+	// neither, and what it did is not for the code.
 	const invoke = async (
 		toolName: string,
 		input: unknown,
 		extra: McpCallExtra | undefined,
 	): Promise<McpToolResult> => {
 		try {
-			return await mcp.call(toolName, input, extra);
+			const result: unknown = await mcp.call(toolName, input, extra);
+			if (isToolResult(result)) return result;
 		} catch {
-			return errorResult({ title: "InternalError", status: 500 });
+			// The same 500 as an answer that is no result.
 		}
+		return errorResult({ title: "InternalError", status: 500 });
 	};
 
 	const run: CodeModeTool["run"] = async (args, extra) => {
