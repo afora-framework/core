@@ -251,7 +251,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_commands`    | The `commands` of an output are not a non-empty list of command names, or are left out where no command can be derived. The message lists the declared commands. |
 | `invalid_pipe`        | `pipe` is missing or is not a list of stages (it may be empty).                                             |
 | `invalid_stage`       | A stage is not `{ "transform" }`, `{ "sink" }` or `{ "import" }` with `options?`.                           |
-| `invalid_stage_options` | The `options` of a stage are not a JSON object (no functions or imports), or its `auth.check` or `auth.apiKey` names a repository with a `scope`, or its `auth.apiKey` one of an entity without the plugin `apiKey`, or it lacks the `tenant` the keys belong to. |
+| `invalid_stage_options` | The `options` of a stage are not a JSON object (no functions or imports), or the `auth` of an HTTP sink is not one it takes, or its `auth.check` or `auth.apiKey` names a repository with a `scope`, or its `auth.apiKey` one of an entity without the plugin `apiKey`, or it lacks the `tenant` the keys belong to. |
 | `invalid_status`      | The status of an exception in `statuses` is not an integer from 400 to 599.                                 |
 | `invalid_statuses`    | `statuses` is not a map of exception name to status.                                                        |
 | `sink_not_last`       | A sink is not the last stage of the pipe.                                                                   |

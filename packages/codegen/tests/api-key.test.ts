@@ -206,6 +206,37 @@ describe("API keys in afora.json (#642)", () => {
 			},
 		],
 		[
+			"a life under a second",
+			`${CREATE}.maxLife`,
+			(c) => {
+				c.useCases.CreateKey.options.maxLife = { seconds: 0.5 };
+			},
+		],
+		[
+			"a life over 100 years",
+			`${CREATE}.maxLife`,
+			(c) => {
+				c.useCases.CreateKey.options.maxLife = { days: 36_501 };
+			},
+		],
+		[
+			"a response whose entity has the name of the key",
+			`${CREATE}.as`,
+			(c) => {
+				c.useCases.CreateKey.options.as = "key";
+			},
+		],
+		[
+			"an owner in the key that says who made it",
+			`${CREATE}.owner`,
+			(c) => {
+				c.useCases.CreateKey.options.owner = {
+					key: "createdBy",
+					context: "by",
+				};
+			},
+		],
+		[
 			"a value for who made the key",
 			`${CREATE}.values`,
 			(c) => {
@@ -283,6 +314,36 @@ describe("API keys in afora.json (#642)", () => {
 			},
 		],
 		[
+			"a tenant over a list",
+			`${AUTH}.tenant`,
+			(apiKey, c) => {
+				c.entities.TeamKey.fields.teams = "string[]";
+				apiKey.tenant = "teams";
+				delete c.repositories.TeamKeys.scope;
+			},
+		],
+		[
+			"no repository",
+			AUTH,
+			(apiKey) => {
+				delete apiKey.repository;
+			},
+		],
+		[
+			"an option it does not have",
+			AUTH,
+			(apiKey) => {
+				apiKey.cookie = "key";
+			},
+		],
+		[
+			"a header that is no name",
+			AUTH,
+			(apiKey) => {
+				apiKey.header = "x api key";
+			},
+		],
+		[
 			"an entity without the plugin",
 			`${AUTH}.repository`,
 			(apiKey, c) => {
@@ -296,6 +357,34 @@ describe("API keys in afora.json (#642)", () => {
 			change(c.outputs.Api.pipe[0].options.auth.apiKey, c),
 		);
 		expect(issuesOf(wrong)).toContain(`invalid_stage_options@${at}`);
+	});
+
+	test.each<[string, string, unknown]>([
+		["a name in place of its options", ".apiKey", { apiKey: "AllKeys" }],
+		["nothing in it", "", {}],
+		[
+			"a check and no jwt",
+			"",
+			{
+				apiKey: { repository: "AllKeys", tenant: "teamId" },
+				check: { repository: "AllKeys", versionFrom: "version" },
+			},
+		],
+	])("refuses auth with %s (#642)", (_name, at, auth) => {
+		const wrong = draft((c) => {
+			c.outputs.Api.pipe[0].options.auth = auth;
+		});
+		expect(issuesOf(wrong)).toEqual([
+			`invalid_stage_options@outputs.Api.pipe.0.options.auth${at}`,
+		]);
+	});
+
+	test("leaves the auth of a sink that is not of the core to it (#642)", () => {
+		const other = draft((c) => {
+			c.outputs.Api.pipe = [{ sink: "own", options: { auth: { by: "x" } } }];
+		});
+		const own = { name: "own", module: "own", export: "own", kind: "sink" };
+		expect(validateSpec(other, {}, { stages: [own as never] })).toEqual([]);
 	});
 
 	test("warns of a repository of auth.apiKey without findById (#642)", () => {

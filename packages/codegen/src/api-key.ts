@@ -3,8 +3,10 @@
  * `apiKeyRevoke`, and the `auth.apiKey` of a sink. The rules are those the
  * core holds at declaration, told before anything is generated.
  */
-import { durationProblem } from "./delivery";
+import { type HttpOptions, httpOptionsIssue } from "@afora/core/adapters";
+import { cappedDurationProblem } from "./delivery";
 import { fieldsOfDecl } from "./graph";
+import { isScalarField } from "./model";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
@@ -24,6 +26,13 @@ const KEYS = [
 ];
 /** A word, as the core takes it. */
 const PREFIX = /^[A-Za-z](?:[A-Za-z0-9_]{0,30}[A-Za-z0-9])?$/;
+
+const SECONDS: Json = { days: 86_400, hours: 3600, minutes: 60, seconds: 1 };
+const secondsOf = (duration: Json): number =>
+	Object.entries(duration).reduce(
+		(sum, [unit, amount]) => sum + Number(amount) * Number(SECONDS[unit]),
+		0,
+	);
 
 const listOf = (value: unknown): unknown[] =>
 	Array.isArray(value) ? value : [];
@@ -123,11 +132,27 @@ function checkCreate(
 			'"prefix" must be 1 to 32 letters, digits or "_", starting with a letter and not ending with "_", e.g. "acme_live".',
 		);
 	}
-	const problem =
-		maxLife === undefined
-			? undefined
-			: durationProblem(maxLife, '{ "days": 90 }');
-	if (problem !== undefined) invalid("maxLife", problem);
+	if (maxLife !== undefined) {
+		const problem =
+			cappedDurationProblem(maxLife) ??
+			(secondsOf(maxLife as Json) < 1
+				? '"maxLife" must be 1 second or more, e.g. { "days": 90 }.'
+				: undefined);
+		if (problem !== undefined) invalid("maxLife", problem);
+	}
+	if (options.as === "key") {
+		invalid(
+			"as",
+			'"as" cannot be "key", which is the key itself in the response.',
+		);
+	}
+	const owner = isObject(options.owner) ? options.owner.key : undefined;
+	if (KEYS.includes(String(owner))) {
+		invalid(
+			"owner",
+			`owner.key "${String(owner)}" is one that "apiKeyCreate" gives the key itself.`,
+		);
+	}
 	for (const option of ["omit", "values"]) {
 		const given = options[option];
 		const names = isObject(given) ? Object.keys(given) : listOf(given);
@@ -139,6 +164,43 @@ function checkCreate(
 			);
 		}
 	}
+}
+
+/** The sinks whose `auth` is that of the core. */
+const HTTP_SINKS: readonly unknown[] = ["hono", "fastify", "express", "elysia"];
+
+/** Checks the form of the `auth` of an HTTP sink, as the core does when the output is built. */
+export function checkAuthShape(
+	sink: unknown,
+	{ auth }: Json,
+	path: Path,
+	issues: SpecIssue[],
+): void {
+	if (auth === undefined || !HTTP_SINKS.includes(sink)) return;
+	const refused = (value: unknown, ...at: string[]): boolean => {
+		const message = httpOptionsIssue(
+			{ auth: value } as HttpOptions,
+			String(sink),
+		);
+		if (message !== undefined) {
+			issues.push(
+				issue([...path, "auth", ...at], "invalid_stage_options", message),
+			);
+		}
+		return message !== undefined;
+	};
+	// Each option alone first, so that the issue is at its place.
+	const jwt = { secret: { env: "SECRET" } };
+	const given = isObject(auth) ? auth : {};
+	const parts = [
+		["jwt", { jwt: given.jwt }],
+		["apiKey", { apiKey: given.apiKey }],
+		["check", { jwt, check: given.check }],
+	] as const;
+	const wrong = parts.filter(
+		([key, part]) => given[key] !== undefined && refused(part, key),
+	);
+	if (wrong.length === 0) refused(auth);
 }
 
 /**
@@ -195,14 +257,13 @@ export function checkApiKeyAuth(
 		return;
 	}
 	const fields = fieldsOfDecl(entity);
-	if (
-		apiKey.tenant !== undefined &&
-		fields !== undefined &&
-		!Object.hasOwn(fields, String(apiKey.tenant))
-	) {
+	if (apiKey.tenant === undefined || fields === undefined) return;
+	const name = String(apiKey.tenant);
+	const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
+	if (field === undefined || !isScalarField(field, scope)) {
 		invalid(
 			"tenant",
-			`"${String(apiKey.tenant)}" is not a key of "${entity.name}".`,
+			`"${name}" is not a key of "${entity.name}" with one value.`,
 		);
 	}
 }

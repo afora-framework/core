@@ -1,4 +1,4 @@
-import { checkApiKeyAuth, repositoriesOfAuth } from "./api-key";
+import { checkApiKeyAuth, checkAuthShape, repositoriesOfAuth } from "./api-key";
 import { catalog } from "./catalog";
 import { isDerivedCommand, pipeIsCode, selectedBy } from "./derive";
 import { checkImport, isImportObject } from "./provider";
@@ -365,6 +365,7 @@ export function checkOutput(
 			} else {
 				const at = [...here, "options"];
 				checkTokenCheck(entry.options, at, scope, issues);
+				checkAuthShape(entry.sink, entry.options, at, issues);
 				checkApiKeyAuth(entry.options, at, scope, issues);
 			}
 		}
