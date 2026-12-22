@@ -6,6 +6,7 @@ import {
 	openNested,
 	runNested,
 } from "./open-nested";
+import { innermost, type Place, placeNow, runIn } from "./place";
 
 /** `transaction` of a provider. */
 export type Transaction = NonNullable<IRepositoryProvider["transaction"]>;
@@ -24,7 +25,8 @@ type TransactionProvider = IRepositoryProvider &
 	>;
 
 /** What a transaction gives to the ones nested in it. */
-interface Scope {
+interface Scope extends Place {
+	readonly outer: Scope | undefined;
 	/** Why the transaction, or one around it, is over before its end. */
 	lost(): { readonly error: unknown } | undefined;
 	/** Throws once the transaction ended, or lost its connection. */
@@ -33,6 +35,12 @@ interface Scope {
 	open(): Promise<IRepositoryProvider>;
 	/** Makes the end of the transaction wait for `operation`, which never rejects. */
 	track(operation: Promise<void>): void;
+	/** Runs `work` in the transaction, once it began. */
+	operate<Value>(
+		work: (provider: IRepositoryProvider) => Promise<Value>,
+	): Promise<Value>;
+	/** Rejects when the connection is lost, which leaves what waits for its turn waiting. */
+	readonly broken: Promise<never>;
 	/** The transactions open in it. */
 	readonly nested: OpenNested;
 }
@@ -70,6 +78,10 @@ export function lazyTransactions(
 		broken.promise.catch(nothing);
 
 		const scope: Scope = {
+			outer,
+			around: placeNow(),
+			alive: () => !ended,
+			broken: outer?.broken ?? broken.promise,
 			nested: openNested(),
 			lost: () => lost ?? outer?.lost(),
 			check() {
@@ -103,18 +115,18 @@ export function lazyTransactions(
 				operation.then(() => running.delete(operation));
 				outer?.track(operation);
 			},
+			operate(work) {
+				const operation = (async () => {
+					scope.check();
+					const provider = await scope.open();
+					return Promise.race([work(provider), scope.broken]);
+				})();
+				scope.track(operation.then(nothing, nothing));
+				return operation;
+			},
 		};
 
-		const operate = <Value>(
-			work: (provider: IRepositoryProvider) => Promise<Value>,
-		): Promise<Value> => {
-			const operation = (async () => {
-				scope.check();
-				return work(await scope.open());
-			})();
-			scope.track(operation.then(nothing, nothing));
-			return operation;
-		};
+		const operate: Scope["operate"] = (work) => innermost(scope).operate(work);
 
 		const provider: TransactionProvider = {
 			capabilities,
@@ -135,11 +147,12 @@ export function lazyTransactions(
 					(tx.patch as NonNullable<IRepositoryProvider["patch"]>)(...args),
 				),
 			transaction: async (nested) => {
-				scope.check();
+				const at = innermost(scope);
+				at.check();
 				return lazyTransactions(
-					async () => (await scope.open()).transaction as Transaction,
+					async () => (await at.open()).transaction as Transaction,
 					capabilities,
-					scope,
+					at,
 				)(nested);
 			},
 		};
@@ -147,7 +160,11 @@ export function lazyTransactions(
 		let failure: { readonly error: unknown } | undefined;
 		let value: Result | undefined;
 		try {
-			value = await Promise.race([run(provider), broken.promise, stopped]);
+			value = await Promise.race([
+				runIn(scope, () => run(provider)),
+				broken.promise,
+				stopped,
+			]);
 		} catch (error) {
 			failure = { error };
 		}

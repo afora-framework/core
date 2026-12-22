@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Operations of a transaction wait for a transaction nested in it to end, and so do the others nested there, so a rollback undoes only what the nested one wrote. What the work of the nested one asks of the scope around it runs in the nested one.
+- Synchronous SQLite: `BEGIN` waits for the operations running outside of the transaction, which so stay out of it.
+- Synchronous SQLite: when a transaction ends, a nested one still open is rejected and rolled back, and the operations nobody waited for end first, as on the other drivers.
+- Postgres: a transaction that a failed statement aborted rejects with the error of that statement, also with a driver that does not report it at the commit (`pg`).
 - `capabilities.groups` is `true`: an `include` reads the children of many parents in one query on SQLite and Postgres, with a window function for a `limit` per parent (#355).
 - `patch`: `capabilities.patch` is `true`. One conditional `UPDATE ... RETURNING`, on SQLite and Postgres (#608).
 - A transaction takes its connection at its first query on asynchronous drivers, and one without a query sends no `BEGIN`. A nested one makes its savepoint at its own first query. `transactions: "eager"` begins before anything runs, as before. Synchronous SQLite does not change (#604).
