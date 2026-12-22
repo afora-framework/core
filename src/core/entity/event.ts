@@ -90,6 +90,8 @@ let queued = 0;
 const places = new WeakMap<EntityEvent<object>, number>();
 /** Whether a definition was given a handler. */
 const withHandler = new WeakSet<EventDefinition>();
+/** The occurrences whose definition was given a handler. */
+const handled = new WeakSet<EntityEvent<object>>();
 
 /**
  * Defines an event without executing its handler. Without a handler, the
@@ -165,6 +167,11 @@ export function eventHasHandler(event: EventDefinition): boolean {
 	return withHandler.has(event);
 }
 
+/** Whether `handle` of `event` runs a handler. @internal */
+export function occurrenceHasHandler(event: EntityEvent): boolean {
+	return handled.has(event);
+}
+
 /**
  * The lifecycle events of an entity class, by cycle, with their function
  * references resolved: what `describe()` gives. @internal
@@ -206,6 +213,7 @@ export function enqueueEvent(
 	if (!bind) throw new TypeError("Expected an eventOf definition");
 	const occurrence = bind(entity);
 	places.set(occurrence, ++queued);
+	if (withHandler.has(event)) handled.add(occurrence);
 	const queue = queues.get(entity) ?? [];
 	if (first) queue.unshift(occurrence);
 	else queue.push(occurrence);

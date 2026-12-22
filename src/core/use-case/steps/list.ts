@@ -4,11 +4,14 @@ import { invalidStepOf, type Step, type StepFrame } from "./actions";
 import { attemptStep } from "./attempts";
 import { evaluateExpression } from "./expression";
 import { isPlain } from "./references";
+import { spanOfStep } from "./span";
 import type { StepExpression } from "./types/expression.interface";
 
 /** What a step gave, in an object: a promise that resolves with a record would call a `then` of it. */
 export interface StepOutput {
 	readonly result: unknown;
+	/** Its declaration says that it does nothing this time. */
+	readonly skipped?: true;
 }
 
 /** What the step that binds a name gave; `undefined` until that step ran. */
@@ -57,6 +60,8 @@ export function stepsCallOf(frameOf: (bound: Bound) => StepFrame): StepsCall {
 }
 
 const NOTHING: StepOutput = Object.freeze({ result: undefined });
+/** What a step whose `when` does not hold gives. */
+const SKIPPED: StepOutput = Object.freeze({ result: undefined, skipped: true });
 
 /**
  * The list a `cases` step runs for `value`, and where it is; `undefined` when
@@ -108,13 +113,30 @@ export async function enterStep(
 	call: StepsCall,
 ): Promise<StepOutput> {
 	if (call.returned) return call.returned;
+	const { trace } = call.frame;
+	if (trace === undefined) return performStep(step, position, call);
+	const [name, attributes] = spanOfStep(step, position, call.frame.useCaseName);
+	return trace(
+		name,
+		attributes,
+		() => performStep(step, position, call),
+		(output) => output.skipped === true,
+	);
+}
+
+/** What `enterStep` does, inside the span of the step. */
+async function performStep(
+	step: Step,
+	position: StepPosition,
+	call: StepsCall,
+): Promise<StepOutput> {
 	const { value } = call.frame;
 	if (
 		step.when !== undefined &&
 		evaluateExpression(step.when as StepExpression, value) !== true
 	) {
-		if (typeof step.as === "string") call.names.set(step.as, NOTHING);
-		return NOTHING;
+		if (typeof step.as === "string") call.names.set(step.as, SKIPPED);
+		return SKIPPED;
 	}
 	if (Object.hasOwn(step, "return")) {
 		call.returned = { result: value(step.return) };

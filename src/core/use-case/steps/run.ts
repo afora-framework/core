@@ -54,6 +54,7 @@ export async function executeSteps(
 			enqueue: host?.enqueue,
 			attempt: host?.attempt,
 			retryRefusal: host?.retryRefusal,
+			trace: host?.trace,
 			holds: (scope) => callerHolds(this, scope),
 		};
 	};

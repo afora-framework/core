@@ -81,6 +81,13 @@ export const ScopeKey: unique symbol = Symbol("afora.use-case.scope");
 export const OriginKey: unique symbol = Symbol("afora.call.origin");
 
 /**
+ * Key of the options of an operation call and of `command.run` that carries
+ * the span of who calls (an output), the parent of the span of the command.
+ * Not exported by the package.
+ */
+export const CallerSpanKey: unique symbol = Symbol("afora.call.span");
+
+/**
  * Key of the options of `command.run` that carries the delivery the call
  * runs for. Not exported by the package: only the engine of an application
  * gives it.
