@@ -325,7 +325,7 @@ export async function openApp(path: string) {
 The first run needs no `afora.lock.json`: call it before `app.start()`, or as a step of the deploy. **From the first change of an entity on, it needs the lock** of the shape the tables have, which says what changed. Write it while the entities still have that shape, and give it to `app.migrate`:
 
 ```sh
-bunx afora schema lock src/app.ts#App   # writes afora.lock.json, before the entities change
+bunx --bun afora schema lock src/app.ts#App   # writes afora.lock.json, before the entities change
 ```
 
 `app.migrate({ mode: "apply", lock })` then adds the new column. Without the lock, or with one written after the change, the plan does not have it: `migrate` throws `InvalidRepositoryDeclaration` with the columns the table lacks, and changes nothing. The lock records the keys of the blueprint: the `version` of an entity that becomes `versioned` and the `expiresAt` of one that gets `expires` need a migration of your own. See [From commit to production](../../docs/schema-evolution.md#from-commit-to-production). A test opens a database of its own in the same way:

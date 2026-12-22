@@ -130,7 +130,7 @@ Three checks keep the spec, the code and the database in step. With Bun (`npx` i
 ```bash
 bunx afora check                                       # the spec is valid
 bunx afora generate && test -z "$(git status --porcelain)"  # the committed code is what the spec gives
-bunx afora schema check src/domain/application.ts#App  # a change to an entity declares what its stored rows need
+bunx --bun afora schema check src/domain/application.ts#App  # a change to an entity declares what its stored rows need
 ```
 
 The second line fails when someone edited a generated file or the spec without generating again, including when `generate` writes a file that was never committed. The third compares the entities with the committed `afora.lock.json` ([Schema evolution](schema-evolution.md#from-commit-to-production)).
