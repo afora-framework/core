@@ -20,7 +20,8 @@ export interface SequenceCounter {
 /**
  * The counter of the sequence `key` of `context` (one of
  * `context.sequences`) that the row `data` takes its number from: for a
- * provider with `capabilities.sequences`.
+ * provider with `capabilities.sequences`. In a row stored before a key was
+ * renamed (`renamedFrom`), the value is read from the old key.
  */
 export function sequenceCounterOf(
 	context: RepositoryContext,
@@ -29,10 +30,11 @@ export function sequenceCounterOf(
 ): SequenceCounter {
 	const keys = new Set<string>();
 	if (context.scope !== undefined) keys.add(context.scope.key);
-	const per = context.sequences?.[key]?.per;
+	const { per, renamedFrom } = context.sequences?.[key] ?? {};
 	if (per !== undefined) keys.add(per);
 	const values = [...keys].map((name) => {
-		const value = data[name];
+		// A row stored before the key was renamed holds it under the old one.
+		const value = data[name] ?? data[renamedFrom?.[name] ?? name];
 		return [name, isIdValue(value) ? value : null] as const;
 	});
 	return {

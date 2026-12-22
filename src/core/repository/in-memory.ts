@@ -133,14 +133,17 @@ function scopeOf(initial: Store, root: boolean, counters: Counters) {
 		const numbers: Record<string, number> = {};
 		const last = new Map<string, number>();
 		for (const name of Object.keys(context.sequences ?? {})) {
-			const { id, where } = sequenceCounterOf(context, name, data);
+			const { id } = sequenceCounterOf(context, name, data);
 			let current = store.sequences.get(key)?.get(id);
 			if (current === undefined) {
 				// The first number of a counter follows the highest one stored.
 				current = 0;
+				const older = context.sequences?.[name]?.renamedFrom?.[name] ?? name;
 				for (const stored of tableOf(context).values()) {
-					if (Object.keys(where).every((by) => stored[by] === where[by])) {
-						current = Math.max(current, sequenceNumberOf(stored[name]) ?? 0);
+					const number = sequenceNumberOf(stored[name] ?? stored[older]);
+					if (number === undefined || number <= current) continue;
+					if (sequenceCounterOf(context, name, stored).id === id) {
+						current = number;
 					}
 				}
 			}

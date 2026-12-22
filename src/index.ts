@@ -349,6 +349,7 @@ export type {
 	StringConstraints,
 } from "./core/property/types/property-options.interface";
 export type {
+	CountedSequence,
 	IPropertyType,
 	SensitiveMark,
 	SequenceMark,

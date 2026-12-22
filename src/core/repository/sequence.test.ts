@@ -15,6 +15,8 @@ import {
 	listOf,
 	openapi,
 	outputOf,
+	recordOf,
+	recordPluginOf,
 	repositoryOf,
 	Serial,
 	StdUseCases,
@@ -22,6 +24,7 @@ import {
 	toOpenAPI,
 	UnsupportedSequence,
 	useCaseOf,
+	variantOf,
 } from "../../index";
 import { factoryOf } from "../../testing/index";
 
@@ -208,6 +211,40 @@ describe("sequences", () => {
 		const numbers = (await Versions.findMany()).map(({ number }) => number);
 		expect(numbers.sort()).toEqual([1, 2, undefined, undefined]);
 		expect((await Versions.create({})).number).toBe(3);
+	});
+
+	test("a renamed sequence or per goes on from the rows of the old keys (#353)", async () => {
+		const provider = inMemoryProvider();
+		class Old extends entityOf(
+			blueprintOf((ctx) => ({
+				project: ctx.string,
+				position: ctx.optional.integer,
+			})),
+			{ name: "Build" },
+		) {}
+		const Olds = repositoryOf({ entity: Old, actions: ["create"], provider });
+		await Olds.create({ project: "a", position: 4 });
+		await Olds.create({ project: "b", position: 7 });
+		class Build extends entityOf(
+			blueprintOf((ctx) => ({
+				projectId: ctx.string.with({ renamedFrom: "project" }),
+				number: ctx
+					.sequence({ per: "projectId" })
+					.with({ renamedFrom: "position" }),
+			})),
+			{ name: "Build" },
+		) {}
+		const Builds = repositoryOf({
+			entity: Build,
+			actions: ["create"],
+			provider,
+		});
+		const next = async (projectId: string) =>
+			(await Builds.create({ projectId })).number;
+		expect(await next("a")).toBe(5);
+		expect(await next("a")).toBe(6);
+		expect(await next("b")).toBe(8);
+		expect(await next("c")).toBe(1);
 	});
 
 	test("a transaction rolled back and a rejected create leave no gap (#353)", async () => {
@@ -457,6 +494,36 @@ describe("sequences", () => {
 			actions: ["create"],
 			scope: { key: "projectId", context: "projectId" },
 		} as never);
+	});
+
+	test("a sequence that is not a key of the blueprint of the entity throws (#353)", () => {
+		const Inside = blueprintOf((ctx) => ({ number: ctx.sequence() }));
+		class Part extends recordOf(Inside) {}
+		class Numbered extends entityOf(Inside, { name: "Numbered" }) {}
+		const holding = (field: unknown) => () =>
+			entityOf(
+				blueprintOf(() => ({ part: field as typeof Inside })),
+				{
+					name: "Holder",
+				},
+			);
+		for (const field of [
+			Inside,
+			listOf(Inside),
+			Part,
+			blueprintOf(() => ({ deeper: Inside })),
+			variantOf("kind", { a: Inside }),
+		]) {
+			expect(holding(field)).toThrow(InvalidSequence);
+		}
+		expect(() =>
+			entityOf(
+				blueprintOf((ctx) => ({ title: ctx.string })),
+				{ name: "Plugged", plugins: [recordPluginOf("numbered", Part)] },
+			),
+		).toThrow(InvalidSequence);
+		// Another entity is stored apart, with its own number.
+		expect(holding(Numbered)).not.toThrow();
 	});
 
 	test("the standard create and update take no number (#353)", async () => {

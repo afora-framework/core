@@ -4,7 +4,7 @@ import {
 	EXPIRES_AT,
 	SCHEMA_VERSION_KEY,
 } from "../entity/abstract-entity";
-import { sequencesOf } from "../entity/sequence";
+import { countedSequencesOf } from "../entity/sequence";
 import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import {
 	type EnvironmentDependencies,
@@ -144,7 +144,7 @@ export function contextOf(state: RepositoryState): RepositoryContext {
 	if (state.context) return state.context;
 	const key = expiryKeyOf(state.entity);
 	const schema = schemaOf(state.entity);
-	const sequences = sequencesOf(state.entity);
+	const sequences = countedSequencesOf(state.entity, state.scope?.key);
 	state.context = Object.freeze({
 		entity: state.entity,
 		name: state.name,

@@ -50,7 +50,11 @@ import {
 	ReservedEntityKey,
 } from "./exceptions";
 import { isIdStrategy, vouchedIdsOf } from "./id";
-import { declaredSequencesOf, EntitySequences } from "./sequence";
+import {
+	assertOwnSequences,
+	declaredSequencesOf,
+	EntitySequences,
+} from "./sequence";
 import { type ValidMakers, validMakersOf } from "./trust";
 import type {
 	EntityBuilder,
@@ -161,6 +165,11 @@ export function entityBuilderOf<
 			"entity",
 			ENTITY_MEMBERS,
 			context,
+		);
+		assertOwnSequences(
+			options.name ?? "entity",
+			(DeclaredEntity as unknown as AnyRecordClass).blueprint.properties,
+			sequences,
 		);
 		// A value of the blueprint the entity is declared from, outside the
 		// entity, is masked the same way.

@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 628 exports.
+Tier: stable. 629 exports.
 
 ### Access
 
@@ -602,6 +602,12 @@ The route of a contract declared with `Route`: its method in lower case, as
 What {@link contractOf } takes: the public part of a use case, what a caller
 needs to call it and nothing it runs with. The same settings as
 `useCaseOf`, checked the same way.
+
+### CountedSequence
+
+*interface* · tier: stable · `import type { CountedSequence } from "@afora/core"`
+
+A sequence as a provider counts it (`context.sequences`).
 
 ### CreateMaker
 
@@ -6624,7 +6630,8 @@ The rows of `query` after ordering, `after`, offset and limit.
 
 The counter of the sequence `key` of `context` (one of
 `context.sequences`) that the row `data` takes its number from: for a
-provider with `capabilities.sequences`.
+provider with `capabilities.sequences`. In a row stored before a key was
+renamed (`renamedFrom`), the value is read from the old key.
 
 ### sequenceNumberOf
 

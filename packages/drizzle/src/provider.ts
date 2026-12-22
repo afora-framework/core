@@ -686,6 +686,8 @@ function providerOver(
 	hooks: {
 		/** Runs every operation of a root provider once no transaction holds it. */
 		guard<Result>(work: () => Promise<Result>): Promise<Result>;
+		/** Runs an insert that needs the connection of the scope for itself; `guard` where none does. */
+		alone?<Result>(work: () => Promise<Result>): Promise<Result>;
 		transaction: IRepositoryProvider["transaction"];
 	},
 ): IRepositoryProvider {
@@ -795,18 +797,31 @@ function providerOver(
 				.returning(last);
 			if (!made) {
 				// The first number follows the highest one stored.
+				const { renamedFrom = {} } = context.sequences?.[key] ?? {};
+				// The column a key had before it was renamed, while the table has it.
+				const older = (name: string): Column | undefined =>
+					mapping.columns[renamedFrom[name] ?? name];
 				const rows = and(
-					...Object.entries(where).map(([by, value]) =>
-						value === null
-							? sql`1 = 0`
-							: exactly(mapping, columnOf(mapping, by), value),
-					),
+					...Object.entries(where).map(([by, value]) => {
+						if (value === null) return sql`1 = 0`;
+						const held = columnOf(mapping, by);
+						const before = older(by);
+						const same = exactly(mapping, held, value);
+						return before === undefined || before === held
+							? same
+							: or(same, and(isNull(held), exactly(mapping, before, value)));
+					}),
 				);
+				const before = older(key);
+				const numbers =
+					before === undefined || before === column
+						? column
+						: sql`COALESCE(${column}, ${before})`;
 				[made] = yield tx
 					.insert(counters)
 					.values({
 						counter,
-						value: sql`(SELECT COALESCE(MAX(${column}), 0) + 1 FROM ${mapping.table}${rows === undefined ? sql`` : sql` WHERE ${rows}`})`,
+						value: sql`(SELECT COALESCE(MAX(${numbers}), 0) + 1 FROM ${mapping.table}${rows === undefined ? sql`` : sql` WHERE ${rows}`})`,
 					})
 					.onConflictDoUpdate({ target: counters.counter, set: next })
 					.returning(last);
@@ -887,8 +902,13 @@ function providerOver(
 		context: RepositoryContext,
 		operation: string,
 		work: () => Promise<Result>,
+		alone = false,
 	): Promise<Result> =>
-		shielded(context.name, operation, () => hooks.guard(work));
+		shielded(context.name, operation, () =>
+			alone && hooks.alone !== undefined
+				? hooks.alone(work)
+				: hooks.guard(work),
+		);
 
 	const notFound = (context: RepositoryContext, id: string | number) =>
 		new RepositoryEntityNotFound({ source: context.name, details: { id } });
@@ -977,32 +997,39 @@ function providerOver(
 				return Number(found?.total ?? 0);
 			}),
 		insert: (context, data) =>
-			guarded(context, "insert", async () => {
-				const mapping = mappingOf(settings, context);
-				if (context.sequences !== undefined) {
-					return (await write(context, mapping, () =>
-						numbered(context, mapping, data),
-					)) as Awaited<ReturnType<typeof numbered>>;
-				}
-				const row = dataOf(mapping, data);
-				await assertUnique(context, mapping, data, false);
-				if (data.id === undefined) {
-					// The database assigns the id (an auto-increment, serial or
-					// identity column): the row goes without one.
-					delete row[mapping.property.id as string];
-					const [made] = (await write(context, mapping, () =>
-						exec
-							.insert(mapping.table)
-							.values(row)
-							.returning({ id: columnOf(mapping, "id") }),
-					)) as { readonly id: unknown }[];
-					return { id: assignedIdOf(made?.id) as string | number };
-				}
-				await write(context, mapping, () =>
-					exec.insert(mapping.table).values(row),
-				);
-				return undefined;
-			}),
+			context.sequences !== undefined
+				? guarded(
+						context,
+						"insert",
+						async () => {
+							const mapping = mappingOf(settings, context);
+							return (await write(context, mapping, () =>
+								numbered(context, mapping, data),
+							)) as Awaited<ReturnType<typeof numbered>>;
+						},
+						true,
+					)
+				: guarded(context, "insert", async () => {
+						const mapping = mappingOf(settings, context);
+						const row = dataOf(mapping, data);
+						await assertUnique(context, mapping, data, false);
+						if (data.id === undefined) {
+							// The database assigns the id (an auto-increment, serial or
+							// identity column): the row goes without one.
+							delete row[mapping.property.id as string];
+							const [made] = (await write(context, mapping, () =>
+								exec
+									.insert(mapping.table)
+									.values(row)
+									.returning({ id: columnOf(mapping, "id") }),
+							)) as { readonly id: unknown }[];
+							return { id: assignedIdOf(made?.id) as string | number };
+						}
+						await write(context, mapping, () =>
+							exec.insert(mapping.table).values(row),
+						);
+						return undefined;
+					}),
 		update: (context, data, options = {}) =>
 			guarded(context, "update", async () => {
 				const mapping = mappingOf(settings, context);
@@ -1243,21 +1270,87 @@ function replacingExpired(
 	return set;
 }
 
-/** Wraps a provider so that it fails once `alive()` is false. */
-function whileAlive(alive: () => boolean) {
+/**
+ * The use of the one connection of a transaction, shared by the scopes nested
+ * in it. An insert with sequences holds a savepoint over several statements:
+ * what another operation ran in between would be undone with it, so it runs
+ * alone. The others run beside each other, as without one.
+ */
+interface Lane {
+	/** How many operations are running. */
+	running: number;
+	/** Settles when the insert that runs alone ends. */
+	held: Promise<void> | undefined;
+	/** Tells the insert about to run alone that no operation is running. */
+	idle: (() => void) | undefined;
+}
+
+async function enter(lane: Lane): Promise<void> {
+	while (lane.held) await lane.held;
+	lane.running += 1;
+}
+
+function leave(lane: Lane): void {
+	lane.running -= 1;
+	if (lane.running === 0) lane.idle?.();
+}
+
+const assertAlive = (alive: () => boolean): void => {
+	if (!alive())
+		invalid("The transaction has ended; its provider cannot be used.");
+};
+
+/** Runs the operations of a scope of `lane`, which fail once `alive()` is false. */
+function whileAlive(lane: Lane, alive: () => boolean) {
 	return async <Result>(work: () => Promise<Result>): Promise<Result> => {
-		if (!alive())
-			invalid("The transaction has ended; its provider cannot be used.");
-		return work();
+		while (lane.held) await lane.held;
+		assertAlive(alive);
+		lane.running += 1;
+		try {
+			return await work();
+		} finally {
+			leave(lane);
+		}
+	};
+}
+
+/** `whileAlive` for an operation nothing else may run beside. */
+function aloneIn(lane: Lane, alive: () => boolean) {
+	return async <Result>(work: () => Promise<Result>): Promise<Result> => {
+		while (lane.held) await lane.held;
+		assertAlive(alive);
+		let release: () => void = () => {};
+		lane.held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		try {
+			if (lane.running > 0) {
+				await new Promise<void>((resolve) => {
+					lane.idle = resolve;
+				});
+				lane.idle = undefined;
+				assertAlive(alive);
+			}
+			return await work();
+		} finally {
+			lane.held = undefined;
+			release();
+		}
 	};
 }
 
 let savepoints = 0;
 
-/** Transactions of a scope over a SQL executor, as `db.transaction` runs them. */
+/**
+ * Transactions over a SQL executor, as `db.transaction` runs them; with
+ * `outer`, those nested in a scope. The statements that begin and end one take
+ * their turn in the lane, and what runs in it does not hold it: it may use the
+ * scope around.
+ */
 function nestedTransactions(
 	settings: Settings,
 	exec: Executor,
+	outer?: { readonly lane: Lane; readonly alive: () => boolean },
 ): IRepositoryProvider["transaction"] {
 	return async <Result>(
 		run: (provider: IRepositoryProvider) => Promise<Result>,
@@ -1265,21 +1358,39 @@ function nestedTransactions(
 		// What `run` threw passes as it is; a failure of the driver (to begin,
 		// commit or roll back) leaves without the SQL or its parameters.
 		let failure: { readonly error: unknown } | undefined;
+		const lane = outer?.lane ?? {
+			running: 0,
+			held: undefined,
+			idle: undefined,
+		};
+		await enter(lane);
+		let entered = true;
+		const left = () => {
+			if (entered) leave(lane);
+			entered = false;
+		};
 		try {
+			if (outer) assertAlive(outer.alive);
 			return (await exec.transaction(async (tx: Executor) => {
+				left();
 				let alive = true;
 				try {
-					return await run(scoped(settings, tx, () => alive));
+					return await run(scoped(settings, tx, lane, () => alive));
 				} catch (error) {
 					failure = { error };
 					throw error;
 				} finally {
 					alive = false;
+					// An insert holding its savepoint ends before the transaction does.
+					await enter(lane);
+					entered = true;
 				}
 			})) as Result;
 		} catch (error) {
 			if (failure && failure.error === error) throw error;
 			throw driverFailure(error, SOURCE, "transaction");
+		} finally {
+			left();
 		}
 	};
 }
@@ -1287,11 +1398,13 @@ function nestedTransactions(
 function scoped(
 	settings: Settings,
 	tx: Executor,
+	lane: Lane,
 	alive: () => boolean,
 ): IRepositoryProvider {
 	return providerOver(settings, tx, {
-		guard: whileAlive(alive),
-		transaction: nestedTransactions(settings, tx),
+		guard: whileAlive(lane, alive),
+		alone: aloneIn(lane, alive),
+		transaction: nestedTransactions(settings, tx, { lane, alive }),
 	});
 }
 

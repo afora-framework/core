@@ -49,6 +49,30 @@ describe("sequences on DynamoDB", () => {
 		expect(counters.map(({ n }) => n).sort()).toEqual([1, 6, undefined]);
 	});
 
+	test("a renamed per goes on from the rows of the old key (#353)", async () => {
+		const mini = miniDynamo();
+		await deploysOf(providerOf(mini.client)).create({
+			projectId: "a",
+			tag: "1",
+		});
+		class Renamed extends entityOf(
+			blueprintOf((ctx) => ({
+				siteId: ctx.string.with({ renamedFrom: "projectId" }),
+				tag: ctx.string,
+				position: ctx
+					.sequence({ per: "siteId" })
+					.with({ renamedFrom: "number" }),
+			})),
+			{ name: "Deploy", unique: ["tag"] },
+		) {}
+		const next = await repositoryOf({
+			entity: Renamed,
+			actions: ["create"],
+			provider: providerOf(mini.client),
+		}).create({ siteId: "a", tag: "2" });
+		expect(next.position).toBe(2);
+	});
+
 	test("a create that fails after its number leaves a gap, never a repeat (#353)", async () => {
 		const Deploys = deploysOf(providerOf(miniDynamo().client));
 		await Deploys.create({ projectId: "a", tag: "one" });

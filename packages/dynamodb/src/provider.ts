@@ -1582,8 +1582,9 @@ export function dynamoDbProvider(
 			);
 			if (found.Item !== undefined) return;
 			const highest = new Map<string, number>();
+			const older = context.sequences?.[key]?.renamedFrom?.[key] ?? key;
 			for (const row of await partition(context)) {
-				const number = sequenceNumberOf(row[key]);
+				const number = sequenceNumberOf(row[key] ?? row[older]);
 				if (number === undefined) continue;
 				const { id } = sequenceCounterOf(context, key, row);
 				highest.set(id, Math.max(highest.get(id) ?? 0, number));

@@ -10,6 +10,7 @@ import {
 	useCaseOf,
 } from "@afora/core";
 import {
+	type IRepositoryProvider,
 	problemOf,
 	type RepositoryContext,
 	type SchemaPlan,
@@ -1112,5 +1113,157 @@ describe("the index of a declared orderBy on Postgres", () => {
 		expect(statement).toBe(
 			'CREATE INDEX "shape_c_by_team" ON "shape_c" ("team", "id" COLLATE "C" ASC NULLS FIRST)',
 		);
+	});
+});
+
+describe("sequences in a transaction (#353)", () => {
+	class Deploy extends entityOf(
+		blueprintOf((ctx) => ({
+			projectId: ctx.string,
+			tag: ctx.string,
+			number: ctx.sequence({ per: "projectId" }),
+		})),
+		{ name: "Deploy", unique: ["tag"] },
+	) {}
+	class Plain extends entityOf(
+		blueprintOf((ctx) => ({ tag: ctx.string })),
+		{ name: "Plain", unique: ["tag"] },
+	) {}
+	const setup = async () => {
+		round += 1;
+		const tables = {
+			Deploy: drizzleTableOf(Deploy, {
+				dialect: "postgres",
+				name: `tx_deploy_${round}`,
+			}),
+			Plain: drizzleTableOf(Plain, {
+				dialect: "postgres",
+				name: `tx_plain_${round}`,
+			}),
+			afora_sequences: drizzleSequencesTable("postgres"),
+		};
+		await client.exec("DROP TABLE IF EXISTS afora_sequences");
+		for (const table of Object.values(tables))
+			for (const statement of createStatementsOf(table))
+				await client.exec(statement);
+		const provider = drizzleProvider({ db: drizzle(client), tables });
+		const over = (scope: typeof provider | IRepositoryProvider) => ({
+			deploys: repositoryOf({
+				entity: Deploy,
+				provider: scope,
+				actions: ["create", "findMany"],
+			}),
+			plains: repositoryOf({
+				entity: Plain,
+				provider: scope,
+				actions: ["create", "findMany"],
+			}),
+		});
+		const root = over(provider);
+		await root.deploys.create({ projectId: "a", tag: "dup" });
+		return { provider, over, root };
+	};
+	const statuses = (results: readonly PromiseSettledResult<unknown>[]) =>
+		results.map(({ status }) => status);
+
+	it("a rejected create beside another undoes only itself", async () => {
+		const { provider, over, root } = await setup();
+		await provider.transaction?.(async (tx) => {
+			const { deploys } = over(tx);
+			const results = await Promise.allSettled(
+				["x", "dup", "y"].map((tag) => deploys.create({ projectId: "a", tag })),
+			);
+			expect(statuses(results)).toEqual(["fulfilled", "rejected", "fulfilled"]);
+		});
+		const rows = (await root.deploys.findMany()).map(
+			({ tag, number }) => `${tag}:${number}`,
+		);
+		expect(rows.sort()).toEqual(["dup:1", "x:2", "y:3"]);
+	});
+
+	it("a rejected create keeps what another entity wrote beside it", async () => {
+		const { provider, over, root } = await setup();
+		await provider.transaction?.(async (tx) => {
+			const { deploys, plains } = over(tx);
+			const results = await Promise.allSettled([
+				plains.create({ tag: "x" }),
+				deploys.create({ projectId: "a", tag: "dup" }),
+				plains.create({ tag: "y" }),
+			]);
+			expect(statuses(results)).toEqual(["fulfilled", "rejected", "fulfilled"]);
+		});
+		const rows = (await root.plains.findMany()).map(({ tag }) => tag);
+		expect(rows.sort()).toEqual(["x", "y"]);
+	});
+
+	it("a nested transaction beside creates neither blocks nor loses them", async () => {
+		const { provider, over, root } = await setup();
+		await provider.transaction?.(async (tx) => {
+			const outer = over(tx);
+			await Promise.all([
+				tx.transaction?.(async (inner) => {
+					await over(inner).deploys.create({ projectId: "a", tag: "in" });
+					// The scope around it is used while the inner one is open.
+					await outer.deploys.create({ projectId: "a", tag: "around" });
+				}),
+				outer.deploys.create({ projectId: "a", tag: "beside" }),
+			]);
+		});
+		const numbers = (await root.deploys.findMany()).map(({ number }) => number);
+		expect(numbers.sort()).toEqual([1, 2, 3, 4]);
+	});
+
+	it("a transaction that fails leaves nothing of a create still running", async () => {
+		const { provider, over, root } = await setup();
+		let creating: Promise<unknown> = Promise.resolve();
+		const failed = provider.transaction?.(async (tx) => {
+			const { deploys } = over(tx);
+			creating = Promise.allSettled([
+				deploys.create({ projectId: "a", tag: "x" }),
+				deploys.create({ projectId: "a", tag: "y" }),
+			]);
+			await Promise.resolve();
+			throw new Error("stop");
+		});
+		await expect(failed as Promise<unknown>).rejects.toThrow("stop");
+		await creating;
+		expect(await root.deploys.findMany()).toHaveLength(1);
+		const next = await root.deploys.create({ projectId: "a", tag: "z" });
+		expect(next.number).toBe(2);
+	});
+
+	it("a renamed per goes on from the column of the old key", async () => {
+		round += 1;
+		class Renamed extends entityOf(
+			blueprintOf((ctx) => ({
+				siteId: ctx.string.with({ renamedFrom: "projectId" }),
+				number: ctx.sequence({ per: "siteId" }),
+			})),
+			{ name: "Renamed" },
+		) {}
+		const name = `renamed_${round}`;
+		await client.exec(
+			`CREATE TABLE ${name} (id text PRIMARY KEY, "siteId" text, "projectId" text, number bigint, "createdAt" text, "updatedAt" text, "deletedAt" text); INSERT INTO ${name} (id, "projectId", number, "createdAt") VALUES ('one', 'a', 6, '2026-01-01T00:00:00.000Z'); DROP TABLE IF EXISTS afora_sequences; CREATE TABLE afora_sequences (counter text PRIMARY KEY, value bigint NOT NULL)`,
+		);
+		const provider = drizzleProvider({
+			db: drizzle(client),
+			tables: {
+				Renamed: pgTable(name, {
+					id: text("id").primaryKey(),
+					siteId: text("siteId"),
+					projectId: text("projectId"),
+					number: bigint("number", { mode: "number" }),
+					createdAt: text("createdAt"),
+					updatedAt: text("updatedAt"),
+					deletedAt: text("deletedAt"),
+				}),
+			},
+		});
+		const made = await repositoryOf({
+			entity: Renamed,
+			provider,
+			actions: ["create"],
+		}).create({ siteId: "a" });
+		expect(made.number).toBe(7);
 	});
 });

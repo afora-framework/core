@@ -1,9 +1,17 @@
 import { fieldOf } from "../blueprint/callable";
+import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { recordFieldOf } from "../blueprint/record-field";
-import type { BlueprintField } from "../blueprint/types/blueprint.interface";
+import type {
+	BlueprintField,
+	IBlueprintCollection,
+} from "../blueprint/types/blueprint.interface";
+import { isBlueprintVariant } from "../blueprint/variant";
 import { isProperty } from "../property/is-property";
-import type { SequenceSettings } from "../property/types/property-type.interface";
+import type {
+	CountedSequence,
+	SequenceSettings,
+} from "../property/types/property-type.interface";
 import { rawTypeOf } from "../schema/schema";
 import { EntityClassBrand } from "./event";
 import { InvalidSequence } from "./exceptions";
@@ -48,6 +56,84 @@ export function sequencesOf(
 			readonly [EntitySequences]?: Readonly<Record<string, SequenceSettings>>;
 		}
 	)[EntitySequences];
+}
+
+/**
+ * The sequences of an entity class as a repository scoped by `scope` counts
+ * them: with the old names of the keys that were renamed.
+ */
+export function countedSequencesOf(
+	entityClass: unknown,
+	scope: string | undefined,
+): Readonly<Record<string, CountedSequence>> | undefined {
+	const sequences = sequencesOf(entityClass);
+	if (sequences === undefined) return undefined;
+	const { properties } = (
+		entityClass as {
+			readonly blueprint: { readonly properties: IBlueprintCollection };
+		}
+	).blueprint;
+	const counted: Record<string, CountedSequence> = {};
+	for (const [key, settings] of Object.entries(sequences)) {
+		const renamedFrom: Record<string, string> = {};
+		for (const name of [key, settings.per, scope]) {
+			if (name === undefined || !Object.hasOwn(properties, name)) continue;
+			const property = fieldOf(properties[name] as BlueprintField);
+			const older = isProperty(property)
+				? property.type.renamedFrom
+				: undefined;
+			if (older !== undefined) renamedFrom[name] = older;
+		}
+		counted[key] =
+			Object.keys(renamedFrom).length === 0
+				? settings
+				: Object.freeze({ ...settings, renamedFrom });
+	}
+	return Object.freeze(counted);
+}
+
+/**
+ * Throws `InvalidSequence` when `properties`, the keys of the entity `source`
+ * with those of its plugins, hold a sequence that is not one of `declared`,
+ * its own: inside a blueprint, a list, a variant or a record, or in a plugin.
+ * An entity they hold is stored apart, with its own.
+ */
+export function assertOwnSequences(
+	source: string,
+	properties: IBlueprintCollection,
+	declared: Readonly<Record<string, SequenceSettings>> | undefined,
+): void {
+	const seen = new Set<unknown>();
+	const visit = (field: unknown, path: string): void => {
+		if (settingsOf(field) !== undefined) {
+			throw new InvalidSequence({
+				source,
+				details: {
+					reason: `"${path}" is a sequence, which must be a key of the blueprint of the entity itself: only those get a number.`,
+				},
+			});
+		}
+		if (isBlueprintList(field)) {
+			visit(field.item, path);
+		} else if (isBlueprint(field)) {
+			walk(field.properties, `${path}.`);
+		} else if (isBlueprintVariant(field)) {
+			for (const variant of Object.values(field.variants)) visit(variant, path);
+		} else {
+			const record = recordFieldOf(field)?.record;
+			if (record === undefined || EntityClassBrand in record) return;
+			if (seen.has(record)) return;
+			seen.add(record);
+			walk(record.blueprint.properties, `${path}.`);
+		}
+	};
+	const walk = (fields: IBlueprintCollection, path: string): void => {
+		for (const [key, field] of Object.entries(fields)) {
+			if (path === "" && declared && Object.hasOwn(declared, key)) continue;
+			visit(field, `${path}${key}`);
+		}
+	};
+	walk(properties, "");
 }
 
 /** Whether `key` is a sequence of the entities of `entityClass`, or the key one is counted by: neither changes. */

@@ -32,6 +32,16 @@ export interface SequenceSettings {
 	readonly per?: string;
 }
 
+/** A sequence as a provider counts it (`context.sequences`). */
+export interface CountedSequence extends SequenceSettings {
+	/**
+	 * The key that held it, or a key it is counted by, in older rows, by its
+	 * current one, when any was renamed (`renamedFrom`): a row that lacks the
+	 * current key is counted by the old one.
+	 */
+	readonly renamedFrom?: Readonly<Record<string, string>>;
+}
+
 /** The type of a property made by `sequenceOf`, whose keys no input takes. */
 export type SequenceMark = {
 	readonly type: { readonly sequence: SequenceSettings };

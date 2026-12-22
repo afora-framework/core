@@ -9,7 +9,10 @@ import type {
 } from "../../entity/abstract-entity";
 import type { AnyEntityClass } from "../../entity/event";
 import type { IdValue } from "../../entity/types/id.interface";
-import type { SequenceSettings } from "../../property/types/property-type.interface";
+import type {
+	CountedSequence,
+	SequenceSettings,
+} from "../../property/types/property-type.interface";
 import type { RecordSettings } from "../../record/types/record.interface";
 import type { AbstractRepository } from "../repository";
 import type {
@@ -475,7 +478,7 @@ export interface RepositoryContext<Environment = unknown> {
 	 * (`sequenceCounterOf` names it). Only a provider with
 	 * `capabilities.sequences` is asked to insert such an entity.
 	 */
-	readonly sequences?: Readonly<Record<string, SequenceSettings>>;
+	readonly sequences?: Readonly<Record<string, CountedSequence>>;
 	/** The variables of the `environmentDependencies` of the repository. */
 	readonly env: Environment;
 }
