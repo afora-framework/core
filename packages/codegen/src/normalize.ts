@@ -25,6 +25,7 @@ import {
 	type SpecIssue,
 } from "./spec/types";
 import { canonicalSubscriptions } from "./subscriptions";
+import { canonicalTeams } from "./team";
 import { errorNameOf } from "./use-case";
 import { canonicalView } from "./views";
 
@@ -629,8 +630,12 @@ export function normalizeComplete(
 	if (delivery !== undefined) out.delivery = delivery;
 	const idempotency = canonicalIdempotency(spec.idempotency);
 	if (idempotency !== undefined) out.idempotency = idempotency;
-	Object.assign(out, canonicalJobs(spec), canonicalSchedules(spec));
-	Object.assign(out, canonicalJobs(spec));
+	Object.assign(
+		out,
+		canonicalJobs(spec),
+		canonicalSchedules(spec),
+		canonicalTeams(spec),
+	);
 	const subscriptions = canonicalSubscriptions(spec.subscriptions);
 	if (subscriptions !== undefined) out.subscriptions = subscriptions;
 	// Services by name in order; a service of the catalog without empty options.

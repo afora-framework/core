@@ -31,15 +31,6 @@ const SETTINGS = [
 const MEMBER_KEYS = ["teamId", "memberId", "role", "membership"];
 const MEMBER_ACTIONS = ["findMany", "count", "create", "update", "delete"];
 
-/** Whether `value` is a team made by `teamOf`. */
-export function isTeam(value: unknown): value is Team {
-	return (
-		typeof value === "object" &&
-		value !== null &&
-		(value as { readonly [Kind]?: unknown })[Kind] === "team"
-	);
-}
-
 /**
  * Declares a team, for the option `team` of `teamCreate`, `teamRole` and
  * `teamRemove` and for `auth.team` of an output: the repositories of the

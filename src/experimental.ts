@@ -124,6 +124,7 @@ export { teamOf } from "./core/team/team";
 // promote when: with `teamOf`, the types it takes and gives.
 export type {
 	Team,
+	TeamDescription,
 	TeamRoles,
 	TeamSettings,
 } from "./core/team/types/team.interface";

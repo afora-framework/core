@@ -47,3 +47,16 @@ export interface Team<
 /** Any team. */
 // biome-ignore lint/suspicious/noExplicitAny: a team of any repositories and roles
 export type AnyTeam = Team<any, any, any, any, any>;
+
+/** A team as `describe` gives it: its repositories by name. */
+export interface TeamDescription {
+	/** The application that has it. */
+	readonly from: string;
+	readonly teams: string;
+	readonly members: string;
+	readonly accounts: string;
+	readonly context: string;
+	readonly roles: TeamRoles;
+	readonly owner: string;
+	readonly manage: string;
+}

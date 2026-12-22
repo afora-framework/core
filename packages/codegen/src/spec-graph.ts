@@ -28,6 +28,7 @@ import type {
 	Spec,
 } from "./spec/types";
 import { closestTo } from "./suggest";
+import { isOfTeam } from "./team";
 import { collectionOfDecl, viewNamesOf, viewsInReturn } from "./views";
 
 type Json = Readonly<Record<string, unknown>>;
@@ -53,6 +54,7 @@ const NAMED = {
 	queues: "queue",
 	jobs: "job",
 	schedules: "schedule",
+	teams: "team",
 	subscriptions: "subscription",
 } as const;
 type NamedKey = keyof typeof NAMED;
@@ -324,6 +326,9 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 							...strings(own.options.mail).map((name) => `services.${name}`),
 						]
 					: []),
+				...(isObject(own.options) && isOfTeam(own.generic)
+					? strings(own.options.team).map((name) => `teams.${name}`)
+					: []),
 				...stepsOf(own).flatMap((step) => [
 					...strings(step.enqueue).map(jobDependencyOf),
 					...typesOf(step.params),
@@ -391,6 +396,12 @@ function referencesOfNamed(key: NamedKey, value: unknown, spec: Json) {
 			return [...runOf(value.run, spec), ...queueOf(), "delivery"];
 		case "schedules":
 			return strings(value.job).map(jobDependencyOf);
+		case "teams":
+			return [
+				...strings(value.teams),
+				...strings(value.members),
+				...strings(value.accounts),
+			];
 		case "subscriptions":
 			return [
 				...headOf(value.on),
@@ -483,6 +494,9 @@ function graphOfSpec(
 		});
 	for (const [name, { spec: value, origin }] of scope.jobs) {
 		named("jobs", name, value, origin);
+	}
+	for (const [name, { spec: value, origin }] of scope.teams) {
+		named("teams", name, value, origin);
 	}
 	for (const { key, spec: value, origin } of scope.providerKeys.values()) {
 		named("providers", key, value, origin);

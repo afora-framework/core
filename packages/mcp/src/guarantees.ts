@@ -481,6 +481,23 @@ function signInLines(name: string, { generic, options }: Json): string[] {
 	];
 }
 
+/** What a team keeps: who owns it, what manages it, and what each other role cannot do. */
+function teamLines(name: string, { roles, owner, manage }: Json): string[] {
+	const scopesOf = (role: unknown): unknown[] => {
+		const scopes = isObject(roles) ? roles[String(role)] : undefined;
+		return Array.isArray(scopes) ? scopes : [];
+	};
+	return [
+		`team: ${name} always has a member with the role ${owner}`,
+		`team: ${name} is managed with ${manage}`,
+		...Object.keys(isObject(roles) ? roles : {}).flatMap((role) =>
+			scopesOf(owner)
+				.filter((scope) => !scopesOf(role).includes(scope))
+				.map((scope) => `team: ${name} keeps ${scope} from the role ${role}`),
+		),
+	];
+}
+
 /** How long a token or a link lives when `expiresIn` is absent, in seconds. */
 const DEFAULT_LIFE = 900;
 
@@ -763,6 +780,7 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 				? [`tenant: ${name} by ${scope.key} = ${scope.context}`]
 				: [],
 		),
+		...objects(spec.teams).flatMap(([name, team]) => teamLines(name, team)),
 		...objects(spec.commands)
 			.filter(([, { transaction }]) => transaction === true)
 			.flatMap(([name, { useCases }]) =>
