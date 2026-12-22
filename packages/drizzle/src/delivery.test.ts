@@ -1,9 +1,18 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, it, setDefaultTimeout } from "bun:test";
 import {
+	applicationOf,
+	blueprintOf,
+	memoryTracer,
+	useCaseOf,
+} from "@afora/core";
+import {
 	Delivery,
 	DeliveryIndexes,
+	deliveriesOf,
 	deliveryContract,
+	TracedDelivery,
+	tracedDeliveriesOf,
 } from "@afora/core/experimental";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
@@ -59,4 +68,104 @@ describe("on Postgres (PGlite)", () => {
 			},
 		});
 	});
+});
+
+/** The columns of a table made for `Delivery`. */
+const COLUMNS = `id text PRIMARY KEY, "createdAt" text NOT NULL, "updatedAt" text, "deletedAt" text, version integer NOT NULL, kind text NOT NULL, queue text NOT NULL, target text NOT NULL, status text NOT NULL, "dueAt" text NOT NULL, attempts integer NOT NULL, payload JSON_TYPE NOT NULL, key text UNIQUE, next text, "claimedBy" text, "lastError" text`;
+
+/** Stores and runs one job over `provider`: whether its span links to anything. */
+async function jobLinks(
+	provider: ReturnType<typeof drizzleProvider>,
+	kept: boolean,
+) {
+	const Empty = blueprintOf(() => ({}));
+	class Send extends useCaseOf({
+		name: "Send",
+		blueprint: Empty,
+		response: Empty,
+	}) {
+		override async execute() {
+			return {};
+		}
+	}
+	class Ask extends useCaseOf({
+		name: "Ask",
+		blueprint: Empty,
+		response: Empty,
+		steps: [{ enqueue: "send", input: {} }, { return: {} }],
+	}) {}
+	const trace = memoryTracer();
+	const settings = { name: "mail", provider, trace, useCases: { Ask, Send } };
+	const jobs = { send: { run: Send } };
+	const Traced = tracedDeliveriesOf();
+	const Plain = deliveriesOf();
+	const App = kept
+		? applicationOf({
+				...settings,
+				jobs,
+				entities: { Delivery: TracedDelivery },
+				repositories: { Traced },
+				delivery: { repository: Traced },
+			})
+		: applicationOf({
+				...settings,
+				jobs,
+				entities: { Delivery },
+				repositories: { Plain },
+				delivery: { repository: Plain },
+			});
+	await new App.useCases.Ask({}).execute();
+	const { done } = await App.deliveries.drain();
+	const delivery = trace.spans.find(({ name }) => name === "delivery job send");
+	const from = trace.spans.find(({ id }) => id === delivery?.link);
+	return { done, from: from?.name };
+}
+
+describe("the trace of a delivery", () => {
+	const client = new PGlite();
+	afterAll(() => client.close());
+
+	/** `create` makes the table; `entity` is what is mapped to it. */
+	const providers = {
+		sqlite: async (create: string, entity: typeof Delivery) => {
+			const sqlite = new Database(":memory:");
+			sqlite.run(create.replace("JSON_TYPE", "text"));
+			return drizzleProvider({
+				db: drizzleSqlite(sqlite),
+				tables: { Delivery: drizzleTableOf(entity, { dialect: "sqlite" }) },
+			});
+		},
+		postgres: async (create: string, entity: typeof Delivery) => {
+			await client.exec(
+				`DROP TABLE IF EXISTS delivery; ${create.replace("JSON_TYPE", "jsonb")}`,
+			);
+			return drizzleProvider({
+				db: drizzlePglite(client),
+				tables: { Delivery: drizzleTableOf(entity, { dialect: "postgres" }) },
+			});
+		},
+	};
+	for (const [dialect, providerOf] of Object.entries(providers)) {
+		it(`is kept in its column, on ${dialect} (#490)`, async () => {
+			const provider = await providerOf(
+				`CREATE TABLE delivery (${COLUMNS}, trace text)`,
+				TracedDelivery as unknown as typeof Delivery,
+			);
+			expect(await jobLinks(provider, true)).toEqual({
+				done: 1,
+				from: "step send (enqueue)",
+			});
+		});
+
+		it(`is not asked of a table without the column, on ${dialect} (#490)`, async () => {
+			const provider = await providerOf(
+				`CREATE TABLE delivery (${COLUMNS})`,
+				Delivery,
+			);
+			expect(await jobLinks(provider, false)).toEqual({
+				done: 1,
+				from: undefined,
+			});
+		});
+	}
 });

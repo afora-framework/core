@@ -17,6 +17,13 @@ export type TraceStatus = "ok" | "error";
 
 /** A span afora started; it ends it once, with the attributes of the outcome. */
 export interface ITraceSpan {
+	/**
+	 * What finds the span later, from another process too: visible ASCII, 256
+	 * characters at most (a `traceparent` for OpenTelemetry). A delivery is
+	 * stored with that of the span that stored it, and gives it as the `link`
+	 * of its own. Without one, nothing is linked.
+	 */
+	readonly id?: string;
 	end(status: TraceStatus, attributes: TraceAttributes): void;
 }
 
@@ -30,12 +37,14 @@ export interface ITracer {
 	/**
 	 * Starts a span. `parent` is the span of the call that made this one (the
 	 * command of a use case, the use case of a repository call), `undefined`
-	 * for a call that starts a trace.
+	 * for a call that starts a trace. `link` is the `id` of a span that ended
+	 * long ago, maybe in another process: the one that stored a delivery.
 	 */
 	startSpan(
 		name: string,
 		attributes: TraceAttributes,
 		parent: ITraceSpan | undefined,
+		link?: string,
 	): ITraceSpan;
 	/**
 	 * Runs `run` with `span` as the current span, when the tracer has a notion
@@ -98,9 +107,25 @@ export function startSpan(
 	name: string,
 	attributes: TraceAttributes,
 	parent: ITraceSpan | undefined,
+	link?: string,
 ): ITraceSpan | undefined {
 	try {
-		return tracer.startSpan(name, attributes, parent);
+		return link === undefined
+			? tracer.startSpan(name, attributes, parent)
+			: tracer.startSpan(name, attributes, parent, link);
+	} catch {
+		// Tracing is bookkeeping.
+		return undefined;
+	}
+}
+
+const SPAN_ID = /^[\x21-\x7e]{1,256}$/;
+
+/** The `id` of `span` when it is one that can be stored. */
+export function spanIdOf(span: ITraceSpan | undefined): string | undefined {
+	try {
+		const id = span?.id;
+		return typeof id === "string" && SPAN_ID.test(id) ? id : undefined;
 	} catch {
 		// Tracing is bookkeeping.
 		return undefined;
@@ -244,6 +269,10 @@ export interface MemorySpan {
 	/** Those it started with, then those it ended with. */
 	readonly attributes: TraceAttributes;
 	readonly parent: MemorySpan | undefined;
+	/** What a delivery is stored with, to link to it. */
+	readonly id: string;
+	/** The `id` of the span that stored what this one runs, when it is known. */
+	readonly link: string | undefined;
 	/** `undefined` until it ends. */
 	readonly status: TraceStatus | undefined;
 }
@@ -259,6 +288,7 @@ export interface MemoryTracer extends ITracer {
 export function memoryTracer(): MemoryTracer {
 	const spans: MemorySpan[] = [];
 	const recorded = new WeakMap<ITraceSpan, MemorySpan>();
+	let started = 0;
 	return Object.freeze({
 		spans,
 		clear: () => {
@@ -268,20 +298,26 @@ export function memoryTracer(): MemoryTracer {
 			name: string,
 			attributes: TraceAttributes,
 			parent: ITraceSpan | undefined,
+			link?: string,
 		): ITraceSpan {
 			const span: {
 				name: string;
 				attributes: TraceAttributes;
 				parent: MemorySpan | undefined;
+				id: string;
+				link: string | undefined;
 				status: TraceStatus | undefined;
 			} = {
 				name,
 				attributes: { ...attributes },
 				parent: parent === undefined ? undefined : recorded.get(parent),
+				id: `memory-${++started}`,
+				link,
 				status: undefined,
 			};
 			spans.push(span);
 			const handle: ITraceSpan = {
+				id: span.id,
 				end(status, ended) {
 					if (span.status !== undefined) return;
 					span.status = status;
