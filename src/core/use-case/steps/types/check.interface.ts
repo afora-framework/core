@@ -826,14 +826,31 @@ type CheckKind<Step, Dependencies, Scope, Response> = [Step] extends [
 																				},
 																				Response
 																			>
-																		: // ensure: references only
-																			ValueStep<
-																				Step,
-																				"value" | "other" | "details",
-																				unknown,
-																				unknown,
-																				Scope
-																			>;
+																		: [Step] extends [
+																					{
+																						readonly try: infer Tried;
+																						readonly catch: infer Handlers;
+																					},
+																				]
+																			? [
+																					CheckTry<
+																						Step,
+																						Tried,
+																						Handlers,
+																						Dependencies,
+																						Scope,
+																						Response
+																					>,
+																					unknown,
+																				]
+																			: // ensure: references only
+																				ValueStep<
+																					Step,
+																					"value" | "other" | "details",
+																					unknown,
+																					unknown,
+																					Scope
+																				>;
 
 /** What the response `Response` takes (the fields of a blueprint, or a list), or anything when it is not known. */
 type ResponseInput<Response> = [Response] extends [IBlueprintCollection]
@@ -954,7 +971,15 @@ type ScopeAfter<Step, Result, Dependencies, Scope, Response> = [Step] extends [
 							EndOfCases<Step, Chooser, Dependencies, Scope, Response>,
 							Scope
 						>
-					: Scope;
+					: [Step] extends [
+								{ readonly try: infer Tried; readonly catch: infer Handlers },
+							]
+						? ScopeAfterCases<
+								| EndOf<Tried, Dependencies, Scope, Response>
+								| EndOfHandlers<Handlers, Dependencies, Scope, Response>,
+								Scope
+							>
+						: Scope;
 
 // --------------------------------------------------------------------- cases
 
@@ -1045,6 +1070,77 @@ type ScopeAfterCases<Ends, Scope> = [Ends] extends [never]
 	: Scope & {
 			readonly [Name in Exclude<keyof Ends, keyof Scope>]: Ends[Name];
 		};
+
+// ----------------------------------------------------------------------- try
+
+/** The lists of a `try`, each checked in a scope of its own: that of its `catch` does not have what it bound. */
+type CheckTry<Step, Tried, Handlers, Dependencies, Scope, Response> = {
+	readonly [Field in keyof Step]: Field extends "try"
+		? CheckBranch<Tried, Dependencies, Scope, Response>
+		: Field extends "catch"
+			? {
+					readonly [Index in keyof Handlers]: CheckHandler<
+						Handlers[Index],
+						Dependencies,
+						Scope,
+						Response
+					>;
+				}
+			: Step[Field];
+};
+
+type CheckHandler<Handler, Dependencies, Scope, Response> = [Handler] extends [
+	{ readonly steps: infer Steps },
+]
+	? {
+			readonly [Field in keyof Handler]: Field extends "steps"
+				? CheckBranch<
+						Steps,
+						Dependencies,
+						HandlerScope<Handler, Scope>,
+						Response
+					>
+				: Field extends "when"
+					? CheckExpression<Handler[Field], Scope>
+					: Handler[Field];
+		}
+	: Handler;
+
+/** The scope of the steps of a handler: what its `when` finds to exist does, and its `as` has the name of the error. */
+type HandlerScope<Handler, Scope> = Scope &
+	([Handler] extends [{ readonly when: infer Condition }]
+		? Existing<Condition, Scope>
+		: unknown) & {
+		readonly [Name in HandlerName<Handler>]: { readonly name: string };
+	};
+
+type HandlerName<Handler> = [Handler] extends [
+	{ readonly as: infer Name extends string },
+]
+	? Name
+	: never;
+
+/** The scopes the handlers of a `try` may end with, each without the error. */
+type EndOfHandlers<Handlers, Dependencies, Scope, Response> =
+	Handlers extends readonly (infer Handler)[]
+		? Handler extends { readonly steps: infer Steps }
+			? EndOf<
+					Steps,
+					Dependencies,
+					HandlerScope<Handler, Scope>,
+					Response
+				> extends infer End
+				? [End] extends [never]
+					? never
+					: {
+							readonly [Name in Exclude<
+								keyof End,
+								HandlerName<Handler>
+							>]: End[Name];
+						}
+				: never
+			: never
+		: never;
 
 // ---------------------------------------------------------------------- each
 

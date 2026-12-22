@@ -280,6 +280,17 @@ export function queueAwaited(entity: object): void {
 	if (awaitingStore.delete(entity)) enqueueLifecycle(entity, "onCreate", true);
 }
 
+/** Whether `entity` waits for what `create` assigns. @internal */
+export function awaitsCreate(entity: object): boolean {
+	return awaitingStore.has(entity);
+}
+
+/** Puts back what `awaitsCreate` gave for `entity`. @internal */
+export function putAwaitsCreate(entity: object, awaits: boolean): void {
+	if (awaits) awaitingStore.add(entity);
+	else awaitingStore.delete(entity);
+}
+
 /** Whether `entity`, a new one, has an id or a number that only `create` gives it. */
 function awaitsStore(entity: object): boolean {
 	const entityClass = entity.constructor;

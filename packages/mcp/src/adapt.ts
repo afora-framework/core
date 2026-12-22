@@ -261,6 +261,14 @@ const stepsOf = (useCase: unknown): readonly Json[] => {
 					.flatMap((step) => [
 						step,
 						...(Object.hasOwn(step, "each") ? visit(step.steps) : []),
+						...(Object.hasOwn(step, "try")
+							? [
+									step.try,
+									...(Array.isArray(step.catch) ? step.catch : []).map(
+										(handler) => (isObject(handler) ? handler.steps : []),
+									),
+								].flatMap(visit)
+							: []),
 						...(Object.hasOwn(step, "cases")
 							? [
 									step.present,

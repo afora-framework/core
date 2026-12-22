@@ -248,6 +248,20 @@ export function returnEvents(
 	}
 }
 
+/** The events queued for `entity`, which stay queued. @internal */
+export function queuedEventsOf(entity: object): readonly EntityEvent[] {
+	return [...(queues.get(entity) ?? [])];
+}
+
+/** Makes `events` those queued for `entity`, in place of any other. @internal */
+export function putQueuedEvents(
+	entity: object,
+	events: readonly EntityEvent[],
+): void {
+	if (events.length === 0) queues.delete(entity);
+	else queues.set(entity, [...events]);
+}
+
 /**
  * Moves the events queued for `from` to the end of the queue of `to`, so
  * that they are pulled with those of `to`: what a delete does with the

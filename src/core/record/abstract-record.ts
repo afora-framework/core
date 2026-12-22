@@ -371,6 +371,21 @@ function parseRecord(
 	}
 }
 
+/** The values of `held`, frozen, when it is a record. @internal */
+export function recordStateOf(
+	held: object,
+): Readonly<Record<string, unknown>> | undefined {
+	return values.get(held);
+}
+
+/** Puts back what `recordStateOf` gave for `record`, with no side effect. @internal */
+export function putRecordState(
+	record: object,
+	state: Readonly<Record<string, unknown>>,
+): void {
+	values.set(record, state);
+}
+
 /** The value of `record`. */
 function recordValue<Properties extends IBlueprintCollection>(
 	// biome-ignore lint/suspicious/noExplicitAny: whatever its sensitive keys

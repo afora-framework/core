@@ -112,6 +112,58 @@ describe.each(RUNNERS)("the enqueue step, on %s", (_, { useCaseOf }) => {
 		expect(mark).toMatchObject({ order: "a", delivery: first.id, attempt: 1 });
 	});
 
+	test("a job that the list of a try stored is undone before its catch runs, in a transaction (#607)", async () => {
+		for (const transaction of [true, false]) {
+			const { App: Shop } = shop();
+			const { Deliveries, Marks } = Shop.repositories;
+			const step = (orderId: string) => ({
+				enqueue: "sendReceipt",
+				input: { orderId },
+				key: orderId,
+			});
+			class Several extends useCaseOf({
+				name: "Several",
+				blueprint: blueprintOf(() => ({})),
+				response: blueprintOf(() => ({})),
+				errors: [Missing],
+				steps: [
+					step("before"),
+					{
+						try: [
+							step("failed"),
+							{ ensure: "true", value: false, error: Missing },
+						],
+						catch: [{ on: ["Missing"], steps: [step("handled")] }],
+					},
+					{ return: {} },
+				],
+			}) {}
+			const App = applicationOf({
+				name: "several",
+				provider: inMemoryProvider(),
+				entities: { Mark, Delivery },
+				repositories: { Marks, Deliveries },
+				exceptions: { Missing },
+				commands: {
+					Shop: commandOf({
+						name: "Shop",
+						useCases: { several: Several, ...Shop.commands.Shop.useCases },
+						transaction,
+					}),
+				},
+				delivery: { repository: Deliveries },
+				jobs: { sendReceipt: { run: "Shop.receipt" } },
+			});
+			await App.commands.Shop.run("several", {});
+			const keys = (await App.repositories.Deliveries.findMany(waiting)).map(
+				({ key }) => String(key).split(":")[1],
+			);
+			expect(keys.sort()).toEqual(
+				transaction ? ["before", "handled"] : ["before", "failed", "handled"],
+			);
+		}
+	});
+
 	test("an input the job refuses, and a key that is not there, fail the call (#486)", async () => {
 		const { App } = shop();
 		await expect(

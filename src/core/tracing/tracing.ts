@@ -165,11 +165,14 @@ export function runInSpan<Result>(
 
 const OK: TraceAttributes = Object.freeze({ "afora.outcome": "ok" });
 
-/** Ends a span that succeeded. */
-export function endSpan(span: ITraceSpan | undefined): void {
+/** Ends a span that succeeded; `attributes` tell more of how. */
+export function endSpan(
+	span: ITraceSpan | undefined,
+	attributes?: TraceAttributes,
+): void {
 	if (span === undefined) return;
 	try {
-		span.end("ok", OK);
+		span.end("ok", attributes === undefined ? OK : { ...OK, ...attributes });
 	} catch {
 		// Tracing is bookkeeping.
 	}

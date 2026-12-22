@@ -1,4 +1,9 @@
-import type { ResolvedSpec, Spec } from "@afora/codegen";
+import {
+	ensuredErrorOf,
+	outcomeOfTry,
+	type ResolvedSpec,
+	type Spec,
+} from "@afora/codegen";
 import { lockLines } from "./held-rows";
 import { isObject, keysWith, objects, strings, withInherited } from "./receipt";
 import { createIn } from "./step-kind";
@@ -93,7 +98,36 @@ const VALUES: ReadonlySet<string> = new Set([
 interface Line {
 	readonly line: string;
 	readonly under: readonly string[];
+	/** The exception the step throws when it does not hold, when it is known. */
+	readonly error?: string | undefined;
+	/** Whether a `try` around it ends the use case when it does not hold. */
+	readonly ends?: true;
 }
+
+/** How a list of a `try` is told. */
+const TRIED = "in a try";
+
+/**
+ * The lines of the list of a `try`, at `depth` of `under`: one of a check
+ * whose error its `catch` goes on after says so, as it no longer guards what
+ * follows the `try`.
+ */
+const linesOfTry = (
+	step: Json,
+	lines: readonly Line[],
+	depth: number,
+): readonly Line[] =>
+	lines.map((line) => {
+		if (line.ends) return line;
+		const outcome = outcomeOfTry(step, line.error);
+		if (outcome === "returns") return { ...line, ends: true };
+		return outcome === "passes"
+			? line
+			: {
+					...line,
+					under: line.under.with(depth, `${TRIED} that goes on without it`),
+				};
+	});
 
 /**
  * The lists of steps a step holds, each with what says when it runs, and the
@@ -102,6 +136,23 @@ interface Line {
 function nestedIn(
 	step: Json,
 ): [when: string, steps: readonly unknown[], value?: string][] {
+	if (step.try !== undefined) {
+		const handlers = Array.isArray(step.catch) ? step.catch : [];
+		return [
+			[TRIED, Array.isArray(step.try) ? step.try : []],
+			...handlers
+				.filter(isObject)
+				.map((handler): [string, readonly unknown[]] => [
+					[
+						`after ${strings(handler.on).join(" or ") || "an error"} in a try`,
+						...(handler.when === undefined
+							? []
+							: [`when ${text(handler.when)}`]),
+					].join(" "),
+					Array.isArray(handler.steps) ? handler.steps : [],
+				]),
+		];
+	}
 	const base =
 		step.each !== undefined
 			? `each of ${text(step.each)}`
@@ -162,7 +213,7 @@ function linesOfCases(
 			return without.length === 0
 				? line
 				: {
-						line: line.line,
+						...line,
 						under: line.under.with(
 							depth,
 							`${when} other than ${without.join(", ")}`,
@@ -246,12 +297,14 @@ function stepLines(
 					? within
 					: [...within, `when ${text(step.when)}`];
 			const under = [...runs, ...ended];
+			let thrown = ensuredErrorOf(step);
 			/** `compared` has the values whose sources the line tells. */
 			const tell = (line: string, compared?: unknown) => {
 				const known = sourcesOf(compared);
 				lines.push({
 					line: known.length > 0 ? `${line}, with ${known.join(", ")}` : line,
 					under,
+					error: thrown,
 				});
 			};
 			const caller = (value: unknown) =>
@@ -279,9 +332,11 @@ function stepLines(
 			)) {
 				const error = isObject(to) ? to.core : to;
 				if (typeof error === "string" && conflicts.has(error)) {
+					thrown = error;
 					tell(`409: ${name} catches ${caught}, ${error}`);
 				}
 			}
+			if (step.ensure === undefined) thrown = undefined;
 			for (const [verb, value] of [
 				["find", step.args],
 				["call", step.input],
@@ -342,7 +397,15 @@ function stepLines(
 			const from = lines.length;
 			visit(held, [...runs, when]);
 			returned.push(...ended.slice(before.ended.length));
-			return { when, value, lines: lines.slice(from) };
+			const told = lines.slice(from);
+			return {
+				when,
+				value,
+				lines:
+					when === TRIED && step.try !== undefined
+						? linesOfTry(step, told, runs.length)
+						: told,
+			};
 		});
 		// The `collect` of an `each` reads what its steps name.
 		if (step.each === undefined) ({ callers, loaded } = before);

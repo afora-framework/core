@@ -1380,6 +1380,41 @@ const stepDefinition = Type.Union(
 		),
 		Type.Object(
 			{
+				try: Type.Array(StepRef, {
+					minItems: 1,
+					description:
+						"Steps that may fail; in a transaction, what they did is undone when they do.",
+				}),
+				catch: Type.Array(
+					Type.Object(
+						{
+							on: Type.Optional(
+								Type.Array(Type.String({ minLength: 1 }), {
+									minItems: 1,
+									description: "Exception names; without it, any.",
+								}),
+							),
+							when: StepWhen,
+							as: Type.Optional(
+								Type.String({
+									description: "Binds { name }, of the error, in `steps`.",
+								}),
+							),
+							steps: Type.Array(StepRef),
+						},
+						{ additionalProperties: false },
+					),
+					{
+						minItems: 1,
+						description: "The first entry whose on and when match runs.",
+					},
+				),
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
 				cases: Type.String({
 					pattern: "^\\$",
 					description:
@@ -1408,7 +1443,7 @@ const stepDefinition = Type.Union(
 	],
 	{
 		description:
-			"A step: find, ensure, build, change, invoke, create, update, delete, restore, patch, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again.",
+			"A step: find, ensure, build, change, invoke, create, update, delete, restore, patch, call, enqueue, run, cases, each, try or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, each its steps per item, and try the steps that follow an error. On a step that calls something, catch maps errors and retry runs it again.",
 	},
 );
 

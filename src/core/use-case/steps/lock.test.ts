@@ -129,6 +129,46 @@ describe.each(RUNNERS)("lock, on %s", (_, { stepsCase }) => {
 		});
 	});
 
+	test("a find in a try holds the row too, and one after a try that was undone (#606, #607)", async () => {
+		const repositories = setup(inMemoryProvider());
+		const owner = await repositories.Owners.create({
+			tenantId: "a",
+			email: "a@example.com",
+		});
+		const fail = () => {
+			throw new TypeError("undone");
+		};
+		const [find] = held;
+		const Hold = stepsCase({
+			blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+			response: blueprintOf((ctx) => ({ id: ctx.string })),
+			dependencies: { owners: repositories.Owners },
+			steps: [
+				{
+					try: [
+						{ ...find, as: "tried" },
+						{ run: "fail", fn: fail },
+					],
+					catch: [{ on: ["TypeError"], steps: [] }],
+				},
+				{ try: [find], catch: [{ steps: [{ return: { id: "none" } }] }] },
+				{ return: { id: "$owner.id" } },
+			],
+		} as never);
+		const Holding = commandOf({
+			name: "Holding",
+			transaction: true,
+			useCases: { hold: Hold as never },
+		});
+		expect(
+			await Holding.run(
+				"hold" as never,
+				{ id: owner.id } as never,
+				{} as never,
+			),
+		).toEqual({ id: owner.id } as never);
+	});
+
 	test("only true, on findBy<Key>, over a provider that can (#606)", () => {
 		const declare = (step: object, provider?: IRepositoryProvider) => () =>
 			stepsCase({

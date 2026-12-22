@@ -110,6 +110,7 @@ const READING_STEPS = [
 	"enqueue",
 	"cases",
 	"each",
+	"try",
 ];
 /** The actions of a repository that write: one with none of them raises no event. */
 const WRITING_ACTIONS = [

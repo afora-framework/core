@@ -38,6 +38,7 @@ const READING_STEPS = [
 	"enqueue",
 	"cases",
 	"each",
+	"try",
 ];
 /** The standard use cases whose steps only read. */
 const READING_USE_CASES = ["get", "list"];
