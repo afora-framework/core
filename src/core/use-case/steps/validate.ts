@@ -3,6 +3,7 @@ import { isBlueprintList } from "../../blueprint/list";
 import { isRecordClass, recordFieldOf } from "../../blueprint/record-field";
 import type {
 	AnyBlueprint,
+	AnyRecordClass,
 	BlueprintVariants,
 } from "../../blueprint/types/blueprint.interface";
 import {
@@ -17,6 +18,7 @@ import { InvalidUseCaseStep } from "../exceptions";
 import type { AccessDeclaration } from "../types/access.interface";
 import type { AnyExceptionClass } from "../use-case";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./attempts";
+import { changeShapeOf, changesFrom, checkChangeKeys } from "./change";
 import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
 import type { StepPosition } from "./list";
 import { listsOf } from "./nested";
@@ -59,7 +61,7 @@ const SHAPES = {
 	build: { required: ["build", "values", "as"], optional: [] },
 	change: {
 		required: ["change", "key", "value"],
-		optional: ["ifPresent", "as"],
+		optional: ["ifPresent", "clear", "trim", "as"],
 	},
 	invoke: { required: ["invoke", "method"], optional: ["args", "as"] },
 	create: { required: ["create", "value"], optional: ["as"] },
@@ -679,7 +681,11 @@ export function validateSteps(
 			}
 			const kind = kinds[0] as StepKind;
 			const byExpression = kind === "ensure" && isPlain(record.ensure);
-			const shape = (byExpression ? ENSURE_EXPRESSION : SHAPES[kind]) as {
+			const shape = (
+				byExpression
+					? ENSURE_EXPRESSION
+					: (changeShapeOf(record) ?? SHAPES[kind])
+			) as {
 				readonly required: readonly string[];
 				readonly optional: readonly string[];
 			};
@@ -808,33 +814,18 @@ export function validateSteps(
 				}
 				case "change": {
 					checkTarget(at, record.change, "change");
-					if (typeof record.key !== "string" || record.key === "") {
-						fail(at, "invalid_step", "change.key must be a string.");
-					}
-					if (
-						record.ifPresent !== undefined &&
-						typeof record.ifPresent !== "boolean"
-					) {
-						fail(at, "invalid_step", "change.ifPresent must be a boolean.");
-					}
 					const reference = parseReference(record.change as string);
 					const known =
 						reference && reference.path.length === 0
 							? bound.get(reference.root)?.record
 							: undefined;
-					if (known) {
-						const keys =
-							(known as { options?: { change?: readonly string[] } }).options
-								?.change ?? [];
-						if (!keys.includes(record.key as string)) {
-							fail(
-								at,
-								"invalid_change_key",
-								`"${String(record.key)}" is not a change key of ${(known as { name: string }).name}.`,
-							);
-						}
-					}
-					checkValue(at, record.value, "value");
+					checkChangeKeys(
+						record,
+						known as AnyRecordClass | undefined,
+						(code, reason) => fail(at, code, reason),
+					);
+					const source = changesFrom(record) ? "from" : "value";
+					checkValue(at, record[source], source);
 					knownRecord = known;
 					break;
 				}

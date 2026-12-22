@@ -464,6 +464,7 @@ function fieldDoc(field: Field, e: Emitter, ctx: Ctx): Doc {
 		!field.with &&
 		field.fill === undefined &&
 		field.renamedFrom === undefined &&
+		!field.clearable &&
 		!bounded;
 	if (plain && field.kind === "type") {
 		ctx.used = true;
@@ -484,7 +485,8 @@ function fieldDoc(field: Field, e: Emitter, ctx: Ctx): Doc {
 				)
 			: call(e.use("listOf"), [doc]);
 	}
-	if (field.optional) doc = call(e.use("optionalOf"), [doc]);
+	if (field.clearable) doc = call(e.use("clearableOf"), [doc]);
+	else if (field.optional) doc = call(e.use("optionalOf"), [doc]);
 	return doc;
 }
 

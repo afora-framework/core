@@ -5,6 +5,7 @@ import {
 	numericPluginChangeKeys,
 	recordPlugin,
 } from "./catalog";
+import { checkNotClearable } from "./clearable";
 import { checkCommand } from "./command";
 import { type CompleteSpec, completeSpec, issuesOnRaw } from "./complete";
 import { checkDelivery } from "./delivery";
@@ -842,6 +843,9 @@ function checkFieldsOf(
 		issues,
 		owner === "entity" ? identityKeysOf(decl.spec) : undefined,
 	);
+	if (owner !== "blueprint") {
+		checkNotClearable(fields, [...path, "fields"], scope, issues);
+	}
 	for (const [key, field] of Object.entries(fields)) {
 		checkField(field, [...path, "fields", key], scope, owner, issues);
 	}

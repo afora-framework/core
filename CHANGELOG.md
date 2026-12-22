@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### What behaves differently from beta 3
+
+- **`null` clears an optional key in the standard `update`.** `PATCH { "bio": null }` was a 400 and now stores the entity without `bio`; a key left out keeps its value, and `null` for a required key is still a 400 with an issue at that key. An optional key of type `json` that stored the `null` is now cleared by it. `before` and `after` see the `null` in the input, so the type of an optional key there gains `| null`: code that reads one may need a check. `resourceOf` does the same (#418).
+- **OpenAPI, the contracts and the generated clients type those keys with `null`,** in the input of `update` only. The field of a contract has `clearable: true`, which an older `@afora/codegen` does not read: update it with the server (#418).
+
+### Changing part of an entity
+
+- A `change` step takes several keys from one object: `{ change: "$project", from: "$input", keys: ["name", "tagline"], clear: "empty", trim: true, as: "changed" }`. A key left out keeps its value. `clear: "null"` or `"empty"` clears an optional key, in the form with `key` and `value` too, and is refused at declaration on a required one. It runs on the interpreter and on the step engine, `strictSteps` checks the keys, and `afora.json` validates it, generates it and extracts it back (#357).
+- `clearableOf(field)` is an optional field of an input that takes `null` too, `{ "type": "text", "clearable": true }` in `afora.json`. A record or an entity refuses it (#418).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The third beta of 27.2. Steps can decide: a condition made of several, a step that runs only when it holds, a list of steps chosen by a value or run per item, an error caught or tried again. An entity can number its rows inside a parent, `@afora/drizzle` creates the tables of a new database, `@afora/payments` starts subscriptions on a page of the gateway and follows them, a person can sign in with a link sent by email, and a request is one trace. An agent changes an `afora.json` with a patch, and is told which guarantees the change loses. The steps that decide, the email link, code mode, the trace across a queue, `recentTracer` and the Stripe adapter are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). What behaves differently comes first: most of it is in `@afora/payments`, and a few specs that were valid are now refused.

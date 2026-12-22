@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 630 exports.
+Tier: stable. 631 exports.
 
 ### Access
 
@@ -3888,6 +3888,15 @@ what is checked in the issues and the exception, e.g. the content type.
 The value is typed by a schema whose type is known (`Static`), else as
 `JsonValue`, as for a schema loaded at runtime. See `jsonSchemaIssues`.
 
+### clearableOf
+
+*function* · tier: stable · `import { clearableOf } from "@afora/core"`
+
+The version of `field` that takes `null` too, and gives it as `null`: the
+field of an input that changes something, where a key left out keeps what
+is stored and `null` clears it. It is always optional. A record or an entity
+has no such field: there, a key with no value is absent.
+
 ### clientOf
 
 *function* · tier: stable · `import { clientOf } from "@afora/core"`
@@ -5272,7 +5281,7 @@ const logged = wrapProvider(inMemoryProvider(), {
 
 ## @afora/core/client
 
-Tier: stable. 46 exports.
+Tier: stable. 47 exports.
 
 ### AnyContract
 
@@ -5550,6 +5559,15 @@ const parsed = Signup.safeParse({
 });
 if (!parsed.issues) parsed.value.email; // "ana@example.com"
 ```
+
+### clearableOf
+
+*function* · tier: stable · `import { clearableOf } from "@afora/core/client"`
+
+The version of `field` that takes `null` too, and gives it as `null`: the
+field of an input that changes something, where a key left out keeps what
+is stored and `null` clears it. It is always optional. A record or an entity
+has no such field: there, a key with no value is absent.
 
 ### clientOf
 
@@ -5890,7 +5908,8 @@ An exception: its layer and, when declared as a string, its message.
 
 *type* · tier: adapters · `import type { FieldDescription } from "@afora/core/adapters"`
 
-What a key of a blueprint, record or environment holds.
+What a key of a blueprint, record or environment holds. `clearable` when it
+takes `null` too, as `clearableOf` makes it.
 
 ### FieldsDescription
 
@@ -6763,7 +6782,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 91 exports.
+Tier: experimental (may change in any release). 92 exports.
 
 ### CommandTransactionInfo
 
@@ -7210,6 +7229,14 @@ Experimental: it may change in any release.
 What the errors of a step become, by the name of the exception: each a
 class made by `exceptionOf`, listed in `errors`, whose message needs no
 `details`. The original is its `cause`.
+
+### StepClear
+
+*type* · tier: experimental · `import type { StepClear } from "@afora/core/experimental"`
+
+The value a `change` step reads as none, which clears an optional key: a
+`null`, or with `empty` (what a form sends for a field left blank) an empty
+text too. A required key refuses it, as any value it does not take.
 
 ### StepExpression
 

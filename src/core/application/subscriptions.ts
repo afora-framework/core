@@ -557,7 +557,10 @@ function certainEventsOf(
 	const changed = new Set<unknown>();
 	return steps.flatMap((step) => {
 		if (Object.hasOwn(step, "change")) {
-			if (step.ifPresent !== true) changed.add(step.change);
+			// A change of several keys may find none of them.
+			if (step.ifPresent !== true && step.keys === undefined) {
+				changed.add(step.change);
+			}
 			return [];
 		}
 		const cycle = Object.hasOwn(step, "create")

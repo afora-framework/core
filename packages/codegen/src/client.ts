@@ -302,10 +302,13 @@ class ClientWriter {
 		];
 	}
 
-	/** A field: its item, then `listOf` and `optionalOf` as it says. */
+	/** A field: its item, then `listOf` and `optionalOf` (or `clearableOf`) as it says. */
 	field(field: Field, used: { ctx: boolean }): Doc {
 		if (field.kind === "type" && STD_NAME.test(field.type)) {
-			const plain = !field.with && Object.keys(field.list ?? {}).length === 0;
+			const plain =
+				!field.with &&
+				!field.clearable &&
+				Object.keys(field.list ?? {}).length === 0;
 			if (plain) {
 				used.ctx = true;
 				return [
@@ -318,6 +321,7 @@ class ClientWriter {
 		}
 		let item = this.item(field, used);
 		if (field.list) item = this.list(item, field);
+		if (field.clearable) return call(this.use("clearableOf"), [item]);
 		return field.optional ? call(this.use("optionalOf"), [item]) : item;
 	}
 

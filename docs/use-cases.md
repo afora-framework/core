@@ -645,7 +645,8 @@ class HashOnly extends useCaseOf({
 | `{ ensure, value, other?, error, details? }`           | `ensure` is `exists`, `absent`, `true`, `false`, `equals`, `notEquals` (structural equality as in queries), `lessThan`, `atMost`, `atLeast` or `greaterThan` (order; see below), or `holds` (a [scope of the caller](#a-scope-of-the-caller)); the six comparisons require `other`, the rest refuse it; on failure throws `new error({ source, details })` | none          |
 | `{ ensure: <expression>, error, details? }`            | throws the same way unless the [expression](#expressions) is `true` (experimental)                                                                                                 | none          |
 | `{ build: Class, values, as }`                         | `new Class(values)`, a record or entity                                                                                                                                            | the instance  |
-| `{ change: "$ref", key, value, ifPresent?, as? }`      | `record.change[key](value)`; `key` must be a change key; with `ifPresent: true` the step is skipped when `value` is `undefined` (a partial update)                                 | the record    |
+| `{ change: "$ref", key, value, ifPresent?, as? }`      | `record.change[key](value)`; `key` must be a change key; with `ifPresent: true` the step is skipped when `value` is `undefined` (a partial update); with `clear`, an empty value clears the key ([Changing several keys](#changing-several-keys)) | the record    |
+| `{ change: "$ref", from: "$ref", keys, clear?, trim?, as? }` | changes each key of `keys` that `from` has, with its value there ([Changing several keys](#changing-several-keys)) | the record |
 | `{ invoke: "$ref", method, args?, as? }`               | a public method of a record or entity (`publish`, `verifyPassword`...), awaited                                                                                                    | its result    |
 | `{ create \| update \| delete: "<repo>", value, as? }` | the repository action of that name                                                                                                                                                 | its result    |
 | `{ restore: "<repo>", value, as? }`                    | the `restore` action of a repository with soft deletion: `value` is the deleted entity or its id                                                                                   | the entity    |
@@ -814,6 +815,23 @@ Experimental. `find`, `create`, `update`, `delete`, `restore`, `call` and `run` 
 - **In a transaction, not after a write.** Once the call has written, a step with `retry` throws `InvalidUseCaseStep` (`retry_unavailable`) before it runs, whether or not it would have needed another attempt. A second item of an `each` comes after the writes of the first. Put the step before the writes, or run the use case in a command without a transaction. The validation of an `afora.json` reports it (`retry_after_write`), for the writes that the steps show.
 - **The writes seen are those of the methods of a repository**, called from the steps or from code. One that a method of your own makes in another way, through `provider.insert` or `super.create`, is not seen, and a step with `retry` after it is not refused. Its attempts still have a savepoint each, so the write stays and only what a failed attempt did is undone.
 - **What a `run` changed in memory is not undone**, such as an entity it was given. An event it raised on that entity stays there too, and the next attempt raises another: raise it in a step after the one with `retry`.
+
+### Changing several keys
+
+A `change` with `from` and `keys` applies a partial update in one step: each key of `keys` is read from the object `from` references, and changed when it is there.
+
+<!-- docs:code skip: one step of a steps array, shown alone -->
+```ts
+{ change: "$project", from: "$input", keys: ["name", "tagline"], clear: "empty", trim: true, as: "changed" },
+```
+
+- A key that is absent or `undefined` in `from` keeps what the record has. Any other value goes through the property of the key, as `record.change[key](value)` does.
+- `clear: "null"` clears an optional key given `null`, as an input field made with [`clearableOf`](blueprints.md#a-key-that-null-clears) gives it. `clear: "empty"` clears it for `null` and for `""` too, as a form sends an emptied field. Without `clear`, both go to the property.
+- `trim: true` trims texts before they are compared and changed, so that spaces alone are empty.
+- An empty value for a required key is refused with the error of the record (`PropertyRequired`), and nothing of it is stored. That is not an error of the input: to answer a 400 at the key, give the input a field that refuses it, such as `ctx.optional.text`.
+- `keys` holds change keys of the record, each once. A sensitive key is refused, as in the standard `update`: change it with `key` and `value`. A `clear` that reaches no optional key is refused at declaration when the record is known there, and when the step runs otherwise.
+
+`clear` works in the form with `key` and `value` too, for that key.
 
 ### Strict steps
 

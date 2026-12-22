@@ -1,3 +1,4 @@
+import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { isRecordClass, recordFieldOf } from "../blueprint/record-field";
@@ -261,8 +262,36 @@ export function refsToDefs(
 	for (const item of Object.values(target)) refsToDefs(item, defs, prefix);
 }
 
+/** The types whose schema takes `null` as one more `type`. */
+const SCALARS: ReadonlySet<unknown> = new Set([
+	"string",
+	"number",
+	"integer",
+	"boolean",
+]);
+
+/** `schema`, which takes `null` too: one more type of a scalar, else one of two schemas. */
+function nullableOf(schema: Schema): Schema {
+	const { enum: values, type } = schema;
+	if (SCALARS.has(type) && schema.const === undefined) {
+		return {
+			...schema,
+			type: [type, "null"],
+			...(Array.isArray(values) ? { enum: [...values, null] } : {}),
+		};
+	}
+	// Said of the key, not of one of its two schemas.
+	const { writeOnly, ...own } = schema;
+	return {
+		anyOf: [own, { type: "null" }],
+		...(writeOnly === undefined ? {} : { writeOnly }),
+	};
+}
+
 /** The schema of `field`; a record named among the models is a `$ref`. */
 export function schemaOf(field: BlueprintField, scope: Scope): Schema {
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) return nullableOf(schemaOf(cleared, scope));
 	if (isBlueprintList(field)) {
 		const { item, minItems, maxItems } = field;
 		return {

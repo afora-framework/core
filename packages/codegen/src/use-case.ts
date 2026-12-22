@@ -5,6 +5,7 @@ import {
 	recordPlugin,
 	stdProperty,
 } from "./catalog";
+import { changeShapeOf, changeSourceOf, checkChangeStep } from "./change-step";
 import { checkEmailLink, checkVerifiedInput } from "./email-link";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { checkExpression } from "./expression";
@@ -40,7 +41,7 @@ const STEP_SHAPES = {
 	build: { required: ["build", "values", "as"], optional: [] },
 	change: {
 		required: ["change", "key", "value"],
-		optional: ["ifPresent", "as"],
+		optional: ["ifPresent", "clear", "trim", "as"],
 	},
 	invoke: { required: ["invoke", "method"], optional: ["args", "as"] },
 	create: { required: ["create", "value"], optional: ["as"] },
@@ -1818,7 +1819,11 @@ function checkList(
 		}
 		const kind = kinds[0] as StepKind;
 		const byExpression = kind === "ensure" && isObject(step.ensure);
-		const shape = (byExpression ? ENSURE_EXPRESSION : STEP_SHAPES[kind]) as {
+		const shape = (
+			byExpression
+				? ENSURE_EXPRESSION
+				: (changeShapeOf(step) ?? STEP_SHAPES[kind])
+		) as {
 			readonly required: readonly string[];
 			readonly optional: readonly string[];
 		};
@@ -2146,19 +2151,6 @@ function checkList(
 			}
 			case "change": {
 				checkTarget(step.change, "change");
-				if (typeof step.key !== "string" || step.key === "") {
-					fail("invalid_step", "change.key must be a string.", "key");
-				}
-				if (
-					step.ifPresent !== undefined &&
-					typeof step.ifPresent !== "boolean"
-				) {
-					fail(
-						"invalid_step",
-						"change.ifPresent must be a boolean.",
-						"ifPresent",
-					);
-				}
 				const reference =
 					typeof step.change === "string"
 						? parseReference(step.change)
@@ -2167,18 +2159,14 @@ function checkList(
 					reference && reference.path.length === 0
 						? bound.get(reference.root)?.record
 						: undefined;
-				if (
-					known &&
-					typeof step.key === "string" &&
-					!changeKeysOf(known).includes(step.key)
-				) {
-					fail(
-						"invalid_change_key",
-						`"${step.key}" is not a change key of ${known.name}.`,
-						"key",
-					);
-				}
-				checkValue(step.value, "value");
+				checkChangeStep(
+					step,
+					known && { decl: known, keys: changeKeysOf(known) },
+					scope,
+					fail,
+				);
+				const source = changeSourceOf(step);
+				checkValue(step[source], source);
 				knownRecord = known;
 				break;
 			}

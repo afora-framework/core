@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- The `change` step with `from`, `keys`, `clear` and `trim`, and `clear` in the one with `key` and `value`, are validated, generated and extracted back (#357).
+- A field takes `"clearable": true`, in the input of a use case: `null` is a value of it. It is `invalid_field` in a record, an entity or an environment. The clients made from contracts and the standalone validators read it; the generated `runtime.ts` of the validators has a few more lines (#418).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

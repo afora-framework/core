@@ -3074,6 +3074,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false
@@ -3144,6 +3148,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false
@@ -3203,6 +3211,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false
@@ -3279,6 +3291,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false
@@ -3342,6 +3358,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false,
@@ -3423,6 +3443,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false,
@@ -3627,6 +3651,67 @@
 						"ifPresent": {
 							"type": "boolean",
 							"description": "Skips the step when the value is absent: a partial update."
+						},
+						"clear": {
+							"anyOf": [
+								{
+									"type": "string",
+									"const": "null"
+								},
+								{
+									"type": "string",
+									"const": "empty"
+								}
+							],
+							"description": "What clears an optional key: null, or \"empty\" for null and \"\"."
+						},
+						"trim": {
+							"type": "boolean"
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["change", "from", "keys"],
+					"properties": {
+						"change": {
+							"type": "string",
+							"description": "A $reference to a record."
+						},
+						"from": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"keys": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							},
+							"minItems": 1,
+							"description": "The change keys that \"from\" gives; an absent one is kept."
+						},
+						"clear": {
+							"anyOf": [
+								{
+									"type": "string",
+									"const": "null"
+								},
+								{
+									"type": "string",
+									"const": "empty"
+								}
+							],
+							"description": "What clears an optional key: null, or \"empty\" for null and \"\"."
+						},
+						"trim": {
+							"type": "boolean"
 						},
 						"as": {
 							"type": "string",

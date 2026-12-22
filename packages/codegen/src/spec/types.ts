@@ -15,6 +15,8 @@ interface FieldModifiers {
 	readonly optional?: boolean;
 	/** A list of the type; `true` is an unbounded list. */
 	readonly list?: boolean | ListBounds;
+	/** The key also takes `null`, which clears it: only in the input of a use case, or a blueprint. */
+	readonly clearable?: boolean;
 }
 
 /** A field naming a type: a Std property (`email`) or a declaration (`Age`, `Address`, `User`). */
@@ -538,6 +540,17 @@ export type StepSpec =
 			readonly key: string;
 			readonly value: StepValueSpec;
 			readonly ifPresent?: boolean;
+			readonly clear?: "null" | "empty";
+			readonly trim?: boolean;
+			readonly as?: string;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			readonly change: string;
+			readonly from: StepValueSpec;
+			readonly keys: readonly string[];
+			readonly clear?: "null" | "empty";
+			readonly trim?: boolean;
 			readonly as?: string;
 			readonly when?: StepExpressionSpec;
 	  }

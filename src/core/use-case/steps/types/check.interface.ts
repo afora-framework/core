@@ -472,29 +472,68 @@ type InvokeStep<Step, Record, Scope> = [Record] extends [never]
 				]
 		: [Step, unknown];
 
+/** `Type`, and `null` too for a step with `clear`. */
+type OrCleared<Step, Type> = [Step] extends [{ readonly clear: string }]
+	? Type | null
+	: Type;
+
+/** A list of names, each of `Allowed`. */
+type CheckNames<Names, Allowed> = {
+	readonly [Index in keyof Names]: Names[Index] extends Allowed
+		? Names[Index]
+		: Allowed;
+};
+
+/** A `change` of the `keys` that `from` gives, each against its change method. */
+type ChangeFromStep<Step, Name, Record, Scope> = [
+	{
+		readonly [Key in keyof Step]: Key extends "keys"
+			? CheckNames<Step[Key], keyof ChangeOf<Record> & string>
+			: Key extends "from"
+				? StepValueCheck<
+						Step[Key],
+						{
+							readonly [Change in Name & keyof ChangeOf<Record>]?:
+								| OrCleared<Step, FirstParameter<ChangeOf<Record>[Change]>>
+								| undefined;
+						},
+						Scope
+					>
+				: Step[Key];
+	},
+	Record,
+];
+
 type ChangeStep<Step, Record, Scope> = [Record] extends [never]
 	? ValueStep<Step, "change", object, unknown, Scope>
-	: [Step] extends [{ readonly key: infer Name }]
-		? Name extends keyof ChangeOf<Record>
-			? ValueStep<
-					Step,
-					"value",
-					// With `ifPresent: true`, an absent value skips the change.
-					[Step] extends [{ readonly ifPresent: true }]
-						? FirstParameter<ChangeOf<Record>[Name]> | undefined
-						: FirstParameter<ChangeOf<Record>[Name]>,
-					Record,
-					Scope
-				>
-			: [
-					{
-						readonly [Key in keyof Step]: Key extends "key"
-							? keyof ChangeOf<Record> & string
-							: Step[Key];
-					},
-					Record,
-				]
-		: [Step, Record];
+	: [Step] extends [{ readonly keys: readonly (infer Name)[] }]
+		? ChangeFromStep<Step, Name, Record, Scope>
+		: ChangeKeyStep<Step, Record, Scope>;
+
+/** A `change` of one key. */
+type ChangeKeyStep<Step, Record, Scope> = [Step] extends [
+	{ readonly key: infer Name },
+]
+	? Name extends keyof ChangeOf<Record>
+		? ValueStep<
+				Step,
+				"value",
+				// With `ifPresent: true`, an absent value skips the change.
+				[Step] extends [{ readonly ifPresent: true }]
+					? OrCleared<Step, FirstParameter<ChangeOf<Record>[Name]>> | undefined
+					: OrCleared<Step, FirstParameter<ChangeOf<Record>[Name]>>,
+				Record,
+				Scope
+			>
+		: [
+				{
+					readonly [Key in keyof Step]: Key extends "key"
+						? keyof ChangeOf<Record> & string
+						: Step[Key];
+				},
+				Record,
+			]
+	: [Step, Record];
 
 /** `[what Step must be, what it gives to its as]`, read against `Scope`; with a `when`, what the condition finds to exist does. */
 type CheckStep<Step, Dependencies, Scope, Response> = [Step] extends [
