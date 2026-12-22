@@ -447,7 +447,7 @@ describe.skipIf(!endpoint)("declared indexes on DynamoDB Local", () => {
 		{ describe, it: test, expect },
 		async () =>
 			dynamoDbProvider({ table: await freshTable(), client: localClient }),
-		{ indexes: true },
+		{ indexes: true, patchUniqueKeys: false },
 	);
 
 	test("an index read gives what the partition read gives, in the order of the index (#260)", async () => {

@@ -113,7 +113,14 @@ const READING_STEPS = [
 	"try",
 ];
 /** The actions of a repository that write: one with none of them raises no event. */
-const WRITING_ACTIONS = ["create", "update", "delete", "restore", "increment"];
+const WRITING_ACTIONS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+	"patch",
+];
 /** The steps that cannot stop a use case by a rule of its own. */
 const CERTAIN_STEPS = ["find", "build", "change", "create", "update", "return"];
 
@@ -559,7 +566,10 @@ function certainEventsOf(
 	const changed = new Set<unknown>();
 	return steps.flatMap((step) => {
 		if (Object.hasOwn(step, "change")) {
-			if (step.ifPresent !== true) changed.add(step.change);
+			// A change of several keys may find none of them.
+			if (step.ifPresent !== true && step.keys === undefined) {
+				changed.add(step.change);
+			}
 			return [];
 		}
 		const cycle = Object.hasOwn(step, "create")

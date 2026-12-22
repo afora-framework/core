@@ -13,6 +13,7 @@ type DependencyField =
 	| "delete"
 	| "restore"
 	| "increment"
+	| "patch"
 	| "call"
 	| "service";
 

@@ -58,6 +58,7 @@ import {
 	DynamoDbLimitExceeded,
 	DynamoDbRetriesExhausted,
 } from "./exceptions";
+import { patchOver } from "./patch";
 
 export interface DynamoDbProviderOptions {
 	/** The name of the table: string keys `pk` (partition) and `sk` (sort). */
@@ -124,7 +125,7 @@ const DEFAULT_GSIS = ["gsi1", "gsi2", "gsi3", "gsi4", "gsi5"] as const;
 
 /**
  * The provider of `dynamoDbProvider`: it reads by cursor, honors expected
- * versions, increments atomically, leaves expired records out, keeps the
+ * versions, increments and patches atomically, leaves expired records out, keeps the
  * tenants of scoped repositories apart and numbers sequences. It has no
  * transactions: DynamoDB only writes up to 100 items at once, without reads
  * in between.
@@ -134,6 +135,7 @@ export type DynamoDbProvider = IRepositoryProvider & {
 		readonly keyset: true;
 		readonly versioning: true;
 		readonly atomic: true;
+		readonly patch: true;
 		readonly expiry: true;
 		readonly scopes: true;
 		/** Unique and increasing; a `create` that fails may leave a gap. */
@@ -896,15 +898,16 @@ export function dynamoDbProvider(
 	}
 
 	/**
-	 * Brings the GSI keys of an item an `increment` just changed up to date,
-	 * after the increment was applied: it must never reject, as the caller
-	 * would repeat an increment that is already stored. A conflict repeats
+	 * Brings the GSI keys of an item an `increment` or a `patch` just changed up to date,
+	 * after the write was applied: it must never reject, as the caller
+	 * would repeat a write that is already stored. A conflict repeats
 	 * the index write only, from a fresh read of the row; a row that is gone has
 	 * nothing left to repair (one soft-deleted or expired still holds its keys). Any other failure,
 	 * or conflicts that outlast the attempts, are told through the logger and
 	 * left for `app.migrate`, which writes the index keys again.
 	 */
-	async function syncIndexesAfterIncrement(
+	async function syncIndexesAfter(
+		operation: "increment" | "patch",
 		context: RepositoryContext,
 		id: string,
 		applied: EntityItem,
@@ -930,14 +933,14 @@ export function dynamoDbProvider(
 			}
 			try {
 				logger?.warn("dynamodb.indexes", {
-					operation: "increment",
+					operation,
 					repository: context.name,
 					error: reason instanceof Error ? reason.name : String(reason),
 					message: reason instanceof Error ? reason.message : undefined,
-					hint: "The increment was applied; the index keys of the item are stale. app.migrate repairs them.",
+					hint: `The ${operation} was applied; the index keys of the item are stale. app.migrate repairs them.`,
 				});
 			} catch {
-				// A logger that throws must not undo an applied increment.
+				// A logger that throws must not undo an applied write.
 			}
 			return;
 		}
@@ -1989,11 +1992,48 @@ export function dynamoDbProvider(
 			}
 		};
 
+	const patch = patchOver<EntityItem>({
+		db,
+		TableName,
+		attempts,
+		baseDelayMs,
+		sleep,
+		keyOf: entityKey,
+		assertMoved,
+		assertIndexable(context, set, id) {
+			for (const index of layoutOf(context)) {
+				if (index.orderBy !== undefined && isPresent(set[index.orderBy]))
+					indexSk(context, index, set, id);
+				const values = index.where.map((key) => set[key]);
+				if (values.every(isPresent)) indexPk(context, index, values);
+			}
+		},
+		getItem,
+		async moved(context, stored) {
+			const { scope } = context;
+			if (scope?.value !== undefined && stored.data[scope.key] !== scope.value)
+				return false;
+			if (
+				isPresent(stored.data.deletedAt) ||
+				isExpired(context, stored.data, undefined)
+			)
+				return false;
+			assertMarkers(context, stored);
+			if (!isLegacy(context, stored)) return false;
+			await replace(context, stored, stored.data, tenantEqual(context));
+			return true;
+		},
+		syncIndexes: (context, id, applied) =>
+			syncIndexesAfter("patch", context, id, applied),
+		exhausted,
+	});
+
 	return {
 		capabilities: Object.freeze({
 			keyset: true,
 			versioning: true,
 			atomic: true,
+			patch: true,
 			expiry: true,
 			scopes: true,
 			sequences: true,
@@ -2266,7 +2306,7 @@ export function dynamoDbProvider(
 							);
 							const applied = Attributes as EntityItem;
 							// Applied: nothing below may run this increment again.
-							await syncIndexesAfterIncrement(context, id, applied);
+							await syncIndexesAfter("increment", context, id, applied);
 							return applied.data;
 						} catch (error) {
 							const failure = writeFailureOf(error);
@@ -2324,6 +2364,8 @@ export function dynamoDbProvider(
 				return exhausted(context, "increment");
 			},
 		),
+
+		patch: logged("patch", patch),
 
 		async migrate(context?: RepositoryContext) {
 			// DynamoDB has no schema: items keep every key of their data

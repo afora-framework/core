@@ -127,7 +127,7 @@ export function assignedKeysOf(entityClass: unknown): readonly string[] {
  * Whether `key` of the entities of `Entity` is not changed by `set`: an
  * identity key, a sequence, or the key a sequence is counted by.
  */
-function isFixedKey(Entity: unknown, key: string): boolean {
+export function isFixedKey(Entity: unknown, key: string): boolean {
 	return identityKeysOf(Entity).includes(key) || isCountedKey(Entity, key);
 }
 

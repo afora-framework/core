@@ -15,6 +15,8 @@ export interface Planned {
 export interface PlanContext {
 	readonly steps: FactorySteps;
 	readonly opaque: WeakMap<object, string>;
+	/** What each clearable field takes besides `null`. */
+	readonly clearable: WeakMap<object, unknown>;
 }
 
 type Path = readonly (string | number)[];
@@ -611,6 +613,11 @@ export function plan(
 	path: Path,
 	context: PlanContext,
 ): Planned {
+	const cleared = context.clearable.get(field as object);
+	if (cleared !== undefined) {
+		const { node, type } = plan(cleared, path, context);
+		return { node: { ...node, clearable: true }, type: `null | ${type}` };
+	}
 	const planned = planOf(field, path, context);
 	// An optional field gives `undefined` for `undefined`, alone or as an item.
 	return planned.node.optional

@@ -789,7 +789,10 @@ function certainEventsOf(useCase: Decl, scope: Scope): ReadonlySet<string> {
 	const changed = new Set<unknown>();
 	for (const step of steps) {
 		if (Object.hasOwn(step, "change")) {
-			if (step.ifPresent !== true) changed.add(step.change);
+			// A change of several keys may find none of them.
+			if (step.ifPresent !== true && step.keys === undefined) {
+				changed.add(step.change);
+			}
 			continue;
 		}
 		const cycle = Object.hasOwn(step, "create")

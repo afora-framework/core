@@ -3,6 +3,7 @@ import { isBlueprintList } from "../../blueprint/list";
 import { isRecordClass, recordFieldOf } from "../../blueprint/record-field";
 import type {
 	AnyBlueprint,
+	AnyRecordClass,
 	BlueprintVariants,
 } from "../../blueprint/types/blueprint.interface";
 import {
@@ -23,11 +24,13 @@ import { isService } from "../service";
 import type { AccessDeclaration } from "../types/access.interface";
 import type { AnyExceptionClass } from "../use-case";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./attempts";
+import { changeShapeOf, changesFrom, checkChangeKeys } from "./change";
 import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
 import { isStepOf } from "./kind";
 import type { StepPosition } from "./list";
 import { lockRefusal, locksInArgs } from "./locks";
 import { listsOf } from "./nested";
+import { checkPatchStep, PATCH_SHAPE } from "./patch";
 import {
 	isComputedValue,
 	isLiteralEscape,
@@ -56,6 +59,7 @@ const CALLING = new Set<string>([
 	"delete",
 	"restore",
 	"increment",
+	"patch",
 	"call",
 	"service",
 	"run",
@@ -63,6 +67,7 @@ const CALLING = new Set<string>([
 
 /** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING` `catch` and `retry`. */
 const SHAPES = {
+	patch: PATCH_SHAPE,
 	find: { required: ["find"], optional: ["args", "lock", "as"] },
 	ensure: {
 		required: ["ensure", "value", "error"],
@@ -71,7 +76,7 @@ const SHAPES = {
 	build: { required: ["build", "values", "as"], optional: [] },
 	change: {
 		required: ["change", "key", "value"],
-		optional: ["ifPresent", "as"],
+		optional: ["ifPresent", "clear", "trim", "as"],
 	},
 	invoke: { required: ["invoke", "method"], optional: ["args", "as"] },
 	create: { required: ["create", "value"], optional: ["as"] },
@@ -152,6 +157,7 @@ const WRITE_ACTIONS = new Set([
 	"delete",
 	"restore",
 	"increment",
+	"patch",
 ]);
 
 /** The keys of an entry of the `catch` of a `try`. */
@@ -889,7 +895,11 @@ export function validateSteps(
 			}
 			const kind = kinds[0] as StepKind;
 			const byExpression = kind === "ensure" && isPlain(record.ensure);
-			const shape = (byExpression ? ENSURE_EXPRESSION : SHAPES[kind]) as {
+			const shape = (
+				byExpression
+					? ENSURE_EXPRESSION
+					: (changeShapeOf(record) ?? SHAPES[kind])
+			) as {
 				readonly required: readonly string[];
 				readonly optional: readonly string[];
 			};
@@ -1029,33 +1039,18 @@ export function validateSteps(
 				}
 				case "change": {
 					checkTarget(at, record.change, "change");
-					if (typeof record.key !== "string" || record.key === "") {
-						fail(at, "invalid_step", "change.key must be a string.");
-					}
-					if (
-						record.ifPresent !== undefined &&
-						typeof record.ifPresent !== "boolean"
-					) {
-						fail(at, "invalid_step", "change.ifPresent must be a boolean.");
-					}
 					const reference = parseReference(record.change as string);
 					const known =
 						reference && reference.path.length === 0
 							? bound.get(reference.root)?.record
 							: undefined;
-					if (known) {
-						const keys =
-							(known as { options?: { change?: readonly string[] } }).options
-								?.change ?? [];
-						if (!keys.includes(record.key as string)) {
-							fail(
-								at,
-								"invalid_change_key",
-								`"${String(record.key)}" is not a change key of ${(known as { name: string }).name}.`,
-							);
-						}
-					}
-					checkValue(at, record.value, "value");
+					checkChangeKeys(
+						record,
+						known as AnyRecordClass | undefined,
+						(code, reason) => fail(at, code, reason),
+					);
+					const source = changesFrom(record) ? "from" : "value";
+					checkValue(at, record[source], source);
 					knownRecord = known;
 					break;
 				}
@@ -1095,6 +1090,20 @@ export function validateSteps(
 						);
 					}
 					checkValue(at, create, "create");
+					break;
+				}
+				case "patch": {
+					repositoryOf(at, record.patch, kind);
+					checkPatchStep(
+						record,
+						useCaseDependency(record.patch),
+						(code, reason, path) => fail(at, code, reason, path),
+					);
+					checkValue(at, record.id, "id");
+					checkValue(at, record.set, "set");
+					if (record.where !== undefined) {
+						checkValue(at, record.where, "where");
+					}
 					break;
 				}
 				case "call": {

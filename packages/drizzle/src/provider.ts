@@ -47,6 +47,7 @@ import {
 	openNested,
 	runNested,
 } from "./open-nested";
+import { absentConditionsOf, patchChangesOf } from "./patch";
 import { scopeOfTable } from "./scope-registry";
 import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
 
@@ -162,9 +163,9 @@ const expiryKeyOf = (context: RepositoryContext): string | undefined =>
 
 /**
  * The provider of `drizzleProvider`: it runs transactions, reads by cursor,
- * honors expected versions, increments atomically, leaves expired records
- * out, gives the ids the database assigns (`Serial`), numbers sequences and
- * holds a row for a read with `lock`.
+ * honors expected versions, increments and patches atomically, leaves expired
+ * records out, gives the ids the database assigns (`Serial`), numbers sequences
+ * and holds a row for a read with `lock`.
  */
 export type DrizzleProvider = IRepositoryProvider & {
 	readonly capabilities: {
@@ -172,6 +173,7 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly keyset: true;
 		readonly versioning: true;
 		readonly atomic: true;
+		readonly patch: true;
 		readonly expiry: true;
 		readonly generatedIds: true;
 		readonly scopes: true;
@@ -187,6 +189,7 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 		keyset: true,
 		versioning: true,
 		atomic: true,
+		patch: true,
 		expiry: true,
 		generatedIds: true,
 		scopes: true,
@@ -1252,6 +1255,42 @@ function providerOver(
 					});
 				}
 				return dataFromRow(stored);
+			}),
+		patch: (context, id, set, options = {}) =>
+			guarded(context, "patch", async () => {
+				const mapping = mappingOf(settings, context);
+				const { name, scope } = context;
+				const table = { ...mapping, name, toColumn, invalid };
+				const idColumn = columnOf(mapping, "id");
+				const changes = patchChangesOf(table, set, options);
+				// One condition, in the statement that writes: nothing is read first.
+				const matches = and(
+					eq(idColumn, id),
+					whereOf(mapping, context, { where: options.where, now: options.now }),
+					...absentConditionsOf(table, options),
+					scope?.value === undefined
+						? undefined
+						: exactly(mapping, columnOf(mapping, scope.key), scope.value),
+				);
+				if (context.unique.some((key) => !isMissing(set[key]))) {
+					// A unique key, for a table with no unique index of it.
+					const [found] = await exec
+						.select({ id: idColumn })
+						.from(mapping.table)
+						.where(matches)
+						.limit(1);
+					if (!found) return undefined;
+					const own = scope === undefined ? {} : { [scope.key]: scope.value };
+					await assertUnique(context, mapping, { ...own, ...set, id }, true);
+				}
+				const [stored] = (await write(context, mapping, () =>
+					exec
+						.update(mapping.table)
+						.set(changes)
+						.where(matches)
+						.returning(mapping.selection),
+				)) as Record<string, unknown>[];
+				return stored === undefined ? undefined : dataFromRow(stored);
 			}),
 		remove: (context, id, options = {}) =>
 			guarded(context, "remove", async () => {

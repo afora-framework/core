@@ -129,6 +129,7 @@ export type {
 	ProviderIncrementOptions,
 	ProviderKeyset,
 	ProviderMigrationResult,
+	ProviderPatchOptions,
 	ProviderRemoveOptions,
 	ProviderUpdateOptions,
 	RepositoryContext,
