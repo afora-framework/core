@@ -35,6 +35,30 @@ const Base = blueprintPluginOf("base", {
 	nickname: Nickname,
 });
 
+test("the value has each key with the modifiers of its schema", () => {
+	const Modified = blueprintBuilderOf()(() => ({
+		plain: Name,
+		optional: Nickname,
+		readonly: propertyOf({
+			name: "readonly",
+			schema: Type.Readonly(Type.String()),
+		}),
+		both: propertyOf({
+			name: "both",
+			schema: Type.Readonly(Type.Optional(Type.String())),
+		}),
+	}));
+	expectTypeOf<
+		BlueprintValue<(typeof Modified)["properties"]>
+	>().toEqualTypeOf<{
+		plain: string;
+		optional?: string;
+		readonly readonly: string;
+		readonly both?: string;
+	}>();
+	expect(Object.keys(Modified.properties)).toHaveLength(4);
+});
+
 test("passes the properties of every plugin to the definition", () => {
 	blueprintOf([Base, Timestamps], ({ optional: _, list: __, ...ctx }) => {
 		const fields: Record<string, unknown> = Object.fromEntries(
