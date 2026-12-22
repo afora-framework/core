@@ -12,6 +12,7 @@ import {
 	specWarnings,
 	validateSpec,
 } from "../src";
+import { everyStepOf } from "../src/nested-steps";
 import { makeProject, removeProject, run } from "./project";
 
 /** Entries with a status and versions, over `steps`. */
@@ -628,4 +629,27 @@ describe("catch and retry in afora.json", () => {
 			"coreExceptions.UseCaseEntityConflict",
 		);
 	});
+});
+
+test("the validator follows lists of steps no deeper than they may nest", () => {
+	const nested = (levels: number) => {
+		let steps: unknown[] = [{ return: "$input" }];
+		for (let level = 0; level < levels; level++) {
+			steps = [{ cases: "$input.a", present: steps }];
+		}
+		return { steps };
+	};
+	expect(everyStepOf(nested(5))).toHaveLength(6);
+	expect(everyStepOf(nested(50_000)).length).toBeLessThan(30);
+	const issues = validateSpec({
+		version: 1,
+		blueprints: { In: { fields: { a: "string?" } } },
+		useCases: {
+			Deep: { input: "In", response: "In", implementation: nested(500) },
+		},
+	} as never);
+	expect(issues.map(({ code }) => code)).toEqual([
+		"invalid_step",
+		"missing_return",
+	]);
 });
