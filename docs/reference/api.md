@@ -3544,13 +3544,14 @@ When a record was last updated; absent until it is.
 A URL of up to 2048 characters, trimmed, of any protocol but `javascript:`,
 `data:`, `vbscript:` and `file:` (in any case, however written).
 `Url.with({ protocols: ["https:", "mailto:"] })` accepts only the
-protocols it lists, instead.
+protocols it lists, instead, and `Url.with({ hosts: "public" })` rejects
+the hosts that are written as not public.
 
 ### UrlOptions
 
 *type* · tier: stable · `import type { UrlOptions } from "@afora/core"`
 
-What `Url.with` takes: the options of any string property, and `protocols`.
+What `Url.with` takes: the options of any string property, `protocols` and `hosts`.
 
 ### UseCaseAlreadyExecuted
 

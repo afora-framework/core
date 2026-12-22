@@ -32,9 +32,10 @@ if (!existsSync(dist))
  * Gzipped bytes the entry may weigh: the limit of `afora-blueprint` in
  * `bench/guard.limits.ts`; this bundle of `dist/` measured 57.7 kB (December
  * 2026), the bench one of `src/` 57.4 kB. Since `Property.with` brings a demo
- * value within its new constraints (#381) it measures 58.9 kB.
+ * value within its new constraints (#381) and `Url` checks public hosts (#275)
+ * it measures 59.8 kB.
  */
-const LIMIT = 59_500;
+const LIMIT = 60_500;
 
 /**
  * Minified bytes of TypeBox's URI and IDNA formats, which its format
@@ -116,7 +117,7 @@ const built = await bundle(ENTRY);
 const application = await bundle(APPLICATION);
 const steps = await bundle(STEPS);
 
-test("blueprintOf with ctx.string bundles under 59.5 kB gzipped (#235)", () => {
+test("blueprintOf with ctx.string bundles under 60.5 kB gzipped (#235)", () => {
 	console.log(`blueprintOf entry: ${built.gzip} B gzipped`);
 	expect(built.gzip).toBeLessThan(LIMIT);
 });
