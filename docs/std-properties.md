@@ -43,7 +43,7 @@ Every property first checks the type of the value (a string where a string is ex
 `Url.with({ hosts: "public" })` is for a URL the server will fetch, such as the target of a webhook or an image to import. It rejects, with the issue code `private_host`:
 
 - a name with no dot, once its trailing dots are gone (`localhost`, `intranet`, `metadata`);
-- a name under `.localhost`, `.local`, `.internal`, `.home.arpa` or `.service.arpa`, which are reserved for private or local use (`home.arpa` and `service.arpa` themselves too);
+- a name under `.localhost`, `.localdomain`, `.local`, `.internal`, `.home.arpa` or `.service.arpa`, which are kept for private or local use (`home.arpa` and `service.arpa` themselves too);
 - IPv4 addresses that are loopback (`127.0.0.0/8`), private (`10/8`, `172.16/12`, `192.168/16`), link-local (`169.254/16`, where clouds serve instance metadata), shared (`100.64/10`), "this network" (`0.0.0.0/8`), multicast, reserved, benchmarking or documentation;
 - IPv6 addresses outside global unicast (loopback, link-local, unique-local and multicast among them), protocol assignments such as Teredo and documentation ranges;
 - an IPv6 address that carries one of those IPv4 addresses (mapped, translated, NAT64, 6to4, ISATAP);
