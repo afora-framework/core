@@ -479,22 +479,24 @@ describe("spec-issue-codes agrees with the validator", () => {
 		expect(listed).toEqual([
 			"invalid_args",
 			"invalid_comparison",
+			"invalid_result",
 			"invalid_target",
 		]);
 		expect(runtime).toContain("`InvalidUseCaseStep`");
 		const run = await doc("src/core/use-case/steps/actions.ts");
 		for (const code of listed) expect(run).toContain(`"${code}"`);
 		// invalid_args is also a spec issue (a run whose args and params differ
-		// in count): the page says so, and only the other two are runtime only.
+		// in count): the page says so, and only the others are runtime only.
 		const never = runtime
 			.split(/(?<=\.)\s/)
 			.find((sentence) => sentence.includes("never come back"));
 		expect(never).toBe(
-			"`invalid_comparison` and `invalid_target` never come back from `afora_spec_validate`.",
+			"`invalid_comparison`, `invalid_result` and `invalid_target` never come back from `afora_spec_validate`.",
 		);
 		const validator = await doc("packages/codegen/src/use-case.ts");
 		expect(validator).toContain('"invalid_args"');
 		expect(validator).not.toContain('"invalid_comparison"');
+		expect(validator).not.toContain('"invalid_result"');
 		expect(validator).not.toContain('"invalid_target"');
 		const issues = section(await CODES, "Steps");
 		expect(issues).toMatch(/^\| `invalid_args` /m);

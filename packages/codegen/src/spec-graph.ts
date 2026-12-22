@@ -208,8 +208,15 @@ function usesOfUseCase(decl: Decl, scope: Scope): string[] {
 			...core(step.error),
 			...Object.values(isObject(step.catch) ? step.catch : {}).flatMap(core),
 			...usesOfFields(fieldsInPlace(step.params)),
+			...usesOfFields(returnsOf(step)),
 		]),
 	];
+}
+
+/** The field of the `returns` of a `run` step, if it declares one. */
+function returnsOf({ returns }: Json): Readonly<Record<string, Field>> {
+	const field = returns === undefined ? null : parseField(returns, [], []);
+	return field ? { returns: field } : {};
 }
 
 /** What a declaration takes of the catalog. */
@@ -320,6 +327,7 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 				...stepsOf(own).flatMap((step) => [
 					...strings(step.enqueue).map(jobDependencyOf),
 					...typesOf(step.params),
+					...typesIn(returnsOf(step)),
 					...viewsInReturn(step.return, scope),
 				]),
 				...(own.idempotent === true ? ["idempotency"] : []),

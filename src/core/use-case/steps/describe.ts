@@ -1,4 +1,7 @@
-import type { FieldsDescription } from "../../application/types/application.interface";
+import type {
+	FieldDescription,
+	FieldsDescription,
+} from "../../application/types/application.interface";
 import type { AnyView } from "../../view/types/view.interface";
 import { listsOf } from "./nested";
 import { isPlain } from "./references";
@@ -18,6 +21,8 @@ export interface StepNames {
 	readonly view: (view: AnyView) => string;
 	/** The fields of the `params` blueprint of a `run`. */
 	readonly params: (blueprint: unknown) => FieldsDescription;
+	/** The field the `returns` of a `run` is. */
+	readonly returns: (field: unknown) => FieldDescription;
 }
 
 /** A copy of JSON data, so that nothing in the descriptor is shared with the declaration. */
@@ -34,7 +39,7 @@ function cloneData<Value>(value: Value): Value {
 /**
  * The steps as `describe()` gives them: the same data, with the classes of
  * `build`, `ensure.error` and `catch` by name, the function of `run` as `opaque` and
- * its `params` by their fields.
+ * its `params` and `returns` by their fields.
  */
 export function describeSteps(
 	steps: readonly Readonly<Record<string, unknown>>[],
@@ -59,6 +64,9 @@ export function describeSteps(
 		if (Object.hasOwn(step, "run")) {
 			copy.fn = { kind: "opaque" };
 			if (step.params !== undefined) copy.params = names.params(step.params);
+			if (step.returns !== undefined) {
+				copy.returns = names.returns(step.returns);
+			}
 		}
 		for (const [path, nested] of listsOf(step)) {
 			let holder = copy as Record<string | number, unknown>;

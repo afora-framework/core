@@ -1359,6 +1359,7 @@ const stepDefinition = Type.Union(
 				fn: ImportRef,
 				args: StepArgs,
 				params: Type.Optional(BlueprintRef),
+				returns: Type.Optional(Type.Ref("#/$defs/Field")),
 				as: StepAs,
 				catch: StepCatch,
 				retry: StepRetry,

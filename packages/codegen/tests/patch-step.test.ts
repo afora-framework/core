@@ -138,7 +138,7 @@ describe("patch in afora.json", () => {
 		expect(issues({ set: {} })).toEqual([`invalid_step@${at("set")}`]);
 		expect(issues({ set: "$input" })).toEqual([`invalid_step@${at("set")}`]);
 		expect(issues({ set: { note: "$input.nope" } })).toEqual([
-			`unknown_key@${at("set")}`,
+			`unknown_key@${at("set/note")}`,
 		]);
 		expect(issues({ where: { nope: 1 } })).toEqual([
 			`unknown_key@${at("where/nope")}`,

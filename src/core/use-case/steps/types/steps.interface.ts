@@ -1,7 +1,11 @@
-import type { FieldsDescription } from "../../../application/types/application.interface";
+import type {
+	FieldDescription,
+	FieldsDescription,
+} from "../../../application/types/application.interface";
 import type {
 	AnyBlueprint,
 	AnyRecordClass,
+	BlueprintField,
 } from "../../../blueprint/types/blueprint.interface";
 import type { AnyRepository } from "../../../repository/types/repository.interface";
 import type { AnyView } from "../../../view/types/view.interface";
@@ -398,6 +402,11 @@ export type UseCaseStep<
 			 * at its position; `fn` gets the values as the keys handled them.
 			 */
 			readonly params?: AnyBlueprint;
+			/**
+			 * The field the result is, as in a blueprint: a property, a blueprint,
+			 * a record or a list. `as` gets the value as it handled it.
+			 */
+			readonly returns?: BlueprintField;
 			readonly as?: string;
 			readonly catch?: StepCatch;
 			readonly retry?: StepRetry;
@@ -602,6 +611,7 @@ export type UseCaseStepDescription =
 			readonly fn: { readonly kind: "opaque" };
 			readonly args?: StepArgs;
 			readonly params?: FieldsDescription;
+			readonly returns?: FieldDescription;
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;
 			readonly retry?: StepRetry;

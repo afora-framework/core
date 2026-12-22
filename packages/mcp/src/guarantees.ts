@@ -98,6 +98,7 @@ const VALUES: ReadonlySet<string> = new Set([
 	"params",
 	"retry",
 	"return",
+	"returns",
 	"set",
 	"value",
 	"values",

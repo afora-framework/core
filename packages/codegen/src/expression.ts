@@ -19,6 +19,8 @@ type ExpressionPath = readonly (string | number)[];
 interface ExpressionVisitor {
 	/** A well-formed reference, to be checked against what is in scope. */
 	readonly reference: (text: string, path: ExpressionPath) => void;
+	/** Every operand of a list. */
+	readonly operand?: (value: unknown, path: ExpressionPath) => void;
 	readonly issue: (
 		code: "invalid_expression" | "invalid_reference",
 		reason: string,
@@ -146,6 +148,7 @@ export function checkExpression(
 		for (const [index, item] of list.entries()) {
 			if (size > maxSize) return;
 			operand(item, [...path, index], depth);
+			visitor.operand?.(item, [...path, index]);
 		}
 	};
 

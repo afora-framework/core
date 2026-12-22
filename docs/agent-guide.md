@@ -15,7 +15,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   "blueprints":   { "Address": { "fields": { "street": "string", "zip": "string" } } },
   "records":      { "Money": { "fields": { "amount": "number", "currency": "string" } } },
   "entities":     { "User": { "fields": { "name": "text", "email": "email", "password": "password",
-                                          "age": "Age?", "address": "Address", "tags": "string[]" },
+                                          "age": "Age?", "address": "Address?", "tags": "string[]" },
                               "unique": ["email"], "change": ["name"] },
                     "Post": { "fields": { "title": "text", "status": "Status",
                                           "author": "User", "coauthors": "User[]" } } },
@@ -116,7 +116,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
         { "find": "users.findByEmail", "args": ["$input.email"], "as": "existing" },
         { "ensure": "absent", "value": "$existing", "error": "UserAlreadyExists" },
         { "run": "hashPassword", "fn": { "import": "../hash#hashPassword" }, "args": ["$input.plainPassword"], "params": { "fields": { "plain": "string" } }, "as": "hash" },
-        { "build": "User", "values": { "name": "$input.name", "email": "$input.email", "password": "$hash" }, "as": "user" },
+        { "build": "User", "values": { "name": "$input.name", "email": "$input.email", "password": "$hash", "tags": [] }, "as": "user" },
         { "create": "users", "value": "$user", "as": "saved" },
         { "return": { "user": "$saved" } }
       ] }
@@ -148,7 +148,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   `create` / `update` / `delete` / `restore` (repository key, `value`), experimental `increment` (repository key, `id`, `by` `{ "used": 1 }`,
   optional `create` with the values when the id holds none; atomic, so a quota is `increment` + `ensure atMost` on its `as`),
   experimental `patch` (repository key, `id`, `set`, `where?`; bind it with `as` and check it `"exists"`), `call` (use case key, `input`) and `run` (a unique name, `fn` is
-  `{ "import": "../x.ts#fn" }`, `args`; the function gets (...args, { context })). `as` binds the result.
+  `{ "import": "../x.ts#fn" }`, `args` with `params`; the function gets (...args, { context }); `returns`, a field, types and checks its result). `as` binds the result.
 - Experimental: `find` takes `include`, the children to load with each entity, by repository dependency whose `parents` name the repository read:
   `{ "find": "projects.findById", "args": ["$input.id"], "include": { "languages": { "limit": 20 }, "versions": { "count": true } }, "as": "project" }`, then
   `$project.entity.name`, `$project.languages`. One query each, `limit` per entity; also `where`, `orderBy`, `by`. Not over `dynamodb`.

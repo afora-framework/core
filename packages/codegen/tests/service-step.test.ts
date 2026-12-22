@@ -196,7 +196,7 @@ describe("the service step in afora.json", () => {
 			"unknown_dependency@2/service",
 			"invalid_step@3/service",
 			"invalid_step@4/service",
-			"unbound_reference@5/args",
+			"unbound_reference@5/args/0",
 			"invalid_step@6/input",
 			"unknown_exception@7/catch/TypeError",
 		]);
