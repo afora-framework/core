@@ -1393,3 +1393,189 @@ describe("ensure with an ordering kind", () => {
 		).toBe(2);
 	}, 120_000);
 });
+
+describe("find query option validation (#459)", () => {
+	const specWith = (
+		action: string,
+		args: unknown[],
+		actions = ["count", "findMany", "exists", "findCursor", "create"],
+	): Spec => ({
+		version: 1,
+		name: "tickets-query",
+		output: { dir: "src/domain" },
+		provider: "inMemory",
+		entities: {
+			Ticket: { fields: { eventId: "string", holder: "text" } },
+		},
+		repositories: {
+			Tickets: { entity: "Ticket", actions },
+		},
+		useCases: {
+			Check: {
+				input: { fields: { eventId: "string" } },
+				response: { fields: { ok: "boolean" } },
+				dependencies: { tickets: "Tickets" },
+				implementation: {
+					steps: [
+						{ find: `tickets.${action}`, args, as: "found" },
+						{ return: { ok: true } },
+					],
+				},
+			},
+		},
+	});
+
+	test("refuses an entity field passed without where and suggests where", () => {
+		const issues = validateSpec(
+			specWith("count", [{ eventId: "$input.eventId" }]),
+		);
+		expect(issues).toHaveLength(1);
+		expect(issues[0]).toMatchObject({
+			path: [
+				"useCases",
+				"Check",
+				"implementation",
+				"steps",
+				0,
+				"args",
+				0,
+				"eventId",
+			],
+			code: "unknown_query_option",
+			suggestion: "where",
+		});
+	});
+
+	test("refuses unknown query options, bad where keys, and invalid option values", () => {
+		expect(validateSpec(specWith("count", [{ wher: {} }]))[0]).toMatchObject({
+			code: "unknown_query_option",
+			suggestion: "where",
+		});
+		expect(
+			validateSpec(specWith("findCursor", [{ offset: 1 }]))[0],
+		).toMatchObject({
+			code: "unknown_query_option",
+		});
+		expect(
+			validateSpec(specWith("count", [{ where: { missing: "x" } }]))[0],
+		).toMatchObject({
+			path: [
+				"useCases",
+				"Check",
+				"implementation",
+				"steps",
+				0,
+				"args",
+				0,
+				"where",
+				"missing",
+			],
+			code: "unknown_key",
+		});
+		expect(validateSpec(specWith("count", [{ limit: -1 }]))[0]).toMatchObject({
+			code: "invalid_args",
+		});
+		expect(
+			validateSpec(specWith("findCursor", [{ limit: 0 }]))[0],
+		).toMatchObject({
+			code: "invalid_args",
+		});
+		expect(
+			validateSpec(specWith("count", [{ withDeleted: "yes" }]))[0],
+		).toMatchObject({
+			code: "invalid_args",
+		});
+		expect(
+			validateSpec(
+				specWith("findMany", [
+					{ orderBy: [{ key: "eventId", direction: "up" }] },
+				]),
+			)[0],
+		).toMatchObject({
+			code: "invalid_args",
+		});
+		expect(
+			validateSpec(specWith("count", [{ where: { eventId: "e1" } }, {}]))[0],
+		).toMatchObject({
+			code: "invalid_args",
+		});
+		expect(validateSpec(specWith("count", ["$input"]))).toEqual([]);
+		expect(
+			validateSpec(
+				specWith("findMany", [
+					{
+						where: { eventId: "$input.eventId" },
+						orderBy: [{ key: "eventId", direction: "asc" }],
+						limit: 10,
+						offset: 0,
+						withDeleted: false,
+						withExpired: false,
+					},
+				]),
+			),
+		).toEqual([]);
+	});
+
+	test("generated code for validated count, findMany and exists steps never throws InvalidRepositoryQuery", async () => {
+		const spec: Spec = {
+			version: 1,
+			name: "tickets-query-gen",
+			output: { dir: "src/domain" },
+			provider: "inMemory",
+			entities: {
+				Ticket: { fields: { eventId: "string", holder: "text" } },
+			},
+			repositories: {
+				Tickets: {
+					entity: "Ticket",
+					actions: ["count", "findMany", "exists", "create"],
+				},
+			},
+			useCases: {
+				Summary: {
+					input: { fields: { eventId: "string" } },
+					response: {
+						fields: {
+							total: "integer",
+							any: "boolean",
+							items: "Ticket[]",
+						},
+					},
+					dependencies: { tickets: "Tickets" },
+					implementation: {
+						steps: [
+							{
+								find: "tickets.count",
+								args: [{ where: { eventId: "$input.eventId" } }],
+								as: "total",
+							},
+							{
+								find: "tickets.exists",
+								args: [{ where: { eventId: "$input.eventId" } }],
+								as: "any",
+							},
+							{
+								find: "tickets.findMany",
+								args: [
+									{
+										where: { eventId: "$input.eventId" },
+										orderBy: [{ key: "holder", direction: "asc" }],
+										limit: 10,
+										offset: 0,
+									},
+								],
+								as: "items",
+							},
+							{ return: { total: "$total", any: "$any", items: "$items" } },
+						],
+					},
+				},
+			},
+		};
+		expect(validateSpec(spec)).toEqual([]);
+		const { domain } = await build(spec, {});
+		const { App } = domain;
+		const summary = await new App.useCases.Summary({ eventId: "e1" }).execute();
+		expect(summary).toEqual({ total: 0, any: false, items: [] });
+	}, 120_000);
+});

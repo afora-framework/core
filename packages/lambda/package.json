@@ -1,6 +1,6 @@
 {
 	"name": "@afora/lambda",
-	"version": "27.1.0-rc.1",
+	"version": "27.1.0-rc.2",
 	"description": "Runs an afora application on AWS Lambda: one handler for API Gateway (REST and HTTP APIs), function URLs and Application Load Balancers over any fetch-style app, with the start once per cold start.",
 	"keywords": [
 		"afora",
@@ -56,7 +56,7 @@
 		"typebox": "^1.4.3"
 	},
 	"peerDependencies": {
-		"@afora/core": ">=27.1.0-rc.1",
+		"@afora/core": ">=27.1.0-rc.2",
 		"typebox": "^1"
 	}
 }

@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { outputOf, StdStages } from "@afora/core";
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	outputOf,
+	RepositoryEntityNotFound,
+	repositoryOf,
+	StdStages,
+	useCaseOf,
+} from "@afora/core";
 import { PROBLEM_MEDIA_TYPE, stageDescriptionOf } from "@afora/core/adapters";
 import { type SpecData, Validator } from "@seriousme/openapi-schema-validator";
 import type { Hono } from "hono";
@@ -316,5 +326,40 @@ describe("hono sink", () => {
 		});
 		expect(Object.keys(HonoStages.stages)).toEqual(["hono"]);
 		expect(Object.keys(StdStages.stages)).not.toContain("hono");
+	});
+
+	test("ensure with RepositoryEntityNotFound answers 404 problem+json (#460)", async () => {
+		class Item extends entityOf(blueprintOf((ctx) => ({ name: ctx.string }))) {}
+		const Items = repositoryOf({
+			entity: Item,
+			provider: inMemoryProvider(),
+			actions: ["findById"],
+		});
+		class GetItem extends useCaseOf({
+			name: "GetItem",
+			blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
+			response: blueprintOf(() => ({ item: Item })),
+			dependencies: { items: Items },
+			errors: [RepositoryEntityNotFound],
+			steps: [
+				{ find: "items.findById", args: ["$input.id"], as: "item" },
+				{ ensure: "exists", value: "$item", error: RepositoryEntityNotFound },
+				{ return: { item: "$item" } },
+			],
+		}) {}
+		const ItemsCommand = commandOf({
+			name: "Items",
+			useCases: { get: GetItem },
+		});
+		const app = outputOf({
+			name: "ItemsApi",
+			commands: [ItemsCommand],
+			pipe: [hono()],
+		}).build() as Hono;
+		const response = await post(app, "/items/get", { id: "missing" });
+		expect(response.status).toBe(404);
+		expect(response.headers.get("content-type")).toContain(PROBLEM_MEDIA_TYPE);
+		const body = (await response.json()) as { status: number; title?: string };
+		expect(body.status).toBe(404);
 	});
 });
