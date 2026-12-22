@@ -213,9 +213,9 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   limit, a balance) is not safe under concurrent calls unless the command that holds it sets `transaction: true` (the flag is per command:
   set it on each command that holds the use case), and even then only as far as the provider isolates: in memory and synchronous SQLite
   (`bun:sqlite`, `better-sqlite3`) run transactions one at a time, so the read and the write cannot interleave; Postgres and MySQL (Drizzle)
-  run them at the database's default isolation, which lets two calls read the same count, so there the race must hit a unique key (one row
-  per seat) or the use case goes in code; an asynchronous SQLite driver (libsql) goes through the driver's `db.transaction`, which the
-  provider does not run one at a time, so hold a limit there as on Postgres and MySQL; DynamoDB has no transactions and refuses the flag.
+  run them at the database's default isolation, which lets two calls read the same count, so there the `find` of the row the
+  limit belongs to takes `"lock": true` (Postgres, on a `findBy<Key>`), or the race must hit a unique key (one row per seat); an asynchronous SQLite driver (libsql) goes through the driver's `db.transaction`, which the
+  provider does not run one at a time, so hold a limit there with a unique key; DynamoDB has no transactions and refuses the flag.
   The validator warns about it: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`,
   and not an `equals`/`notEquals` owner check against `$context`; a limit from `$context` counts) and then writes, itself or through a `call`, held by a command without `transaction: true`, comes back in `warnings` beside `issues`
   (`read_then_write_without_transaction`, path `commands.<Name>.useCases.<op>`); `valid` stays true and the spec is written. `events` is `"after-commit"` (default), `"manual"`, a policy of the catalog or `{ "import": "./events.ts#dispatch" }` (a handler);
@@ -320,7 +320,7 @@ reference, and the rule round-trips as data. Use steps when the rule reads as "f
   errors, route and access; only `execute` is hand-written. A class that declares another of these than the spec is refused when the application loads.
 
 - A rule that **reads and then writes** on what it read (a count against a limit, stock against an order): steps or code, the command that
-  holds it sets `transaction: true`, and on Postgres or MySQL a unique key or code holds the limit (see `commands` above).
+  holds it sets `transaction: true`, and on Postgres the `find` of the parent row takes `"lock": true` (on MySQL a unique key holds the limit) (see `commands` above).
 
 Do not bend a rule into steps with flags and `ensure` tricks to avoid code: an `import` use case is the supported way out, not a failure.
 With `import`, `afora_generate` writes `export abstract class <Name>Base extends useCaseOf({...})` in `<kebab-name>.use-case.ts`

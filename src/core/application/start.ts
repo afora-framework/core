@@ -9,6 +9,7 @@ import {
 import type { LogSettings } from "../logger/logger";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import { Kind } from "../symbols/kind";
+import type { StepLock } from "../use-case/steps/locks";
 import {
 	ApplicationNotStarted,
 	InvalidApplicationDeclaration,
@@ -236,6 +237,8 @@ export function deferredProvider(
 		get: () => state.provider?.journal,
 		enumerable: true,
 	});
+	// What it can do is known on start.
+	Object.defineProperty(proxy, Kind, { value: "provider-deferred" });
 	Object.freeze(proxy);
 	deferred.set(proxy, state);
 	return proxy as unknown as IRepositoryProvider;
@@ -333,6 +336,27 @@ export function checkTransactions(
 			},
 		});
 	}
+}
+
+/**
+ * Throws `InvalidApplicationDeclaration` when `provider` does not hold a row
+ * until its transaction ends (`capabilities.locks`) and some of `finds`, the
+ * steps over it with `lock`, need it.
+ * @internal
+ */
+export function checkLocks(
+	source: string,
+	provider: IRepositoryProvider,
+	finds: readonly StepLock[],
+): void {
+	const [first] = finds;
+	if (first === undefined || provider.capabilities?.locks === true) return;
+	throw new InvalidApplicationDeclaration({
+		source,
+		details: {
+			reason: `The provider made on start does not hold a row until the transaction ends (capabilities.locks), which the lock of "${first.find}" in ${first.useCase} needs.`,
+		},
+	});
 }
 
 /**
