@@ -1,0 +1,1731 @@
+{
+	"$schema": "../../packages/codegen/afora.schema.json",
+	"version": 1,
+	"name": "rental",
+	"output": {
+		"dir": "src/domain"
+	},
+	"provider": "inMemory",
+	"delivery": {},
+	"services": {
+		"payments": {
+			"import": "../services.ts#payments"
+		},
+		"notices": {
+			"import": "../services.ts#notices"
+		}
+	},
+	"properties": {
+		"Cents": {
+			"base": "integer",
+			"with": {
+				"min": 0
+			}
+		},
+		"Quantity": {
+			"base": "integer",
+			"with": {
+				"min": 1,
+				"max": 5
+			}
+		},
+		"Website": {
+			"base": "url",
+			"with": {
+				"hosts": "public"
+			}
+		},
+		"UnitStatus": {
+			"enum": ["available", "held", "out", "maintenance"]
+		},
+		"ReservationStatus": {
+			"enum": ["pending", "paid", "out", "returned", "cancelled"]
+		}
+	},
+	"entities": {
+		"Customer": {
+			"fields": {
+				"account": "string",
+				"name": "text",
+				"email": "email",
+				"phone": "string?",
+				"website": "Website?",
+				"openRentals": "integer"
+			},
+			"unique": ["account"],
+			"change": ["name", "phone", "website", "openRentals"]
+		},
+		"Item": {
+			"fields": {
+				"name": "text",
+				"slug": "slug",
+				"rate": "Cents",
+				"manualUrl": "Website?"
+			},
+			"unique": ["slug"],
+			"derive": {
+				"slug": "name"
+			},
+			"change": ["name", "rate", "manualUrl"]
+		},
+		"Unit": {
+			"fields": {
+				"itemId": "string",
+				"serial": "string",
+				"status": "UnitStatus",
+				"reservationId": "string?"
+			},
+			"unique": ["serial"],
+			"change": ["status", "reservationId"]
+		},
+		"Reservation": {
+			"fields": {
+				"customerId": "string",
+				"itemId": "string",
+				"quantity": "Quantity",
+				"total": "Cents",
+				"status": "ReservationStatus",
+				"paymentId": "string?",
+				"reservedAt": "dateTime",
+				"paidAt": "dateTime?",
+				"closedAt": "dateTime?"
+			},
+			"change": ["total", "status", "paymentId", "paidAt", "closedAt"]
+		}
+	},
+	"views": {
+		"CustomerView": {
+			"of": "Customer",
+			"fields": {
+				"id": "$.id",
+				"name": "$.name",
+				"email": "$.email",
+				"phone": "$.phone",
+				"website": "$.website"
+			}
+		},
+		"ReservationView": {
+			"of": "Reservation",
+			"fields": {
+				"id": "$.id",
+				"itemId": "$.itemId",
+				"quantity": "$.quantity",
+				"total": "$.total",
+				"status": "$.status",
+				"reservedAt": "$.reservedAt",
+				"paidAt": "$.paidAt",
+				"closedAt": "$.closedAt"
+			}
+		},
+		"AccountView": {
+			"of": "Customer",
+			"include": {
+				"reservations": "Reservation"
+			},
+			"fields": {
+				"profile": {
+					"view": "CustomerView",
+					"of": "$.entity"
+				},
+				"openRentals": "$.entity.openRentals",
+				"reservations": {
+					"view": "ReservationView",
+					"of": "$.reservations"
+				}
+			}
+		},
+		"ItemView": {
+			"of": "Item",
+			"include": {
+				"units": {
+					"count": true
+				}
+			},
+			"fields": {
+				"id": "$.entity.id",
+				"name": "$.entity.name",
+				"slug": "$.entity.slug",
+				"rate": "$.entity.rate",
+				"manualUrl": "$.entity.manualUrl",
+				"available": "$.units"
+			}
+		},
+		"UnitView": {
+			"of": "Unit",
+			"fields": {
+				"id": "$.id",
+				"serial": "$.serial",
+				"status": "$.status"
+			}
+		}
+	},
+	"repositories": {
+		"Customers": {
+			"entity": "Customer",
+			"actions": ["findById", "findByAccount", "create", "update", "increment"]
+		},
+		"Items": {
+			"entity": "Item",
+			"actions": ["findById", "findBySlug", "findPage", "create", "update"]
+		},
+		"Units": {
+			"entity": "Unit",
+			"actions": ["findById", "findMany", "create", "patch", "count"],
+			"parents": {
+				"itemId": {
+					"repository": "Items",
+					"onDelete": "restrict"
+				}
+			}
+		},
+		"Reservations": {
+			"entity": "Reservation",
+			"actions": ["findById", "create", "update", "increment", "patch"],
+			"parents": {
+				"customerId": {
+					"repository": "Customers",
+					"onDelete": "restrict"
+				}
+			}
+		}
+	},
+	"exceptions": {
+		"AlreadyRegistered": {
+			"layer": "use-case",
+			"message": "This account already has a customer.",
+			"status": 409
+		},
+		"NotRegistered": {
+			"layer": "use-case",
+			"message": "Register before renting.",
+			"status": 404
+		},
+		"ItemNotFound": {
+			"layer": "use-case",
+			"message": "Item not found.",
+			"status": 404
+		},
+		"ItemExists": {
+			"layer": "use-case",
+			"message": "An item with this name exists.",
+			"status": 409
+		},
+		"UnitNotFound": {
+			"layer": "use-case",
+			"message": "Unit not found.",
+			"status": 404
+		},
+		"UnitInUse": {
+			"layer": "use-case",
+			"message": "The unit is reserved or out.",
+			"status": 409
+		},
+		"SerialTaken": {
+			"layer": "use-case",
+			"message": "A unit with this serial exists.",
+			"status": 409
+		},
+		"TooManyOpenReservations": {
+			"layer": "use-case",
+			"message": "Return or cancel a reservation first.",
+			"status": 409
+		},
+		"OutOfStock": {
+			"layer": "use-case",
+			"message": "Not enough units available.",
+			"status": 409
+		},
+		"ReservationNotFound": {
+			"layer": "use-case",
+			"message": "Reservation not found.",
+			"status": 404
+		},
+		"WrongStatus": {
+			"layer": "use-case",
+			"message": "The reservation is not in a state that allows this.",
+			"status": 409
+		},
+		"PaymentRefused": {
+			"layer": "use-case",
+			"message": "The payment was refused."
+		}
+	},
+	"useCases": {
+		"RegisterCustomer": {
+			"access": {
+				"context": {
+					"account": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/me",
+				"status": 201
+			},
+			"input": {
+				"fields": {
+					"name": "text",
+					"email": "email",
+					"phone": "string?",
+					"website": "Website?"
+				}
+			},
+			"response": "CustomerView",
+			"context": {
+				"fields": {
+					"account": "string"
+				}
+			},
+			"dependencies": {
+				"customers": "Customers"
+			},
+			"errors": ["AlreadyRegistered"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "customers.findByAccount",
+						"args": ["$context.account"],
+						"as": "existing"
+					},
+					{
+						"ensure": "absent",
+						"value": "$existing",
+						"error": "AlreadyRegistered"
+					},
+					{
+						"build": "Customer",
+						"values": {
+							"account": "$context.account",
+							"name": "$input.name",
+							"email": "$input.email",
+							"phone": "$input.phone",
+							"website": "$input.website",
+							"openRentals": 0
+						},
+						"as": "customer"
+					},
+					{
+						"create": "customers",
+						"value": "$customer",
+						"as": "saved",
+						"catch": {
+							"RepositoryUniqueViolation": "AlreadyRegistered"
+						}
+					},
+					{
+						"return": {
+							"view": "CustomerView",
+							"of": "$saved"
+						}
+					}
+				]
+			}
+		},
+		"UpdateProfile": {
+			"access": {
+				"context": {
+					"account": "subject"
+				}
+			},
+			"route": {
+				"method": "patch",
+				"path": "/me"
+			},
+			"input": {
+				"fields": {
+					"name": "text?",
+					"phone": {
+						"type": "string",
+						"clearable": true
+					},
+					"website": {
+						"type": "Website",
+						"clearable": true
+					}
+				}
+			},
+			"response": "CustomerView",
+			"context": {
+				"fields": {
+					"account": "string"
+				}
+			},
+			"dependencies": {
+				"customers": "Customers"
+			},
+			"errors": ["NotRegistered"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "customers.findByAccount",
+						"args": ["$context.account"],
+						"as": "customer",
+						"lock": true
+					},
+					{
+						"ensure": "exists",
+						"value": "$customer",
+						"error": "NotRegistered"
+					},
+					{
+						"change": "$customer",
+						"from": "$input",
+						"keys": ["name", "phone", "website"],
+						"clear": "empty",
+						"trim": true
+					},
+					{
+						"update": "customers",
+						"value": "$customer",
+						"as": "saved"
+					},
+					{
+						"return": {
+							"view": "CustomerView",
+							"of": "$saved"
+						}
+					}
+				]
+			}
+		},
+		"MyAccount": {
+			"access": {
+				"context": {
+					"account": "subject"
+				}
+			},
+			"route": {
+				"method": "get",
+				"path": "/me"
+			},
+			"input": {
+				"fields": {}
+			},
+			"response": "AccountView",
+			"context": {
+				"fields": {
+					"account": "string"
+				}
+			},
+			"dependencies": {
+				"customers": "Customers",
+				"reservations": "Reservations"
+			},
+			"errors": ["NotRegistered"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "customers.findByAccount",
+						"args": ["$context.account"],
+						"as": "customer"
+					},
+					{
+						"ensure": "exists",
+						"value": "$customer",
+						"error": "NotRegistered"
+					},
+					{
+						"find": "customers.findById",
+						"args": ["$customer.id"],
+						"include": {
+							"reservations": {
+								"orderBy": [
+									{
+										"key": "reservedAt",
+										"direction": "desc"
+									}
+								],
+								"limit": 20
+							}
+						},
+						"as": "account"
+					},
+					{
+						"ensure": "exists",
+						"value": "$account",
+						"error": "NotRegistered"
+					},
+					{
+						"return": {
+							"view": "AccountView",
+							"of": "$account"
+						}
+					}
+				]
+			}
+		},
+		"AddItem": {
+			"access": {
+				"scopes": ["shop:manage"]
+			},
+			"route": {
+				"method": "post",
+				"path": "/items",
+				"status": 201
+			},
+			"input": {
+				"fields": {
+					"name": "text",
+					"rate": "Cents",
+					"manualUrl": "Website?"
+				}
+			},
+			"response": {
+				"fields": {
+					"id": "string",
+					"slug": "slug"
+				}
+			},
+			"dependencies": {
+				"items": "Items"
+			},
+			"errors": ["ItemExists"],
+			"implementation": {
+				"steps": [
+					{
+						"build": "Item",
+						"values": {
+							"name": "$input.name",
+							"rate": "$input.rate",
+							"manualUrl": "$input.manualUrl"
+						},
+						"as": "item"
+					},
+					{
+						"find": "items.findBySlug",
+						"args": ["$item.slug"],
+						"as": "existing"
+					},
+					{
+						"ensure": "absent",
+						"value": "$existing",
+						"error": "ItemExists"
+					},
+					{
+						"create": "items",
+						"value": "$item",
+						"as": "saved",
+						"catch": {
+							"RepositoryUniqueViolation": "ItemExists"
+						}
+					},
+					{
+						"return": {
+							"id": "$saved.id",
+							"slug": "$saved.slug"
+						}
+					}
+				]
+			}
+		},
+		"UpdateItem": {
+			"access": {
+				"scopes": ["shop:manage"]
+			},
+			"route": {
+				"method": "patch",
+				"path": "/items/{itemId}"
+			},
+			"input": {
+				"fields": {
+					"itemId": "string",
+					"name": "text?",
+					"rate": "Cents?",
+					"manualUrl": {
+						"type": "Website",
+						"clearable": true
+					}
+				}
+			},
+			"response": {
+				"fields": {
+					"id": "string"
+				}
+			},
+			"dependencies": {
+				"items": "Items"
+			},
+			"errors": ["ItemNotFound"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "items.findById",
+						"args": ["$input.itemId"],
+						"lock": true,
+						"as": "item"
+					},
+					{
+						"ensure": "exists",
+						"value": "$item",
+						"error": "ItemNotFound"
+					},
+					{
+						"change": "$item",
+						"from": "$input",
+						"keys": ["name", "rate", "manualUrl"],
+						"clear": "empty"
+					},
+					{
+						"update": "items",
+						"value": "$item",
+						"as": "saved"
+					},
+					{
+						"return": {
+							"id": "$saved.id"
+						}
+					}
+				]
+			}
+		},
+		"AddUnits": {
+			"access": {
+				"scopes": ["shop:manage"]
+			},
+			"route": {
+				"method": "post",
+				"path": "/items/{itemId}/units",
+				"status": 201
+			},
+			"input": {
+				"fields": {
+					"itemId": "string",
+					"serials": {
+						"type": "string",
+						"list": {
+							"maxItems": 50
+						}
+					}
+				}
+			},
+			"response": {
+				"fields": {
+					"units": "UnitView[]"
+				}
+			},
+			"dependencies": {
+				"items": "Items",
+				"units": "Units"
+			},
+			"errors": ["ItemNotFound", "SerialTaken"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "items.findById",
+						"args": ["$input.itemId"],
+						"lock": true,
+						"as": "item"
+					},
+					{
+						"ensure": "exists",
+						"value": "$item",
+						"error": "ItemNotFound"
+					},
+					{
+						"each": "$input.serials",
+						"item": "serial",
+						"limit": 50,
+						"steps": [
+							{
+								"build": "Unit",
+								"values": {
+									"itemId": "$item.id",
+									"serial": "$serial",
+									"status": "available"
+								},
+								"as": "unit"
+							},
+							{
+								"create": "units",
+								"value": "$unit",
+								"as": "saved",
+								"catch": {
+									"RepositoryUniqueViolation": "SerialTaken"
+								}
+							}
+						],
+						"collect": "$saved",
+						"as": "added"
+					},
+					{
+						"return": {
+							"units": {
+								"view": "UnitView",
+								"of": "$added"
+							}
+						}
+					}
+				]
+			}
+		},
+		"SetMaintenance": {
+			"access": {
+				"scopes": ["shop:manage"]
+			},
+			"route": {
+				"method": "post",
+				"path": "/units/{unitId}/maintenance"
+			},
+			"input": {
+				"fields": {
+					"unitId": "string",
+					"status": {
+						"enum": ["available", "maintenance"]
+					}
+				}
+			},
+			"response": "UnitView",
+			"dependencies": {
+				"units": "Units"
+			},
+			"errors": ["UnitNotFound", "UnitInUse"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "units.findById",
+						"args": ["$input.unitId"],
+						"as": "unit"
+					},
+					{
+						"ensure": "exists",
+						"value": "$unit",
+						"error": "UnitNotFound"
+					},
+					{
+						"ensure": {
+							"in": ["$unit.status", ["available", "maintenance"]]
+						},
+						"error": "UnitInUse"
+					},
+					{
+						"patch": "units",
+						"id": "$unit.id",
+						"set": {
+							"status": "$input.status"
+						},
+						"where": {
+							"status": "$unit.status"
+						},
+						"as": "changed"
+					},
+					{
+						"ensure": "exists",
+						"value": "$changed",
+						"error": "UnitInUse"
+					},
+					{
+						"return": {
+							"view": "UnitView",
+							"of": "$changed"
+						}
+					}
+				]
+			}
+		},
+		"ListItems": {
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "get",
+				"path": "/items"
+			},
+			"input": {
+				"fields": {}
+			},
+			"response": {
+				"fields": {
+					"items": "ItemView[]",
+					"total": "integer"
+				}
+			},
+			"dependencies": {
+				"items": "Items",
+				"units": "Units"
+			},
+			"implementation": {
+				"steps": [
+					{
+						"find": "items.findPage",
+						"args": [
+							{
+								"orderBy": [
+									{
+										"key": "slug"
+									}
+								],
+								"limit": 50
+							}
+						],
+						"include": {
+							"units": {
+								"where": {
+									"status": "available"
+								},
+								"count": true
+							}
+						},
+						"as": "page"
+					},
+					{
+						"return": {
+							"items": {
+								"view": "ItemView",
+								"of": "$page.items"
+							},
+							"total": "$page.total"
+						}
+					}
+				]
+			}
+		},
+		"GetItem": {
+			"access": {
+				"public": true
+			},
+			"route": {
+				"method": "get",
+				"path": "/items/{itemId}"
+			},
+			"input": {
+				"fields": {
+					"itemId": "string"
+				}
+			},
+			"response": "ItemView",
+			"dependencies": {
+				"items": "Items",
+				"units": "Units"
+			},
+			"errors": ["ItemNotFound"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "items.findById",
+						"args": ["$input.itemId"],
+						"include": {
+							"units": {
+								"where": {
+									"status": "available"
+								},
+								"count": true
+							}
+						},
+						"as": "item"
+					},
+					{
+						"ensure": "exists",
+						"value": "$item",
+						"error": "ItemNotFound"
+					},
+					{
+						"return": {
+							"view": "ItemView",
+							"of": "$item"
+						}
+					}
+				]
+			}
+		},
+		"Reserve": {
+			"access": {
+				"context": {
+					"account": "subject"
+				}
+			},
+			"limits": [
+				{
+					"max": 10,
+					"per": "subject",
+					"window": {
+						"minutes": 1
+					}
+				}
+			],
+			"route": {
+				"method": "post",
+				"path": "/reservations",
+				"status": 201
+			},
+			"input": {
+				"fields": {
+					"itemId": "string",
+					"quantity": "Quantity"
+				}
+			},
+			"response": "ReservationView",
+			"context": {
+				"fields": {
+					"account": "string"
+				}
+			},
+			"dependencies": {
+				"customers": "Customers",
+				"items": "Items",
+				"units": "Units",
+				"reservations": "Reservations"
+			},
+			"errors": [
+				"NotRegistered",
+				"ItemNotFound",
+				"TooManyOpenReservations",
+				"OutOfStock",
+				"ReservationNotFound"
+			],
+			"implementation": {
+				"steps": [
+					{
+						"find": "customers.findByAccount",
+						"args": ["$context.account"],
+						"as": "customer"
+					},
+					{
+						"ensure": "exists",
+						"value": "$customer",
+						"error": "NotRegistered"
+					},
+					{
+						"find": "items.findById",
+						"args": ["$input.itemId"],
+						"lock": true,
+						"as": "item"
+					},
+					{
+						"ensure": "exists",
+						"value": "$item",
+						"error": "ItemNotFound"
+					},
+					{
+						"increment": "customers",
+						"id": "$customer.id",
+						"by": {
+							"openRentals": 1
+						},
+						"as": "counted"
+					},
+					{
+						"ensure": "atMost",
+						"value": "$counted.openRentals",
+						"other": 3,
+						"error": "TooManyOpenReservations"
+					},
+					{
+						"find": "units.findMany",
+						"args": [
+							{
+								"where": {
+									"itemId": "$item.id",
+									"status": "available"
+								},
+								"orderBy": [
+									{
+										"key": "serial"
+									}
+								],
+								"limit": "$input.quantity"
+							}
+						],
+						"as": "free"
+					},
+					{
+						"ensure": "atLeast",
+						"value": "$free.length",
+						"other": "$input.quantity",
+						"error": "OutOfStock"
+					},
+					{
+						"build": "Reservation",
+						"values": {
+							"customerId": "$customer.id",
+							"itemId": "$item.id",
+							"quantity": "$input.quantity",
+							"total": 0,
+							"status": "pending",
+							"reservedAt": "$now"
+						},
+						"as": "built"
+					},
+					{
+						"create": "reservations",
+						"value": "$built",
+						"as": "reservation"
+					},
+					{
+						"each": "$free",
+						"item": "unit",
+						"steps": [
+							{
+								"patch": "units",
+								"id": "$unit.id",
+								"set": {
+									"status": "held",
+									"reservationId": "$reservation.id"
+								},
+								"where": {
+									"status": "available"
+								},
+								"as": "held"
+							},
+							{
+								"ensure": "exists",
+								"value": "$held",
+								"error": "OutOfStock"
+							},
+							{
+								"increment": "reservations",
+								"id": "$reservation.id",
+								"by": {
+									"total": "$item.rate"
+								},
+								"as": "priced"
+							}
+						]
+					},
+					{
+						"find": "reservations.findById",
+						"args": ["$reservation.id"],
+						"as": "stored"
+					},
+					{
+						"ensure": "exists",
+						"value": "$stored",
+						"error": "ReservationNotFound"
+					},
+					{
+						"enqueue": "expireReservation",
+						"input": {
+							"reservationId": "$reservation.id"
+						},
+						"delay": {
+							"minutes": 30
+						},
+						"key": "$reservation.id"
+					},
+					{
+						"return": {
+							"view": "ReservationView",
+							"of": "$stored"
+						}
+					}
+				]
+			}
+		},
+		"Pay": {
+			"access": {
+				"context": {
+					"account": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/reservations/{reservationId}/payment"
+			},
+			"input": {
+				"fields": {
+					"reservationId": "string",
+					"card": "string"
+				}
+			},
+			"response": {
+				"fields": {
+					"paid": "boolean"
+				}
+			},
+			"context": {
+				"fields": {
+					"account": "string"
+				}
+			},
+			"dependencies": {
+				"customers": "Customers",
+				"reservations": "Reservations"
+			},
+			"errors": ["NotRegistered", "ReservationNotFound", "WrongStatus"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "customers.findByAccount",
+						"args": ["$context.account"],
+						"as": "customer"
+					},
+					{
+						"ensure": "exists",
+						"value": "$customer",
+						"error": "NotRegistered"
+					},
+					{
+						"find": "reservations.findById",
+						"args": ["$input.reservationId"],
+						"lock": true,
+						"as": "reservation"
+					},
+					{
+						"ensure": "exists",
+						"value": "$reservation",
+						"error": "ReservationNotFound"
+					},
+					{
+						"ensure": "equals",
+						"value": "$reservation.customerId",
+						"other": "$customer.id",
+						"error": "ReservationNotFound"
+					},
+					{
+						"ensure": "equals",
+						"value": "$reservation.status",
+						"other": "pending",
+						"error": "WrongStatus"
+					},
+					{
+						"try": [
+							{
+								"patch": "reservations",
+								"id": "$reservation.id",
+								"set": {
+									"status": "paid",
+									"paidAt": "$now"
+								},
+								"where": {
+									"status": "pending"
+								},
+								"as": "claimed"
+							},
+							{
+								"ensure": "exists",
+								"value": "$claimed",
+								"error": "WrongStatus"
+							},
+							{
+								"service": "payments.charge",
+								"args": [
+									{
+										"reference": "$reservation.id",
+										"amount": "$reservation.total",
+										"card": "$input.card"
+									}
+								],
+								"as": "charge"
+							},
+							{
+								"patch": "reservations",
+								"id": "$reservation.id",
+								"set": {
+									"paymentId": "$charge.id"
+								},
+								"as": "recorded"
+							},
+							{
+								"enqueue": "sendNotice",
+								"input": {
+									"customerId": "$customer.id",
+									"message": {
+										"expr": {
+											"concat": [
+												"Payment of ",
+												"$reservation.total",
+												" cents received for reservation ",
+												"$reservation.id",
+												"."
+											]
+										}
+									}
+								}
+							}
+						],
+						"catch": [
+							{
+								"on": ["PaymentRefused"],
+								"steps": [
+									{
+										"enqueue": "sendNotice",
+										"input": {
+											"customerId": "$customer.id",
+											"message": {
+												"expr": {
+													"concat": [
+														"The payment for reservation ",
+														"$reservation.id",
+														" was refused."
+													]
+												}
+											}
+										}
+									},
+									{
+										"return": {
+											"paid": false
+										}
+									}
+								]
+							}
+						]
+					},
+					{
+						"return": {
+							"paid": true
+						}
+					}
+				]
+			}
+		},
+		"Cancel": {
+			"access": {
+				"context": {
+					"account": "subject"
+				}
+			},
+			"route": {
+				"method": "post",
+				"path": "/reservations/{reservationId}/cancellation"
+			},
+			"input": {
+				"fields": {
+					"reservationId": "string"
+				}
+			},
+			"response": "ReservationView",
+			"context": {
+				"fields": {
+					"account": "string"
+				}
+			},
+			"dependencies": {
+				"customers": "Customers",
+				"reservations": "Reservations",
+				"release": "ReleaseUnits"
+			},
+			"errors": ["NotRegistered", "ReservationNotFound", "WrongStatus"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "customers.findByAccount",
+						"args": ["$context.account"],
+						"as": "customer"
+					},
+					{
+						"ensure": "exists",
+						"value": "$customer",
+						"error": "NotRegistered"
+					},
+					{
+						"find": "reservations.findById",
+						"args": ["$input.reservationId"],
+						"lock": true,
+						"as": "reservation"
+					},
+					{
+						"ensure": "exists",
+						"value": "$reservation",
+						"error": "ReservationNotFound"
+					},
+					{
+						"ensure": "equals",
+						"value": "$reservation.customerId",
+						"other": "$customer.id",
+						"error": "ReservationNotFound"
+					},
+					{
+						"ensure": {
+							"in": ["$reservation.status", ["pending", "paid"]]
+						},
+						"error": "WrongStatus"
+					},
+					{
+						"enqueue": "refundPayment",
+						"input": {
+							"reservationId": "$reservation.id"
+						},
+						"key": "$reservation.id"
+					},
+					{
+						"call": "release",
+						"input": {
+							"reservationId": "$reservation.id",
+							"status": "cancelled"
+						},
+						"as": "released"
+					},
+					{
+						"return": "$released"
+					}
+				]
+			}
+		},
+		"HandOver": {
+			"access": {
+				"scopes": ["shop:manage"]
+			},
+			"route": {
+				"method": "post",
+				"path": "/reservations/{reservationId}/handover"
+			},
+			"input": {
+				"fields": {
+					"reservationId": "string"
+				}
+			},
+			"response": "ReservationView",
+			"dependencies": {
+				"units": "Units",
+				"reservations": "Reservations"
+			},
+			"errors": ["ReservationNotFound", "WrongStatus"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "reservations.findById",
+						"args": ["$input.reservationId"],
+						"lock": true,
+						"as": "reservation"
+					},
+					{
+						"ensure": "exists",
+						"value": "$reservation",
+						"error": "ReservationNotFound"
+					},
+					{
+						"ensure": {
+							"and": [
+								{
+									"eq": ["$reservation.status", "paid"]
+								},
+								{
+									"exists": "$reservation.paymentId"
+								}
+							]
+						},
+						"error": "WrongStatus"
+					},
+					{
+						"patch": "reservations",
+						"id": "$reservation.id",
+						"set": {
+							"status": "out"
+						},
+						"where": {
+							"status": "paid"
+						},
+						"as": "handed"
+					},
+					{
+						"ensure": "exists",
+						"value": "$handed",
+						"error": "WrongStatus"
+					},
+					{
+						"find": "units.findMany",
+						"args": [
+							{
+								"where": {
+									"reservationId": "$reservation.id"
+								},
+								"orderBy": [
+									{
+										"key": "serial"
+									}
+								]
+							}
+						],
+						"as": "units"
+					},
+					{
+						"each": "$units",
+						"item": "unit",
+						"steps": [
+							{
+								"patch": "units",
+								"id": "$unit.id",
+								"set": {
+									"status": "out"
+								}
+							}
+						]
+					},
+					{
+						"return": {
+							"view": "ReservationView",
+							"of": "$handed"
+						}
+					}
+				]
+			}
+		},
+		"Return": {
+			"access": {
+				"scopes": ["shop:manage"]
+			},
+			"route": {
+				"method": "post",
+				"path": "/reservations/{reservationId}/return"
+			},
+			"input": {
+				"fields": {
+					"reservationId": "string"
+				}
+			},
+			"response": "ReservationView",
+			"dependencies": {
+				"reservations": "Reservations",
+				"release": "ReleaseUnits"
+			},
+			"errors": ["ReservationNotFound", "WrongStatus"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "reservations.findById",
+						"args": ["$input.reservationId"],
+						"lock": true,
+						"as": "reservation"
+					},
+					{
+						"ensure": "exists",
+						"value": "$reservation",
+						"error": "ReservationNotFound"
+					},
+					{
+						"ensure": "equals",
+						"value": "$reservation.status",
+						"other": "out",
+						"error": "WrongStatus"
+					},
+					{
+						"call": "release",
+						"input": {
+							"reservationId": "$reservation.id",
+							"status": "returned"
+						},
+						"as": "released"
+					},
+					{
+						"return": "$released"
+					}
+				]
+			}
+		},
+		"ReleaseUnits": {
+			"input": {
+				"fields": {
+					"reservationId": "string",
+					"status": "ReservationStatus"
+				}
+			},
+			"response": "ReservationView",
+			"dependencies": {
+				"customers": "Customers",
+				"units": "Units",
+				"reservations": "Reservations"
+			},
+			"errors": ["ReservationNotFound", "WrongStatus"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "reservations.findById",
+						"args": ["$input.reservationId"],
+						"lock": true,
+						"as": "reservation"
+					},
+					{
+						"ensure": "exists",
+						"value": "$reservation",
+						"error": "ReservationNotFound"
+					},
+					{
+						"find": "units.findMany",
+						"args": [
+							{
+								"where": {
+									"reservationId": "$reservation.id"
+								},
+								"orderBy": [
+									{
+										"key": "serial"
+									}
+								]
+							}
+						],
+						"as": "units"
+					},
+					{
+						"each": "$units",
+						"item": "unit",
+						"steps": [
+							{
+								"patch": "units",
+								"id": "$unit.id",
+								"set": {
+									"status": "available",
+									"reservationId": null
+								},
+								"where": {
+									"reservationId": "$reservation.id"
+								}
+							}
+						]
+					},
+					{
+						"increment": "customers",
+						"id": "$reservation.customerId",
+						"by": {
+							"openRentals": -1
+						}
+					},
+					{
+						"patch": "reservations",
+						"id": "$reservation.id",
+						"set": {
+							"status": "$input.status",
+							"closedAt": "$now"
+						},
+						"where": {
+							"status": "$reservation.status"
+						},
+						"as": "closed"
+					},
+					{
+						"ensure": "exists",
+						"value": "$closed",
+						"error": "WrongStatus"
+					},
+					{
+						"return": {
+							"view": "ReservationView",
+							"of": "$closed"
+						}
+					}
+				]
+			}
+		},
+		"ExpireReservation": {
+			"input": {
+				"fields": {
+					"reservationId": "string"
+				}
+			},
+			"response": {
+				"fields": {
+					"expired": "boolean"
+				}
+			},
+			"dependencies": {
+				"reservations": "Reservations",
+				"release": "ReleaseUnits"
+			},
+			"errors": ["ReservationNotFound"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "reservations.findById",
+						"args": ["$input.reservationId"],
+						"lock": true,
+						"as": "reservation"
+					},
+					{
+						"ensure": "exists",
+						"value": "$reservation",
+						"error": "ReservationNotFound"
+					},
+					{
+						"cases": "$reservation.status",
+						"of": {
+							"pending": [
+								{
+									"call": "release",
+									"input": {
+										"reservationId": "$reservation.id",
+										"status": "cancelled"
+									}
+								},
+								{
+									"enqueue": "refundPayment",
+									"input": {
+										"reservationId": "$reservation.id"
+									},
+									"key": "$reservation.id"
+								},
+								{
+									"enqueue": "sendNotice",
+									"input": {
+										"customerId": "$reservation.customerId",
+										"message": {
+											"expr": {
+												"concat": [
+													"Reservation ",
+													"$reservation.id",
+													" expired without payment."
+												]
+											}
+										}
+									}
+								},
+								{
+									"return": {
+										"expired": true
+									}
+								}
+							]
+						}
+					},
+					{
+						"return": {
+							"expired": false
+						}
+					}
+				]
+			}
+		},
+		"RefundPayment": {
+			"input": {
+				"fields": {
+					"reservationId": "string"
+				}
+			},
+			"response": {
+				"fields": {
+					"asked": "boolean"
+				}
+			},
+			"implementation": {
+				"steps": [
+					{
+						"service": "payments.refund",
+						"args": ["$input.reservationId"]
+					},
+					{
+						"return": {
+							"asked": true
+						}
+					}
+				]
+			}
+		},
+		"SendNotice": {
+			"input": {
+				"fields": {
+					"customerId": "string",
+					"message": "string"
+				}
+			},
+			"response": {
+				"fields": {
+					"sent": "boolean"
+				}
+			},
+			"dependencies": {
+				"customers": "Customers"
+			},
+			"errors": ["NotRegistered"],
+			"implementation": {
+				"steps": [
+					{
+						"find": "customers.findById",
+						"args": ["$input.customerId"],
+						"as": "customer"
+					},
+					{
+						"ensure": "exists",
+						"value": "$customer",
+						"error": "NotRegistered"
+					},
+					{
+						"service": "notices.send",
+						"args": [
+							{
+								"to": "$customer.email",
+								"text": "$input.message",
+								"key": "$delivery.id"
+							}
+						]
+					},
+					{
+						"return": {
+							"sent": true
+						}
+					}
+				]
+			}
+		}
+	},
+	"jobs": {
+		"sendNotice": {
+			"run": "Background.notify"
+		},
+		"expireReservation": {
+			"run": "Background.expire"
+		},
+		"refundPayment": {
+			"run": "Background.refund"
+		}
+	},
+	"commands": {
+		"Accounts": {
+			"useCases": {
+				"register": "RegisterCustomer",
+				"update": "UpdateProfile",
+				"me": "MyAccount"
+			},
+			"transaction": true
+		},
+		"Catalog": {
+			"useCases": {
+				"list": "ListItems",
+				"get": "GetItem"
+			}
+		},
+		"Inventory": {
+			"useCases": {
+				"addItem": "AddItem",
+				"updateItem": "UpdateItem",
+				"addUnits": "AddUnits",
+				"setMaintenance": "SetMaintenance"
+			},
+			"transaction": true
+		},
+		"Rentals": {
+			"useCases": {
+				"reserve": "Reserve",
+				"pay": "Pay",
+				"cancel": "Cancel",
+				"handOver": "HandOver",
+				"takeBack": "Return"
+			},
+			"transaction": true
+		},
+		"Background": {
+			"useCases": {
+				"expire": "ExpireReservation",
+				"refund": "RefundPayment",
+				"notify": "SendNotice"
+			},
+			"transaction": true
+		}
+	},
+	"outputs": {
+		"Api": {
+			"commands": ["Accounts", "Catalog", "Inventory", "Rentals"],
+			"access": {
+				"required": true
+			},
+			"pipe": [
+				{
+					"sink": "hono",
+					"options": {
+						"auth": {
+							"jwt": {
+								"secret": {
+									"env": "JWT_SECRET"
+								}
+							}
+						},
+						"docs": {
+							"path": "/openapi.json",
+							"info": {
+								"title": "Rental",
+								"version": "1.0.0"
+							}
+						}
+					}
+				}
+			]
+		}
+	}
+}

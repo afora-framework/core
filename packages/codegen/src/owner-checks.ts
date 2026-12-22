@@ -1,3 +1,4 @@
+import { changedKeysOf } from "./changed-keys";
 import { ensuredErrorOf, everyStepOf, outcomeOfTry } from "./nested-steps";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -124,7 +125,8 @@ function checksOf(step: Json): { value: unknown; equal: boolean }[] {
  * code that is given both. A value a step gives carries what the step was
  * given, so a membership found by the row and the caller counts once it is
  * checked; one that nothing checks does not, nor does a caller or a tenant on
- * its own. What an `equals` holds equal to the row is as the row.
+ * its own. What an `equals` holds equal to the row is as the row. A key an
+ * earlier step set is no longer what the row held, so nothing it is in counts.
  */
 export function comparesCaller(
 	useCase: Decl,
@@ -143,6 +145,18 @@ export function comparesCaller(
 		.map(({ step }) => step);
 	const ofRow = new Set(row);
 	const ofCaller = new Set([...callerInputs].map((name) => `$input.${name}`));
+	const changed = changedKeysOf(spec.implementation, (dependency) => {
+		const held = scope.decls.get(String(dependencies[dependency]));
+		return held?.spec.entity;
+	});
+	/** The references of `step` in `value` that still hold what was found. */
+	const readBy = (step: Json, value: unknown) =>
+		referencesOf(value).filter((reference) => {
+			const set = changed(step, reference);
+			return reference.includes(".")
+				? set.length === 0
+				: !set.some(({ at }) => at.at(-1) === key);
+		});
 	const isRow = (reference: string) =>
 		ofRow.has(rootOf(reference)) ||
 		(reference === "$input" &&
@@ -155,17 +169,20 @@ export function comparesCaller(
 			(reference === "$input" && callerInputs.size > 0)
 		);
 	};
-	const both = (value: unknown) => {
-		const references = referencesOf(value);
+	const both = (step: Json, value: unknown) => {
+		const references = readBy(step, value);
 		return references.some(isRow) && references.some(isCaller);
 	};
 
 	// What each name holds, until nothing changes: a step may tie an earlier one.
-	const checks = guards.flatMap(checksOf);
+	const checks = guards.flatMap((step) =>
+		checksOf(step).map((check) => ({ ...check, step })),
+	);
 	for (let size = -1; size !== ofRow.size + ofCaller.size; ) {
 		size = ofRow.size + ofCaller.size;
 		for (const step of steps) {
-			const read = referencesOf(
+			const read = readBy(
+				step,
 				Object.entries(step)
 					.filter(([field]) => !NOT_READ.has(field) && field !== "when")
 					.map(([, value]) => value),
@@ -176,8 +193,8 @@ export function comparesCaller(
 				if (read.some(isCaller)) ofCaller.add(`$${name}`);
 			}
 		}
-		for (const { value, equal } of checks) {
-			const references = equal ? referencesOf(value) : [];
+		for (const { step, value, equal } of checks) {
+			const references = equal ? readBy(step, value) : [];
 			if (!references.some(isRow)) continue;
 			for (const reference of references) ofRow.add(rootOf(reference));
 		}
@@ -189,10 +206,10 @@ export function comparesCaller(
 	);
 	return (
 		checks.some(
-			({ value }) =>
-				both(value) ||
+			({ step, value }) =>
+				both(step, value) ||
 				// The owner itself, whatever the context key is called.
-				(referencesOf(value).some((reference) => owner.has(reference)) &&
+				(readBy(step, value).some((reference) => owner.has(reference)) &&
 					referencesOf(value).some((reference) =>
 						reference.startsWith("$context."),
 					)),
@@ -202,16 +219,16 @@ export function comparesCaller(
 			if (step.ensure === "holds") return true;
 			// Code, which may compare what it is given.
 			if (step.run !== undefined || step.service !== undefined) {
-				return both(step.args);
+				return both(step, step.args);
 			}
 			if (typeof step.call !== "string") return false;
 			const called = scope.decls.get(String(dependencies[step.call]));
 			// A service is code.
-			if (called?.kind !== "useCase") return both(step.input);
+			if (called?.kind !== "useCase") return both(step, step.input);
 			const given = isObject(step.input) ? Object.entries(step.input) : [];
 			const inputs = (holds: (reference: string) => boolean) =>
 				given
-					.filter(([, value]) => referencesOf(value).some(holds))
+					.filter(([, value]) => readBy(step, value).some(holds))
 					.map(([name]) => name);
 			const rows = inputs(isRow);
 			if (rows.length === 0) return false;

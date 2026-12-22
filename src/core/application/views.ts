@@ -1,11 +1,11 @@
 import { isRecordClass } from "../blueprint/record-field";
 import type { BlueprintField } from "../blueprint/types/blueprint.interface";
+import { type ViewDefinition, viewDefinitionOf } from "../view/definition";
 import type {
 	ComputedViewField,
 	NestedView,
 	ViewSource,
 } from "../view/types/view.interface";
-import { type ViewDefinition, viewDefinitionOf } from "../view/view";
 import type {
 	FieldDescription,
 	FieldsDescription,

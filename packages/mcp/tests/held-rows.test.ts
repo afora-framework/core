@@ -32,3 +32,21 @@ test("a lock a change removes is a guarantee lost (#606)", () => {
 		added: [line],
 	});
 });
+
+test("SEC-83: a value written as a find holds no row", () => {
+	const spec = (...steps: object[]) => ({
+		spec: {
+			version: 1,
+			useCases: { Edit: { implementation: { steps } } },
+		} as unknown as Spec,
+		extended: {},
+	});
+	const find = { find: "posts.findById", args: ["$input.id"] };
+	const literal = {
+		run: "note",
+		args: [{ literal: { ...find, lock: true } }],
+	};
+	expect(
+		guaranteesOf(spec({ ...find, lock: true }), spec(find, literal)).lost,
+	).toEqual(["lock: Edit holds the row of posts.findById"]);
+});
