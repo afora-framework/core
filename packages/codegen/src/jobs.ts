@@ -1,7 +1,7 @@
 import {
 	canonicalDuration,
-	cappedDurationProblem,
 	canonicalQueues,
+	cappedDurationProblem,
 	checkQueues,
 	checkSameProvider,
 	declaresDelivery,
@@ -235,14 +235,14 @@ function sensitivePathIn(
 	return undefined;
 }
 
-/** Whether a value must be given for `field`. */
+/**
+ * Whether a value must be given for `field`, a key of a context or of the
+ * input of a use case written in the spec. A `default` does not fill it:
+ * only the input of the standard `create` and `register`, which is checked
+ * with the application, takes the one of an enum.
+ */
 export const isRequired = (field: Field, scope: Scope): boolean =>
-	!isOptional(field, scope) &&
-	!(field.kind === "enum" && field.default !== undefined) &&
-	!(
-		field.kind === "type" &&
-		(field.with as Json | undefined)?.default !== undefined
-	);
+	!isOptional(field, scope);
 
 /**
  * Checks the top-level `queues` and `jobs`, and that every command that

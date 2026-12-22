@@ -350,6 +350,7 @@ export type {
 } from "./core/property/types/property-options.interface";
 export type {
 	CountedSequence,
+	InputDefaultMark,
 	IPropertyType,
 	SensitiveMark,
 	SequenceMark,
