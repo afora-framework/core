@@ -1,3 +1,4 @@
+import { everyStepOf } from "./nested-steps";
 import { posix } from "node:path";
 import { cyclesOf, fieldsOfDecl, parentRepositoriesOf, typesIn } from "./graph";
 import { declaredBy } from "./jobs";
@@ -156,11 +157,7 @@ function functionModules(decl: Decl): string[] {
 	const options = decl.spec.options as Record<string, unknown> | undefined;
 	add(options?.before);
 	add(options?.after);
-	const steps = (decl.spec.implementation as { steps?: unknown } | undefined)
-		?.steps;
-	if (Array.isArray(steps)) {
-		for (const step of steps) if (isObject(step)) add(step.fn);
-	}
+	for (const { step } of everyStepOf(decl.spec.implementation)) add(step.fn);
 	return found;
 }
 

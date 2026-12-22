@@ -251,10 +251,25 @@ function idKeysOf(entity: Json | undefined): string[] {
 		: keys;
 }
 
-/** The steps of a use case; none when it is not written in them. */
+/** The steps of a use case, those of its cases too; none when it is not written in them. */
 const stepsOf = (useCase: unknown): readonly Json[] => {
-	const steps = at(useCase, "implementation", "steps");
-	return Array.isArray(steps) ? steps.filter(isObject) : [];
+	const visit = (steps: unknown): Json[] =>
+		Array.isArray(steps)
+			? steps
+					.filter(isObject)
+					.flatMap((step) => [
+						step,
+						...(Object.hasOwn(step, "cases")
+							? [
+									step.present,
+									step.absent,
+									step.default,
+									...(isObject(step.of) ? Object.values(step.of) : []),
+								].flatMap(visit)
+							: []),
+					])
+			: [];
+	return visit(at(useCase, "implementation", "steps"));
 };
 
 /** The key of the owner a use case compares with the caller: of its option, or of an `ensure` in its steps. */

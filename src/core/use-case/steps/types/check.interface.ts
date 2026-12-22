@@ -490,8 +490,29 @@ type ChangeStep<Step, Record, Scope> = [Record] extends [never]
 				]
 		: [Step, Record];
 
-/** `[what Step must be, what it gives to its as]`, read against `Scope`. */
+/** `[what Step must be, what it gives to its as]`, read against `Scope`; with a `when`, what the condition finds to exist does. */
 type CheckStep<Step, Dependencies, Scope, Response> = [Step] extends [
+	{ readonly when: infer Condition },
+]
+	? CheckKind<
+			Step,
+			Dependencies,
+			Scope & Existing<Condition, Scope>,
+			Response
+		> extends [infer Checked, infer Result]
+		? [
+				{
+					readonly [Key in keyof Checked]: Key extends "when"
+						? CheckExpression<Condition, Scope>
+						: Checked[Key];
+				},
+				Result | undefined,
+			]
+		: never
+	: CheckKind<Step, Dependencies, Scope, Response>;
+
+/** `CheckStep`, by the kind of the step. */
+type CheckKind<Step, Dependencies, Scope, Response> = [Step] extends [
 	{ readonly find: infer Target },
 ]
 	? CallStep<Step, FindMethod<Dependencies, Target>, Scope>
@@ -569,14 +590,25 @@ type CheckStep<Step, Dependencies, Scope, Response> = [Step] extends [
 													? HoldsStep<Step, Scope>
 													: [Step] extends [{ readonly ensure: object }]
 														? ExpressionStep<Step, "ensure", Scope>
-														: // ensure: references only
-															ValueStep<
-																Step,
-																"value" | "other" | "details",
-																unknown,
-																unknown,
-																Scope
-															>;
+														: [Step] extends [{ readonly cases: infer Chooser }]
+															? [
+																	CheckCases<
+																		Step,
+																		Chooser,
+																		Dependencies,
+																		Scope,
+																		Response
+																	>,
+																	unknown,
+																]
+															: // ensure: references only
+																ValueStep<
+																	Step,
+																	"value" | "other" | "details",
+																	unknown,
+																	unknown,
+																	Scope
+																>;
 
 /** What the response `Response` takes (the fields of a blueprint, or a list), or anything when it is not known. */
 type ResponseInput<Response> = [Response] extends [IBlueprintCollection]
@@ -593,24 +625,159 @@ type WriteStep<Step, Method, Scope> = ValueStep<
 	Scope
 >;
 
-/** The scope after `Step`: its result bound to its `as`, or a value it ensures exists. */
-type ScopeAfter<Step, Result, Scope> = [Step] extends [
+/** `{ a: { b: {} } }` for `"a.b"`: with a scope, that value without `undefined` and `null`. */
+type AtPath<Path extends string, Scope> = Path extends `delivery.${string}`
+	? // One value of the delivery is there when the call runs for one.
+		"delivery" extends keyof Scope
+		? unknown
+		: { readonly delivery: CurrentDeliveryInfo }
+	: Path extends `${infer Head}.${infer Tail}`
+		? { readonly [Key in Head]: AtPath<Tail, never> }
+		: // biome-ignore lint/complexity/noBannedTypes: what is neither undefined nor null
+			{ readonly [Key in Path]: {} };
+
+type Both<Union> = (
+	Union extends unknown
+		? (value: Union) => void
+		: never
+) extends (value: infer All) => void
+	? All
+	: never;
+
+/** What `Scope` holds for sure when `Expression` is `true`: what it says `exists`, alone or in an `and`. */
+type Existing<Expression, Scope> = [Expression] extends [
+	{ readonly exists: `$${infer Path}` },
+]
+	? AtPath<Path, Scope>
+	: [Expression] extends [{ readonly and: readonly (infer Each)[] }]
+		? Both<Each extends unknown ? Existing<Each, Scope> : never>
+		: unknown;
+
+/** What `Scope` holds for sure after a `return` that ran only when `Expression` is `true`. */
+type Remaining<Expression, Scope> = [Expression] extends [
+	{ readonly not: infer Negated },
+]
+	? Existing<Negated, Scope>
+	: unknown;
+
+/** The scope after `Step`: its result bound to its `as`, a value it ensures exists, or what its cases bind. */
+type ScopeAfter<Step, Result, Dependencies, Scope, Response> = [Step] extends [
 	{ readonly as: infer Name extends string },
 ]
 	? Scope & { readonly [Key in Name]: Result }
-	: [Step] extends [
-				| { readonly ensure: "exists"; readonly value: `$${infer Name}` }
-				| { readonly ensure: { readonly exists: `$${infer Name}` } },
-			]
-		? Name extends keyof Scope
-			? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]> }
-			: Name extends `delivery.${string}`
-				? // One value of the delivery is there when the call runs for one.
-					"delivery" extends keyof Scope
-					? Scope
-					: Scope & { readonly delivery: CurrentDeliveryInfo }
-				: Scope
-		: Scope;
+	: [Step] extends [{ readonly when: infer Condition }]
+		? [Step] extends [{ readonly return: unknown }]
+			? Scope & Remaining<Condition, Scope>
+			: Scope
+		: [Step] extends [
+					{ readonly ensure: "exists"; readonly value: `$${infer Name}` },
+				]
+			? Name extends keyof Scope
+				? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]> }
+				: Name extends `delivery.${string}`
+					? // One value of the delivery is there when the call runs for one.
+						"delivery" extends keyof Scope
+						? Scope
+						: Scope & { readonly delivery: CurrentDeliveryInfo }
+					: Scope
+			: [Step] extends [{ readonly ensure: infer Expression extends object }]
+				? Scope & Existing<Expression, Scope>
+				: [Step] extends [{ readonly cases: infer Chooser }]
+					? ScopeAfterCases<
+							EndOfCases<Step, Chooser, Dependencies, Scope, Response>,
+							Scope
+						>
+					: Scope;
+
+// --------------------------------------------------------------------- cases
+
+/** The scope of a list of a `cases` step: in `present`, the value that chose it is there. */
+type ScopeIn<Field, Chooser, Scope> = Field extends "present"
+	? Chooser extends `$${infer Path}`
+		? Scope & AtPath<Path, Scope>
+		: Scope
+	: Scope;
+
+/** The lists of a `cases` step, each checked in a scope of its own. */
+type CheckCases<Step, Chooser, Dependencies, Scope, Response> = {
+	readonly [Field in keyof Step]: Field extends "cases"
+		? CheckReference<Step[Field], unknown, Scope>
+		: Field extends "of"
+			? {
+					readonly [Name in keyof Step[Field]]: CheckBranch<
+						Step[Field][Name],
+						Dependencies,
+						Scope,
+						Response
+					>;
+				}
+			: Field extends "present" | "absent" | "default"
+				? CheckBranch<
+						Step[Field],
+						Dependencies,
+						ScopeIn<Field, Chooser, Scope>,
+						Response
+					>
+				: Step[Field];
+};
+
+type CheckBranch<Steps, Dependencies, Scope, Response> = [Steps] extends [
+	readonly unknown[],
+]
+	? CheckSteps<Steps, Dependencies, Scope, Response>
+	: Steps;
+
+/** The scope a list ends with; `never` when it returns, as no step reads it then. */
+type EndOf<Steps, Dependencies, Scope, Response> = [Steps] extends [
+	readonly [infer Step, ...infer Rest],
+]
+	? [Step] extends [{ readonly return: unknown }]
+		? [Step] extends [{ readonly when: unknown }]
+			? EndOfRest<Step, Rest, Dependencies, Scope, Response>
+			: never
+		: EndOfRest<Step, Rest, Dependencies, Scope, Response>
+	: Scope;
+
+type EndOfRest<Step, Rest, Dependencies, Scope, Response> =
+	CheckStep<Step, Dependencies, Scope, Response> extends [unknown, infer Result]
+		? EndOf<
+				Rest,
+				Dependencies,
+				ScopeAfter<Step, Result, Dependencies, Scope, Response>,
+				Response
+			>
+		: never;
+
+/** The scopes the lists of a `cases` step may end with, and `Scope` itself when some value has no list. */
+type EndOfCases<Step, Chooser, Dependencies, Scope, Response> = [Step] extends [
+	{ readonly of: infer Of },
+]
+	?
+			| {
+					[Name in keyof Of]: EndOf<Of[Name], Dependencies, Scope, Response>;
+			  }[keyof Of]
+			| ([Step] extends [{ readonly default: infer Steps }]
+					? EndOf<Steps, Dependencies, Scope, Response>
+					: Scope)
+	:
+			| ([Step] extends [{ readonly present: infer Steps }]
+					? EndOf<
+							Steps,
+							Dependencies,
+							ScopeIn<"present", Chooser, Scope>,
+							Response
+						>
+					: Scope)
+			| ([Step] extends [{ readonly absent: infer Steps }]
+					? EndOf<Steps, Dependencies, Scope, Response>
+					: Scope);
+
+/** `Scope` with the names every one of `Ends` binds. */
+type ScopeAfterCases<Ends, Scope> = [Ends] extends [never]
+	? Scope
+	: Scope & {
+			readonly [Name in Exclude<keyof Ends, keyof Scope>]: Ends[Name];
+		};
 
 /** The steps folded in order, each checked against the scope the earlier ones built. */
 type CheckSteps<
@@ -627,7 +794,7 @@ type CheckSteps<
 		? CheckSteps<
 				Rest,
 				Dependencies,
-				ScopeAfter<Step, Result, Scope>,
+				ScopeAfter<Step, Result, Dependencies, Scope, Response>,
 				Response,
 				[...Checked, Current]
 			>

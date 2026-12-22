@@ -164,13 +164,13 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_import`       | An `import` is not `{ "import": "./file.ts#name" }` (module, `#`, exported name), for example the `fn` of a `run` step, an event handler, a service, a publisher or a schema upgrade. |
 | `invalid_reference`    | A string starting with `$` is not a valid reference, `$context` is used by a use case with no context, or the root is reserved.  |
 | `invalid_expression`   | An [expression](../use-cases.md#expressions) of a step has an unknown operator, operands the operator does not take, or more levels or nodes than allowed. |
-| `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`. |
+| `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`, or a `cases` has no list, or lists that do not go together. |
 | `invalid_step_name`    | The name a step binds (`as`, or the name of a `run`) is not an identifier, is reserved, or is bound twice.                       |
 | `invalid_value`        | A value of a step holds something other than JSON values and references.                                                         |
-| `misplaced_return`     | `return` is not the last step, or appears more than once.                                                                        |
-| `missing_return`       | `steps` is empty or does not end with `return`.                                                                                  |
+| `misplaced_return`     | `return` is not the last step, or appears more than once without a `when`, or a step follows a `cases` in which every list returns. |
+| `missing_return`       | `steps` is empty or does not end with a `return` without `when`, or with a `cases` in which every list returns. |
 | `run_without_params`   | A `run` step gives `args` without `params`, the blueprint that names them.                                                       |
-| `unbound_reference`    | A reference uses a name that no earlier step binds.                                                                              |
+| `unbound_reference`    | A reference uses a name that no earlier step binds, or that only some lists of an earlier `cases` do. |
 | `undeclared_error`     | `ensure.error` names an exception that is not listed in the `errors` of the use case.                                            |
 | `unknown_action`       | A step calls an action the repository does not have, or `find` names an action that is not a read (including `forEachPage`, which cannot be a step); also an unknown action in `actions` of a repository. |
 | `unknown_dependency`   | A step names a repository, use case or environment that is not a dependency of the use case.                                     |

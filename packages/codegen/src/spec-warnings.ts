@@ -3,6 +3,7 @@
  * does not do what its author meant. They never make a spec invalid:
  * `validateSpec` and its exit codes ignore them.
  */
+import { everyStepOf, listsOf } from "./nested-steps";
 import { genericUseCase } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { comparedReadOf } from "./expression";
@@ -144,8 +145,29 @@ function effectsOfSteps(
 		first ??= write;
 		if (check !== undefined) race ??= { ensure: check, write };
 	};
-	for (const step of steps) {
+	const isRead = (reference: string) =>
+		[...rootsOf(reference)].some((root) => read.has(root));
+	/** Reads a list in order, and gives whether it always returns. */
+	const visit = (list: readonly unknown[]): boolean => {
+	for (const step of list) {
 		if (!isObject(step)) continue;
+		// What a condition compares decides the steps after it, as an ensure does.
+		if (step.when !== undefined) check ??= comparedReadOf(step.when, isRead);
+		if (Object.hasOwn(step, "return") && step.when === undefined) return true;
+		if (Object.hasOwn(step, "cases")) {
+			if (isObject(step.of) && typeof step.cases === "string" && isRead(step.cases)) {
+				check ??= "cases";
+			}
+			// Only one of the lists runs: what one checked says nothing of another.
+			const before = check;
+			const after: (string | undefined)[] = [];
+			for (const [, nested] of listsOf(step)) {
+				check = before;
+				if (!visit(nested)) after.push(check);
+			}
+			check = before ?? after.find((found) => found !== undefined);
+			continue;
+		}
 		if (typeof step.find === "string") {
 			if (typeof step.as === "string") read.add(step.as);
 			continue;
@@ -164,9 +186,7 @@ function effectsOfSteps(
 			continue;
 		}
 		if (isObject(step.ensure)) {
-			check ??= comparedReadOf(step.ensure, (reference) =>
-				[...rootsOf(reference)].some((root) => read.has(root)),
-			);
+			check ??= comparedReadOf(step.ensure, isRead);
 			continue;
 		}
 		const write = WRITE_STEPS.find((kind) => Object.hasOwn(step, kind));
@@ -193,6 +213,9 @@ function effectsOfSteps(
 			}
 		}
 	}
+	return false;
+	};
+	visit(steps);
 	return {
 		reads: read.size > 0,
 		...(first === undefined ? {} : { write: first }),
@@ -289,10 +312,10 @@ function holdsWithoutCaller(
 				if (useCase?.kind !== "useCase") continue;
 				const { access, implementation } = useCase.spec;
 				if (isObject(access) && access.public !== true) continue;
-				const steps = isObject(implementation) ? implementation.steps : [];
 				if (
-					!Array.isArray(steps) ||
-					!steps.some((step) => isObject(step) && step.ensure === "holds")
+					!everyStepOf(implementation).some(
+						({ step }) => step.ensure === "holds",
+					)
 				) {
 					continue;
 				}

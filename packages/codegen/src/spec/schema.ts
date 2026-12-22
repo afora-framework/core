@@ -930,7 +930,8 @@ const StepErrorRef = Type.Union([
 	Type.Object({ core: Type.String() }, { additionalProperties: false }),
 ]);
 
-const StepExpression = Type.Object(
+/** The definition of an expression, `$defs.StepExpression`. */
+const stepExpressionDefinition = Type.Object(
 	Object.fromEntries(
 		Object.entries(EXPRESSION_OPERATORS).map(([operator, takes]) => [
 			operator,
@@ -953,7 +954,13 @@ const StepExpression = Type.Object(
 	},
 );
 
-const Step = Type.Union(
+const StepExpression = Type.Ref("#/$defs/StepExpression");
+const StepWhen = Type.Optional(StepExpression);
+const StepRef = Type.Ref("#/$defs/Step");
+const StepList = Type.Optional(Type.Array(StepRef));
+
+/** The definition of a step, `$defs.Step`: its lists hold steps. */
+const stepDefinition = Type.Union(
 	[
 		Type.Object(
 			{
@@ -963,6 +970,7 @@ const Step = Type.Union(
 				}),
 				args: StepArgs,
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -991,6 +999,7 @@ const Step = Type.Union(
 				other: Type.Optional(StepValue),
 				error: StepErrorRef,
 				details: Type.Optional(StepValue),
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -999,6 +1008,7 @@ const Step = Type.Union(
 				ensure: StepExpression,
 				error: StepErrorRef,
 				details: Type.Optional(StepValue),
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1007,6 +1017,7 @@ const Step = Type.Union(
 				build: Type.String({ description: "A declared record or entity." }),
 				values: StepValue,
 				as: Type.String(),
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1022,6 +1033,7 @@ const Step = Type.Union(
 					}),
 				),
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1031,6 +1043,7 @@ const Step = Type.Union(
 				method: Type.String(),
 				args: StepArgs,
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1039,6 +1052,7 @@ const Step = Type.Union(
 				create: Type.String({ description: "A repository dependency." }),
 				value: StepValue,
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1047,6 +1061,7 @@ const Step = Type.Union(
 				update: Type.String({ description: "A repository dependency." }),
 				value: StepValue,
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1055,6 +1070,7 @@ const Step = Type.Union(
 				delete: Type.String({ description: "A repository dependency." }),
 				value: StepValue,
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1065,6 +1081,7 @@ const Step = Type.Union(
 				}),
 				value: StepValue,
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1073,6 +1090,7 @@ const Step = Type.Union(
 				call: Type.String({ description: "A use case dependency." }),
 				input: StepValue,
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1090,6 +1108,7 @@ const Step = Type.Union(
 					Type.Unknown({ description: "Stores it once per key." }),
 				),
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
@@ -1100,14 +1119,45 @@ const Step = Type.Union(
 				args: StepArgs,
 				params: Type.Optional(BlueprintRef),
 				as: StepAs,
+				when: StepWhen,
 			},
 			{ additionalProperties: false },
 		),
-		Type.Object({ return: StepValue }, { additionalProperties: false }),
+		Type.Object(
+			{ return: StepValue, when: StepWhen },
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				cases: Type.String({
+					pattern: "^\\$",
+					description:
+						"A $reference: absent runs when it is undefined or null, else present.",
+				}),
+				present: StepList,
+				absent: StepList,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				cases: Type.String({
+					pattern: "^\\$",
+					description: "A $reference: its value names the list of `of` to run.",
+				}),
+				of: Type.Record(Type.String(), Type.Array(StepRef), {
+					minProperties: 1,
+				}),
+				default: StepList,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
 	],
 	{
 		description:
-			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run or return (exactly one, last).",
+			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses.",
 	},
 );
 
@@ -1360,7 +1410,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 			Type.Union(
 				[
 					Type.Object(
-						{ steps: Type.Array(Step, { minItems: 1 }) },
+						{ steps: Type.Array(StepRef, { minItems: 1 }) },
 						{ additionalProperties: false },
 					),
 					ImportRef,
@@ -1582,7 +1632,11 @@ export const specSchema = Type.Object(
 	{
 		additionalProperties: false,
 		title: "afora.json",
-		$defs: { Field: fieldDefinition },
+		$defs: {
+			Field: fieldDefinition,
+			Step: stepDefinition,
+			StepExpression: stepExpressionDefinition,
+		},
 	},
 );
 

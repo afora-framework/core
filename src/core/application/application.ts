@@ -128,6 +128,7 @@ import {
 	type ServiceFactory,
 } from "../use-case/service";
 import { describeSteps } from "../use-case/steps/describe";
+import { everyStep } from "../use-case/steps/nested";
 import { interpretedStepsOf } from "../use-case/steps/run";
 import {
 	type AnyUseCaseClass,
@@ -791,7 +792,9 @@ function resolve(
 			// error of a step) are registered with it; the core's own need none.
 			const thrown = [
 				...UseCase.errors,
-				...(interpretedStepsOf(UseCase) ?? []).map((step) => step.error),
+				...everyStep(interpretedStepsOf(UseCase) ?? []).map(
+					([, step]) => step.error,
+				),
 			];
 			for (const Thrown of thrown as (
 				| AnyUseCaseClass["errors"][number]
@@ -1043,8 +1046,10 @@ function validateUseCases(
 				},
 			});
 		}
-		for (const [index, step] of (interpretedStepsOf(UseCase) ?? []).entries()) {
-			const holder = `step ${index} of use case "${entry.name}"`;
+		for (const [position, step] of everyStep(
+			interpretedStepsOf(UseCase) ?? [],
+		)) {
+			const holder = `step ${position.join("/")} of use case "${entry.name}"`;
 			if (step.build !== undefined && !registered.has(step.build as object)) {
 				throw new UnregisteredApplicationReference({
 					source,
@@ -2378,8 +2383,8 @@ export function applicationOf<
 		if (
 			hasParents &&
 			!UseCase.errors.includes(RepositoryDeleteRestricted) &&
-			(interpretedStepsOf(UseCase) ?? []).some(
-				(step) =>
+			everyStep(interpretedStepsOf(UseCase) ?? []).some(
+				([, step]) =>
 					typeof step.delete === "string" &&
 					restrictsDelete(dependencies[step.delete]),
 			)

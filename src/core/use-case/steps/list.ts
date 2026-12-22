@@ -1,4 +1,7 @@
 import { runStep, type Step, type StepFrame } from "./actions";
+import { evaluateExpression } from "./expression";
+import { isPlain } from "./references";
+import type { StepExpression } from "./types/expression.interface";
 
 /** What a step gave, in an object: a promise that resolves with a record would call a `then` of it. */
 export interface StepOutput {
@@ -34,13 +37,43 @@ export function stepsCallOf(frameOf: (bound: Bound) => StepFrame): StepsCall {
 	};
 }
 
+const NOTHING: StepOutput = Object.freeze({ result: undefined });
+
+/**
+ * The list a `cases` step runs for `value`, and where it is; `undefined` when
+ * it has none for it. A text is the name of a case, and a number or a boolean
+ * is the case written as it is in JSON.
+ */
+function caseOf(
+	step: Step,
+	value: unknown,
+): readonly [path: readonly string[], steps: readonly Step[]] | undefined {
+	const listAt = (field: string) =>
+		step[field] === undefined
+			? undefined
+			: ([[field], step[field] as readonly Step[]] as const);
+	if (!isPlain(step.of)) {
+		return listAt(value === undefined || value === null ? "absent" : "present");
+	}
+	const name =
+		typeof value === "string" ||
+		typeof value === "number" ||
+		typeof value === "boolean"
+			? String(value)
+			: undefined;
+	return name !== undefined && Object.hasOwn(step.of, name)
+		? [["of", name], step.of[name] as readonly Step[]]
+		: listAt("default");
+}
+
 /**
  * Runs the step at `position` in `call`: every step of every list goes
  * through here, once per time it runs, whatever walks the list (the loop of
  * `runSteps` for the interpreter and for a nested list, a node of
  * `@esteira/core` for the engine). It gives what the step gave, binds its
  * `as`, and records the `return` that ends the use case, after which no step
- * of the call runs, in this list or in the ones around it.
+ * of the call runs, in this list or in the ones around it. A step whose `when`
+ * does not hold binds `undefined`; one with lists runs the one it chooses.
  *
  * What belongs to a step as a whole goes here, around `runStep`, and not in
  * what walks the list: a span per step (outermost, so that it sees a step
@@ -53,11 +86,24 @@ export async function enterStep(
 	call: StepsCall,
 ): Promise<StepOutput> {
 	if (call.returned) return call.returned;
+	const { value } = call.frame;
+	if (
+		step.when !== undefined &&
+		evaluateExpression(step.when as StepExpression, value) !== true
+	) {
+		if (typeof step.as === "string") call.names.set(step.as, NOTHING);
+		return NOTHING;
+	}
 	if (Object.hasOwn(step, "return")) {
-		call.returned = { result: call.frame.value(step.return) };
+		call.returned = { result: value(step.return) };
 		return call.returned;
 	}
-	const output = await runStep(step, position[0], call.frame);
+	if (Object.hasOwn(step, "cases")) {
+		const [path, steps] = caseOf(step, value(step.cases)) ?? [];
+		if (path && steps) await runSteps(steps, call, [...position, ...path]);
+		return NOTHING;
+	}
+	const output = await runStep(step, position, call.frame);
 	if (typeof step.as === "string") call.names.set(step.as, output);
 	return output;
 }

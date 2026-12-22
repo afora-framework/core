@@ -4,6 +4,7 @@
  * transaction they need and the statuses of its exceptions. A value the spec
  * gives is never changed, and a spec valid without derivation gets nothing.
  */
+import { everyStepOf } from "./nested-steps";
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
@@ -97,13 +98,9 @@ const namesIn = (value: unknown): string[] =>
 			)
 		: [];
 
-/** The steps of a use case; none for one in code, a contract or a standard one. */
-function stepsOf(useCase: Decl): readonly Json[] {
-	const { implementation } = useCase.spec;
-	return isObject(implementation) && Array.isArray(implementation.steps)
-		? implementation.steps.filter(isObject)
-		: [];
-}
+/** The steps of a use case, nested ones too; none for one in code, a contract or a standard one. */
+const stepsOf = (useCase: Decl): readonly Json[] =>
+	everyStepOf(useCase.spec.implementation).map(({ step }) => step);
 
 // ----------------------------------------------------------------- relations
 
@@ -259,8 +256,8 @@ function usesOfUseCase(useCase: Decl, path: Path, uses: Uses): void {
 		Object.hasOwn(dependencies, key)
 			? dependencies[key]
 			: undefined;
-	for (const [index, step] of steps.entries()) {
-		const here = [...path, "implementation", "steps", index];
+	for (const { step, path: at } of everyStepOf(implementation)) {
+		const here = [...path, "implementation", ...at];
 		if (typeof step.find === "string") {
 			const [key, action, ...rest] = step.find.split(".");
 			if (action !== undefined && rest.length === 0 && isFindAction(action)) {

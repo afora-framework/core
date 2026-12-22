@@ -256,7 +256,7 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_520 with the step enqueue (#486).
 		// Raised from 1_540 with `versioned` on a contract (#371).
 		// Raised from 1_570 with the expression an `ensure` takes (#358).
-		'afora_schema {"kind":"useCase"}': 1_690,
+		'afora_schema {"kind":"useCase"}': 1_730,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
