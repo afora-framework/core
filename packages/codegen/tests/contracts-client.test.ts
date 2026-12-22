@@ -282,9 +282,13 @@ describe("client --from, after review (#311)", () => {
 		const slashes = "/".repeat(100_000);
 		const started = performance.now();
 		const inner = generateClient(spec, {}, { dir: `src${slashes}client` });
-		const trailing = generateClient(spec, {}, {
-			dir: `src/client${slashes}`,
-		});
+		const trailing = generateClient(
+			spec,
+			{},
+			{
+				dir: `src/client${slashes}`,
+			},
+		);
 		expect(performance.now() - started).toBeLessThan(1_000);
 		expect(inner.files[0]?.path).toBe(`src${slashes}client/contracts.ts`);
 		expect(trailing.files.map((file) => file.path)).toEqual([
