@@ -123,7 +123,8 @@ const BUDGET = {
 	// Raised from 11_084 with the guide of #371, merged.
 	// Raised from 11_088 with the kind `sequence` (#353).
 	// Raised from 11_150 with the email link in the catalog (#560).
-	firstCall: 11_610,
+	// Raised with the two exceptions of a view (#354).
+	firstCall: 11_640,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -288,7 +289,8 @@ const SAMPLE_BUDGET = {
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
-		'afora_catalog {"section":"all"}': 7_150,
+		// Raised with the two exceptions of a view (#354).
+		'afora_catalog {"section":"all"}': 7_180,
 		'afora_catalog {"section":"index"}': 260,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
