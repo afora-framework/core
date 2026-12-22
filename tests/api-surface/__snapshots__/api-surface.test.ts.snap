@@ -122,11 +122,14 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) CheckExpression": [
     "type CheckExpression<Expression, Scope> = { readonly [Operator in keyof Expression]: [ Expression[Operator] ] extends [ readonly unknown[] ] ? CheckOperands<Expression[Operator], Operator extends "lt" | "lte" | "gt" | "gte" | "concat" ? Ordered : unknown, Scope> : CheckOperand<Expression[Operator], unknown, Scope>; };",
   ],
+  "(internal) CheckHandler": [
+    "type CheckHandler<Handler, Dependencies, Scope, Response> = [ Handler ] extends [ { readonly steps: infer Steps; } ] ? { readonly [Field in keyof Handler]: Field extends "steps" ? CheckBranch<Steps, Dependencies, HandlerScope<Handler, Scope>, Response> : Field extends "when" ? CheckExpression<Handler[Field], Scope> : Handler[Field]; } : Handler;",
+  ],
   "(internal) CheckKeys": [
     "type CheckKeys<Value, Expected, Scope> = Value extends unknown ? [ keyof Value & KnownKeys<Expected> ] extends [ never ] ? { readonly [Key in keyof Value]: never; } : { readonly [Key in keyof Value as Key extends KnownKeys<Expected> ? Key : never]: StepValueCheck<Value[Key], ExpectedAt<Expected, Key>, Scope>; } : never;",
   ],
   "(internal) CheckKind": [
-    "type CheckKind<Step, Dependencies, Scope, Response> = [ Step ] extends [ { readonly find: infer Target; } ] ? CallStep<Step, FindMethod<Dependencies, Target>, Scope> : [ Step ] extends [ { readonly run: unknown; readonly fn: infer Run; } ] ? CallStep<Step, Run, Scope> : [ Step ] extends [ { readonly invoke: infer Reference; } ] ? InvokeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly change: infer Reference; } ] ? ChangeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly build: abstract new (value: infer Input) => infer Built; } ] ? ValueStep<Step, "values", Input, Built, Scope> : [ Step ] extends [ { readonly call: infer Name; } ] ? ValueStep<Step, "input", UseCaseInput<UseCaseOf<Dependencies, Name>>, UseCaseResponse<UseCaseOf<Dependencies, Name>>, Scope> : [ Step ] extends [ { readonly create: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "create">, Scope> : [ Step ] extends [ { readonly update: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "update">, Scope> : [ Step ] extends [ { readonly delete: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "delete">, Scope> : [ Step ] extends [ { readonly restore: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "restore">, Scope> : [ Step ] extends [ { readonly return: unknown; } ] ? ValueStep<Step, "return", ResponseInput<Response>, unknown, Scope> : [ Step ] extends [ { readonly enqueue: unknown; } ] ? ValueStep<Step, "input" | "delay" | "at" | "key", unknown, DeliveryReceipt, Scope> : [ Step ] extends [ { readonly ensure: "holds"; } ] ? HoldsStep<Step, Scope> : [ Step ] extends [ { readonly ensure: object; } ] ? ExpressionStep<Step, "ensure", Scope> : [ Step ] extends [ { readonly cases: infer Chooser; } ] ? [ CheckCases<Step, Chooser, Dependencies, Scope, Response>, unknown ] : [ Step ] extends [ { readonly each: infer List; readonly item: infer Item extends string; readonly steps: infer Steps; } ] ? EachStep<Step, Steps, Dependencies, Scope, Scope & { readonly [Name in Item]: ItemOf<StepReferenceType<Scope, List>>; }, Response> : ValueStep<Step, "value" | "other" | "details", unknown, unknown, Scope>;",
+    "type CheckKind<Step, Dependencies, Scope, Response> = [ Step ] extends [ { readonly find: infer Target; } ] ? CallStep<Step, FindMethod<Dependencies, Target>, Scope> : [ Step ] extends [ { readonly run: unknown; readonly fn: infer Run; } ] ? CallStep<Step, Run, Scope> : [ Step ] extends [ { readonly invoke: infer Reference; } ] ? InvokeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly change: infer Reference; } ] ? ChangeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly build: abstract new (value: infer Input) => infer Built; } ] ? ValueStep<Step, "values", Input, Built, Scope> : [ Step ] extends [ { readonly call: infer Name; } ] ? ValueStep<Step, "input", UseCaseInput<UseCaseOf<Dependencies, Name>>, UseCaseResponse<UseCaseOf<Dependencies, Name>>, Scope> : [ Step ] extends [ { readonly create: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "create">, Scope> : [ Step ] extends [ { readonly update: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "update">, Scope> : [ Step ] extends [ { readonly delete: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "delete">, Scope> : [ Step ] extends [ { readonly restore: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "restore">, Scope> : [ Step ] extends [ { readonly return: unknown; } ] ? ValueStep<Step, "return", ResponseInput<Response>, unknown, Scope> : [ Step ] extends [ { readonly enqueue: unknown; } ] ? ValueStep<Step, "input" | "delay" | "at" | "key", unknown, DeliveryReceipt, Scope> : [ Step ] extends [ { readonly ensure: "holds"; } ] ? HoldsStep<Step, Scope> : [ Step ] extends [ { readonly ensure: object; } ] ? ExpressionStep<Step, "ensure", Scope> : [ Step ] extends [ { readonly cases: infer Chooser; } ] ? [ CheckCases<Step, Chooser, Dependencies, Scope, Response>, unknown ] : [ Step ] extends [ { readonly each: infer List; readonly item: infer Item extends string; readonly steps: infer Steps; } ] ? EachStep<Step, Steps, Dependencies, Scope, Scope & { readonly [Name in Item]: ItemOf<StepReferenceType<Scope, List>>; }, Response> : [ Step ] extends [ { readonly try: infer Tried; readonly catch: infer Handlers; } ] ? [ CheckTry<Step, Tried, Handlers, Dependencies, Scope, Response>, unknown ] : ValueStep<Step, "value" | "other" | "details", unknown, unknown, Scope>;",
   ],
   "(internal) CheckMapping": [
     "type CheckMapping<Value, Expected, Scope> = unknown extends Expected ? { readonly [Key in keyof Value]: StepValueCheck<Value[Key], unknown, Scope>; } : [ Exclude<RequiredKeys<Expected>, keyof Value> ] extends [ never ] ? CheckKeys<Value, Expected, Scope> : CheckKeys<Value, Expected, Scope> & { readonly [Key in Exclude<RequiredKeys<Expected>, keyof Value>]: ExpectedAt<Expected, Key>; };",
@@ -145,6 +148,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) CheckSteps": [
     "type CheckSteps<Steps extends readonly unknown[], Dependencies, Scope, Response, Checked extends readonly unknown[] = [ ]> = [ Steps ] extends [ readonly [ infer Step, ...infer Rest ] ] ? CheckStep<Step, Dependencies, Scope, Response> extends [ infer Current, infer Result ] ? CheckSteps<Rest, Dependencies, ScopeAfter<Step, Result, Dependencies, Scope, Response>, Response, [ ...Checked, Current ]> : never : readonly [ ...Checked ];",
+  ],
+  "(internal) CheckTry": [
+    "type CheckTry<Step, Tried, Handlers, Dependencies, Scope, Response> = { readonly [Field in keyof Step]: Field extends "try" ? CheckBranch<Tried, Dependencies, Scope, Response> : Field extends "catch" ? { readonly [Index in keyof Handlers]: CheckHandler<Handlers[Index], Dependencies, Scope, Response>; } : Step[Field]; };",
   ],
   "(internal) ClassContext": [
     "type ClassContext = { readonly kind: string; };",
@@ -288,6 +294,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) EndOfCases": [
     "type EndOfCases<Step, Chooser, Dependencies, Scope, Response> = [ Step ] extends [ { readonly of: infer Of; } ] ? { [Name in keyof Of]: EndOf<Of[Name], Dependencies, Scope, Response>; }[keyof Of] | ([ Step ] extends [ { readonly default: infer Steps; } ] ? EndOf<Steps, Dependencies, Scope, Response> : Scope) : ([ Step ] extends [ { readonly present: infer Steps; } ] ? EndOf<Steps, Dependencies, ScopeIn<"present", Chooser, Scope>, Response> : Scope) | ([ Step ] extends [ { readonly absent: infer Steps; } ] ? EndOf<Steps, Dependencies, Scope, Response> : Scope);",
   ],
+  "(internal) EndOfHandlers": [
+    "type EndOfHandlers<Handlers, Dependencies, Scope, Response> = Handlers extends readonly (infer Handler)[] ? Handler extends { readonly steps: infer Steps; } ? EndOf<Steps, Dependencies, HandlerScope<Handler, Scope>, Response> extends infer End ? [ End ] extends [ never ] ? never : { readonly [Name in Exclude<keyof End, HandlerName<Handler>>]: End[Name]; } : never : never : never;",
+  ],
   "(internal) EndOfRest": [
     "type EndOfRest<Step, Rest, Dependencies, Scope, Response> = CheckStep<Step, Dependencies, Scope, Response> extends [ unknown, infer Result ] ? EndOf<Rest, Dependencies, ScopeAfter<Step, Result, Dependencies, Scope, Response>, Response> : never;",
   ],
@@ -380,6 +389,12 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) Given": [
     "type Given<Repository, Omitted> = [ Omitted ] extends [ never ] ? never : BlueprintValue<{ readonly [Key in Omitted & KeyOf<Repository>]: Props<Repository>[Key]; }>;",
+  ],
+  "(internal) HandlerName": [
+    "type HandlerName<Handler> = [ Handler ] extends [ { readonly as: infer Name extends string; } ] ? Name : never;",
+  ],
+  "(internal) HandlerScope": [
+    "type HandlerScope<Handler, Scope> = Scope & ([ Handler ] extends [ { readonly when: infer Condition; } ] ? Existing<Condition, Scope> : unknown) & { readonly [Name in HandlerName<Handler>]: { readonly name: string; }; };",
   ],
   "(internal) HoldsEntity": [
     "type HoldsEntity<Field> = Field extends AnyRepositoryEntity ? true : Field extends { readonly record: AnyRepositoryEntity; } ? true : Field extends IBlueprintList<infer Item> ? Item extends AnyRepositoryEntity ? true : false : false;",
@@ -907,7 +922,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type SchemaValueType<SchemaType extends TSchema, Optional extends boolean = false> = Optional extends true ? TOptional<SchemaType> : SchemaType;",
   ],
   "(internal) ScopeAfter": [
-    "type ScopeAfter<Step, Result, Dependencies, Scope, Response> = [ Step ] extends [ { readonly as: infer Name extends string; } ] ? Scope & { readonly [Key in Name]: Result; } : [ Step ] extends [ { readonly when: infer Condition; } ] ? [ Step ] extends [ { readonly return: unknown; } ] ? Scope & Remaining<Condition, Scope> : Scope : [ Step ] extends [ { readonly ensure: "exists"; readonly value: \`$\${infer Name}\`; } ] ? Name extends keyof Scope ? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]>; } : Name extends \`delivery.\${string}\` ? "delivery" extends keyof Scope ? Scope : Scope & { readonly delivery: CurrentDeliveryInfo; } : Scope : [ Step ] extends [ { readonly ensure: infer Expression extends object; } ] ? Scope & Existing<Expression, Scope> : [ Step ] extends [ { readonly cases: infer Chooser; } ] ? ScopeAfterCases<EndOfCases<Step, Chooser, Dependencies, Scope, Response>, Scope> : Scope;",
+    "type ScopeAfter<Step, Result, Dependencies, Scope, Response> = [ Step ] extends [ { readonly as: infer Name extends string; } ] ? Scope & { readonly [Key in Name]: Result; } : [ Step ] extends [ { readonly when: infer Condition; } ] ? [ Step ] extends [ { readonly return: unknown; } ] ? Scope & Remaining<Condition, Scope> : Scope : [ Step ] extends [ { readonly ensure: "exists"; readonly value: \`$\${infer Name}\`; } ] ? Name extends keyof Scope ? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]>; } : Name extends \`delivery.\${string}\` ? "delivery" extends keyof Scope ? Scope : Scope & { readonly delivery: CurrentDeliveryInfo; } : Scope : [ Step ] extends [ { readonly ensure: infer Expression extends object; } ] ? Scope & Existing<Expression, Scope> : [ Step ] extends [ { readonly cases: infer Chooser; } ] ? ScopeAfterCases<EndOfCases<Step, Chooser, Dependencies, Scope, Response>, Scope> : [ Step ] extends [ { readonly try: infer Tried; readonly catch: infer Handlers; } ] ? ScopeAfterCases<EndOf<Tried, Dependencies, Scope, Response> | EndOfHandlers<Handlers, Dependencies, Scope, Response>, Scope> : Scope;",
   ],
   "(internal) ScopeAfterCases": [
     "type ScopeAfterCases<Ends, Scope> = [ Ends ] extends [ never ] ? Scope : Scope & { readonly [Name in Exclude<keyof Ends, keyof Scope>]: Ends[Name]; };",
@@ -995,6 +1010,12 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) StepExpression": [
     "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; } | { readonly concat: Operands; };",
+  ],
+  "(internal) StepHandler": [
+    "export interface StepHandler<Dependencies extends UseCaseCollection = UseCaseCollection> { readonly on?: readonly string[]; readonly when?: StepExpression; readonly as?: string; readonly steps: readonly UseCaseStep<Dependencies>[]; }",
+  ],
+  "(internal) StepHandlerDescription": [
+    "type StepHandlerDescription = Omit<StepHandler, "steps"> & { readonly steps: readonly UseCaseStepDescription[]; };",
   ],
   "(internal) StepInvokeMethod": [
     "type StepInvokeMethod<Record> = Record extends unknown ? { [Key in keyof Record & string]-?: Record[Key] extends Fn ? Key : never; }[Exclude<keyof Record & string, ForbiddenMethod>] : never;",
@@ -2728,10 +2749,10 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface UseCaseSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Dependencies extends UseCaseCollection, Context extends IBlueprintCollection | undefined = undefined> { readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseSetting<Output>; readonly dependencies?: Dependencies; readonly context?: IBlueprint<Exclude<Context, undefined>>; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly errors?: readonly AnyExceptionClass[]; readonly route?: RouteSettings; readonly access?: AccessDeclaration; readonly idempotent?: boolean; }",
   ],
   "UseCaseStep": [
-    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStep<Dependencies>[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStep<Dependencies>[]; readonly absent?: readonly UseCaseStep<Dependencies>[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStep<Dependencies>[]; }; readonly default?: readonly UseCaseStep<Dependencies>[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
+    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStep<Dependencies>[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly try: readonly UseCaseStep<Dependencies>[]; readonly catch: readonly StepHandler<Dependencies>[]; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStep<Dependencies>[]; readonly absent?: readonly UseCaseStep<Dependencies>[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStep<Dependencies>[]; }; readonly default?: readonly UseCaseStep<Dependencies>[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
   ],
   "UseCaseStepDescription": [
-    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: string; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: string; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStepDescription[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStepDescription[]; readonly absent?: readonly UseCaseStepDescription[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStepDescription[]; }; readonly default?: readonly UseCaseStepDescription[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
+    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: string; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: string; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStepDescription[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly try: readonly UseCaseStepDescription[]; readonly catch: readonly StepHandlerDescription[]; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStepDescription[]; readonly absent?: readonly UseCaseStepDescription[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStepDescription[]; }; readonly default?: readonly UseCaseStepDescription[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
   ],
   "UseCaseStepsSettings": [
     "export interface UseCaseStepsSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Dependencies extends UseCaseCollection, Context extends IBlueprintCollection | undefined = undefined> extends UseCaseSettings<Input, Output, Dependencies, Context> { readonly steps: readonly UseCaseStep<NoInfer<Dependencies>>[]; readonly strictSteps?: boolean; }",
@@ -3713,6 +3734,9 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) AccessDeclaration": [
     "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; };",
   ],
+  "(internal) ActionsOf": [
+    "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
+  ],
   "(internal) AnyBlueprint": [
     "export type AnyBlueprint = IBlueprint<any, boolean>;",
   ],
@@ -4240,6 +4264,9 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) RepositoryIndex": [
     "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; }",
   ],
+  "(internal) RepositoryKeys": [
+    "type RepositoryKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyRepository ? Key : never; }[keyof Dependencies & string];",
+  ],
   "(internal) RepositoryOrder": [
     "export interface RepositoryOrder<Key extends string = string> { readonly key: Key; readonly direction?: "asc" | "desc"; }",
   ],
@@ -4336,6 +4363,9 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) StepArgs": [
     "export type StepArgs = readonly StepValue[] | StepReference;",
   ],
+  "(internal) StepCatch": [
+    "export type StepCatch = Readonly<Record<string, AnyExceptionClass>>;",
+  ],
   "(internal) StepCatchDescription": [
     "type StepCatchDescription = Readonly<Record<string, StepErrorDescription>>;",
   ],
@@ -4351,11 +4381,26 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) StepExpression": [
     "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; } | { readonly concat: Operands; };",
   ],
+  "(internal) StepFindTarget": [
+    "export type StepFindTarget<Dependencies> = { [Key in RepositoryKeys<Dependencies>]: \`\${Key}.\${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}\`; }[RepositoryKeys<Dependencies>];",
+  ],
+  "(internal) StepHandler": [
+    "export interface StepHandler<Dependencies extends UseCaseCollection = UseCaseCollection> { readonly on?: readonly string[]; readonly when?: StepExpression; readonly as?: string; readonly steps: readonly UseCaseStep<Dependencies>[]; }",
+  ],
+  "(internal) StepHandlerDescription": [
+    "type StepHandlerDescription = Omit<StepHandler, "steps"> & { readonly steps: readonly UseCaseStepDescription[]; };",
+  ],
   "(internal) StepOperand": [
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
   ],
+  "(internal) StepReadAction": [
+    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count";",
+  ],
   "(internal) StepReference": [
     "export type StepReference = \`$\${string}\`;",
+  ],
+  "(internal) StepRepositoryWith": [
+    "export type StepRepositoryWith<Dependencies, Action extends string> = { [Key in RepositoryKeys<Dependencies>]: Action extends ActionsOf<Dependencies[Key]> ? Key : never; }[RepositoryKeys<Dependencies>];",
   ],
   "(internal) StepRetry": [
     "export interface StepRetry { readonly times: number; readonly delay?: number; readonly when: readonly string[]; }",
@@ -4396,6 +4441,9 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) UseCaseInput": [
     "export type UseCaseInput<Class extends Declaration> = BlueprintInput<Class["blueprint"]["properties"]>;",
   ],
+  "(internal) UseCaseKeys": [
+    "type UseCaseKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyUseCaseClass ? Key : never; }[keyof Dependencies & string];",
+  ],
   "(internal) UseCaseOptions": [
     "export type UseCaseOptions<Context extends IBlueprintCollection | undefined = undefined> = Context extends IBlueprintCollection ? { readonly context: BlueprintInput<Context>; } : { readonly context?: undefined; };",
   ],
@@ -4405,8 +4453,11 @@ exports[`adapters entry (contract) 1`] = `
   "(internal) UseCaseResponse": [
     "export type UseCaseResponse<Class extends Declaration> = ResponseOf<Class["response"]>;",
   ],
+  "(internal) UseCaseStep": [
+    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStep<Dependencies>[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly try: readonly UseCaseStep<Dependencies>[]; readonly catch: readonly StepHandler<Dependencies>[]; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStep<Dependencies>[]; readonly absent?: readonly UseCaseStep<Dependencies>[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStep<Dependencies>[]; }; readonly default?: readonly UseCaseStep<Dependencies>[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
+  ],
   "(internal) UseCaseStepDescription": [
-    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: string; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: string; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStepDescription[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStepDescription[]; readonly absent?: readonly UseCaseStepDescription[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStepDescription[]; }; readonly default?: readonly UseCaseStepDescription[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
+    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: string; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: string; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStepDescription[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly try: readonly UseCaseStepDescription[]; readonly catch: readonly StepHandlerDescription[]; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStepDescription[]; readonly absent?: readonly UseCaseStepDescription[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStepDescription[]; }; readonly default?: readonly UseCaseStepDescription[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",
@@ -4781,6 +4832,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) AccessDeclaration": [
     "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; };",
+  ],
+  "(internal) ActionsOf": [
+    "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
   ],
   "(internal) AnyBlueprint": [
     "export type AnyBlueprint = IBlueprint<any, boolean>;",
@@ -5477,6 +5531,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) RepositoryIndex": [
     "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; }",
   ],
+  "(internal) RepositoryKeys": [
+    "type RepositoryKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyRepository ? Key : never; }[keyof Dependencies & string];",
+  ],
   "(internal) RepositoryMethods": [
     "export type RepositoryMethods<Entity, Actions extends string = string> = RepositoryFindBy<Entity, Actions> & RepositoryFindManyBy<Entity, Actions> & ("create" extends Actions ? RepositoryCreate<Entity> : unknown) & ("update" extends Actions ? RepositoryUpdate<Entity> : unknown) & ("delete" extends Actions ? RepositoryDelete<Entity> : unknown) & ("restore" extends Actions ? RepositoryRestore<Entity> : unknown) & ("increment" extends Actions ? RepositoryIncrement<Entity> : unknown) & ("count" extends Actions ? RepositoryCount<Entity> : unknown) & ("findMany" extends Actions ? RepositoryFindMany<Entity> : unknown) & ("exists" extends Actions ? RepositoryExists<Entity> : unknown) & ("findPage" extends Actions ? RepositoryFindPage<Entity> : unknown) & ("findCursor" extends Actions ? RepositoryFindCursor<Entity> : unknown) & ("explain" extends Actions ? RepositoryExplain<Entity> : unknown) & ("forEachPage" extends Actions ? RepositoryForEachPage<Entity> : unknown);",
   ],
@@ -5576,8 +5633,23 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) State": [
     "State: unique symbol",
   ],
+  "(internal) StepArgs": [
+    "export type StepArgs = readonly StepValue[] | StepReference;",
+  ],
+  "(internal) StepCompareKind": [
+    "export type StepCompareKind = "equals" | "notEquals" | "lessThan" | "atMost" | "atLeast" | "greaterThan";",
+  ],
+  "(internal) StepFindTarget": [
+    "export type StepFindTarget<Dependencies> = { [Key in RepositoryKeys<Dependencies>]: \`\${Key}.\${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}\`; }[RepositoryKeys<Dependencies>];",
+  ],
+  "(internal) StepReadAction": [
+    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count";",
+  ],
   "(internal) StepReference": [
     "export type StepReference = \`$\${string}\`;",
+  ],
+  "(internal) StepRepositoryWith": [
+    "export type StepRepositoryWith<Dependencies, Action extends string> = { [Key in RepositoryKeys<Dependencies>]: Action extends ActionsOf<Dependencies[Key]> ? Key : never; }[RepositoryKeys<Dependencies>];",
   ],
   "(internal) StepValue": [
     "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly expr: StepExpression; } | { readonly [key: string]: StepValue; };",
@@ -5633,6 +5705,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) UseCaseInput": [
     "export type UseCaseInput<Class extends Declaration> = BlueprintInput<Class["blueprint"]["properties"]>;",
   ],
+  "(internal) UseCaseKeys": [
+    "type UseCaseKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyUseCaseClass ? Key : never; }[keyof Dependencies & string];",
+  ],
   "(internal) UseCaseMaker": [
     "export type UseCaseMaker = (repository: any, options?: any) => AnyUseCaseClass;",
   ],
@@ -5650,6 +5725,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "(internal) UseCaseResponse": [
     "export type UseCaseResponse<Class extends Declaration> = ResponseOf<Class["response"]>;",
+  ],
+  "(internal) UseCaseStep": [
+    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStep<Dependencies>[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly try: readonly UseCaseStep<Dependencies>[]; readonly catch: readonly StepHandler<Dependencies>[]; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStep<Dependencies>[]; readonly absent?: readonly UseCaseStep<Dependencies>[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStep<Dependencies>[]; }; readonly default?: readonly UseCaseStep<Dependencies>[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
   ],
   "(internal) UseCaseTargetInfo": [
     "export interface UseCaseTargetInfo { readonly repository: AnyRepository; readonly repositoryName: string; readonly entity: AnyRepositoryEntity; readonly entityName: string; readonly actions: readonly string[]; readonly deletion: "hard" | "soft"; readonly scope?: RepositoryScope | undefined; readonly fields: readonly UseCaseFieldPlan[]; readonly changeKeys: readonly string[]; readonly uniqueKeys: readonly string[]; field(key: string): UseCaseFieldPlan; relation(key: string, actions?: readonly string[]): AnyRepository; unavailable(reason: string): never; }",
@@ -5876,6 +5954,9 @@ exports[`experimental entry (not contract) 1`] = `
   "StepExpressionOperator": [
     "export type StepExpressionOperator = "eq" | "ne" | "lt" | "lte" | "gt" | "gte" | "in" | "and" | "or" | "not" | "exists" | "coalesce" | "concat";",
   ],
+  "StepHandler": [
+    "export interface StepHandler<Dependencies extends UseCaseCollection = UseCaseCollection> { readonly on?: readonly string[]; readonly when?: StepExpression; readonly as?: string; readonly steps: readonly UseCaseStep<Dependencies>[]; }",
+  ],
   "StepOperand": [
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
   ],
@@ -5977,8 +6058,11 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) AnyBlueprintVariant": [
     "export interface AnyBlueprintVariant { readonly [Kind]: "variant"; readonly key: string; readonly variants: any; readonly optional: boolean; readonly "~standard": StandardSchemaV1.Props<any, any>; safeParse(value: unknown): ParseResult<unknown>; }",
   ],
+  "(internal) AnyCatch": [
+    "type AnyCatch<Catch> = Catch extends readonly StepHandler[] ? readonly (Omit<StepHandler, "steps"> & { readonly steps: readonly AnyStep[]; })[] : Catch;",
+  ],
   "(internal) AnyDependency": [
-    "type AnyDependency<Step> = Step extends unknown ? { readonly [Field in keyof Step]: Field extends DependencyField ? string : Field extends "present" | "absent" | "default" ? readonly AnyStep[] | undefined : Field extends "of" ? { readonly [value: string]: readonly AnyStep[]; } | undefined : Field extends "steps" ? readonly AnyStep[] : Step[Field]; } : never;",
+    "type AnyDependency<Step> = Step extends unknown ? { readonly [Field in keyof Step]: Field extends DependencyField ? string : Field extends "present" | "absent" | "default" ? readonly AnyStep[] | undefined : Field extends "of" ? { readonly [value: string]: readonly AnyStep[]; } | undefined : Field extends "steps" | "try" ? readonly AnyStep[] : Field extends "catch" ? AnyCatch<Step[Field]> : Step[Field]; } : never;",
   ],
   "(internal) AnyEntityClass": [
     "export type AnyEntityClass = (abstract new (value: never) => object) & { readonly [EntityClassBrand]: true; };",
@@ -6464,6 +6548,9 @@ exports[`steps entry (not contract) 1`] = `
   "(internal) StepFindTarget": [
     "export type StepFindTarget<Dependencies> = { [Key in RepositoryKeys<Dependencies>]: \`\${Key}.\${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}\`; }[RepositoryKeys<Dependencies>];",
   ],
+  "(internal) StepHandler": [
+    "export interface StepHandler<Dependencies extends UseCaseCollection = UseCaseCollection> { readonly on?: readonly string[]; readonly when?: StepExpression; readonly as?: string; readonly steps: readonly UseCaseStep<Dependencies>[]; }",
+  ],
   "(internal) StepOperand": [
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
   ],
@@ -6501,7 +6588,7 @@ exports[`steps entry (not contract) 1`] = `
     "type UseCaseKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyUseCaseClass ? Key : never; }[keyof Dependencies & string];",
   ],
   "(internal) UseCaseStep": [
-    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStep<Dependencies>[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStep<Dependencies>[]; readonly absent?: readonly UseCaseStep<Dependencies>[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStep<Dependencies>[]; }; readonly default?: readonly UseCaseStep<Dependencies>[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
+    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStep<Dependencies>[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly try: readonly UseCaseStep<Dependencies>[]; readonly catch: readonly StepHandler<Dependencies>[]; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStep<Dependencies>[]; readonly absent?: readonly UseCaseStep<Dependencies>[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStep<Dependencies>[]; }; readonly default?: readonly UseCaseStep<Dependencies>[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",
@@ -6543,6 +6630,9 @@ exports[`testing entry (contract) 1`] = `
   ],
   "(internal) AccessDeclaration": [
     "export type AccessDeclaration = { readonly public: true; } | { readonly public?: false; readonly scopes?: readonly string[]; readonly owner?: { readonly input: string; readonly claim?: string; }; readonly context?: { readonly [contextKey: string]: PrincipalValue; }; readonly tenant?: { readonly context: string; }; };",
+  ],
+  "(internal) ActionsOf": [
+    "type ActionsOf<Repository> = Repository extends { readonly actions: readonly (infer Action)[]; } ? Action : never;",
   ],
   "(internal) AnyApplication": [
     "export type AnyApplication = IApplication<string, any>;",
@@ -7269,6 +7359,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) RepositoryIndex": [
     "export interface RepositoryIndex<Key extends string = string> { readonly where: readonly Key[]; readonly orderBy?: Key; }",
   ],
+  "(internal) RepositoryKeys": [
+    "type RepositoryKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyRepository ? Key : never; }[keyof Dependencies & string];",
+  ],
   "(internal) RepositoryOrder": [
     "export interface RepositoryOrder<Key extends string = string> { readonly key: Key; readonly direction?: "asc" | "desc"; }",
   ],
@@ -7416,6 +7509,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) StepArgs": [
     "export type StepArgs = readonly StepValue[] | StepReference;",
   ],
+  "(internal) StepCatch": [
+    "export type StepCatch = Readonly<Record<string, AnyExceptionClass>>;",
+  ],
   "(internal) StepCatchDescription": [
     "type StepCatchDescription = Readonly<Record<string, StepErrorDescription>>;",
   ],
@@ -7431,11 +7527,26 @@ exports[`testing entry (contract) 1`] = `
   "(internal) StepExpression": [
     "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; } | { readonly concat: Operands; };",
   ],
+  "(internal) StepFindTarget": [
+    "export type StepFindTarget<Dependencies> = { [Key in RepositoryKeys<Dependencies>]: \`\${Key}.\${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}\`; }[RepositoryKeys<Dependencies>];",
+  ],
+  "(internal) StepHandler": [
+    "export interface StepHandler<Dependencies extends UseCaseCollection = UseCaseCollection> { readonly on?: readonly string[]; readonly when?: StepExpression; readonly as?: string; readonly steps: readonly UseCaseStep<Dependencies>[]; }",
+  ],
+  "(internal) StepHandlerDescription": [
+    "type StepHandlerDescription = Omit<StepHandler, "steps"> & { readonly steps: readonly UseCaseStepDescription[]; };",
+  ],
   "(internal) StepOperand": [
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
   ],
+  "(internal) StepReadAction": [
+    "export type StepReadAction = \`findBy\${string}\` | \`findManyBy\${string}\` | "findMany" | "exists" | "findPage" | "findCursor" | "count";",
+  ],
   "(internal) StepReference": [
     "export type StepReference = \`$\${string}\`;",
+  ],
+  "(internal) StepRepositoryWith": [
+    "export type StepRepositoryWith<Dependencies, Action extends string> = { [Key in RepositoryKeys<Dependencies>]: Action extends ActionsOf<Dependencies[Key]> ? Key : never; }[RepositoryKeys<Dependencies>];",
   ],
   "(internal) StepRetry": [
     "export interface StepRetry { readonly times: number; readonly delay?: number; readonly when: readonly string[]; }",
@@ -7482,6 +7593,9 @@ exports[`testing entry (contract) 1`] = `
   "(internal) UseCaseInput": [
     "export type UseCaseInput<Class extends Declaration> = BlueprintInput<Class["blueprint"]["properties"]>;",
   ],
+  "(internal) UseCaseKeys": [
+    "type UseCaseKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyUseCaseClass ? Key : never; }[keyof Dependencies & string];",
+  ],
   "(internal) UseCaseMaker": [
     "export type UseCaseMaker = (repository: any, options?: any) => AnyUseCaseClass;",
   ],
@@ -7500,8 +7614,11 @@ exports[`testing entry (contract) 1`] = `
   "(internal) UseCaseResponse": [
     "export type UseCaseResponse<Class extends Declaration> = ResponseOf<Class["response"]>;",
   ],
+  "(internal) UseCaseStep": [
+    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; readonly catch?: StepCatch; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStep<Dependencies>[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly try: readonly UseCaseStep<Dependencies>[]; readonly catch: readonly StepHandler<Dependencies>[]; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStep<Dependencies>[]; readonly absent?: readonly UseCaseStep<Dependencies>[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStep<Dependencies>[]; }; readonly default?: readonly UseCaseStep<Dependencies>[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
+  ],
   "(internal) UseCaseStepDescription": [
-    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: string; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: string; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStepDescription[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStepDescription[]; readonly absent?: readonly UseCaseStepDescription[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStepDescription[]; }; readonly default?: readonly UseCaseStepDescription[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
+    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: string; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly update: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly call: string; readonly input: StepValue; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; readonly catch?: StepCatchDescription; readonly retry?: StepRetry; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStepDescription[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly try: readonly UseCaseStepDescription[]; readonly catch: readonly StepHandlerDescription[]; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStepDescription[]; readonly absent?: readonly UseCaseStepDescription[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStepDescription[]; }; readonly default?: readonly UseCaseStepDescription[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",
@@ -8669,6 +8786,63 @@ exports[`afora.json schema 1`] = `
         {
           "additionalProperties": false,
           "properties": {
+            "catch": {
+              "description": "The first entry whose on and when match runs.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "as": {
+                    "description": "Binds { name }, of the error, in \`steps\`.",
+                    "type": "string",
+                  },
+                  "on": {
+                    "description": "Exception names; without it, any.",
+                    "items": {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "minItems": 1,
+                    "type": "array",
+                  },
+                  "steps": {
+                    "items": {
+                      "$ref": "#/$defs/Step",
+                    },
+                    "type": "array",
+                  },
+                  "when": {
+                    "$ref": "#/$defs/StepExpression",
+                  },
+                },
+                "required": [
+                  "steps",
+                ],
+                "type": "object",
+              },
+              "minItems": 1,
+              "type": "array",
+            },
+            "try": {
+              "description": "Steps that may fail; in a transaction, what they did is undone when they do.",
+              "items": {
+                "$ref": "#/$defs/Step",
+              },
+              "minItems": 1,
+              "type": "array",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "try",
+            "catch",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
             "absent": {
               "items": {
                 "$ref": "#/$defs/Step",
@@ -8732,7 +8906,7 @@ exports[`afora.json schema 1`] = `
           "type": "object",
         },
       ],
-      "description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again.",
+      "description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each, try or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, each its steps per item, and try the steps that follow an error. On a step that calls something, catch maps errors and retry runs it again.",
     },
     "StepCatch": {
       "description": "Exception name -> one of \`errors\`.",

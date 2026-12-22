@@ -181,7 +181,7 @@
 		{
 			"code": "unknown_step",
 			"path": ["useCases", "Get", "implementation", "steps", 0],
-			"message": "Unknown step; expected one of find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each, return."
+			"message": "Unknown step; expected one of find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each, try, return."
 		},
 		{
 			"code": "unbound_reference",
