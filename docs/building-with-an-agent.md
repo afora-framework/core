@@ -86,6 +86,8 @@ When the agent needs to know how something works (`access`, routes, events), `af
 
 The server never writes an invalid `afora.json`, so the agent cannot leave it half broken between two calls. A rule that does not fit a declaration goes in a function the spec imports (`{ "import": "./rules.ts#canPublish" }`): see [When steps are not enough](afora-json.md#when-steps-are-not-enough).
 
+An access that asks only for a caller lets each one reach what belongs to another. `afora_project` and `afora_spec_validate` say so in `notes` (`owner_not_declared`), for a standard use case, or one of steps, that reaches an entity with an owner and does not compare it with the caller. It is a hint, and the spec stays valid. In a standard use case, declare the `owner` option. In steps, compare the owner of the row with the caller in an `ensure`: an `access.owner` alone proves who calls, not that the row is theirs. When the operation is for administrators, declare the `scopes` it asks for. Each silences it. Code written by hand is not read, so review the owner there yourself ([when it is told](reference/spec-issue-codes.md#notes)).
+
 ### Calling what was built
 
 Start the server with `--probe` and it has one more tool, `afora_probe`. It generates the application of `afora.json` on repositories in memory, runs it in a subprocess and calls each HTTP operation as its declaration allows, then as it refuses: with no token, as another caller, with a key that is not declared, with a unique key twice, past a limit with several calls at once. The answer is `ok` and how many checks ran, with `failed` for what did not hold and `skipped` for what it could not check. When nothing failed and something was skipped, it says `partial` and not `ok`.
