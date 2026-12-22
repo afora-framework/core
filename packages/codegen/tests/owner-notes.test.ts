@@ -107,6 +107,61 @@ describe("owner_not_declared", () => {
 	) => paths(acting(finding(steps, more), change));
 	const NOTED = ["useCases.Act"];
 
+	test("SEC-83: a check of the owner a step before it set says nothing of the row", () => {
+		const own = (value = "$doc.ownerId") => ({
+			ensure: "equals",
+			value,
+			other: "$context.userId",
+			...ERROR,
+		});
+		const change = (spec: Draft) => {
+			spec.entities.Doc.change = ["title", "ownerId"];
+			spec.repositories.Docs.actions.push("patch");
+			spec.exceptions.NotFound.status = 404;
+		};
+		const set = (key: string, more: Draft = {}) => ({
+			change: "$doc",
+			key,
+			value: "$context.userId",
+			...more,
+		});
+		const found = (as: string) => ({
+			find: "docs.findById",
+			args: ["$input.id"],
+			as,
+		});
+		const from = { ownerId: "$context.userId" };
+		for (const steps of [
+			[set("ownerId"), own()],
+			[{ change: "$doc", keys: ["ownerId"], from }, own()],
+			[
+				set("title", { as: "same" }),
+				{ ...set("ownerId"), change: "$same" },
+				own(),
+			],
+			[
+				{ patch: "docs", id: "$input.id", set: from },
+				found("again"),
+				own("$again.ownerId"),
+			],
+			[
+				set("ownerId"),
+				{ update: "docs", value: "$doc" },
+				found("again"),
+				own("$again.ownerId"),
+			],
+		]) {
+			expect(act(steps, {}, change)).toEqual(NOTED);
+		}
+		for (const steps of [
+			[own()],
+			[own(), set("ownerId")],
+			[set("title"), own()],
+		]) {
+			expect(act(steps, {}, change)).toEqual([]);
+		}
+	});
+
 	test("access.owner silences steps only when they use its input with the row (#271)", () => {
 		const owned = {
 			input: { fields: { id: "id", userId: "string" } },
