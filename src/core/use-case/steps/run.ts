@@ -1,9 +1,12 @@
+import { currentTime } from "../../clock";
 import { callerHolds } from "../caller";
 import type { Step, StepFrame } from "./actions";
 import { type CompiledSteps, StepsEngineKey } from "./engine";
+import { evaluateExpression } from "./expression";
 import { stepHostOf } from "./host";
 import { type Bound, runSteps, stepsCallOf } from "./list";
 import { followPath, type ParsedReference, resolveValue } from "./references";
+import type { StepExpression } from "./types/expression.interface";
 
 /** What running the steps reads of the use case they belong to. */
 interface Host {
@@ -34,23 +37,33 @@ export async function executeSteps(
 		[StepsEngineKey]: compiled,
 	} = this.constructor;
 	const host = stepHostOf(this);
+	const startedAt = currentTime();
+	let now: string | undefined;
 	const frameOf = (bound: Bound): StepFrame => {
 		const lookup = ({ root, path }: ParsedReference): unknown => {
 			if (root === "input") return followPath(this.input, path);
 			if (root === "context") return followPath(this.context, path);
 			if (root === "env")
 				return followPath(dependencies[path[0] as string], path.slice(1));
+			// One time for the whole call, whatever runs its steps.
+			if (root === "now") {
+				now ??= new Date(startedAt).toISOString();
+				return followPath(now, path);
+			}
 			const named = bound(root);
 			// A name a step binds before wins, as a use case may call a delivery of its own.
 			if (root === "delivery" && named === undefined)
 				return followPath(host?.delivery, path);
 			return followPath(named?.result, path);
 		};
+		const value = (raw: unknown): unknown => resolveValue(raw, lookup, compute);
+		const compute = (expression: StepExpression): unknown =>
+			evaluateExpression(expression, value);
 		return {
 			useCaseName,
 			context: this.context,
 			dependencies,
-			value: (raw) => resolveValue(raw, lookup),
+			value,
 			enqueue: host?.enqueue,
 			attempt: host?.attempt,
 			retryRefusal: host?.retryRefusal,
