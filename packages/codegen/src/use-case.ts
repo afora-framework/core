@@ -108,8 +108,10 @@ const QUERY_ACTION_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	],
 	explain: ["where", "orderBy", "limit", "offset", "withDeleted", "after"],
 };
-const isRef = (value: unknown): value is string =>
-	typeof value === "string" && value.startsWith("$");
+/** Whether what `value` gives is known only when the step runs. */
+const isRef = (value: unknown): boolean =>
+	(typeof value === "string" && value.startsWith("$")) ||
+	isComputedValue(value);
 export const WRITE_ACTIONS: ReadonlySet<string> = new Set([
 	"create",
 	"update",
@@ -119,7 +121,12 @@ export const WRITE_ACTIONS: ReadonlySet<string> = new Set([
 	"patch",
 ]);
 /** The names a step cannot bind with `as`: they are roots or escapes of values. */
-const RESERVED_NAMES = ["input", "context", "env", "literal"];
+const RESERVED_NAMES = ["input", "context", "env", "now", "literal"];
+/** Why a name a step binds is not taken. */
+const nameReason = (name: unknown): string =>
+	name === "now"
+		? '"now" is reserved: $now is the time of the call. Bind another name.'
+		: `"${String(name)}" must be an identifier, not reserved, bound once.`;
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SEGMENT = /^(?:[A-Za-z_][A-Za-z0-9_]*|0|[1-9][0-9]*)$/;
 
@@ -169,11 +176,30 @@ export const isLiteralEscape = (value: unknown): boolean =>
 	Object.keys(value).length === 1 &&
 	Object.hasOwn(value, "literal");
 
-/** Visits the references of a value; reports what cannot be a value. */
+/**
+ * Whether `value` is `{ "expr": <expression> }`, a value computed when the
+ * step runs, as the core tells it: an object with other keys, or whose `expr`
+ * is no object (a reference, a list, a `literal`), is a mapping.
+ */
+export const isComputedValue = (
+	value: unknown,
+): value is { readonly expr: Record<string, unknown> } =>
+	isObject(value) &&
+	Object.keys(value).length === 1 &&
+	isObject(value.expr) &&
+	!isLiteralEscape(value.expr);
+
+/**
+ * Visits the references of a value; reports what cannot be a value. With
+ * `onComputed`, a `{ "expr" }` is given to it, with where it is, and not
+ * walked; without it, it is a mapping, as outside of steps.
+ */
 export function walkValue(
 	value: unknown,
 	onReference: (text: string) => void,
 	onIssue: (code: "invalid_value" | "invalid_reference", text: string) => void,
+	onComputed?: (expression: unknown, path: Path) => void,
+	path: Path = [],
 ): void {
 	if (typeof value === "string") {
 		if (!value.startsWith("$")) return;
@@ -190,12 +216,18 @@ export function walkValue(
 	}
 	if (isLiteralEscape(value)) return;
 	if (Array.isArray(value)) {
-		for (const item of value) walkValue(item, onReference, onIssue);
+		for (const [index, item] of value.entries()) {
+			walkValue(item, onReference, onIssue, onComputed, [...path, index]);
+		}
+		return;
+	}
+	if (onComputed !== undefined && isComputedValue(value)) {
+		onComputed(value.expr, [...path, "expr"]);
 		return;
 	}
 	if (isObject(value)) {
-		for (const item of Object.values(value)) {
-			walkValue(item, onReference, onIssue);
+		for (const [key, item] of Object.entries(value)) {
+			walkValue(item, onReference, onIssue, onComputed, [...path, key]);
 		}
 		return;
 	}
@@ -1520,10 +1552,11 @@ function checkList(
 			issues.push(issue(key ? here.concat(key) : here, code, message, meant));
 		};
 		/** Checks an expression at `field` of the step, each issue where it is in the tree. */
-		const checkCondition = (expression: unknown, field: string): void =>
+		const checkCondition = (expression: unknown, field: Path): void =>
 			checkExpression(expression, {
-				reference: (text, path) => checkReference(text, [field, ...path]),
-				issue: (code, message, path) => fail(code, message, [field, ...path]),
+				reference: (text, path) => checkReference(text, [...field, ...path]),
+				issue: (code, message, path) =>
+					fail(code, message, [...field, ...path]),
 			});
 
 		const checkReference = (
@@ -1592,6 +1625,16 @@ function checkList(
 				}
 				return;
 			}
+			if (root === "now") {
+				if (first !== undefined) {
+					fail(
+						"unknown_key",
+						`"${text}" must be $now, a text with no keys.`,
+						key,
+					);
+				}
+				return;
+			}
 			if (RESERVED_NAMES.includes(root)) {
 				fail("invalid_reference", `"${root}" is reserved.`, key);
 				return;
@@ -1606,6 +1649,7 @@ function checkList(
 						"input",
 						...(ctx.hasContext ? ["context"] : []),
 						"env",
+						"now",
 					]),
 				);
 			}
@@ -1622,6 +1666,7 @@ function checkList(
 							: `${key} must hold only JSON values and references.`,
 						key,
 					),
+				(expression, path) => checkCondition(expression, [key, ...path]),
 			);
 		const checkArgs = (args: unknown): void => {
 			if (args === undefined) return;
@@ -1762,11 +1807,7 @@ function checkList(
 				bound.has(item) ||
 				item === step.as
 			) {
-				fail(
-					"invalid_step_name",
-					`"${String(item)}" must be an identifier, not reserved, bound once.`,
-					"item",
-				);
+				fail("invalid_step_name", nameReason(item), "item");
 			}
 			if (
 				limit !== undefined &&
@@ -1853,7 +1894,7 @@ function checkList(
 			if (kind === "return" || kind === "cases") returned = true;
 			continue;
 		}
-		if (step.when !== undefined) checkCondition(step.when, "when");
+		if (step.when !== undefined) checkCondition(step.when, ["when"]);
 		const report = {
 			errors: ctx.errors,
 			isKnown: (name: string) => isKnownException(name, scope),
@@ -1871,11 +1912,7 @@ function checkList(
 		}
 		if (as !== undefined) {
 			if (!isStepName(as) || RESERVED_NAMES.includes(as) || bound.has(as)) {
-				fail(
-					"invalid_step_name",
-					`"${String(as)}" must be an identifier, not reserved, bound once.`,
-					"as",
-				);
+				fail("invalid_step_name", nameReason(as), "as");
 			}
 		}
 		let knownRecord: Decl | undefined;
@@ -2072,7 +2109,7 @@ function checkList(
 				break;
 			}
 			case "ensure": {
-				if (byExpression) checkCondition(step.ensure, "ensure");
+				if (byExpression) checkCondition(step.ensure, ["ensure"]);
 				else if (!ENSURE_KIND_NAMES.includes(step.ensure as string)) {
 					fail(
 						"invalid_step",
@@ -2114,7 +2151,10 @@ function checkList(
 						isObject(step.value) && Object.hasOwn(step.value, "literal")
 							? step.value.literal
 							: step.value;
-					if (typeof held !== "string" || held === "") {
+					if (
+						!isComputedValue(held) &&
+						(typeof held !== "string" || held === "")
+					) {
 						fail(
 							"invalid_step",
 							'ensure "holds" takes a scope: a text, or a reference to one.',

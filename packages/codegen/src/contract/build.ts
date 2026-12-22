@@ -150,7 +150,13 @@ class Steps {
 	readonly context: Record<string, string> = {};
 	/** Where each context key comes from in the token. */
 	readonly claims: Record<string, string> = {};
-	private readonly names = new Set(["input", "context", "env", "literal"]);
+	private readonly names = new Set([
+		"input",
+		"context",
+		"env",
+		"now",
+		"literal",
+	]);
 
 	constructor(
 		private readonly model: Model,

@@ -1,4 +1,4 @@
-import { type ILogger, InvalidRepositoryQuery } from "@afora/core";
+import { InvalidRepositoryQuery } from "@afora/core";
 import type {
 	ProviderPatchOptions,
 	RepositoryContext,
@@ -33,7 +33,6 @@ interface PatchHost<Item extends PatchedItem> {
 	readonly TableName: string;
 	readonly attempts: number;
 	readonly baseDelayMs: number;
-	readonly logger: Pick<ILogger, "warn"> | undefined;
 	readonly sleep: (ms: number) => Promise<void>;
 	readonly keyOf: (context: RepositoryContext, id: string) => ItemKey;
 	/** Throws when a repository with a scope has rows its markers were not moved for. */
@@ -53,9 +52,11 @@ interface PatchHost<Item extends PatchedItem> {
 	 * moved from a legacy layout, and the write runs again.
 	 */
 	readonly moved: (context: RepositoryContext, item: Item) => Promise<boolean>;
+	/** Writes the GSI keys of a patched row. The patch is stored, so it never rejects. */
 	readonly syncIndexes: (
 		context: RepositoryContext,
-		item: Item,
+		id: string,
+		applied: Item,
 	) => Promise<void>;
 	readonly exhausted: (context: RepositoryContext, operation: string) => never;
 }
@@ -174,42 +175,6 @@ function patchInputOf(
 export function patchOver<Item extends PatchedItem>(host: PatchHost<Item>) {
 	const { db, TableName, attempts, baseDelayMs, sleep } = host;
 
-	/**
-	 * Writes the GSI keys of a patched row. The patch is stored, so nothing
-	 * here rejects: a conflict is retried on the row as it is by then, and any
-	 * other failure is logged, for `app.migrate` to repair.
-	 */
-	async function follow(
-		context: RepositoryContext,
-		id: string,
-		applied: Item,
-	): Promise<void> {
-		let failure: unknown;
-		let item: Item | undefined = applied;
-		for (let attempt = 1; attempt <= attempts; attempt++) {
-			try {
-				if (attempt > 1) item = await host.getItem(context, id);
-				if (item !== undefined) await host.syncIndexes(context, item);
-				return;
-			} catch (error) {
-				failure = error;
-				if (writeFailureOf(error)?.kind !== "conflict") break;
-				if (attempt < attempts) await sleep(backoffOf(attempt, baseDelayMs));
-			}
-		}
-		try {
-			host.logger?.warn("dynamodb.indexes", {
-				operation: "patch",
-				repository: context.name,
-				error: failure instanceof Error ? failure.name : String(failure),
-				message: failure instanceof Error ? failure.message : undefined,
-				hint: "The patch was applied; the index keys of the item are stale. app.migrate repairs them.",
-			});
-		} catch {
-			// A logger that throws must not make an applied patch look failed.
-		}
-	}
-
 	return async (
 		context: RepositoryContext,
 		id: string | number,
@@ -254,7 +219,7 @@ export function patchOver<Item extends PatchedItem>(host: PatchHost<Item>) {
 				}
 				return undefined;
 			}
-			await follow(context, id, applied);
+			await host.syncIndexes(context, id, applied);
 			return applied.data;
 		}
 		return host.exhausted(context, "patch");

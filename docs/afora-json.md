@@ -97,7 +97,7 @@ A repository lists `"patch"` for writes of some keys in one atomic step that doe
 {
 	"patch": "keys",
 	"id": "$context.keyId",
-	"set": { "lastUsedAt": "$input.at", "status": "running" },
+	"set": { "lastUsedAt": "$now", "status": "running" },
 	"where": { "status": "queued", "revokedAt": null },
 	"as": "patched"
 }
@@ -801,6 +801,17 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 ```
 
 The operators and what they give are in [Expressions](use-cases.md#expressions). `check` reports a wrong operator (`invalid_expression`) and a reference to what is not there at their place in the tree (`useCases.Edit.implementation.steps.2.ensure.or.0.eq.1`).
+
+A value takes an expression inside `expr`, and `$now` is the time of the call (experimental), so a default, an id made of others or a date needs no `run` ([Computed values](use-cases.md#computed-values)):
+
+```json
+[
+	{ "change": "$key", "key": "revokedAt", "value": "$now", "as": "revoked" },
+	{ "find": "members.findById", "args": [{ "expr": { "concat": ["$context.workspaceId", ":", "$context.userId"] } }], "as": "member" }
+]
+```
+
+`now` is a reserved name: a step that binds it, with `as` or as the `item` of an `each`, is an `invalid_step_name`.
 
 A step can also have a condition, and a list can be chosen by a value (experimental): `when` skips the step unless its expression is `true`, a `return` with `when` ends the use case early, and `cases` runs one of its lists:
 

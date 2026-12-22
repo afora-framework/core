@@ -9,7 +9,11 @@ import {
 import type { RepositoryContext } from "@afora/core/adapters";
 import { selectRows } from "@afora/core/adapters";
 import { providerContract } from "@afora/core/testing";
-import { DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
+import {
+	DynamoDBDocumentClient,
+	GetCommand,
+	UpdateCommand,
+} from "@aws-sdk/lib-dynamodb";
 import * as encoding from "../src/encoding";
 import { dynamoDbProvider } from "../src/index";
 import {
@@ -669,5 +673,193 @@ describe.skipIf(!endpoint)("declared indexes on DynamoDB Local", () => {
 			orderBy: [{ key: "rank" }],
 		});
 		expect(rows.map((row) => row.rank)).toEqual([1, 2, 3]);
+	});
+});
+
+describe("an increment whose index write fails after it was applied (#524)", () => {
+	const named = (name: string) =>
+		Object.assign(new Error(name), { name }) as Error;
+	const isUpdate = (command: unknown) => command instanceof UpdateCommand;
+	const isIncrement = (command: unknown) =>
+		isUpdate(command) &&
+		String(
+			(command as { input: { UpdateExpression: string } }).input
+				.UpdateExpression,
+		).includes("#data.#d0");
+	const stored = (n: number) =>
+		entityItem({ id: "a", group: 1, n, name: "Ana" });
+
+	/** Counts the requests; `onIndex` answers each write of the index keys. */
+	function rig(onIndex: (call: number) => unknown) {
+		const warnings: unknown[][] = [];
+		let increments = 0;
+		let indexWrites = 0;
+		let reads = 0;
+		const { client } = recordingClient((command) => {
+			if (isIncrement(command)) {
+				increments += 1;
+				return { Attributes: stored(6) };
+			}
+			if (isUpdate(command)) {
+				indexWrites += 1;
+				return onIndex(indexWrites);
+			}
+			if (command instanceof GetCommand) {
+				reads += 1;
+				return { Item: stored(6) };
+			}
+			return {};
+		});
+		const provider = dynamoDbProvider({
+			table: "t",
+			client,
+			retry: { attempts: 3, baseDelayMs: 0 },
+			logger: {
+				debug: () => {},
+				warn: (...args: unknown[]) => warnings.push(args),
+			},
+		});
+		return {
+			provider,
+			warnings,
+			counts: () => ({ increments, indexWrites, reads }),
+		};
+	}
+
+	test("a conflict on the index write repeats that write only, from a fresh read (#524)", async () => {
+		const { provider, counts, warnings } = rig((call) => {
+			if (call === 1) throw named("TransactionConflictException");
+			return {};
+		});
+		const data = await provider.increment?.(contextOf(), "a", { n: 5 });
+		expect(data).toMatchObject({ id: "a", n: 6 });
+		expect(counts()).toEqual({ increments: 1, indexWrites: 2, reads: 1 });
+		expect(warnings).toEqual([]);
+	});
+
+	test("a conflict on the increment itself repeats the increment (#524)", async () => {
+		let first = true;
+		const { client, commands } = recordingClient((command) => {
+			if (isIncrement(command)) {
+				if (first) {
+					first = false;
+					throw named("TransactionConflictException");
+				}
+				return { Attributes: stored(6) };
+			}
+			return {};
+		});
+		const provider = dynamoDbProvider({
+			table: "t",
+			client,
+			retry: { attempts: 3, baseDelayMs: 0 },
+		});
+		await provider.increment?.(contextOf(), "a", { n: 5 });
+		expect(commands.filter(isIncrement)).toHaveLength(2);
+	});
+
+	test("an index write that keeps conflicting resolves with the incremented value and warns, without a second increment (#524)", async () => {
+		const { provider, counts, warnings } = rig(() => {
+			throw named("TransactionConflictException");
+		});
+		const data = await provider.increment?.(contextOf(), "a", { n: 5 });
+		expect(data).toMatchObject({ id: "a", n: 6 });
+		expect(counts().increments).toBe(1);
+		expect(counts().indexWrites).toBe(3);
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]?.[0]).toBe("dynamodb.indexes");
+		expect(JSON.stringify(warnings[0])).toContain("app.migrate");
+	});
+
+	test("a failure that is not a conflict resolves with the incremented value, warns and is not repeated (#524)", async () => {
+		const { provider, counts, warnings } = rig(() => {
+			throw named("ProvisionedThroughputExceededException");
+		});
+		const data = await provider.increment?.(contextOf(), "a", { n: 5 });
+		expect(data).toMatchObject({ id: "a", n: 6 });
+		expect(counts()).toEqual({ increments: 1, indexWrites: 1, reads: 0 });
+		expect(warnings).toHaveLength(1);
+	});
+
+	test("a row that is gone between the two requests has no index left to repair (#524)", async () => {
+		const warnings: unknown[] = [];
+		let indexWrites = 0;
+		const { client } = recordingClient((command) => {
+			if (isIncrement(command)) return { Attributes: stored(6) };
+			if (isUpdate(command)) {
+				indexWrites += 1;
+				throw named("TransactionConflictException");
+			}
+			return {};
+		});
+		const provider = dynamoDbProvider({
+			table: "t",
+			client,
+			retry: { attempts: 3, baseDelayMs: 0 },
+			logger: { debug: () => {}, warn: (...args) => warnings.push(args) },
+		});
+		const data = await provider.increment?.(contextOf(), "a", { n: 5 });
+		expect(data).toMatchObject({ n: 6 });
+		expect(indexWrites).toBe(1);
+		expect(warnings).toEqual([]);
+	});
+
+	test("an expired row still holds stale keys: the index write is repeated, by the date of the call, not the clock (#524)", async () => {
+		let indexWrites = 0;
+		const row = entityItem({
+			id: "a",
+			group: 1,
+			n: 6,
+			until: "2025-06-01T00:00:00.000Z",
+		});
+		const { client } = recordingClient((command) => {
+			if (isIncrement(command)) return { Attributes: row };
+			if (isUpdate(command)) {
+				indexWrites += 1;
+				if (indexWrites === 1) throw named("TransactionConflictException");
+				return {};
+			}
+			if (command instanceof GetCommand) return { Item: row };
+			return {};
+		});
+		const provider = dynamoDbProvider({
+			table: "t",
+			client,
+			retry: { attempts: 3, baseDelayMs: 0 },
+		});
+		const context = {
+			...contextOf(),
+			expiry: { key: "until" },
+		} as unknown as RepositoryContext;
+		await provider.increment?.(
+			context,
+			"a",
+			{ n: 5 },
+			{
+				now: "2025-01-01T00:00:00.000Z",
+			},
+		);
+		expect(indexWrites).toBe(2);
+	});
+
+	test("a logger that throws does not make an applied increment reject (#524)", async () => {
+		const { client } = recordingClient((command) => {
+			if (isIncrement(command)) return { Attributes: stored(6) };
+			if (isUpdate(command))
+				throw named("ProvisionedThroughputExceededException");
+			return {};
+		});
+		const provider = dynamoDbProvider({
+			table: "t",
+			client,
+			logger: {
+				debug: () => {},
+				warn: () => {
+					throw new Error("logger down");
+				},
+			},
+		});
+		const data = await provider.increment?.(contextOf(), "a", { n: 5 });
+		expect(data).toMatchObject({ n: 6 });
 	});
 });

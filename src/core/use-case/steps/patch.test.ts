@@ -104,6 +104,22 @@ describe.each(RUNNERS)("the step patch, on %s", (_, { stepsCase }) => {
 		);
 	});
 
+	test("$now and a computed value are values of set and where (#608)", async () => {
+		const { keys, id } = await seeded();
+		const before = new Date().toISOString();
+		const Use = caseOf(keys, {
+			set: {
+				lastUsedAt: "$now",
+				name: { expr: { concat: ["k-", "$input.id"] } },
+			},
+			where: { status: { expr: { coalesce: ["$input.status", "queued"] } } },
+		});
+		expect(await new Use({ id }).execute()).toMatchObject({ done: true });
+		const key = await keys.findById(id);
+		expect(key?.name).toBe(`k-${id}`);
+		expect((key?.lastUsedAt as string) >= before).toBe(true);
+	});
+
 	test("a value left out keeps its key, and null clears it (#608)", async () => {
 		const { keys, id } = await seeded();
 		const Use = caseOf(keys, {

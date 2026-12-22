@@ -16,7 +16,11 @@ import { makeProject, removeProject, run } from "./project";
 const patch = {
 	patch: "keys",
 	id: "$context.keyId",
-	set: { lastUsedAt: "$input.at", status: "running", note: null },
+	set: {
+		lastUsedAt: "$now",
+		status: { expr: { coalesce: ["$input.status", "running"] } },
+		note: null,
+	},
 	where: { status: "queued", revokedAt: null },
 	as: "patched",
 };
@@ -53,7 +57,7 @@ const keys = (
 	exceptions: { NotQueued: { layer: "use-case", message: "Not queued." } },
 	useCases: {
 		Use: {
-			input: { fields: { at: "dateTime" } },
+			input: { fields: { status: { enum: ["running"], optional: true } } },
 			context: { fields: { keyId: "string" } },
 			response: { fields: { key: "ApiKey" } },
 			dependencies: { keys: "ApiKeys" },
@@ -105,9 +109,9 @@ describe("patch in afora.json", () => {
 			status: "queued",
 			note: "old",
 		});
-		const now = "2026-12-22T10:00:00.000Z";
+		const before = new Date().toISOString();
 		const use = () =>
-			App.useCases.Use.run({ at: now }, { context: { keyId: id } }).then(
+			App.useCases.Use.run({}, { context: { keyId: id } }).then(
 				({ key }: { key: object }) => JSON.parse(JSON.stringify(key)),
 				(error: Error) => error.name,
 			);
@@ -116,9 +120,9 @@ describe("patch in afora.json", () => {
 		const key = given.find((one) => one !== "NotQueued");
 		expect(key).toMatchObject({
 			status: "running",
-			lastUsedAt: now,
 			version: 2,
 		});
+		expect(key.lastUsedAt >= before).toBe(true);
 		expect(key).not.toHaveProperty("note");
 	}, 120_000);
 

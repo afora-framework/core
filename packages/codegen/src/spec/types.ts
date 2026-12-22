@@ -450,7 +450,11 @@ export interface ExceptionSpec {
 /** A blueprint by name, or declared in place. */
 export type BlueprintRefSpec = string | { readonly fields: FieldsSpec };
 
-/** A value of a step: a `$reference`, a JSON literal (`{ "literal": x }` escapes a `$`) or a mapping. */
+/**
+ * A value of a step: a `$reference` (`$now` is the time of the call), a JSON
+ * literal (`{ "literal": x }` escapes a `$`), a mapping, or one computed from
+ * others, `{ "expr": <expression> }` (experimental).
+ */
 export type StepValueSpec = unknown;
 
 /** A core exception named in a step: `{ "core": "RepositoryUniqueViolation" }`. */
@@ -482,7 +486,8 @@ export type StepExpressionSpec =
 	| { readonly or: readonly StepOperandSpec[] }
 	| { readonly not: StepOperandSpec }
 	| { readonly exists: StepOperandSpec }
-	| { readonly coalesce: readonly StepOperandSpec[] };
+	| { readonly coalesce: readonly StepOperandSpec[] }
+	| { readonly concat: readonly StepOperandSpec[] };
 
 /**
  * What the errors of a step become: the name of an exception, to one the use

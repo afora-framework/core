@@ -67,7 +67,9 @@ export interface DynamoDbProviderOptions {
 	readonly client: DynamoDBClient | DynamoDBDocumentClient;
 	/**
 	 * Where retries (`debug`, `dynamodb.retry`) and errors that are not
-	 * afora's own (`warn`, `dynamodb.error`) are told; an application's
+	 * afora's own (`warn`, `dynamodb.error`) are told, and so is an index write of an
+	 * `increment` that failed once the increment was applied (`warn`,
+	 * `dynamodb.indexes`, not thrown); an application's
 	 * `ILogger` fits. Nothing is logged without it.
 	 */
 	readonly logger?: Pick<ILogger, "debug" | "warn">;
@@ -892,6 +894,55 @@ export function dynamoDbProvider(
 			);
 		} catch (error) {
 			if (writeFailureOf(error)?.kind !== "condition") throw error;
+		}
+	}
+
+	/**
+	 * Brings the GSI keys of an item an `increment` or a `patch` just changed up to date,
+	 * after the write was applied: it must never reject, as the caller
+	 * would repeat a write that is already stored. A conflict repeats
+	 * the index write only, from a fresh read of the row; a row that is gone has
+	 * nothing left to repair (one soft-deleted or expired still holds its keys). Any other failure,
+	 * or conflicts that outlast the attempts, are told through the logger and
+	 * left for `app.migrate`, which writes the index keys again.
+	 */
+	async function syncIndexesAfter(
+		operation: "increment" | "patch",
+		context: RepositoryContext,
+		id: string,
+		applied: EntityItem,
+	): Promise<void> {
+		let item = applied;
+		for (let attempt = 1; ; attempt++) {
+			let reason: unknown;
+			try {
+				await syncIndexes(context, item);
+				return;
+			} catch (error) {
+				if (attempt < attempts && writeFailureOf(error)?.kind === "conflict") {
+					await sleep(backoffOf(attempt, baseDelayMs));
+					try {
+						const stored = await getItem(context, id);
+						if (stored === undefined) return;
+						item = stored;
+						continue;
+					} catch (reread) {
+						reason = reread;
+					}
+				} else reason = error;
+			}
+			try {
+				logger?.warn("dynamodb.indexes", {
+					operation,
+					repository: context.name,
+					error: reason instanceof Error ? reason.name : String(reason),
+					message: reason instanceof Error ? reason.message : undefined,
+					hint: `The ${operation} was applied; the index keys of the item are stale. app.migrate repairs them.`,
+				});
+			} catch {
+				// A logger that throws must not undo an applied write.
+			}
+			return;
 		}
 	}
 
@@ -1946,7 +1997,6 @@ export function dynamoDbProvider(
 		TableName,
 		attempts,
 		baseDelayMs,
-		logger,
 		sleep,
 		keyOf: entityKey,
 		assertMoved,
@@ -1973,7 +2023,8 @@ export function dynamoDbProvider(
 			await replace(context, stored, stored.data, tenantEqual(context));
 			return true;
 		},
-		syncIndexes,
+		syncIndexes: (context, id, applied) =>
+			syncIndexesAfter("patch", context, id, applied),
 		exhausted,
 	});
 
@@ -2253,8 +2304,10 @@ export function dynamoDbProvider(
 									ReturnValues: "ALL_NEW",
 								}),
 							);
-							await syncIndexes(context, Attributes as EntityItem);
-							return (Attributes as EntityItem).data;
+							const applied = Attributes as EntityItem;
+							// Applied: nothing below may run this increment again.
+							await syncIndexesAfter("increment", context, id, applied);
+							return applied.data;
 						} catch (error) {
 							const failure = writeFailureOf(error);
 							if (failure === undefined) throw error;

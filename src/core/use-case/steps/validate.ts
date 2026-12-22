@@ -24,6 +24,7 @@ import type { StepPosition } from "./list";
 import { listsOf } from "./nested";
 import { checkPatchStep, PATCH_SHAPE } from "./patch";
 import {
+	isComputedValue,
 	isPlain,
 	isStepName,
 	parseReference,
@@ -122,6 +123,12 @@ const COMPARE_KINDS = new Set([
 	"atLeast",
 	"greaterThan",
 ]);
+/** Why a name a step binds is not taken. */
+const nameReason = (name: unknown): string =>
+	name === "now"
+		? '"now" is reserved: $now is the time of the call. Bind another name.'
+		: `"${String(name)}" must be an identifier, not reserved, bound once.`;
+
 /** What `$delivery` holds. */
 const DELIVERY_KEYS = new Set(["id", "attempt"]);
 const DURATION_UNITS = new Set(["days", "hours", "minutes", "seconds"]);
@@ -272,11 +279,12 @@ export function validateSteps(
 	const checkCondition = (
 		at: StepPosition,
 		expression: unknown,
-		field: string,
+		field: ExpressionPath,
 	): void => {
 		checkExpression(expression, {
-			reference: (text, path) => checkReference(at, text, [field, ...path]),
-			issue: (code, reason, path) => fail(at, code, reason, [field, ...path]),
+			reference: (text, path) => checkReference(at, text, [...field, ...path]),
+			issue: (code, reason, path) =>
+				fail(at, code, reason, [...field, ...path]),
 		});
 	};
 
@@ -334,6 +342,17 @@ export function validateSteps(
 			}
 			return;
 		}
+		if (root === "now") {
+			if (path.length > 0) {
+				fail(
+					at,
+					"unknown_key",
+					`"${text}" must be $now, a text with no keys.`,
+					inStep,
+				);
+			}
+			return;
+		}
 		if (RESERVED_NAMES.includes(root)) {
 			fail(at, "invalid_reference", `"${root}" is reserved.`, inStep);
 			return;
@@ -376,6 +395,7 @@ export function validateSteps(
 						? `"${text}" is not a valid reference.`
 						: `${field} must hold only JSON values and references.`,
 				),
+			(expression, path) => checkCondition(at, expression, [field, ...path]),
 		);
 	};
 
@@ -411,7 +431,10 @@ export function validateSteps(
 	const checkHeld = (at: StepPosition, value: unknown): void => {
 		const scope =
 			isPlain(value) && Object.hasOwn(value, "literal") ? value.literal : value;
-		if (typeof scope !== "string" || scope === "") {
+		if (
+			!isComputedValue(scope) &&
+			(typeof scope !== "string" || scope === "")
+		) {
 			fail(
 				at,
 				"invalid_step",
@@ -624,12 +647,7 @@ export function validateSteps(
 			bound.has(item) ||
 			item === record.as
 		) {
-			fail(
-				at,
-				"invalid_step_name",
-				`"${String(item)}" must be an identifier, not reserved, bound once.`,
-				["item"],
-			);
+			fail(at, "invalid_step_name", nameReason(item), ["item"]);
 		}
 		if (!Array.isArray(record.steps) || record.steps.length === 0) {
 			fail(at, "invalid_step", "each.steps must be a list of steps.", [
@@ -711,11 +729,7 @@ export function validateSteps(
 			const as = record.as;
 			if (as !== undefined) {
 				if (!isStepName(as) || RESERVED_NAMES.includes(as) || bound.has(as)) {
-					fail(
-						at,
-						"invalid_step_name",
-						`"${String(as)}" must be an identifier, not reserved, bound once.`,
-					);
+					fail(at, "invalid_step_name", nameReason(as));
 				}
 			}
 			if (as === "delivery" && within.length > 0) {
@@ -726,7 +740,7 @@ export function validateSteps(
 					'"delivery" cannot be bound in a nested list.',
 				);
 			}
-			if (record.when !== undefined) checkCondition(at, record.when, "when");
+			if (record.when !== undefined) checkCondition(at, record.when, ["when"]);
 			if (record.catch !== undefined) checkCatch(at, record.catch);
 			if (record.retry !== undefined) checkRetry(at, record.retry);
 			let knownRecord: object | undefined;
@@ -756,7 +770,7 @@ export function validateSteps(
 					break;
 				}
 				case "ensure": {
-					if (byExpression) checkCondition(at, record.ensure, "ensure");
+					if (byExpression) checkCondition(at, record.ensure, ["ensure"]);
 					else if (!ENSURE_KINDS.has(record.ensure as string)) {
 						fail(
 							at,
@@ -893,6 +907,7 @@ export function validateSteps(
 					if (
 						delay !== undefined &&
 						!(typeof delay === "string" && delay.startsWith("$")) &&
+						!isComputedValue(delay) &&
 						!(
 							isPlain(delay) &&
 							Object.keys(delay).every((unit) => DURATION_UNITS.has(unit))

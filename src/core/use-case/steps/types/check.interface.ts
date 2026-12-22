@@ -111,7 +111,12 @@ export type StepReferenceType<Scope, Reference> = [Reference] extends [
 							: CurrentDeliveryInfo | undefined,
 						Rest
 					>
-				: Walk<Get<Scope, Root>, Rest>
+				: Root extends "now"
+					? // The time of the call, a text: not among the suggestions.
+						Rest extends []
+						? string
+						: never
+					: Walk<Get<Scope, Root>, Rest>
 		: never
 	: never;
 
@@ -273,7 +278,8 @@ type ElementAt<Expected, Index> = unknown extends Expected
 /**
  * What the step value `Value` must be where `Expected` is taken: itself when
  * it fits; else, for a reference, the references that would fit, and for a
- * literal, `Expected`. A mapping is checked key by key, a list item by item.
+ * literal, `Expected`. A mapping is checked key by key, a list item by item,
+ * and `{ expr }` by its operands and by what it gives.
  */
 export type StepValueCheck<Value, Expected, Scope> = [Value] extends [
 	`$${string}`,
@@ -293,9 +299,15 @@ export type StepValueCheck<Value, Expected, Scope> = [Value] extends [
 							Scope
 						>;
 					}
-				: [Value] extends [object]
-					? CheckMapping<Value, Expected, Scope>
-					: Value;
+				: [Value] extends [Computed<infer Expression>]
+					? [keyof Value] extends ["expr"]
+						? [ComputedType<Expression, Scope>] extends [Expected]
+							? { readonly expr: CheckExpression<Expression, Scope> }
+							: Expected
+						: CheckMapping<Value, Expected, Scope>
+					: [Value] extends [object]
+						? CheckMapping<Value, Expected, Scope>
+						: Value;
 
 /** The parameter `Index` of a function whose parameters are `Parameters`. */
 type ParameterAt<
@@ -396,7 +408,58 @@ type ValueStep<Step, Field, Expected, Result, Scope> = [
 	Result,
 ];
 
-/** What an ordering operator compares; anything else is `false`, so a value that may be absent is taken. */
+/** The value `{ expr: Expression }`; what holds a list or a `literal` is a mapping. */
+type Computed<Expression extends object> = {
+	readonly expr: Expression extends
+		| readonly unknown[]
+		| { readonly literal: unknown }
+		? never
+		: Expression;
+};
+
+/** The type of what `Expression` gives: a boolean for every operator but `coalesce` and `concat`. */
+type ComputedType<Expression, Scope> = [Expression] extends [
+	{ readonly coalesce: infer Operands extends readonly unknown[] },
+]
+	? FirstThere<Operands, Scope>
+	: [Expression] extends [{ readonly concat: readonly (infer Each)[] }]
+		? [Each extends unknown ? OperandType<Each, Scope> : never] extends [
+				string | number,
+			]
+			? string
+			: string | undefined
+		: boolean;
+
+/** The type of the first of `Operands` that is neither `undefined` nor `null`, else of the last. */
+type FirstThere<
+	Operands extends readonly unknown[],
+	Scope,
+> = Operands extends readonly [infer First, ...infer Rest]
+	? OperandType<First, Scope> extends infer Type
+		? Rest extends readonly []
+			? Type
+			: [Type] extends [NonNullable<Type>]
+				? Type
+				: NonNullable<Type> | FirstThere<Rest, Scope>
+		: never
+	: unknown;
+
+type OperandType<Operand, Scope> = [Operand] extends [`$${string}`]
+	? StepReferenceType<Scope, Operand>
+	: [Operand] extends [Primitive]
+		? Operand
+		: [Operand] extends [{ readonly literal: infer Literal }]
+			? Literal
+			: [Operand] extends [readonly unknown[]]
+				? {
+						readonly [Index in keyof Operand]: OperandType<
+							Operand[Index],
+							Scope
+						>;
+					}
+				: ComputedType<Operand, Scope>;
+
+/** What an ordering operator compares, and `concat` joins; anything else gives `false`, or `undefined`, so a value that may be absent is taken. */
 type Ordered = string | number | null | undefined;
 
 /** An operand of an expression: a reference to something in scope, a literal, a list or an expression. */
@@ -427,7 +490,9 @@ type CheckExpression<Expression, Scope> = {
 	]
 		? CheckOperands<
 				Expression[Operator],
-				Operator extends "lt" | "lte" | "gt" | "gte" ? Ordered : unknown,
+				Operator extends "lt" | "lte" | "gt" | "gte" | "concat"
+					? Ordered
+					: unknown,
 				Scope
 			>
 		: CheckOperand<Expression[Operator], unknown, Scope>;

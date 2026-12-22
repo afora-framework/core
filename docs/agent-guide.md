@@ -143,7 +143,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   a count guard is `find <repo>.count` + `ensure lessThan` the capacity, which keeps refusing past it where notEquals would not;
   `holds` passes when the caller has the scope `value`, in the tenant of `access.tenant` or everywhere, and needs a non-public `access` (`{}` is enough);
   `error` a declared exception name or a core one, listed in `errors`; optional `details`; experimental: in place of a kind, a condition
-  `{ "and": [{ "eq": ["$a.status", "x"] }, { "not": "$b" }] }` with eq ne lt lte gt gte in and or not exists coalesce, and no `value`), `build` (a record or
+  `{ "and": [{ "eq": ["$a.status", "x"] }, { "not": "$b" }] }` with eq ne lt lte gt gte in and or not exists coalesce concat, and no `value`), `build` (a record or
   entity name, `values`, `as`), `change` ($ref, `key` in the class's change keys, `value`), `invoke` ($ref, `method`, `args`),
   `create` / `update` / `delete` / `restore` (repository key, `value`), `patch` (experimental: repository key, `id`, `set`, `where?`; bind it with `as` and check it `"exists"`), `call` (use case key, `input`) and `run` (a unique name, `fn` is
   `{ "import": "../x.ts#fn" }`, `args`; the function gets (...args, { context })). `as` binds the result.
@@ -154,8 +154,10 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   go together, and `limit` throws before running. The item and what the steps bind are not in scope after it.
 - Experimental: `find`, `create`, `update`, `delete`, `restore`, `patch`, `call` and `run` take `"catch": { "<exception name>": "<one of errors>" }` (rethrows, the original as cause)
   and `"retry": { "times": 3, "delay": 50, "when": ["<exception name>"] }` (`times` 1 to 10 more, `delay` in ms). In a command with a transaction, no `retry` after a write.
-- Values: `"$input.key"`, `"$context.key"`, `"$env.<dependency>.VAR"`, `"$name.path.0"` (a bound result); a literal; `{ "literal": "$5" }` for a string that
-  starts with $; or an object/array of values. No expressions in a value: compute with `run`.
+- Values: `"$input.key"`, `"$context.key"`, `"$env.<dependency>.VAR"`, `"$name.path.0"` (a bound result); `"$now"` (the time of the call, ISO in UTC); a literal;
+  `{ "literal": "$5" }` for a string that starts with $; an object/array of values; or, experimental, `{ "expr": <condition as above> }`:
+  a default `{ "expr": { "coalesce": ["$input.status", "open"] } }`, an id `{ "expr": { "concat": ["$a.id", ":", "$b.id"] } }`
+  (undefined when a part is no text or number). Anything else is computed with `run`.
 - A standard use case needs none of that: `{ "generic": "create", "repository": "Posts", "options": {...} }` is a use case made for a
   declared repository, its input, response and steps following the entity. Prefer it for create, get, list, update, delete, restore
   (soft deletion), publish/unpublish, archive/unarchive, tag/untag (entities with those plugins), register, login and changePassword
@@ -304,9 +306,9 @@ A use case is implemented by `steps` or by code, and both keep the same declared
 `invoke`, `create`, `update`, `delete`, `restore`, `patch`, `call`, `run`, `return`. The spec then governs the whole rule: the validator checks every
 reference, and the rule round-trips as data. Use steps when the rule reads as "find this, make sure of that, write, return".
 
-**Steps loop only with `each`**, have conditions only in `ensure`, `when` and `cases`, and no expressions in values: a rule that is data must stay readable as a list. So:
+**Steps loop only with `each`**, have conditions only in `ensure`, `when` and `cases`, and only `{ "expr" }` as a computed value: a rule that is data must stay readable as a list. So:
 
-- One value computed from others (a hash, a total, a slug): keep the steps and add a `run` step with an imported function,
+- One value computed from others by more than an `expr` (a hash, a total, a slug): keep the steps and add a `run` step with an imported function,
   `{ "run": "total", "fn": { "import": "./pricing.ts#total" }, "args": ["$input.price", "$input.quantity"], "params": { "fields": { "price": "integer", "quantity": "integer" } }, "as": "total" }`.
   The function is code; the flow stays data. A `run` with `"args"` must declare `"params"` (fields matching the args by position, or a blueprint
   by name), or validation fails with `run_without_params`: the args are checked before the function runs, and a wrong one is an
