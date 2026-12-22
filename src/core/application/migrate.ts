@@ -1,10 +1,12 @@
 import { currentTime } from "../clock";
+import { EntityUniqueKeys } from "../entity/abstract-entity";
 import { migrateRepository } from "../repository/migrate";
 import {
 	contextOf,
 	findState,
 	type RepositoryState,
 } from "../repository/state";
+import type { RelatedRepository } from "../repository/types/repository.interface";
 import type {
 	EntityMigrationReport,
 	MigrationJournal,
@@ -113,6 +115,9 @@ export async function migrateApplication(
 		lock === undefined || current === undefined
 			? []
 			: diffSchemas(lock, current);
+	const related = [...byEntity.values()]
+		.filter((state) => !disagreeing.has(state.entity))
+		.map(relatedOf);
 	const entities: Record<string, EntityMigrationReport> = {};
 	for (const [name, state] of targets) {
 		const plan: SchemaPlan = Object.freeze({
@@ -135,6 +140,7 @@ export async function migrateApplication(
 			destructive,
 			pageSize,
 			plan,
+			related,
 			alreadyApplied,
 		});
 		if (journal && !alreadyApplied && !report.deferred) {
@@ -151,6 +157,17 @@ export async function migrateApplication(
 	}
 	return { mode, destructive, entities };
 }
+
+/** What a provider reads of the repository of `state` to create its table, with no environment. */
+const relatedOf = (state: RepositoryState): RelatedRepository =>
+	Object.freeze({
+		entity: state.entity,
+		name: state.name,
+		unique: state.entity[EntityUniqueKeys],
+		...(state.scope === undefined
+			? {}
+			: { scope: Object.freeze({ key: state.scope.key }) }),
+	});
 
 /** The journal of `provider`, when it has one. */
 function journalOf(

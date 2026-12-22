@@ -158,6 +158,11 @@ export interface EntityMigrationReport {
 	 */
 	readonly alreadyApplied: boolean;
 	/**
+	 * What of the plan the provider left undone, one sentence each (a removed
+	 * key whose column it did not find, for instance). Absent when nothing was.
+	 */
+	readonly notes?: readonly string[];
+	/**
 	 * The rows the provider still holds in a layout it adopted and has not
 	 * moved yet (a `legacyRemaining(context)` method
 	 * of the provider, e.g. `@afora/dynamodb` with its `legacy` option): in `check`, those `apply` would move; in

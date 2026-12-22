@@ -2,11 +2,16 @@ import { InvalidRepositoryDeclaration } from "@afora/core";
 import { type Column, getTableName, is, SQL, sql } from "drizzle-orm";
 import { getTableConfig as pgConfigOf } from "drizzle-orm/pg-core";
 import { getTableConfig as sqliteConfigOf } from "drizzle-orm/sqlite-core";
+import { uniqueNameOf } from "./names";
 import type { DrizzleTable } from "./provider";
 
 /** The part of a Drizzle dialect the DDL needs; that of the database, for its `casing`. */
 export interface DdlDialect {
-	readonly casing?: { getColumnCasing(column: Column): string };
+	readonly casing?: {
+		getColumnCasing(column: Column): string;
+		/** The name of a column declared as `key` alone. */
+		readonly convert?: (key: string) => string;
+	};
 	sqlToQuery(query: SQL, source?: "indexes"): { readonly sql: string };
 }
 
@@ -113,6 +118,122 @@ export const referencedTablesOf = (
 		(key) => key.reference().foreignTable,
 	);
 
+/** The SQL name of a column, by the `casing` of the database when it declares none. */
+export const columnNameOf = (column: Column, dialect: DdlDialect): string =>
+	dialect.casing?.getColumnCasing(column) ?? column.name;
+
+/** An expression with its values written in, since DDL binds none. */
+const expressionOf = (value: SQL, dialect: DdlDialect): string =>
+	dialect.sqlToQuery(sql`${value}`.inlineParams(), "indexes").sql;
+
+/** A default as the column stores it, as an SQL literal. */
+export function defaultOf(
+	table: string,
+	column: Column,
+	dialect: DdlDialect,
+	postgres: boolean,
+): string {
+	const expression = (value: SQL): string => expressionOf(value, dialect);
+	if (is(column.default, SQL)) return expression(column.default);
+	if (column.default === null) return "NULL";
+	const stored: unknown = column.mapToDriverValue(column.default);
+	if (is(stored, SQL)) return expression(stored);
+	if (typeof stored === "bigint") return String(stored);
+	if (typeof stored === "number")
+		return Number.isFinite(stored) ? String(stored) : text(String(stored));
+	if (typeof stored === "boolean")
+		return postgres ? String(stored) : stored ? "1" : "0";
+	if (typeof stored === "string") return text(stored);
+	if (stored instanceof Date) return text(stored.toISOString());
+	if (stored instanceof Uint8Array) {
+		const hex = [...stored]
+			.map((byte) => byte.toString(16).padStart(2, "0"))
+			.join("");
+		return postgres ? `'\\x${hex}'` : `X'${hex}'`;
+	}
+	if (typeof stored === "object" && stored !== null)
+		return text(JSON.stringify(stored));
+	return invalid(
+		`The default of the column "${column.name}" of the table "${table}" has no SQL literal: give it as sql, or create the table with a migration of your own.`,
+	);
+}
+
+/** An index of a table, as declared or as the database has it. */
+export interface TableIndex {
+	readonly name: string;
+	readonly unique: boolean;
+	/** Whether it leaves rows out (`WHERE`), so it makes no key unique. */
+	readonly partial: boolean;
+	/** The SQL names of its columns, `null` for an expression. */
+	readonly columns: readonly (string | null)[];
+	/** `inline` is one SQLite made for a `UNIQUE` of `CREATE TABLE`. */
+	readonly kind: "index" | "constraint" | "primary" | "inline";
+}
+
+/** The indexes `createStatementsOf` gives `table`, but that of its primary key. */
+export function declaredIndexesOf(
+	table: DrizzleTable,
+	dialect: DdlDialect,
+	postgres: boolean,
+): TableIndex[] {
+	const config = configOf(table, postgres);
+	const nameOf = (column: Column): string => columnNameOf(column, dialect);
+	const kind = postgres ? "constraint" : "index";
+	return [
+		...config.columns
+			.filter((column) => column.isUnique)
+			.map(
+				(column) =>
+					({
+						name: column.uniqueName as string,
+						unique: true,
+						partial: false,
+						columns: [nameOf(column)],
+						kind,
+					}) as const,
+			),
+		...config.uniqueConstraints.map((constraint) => {
+			const columns = constraint.columns.map(nameOf);
+			return {
+				name: constraint.getName() ?? uniqueNameOf(config.name, columns),
+				unique: true,
+				partial: false,
+				columns,
+				kind,
+			} as const;
+		}),
+		...config.indexes.map(({ config: index }) => {
+			const columns = index.columns.map((key) =>
+				is(key, SQL) ? null : keyNameOf(key, config.columns, dialect),
+			);
+			return {
+				name: index.name ?? indexNameOf(config.name, columns),
+				unique: index.unique === true,
+				partial: index.where !== undefined,
+				columns,
+				kind: "index",
+			} as const;
+		}),
+	];
+}
+
+/** The column a key of an index stands for, which has the casing. */
+function keyNameOf(
+	key: IndexKey,
+	columns: readonly Column[],
+	dialect: DdlDialect,
+): string {
+	const column = columns.find((each) => each.name === key.name);
+	return column === undefined ? key.name : columnNameOf(column, dialect);
+}
+
+/** The name drizzle-kit gives an index that declares none. */
+const indexNameOf = (
+	table: string,
+	columns: readonly (string | null)[],
+): string =>
+	`${table}_${columns.map((column) => column ?? "expression").join("_")}_index`;
+
 /**
  * The DDL that creates `tables` (of one dialect) as Drizzle declares them:
  * each table with its columns, primary key, unique and check constraints,
@@ -132,39 +253,10 @@ export function createStatementsOf(
 	const created: string[] = [];
 	const indexes: string[] = [];
 	const foreignKeys: string[] = [];
-	const nameOf = (column: Column): string =>
-		dialect.casing?.getColumnCasing(column) ?? column.name;
+	const nameOf = (column: Column): string => columnNameOf(column, dialect);
 	const list = (columns: readonly Column[]): string =>
 		columns.map((column) => quote(nameOf(column))).join(", ");
-	/** An expression with its values written in, since DDL binds none. */
-	const expression = (value: SQL): string =>
-		dialect.sqlToQuery(sql`${value}`.inlineParams(), "indexes").sql;
-
-	/** A default as the column stores it, as an SQL literal. */
-	const defaultOf = (table: string, column: Column): string => {
-		if (is(column.default, SQL)) return expression(column.default);
-		if (column.default === null) return "NULL";
-		const stored: unknown = column.mapToDriverValue(column.default);
-		if (is(stored, SQL)) return expression(stored);
-		if (typeof stored === "bigint") return String(stored);
-		if (typeof stored === "number")
-			return Number.isFinite(stored) ? String(stored) : text(String(stored));
-		if (typeof stored === "boolean")
-			return postgres ? String(stored) : stored ? "1" : "0";
-		if (typeof stored === "string") return text(stored);
-		if (stored instanceof Date) return text(stored.toISOString());
-		if (stored instanceof Uint8Array) {
-			const hex = [...stored]
-				.map((byte) => byte.toString(16).padStart(2, "0"))
-				.join("");
-			return postgres ? `'\\x${hex}'` : `X'${hex}'`;
-		}
-		if (typeof stored === "object" && stored !== null)
-			return text(JSON.stringify(stored));
-		return invalid(
-			`The default of the column "${column.name}" of the table "${table}" has no SQL literal: give it as sql, or create the table with a migration of your own.`,
-		);
-	};
+	const expression = (value: SQL): string => expressionOf(value, dialect);
 
 	const columnOf = (table: string, column: Column, alone: boolean): string => {
 		const details = column as unknown as ColumnDetails;
@@ -179,7 +271,7 @@ export function createStatementsOf(
 		if (alone) parts.push("PRIMARY KEY");
 		if (alone && details.autoIncrement === true) parts.push("AUTOINCREMENT");
 		if (column.default !== undefined)
-			parts.push(`DEFAULT ${defaultOf(table, column)}`);
+			parts.push(`DEFAULT ${defaultOf(table, column, dialect, postgres)}`);
 		const { generated, generatedIdentity: identity } = details;
 		if (generated !== undefined) {
 			const as =
@@ -248,7 +340,7 @@ export function createStatementsOf(
 		for (const constraint of config.uniqueConstraints) {
 			const label =
 				constraint.getName() ??
-				`${name}_${constraint.columns.map(nameOf).join("_")}_unique`;
+				uniqueNameOf(name, constraint.columns.map(nameOf));
 			if (!postgres) unique(label, constraint.columns);
 			else
 				lines.push(
@@ -279,20 +371,20 @@ export function createStatementsOf(
 		}
 		created.push(`CREATE TABLE ${own} (\n\t${lines.join(",\n\t")}\n);`);
 
-		/** The column a key of an index stands for, which has the casing. */
-		const keyNameOf = (key: IndexKey): string => {
-			const column = config.columns.find((each) => each.name === key.name);
-			return column === undefined ? key.name : nameOf(column);
-		};
 		for (const { config: index } of config.indexes) {
 			const keys = index.columns.map((key) =>
 				is(key, SQL)
 					? expression(key)
-					: `${quote(keyNameOf(key))}${postgres ? orderOf(key) : ""}`,
+					: `${quote(keyNameOf(key, config.columns, dialect))}${postgres ? orderOf(key) : ""}`,
 			);
 			const label =
 				index.name ??
-				`${name}_${index.columns.map((key) => (is(key, SQL) ? "expression" : keyNameOf(key))).join("_")}_index`;
+				indexNameOf(
+					name,
+					index.columns.map((key) =>
+						is(key, SQL) ? null : keyNameOf(key, config.columns, dialect),
+					),
+				);
 			const using = postgres ? ` USING ${index.method ?? "btree"}` : "";
 			const settings = Object.entries(index.with ?? {});
 			const storage =

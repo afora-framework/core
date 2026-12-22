@@ -5,6 +5,20 @@
 - Sequences (#353): `capabilities.sequences` is `true`, with consecutive numbers across connections, also when a transaction rolls back. The counters are in the table `afora_sequences`, which `drizzleSequencesTable(dialect)` gives and a database whose entities have a sequence needs; `migrations` creates it, and `drizzleCatalogOf` has codegen write it. See [Sequences](README.md#sequences).
 - `drizzleProvider({ migrations, createTables: true })` creates the tables the database lacks when `app.migrate` runs, from the Drizzle tables the provider has: columns with their defaults, primary key, unique keys (composite within a scope), checks, foreign keys and indexes, on SQLite and Postgres (#555). It works on the first run, with no lock, and with `migrations: { file }` the same DDL goes to the file. A table that exists is never dropped or recreated, and without the option nothing changes. See [The first run of a project](README.md#the-first-run-of-a-project).
 
+### Fixed
+
+- `migrate` follows the `casing` of the database for the columns of added, renamed and unique keys, as queries do. A database that an earlier version changed with a `casing` needs a repair by hand: see the [root CHANGELOG](../../CHANGELOG.md).
+- A table that `createTables` creates gets the unique index of each unique key of the entity, also of those its Drizzle table does not declare, and so does a unique key added to a table that exists. The index is made in the transaction that creates the table, also when another entity needed it for a foreign key.
+- A unique index is told by its table and columns: one of the same name, on another table or after the 63 bytes Postgres keeps, no longer hides it, and is never dropped in its place. Names already in a database are kept. A partial index, or one on an expression, does not stand for a unique key, and is never dropped.
+- An added column with an `sql` default, or a value its column stores in another form, gets the same default as in a new table.
+- A destructive removal keeps a column that another key uses. When no column is named as the key, it drops none and says so in the `notes` of the report, where it reported success alone.
+- `migrate` refuses a table that lacks a column its plan does not add, as with no `lock` after an entity changed, and names the columns and the command that writes the lock. It reported success before, and changed nothing.
+- On SQLite, a read over a table that lacks a column is an error, as on Postgres. SQLite gave the name of the column as its value.
+- On Postgres, the journal is that of the current schema, also when a provider moves to another `search_path`.
+- A table whose name is longer than the 63 bytes Postgres keeps is found again.
+
+See [Schema evolution](README.md#schema-evolution).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 - A read of a scoped repository compares the tenant byte for byte, also over a column that compares more loosely (`COLLATE NOCASE`, `citext` declared as text), so a row of another tenant is not read; a `uuid` tenant is compared by value, as before. The README says that `citext` is refused when the Drizzle table declares the column as `citext`.
