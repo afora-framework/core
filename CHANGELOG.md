@@ -15,11 +15,6 @@
 - **A deadlock on Postgres is a `RepositoryDeadlock`,** where it was an `UnexpectedError`: `catch` and `retry` of a step name it. One that named `UnexpectedError` for it names the new exception instead (#606).
 - **A `switch` over the operations of a provider has one more case.** `ProviderOperation`, which `wrapProvider` gives its interceptor, gains `"patch"`. Only a wrapped provider that has `patch` is called with it (#608).
 
-### Repositories
-
-- A read takes `include`, which loads with each entity the children of a repository whose `parents` name the one read, or their number: `Projects.findById(id, { include: { languages: { repository: Languages, limit: 20 }, versions: { repository: Versions, count: true } } })` gives `{ entity, languages, versions }`. Each include is one query, whatever the number of parents, and `limit` is per parent. Experimental. See [Include](docs/repositories.md#include) (#355).
-- `ProviderQuery` has `group`, and `ProviderCapabilities` has `groups`: a provider that sets it reads the children of many parents in one query. The in-memory provider and `@afora/drizzle` do. `providerContract` has the cases (#355).
-
 ### Steps
 
 - A `find` step takes `include`, by repository dependency: `{ find: "projects.findById", args: ["$input.id"], include: { languages: { limit: 20 }, versions: { count: true } }, as: "project" }`, then `$project.entity.name` and `$project.languages`. Experimental. See [Children with a find](docs/use-cases.md#children-with-a-find) (#355).
@@ -30,6 +25,8 @@
 
 ### Repositories
 
+- A read takes `include`, which loads with each entity the children of a repository whose `parents` name the one read, or their number: `Projects.findById(id, { include: { languages: { repository: Languages, limit: 20 }, versions: { repository: Versions, count: true } } })` gives `{ entity, languages, versions }`. Each include is one query, whatever the number of parents, and `limit` is per parent. Experimental. See [Include](docs/repositories.md#include) (#355).
+- `ProviderQuery` has `group`, and `ProviderCapabilities` has `groups`: a provider that sets it reads the children of many parents in one query. The in-memory provider and `@afora/drizzle` do. `providerContract` has the cases (#355).
 - `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of its `multipleOf`. It was stored, and the row could no longer be read. The error is `InvalidRepositoryIncrement`, answered with 400 (#605).
 
 ### Changing part of an entity
@@ -53,11 +50,13 @@
 - **The counts live behind `LimitCounter`,** experimental: in the memory of each application by default (`memoryCounter`), or where `configure({ counter })`, the `runtime` of an application or `withRuntime` says, for instances that share a store. `limitCounterContract` checks one. When the counter fails, the attempt is refused (#272).
 - **A 429 of afora has `code` and `retryAfter` in its problem,** in HTTP, MCP tools and WebSocket. The OpenAPI document lists the answer and its header, and `clientOf` gives both in the `details` of the exception (#272).
 - `UseCaseLimitReached` is a new export of `@afora/core`, so a declaration of an `afora.json` or of a contract can no longer have that name (#272).
+- `ctx.<property>(options)` now goes through the property's own `with`, so what a property takes beyond the common options applies there too: `ctx.url({ protocols })` was ignored before. In TypeScript, write `ctx.url.with({ hosts: "public" })`, since the type of the call does not list the options of `Url` (#275).
 
 ### Also new
 
 - `checkedUseCase` in `@afora/core/experimental`: the comparison that generated code calls (#603).
 - **A note for an access that may lack an owner.** `owner_not_declared` names a standard use case, or one of steps, that any authenticated caller can use on an entity with an owner, when nothing in the spec compares the two. `afora_project`, `afora_spec_validate`, the receipt and the command line give it; the spec stays valid. The `owner` option of a standard use case, a step that compares the owner with the caller, or `scopes` in the `access` silences it (#271).
+- `Url.with({ hosts: "public" })`, for a URL the server fetches: `localhost`, names with no dot or under `.local`, `.internal`, `.home.arpa` and `.service.arpa`, and loopback, link-local, private and reserved addresses, however written, are rejected with the new issue code `private_host`. It reads the text and does not resolve names. In `afora.json`, the `with` of `url` takes `hosts`, and `protocols` too (#275).
 
 ### Fixed
 

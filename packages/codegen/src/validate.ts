@@ -83,6 +83,7 @@ import {
 	type StageCatalogEntry,
 } from "./spec/types";
 import { checkSubscriptions } from "./subscriptions";
+import { urlOptionProblem } from "./url-options";
 import { checkException, checkUseCase } from "./use-case";
 import {
 	classFileIssues,
@@ -230,6 +231,9 @@ function checkWith(
 					),
 				);
 			}
+		} else {
+			const problem = urlOptionProblem(key, value);
+			if (problem) issues.push(issue(here, "invalid_with", problem));
 		}
 		// "default" is the demo value of the property: any JSON value.
 	}

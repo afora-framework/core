@@ -206,7 +206,7 @@ See [Files](std-properties.md#files) and [Outputs](outputs.md).
 
 ## Issue codes of `safeParse`
 
-`required`, `invalid_type`, `invalid_value`, `undeclared_key`, `too_few_items`, `too_many_items`, `not_record`. They are part of the contract, and a new one is additive: keep a fallback for codes you do not know. See [Standard Schema](standard-schema.md).
+`required`, `invalid_type`, `invalid_value`, `private_host`, `undeclared_key`, `too_few_items`, `too_many_items`, `not_record`. They are part of the contract, and a new one is additive: keep a fallback for codes you do not know. See [Standard Schema](standard-schema.md).
 
 ## afora-codegen and afora-mcp
 

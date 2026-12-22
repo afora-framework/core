@@ -658,7 +658,7 @@
 									"patternProperties": {
 										"^.*$": {}
 									},
-									"description": "Options of the property: title, description, examples, deprecated, readOnly, writeOnly, default; min, max, pattern for strings; min, max, exclusiveMin, exclusiveMax, multipleOf for numbers. See afora_catalog for what each property takes."
+									"description": "Options of the property: title, description, examples, deprecated, readOnly, writeOnly, default; min, max, pattern for strings; min, max, exclusiveMin, exclusiveMax, multipleOf for numbers; protocols and hosts (\"public\") for url. See afora_catalog for what each property takes."
 								},
 								"optional": {
 									"type": "boolean"
@@ -3122,7 +3122,7 @@
 							"patternProperties": {
 								"^.*$": {}
 							},
-							"description": "Options of the property: title, description, examples, deprecated, readOnly, writeOnly, default; min, max, pattern for strings; min, max, exclusiveMin, exclusiveMax, multipleOf for numbers. See afora_catalog for what each property takes."
+							"description": "Options of the property: title, description, examples, deprecated, readOnly, writeOnly, default; min, max, pattern for strings; min, max, exclusiveMin, exclusiveMax, multipleOf for numbers; protocols and hosts (\"public\") for url. See afora_catalog for what each property takes."
 						},
 						"fill": {
 							"description": "The value a repository gives the key when a stored row lacks it, on read and in app.migrate; unlike `default` (the demo value), it fills real data. Not for list fields."

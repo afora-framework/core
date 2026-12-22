@@ -295,6 +295,38 @@ describe("owner_not_declared", () => {
 		expect(told({ title: "old" }, "$context.userId")).toEqual([]);
 	});
 
+	test("a find with include has its row in entity (#271, #355)", () => {
+		const told = (checks: unknown[]) => {
+			const useCase = finding(checks);
+			useCase.dependencies.topics = "Topics";
+			const { steps } = useCase.implementation;
+			steps[0].include = { topics: { limit: 5 } };
+			steps[steps.length - 1] = { return: { title: "$doc.entity.title" } };
+			return notes(
+				acting(useCase, (spec) => {
+					spec.entities.Topic.fields.docId = "id";
+					spec.repositories.Topics.parents = {
+						docId: { repository: "Docs", onDelete: "restrict" },
+					};
+					spec.repositories.Topics.actions.push("findMany");
+				}),
+			).map(({ message }) => message);
+		};
+		expect(told([])).toEqual([
+			expect.stringContaining('compares "$doc.entity.ownerId" with'),
+		]);
+		expect(
+			told([
+				{
+					ensure: "equals",
+					value: "$doc.entity.ownerId",
+					other: "$context.userId",
+					error: "NotFound",
+				},
+			]),
+		).toEqual([]);
+	});
+
 	test("a public operation, one with no access and one that no output serves have none (#271)", () => {
 		expect(paths(acting(generic("get", { access: { public: true } })))).toEqual(
 			[],
