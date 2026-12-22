@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `validateSpec` refuses a standard `refresh` without `token.refresh` (`invalid_generic_option` at `options.token`), and `specWarnings` has the new warning `login_without_refresh_token` (#553).
+- `specWarnings` has the new warning `auth_check_without_find_by_id`, for the `auth.check` of a sink (#526).
 
 ## 27.2.0-beta.2 — 2026-12-21
 
