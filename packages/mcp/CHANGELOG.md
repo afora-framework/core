@@ -46,6 +46,10 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `afora_project` gives the `scope` of each repository that declares one, and `drift` compares it (#352).
 - The tools that write take turns on a project and refuse a spec file that changed on disk during the call; `afora_spec_remove` looks only at the declarations of the spec.
 
+## 27.1.0-rc.2 — 2026-12-22
+
+A candidate of 27.1.0, with no changes since 27.1.0-rc.1. See the [root CHANGELOG](../../CHANGELOG.md).
+
 ## 27.1.0-rc.1 — 2026-12-15
 
 - `afora_spec_write` and `afora_spec_upsert` refuse a `generate` that is not a boolean before they write, so the spec on disk stays as it was. See the [root CHANGELOG](../../CHANGELOG.md).

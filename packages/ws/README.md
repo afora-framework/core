@@ -119,12 +119,12 @@ Bun.serve<{ values: Record<string, string | undefined>; session?: WsSession }>({
 });
 ```
 
-**Hono** (`upgradeWebSocket` from `hono/bun` or `hono/cloudflare-workers`; on Node, `@hono/node-ws`)
+**Hono** (`upgradeWebSocket` from `@hono/bun` or `@hono/cloudflare-workers`, for Hono 5 and for 4.13.9 or later; on Node, `@hono/node-ws`)
 
 <!-- docs:code context
 import type { WsSession } from "@afora/ws";
 import { Hono } from "hono";
-import { upgradeWebSocket } from "hono/bun";
+import { upgradeWebSocket } from "@hono/bun";
 import { App } from "./app";
 import { hub } from "./realtime";
 

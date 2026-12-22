@@ -208,8 +208,19 @@ describe("replaying a run made before writes were repaired", () => {
 	// its first write was refused, and the generation after it failed
 	const calls = `${RUNS}/2026-12-15T18-49-58-claude-sonnet-5-5-b2-memory-10/tool-calls.json`;
 
+	/**
+	 * The calls with the one query the validator refuses since 27.1.0-rc.2 written
+	 * right (#459): a field of the entity goes under `where`.
+	 */
+	const readWithQuery = async () =>
+		JSON.parse(JSON.stringify(await readCalls(calls)), (_key, value) =>
+			typeof value?.find === "string" && value.args?.[0]?.eventId
+				? { ...value, args: [{ where: value.args[0] }] }
+				: value,
+		) as Awaited<ReturnType<typeof readCalls>>;
+
 	test("a spec its server refused is refused on replay: the replay is the run (#464)", async () => {
-		const recorded = await readCalls(calls);
+		const recorded = await readWithQuery();
 		const dir = join(OUT, "replay");
 		await replay(recorded, dir);
 		const spec = JSON.parse(await readFile(join(dir, "afora.json"), "utf8"));
