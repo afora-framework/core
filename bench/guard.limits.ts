@@ -17,8 +17,8 @@ export const ENTITY_DEFAULT = 2;
 
 export const ENTITY_LIMITS: Record<string, { limit: number; why: string }> = {
 	"flat valid": {
-		limit: 2.2,
-		why: "A valid entity makes a UUID v7 and a time stamp and keeps four more keys than the record (about 1.5x to 1.9x here); the limit is that plus noise.",
+		limit: 2.91,
+		why: "A valid entity makes a UUID v7 and a time stamp and keeps four more keys than the record, a cost that does not follow the speed of the CPU, so the ratio depends on the kind of runner. In 289 jobs on GitHub runners (December 2026), the first timing of each job: AMD EPYC 7763 1.71x-2.0x (68 jobs), EPYC 9V74 1.87x-2.14x (67), EPYC 9V45 2.0x-2.52x (63, 34 of them over the former limit of 2.2x), Intel Xeon 6975P-C 1.72x-2.02x (36), Xeon Platinum 8573C 1.81x-2.01x (30), Xeon 6973P-C 1.77x-2.08x (15), Xeon Platinum 8370C 1.71x-1.99x (10); 1.81x on an Apple M2. The limit is the highest of all timings, 2.53x (EPYC 9V45), plus 15% for noise. It lets through a slowdown of 1.15x-1.45x on the EPYC 9V45 and of 1.36x-1.7x elsewhere: the comparison with the base is what holds `Entity.safeParse` to 1.2x (`COMPARE_LIMITS`).",
 	},
 	"no-transform valid": {
 		limit: 3.5,
@@ -28,6 +28,19 @@ export const ENTITY_LIMITS: Record<string, { limit: number; why: string }> = {
 		limit: 2.3,
 		why: "A small object that fails: the cost is the exception-free rejection both pay, with the entity's four extra keys (about 1.6x).",
 	},
+};
+
+/**
+ * The rows of the comparison with the base (`compare.ts`) that fail it, each
+ * with the most it may take as a multiple of the same row on the base. Both
+ * sides run on one machine, so what a runner adds to a ratio against Zod 4
+ * does not move these.
+ */
+export const COMPARE_LIMITS: Record<string, number> = {
+	"afora blueprint.safeParse": 1.1,
+	// In 255 jobs on Linux x64 (3,570 rows, December 2026) a row was at 1.23x
+	// once and at 1.15x or less otherwise; 1.2x still fails a slowdown of 1.3x.
+	"afora Entity.safeParse": 1.2,
 };
 
 /**
