@@ -545,6 +545,11 @@ export type {
 	StepValueCheck,
 } from "./core/use-case/steps/types/check.interface";
 export type {
+	StepExpression,
+	StepExpressionOperator,
+	StepOperand,
+} from "./core/use-case/steps/types/expression.interface";
+export type {
 	StepArgs,
 	StepCompareKind,
 	StepEnsureKind,

@@ -1,0 +1,2531 @@
+{
+	"$schema": "../expressions.schema.json",
+	"format": 1,
+	"cases": [
+		{
+			"id": "eq/same-text",
+			"expression": {
+				"eq": ["$entry.status", "published"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "eq/other-text",
+			"expression": {
+				"eq": ["$entry.status", "draft"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "eq/number-and-text",
+			"description": "No value equals one of another type.",
+			"expression": {
+				"eq": ["$entry.version", "3"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "eq/boolean-and-text",
+			"expression": {
+				"eq": ["$ok", "$text"]
+			},
+			"names": {
+				"ok": true,
+				"text": "true"
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "eq/zero-and-false",
+			"expression": {
+				"eq": [0, false]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "eq/integer-and-decimal",
+			"description": "A number is compared by value.",
+			"expression": {
+				"eq": [1, 1.0]
+			},
+			"names": {},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "eq/lists",
+			"expression": {
+				"eq": ["$entry.tags", ["a", "b"]]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "eq/lists-in-another-order",
+			"expression": {
+				"eq": ["$entry.tags", ["b", "a"]]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "eq/lists-of-another-length",
+			"expression": {
+				"eq": ["$entry.tags", ["a"]]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "eq/objects",
+			"description": "The order of the keys does not count.",
+			"expression": {
+				"eq": [
+					"$entry.owner",
+					{
+						"literal": {
+							"roles": ["editor"],
+							"id": "u1"
+						}
+					}
+				]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "eq/object-with-a-key-less",
+			"expression": {
+				"eq": [
+					"$entry.owner",
+					{
+						"literal": {
+							"id": "u1"
+						}
+					}
+				]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "eq/object-and-list",
+			"expression": {
+				"eq": [
+					{
+						"literal": {}
+					},
+					{
+						"literal": []
+					}
+				]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "eq/missing-and-null",
+			"description": "A missing path is undefined, which is not null.",
+			"expression": {
+				"eq": ["$entry.nope", null]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "eq/null-and-null",
+			"expression": {
+				"eq": ["$entry.title", null]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "eq/missing-and-missing",
+			"description": "Two missing paths are equal: a check of an owner says too that it exists.",
+			"expression": {
+				"eq": ["$entry.nope", "$user.nope"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				},
+				"user": {
+					"id": "u1",
+					"roles": ["editor"],
+					"level": 10
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "eq/literal-escape",
+			"expression": {
+				"eq": [
+					"$price",
+					{
+						"literal": "$5"
+					}
+				]
+			},
+			"names": {
+				"price": "$5"
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "eq/nested-expression",
+			"expression": {
+				"eq": [
+					{
+						"coalesce": ["$entry.title", "untitled"]
+					},
+					"untitled"
+				]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "ne/other",
+			"expression": {
+				"ne": ["$entry.status", "draft"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "ne/same",
+			"expression": {
+				"ne": ["$entry.tags", ["a", "b"]]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "ne/missing",
+			"expression": {
+				"ne": ["$entry.nope", "draft"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "lt/number-below",
+			"expression": {
+				"lt": ["$entry.version", 4]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "lt/number-same",
+			"expression": {
+				"lt": ["$entry.version", 3]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lt/number-above",
+			"expression": {
+				"lt": ["$entry.version", 2]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lt/text-below",
+			"expression": {
+				"lt": ["$entry.at", "2027-01-01"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "lt/text-same",
+			"expression": {
+				"lt": ["$entry.at", "2026-12-22"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lt/text-above",
+			"expression": {
+				"lt": ["$entry.at", "2026-01-01"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lt/mixed-types",
+			"expression": {
+				"lt": ["$entry.version", "4"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lt/missing",
+			"expression": {
+				"lt": ["$entry.nope", 4]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lt/null",
+			"expression": {
+				"lt": [null, 4]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lt/booleans",
+			"expression": {
+				"lt": [false, true]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lt/lists",
+			"expression": {
+				"lt": ["$entry.tags", ["z"]]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lte/number-below",
+			"expression": {
+				"lte": ["$entry.version", 4]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "lte/number-same",
+			"expression": {
+				"lte": ["$entry.version", 3]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "lte/number-above",
+			"expression": {
+				"lte": ["$entry.version", 2]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lte/text-below",
+			"expression": {
+				"lte": ["$entry.at", "2027-01-01"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "lte/text-same",
+			"expression": {
+				"lte": ["$entry.at", "2026-12-22"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "lte/text-above",
+			"expression": {
+				"lte": ["$entry.at", "2026-01-01"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lte/mixed-types",
+			"expression": {
+				"lte": ["$entry.version", "4"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lte/missing",
+			"expression": {
+				"lte": ["$entry.nope", 4]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lte/null",
+			"expression": {
+				"lte": [null, 4]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lte/booleans",
+			"expression": {
+				"lte": [false, true]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lte/lists",
+			"expression": {
+				"lte": ["$entry.tags", ["z"]]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gt/number-below",
+			"expression": {
+				"gt": ["$entry.version", 4]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gt/number-same",
+			"expression": {
+				"gt": ["$entry.version", 3]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gt/number-above",
+			"expression": {
+				"gt": ["$entry.version", 2]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "gt/text-below",
+			"expression": {
+				"gt": ["$entry.at", "2027-01-01"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gt/text-same",
+			"expression": {
+				"gt": ["$entry.at", "2026-12-22"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gt/text-above",
+			"expression": {
+				"gt": ["$entry.at", "2026-01-01"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "gt/mixed-types",
+			"expression": {
+				"gt": ["$entry.version", "4"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gt/missing",
+			"expression": {
+				"gt": ["$entry.nope", 4]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gt/null",
+			"expression": {
+				"gt": [null, 4]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gt/booleans",
+			"expression": {
+				"gt": [false, true]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gt/lists",
+			"expression": {
+				"gt": ["$entry.tags", ["z"]]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gte/number-below",
+			"expression": {
+				"gte": ["$entry.version", 4]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gte/number-same",
+			"expression": {
+				"gte": ["$entry.version", 3]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "gte/number-above",
+			"expression": {
+				"gte": ["$entry.version", 2]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "gte/text-below",
+			"expression": {
+				"gte": ["$entry.at", "2027-01-01"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gte/text-same",
+			"expression": {
+				"gte": ["$entry.at", "2026-12-22"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "gte/text-above",
+			"expression": {
+				"gte": ["$entry.at", "2026-01-01"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "gte/mixed-types",
+			"expression": {
+				"gte": ["$entry.version", "4"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gte/missing",
+			"expression": {
+				"gte": ["$entry.nope", 4]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gte/null",
+			"expression": {
+				"gte": [null, 4]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gte/booleans",
+			"expression": {
+				"gte": [false, true]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "gte/lists",
+			"expression": {
+				"gte": ["$entry.tags", ["z"]]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "lt/text-is-not-a-number",
+			"description": "Two texts are compared as texts, by code point.",
+			"expression": {
+				"lt": ["10", "9"]
+			},
+			"names": {},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "lt/case",
+			"expression": {
+				"lt": ["Z", "a"]
+			},
+			"names": {},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "lt/prefix",
+			"expression": {
+				"lt": ["ab", "abc"]
+			},
+			"names": {},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "lt/code-points",
+			"description": "U+FF5E is below U+1F600, although the UTF-16 units of the second are smaller.",
+			"expression": {
+				"lt": ["～", "😀"]
+			},
+			"names": {},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "in/present",
+			"expression": {
+				"in": ["$entry.status", ["draft", "published"]]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "in/absent",
+			"expression": {
+				"in": ["$entry.status", ["draft", "archived"]]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "in/reference",
+			"expression": {
+				"in": ["editor", "$user.roles"]
+			},
+			"names": {
+				"user": {
+					"id": "u1",
+					"roles": ["editor"],
+					"level": 10
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "in/deep",
+			"expression": {
+				"in": [["a", "b"], ["$entry.tags"]]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "in/another-type",
+			"expression": {
+				"in": [3, ["3"]]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "in/empty",
+			"expression": {
+				"in": ["a", []]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "in/not-a-list",
+			"description": "A text is not a list of its characters.",
+			"expression": {
+				"in": ["pub", "$entry.status"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "in/missing-list",
+			"expression": {
+				"in": ["a", "$entry.nope"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "in/literal-list",
+			"expression": {
+				"in": [
+					"$price",
+					{
+						"literal": ["$5"]
+					}
+				]
+			},
+			"names": {
+				"price": "$5"
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "and/all",
+			"expression": {
+				"and": [
+					"$ok",
+					{
+						"eq": ["$user.level", 10]
+					}
+				]
+			},
+			"names": {
+				"user": {
+					"id": "u1",
+					"roles": ["editor"],
+					"level": 10
+				},
+				"ok": true
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "and/one-fails",
+			"expression": {
+				"and": ["$ok", "$canPublish"]
+			},
+			"names": {
+				"canPublish": false,
+				"ok": true
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "and/only-true-holds",
+			"description": "A value holds only when it is exactly true.",
+			"expression": {
+				"and": [1]
+			},
+			"names": {},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "and/missing",
+			"expression": {
+				"and": ["$ok", "$nope"]
+			},
+			"names": {
+				"ok": true
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "or/one",
+			"expression": {
+				"or": ["$canPublish", "$ok"]
+			},
+			"names": {
+				"canPublish": false,
+				"ok": true
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "or/none",
+			"expression": {
+				"or": ["$canPublish", "$nope"]
+			},
+			"names": {
+				"canPublish": false
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "or/only-true-holds",
+			"expression": {
+				"or": ["$text", 1]
+			},
+			"names": {
+				"text": "true"
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "not/false",
+			"expression": {
+				"not": "$canPublish"
+			},
+			"names": {
+				"canPublish": false
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "not/true",
+			"expression": {
+				"not": "$ok"
+			},
+			"names": {
+				"ok": true
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "not/missing",
+			"expression": {
+				"not": "$nope"
+			},
+			"names": {},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "not/text",
+			"description": "The text \"true\" is not true.",
+			"expression": {
+				"not": "$text"
+			},
+			"names": {
+				"text": "true"
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "not/expression",
+			"expression": {
+				"not": {
+					"eq": ["$entry.status", "draft"]
+				}
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "exists/value",
+			"expression": {
+				"exists": "$entry.owner.id"
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "exists/false",
+			"expression": {
+				"exists": "$canPublish"
+			},
+			"names": {
+				"canPublish": false
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "exists/null",
+			"expression": {
+				"exists": "$entry.title"
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "exists/missing",
+			"expression": {
+				"exists": "$entry.nope"
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "exists/below-a-missing-path",
+			"expression": {
+				"exists": "$entry.nope.deeper.still"
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "exists/below-null",
+			"expression": {
+				"exists": "$entry.title.length"
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "exists/index",
+			"expression": {
+				"exists": "$entry.tags.1"
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "exists/index-past-the-end",
+			"expression": {
+				"exists": "$entry.tags.2"
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "coalesce/first",
+			"expression": {
+				"coalesce": ["$entry.status", "draft"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": "published"
+			}
+		},
+		{
+			"id": "coalesce/default",
+			"expression": {
+				"coalesce": ["$entry.nope", "$entry.title", "draft"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": "draft"
+			}
+		},
+		{
+			"id": "coalesce/false-is-there",
+			"expression": {
+				"coalesce": ["$canPublish", true]
+			},
+			"names": {
+				"canPublish": false
+			},
+			"expect": {
+				"value": false
+			}
+		},
+		{
+			"id": "coalesce/none-null",
+			"description": "With none there, it gives the last.",
+			"expression": {
+				"coalesce": ["$entry.nope", null]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"value": null
+			}
+		},
+		{
+			"id": "coalesce/none-missing",
+			"expression": {
+				"coalesce": [null, "$entry.nope"]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				}
+			},
+			"expect": {
+				"absent": true
+			}
+		},
+		{
+			"id": "coalesce/list-with-references",
+			"expression": {
+				"coalesce": ["$nope", ["$user.id", "x"]]
+			},
+			"names": {
+				"user": {
+					"id": "u1",
+					"roles": ["editor"],
+					"level": 10
+				}
+			},
+			"expect": {
+				"value": ["u1", "x"]
+			}
+		},
+		{
+			"id": "coalesce/literal",
+			"expression": {
+				"coalesce": [
+					"$nope",
+					{
+						"literal": {
+							"a": "$b"
+						}
+					}
+				]
+			},
+			"names": {},
+			"expect": {
+				"value": {
+					"a": "$b"
+				}
+			}
+		},
+		{
+			"id": "nested/published-and-not-allowed",
+			"expression": {
+				"and": [
+					{
+						"eq": ["$entry.status", "published"]
+					},
+					{
+						"not": "$canPublish"
+					}
+				]
+			},
+			"names": {
+				"entry": {
+					"status": "published",
+					"version": 3,
+					"title": null,
+					"tags": ["a", "b"],
+					"at": "2026-12-22",
+					"owner": {
+						"id": "u1",
+						"roles": ["editor"]
+					}
+				},
+				"canPublish": false
+			},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "limits/depth-16",
+			"description": "Sixteen operators, one in another: the most.",
+			"expression": {
+				"not": {
+					"not": {
+						"not": {
+							"not": {
+								"not": {
+									"not": {
+										"not": {
+											"not": {
+												"not": {
+													"not": {
+														"not": {
+															"not": {
+																"not": {
+																	"not": {
+																		"not": {
+																			"not": true
+																		}
+																	}
+																}
+															}
+														}
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"names": {},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "limits/depth-17",
+			"expression": {
+				"not": {
+					"not": {
+						"not": {
+							"not": {
+								"not": {
+									"not": {
+										"not": {
+											"not": {
+												"not": {
+													"not": {
+														"not": {
+															"not": {
+																"not": {
+																	"not": {
+																		"not": {
+																			"not": {
+																				"not": true
+																			}
+																		}
+																	}
+																}
+															}
+														}
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/not/not/not/not/not/not/not/not/not/not/not/not/not/not/not/not"
+					}
+				]
+			}
+		},
+		{
+			"id": "limits/lists-count-as-depth",
+			"expression": {
+				"exists": {
+					"coalesce": [[[[[[[[[[[[[[[]]]]]]]]]]]]]]]
+				}
+			},
+			"names": {},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "limits/lists-too-deep",
+			"expression": {
+				"exists": {
+					"coalesce": [[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]
+				}
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/exists/coalesce/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0"
+					}
+				]
+			}
+		},
+		{
+			"id": "limits/size-256",
+			"description": "The operator, the first operand, the list and its 253 items.",
+			"expression": {
+				"in": [
+					0,
+					[
+						0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+						19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+						36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52,
+						53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
+						70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86,
+						87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102,
+						103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
+						116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128,
+						129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141,
+						142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154,
+						155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167,
+						168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
+						181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193,
+						194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206,
+						207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+						220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+						233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245,
+						246, 247, 248, 249, 250, 251, 252
+					]
+				]
+			},
+			"names": {},
+			"expect": {
+				"value": true
+			}
+		},
+		{
+			"id": "limits/size-257",
+			"expression": {
+				"in": [
+					0,
+					[
+						0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+						19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+						36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52,
+						53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
+						70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86,
+						87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102,
+						103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
+						116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128,
+						129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141,
+						142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154,
+						155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167,
+						168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
+						181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193,
+						194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206,
+						207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
+						220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
+						233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245,
+						246, 247, 248, 249, 250, 251, 252, 253
+					]
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/in/1/253"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/not-an-object",
+			"expression": true,
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": ""
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/a-reference-alone",
+			"expression": "$ok",
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": ""
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/no-operator",
+			"expression": {},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": ""
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/two-operators",
+			"expression": {
+				"eq": [1, 1],
+				"ne": [1, 2]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": ""
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/unknown-operator",
+			"expression": {
+				"and": [
+					{
+						"matches": ["$text", "t.*"]
+					}
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/and/0"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/name-of-every-object",
+			"expression": {
+				"constructor": [1, 1]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": ""
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/literal-alone",
+			"expression": {
+				"literal": true
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": ""
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/data-without-literal",
+			"expression": {
+				"eq": [
+					"$entry.owner",
+					{
+						"id": "u1",
+						"roles": []
+					}
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/eq/1"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/eq-with-one",
+			"expression": {
+				"eq": [1]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/eq"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/lt-with-three",
+			"expression": {
+				"lt": [1, 2, 3]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/lt"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/eq-without-a-list",
+			"expression": {
+				"eq": "$ok"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/eq"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/empty-and",
+			"expression": {
+				"and": []
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/and"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/empty-or",
+			"expression": {
+				"or": []
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/or"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/empty-coalesce",
+			"expression": {
+				"coalesce": []
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/coalesce"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/and-without-a-list",
+			"expression": {
+				"and": "$ok"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/and"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/not-with-a-list",
+			"expression": {
+				"not": ["$ok"]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/not"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/exists-with-a-list",
+			"expression": {
+				"exists": ["$ok"]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/exists"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/in-a-text",
+			"expression": {
+				"in": ["a", "abc"]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/in/1"
+					}
+				]
+			}
+		},
+		{
+			"id": "shape/in-a-literal-object",
+			"expression": {
+				"in": [
+					"a",
+					{
+						"literal": {
+							"a": 1
+						}
+					}
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/in/1"
+					}
+				]
+			}
+		},
+		{
+			"id": "reference/malformed",
+			"expression": {
+				"or": [
+					{
+						"not": "$ok"
+					},
+					{
+						"eq": ["$entry..status", 1]
+					}
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_reference",
+						"pointer": "/or/1/eq/0"
+					}
+				]
+			}
+		},
+		{
+			"id": "reference/with-a-space",
+			"expression": {
+				"exists": "$entry status"
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_reference",
+						"pointer": "/exists"
+					}
+				]
+			}
+		},
+		{
+			"id": "issues/every-one-is-given",
+			"expression": {
+				"and": [
+					{
+						"eq": [1]
+					},
+					{
+						"nope": 1
+					}
+				]
+			},
+			"expect": {
+				"issues": [
+					{
+						"code": "invalid_expression",
+						"pointer": "/and/0/eq"
+					},
+					{
+						"code": "invalid_expression",
+						"pointer": "/and/1"
+					}
+				]
+			}
+		}
+	]
+}

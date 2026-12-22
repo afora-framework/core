@@ -643,6 +643,7 @@ class HashOnly extends useCaseOf({
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | `{ find: "<repo>.<action>", args?, as? }`              | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count` (not `forEachPage`)                                                               | its result    |
 | `{ ensure, value, other?, error, details? }`           | `ensure` is `exists`, `absent`, `true`, `false`, `equals`, `notEquals` (structural equality as in queries), `lessThan`, `atMost`, `atLeast` or `greaterThan` (order; see below), or `holds` (a [scope of the caller](#a-scope-of-the-caller)); the six comparisons require `other`, the rest refuse it; on failure throws `new error({ source, details })` | none          |
+| `{ ensure: <expression>, error, details? }`            | throws the same way unless the [expression](#expressions) is `true` (experimental)                                                                                                 | none          |
 | `{ build: Class, values, as }`                         | `new Class(values)`, a record or entity                                                                                                                                            | the instance  |
 | `{ change: "$ref", key, value, ifPresent?, as? }`      | `record.change[key](value)`; `key` must be a change key; with `ifPresent: true` the step is skipped when `value` is `undefined` (a partial update)                                 | the record    |
 | `{ invoke: "$ref", method, args?, as? }`               | a public method of a record or entity (`publish`, `verifyPassword`...), awaited                                                                                                    | its result    |
@@ -665,7 +666,7 @@ The check alone does not stop two concurrent calls from reading the same count; 
 
 **The delivery.** In a use case run by a [job](jobs.md), `$delivery.id` and `$delivery.attempt` are those of the delivery. They are `undefined` when the use case was called in another way, so ensure one `exists` before a step that requires it. An earlier step that binds `as: "delivery"` takes the name.
 
-`useCaseOf` validates the steps at declaration and throws `InvalidUseCaseStep` (`UseCase` layer, `details: { index, reason, code }`) for an unknown or malformed step, a bad or repeated `as`, a reference to an unbound name, a `$context` without a declared context, a path of `$input` or `$context` the blueprint lacks at any depth (`$input.address.zipp`, `$input.tags.first`, `$input.name.length` below a string; a list has its indices and its `length`, a number, as in `$input.tags.length`; below a key of a record that its blueprint lacks but its class has, such as a getter, the path is not followed), an unknown repository, action, use case or environment, a `find` of a write action, a `build` that is not a record class, an `ensure.error` missing from `errors`, a `change.key` that is not a change key of the class `build` made, and a missing, repeated or misplaced `return`. A `change` or `invoke` on something that is not a record, or on a member it lacks, throws `InvalidUseCaseStep` with the `index` while the steps run. In an application, the classes of `build` and `ensure.error` must be registered (`UnregisteredApplicationReference`); `describe()` gives `implementation: { kind: "steps", steps }` with them by name (`"User"`, `"UserAlreadyExists"`, or `{ core: "RepositoryUniqueViolation" }` for an exported exception) and `run.fn` as `{ kind: "opaque" }` (its `params` by their fields, as the `input` of a use case). A subclass that overrides `execute` is hand-written, so it is `{ kind: "opaque" }`.
+`useCaseOf` validates the steps at declaration and throws `InvalidUseCaseStep` (`UseCase` layer, `details: { index, reason, code, pointer? }`) for an unknown or malformed step, a bad or repeated `as`, a reference to an unbound name, a `$context` without a declared context, a path of `$input` or `$context` the blueprint lacks at any depth (`$input.address.zipp`, `$input.tags.first`, `$input.name.length` below a string; a list has its indices and its `length`, a number, as in `$input.tags.length`; below a key of a record that its blueprint lacks but its class has, such as a getter, the path is not followed), an unknown repository, action, use case or environment, a `find` of a write action, a `build` that is not a record class, an `ensure.error` missing from `errors`, a `change.key` that is not a change key of the class `build` made, and a missing, repeated or misplaced `return`. A `change` or `invoke` on something that is not a record, or on a member it lacks, throws `InvalidUseCaseStep` with the `index` while the steps run. In an application, the classes of `build` and `ensure.error` must be registered (`UnregisteredApplicationReference`); `describe()` gives `implementation: { kind: "steps", steps }` with them by name (`"User"`, `"UserAlreadyExists"`, or `{ core: "RepositoryUniqueViolation" }` for an exported exception) and `run.fn` as `{ kind: "opaque" }` (its `params` by their fields, as the `input` of a use case). A subclass that overrides `execute` is hand-written, so it is `{ kind: "opaque" }`.
 
 #### A scope of the caller
 
@@ -677,6 +678,38 @@ The check alone does not stop two concurrent calls from reading the same count; 
 ```
 
 The caller is the one an output gives. With none (a job, `command.run` or `execute` in process, an anonymous call) the step fails with its `error`, and so does a reference whose value is not a text. A sink authenticates only an operation that declares a non-public `access`, so a use case an output serves needs one for the step to pass: `access: {}`, any authenticated caller, is enough. In `afora.json` the warning `holds_without_caller` says when it is missing. A use case run by a `call` asks for the same caller, by its own `access`. With `access.tenant`, the use case must declare that context key.
+
+#### Expressions
+
+Experimental. An expression is a condition or a value computed from others, written as a JSON tree with one operator per object. `ensure` takes one in place of a kind:
+
+<!-- docs:code skip: one step of a steps array, shown alone -->
+```ts
+{
+	ensure: { and: [{ eq: ["$entry.status", "published"] }, { not: "$canPublish" }] },
+	error: NotAllowed,
+},
+```
+
+| Operator                     | Takes                    | Gives                                                                                       |
+| ---------------------------- | ------------------------ | ------------------------------------------------------------------------------------------- |
+| `eq`, `ne`                   | two operands             | whether they are equal, or not: strict deep equality, with no conversion between types       |
+| `lt`, `lte`, `gt`, `gte`     | two operands             | their order, between two numbers or two strings (by code point); `false` for anything else   |
+| `in`                         | an operand and a list    | whether an item of the list equals it; `false` when the second is not a list                 |
+| `and`, `or`                  | a list of operands       | whether each one is `true`, or one at least                                                  |
+| `not`                        | one operand              | whether it is not `true`                                                                     |
+| `exists`                     | one operand              | whether it is neither `undefined` nor `null`                                                 |
+| `coalesce`                   | a list of operands       | the first that is neither `undefined` nor `null`, else the last                              |
+
+An operand is a reference, a literal, a list of operands, or another expression. An object that is data goes in `{ literal: ... }`, as a string that starts with `$` does.
+
+- **An expression never throws.** A missing path is `undefined`, and a comparison that means nothing is `false`.
+- **Only `true` holds.** A condition whose value is a text or a number does not pass, and `{ not: "$text" }` does.
+- **Two missing values are equal.** `{ eq: ["$post.ownerId", "$context.userId"] }` passes when neither is there: where a key may be absent, add an `exists` in the `and`.
+- **Dates.** Values of the Std properties are texts: two of the same form in UTC (`2026-12-22T10:00:00Z`) are in order as texts, and two with different offsets are not. A `Date` that a function gave has no order here; `ensure: "lessThan"` compares two of them.
+- **Bounds.** An expression nests at most 16 levels and has at most 256 nodes, and `eq` compares values down to 64 levels: two that differ only further down are not equal.
+
+An invalid tree, or a reference to what is not in scope, throws `InvalidUseCaseStep` at declaration, with the JSON Pointer from the step in `details.pointer` (`/ensure/and/0/eq/1`). What each operator means is also written as data that another implementation can check itself against ([Conformance](conformance.md#expressions-of-steps)).
 
 ### Strict steps
 
@@ -704,7 +737,8 @@ class StrictRegister extends useCaseOf({
 - the `args` of `find`, `invoke` and `run` must fit the parameters of the repository method, the record method and the function (for `run`, without the `{ context, dependencies }` the interpreter adds); the `values` of `build` the input of the record class, keys included (a missing key or one it does not declare is an error); the `value` of `change` the change key, and of `create`, `update`, `delete` and `restore` the repository method; the `input` of `call` the input of the use case;
 - `invoke.method` must be a public method of the record, and `change.key` one of its change keys;
 - the `return` must fit what the response blueprint takes, keys included (a missing key, a value of another type, or a result that may be `undefined` is an error);
-- the values of `ensure` and `details` are checked as references only, but for the `value` of `holds`, which must be a text.
+- the values of `ensure` and `details` are checked as references only, but for the `value` of `holds`, which must be a text;
+- the operands of an expression are checked as references, and those of `lt`, `lte`, `gt` and `gte` must be numbers or texts, absent ones included. `ensure: { exists: "$found" }` removes `undefined` from the name as `ensure: "exists"` does; an `exists` inside an `and` does not.
 
 A reference that does not fit is reported with the references that would (`'"$input.emial"' is not assignable to type '"$input.name" | "$input.email" | ...'`), and the editor offers them inside a `"$"` string. When no reference in scope fits, the error names the type that is taken (`Type 'string' is not assignable to type 'number'`); when a reference only fails because it may be `undefined` (the result of a `find` before an `ensure: "exists"`), the references offered include the hint `"$found.email may be undefined: ensure it exists first"`. A path through a value that may be `undefined` (the result of `findByEmail`, an optional key) resolves to a possibly `undefined` value, as `followPath` reads it. A list index is typed as the item. Paths are offered three keys deep below their root.
 
@@ -723,9 +757,9 @@ So write hand-written steps with `strictSteps: true`. The code generated from `a
 
 Steps are for a rule that is a sequence: read, check, build, change, store, call and return, in order. Each step names declared things (a repository action, a record class, an exception, a dependency) and values that are references or literals, so the whole rule is data that a spec, a reviewer or an agent can govern: `useCaseOf` and the `afora.json` validator check every name and path, `describe()` reports the rule, and [`afora.json`](afora-json.md) generates it and extracts it back unchanged.
 
-The vocabulary is the table above. It has no branching (`if`, `switch`), no loops (`forEach`, `while`) and no expressions (operators, interpolation, conditions on values). Ordering checks are not expressions: `ensure` compares two values, as `equals` does. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
+The vocabulary is the table above. It has no branching (`if`, `switch`) and no loops (`forEach`, `while`). The [expressions](#expressions) of `ensure` are conditions, as data; the values of the other steps take none, and there is no interpolation. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
 
-Forms for conditions, cases, lists and retries are planned. They are not part of the vocabulary yet, and will start as experimental ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). Their meaning (scope, order of evaluation, errors) will come from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
+Forms for conditional steps, cases, lists and retries are planned. They are not part of the vocabulary yet, and will start as experimental, as expressions do ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). Their meaning (scope, order of evaluation, errors) will come from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
 
 What does not fit leaves the steps in one of two ways, and neither changes the declaration:
 

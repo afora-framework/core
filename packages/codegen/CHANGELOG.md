@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `ensure` takes an expression, experimental, validated, generated and extracted back (#358). Issue: `invalid_expression`, at the place in the tree. `read_then_write_without_transaction` reads it too. The types `StepExpressionSpec` and `StepOperandSpec` are exported.
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

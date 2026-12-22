@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 622 exports.
+Tier: stable. 625 exports.
 
 ### Access
 
@@ -3151,11 +3151,33 @@ What an `ensure` checks. `holds` asks whether the caller has the scope
 
 A core exception or one registered in the application, by name.
 
+### StepExpression
+
+*type* · tier: stable · `import type { StepExpression } from "@afora/core"`
+
+A condition or a value computed from others, as a JSON tree with one
+operator per object: `{ and: [{ eq: ["$entry.status", "published"] }, { not:
+"$canPublish" }] }`. It never throws, and a missing path is `undefined`.
+
+### StepExpressionOperator
+
+*type* · tier: stable · `import type { StepExpressionOperator } from "@afora/core"`
+
+The operators of a {@link StepExpression}.
+
 ### StepFindTarget
 
 *type* · tier: stable · `import type { StepFindTarget } from "@afora/core"`
 
 `"users.findByEmail"`: a repository dependency and one of its read actions.
+
+### StepOperand
+
+*type* · tier: stable · `import type { StepOperand } from "@afora/core"`
+
+What an operator takes: a reference, a JSON literal, a list of operands or
+another expression. An object that is data goes in `{ literal: ... }`, as
+does a string that starts with `$`.
 
 ### StepReadAction
 

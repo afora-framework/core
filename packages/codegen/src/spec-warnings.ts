@@ -5,6 +5,7 @@
  */
 import { genericUseCase } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
+import { comparedReadOf } from "./expression";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
 import type { ResolvedSpec, SpecIssue } from "./spec/types";
@@ -160,6 +161,12 @@ function effectsOfSteps(
 			) {
 				check = step.ensure;
 			}
+			continue;
+		}
+		if (isObject(step.ensure)) {
+			check ??= comparedReadOf(step.ensure, (reference) =>
+				[...rootsOf(reference)].some((root) => read.has(root)),
+			);
 			continue;
 		}
 		const write = WRITE_STEPS.find((kind) => Object.hasOwn(step, kind));

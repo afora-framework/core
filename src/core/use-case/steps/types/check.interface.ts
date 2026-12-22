@@ -390,6 +390,55 @@ type ValueStep<Step, Field, Expected, Result, Scope> = [
 	Result,
 ];
 
+/** What an ordering operator compares; anything else is `false`, so a value that may be absent is taken. */
+type Ordered = string | number | null | undefined;
+
+/** An operand of an expression: a reference to something in scope, a literal, a list or an expression. */
+type CheckOperand<Operand, Expected, Scope> = [Operand] extends [`$${string}`]
+	? CheckReference<Operand, Expected, Scope>
+	: [Operand] extends [Primitive]
+		? [Operand] extends [Expected]
+			? Operand
+			: Expected
+		: [Operand] extends [{ readonly literal: unknown }]
+			? Operand
+			: [Operand] extends [readonly unknown[]]
+				? CheckOperands<Operand, unknown, Scope>
+				: CheckExpression<Operand, Scope>;
+
+type CheckOperands<Operands, Expected, Scope> = {
+	readonly [Index in keyof Operands]: CheckOperand<
+		Operands[Index],
+		Expected,
+		Scope
+	>;
+};
+
+/** An expression with each of its operands checked. */
+type CheckExpression<Expression, Scope> = {
+	readonly [Operator in keyof Expression]: [Expression[Operator]] extends [
+		readonly unknown[],
+	]
+		? CheckOperands<
+				Expression[Operator],
+				Operator extends "lt" | "lte" | "gt" | "gte" ? Ordered : unknown,
+				Scope
+			>
+		: CheckOperand<Expression[Operator], unknown, Scope>;
+};
+
+/** A step whose `Field` is an expression. */
+type ExpressionStep<Step, Field, Scope> = [
+	{
+		readonly [Key in keyof Step]: Key extends Field
+			? CheckExpression<Step[Key], Scope>
+			: Key extends "details"
+				? StepValueCheck<Step[Key], unknown, Scope>
+				: Step[Key];
+	},
+	unknown,
+];
+
 /** An `ensure` of a scope of the caller, whose `value` is a text. */
 type HoldsStep<Step, Scope> = [
 	{
@@ -518,14 +567,16 @@ type CheckStep<Step, Dependencies, Scope, Response> = [Step] extends [
 													>
 												: [Step] extends [{ readonly ensure: "holds" }]
 													? HoldsStep<Step, Scope>
-													: // ensure: references only
-														ValueStep<
-															Step,
-															"value" | "other" | "details",
-															unknown,
-															unknown,
-															Scope
-														>;
+													: [Step] extends [{ readonly ensure: object }]
+														? ExpressionStep<Step, "ensure", Scope>
+														: // ensure: references only
+															ValueStep<
+																Step,
+																"value" | "other" | "details",
+																unknown,
+																unknown,
+																Scope
+															>;
 
 /** What the response `Response` takes (the fields of a blueprint, or a list), or anything when it is not known. */
 type ResponseInput<Response> = [Response] extends [IBlueprintCollection]
@@ -548,7 +599,8 @@ type ScopeAfter<Step, Result, Scope> = [Step] extends [
 ]
 	? Scope & { readonly [Key in Name]: Result }
 	: [Step] extends [
-				{ readonly ensure: "exists"; readonly value: `$${infer Name}` },
+				| { readonly ensure: "exists"; readonly value: `$${infer Name}` }
+				| { readonly ensure: { readonly exists: `$${infer Name}` } },
 			]
 		? Name extends keyof Scope
 			? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]> }
