@@ -86,6 +86,7 @@ import {
 	assertSequences,
 	isRepository,
 } from "../repository/repository";
+import { assertSharedCounters } from "../repository/sequence";
 import {
 	assertScopes,
 	bindRepository,
@@ -2281,6 +2282,17 @@ export function applicationOf<
 				through,
 			);
 		}
+	}
+	// A test application may give one provider to repositories that had two.
+	if (test === undefined) {
+		assertSharedCounters(
+			name,
+			Object.entries(repositories).map(([key, repository]) => ({
+				name: key,
+				inspection: inspectRepository(repository) as RepositoryInspection,
+				provider: providerOfRepository(repository),
+			})),
+		);
 	}
 
 	// Each parent gets the registered repositories that declare it: what its
