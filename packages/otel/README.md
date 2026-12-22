@@ -49,6 +49,7 @@ output Api POST /blog/publish     afora.output=Api http.route=/blog/publish afor
   - The span of the output, or of a command run without one, is a child of the active span, such as the server span of your HTTP instrumentation; the spans below it are children of their caller's span whether or not a context manager is registered.
   - With a context manager, each call runs with its span active, so the spans your code and instrumented drivers start inside a use case or a repository call nest in it.
   - A failed span has the status `ERROR`, with the exception name as its message, and the attributes `afora.exception.layer`, `afora.exception.name` and `afora.exception.unexpected`; no exception event is recorded, since the message and stack of an error can hold values. A span that succeeded keeps the status unset.
+  - A [delivery](../../docs/tracing.md#across-a-queue) stored with its trace, by its W3C `traceparent`, has a span link to the span that stored it.
 - **`AFORA_TRACER_NAME`**: `"@afora/otel"`, the instrumentation scope of the default tracer.
 
 ## In an afora.json

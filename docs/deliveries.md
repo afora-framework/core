@@ -136,7 +136,7 @@ A delivery that is done is kept for `retention`, 7 days by default, one day at l
 
 ## What you can see
 
-Each attempt writes one [log line](logging.md#what-afora-logs) and, with a `trace`, makes one [span](tracing.md#spans-and-attributes). To count what is dead, read the repository: `Deliveries.count({ where: { queue: "events", status: "dead" } })`.
+Each attempt writes one [log line](logging.md#what-afora-logs) and, with a `trace`, makes one [span](tracing.md#spans-and-attributes), which can link to [the call that stored it](tracing.md#across-a-queue). To count what is dead, read the repository: `Deliveries.count({ where: { queue: "events", status: "dead" } })`.
 
 ## A provider of your own
 

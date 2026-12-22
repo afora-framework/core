@@ -169,6 +169,45 @@ export const App = applicationOf({ name: "notes", records: { Note } });
 		const missing = await run(dir, "bun", CLI, "extract", "app.ts#Nope");
 		expect(missing.code).toBe(1);
 	});
+
+	test("extract warns of a TracedDelivery, which a spec gives as Delivery (#490)", async () => {
+		const dir = await temp();
+		const from = (name: string) =>
+			JSON.stringify(resolve(import.meta.dir, "../../../src", name));
+		for (const [entity, make] of [
+			["TracedDelivery", "tracedDeliveriesOf"],
+			["Delivery", "deliveriesOf"],
+		] as const) {
+			await writeFile(
+				join(dir, `${entity}.ts`),
+				`import { applicationOf, inMemoryProvider } from ${from("index.ts")};
+import { ${entity}, ${make} } from ${from("experimental.ts")};
+const Deliveries = ${make}();
+export const App = applicationOf({
+	name: "mail",
+	provider: inMemoryProvider(),
+	entities: { Delivery: ${entity} },
+	repositories: { Deliveries },
+	delivery: { repository: Deliveries },
+});
+`,
+			);
+			const child = Bun.spawn(["bun", CLI, "extract", `${entity}.ts#App`], {
+				cwd: dir,
+				stdout: "pipe",
+				stderr: "pipe",
+			});
+			const [out, err] = await Promise.all([
+				new Response(child.stdout).text(),
+				new Response(child.stderr).text(),
+			]);
+			expect(await child.exited).toBe(0);
+			expect(JSON.parse(out).delivery).toBeDefined();
+			expect(err.includes("stores TracedDelivery")).toBe(
+				entity === "TracedDelivery",
+			);
+		}
+	});
 });
 
 describe("loadSpec", () => {
