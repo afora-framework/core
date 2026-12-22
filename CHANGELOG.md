@@ -54,6 +54,7 @@
 ### Records and entities
 
 - **`derive`, an option of `recordOf` and `entityOf`, fills a key when a new value leaves it out.** `{ derive: { slug: "title" } }` copies another key, or a path inside an object, and the copy goes through its own field. A function of the other keys works too, in TypeScript. The key becomes optional in the types of the input, in the standard `create` and `register`, in OpenAPI and in the generated client. What a repository reads is never derived. The copies are part of `afora.json` and of `describe()`. See [Derived keys](docs/records.md#derived-keys) (#416).
+- A key that an entity derives from what the input gives counts as taken from the input: `register` and `create` refuse it when a token or a proven email is read from it, with `omit` too, and `validateSpec` says so. A key set by `values`, `computed` or `owner` is never derived (SEC-82). See [Derived keys](docs/records.md#derived-keys).
 - `toOpenAPI(field, { input: true })` gives the schema of what is given: a derived key is not `required` (#416).
 
 ### Limits

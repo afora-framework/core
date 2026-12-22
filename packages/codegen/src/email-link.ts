@@ -4,6 +4,7 @@
  * those the core holds at declaration, told before anything is generated.
  */
 import { fieldsOfDecl } from "./graph";
+import { derivedFromInput, keptOut, makesEntity } from "./input-keys";
 import { deriveOf } from "./record-derive";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -30,16 +31,6 @@ export const enqueuesLink = (spec: Json): boolean =>
 export const isServiceOption = (generic: unknown, key: string): boolean =>
 	generic === "emailLinkSend" && key === "mail";
 
-/** The keys of the entity of `spec`, a `create` or a `register`, that its options keep out of the input. */
-function keptOut({ options }: Json): readonly unknown[] {
-	const { omit, computed, values } = isObject(options) ? options : ({} as Json);
-	return [
-		...(Array.isArray(omit) ? omit : []),
-		...(Array.isArray(computed) ? computed : []),
-		...(isObject(values) ? Object.keys(values) : []),
-	];
-}
-
 /**
  * Checks that no `create` nor `register` of `entity` takes from its input
  * the key a use case of the email link reads the proven email from. It is
@@ -51,8 +42,7 @@ export function checkVerifiedInput(
 	scope: Scope,
 	invalid: (key: string | undefined, message: string) => void,
 ): void {
-	const makes = (other: Json) =>
-		other.generic === "create" || other.generic === "register";
+	const makes = makesEntity;
 	const verifiedOf = (other: Json) =>
 		isEmailLink(other.generic) && isObject(other.options)
 			? other.options.verified
@@ -69,10 +59,13 @@ export function checkVerifiedInput(
 		if (maker === other && other.via === undefined) continue;
 		const verified = verifiedOf(link.spec);
 		if (typeof verified !== "string") continue;
-		if (keptOut(maker.spec).includes(verified)) continue;
+		const derived = derivedFromInput(maker.spec, entity, scope).has(verified);
+		if (!derived && keptOut(maker.spec).includes(verified)) continue;
 		invalid(
 			maker === other ? "verified" : "omit",
-			`"${link.name}" reads the proven email from "${verified}", so "${maker.name}" cannot take it from its input: name it in the "omit" of "${maker.name}", or give it in "values" or "computed".`,
+			derived
+				? `"${link.name}" reads the proven email from "${verified}", which "${entity.name}" derives from what the caller of "${maker.name}" gives, whether "omit" names it or not: give it in the "values" or "computed" of "${maker.name}", or take it out of "derive".`
+				: `"${link.name}" reads the proven email from "${verified}", so "${maker.name}" cannot take it from its input: name it in the "omit" of "${maker.name}", or give it in "values" or "computed".`,
 		);
 		return;
 	}

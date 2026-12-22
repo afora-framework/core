@@ -668,23 +668,27 @@ export interface DerivePlan {
  * `collectionParserOf` for a record with derived keys: a value that gives
  * them all is parsed by it; one that leaves some out has them filled from
  * its other keys, once those are handled. A parser apart, so that a record
- * without derived keys runs none of this.
+ * without derived keys runs none of this. Those of `withheld` are left as
+ * they are given.
  * @internal
  */
 export function derivingParserOf(
 	properties: IBlueprintCollection,
 	source: string,
 	plan: DerivePlan,
-	freeze = false,
+	freeze: boolean,
+	withheld: () => readonly string[],
 ): ReturnType<typeof collectionParserOf> {
 	const parse = collectionParserOf(properties, source, freeze);
 	return (value, vouched, complete) => {
+		const kept = withheld();
 		if (typeof value !== "object" || value === null || Array.isArray(value)) {
 			return parse(value, vouched, complete);
 		}
 		const given = value as Record<string, unknown>;
 		const missing = plan.steps.filter(
-			({ key }) => valueAt(given, key, true) === undefined,
+			({ key }) =>
+				valueAt(given, key, true) === undefined && !kept.includes(key),
 		);
 		if (missing.length === 0) return parse(value, vouched, complete);
 		const run = runOf(ROOT, source, freeze);

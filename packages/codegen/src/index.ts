@@ -51,6 +51,7 @@ export {
 	generate,
 	InvalidSpecError,
 } from "./generate";
+export { keptFromCaller } from "./input-keys";
 export { AGENT_INSTRUCTIONS, AGENT_STEPS } from "./instructions";
 export { InvalidPatch, patchSpec } from "./json-patch";
 export {
