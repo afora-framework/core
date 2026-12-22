@@ -25,7 +25,7 @@ import { standardOfClass } from "../standard/standard";
 import type { StandardSchemaV1 } from "../standard/standard-schema";
 import { Meta } from "../symbols/meta";
 import { noteChange } from "./changes";
-import { derivedKeysOf, isReadingStored } from "./derived-keys";
+import { derivedKeysOf, isReadingStored, takeWithheld } from "./derived-keys";
 import {
 	InvalidRecordValue,
 	ReservedRecordKey,
@@ -190,7 +190,13 @@ function constructionOf(record: {
 		const derived = derivedKeysOf(Class);
 		construction = { source, parse };
 		if (derived !== undefined) {
-			const deriving = derivingParserOf(properties, source, derived, true);
+			const deriving = derivingParserOf(
+				properties,
+				source,
+				derived,
+				true,
+				takeWithheld,
+			);
 			construction = {
 				source,
 				// What a store holds is read as it is: only input is derived.

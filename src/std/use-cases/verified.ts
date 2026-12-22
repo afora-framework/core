@@ -1,4 +1,5 @@
 import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interface";
+import { derivedNote } from "./derived";
 
 /**
  * By entity, the key that holds its proven email (the option `verified` of
@@ -28,7 +29,7 @@ export function noVerifiedInInput(
 		const holder = known?.get(key) ?? "";
 		const [maker, link] = side === "verified" ? [holder, by] : [by, holder];
 		target.unavailable(
-			`${link} reads the proven email from "${key}" (verified), so ${maker} cannot take it from its input: leave it out with omit, or give it in values or computed`,
+			`${link} reads the proven email from "${key}" (verified), so ${maker} cannot take it from its input: leave it out with omit, or give it in values or computed${derivedNote(target, key)}`,
 		);
 	}
 	// Recorded once accepted: a use case that was refused takes nothing.

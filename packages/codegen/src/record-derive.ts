@@ -5,6 +5,7 @@ import type { Field } from "./model";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
+import { sensitiveKeysOf } from "./use-case";
 
 type Path = readonly (string | number)[];
 
@@ -64,7 +65,7 @@ function heldBy(field: Field, scope: Scope): Held | undefined {
 			...(decl.kind === "entity" ? identityKeysOf(decl.spec) : []),
 			...plugins,
 		],
-		sensitive: stringsIn(decl.spec.sensitive),
+		sensitive: [...sensitiveKeysOf(decl, scope)],
 	};
 }
 

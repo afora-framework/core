@@ -1245,3 +1245,40 @@ test("the line on a change points at about and ops (#468)", () => {
 	expect(AGENT_STEPS.change).toContain("`about`");
 	expect(AGENT_STEPS.change).toContain("`ops`");
 });
+
+test("SEC-82: a derive that fills a key register keeps from its caller is a guarantee lost", () => {
+	const of = (derive?: Record<string, string>, options: object = {}) => ({
+		spec: {
+			version: 1,
+			name: "app",
+			output: { dir: "src/domain" },
+			entities: {
+				User: {
+					fields: { team: "string", tenant: "string?" },
+					plugins: ["authenticatable"],
+					...(derive === undefined ? {} : { derive }),
+				},
+			},
+			repositories: { Users: { entity: "User" } },
+			useCases: {
+				Register: {
+					generic: "register",
+					repository: "Users",
+					options: { omit: ["tenant"], ...options },
+				},
+			},
+		} as never,
+		extended: {},
+	});
+	const line = "access: Register keeps tenant from its caller";
+	expect(guaranteesOf(of(), of({ tenant: "team" }))).toEqual({
+		lost: [line],
+		added: [],
+	});
+	expect(
+		guaranteesOf(
+			of(),
+			of({ tenant: "team" }, { omit: [], values: { tenant: "a" } }),
+		),
+	).toEqual({ lost: [], added: [] });
+});
