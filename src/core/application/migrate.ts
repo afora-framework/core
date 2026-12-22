@@ -1,6 +1,10 @@
 import { currentTime } from "../clock";
 import { migrateRepository } from "../repository/migrate";
-import { findState, type RepositoryState } from "../repository/state";
+import {
+	contextOf,
+	findState,
+	type RepositoryState,
+} from "../repository/state";
 import type {
 	EntityMigrationReport,
 	MigrationJournal,
@@ -124,7 +128,7 @@ export async function migrateApplication(
 			? await checksumOf(plan, startingEntryOf(lock, current, name))
 			: "";
 		const alreadyApplied = journal
-			? (await journal.applied(name, checksum)) === true
+			? (await journal.applied(name, checksum, contextOf(state))) === true
 			: false;
 		const report = await migrateRepository(state, {
 			mode,

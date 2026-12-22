@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { ContractRunner } from "@afora/core/testing";
 import { blueprintOf } from "@afora/core";
+import type { ContractRunner } from "@afora/core/testing";
 import {
 	card,
 	type Payment,
@@ -67,6 +67,9 @@ type Fault =
 	| "a whole refund leaves the payment paid"
 	| "subscribe gives another plan"
 	| "cancel does not cancel"
+	| "findSubscription keeps the subscription active"
+	| "findSubscription gives one it does not hold"
+	| "webhooks give another subscription"
 	| "capture keeps the status authorized"
 	| "a partial capture captures all"
 	| "find gives the last payment charged"
@@ -128,6 +131,22 @@ function brokenOf(fault: Fault): PaymentGateway<typeof card> {
 				? { ...subscription, status: "active" }
 				: subscription;
 		},
+		findSubscription: async (id) => {
+			if (fault === "findSubscription gives one it does not hold") {
+				return { id, plan: "p", customer: "c", status: "active" };
+			}
+			const subscription = await memory.findSubscription(id);
+			return fault === "findSubscription keeps the subscription active"
+				? { ...subscription, status: "active" }
+				: subscription;
+		},
+		verifyWebhook: async (request) =>
+			(await memory.verifyWebhook(request)).map((event) =>
+				fault === "webhooks give another subscription" &&
+				"subscription" in event
+					? { ...event, subscription: { ...event.subscription, id: "other" } }
+					: event,
+			),
 	};
 	return paymentGatewayOf({
 		name: "broken",
@@ -171,6 +190,14 @@ async function failuresOf(fault: Fault) {
 		create: () => brokenOf(fault),
 		settle: (_gateway, payment) => settleBroken(payment.id),
 		subscription: { plan: "plan_kit", customer: "customer_kit" },
+		webhook: {
+			// Every memory gateway signs with the same default secret.
+			request: (_gateway, { event, timestamp, valid }) =>
+				memoryGateway().webhookOf([event], {
+					timestamp,
+					...(valid ? {} : { secret: `whsec_${btoa("not-the-secret")}` }),
+				}),
+		},
 	});
 	return failed();
 }
@@ -194,6 +221,16 @@ describe("the kit exercises each declared capability", () => {
 		"find keeps the first settled read",
 	] as const) {
 		test(`a gateway whose ${fault} fails it (#316)`, async () => {
+			expect((await failuresOf(fault)).length).toBeGreaterThan(0);
+		});
+	}
+
+	for (const fault of [
+		"findSubscription keeps the subscription active",
+		"findSubscription gives one it does not hold",
+		"webhooks give another subscription",
+	] as const) {
+		test(`a gateway whose ${fault} fails it (#559)`, async () => {
 			expect((await failuresOf(fault)).length).toBeGreaterThan(0);
 		});
 	}
