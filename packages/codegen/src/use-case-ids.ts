@@ -10,16 +10,27 @@ import type { Spec, SpecIssue } from "./spec/types";
  * `id` of each entity the input or the response holds (an entity is given
  * whole, at any depth), a key a standard use case takes for an entity
  * (`authorId`), and a field of the Std property `id`.
+ *
+ * The work is bounded, however often blueprints name each other: at most
+ * 1,000 paths per side, 20,000 fields read per side and 64 types one inside
+ * another. `truncated` says that a bound was reached and paths are missing.
  */
 export interface UseCaseIds {
 	readonly input: Readonly<Record<string, IdWireType>>;
 	readonly response: Readonly<Record<string, IdWireType>>;
+	/** A bound was reached: there may be paths that are not listed. */
+	readonly truncated?: true;
 }
 
 type Json = Record<string, unknown>;
 
 /** The spec name of the Std property of an id made by the default strategy. */
 const ID_PROPERTY = "id";
+
+/** The bounds of one side (input or response) of a use case. */
+const MAX_PATHS = 1_000;
+const MAX_VISITS = 20_000;
+const MAX_DEPTH = 64;
 
 /** The use cases whose input takes the keys of the entity (an entity by `<key>Id`). */
 const CREATING = new Set(["create", "register"]);
@@ -34,9 +45,41 @@ const strings = (value: unknown): string[] =>
 			? Object.keys(value)
 			: [];
 
-/** Finds the ids of the fields of one spec. */
+/** Finds the ids of the fields of one spec, one side at a time. */
 class IdWalk {
+	private paths = 0;
+	private visits = 0;
+	/** No more work on this side: it has all its paths, or read all it may. */
+	private full = false;
+	/** Whether any side was cut. */
+	truncated = false;
+	private readonly parsed = new Map<string, ReturnType<typeof parseFields>>();
+
 	constructor(private readonly spec: Json) {}
+
+	/** Starts the next side. */
+	reset(): void {
+		this.paths = 0;
+		this.visits = 0;
+		this.full = false;
+	}
+
+	private cut(): void {
+		this.full = true;
+		this.truncated = true;
+	}
+
+	/** Lists `path`, unless the side already has as many as it may. */
+	add(out: Record<string, IdWireType>, path: string, wire: IdWireType): void {
+		if (!Object.hasOwn(out, path)) {
+			if (this.paths >= MAX_PATHS) {
+				this.cut();
+				return;
+			}
+			this.paths += 1;
+		}
+		out[path] = wire;
+	}
 
 	private collection(key: string): Json {
 		const value = this.spec[key];
@@ -51,9 +94,15 @@ class IdWalk {
 
 	/** The fields of a blueprint, record or entity, parsed. */
 	fieldsOf(name: string): Record<string, Field> | undefined {
+		const known = this.parsed.get(name);
+		if (known !== undefined) return known;
 		for (const key of ["entities", "records", "blueprints"]) {
 			const value = this.collection(key)[name];
-			if (isObject(value)) return parseFields(value.fields, [], []);
+			if (isObject(value)) {
+				const fields = parseFields(value.fields, [], []);
+				this.parsed.set(name, fields);
+				return fields;
+			}
 		}
 		return undefined;
 	}
@@ -66,6 +115,7 @@ class IdWalk {
 		seen: ReadonlySet<string> = new Set(),
 	): void {
 		for (const [key, field] of Object.entries(fields ?? {})) {
+			if (this.full) return;
 			this.field(field, join(prefix, key), out, seen);
 		}
 	}
@@ -77,6 +127,12 @@ class IdWalk {
 		out: Record<string, IdWireType>,
 		seen: ReadonlySet<string> = new Set(),
 	): void {
+		if (this.full) return;
+		this.visits += 1;
+		if (this.visits > MAX_VISITS) {
+			this.cut();
+			return;
+		}
 		const path = field.list === undefined ? at : `${at}[]`;
 		if (field.kind === "inline") {
 			this.walk(field.fields, path, out, seen);
@@ -101,13 +157,21 @@ class IdWalk {
 		out: Record<string, IdWireType>,
 		seen: ReadonlySet<string> = new Set(),
 	): void {
+		if (this.full) return;
 		if (type === ID_PROPERTY) {
-			out[path] = "string";
+			this.add(out, path, "string");
 			return;
 		}
 		if (seen.has(type)) return;
+		// A type past the depth is left out; its siblings are still read.
+		if (seen.size >= MAX_DEPTH) {
+			this.truncated = true;
+			return;
+		}
 		const entity = this.entity(type);
-		if (entity !== undefined) out[join(path, "id")] = idWireTypeOf(entity);
+		if (entity !== undefined) {
+			this.add(out, join(path, "id"), idWireTypeOf(entity));
+		}
 		this.walk(this.fieldsOf(type), path, out, new Set([...seen, type]));
 	}
 
@@ -123,6 +187,7 @@ function writtenIdsOf(walk: IdWalk, value: Json): UseCaseIds {
 	const input: Record<string, IdWireType> = {};
 	const response: Record<string, IdWireType> = {};
 	walk.walk(walk.blueprintFields(value.input), "", input);
+	walk.reset();
 	if (isListResponseSpec(value.response)) {
 		const field = parseField(value.response, [], [] as SpecIssue[]);
 		if (field) walk.field(field, "", response);
@@ -151,7 +216,7 @@ function genericIdsOf(walk: IdWalk, spec: Json, value: Json): UseCaseIds {
 	}
 	const options = isObject(value.options) ? value.options : {};
 	const as = typeof options.as === "string" ? options.as : "item";
-	for (const path of ids.input) input[path] = idWireTypeOf(entity);
+	for (const path of ids.input) walk.add(input, path, idWireTypeOf(entity));
 	const fields = walk.fieldsOf(name) ?? {};
 	const owner = isObject(options.owner)
 		? typeof options.owner.key === "string"
@@ -171,14 +236,14 @@ function genericIdsOf(walk: IdWalk, spec: Json, value: Json): UseCaseIds {
 			...(scopeKey === undefined ? [] : [scopeKey]),
 		]);
 		// A natural key is an id the entity does not make: the input gives it.
-		if (entity.id === "key") input.id = idWireTypeOf(entity);
+		if (entity.id === "key") walk.add(input, "id", idWireTypeOf(entity));
 		for (const [key, field] of Object.entries(fields)) {
 			if (left.has(key)) continue;
 			const held = field.kind === "type" ? walk.entity(field.type) : undefined;
 			if (held !== undefined) {
 				// A required entity is taken by its id; others are left out.
 				if (field.list === undefined && !field.optional) {
-					input[`${key}Id`] = idWireTypeOf(held);
+					walk.add(input, `${key}Id`, idWireTypeOf(held));
 				}
 			} else walk.field(field, key, input);
 		}
@@ -194,10 +259,11 @@ function genericIdsOf(walk: IdWalk, spec: Json, value: Json): UseCaseIds {
 			if (key === scopeKey) continue;
 			const field = fields[key];
 			if (field?.kind === "type" && field.type === ID_PROPERTY) {
-				input[key] = "string";
+				walk.add(input, key, "string");
 			}
 		}
 	}
+	walk.reset();
 	for (const path of ids.response) {
 		const prefix = path.slice(0, -".id".length);
 		const named =
@@ -221,7 +287,9 @@ export function useCaseIdsOf(spec: Spec, name: string | Json): UseCaseIds {
 	const value = typeof name === "string" ? useCases[name] : name;
 	const walk = new IdWalk(source);
 	if (!isObject(value)) return { input: {}, response: {} };
-	return typeof value.generic === "string"
-		? genericIdsOf(walk, source, value)
-		: writtenIdsOf(walk, value);
+	const ids =
+		typeof value.generic === "string"
+			? genericIdsOf(walk, source, value)
+			: writtenIdsOf(walk, value);
+	return walk.truncated ? { ...ids, truncated: true } : ids;
 }

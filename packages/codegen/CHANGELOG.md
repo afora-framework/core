@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `useCaseIdsOf` bounds its work and its paths, and says so with `truncated` (#525).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

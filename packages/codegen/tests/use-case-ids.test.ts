@@ -103,3 +103,77 @@ describe("the wire type of ids per use case: the catalog and useCaseIdsOf", () =
 		});
 	});
 });
+
+/** `B0` holds an author; each `B<n>` above it names `B<n-1>` twice, so the paths double per level. */
+const doubling = (levels: number, leaf: Record<string, string>): Spec => {
+	const blueprints: Record<string, { fields: Record<string, string> }> = {
+		B0: { fields: leaf },
+	};
+	for (let n = 1; n < levels; n++) {
+		blueprints[`B${n}`] = { fields: { a: `B${n - 1}`, b: `B${n - 1}` } };
+	}
+	const top = `B${levels - 1}`;
+	return {
+		...idsSpec,
+		blueprints,
+		useCases: {
+			Deep: {
+				input: { fields: { top } },
+				response: { fields: { top } },
+				implementation: "class",
+			},
+		},
+		commands: { Blog: { useCases: { deep: "Deep" } } },
+	} as unknown as Spec;
+};
+
+type Bounded = {
+	input: Record<string, string>;
+	response: Record<string, string>;
+	truncated?: true;
+};
+
+describe("useCaseIdsOf: a bound on work and paths", () => {
+	test("40 levels of blueprints that double give at most 1000 paths per side and say so (#525)", () => {
+		const ids = useCaseIdsOf(
+			doubling(40, { key: "id" }),
+			"Deep",
+		) as unknown as Bounded;
+		expect(ids.truncated).toBe(true);
+		expect(Object.keys(ids.input)).toHaveLength(1_000);
+		expect(Object.keys(ids.response)).toHaveLength(1_000);
+	});
+
+	test("40 levels that hold no id stop too, and say so (#525)", () => {
+		const ids = useCaseIdsOf(
+			doubling(40, { name: "text" }),
+			"Deep",
+		) as unknown as Bounded;
+		expect(ids).toEqual({ input: {}, response: {}, truncated: true });
+	});
+
+	test("a chain deeper than 64 types is cut and says so (#525)", () => {
+		const blueprints: Record<string, { fields: Record<string, string> }> = {
+			C0: { fields: { key: "id" } },
+		};
+		for (let n = 1; n < 5_000; n++) {
+			blueprints[`C${n}`] = { fields: { a: `C${n - 1}` } };
+		}
+		const spec = {
+			...idsSpec,
+			blueprints,
+			useCases: { Chain: { input: { fields: { top: "C4999" } } } },
+		} as unknown as Spec;
+		expect(useCaseIdsOf(spec, "Chain")).toEqual({
+			input: {},
+			response: {},
+			truncated: true,
+		} as never);
+	});
+
+	test("an answer within the bound has no `truncated` (#525)", () => {
+		expect(
+			Object.keys(useCaseIdsOf(doubling(5, { key: "id" }), "Deep")),
+		).toEqual(["input", "response"]);
+	});
+});

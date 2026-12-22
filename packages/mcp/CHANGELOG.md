@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The `ids` of `afora_project` are bounded, from the file and from the application, and say so with `truncated` (#525).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
