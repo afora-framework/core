@@ -471,7 +471,13 @@ describe("emailLink: where the token is not", () => {
 
 		const spans = [...built.tracer.spans, ...failing.tracer.spans];
 		const names = spans.map(({ name }) => name).join("\n");
-		for (const name of ["useLink", "sendLink", "newBrowser", "mail"]) {
+		for (const name of [
+			"step asked (run)",
+			"step sendLink (run)",
+			"service mail.send",
+			"step email (run)",
+			"repository Link.findByDigest",
+		]) {
 			expect(names).toContain(name);
 		}
 		expect(spans.some(({ status }) => status === "error")).toBe(true);
