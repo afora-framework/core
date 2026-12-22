@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The standard use cases `emailLinkStart`, `emailLinkSend` and `emailLinkFinish`, and the record plugin `emailLink`, all experimental, are validated (`invalid_generic_option`), generated and extracted back. A `create` or a `register` that takes the key of `verified` from its input is told too (#560).
 - `extract` warns on standard error of an application that stores `TracedDelivery`: a spec gives it as `Delivery` (#490).
 - The field `{ "sequence": { "per" } }` of an entity is validated, generated and extracted back (#353). New issue code: `invalid_sequence`. A provider of the catalog names the factory of the table of the counters in `tables.sequences`. The types `SequenceField` and `SequenceOptionsSpec` are exported.
 - `validateSpec` refuses two repositories, extended specs included, that would count a sequence of one entity apart (#353).

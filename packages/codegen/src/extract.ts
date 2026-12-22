@@ -15,6 +15,7 @@ import type {
 	ProviderReference,
 } from "@afora/core/adapters";
 import { genericUseCase, stdProperty } from "./catalog";
+import { isEmailLink } from "./email-link";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
@@ -815,7 +816,13 @@ export function extractSpec(
 					: { description: value.description }),
 				...(value.tags.length > 0 ? { tags: [...value.tags] } : {}),
 				...(value.deprecated ? { deprecated: true } : {}),
-				...routing(value),
+				// The class of an email link has the cookie of the browser in its route
+				// too, which no declaration writes: the route is the one it was given.
+				...routing(
+					isEmailLink(value.generic.name)
+						? { ...value, route: value.generic.options.route }
+						: value,
+				),
 			};
 		}
 		type Described = (typeof value.implementation & {
