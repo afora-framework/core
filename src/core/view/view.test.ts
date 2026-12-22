@@ -6,6 +6,7 @@ import {
 	inMemoryProvider,
 	recordOf,
 	repositoryOf,
+	useCaseOf,
 	viewOf,
 } from "../../index";
 import { InvalidViewDeclaration, InvalidViewValue } from "./exceptions";
@@ -214,6 +215,76 @@ describe("viewOf", () => {
 		const parsed = ClientView.safeParse(shown);
 		expect(parsed.issues).toBeUndefined();
 		expect(shown.meta).toEqual({ a: { b: "********" } } as never);
+	});
+
+	test("null is a value of a json, and a nested view of nothing is left out (#354)", async () => {
+		class Client extends entityOf(
+			blueprintOf((ctx) => ({
+				meta: ctx.json,
+				note: ctx.optional.json,
+				secret: ctx.json,
+			})),
+			{ sensitive: ["secret"] },
+		) {}
+		const given: unknown[] = [];
+		const ClientView = viewOf(Client, {
+			all: "$",
+			meta: "$.meta",
+			inside: "$.meta.a",
+			note: "$.note",
+			secret: "$.secret",
+			seen: {
+				run: "seen",
+				fn: (...args: unknown[]) => {
+					given.push(args);
+					return args[0] === null;
+				},
+				args: ["$.meta", "$.note"],
+				params: blueprintOf((ctx) => ({
+					meta: ctx.json,
+					note: ctx.optional.json,
+				})),
+				returns: blueprintOf((ctx) => ({ seen: ctx.boolean })).properties.seen,
+			},
+		});
+		const client = new Client({ meta: null, secret: null });
+		const shown = ClientView.present(client);
+		expect(shown).toMatchObject({ meta: null, secret: null, seen: true });
+		expect(shown.all).toMatchObject({ meta: null, secret: null });
+		expect(Object.keys(shown)).toEqual(["all", "meta", "secret", "seen"]);
+		expect(given).toEqual([[null, undefined]]);
+		expect(ClientView.safeParse(shown).issues).toBeUndefined();
+		const inside = ClientView.present(
+			new Client({ meta: { a: null }, note: null, secret: { b: null } }),
+		);
+		expect(inside).toMatchObject({
+			meta: { a: null },
+			inside: null,
+			note: null,
+			secret: { b: null },
+		});
+		expect(ClientView.safeParse(inside).issues).toBeUndefined();
+		// The response of a use case, which refused it.
+		class Show extends useCaseOf({
+			name: "Show",
+			blueprint: blueprintOf(() => ({})),
+			response: ClientView,
+		}) {
+			override async execute() {
+				return ClientView.present(client);
+			}
+		}
+		expect(await new Show({}).execute()).toMatchObject({
+			meta: null,
+			secret: null,
+		});
+
+		const Data = blueprintOf((ctx) => ({ title: ctx.string }));
+		const Holder = blueprintOf((ctx) => ({ data: ctx.optionalOf(Data) }));
+		const HolderView = viewOf(Holder, {
+			data: { view: viewOf(Data, { title: "$.title" }), of: "$.data" },
+		});
+		expect(HolderView.present({ data: null as never })).toEqual({});
 	});
 
 	test("a function is never given something sensitive (#354)", () => {

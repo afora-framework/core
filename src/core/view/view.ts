@@ -116,7 +116,7 @@ function below(place: Place, key: string): Place | readonly string[] {
 
 const pathOf = (text: string): readonly string[] => text.split(".").slice(1);
 
-/** The value at `path` of the JSON of a source. */
+/** The value at `path` of the JSON of a source: `null` where that is the value, `undefined` where there is none. */
 function valueAt(json: unknown, path: readonly string[]): unknown {
 	let current = json;
 	for (const key of path) {
@@ -129,7 +129,7 @@ function valueAt(json: unknown, path: readonly string[]): unknown {
 		}
 		current = (current as Json)[key];
 	}
-	return current ?? undefined;
+	return current;
 }
 
 /** Whether a string that starts with `$`, a path, is somewhere in `value`. */
@@ -416,7 +416,7 @@ function madeField(
 			),
 			value: (json) => {
 				const found = valueAt(json, path);
-				if (found === undefined) return undefined;
+				if (found === undefined || found === null) return undefined;
 				return Array.isArray(found)
 					? Object.freeze(found.map(definition.fromJson))
 					: definition.fromJson(found);
