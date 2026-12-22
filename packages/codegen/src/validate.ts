@@ -69,6 +69,7 @@ import {
 	checkSharedCounters,
 	misplacedSequence,
 } from "./sequence";
+import { checkServiceCalls } from "./service-step";
 import { isIdentifier, isObject } from "./spec/field";
 import {
 	COLLECTIONS,
@@ -1765,6 +1766,7 @@ function check(
 	checkSchedules(input, scope, issues);
 	checkSubscriptions(input, scope, issues);
 	checkRetriesInTransactions(scope, issues);
+	checkServiceCalls(scope, services, issues);
 	checkRemotes(
 		input.remotes,
 		(name) => scope.decls.has(name),

@@ -249,6 +249,7 @@ function loadedBy(step: Json): { read: unknown; told: string } | undefined {
 	});
 	if (step.find !== undefined) return call(`${step.find}`, step.args);
 	if (step.call !== undefined) return call(`${step.call}`, step.input);
+	if (step.service !== undefined) return call(`${step.service}`, step.args);
 	if (step.run !== undefined) {
 		return call(`run ${text(step.fn ?? step.run)}`, step.args);
 	}
@@ -340,6 +341,7 @@ function stepLines(
 			for (const [verb, value] of [
 				["find", step.args],
 				["call", step.input],
+				["service", step.args],
 				["invoke", step.args],
 				["enqueue", step.input],
 				["run", step.args],
@@ -551,6 +553,7 @@ const CATCHING = [
 	"increment",
 	"patch",
 	"call",
+	"service",
 	"run",
 ] as const;
 

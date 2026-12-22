@@ -487,7 +487,7 @@ type Missing = ServiceOf<typeof App, "queue">;
 
 The type follows the factory as TypeScript infers it: an inline factory that returns `{ now: () => 42 }` gives `now` the type `() => 42`, so annotate its return type (or declare the factory as a function of its own) when the value should be wider.
 
-`execute({ cache })` replaces the value for that execution with any value other than `undefined`; its child use cases still get the application's, unless the call gives it with `replace: [[Cache, value]]` (see [Run and replace](#run-and-replace)). A use case that reads a service no application gives, and that `execute` was not given, throws `ServiceNotBound` (`details.service` names it); one that does not read it runs. A service is made when `execute` starts, so reading it before or after (`new GetContent(input).dependencies.cache`) throws `ServiceOutsideExecution`. An application with a use case that declares a service missing from its `services` (its own, or inherited from the applications it `extends`) throws `UnregisteredUseCaseDependency` at declaration, and `describe()` reports the dependency as `{ kind: "service", ref: "cache" }`. `isService(value)` tells a declaration of `serviceOf` apart. Steps do not read services: a service is for a hand-written `execute`. In afora.json, the top-level `services` names the factory of each (see [afora.json](afora-json.md#services)).
+`execute({ cache })` replaces the value for that execution with any value other than `undefined`; its child use cases still get the application's, unless the call gives it with `replace: [[Cache, value]]` (see [Run and replace](#run-and-replace)). A use case that reads a service no application gives, and that `execute` was not given, throws `ServiceNotBound` (`details.service` names it); one that does not read it runs. A service is made when `execute` starts, so reading it before or after (`new GetContent(input).dependencies.cache`) throws `ServiceOutsideExecution`. An application with a use case that declares a service missing from its `services` (its own, or inherited from the applications it `extends`) throws `UnregisteredUseCaseDependency` at declaration, and `describe()` reports the dependency as `{ kind: "service", ref: "cache" }`. `isService(value)` tells a declaration of `serviceOf` apart. A `service` step calls a method of one ([A call to a service](#a-call-to-a-service)). In afora.json, the top-level `services` names the factory of each (see [afora.json](afora-json.md#services)).
 
 A package that offers a service (a mail sender, a geocoder) gives a builder that makes the factory with `serviceFactoryOf` of `@afora/core/adapters`: a `name` for the catalog, the JSON `options` it was made with, and `create(scope, options)`, which makes the value from the scope and a frozen copy of those options. The value and the call are the same as for a factory written by hand; what changes is the description. `describe()` reports such a service as `{ from, kind: "catalog", use, options }`, where a factory written by hand is `{ from }` alone, so an `afora.json` can name it as `{ "use": "smtpMail", "options": {...} }` and extraction gives that back (see [Services from a catalog](afora-json.md#services-from-a-catalog)):
 
@@ -674,7 +674,7 @@ A _value_ is a reference, a literal or a mapping:
 | `{ user: "$saved" }`, `["$a", 2]` | a mapping, resolved recursively                                                                                          |
 | `{ expr: { not: "$paid" } }`      | a value [computed from others](#computed-values) (experimental)                                                          |
 
-The `args` of `find`, `invoke` and `run` are a list of values or one reference to a list, which is spread (`args: "$input.tags"` calls `tag(...tags)`); a reference that does not resolve to a list throws `InvalidUseCaseStep` while the steps run.
+The `args` of `find`, `invoke`, `service` and `run` are a list of values or one reference to a list, which is spread (`args: "$input.tags"` calls `tag(...tags)`); a reference that does not resolve to a list throws `InvalidUseCaseStep` while the steps run.
 
 A value has no arithmetic and no text functions: those go through `run`. The [expressions](#expressions) of `ensure` and `when` are conditions, and a value takes one inside `expr` only. The names `input`, `context`, `env`, `now` and `literal` are reserved.
 
@@ -717,6 +717,7 @@ class HashOnly extends useCaseOf({
 | `{ restore: "<repo>", value, as? }`                    | the `restore` action of a repository with soft deletion: `value` is the deleted entity or its id                                                                                   | the entity    |
 | `{ increment: "<repo>", id, by, create?, as? }` | adds to number keys of a stored entity in one atomic write ([Counters](#counters), experimental) | the entity as stored |
 | `{ call: "<useCase>", input, as? }`                    | the use case dependency: validated child, inherited context, events moved up                                                                                                       | its response  |
+| `{ service, args?, as? }` | calls a method of a [service](#a-call-to-a-service), `"<service>.<method>"` (experimental) | what the method gives |
 | `{ enqueue: "<job>", input, delay?, at?, key?, as? }` | stores a [job](jobs.md) of the application (experimental), in the transaction of the call when it has one; a `delay`, `at` or `key` given as a reference must hold a value | `{ id, stored }` |
 | `{ run: "<name>", fn, args?, params?, as? }`           | `await fn(...args, { context, dependencies })`, the dependencies as the call resolved them (overrides included); `name` is unique in the use case; see `params` below              | its result    |
 | `{ return: value }` | the response, validated by the response blueprint; last, once, unless it has a [`when`](#conditions-and-cases) | none |
@@ -919,7 +920,7 @@ The items are those the list has when the step starts. There is no concurrency.
 
 #### Errors and retries
 
-Experimental. `find`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `call` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
+Experimental. `find`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `call`, `service` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
 
 <!-- docs:code skip: steps of a steps array, shown alone -->
 ```ts
@@ -949,6 +950,24 @@ Experimental. `find`, `create`, `update`, `delete`, `restore`, `increment`, `pat
 - **In a transaction, not after a write.** Once the call has written, a step with `retry` throws `InvalidUseCaseStep` (`retry_unavailable`) before it runs, whether or not it would have needed another attempt. A second item of an `each` comes after the writes of the first. Put the step before the writes, or run the use case in a command without a transaction. The validation of an `afora.json` reports it (`retry_after_write`), for the writes that the steps show.
 - **The writes seen are those of the methods of a repository**, called from the steps or from code. One that a method of your own makes in another way, through `provider.insert` or `super.create`, is not seen, and a step with `retry` after it is not refused. Its attempts still have a savepoint each, so the write stays and only what a failed attempt did is undone.
 - **What a `run` changed in memory stays when the writes stay**, such as an entity it was given. An event it raised on that entity stays there too, and the next attempt raises another: raise it in a step after the one with `retry`. Where an attempt has a savepoint, the entities in scope are put back with it, as [after a `try`](#steps-after-an-error).
+
+#### A call to a service
+
+Experimental. A `service` step calls a method of a [service](#services) the use case depends on, named as `find` names an action:
+
+<!-- docs:code skip: steps of a steps array, shown alone -->
+```ts
+{ update: "entries", value: "$entry", as: "saved" },
+{ service: "search.index", args: ["$saved"], as: "indexed" },
+```
+
+The call is the one a hand-written `execute` makes: the factory of the service gets the same `ServiceScope`, `execute({ search: fake })` and `replace` take its place, and with a `trace` it has its span, under the one of the step. A service that no application gives throws `ServiceNotBound`.
+
+- **`as`** binds what the method gives, awaited. **`catch` and `retry`** apply, as to any step that calls something.
+- **What is checked.** The declaration checks that the service is a dependency and that the method has a name a service may give (not `constructor`, nor another member of every object). A value has no list of methods to read, so one it lacks is `InvalidUseCaseStep` when the step runs (`invalid_target`). In TypeScript the name of the method is checked, and with [`strictSteps`](#strict-steps) its `args`, how many there are, and what `as` holds.
+- **A service that is a function** has no method to name: call it from a [`run`](#steps) step.
+
+**What a service did is not rolled back.** A file stored or a message sent stays when the command fails after it, and a `try` does not undo it either. When the command has one connection for all its writes, it is held from the first query to the end, a slow service included, so call a service before the first query where the rule allows it, or in a [job](jobs.md) that an `enqueue` stores with the rest and that runs after the commit.
 
 #### Steps after an error
 
@@ -1046,6 +1065,7 @@ class StrictRegister extends useCaseOf({
 - the operands of an expression are checked as references, and those of `lt`, `lte`, `gt` and `gte` must be numbers or texts, absent ones included, as those of `concat`. The value of an `{ expr }` must fit where it is: a `concat` with a part that may be absent is `string | undefined`. `ensure: { exists: "$found" }` removes `undefined` from the name as `ensure: "exists"` does, and so does an `exists` in an `and`;
 - the result of a step with `when` may be `undefined` for the steps after. What its condition says `exists` is there for the step itself, what chose `present` is there in that list, and after `{ when: { not: { exists: "$found" } }, return }` the name is there for good. A list of `cases` is checked as the steps are.
 - `each` must reference a list, which types the `item`; its `as` is the list of what `collect` references, without `undefined`.
+- the method of a `service` step, its `args` and how many there are must fit the type of the service. A `serviceOf` with no type takes any;
 - the lists of a `try` are checked as those of `cases`, and the `as` of an entry of its `catch` is `{ name: string }`.
 
 A reference that does not fit is reported with the references that would (`'"$input.emial"' is not assignable to type '"$input.name" | "$input.email" | ...'`), and the editor offers them inside a `"$"` string. When no reference in scope fits, the error names the type that is taken (`Type 'string' is not assignable to type 'number'`); when a reference only fails because it may be `undefined` (the result of a `find` before an `ensure: "exists"`), the references offered include the hint `"$found.email may be undefined: ensure it exists first"`. A path through a value that may be `undefined` (the result of `findByEmail`, an optional key) resolves to a possibly `undefined` value, as `followPath` reads it. A list index is typed as the item. Paths are offered three keys deep below their root.

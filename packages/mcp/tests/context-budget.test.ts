@@ -80,7 +80,8 @@ const BUDGET = {
 		// Raised from 22_700 with `include` (#355).
 		// Raised from 23_050 with `views` (#354).
 		// Raised from 23_600 with the step try (#607).
-		"afora://spec/schema": 23_800,
+		// Raised from 23_800 with the step service (#356).
+		"afora://spec/schema": 23_990,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -308,7 +309,8 @@ const SAMPLE_BUDGET = {
 		// Raised from 2_215 with the step `patch` (#608).
 		// Raised from 2_300 with `include` (#355).
 		// Raised from 2_335 with the step try (#607).
-		'afora_schema {"kind":"useCase"}': 2_350,
+		// Raised from 2_350 with the step service (#356).
+		'afora_schema {"kind":"useCase"}': 2_390,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
