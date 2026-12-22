@@ -142,6 +142,7 @@ const COLLECTIONS = [
 	"blueprints",
 	"records",
 	"entities",
+	"views",
 	"environments",
 	"repositories",
 	"exceptions",

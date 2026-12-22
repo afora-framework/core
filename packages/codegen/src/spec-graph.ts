@@ -27,7 +27,7 @@ import type {
 	Spec,
 } from "./spec/types";
 import { closestTo } from "./suggest";
-import { collectionOfDecl } from "./views";
+import { collectionOfDecl, viewNamesOf, viewsInReturn } from "./views";
 
 type Json = Readonly<Record<string, unknown>>;
 
@@ -273,7 +273,7 @@ function usesOf(decl: Decl, scope: Scope): string[] {
 // ------------------------------------------------------------- the references
 
 /** The names a declaration refers to: declarations, and the paths of the rest. */
-function referencesOf(decl: Decl): string[] {
+function referencesOf(decl: Decl, scope: Scope): string[] {
 	const own = decl.spec;
 	const typesOf = (value: unknown) => typesIn(fieldsInPlace(value));
 	switch (decl.kind) {
@@ -283,7 +283,10 @@ function referencesOf(decl: Decl): string[] {
 		case "record":
 		case "entity":
 		case "environment":
-			return typesIn(fieldsOfDecl(decl) ?? {});
+			return [
+				...(decl.view === undefined ? [] : viewNamesOf(decl.view)),
+				...typesIn(fieldsOfDecl(decl) ?? {}),
+			];
 		case "repository":
 			return [
 				...strings(own.entity),
@@ -316,6 +319,7 @@ function referencesOf(decl: Decl): string[] {
 				...stepsOf(own).flatMap((step) => [
 					...strings(step.enqueue).map(jobDependencyOf),
 					...typesOf(step.params),
+					...viewsInReturn(step.return, scope),
 				]),
 				...(own.idempotent === true ? ["idempotency"] : []),
 			];
@@ -352,6 +356,18 @@ function referencesOf(decl: Decl): string[] {
 const headOf = (value: unknown): string[] =>
 	strings(value).map((text) => text.split(".")[0] as string);
 
+/** What `run` names: a use case, or a command and the use case behind its operation. */
+function runOf(value: unknown, spec: Json): string[] {
+	return strings(value).flatMap((run) => {
+		const [name = "", operation] = run.split(".");
+		const command = isObject(spec.commands) ? spec.commands[name] : undefined;
+		const useCases = isObject(command) ? command.useCases : undefined;
+		return operation !== undefined && isObject(useCases)
+			? [name, ...strings(useCases[operation])]
+			: [name];
+	});
+}
+
 /** The names an entry of a top-level key other than the declarations refers to. */
 function referencesOfNamed(key: NamedKey, value: unknown, spec: Json) {
 	if (key === "queues") return ["delivery"];
@@ -364,7 +380,7 @@ function referencesOfNamed(key: NamedKey, value: unknown, spec: Json) {
 		);
 	switch (key) {
 		case "jobs":
-			return [...headOf(value.run), ...queueOf(), "delivery"];
+			return [...runOf(value.run, spec), ...queueOf(), "delivery"];
 		case "schedules":
 			return strings(value.job).map(jobDependencyOf);
 		case "subscriptions":
@@ -442,7 +458,7 @@ function graphOfSpec(
 			kind: decl.kind,
 			path: [collectionOfDecl(decl), decl.name],
 			value: decl.view ?? decl.spec,
-			references: referencesOf(decl),
+			references: referencesOf(decl, scope),
 			uses: usesOf(decl, scope),
 			...(decl.via === undefined ? {} : { inherited: decl.origin }),
 		});
