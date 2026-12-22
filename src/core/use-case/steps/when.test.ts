@@ -558,6 +558,70 @@ test("strictSteps follows the scope of when and cases (#359)", async () => {
 			{ return: { name: "$again.name" } },
 		],
 	}) {}
+	// Beside a condition that says nothing of it, a name still exists (#295).
+	useCaseOf({
+		...base,
+		name: "RightAnd",
+		steps: [
+			find,
+			{
+				when: { and: [{ exists: "$found" }, { eq: ["$input.email", "a"] }] },
+				update: "users",
+				value: "$found",
+			},
+			{
+				ensure: { and: [{ eq: ["$found.name", "a"] }, { exists: "$found" }] },
+				error: UserAlreadyExists,
+			},
+			{ return: { name: "$found.name" } },
+		],
+	});
+	// So does the one that chose `present`, once `absent` returned (#295).
+	useCaseOf({
+		...base,
+		name: "RightAbsent",
+		steps: [
+			find,
+			{ cases: "$found", present: [], absent: [{ return: { name: "none" } }] },
+			{ return: { name: "$found.name" } },
+		],
+	});
+	// With no `present` at all, too (#295).
+	useCaseOf({
+		...base,
+		name: "RightOnlyAbsent",
+		steps: [
+			find,
+			{ cases: "$found", absent: [{ return: { name: "none" } }] },
+			{ return: { name: "$found.name" } },
+		],
+	});
+	// An item of a list, and a key of it, that a condition found (#295).
+	useCaseOf({
+		...base,
+		name: "RightItem",
+		steps: [
+			{ find: "users.findMany", as: "all" },
+			{
+				when: { exists: "$all.0" },
+				update: "users",
+				value: "$all.0",
+				as: "first",
+			},
+			{ when: { exists: "$all.0" }, return: { name: "$all.0.name" } },
+			{ ensure: "exists", value: "$all.1.name", error: UserAlreadyExists },
+			{ return: { name: "$all.1.name" } },
+		],
+	});
+	// And a key of what a step found (#295).
+	useCaseOf({
+		...base,
+		name: "RightKey",
+		steps: [
+			{ ensure: "exists", value: "$input.nick", error: UserAlreadyExists },
+			{ return: { name: "$input.nick" } },
+		],
+	});
 	await seedUser(Users);
 	expect((await Right.run({ email: sample.email, nick: "Bia" })).name).toBe(
 		"Bia",

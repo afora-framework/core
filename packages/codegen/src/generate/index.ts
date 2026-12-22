@@ -1013,6 +1013,12 @@ function responseDoc(ref: unknown, e: Emitter): Doc {
 		: call(e.use("listOf"), [item]);
 }
 
+/** The field a function gives, on its own, as `ctx` gives it. */
+const returnsDoc = (value: unknown, e: Emitter): Doc => [
+	blueprintRefDoc({ fields: { value } }, e),
+	".properties.value",
+];
+
 /** A view: `viewOf` of its source, its nested views and functions by name. */
 function viewDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 	const { of, include, fields } = decl.view as {
@@ -1030,9 +1036,7 @@ function viewDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 		if (key === "view") return [key, e.ref(value as string)];
 		if (key === "params") return [key, blueprintRefDoc(value, e)];
 		if (key === "returns") {
-			// A field on its own, as `ctx` gives it.
-			const returned = blueprintRefDoc({ fields: { value } }, e);
-			return [key, [returned, ".properties.value"]];
+			return [key, returnsDoc(value, e)];
 		}
 		return [key, literal(value)];
 	};
@@ -1156,6 +1160,9 @@ function stepDoc(
 		}
 		if (key === "params" && Object.hasOwn(step, "run")) {
 			return [key, blueprintRefDoc(value, e)];
+		}
+		if (key === "returns" && Object.hasOwn(step, "run")) {
+			return [key, returnsDoc(value, e)];
 		}
 		return [key, literal(value)];
 	});

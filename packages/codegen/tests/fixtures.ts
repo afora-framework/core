@@ -240,7 +240,10 @@ export const ticketSalesSpec: Spec = {
 	output: { dir: "src/domain" },
 	provider: "inMemory",
 	entities: {
-		Event: { fields: { title: "text", capacity: "integer" } },
+		Event: {
+			fields: { title: "text", capacity: "integer" },
+			change: ["title"],
+		},
 		Ticket: { fields: { event: "string", holder: "text" } },
 		User: { fields: { email: "email" }, unique: ["email"] },
 	},

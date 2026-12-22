@@ -1,14 +1,16 @@
 import { catalog } from "./catalog";
 import { everyStepOf } from "./nested-steps";
-import { type Decl, issue, type Scope } from "./scope";
+import { issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
+import type { StepNames } from "./step-scope";
+import { objectOfTypes, typeOfName } from "./step-types";
 
 type Json = Readonly<Record<string, unknown>>;
 type Path = readonly (string | number)[];
-/** The names in scope, with the record each is known to hold. */
-type BoundNames = Map<string, { readonly record: Decl | undefined }>;
 
+/** What the `as` of a handler holds of the error. */
+const CAUGHT = objectOfTypes({ name: typeOfName("string") });
 const HANDLER_KEYS = ["on", "when", "as", "steps"];
 
 /** The error the engine throws for a step it cannot run, which no entry of a `catch` is for. */
@@ -23,7 +25,10 @@ interface TryReport {
 		meant?: Parameters<typeof issue>[3],
 	) => void;
 	/** The names in scope at the step, which the check adds to. */
-	readonly bound: BoundNames;
+	readonly bound: StepNames;
+	/** The same, with what the `when` of the step finds to exist. */
+	readonly seen: StepNames;
+	readonly scope: Scope;
 	readonly checkCondition: (expression: unknown, at: Path) => void;
 	/** Why a name cannot be bound in a nested list, if so. */
 	readonly refusedName: (name: unknown) => string | undefined;
@@ -31,21 +36,8 @@ interface TryReport {
 	readonly checkList: (
 		steps: readonly unknown[],
 		at: Path,
-		names: BoundNames,
+		names: StepNames,
 	) => boolean;
-}
-
-/** Adds to `bound` the names that every one of the `ends` of the lists of a step binds. */
-export function bindCommon(
-	bound: BoundNames,
-	ends: readonly BoundNames[],
-): void {
-	const [first, ...others] = ends;
-	for (const [name, { record }] of [...(first ?? [])]) {
-		if (bound.has(name) || !others.every((end) => end.has(name))) continue;
-		const same = others.every((end) => end.get(name)?.record === record);
-		bound.set(name, { record: same ? record : undefined });
-	}
 }
 
 /**
@@ -53,7 +45,7 @@ export function bindCommon(
  * whether every way through it returns; `undefined` when they are malformed.
  */
 export function checkTry(step: Json, report: TryReport): boolean | undefined {
-	const { fail, bound, checkCondition, refusedName, checkList } = report;
+	const { fail, bound, seen, checkCondition, refusedName, checkList } = report;
 	const { try: tried, catch: handlers } = step;
 	const invalid = (message: string, at: Path) =>
 		fail("invalid_step", message, at);
@@ -68,9 +60,8 @@ export function checkTry(step: Json, report: TryReport): boolean | undefined {
 		);
 		return undefined;
 	}
-	const around: BoundNames = new Map(bound);
-	const ends: BoundNames[] = step.when === undefined ? [] : [around];
-	const names: BoundNames = new Map(around);
+	const ends = step.when === undefined ? [] : [bound.copy()];
+	const names = seen.copy();
 	if (!checkList(tried, ["try"], names)) ends.push(names);
 	let malformed = false;
 	for (const [index, handler] of handlers.entries()) {
@@ -114,13 +105,14 @@ export function checkTry(step: Json, report: TryReport): boolean | undefined {
 				at,
 			);
 		}
-		const inner: BoundNames = new Map(around);
+		const inner = seen.copy();
+		inner.holds(when);
 		if (as !== undefined) {
 			const refused = refusedName(as);
 			if (refused !== undefined) {
 				fail("invalid_step_name", refused, [...at, "as"]);
 			}
-			if (typeof as === "string") inner.set(as, { record: undefined });
+			if (typeof as === "string") inner.set(as, CAUGHT);
 		}
 		if (!Array.isArray(steps)) {
 			invalid('An entry of catch needs "steps", a list of steps.', [
@@ -131,10 +123,10 @@ export function checkTry(step: Json, report: TryReport): boolean | undefined {
 			continue;
 		}
 		if (checkList(steps, [...at, "steps"], inner)) continue;
-		if (typeof as === "string" && !around.has(as)) inner.delete(as);
+		if (typeof as === "string" && !bound.has(as)) inner.delete(as);
 		ends.push(inner);
 	}
-	bindCommon(bound, ends);
+	bound.keepCommon(ends, report.scope);
 	return malformed ? undefined : ends.length === 0;
 }
 

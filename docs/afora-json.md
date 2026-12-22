@@ -1082,6 +1082,42 @@ A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transact
 ```
 <!-- /card -->
 
+## The types of the steps
+
+`check` knows the type of what each step binds, from the same declarations the code is generated from, so a wrong value is told in the spec and not by the type check of the generated code:
+
+| Step                              | What its `as` holds                                                                                                  |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `find`                            | what the action gives: the entity or nothing for `findById` and `findBy<Key>`, a list for `findMany`, a page for `findPage`, a number for `count`; with `include`, the entity and its children |
+| `build`, `change`                 | the record or entity                                                                                                 |
+| `create`, `update`, `patch`, ...  | the entity, as stored; for `patch`, or nothing                                                                       |
+| `call`                            | the response of the use case it calls                                                                                |
+| `run`                             | its `returns`                                                                                                        |
+| `each`                            | the list of what `collect` references                                                                                |
+
+It then reports, with the place in the step:
+
+- `unknown_key`: a path that the result of a step does not have, such as `$user.emial`;
+- `type_mismatch`: a value of another type than the one taken, one that may be missing where it is required, or an object that lacks a key;
+- `invalid_change_key` and `unknown_method`: a change key or a method that the record found does not have.
+
+`ensure: "exists"`, a `when` and the `present` of a `cases` say that a value is there, as they do with [`strictSteps`](use-cases.md#strict-steps).
+
+What the spec does not tell is unknown, and nothing is reported about it: a `json`, what an `invoke` or a `service` gives, the response of a standard use case, a member that a class written by hand adds. A `run` is unknown until it declares `returns`, a field like any other, beside its `params`:
+
+```json
+{
+	"run": "price",
+	"fn": { "import": "../price.ts#price" },
+	"args": ["$input.items"],
+	"params": { "fields": { "items": "integer" } },
+	"returns": { "fields": { "total": "integer", "note": "string?" } },
+	"as": "price"
+}
+```
+
+`returns` may be the name of a declaration (`"Address"`), a property (`"integer"`), a list (`"Address[]"`) or `{ "fields": {...} }`. `$price.totl` is then an `unknown_key`, and the result is checked while the steps run (see [the args and the result of `run`](use-cases.md#steps)). A `run` without it validates as before.
+
 ## When steps are not enough
 
 Steps are a sequence, with [conditions and cases](use-cases.md#conditions-and-cases) and [a step per item](use-cases.md#a-step-per-item) of a list (see [what steps have, and when to write code](use-cases.md#what-steps-have-and-when-to-write-code)). When a rule needs more, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change.
@@ -1559,7 +1595,7 @@ What the spec and the round trip do not cover. Each is reported by an issue or a
 - **Hand-written use cases.** With `{ "import": "../handlers/register#Register" }`, the generated `register.use-case.ts` has `export abstract class RegisterBase extends useCaseOf({...}) {}`, also re-exported by `use-cases.ts`; your class extends it and implements `execute`, and `application.ts` registers your class, once it is [known to declare what the spec does](#a-class-is-checked-against-its-spec). Import the base from `register.use-case.ts`: a handler that imports it from `use-cases.ts` works only as long as no other use case depends on that handler, since `use-cases.ts` then imports the handler. Extraction needs the `useCases.<Name>` mapping.
 - **`Register` is written by hand.** The generated `application.ts` does not augment `Register` (two generated applications in one project would conflict), so `useApplication()` is `AnyApplication` until a file of yours declares it (see [Applications](applications.md#the-started-application)). A `provider` made with `providerFrom` is code, so it is an `{ "import": ... }`; `examples/blog` declares it as `"providers": { "database": { "import": "../provider.ts#database" } }` with `"provider": "database"` (`examples/blog/src/provider.ts`).
 - **Named providers come from this spec or one it extends directly.** `"provider": "<key>"` names a key of the top-level `providers` of the spec or of a spec it `extends` directly (imported as `Providers` from its output). A key of a spec further up is reported as `unknown_provider`. A provider written as `"inMemory"` or `{ "use" }` is made when the module loads, so it is shared by every application that registers it; for one instance per application, import a `providerFrom` (`{ "import": "./audit.ts#audit" }`).
-- **Step types are checked by TypeScript.** `check` follows the paths of `$input` and `$context` at any depth (`unknown_key` for `$input.address.zipp`), but knows nothing of the types of the results of steps or of the `run` functions. The generated steps use cases declare [`strictSteps: true`](use-cases.md#strict-steps), so type-checking the generated code reports a wrong path of a step result, an arg that does not fit the repository method, record method or `run` function, a `build` value the record does not take and a `return` the response does not take.
+- **`check` types the steps, but for what is code.** It knows what each step gives (see [The types of the steps](#the-types-of-the-steps)), except the result of a `run` without `returns`, of an `invoke`, of a `service` and of a `call` to a standard use case, and what a class written by hand adds to a record. It takes those as they come. The generated steps use cases declare [`strictSteps: true`](use-cases.md#strict-steps), so type-checking the generated code checks them too.
 - **A `run` with `args` declares `params`.** `"params"` is a blueprint by name or `{ "fields": {...} }` whose fields match the `args` by position: the args are parsed before the function is called, and a wrong one throws `InvalidUseCaseStep` instead of reaching the function. `check` reports `run_without_params` for a `run` with `args` and no `params`, and `invalid_args` when the counts differ; a `run` without `args` needs no `params`. See [use cases](use-cases.md#steps).
 - **Transactions are checked at run time.** `"transaction": true` needs a provider with transactions; the provider is unknown when the spec is validated, so `commandOf` throws `InvalidCommandDeclaration` when the code runs, not `validateSpec`. A use case that reads and then writes on what it read (a count against a limit) belongs in a command with `"transaction": true`; in memory and on synchronous SQLite the calls then run one at a time, on Postgres and MySQL at the default isolation of the database, which does not stop two calls from reading the same count (on Postgres `"lock": true` on the `find` of the parent row holds the limit, on MySQL a unique key), on an asynchronous SQLite driver (libsql) the provider does not run them one at a time either, and DynamoDB refuses the flag (see [Commands](commands.md)).
 - **Constructs the core does not describe.** A `change` on a plugin key and the order of `plugins` are not recovered.

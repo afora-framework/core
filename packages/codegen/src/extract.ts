@@ -913,6 +913,9 @@ export function extractSpec(
 				...(step.params === undefined
 					? {}
 					: { params: { fields: extraction.json(step.params) } }),
+				...(step.returns === undefined
+					? {}
+					: { returns: canonicalField(extraction.field(step.returns)) }),
 			};
 		};
 		const steps =

@@ -703,6 +703,8 @@ class HashOnly extends useCaseOf({
 }
 ```
 
+**`returns` checks the result of a `run`.** It is a field, such as `blueprintOf((ctx) => ({ hash: ctx.string })).properties.hash`, a blueprint or a list. What `fn` gives, awaited, is parsed by it, and `as` holds the parsed value. A result that does not match throws `InvalidUseCaseStep` with `code: "invalid_result"` and the issues in `details.issues`; with `retry` and `catch` it is an error of the step. A key the field does not declare is refused. Without `returns` the result is bound as it is. `describe()` gives the field, and in an `afora.json` it also tells `check` what [the steps after may read](afora-json.md#the-types-of-the-steps). `strictSteps` keeps typing the result from what `fn` returns.
+
 | Step                                                   | Does                                                                                                                                                                               | Result (`as`) |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | `{ find: "<repo>.<action>", args?, include?, lock?, as? }`       | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count` (not `forEachPage`); with `lock: true`, on `findBy*` only, it [holds the row](repositories.md#lock-a-row); `include` loads [children](#children-with-a-find) with what it finds (experimental)                                                               | its result    |
@@ -719,7 +721,7 @@ class HashOnly extends useCaseOf({
 | `{ call: "<useCase>", input, as? }`                    | the use case dependency: validated child, inherited context, events moved up                                                                                                       | its response  |
 | `{ service, args?, as? }` | calls a method of a [service](#a-call-to-a-service), `"<service>.<method>"` (experimental) | what the method gives |
 | `{ enqueue: "<job>", input, delay?, at?, key?, as? }` | stores a [job](jobs.md) of the application (experimental), in the transaction of the call when it has one; a `delay`, `at` or `key` given as a reference must hold a value | `{ id, stored }` |
-| `{ run: "<name>", fn, args?, params?, as? }`           | `await fn(...args, { context, dependencies })`, the dependencies as the call resolved them (overrides included); `name` is unique in the use case; see `params` below              | its result    |
+| `{ run: "<name>", fn, args?, params?, returns?, as? }` | `await fn(...args, { context, dependencies })`, the dependencies as the call resolved them (overrides included); `name` is unique in the use case; see `params` and `returns`              | its result    |
 | `{ return: value }` | the response, validated by the response blueprint; last, once, unless it has a [`when`](#conditions-and-cases) | none |
 | `{ cases, present?, absent? }` or `{ cases, of, default? }` | runs the list of steps the value of the reference `cases` chooses ([Conditions and cases](#conditions-and-cases), experimental) | none |
 | `{ each, item, steps, collect?, limit?, as? }` | runs `steps` once per item of the list `each` references ([A step per item](#a-step-per-item), experimental) | the list of what `collect` gives |
@@ -1063,7 +1065,7 @@ class StrictRegister extends useCaseOf({
 - the `return` must fit what the response blueprint takes, keys included (a missing key, a value of another type, or a result that may be `undefined` is an error);
 - the values of `ensure` and `details` are checked as references only, but for the `value` of `holds`, which must be a text;
 - the operands of an expression are checked as references, and those of `lt`, `lte`, `gt` and `gte` must be numbers or texts, absent ones included, as those of `concat`. The value of an `{ expr }` must fit where it is: a `concat` with a part that may be absent is `string | undefined`. `ensure: { exists: "$found" }` removes `undefined` from the name as `ensure: "exists"` does, and so does an `exists` in an `and`;
-- the result of a step with `when` may be `undefined` for the steps after. What its condition says `exists` is there for the step itself, what chose `present` is there in that list, and after `{ when: { not: { exists: "$found" } }, return }` the name is there for good. A list of `cases` is checked as the steps are.
+- the result of a step with `when` may be `undefined` for the steps after. What its condition says `exists` is there for the step itself, what chose `present` is there in that list, and after `{ when: { not: { exists: "$found" } }, return }`, or a `cases` whose `absent` returns, the name is there for good. A list of `cases` is checked as the steps are.
 - `each` must reference a list, which types the `item`; its `as` is the list of what `collect` references, without `undefined`.
 - the method of a `service` step, its `args` and how many there are must fit the type of the service. A `serviceOf` with no type takes any;
 - the lists of a `try` are checked as those of `cases`, and the `as` of an entry of its `catch` is `{ name: string }`.

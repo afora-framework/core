@@ -185,7 +185,15 @@
 		},
 		{
 			"code": "unbound_reference",
-			"path": ["useCases", "Get", "implementation", "steps", 1, "return"],
+			"path": [
+				"useCases",
+				"Get",
+				"implementation",
+				"steps",
+				1,
+				"return",
+				"user"
+			],
 			"message": "\"$user\" uses \"user\", which no earlier step binds."
 		}
 	],
@@ -213,21 +221,37 @@
 	"$reference: a binding misspelled": [
 		{
 			"code": "unbound_reference",
-			"path": ["useCases", "Get", "implementation", "steps", 1, "return"],
+			"path": [
+				"useCases",
+				"Get",
+				"implementation",
+				"steps",
+				1,
+				"return",
+				"user"
+			],
 			"message": "\"$usr\" uses \"usr\", which no earlier step binds."
 		}
 	],
 	"$reference: input misspelled": [
 		{
 			"code": "unbound_reference",
-			"path": ["useCases", "Get", "implementation", "steps", 0, "args"],
+			"path": ["useCases", "Get", "implementation", "steps", 0, "args", 0],
 			"message": "\"$inptu.id\" uses \"inptu\", which no earlier step binds."
 		}
 	],
 	"$reference: an environment misspelled": [
 		{
 			"code": "unknown_dependency",
-			"path": ["useCases", "Get", "implementation", "steps", 1, "return"],
+			"path": [
+				"useCases",
+				"Get",
+				"implementation",
+				"steps",
+				1,
+				"return",
+				"url"
+			],
 			"message": "\"$env.mial.URL\" must name an environment dependency."
 		}
 	],

@@ -1,7 +1,8 @@
 /**
  * Invalid specs whose issues must keep the code, the path and the order they
  * had before issues carried `suggestion` (27.1.0-beta.5). `baseline.json`
- * holds what beta.5 gave for each; `suggestion-equivalence.test.ts` checks the
+ * holds what beta.5 gave for each, but that a wrong reference is since #295
+ * told where it stands in its field; `suggestion-equivalence.test.ts` checks the
  * current validator against it. This module imports nothing, so the same file
  * can be run against an older checkout to capture the baseline again.
  */
@@ -38,7 +39,7 @@ function withUseCase(useCase: Record<string, unknown>): unknown {
 		useCases: {
 			Get: {
 				input: { fields: { id: "id" } },
-				response: { fields: { user: "User" } },
+				response: { fields: { user: "User?", url: "url?" } },
 				dependencies: { users: "Users", mail: "Mail" },
 				errors: ["UserMissing"],
 				implementation: {
