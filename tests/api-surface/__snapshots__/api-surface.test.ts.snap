@@ -482,7 +482,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type MergedServices<Own extends ServiceFactories, Extended extends readonly AnyApplication[]> = Own & Omit<InheritedServices<Extended>, keyof Own>;",
   ],
   "(internal) MigrationJournal": [
-    "export interface MigrationJournal { applied(entity: string, checksum: string): Promise<boolean>; record(entry: MigrationJournalEntry): Promise<void>; }",
+    "export interface MigrationJournal { applied(entity: string, checksum: string, context?: RepositoryContext): Promise<boolean>; record(entry: MigrationJournalEntry): Promise<void>; }",
   ],
   "(internal) MigrationJournalEntry": [
     "export interface MigrationJournalEntry { readonly entity: string; readonly plan: SchemaPlan; readonly checksum: string; readonly appliedAt: string; }",
@@ -4349,7 +4349,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface LogDescription { readonly level: LogLevel; readonly providers: readonly ({ readonly kind: "log-provider"; readonly name: string; } | { readonly kind: "opaque"; })[]; }",
   ],
   "MigrationJournal": [
-    "export interface MigrationJournal { applied(entity: string, checksum: string): Promise<boolean>; record(entry: MigrationJournalEntry): Promise<void>; }",
+    "export interface MigrationJournal { applied(entity: string, checksum: string, context?: RepositoryContext): Promise<boolean>; record(entry: MigrationJournalEntry): Promise<void>; }",
   ],
   "MigrationJournalEntry": [
     "export interface MigrationJournalEntry { readonly entity: string; readonly plan: SchemaPlan; readonly checksum: string; readonly appliedAt: string; }",
@@ -5103,7 +5103,7 @@ exports[`experimental entry (not contract) 1`] = `
     "Meta: unique symbol",
   ],
   "(internal) MigrationJournal": [
-    "export interface MigrationJournal { applied(entity: string, checksum: string): Promise<boolean>; record(entry: MigrationJournalEntry): Promise<void>; }",
+    "export interface MigrationJournal { applied(entity: string, checksum: string, context?: RepositoryContext): Promise<boolean>; record(entry: MigrationJournalEntry): Promise<void>; }",
   ],
   "(internal) MigrationJournalEntry": [
     "export interface MigrationJournalEntry { readonly entity: string; readonly plan: SchemaPlan; readonly checksum: string; readonly appliedAt: string; }",
@@ -6009,7 +6009,7 @@ exports[`steps entry (not contract) 1`] = `
     "Meta: unique symbol",
   ],
   "(internal) MigrationJournal": [
-    "export interface MigrationJournal { applied(entity: string, checksum: string): Promise<boolean>; record(entry: MigrationJournalEntry): Promise<void>; }",
+    "export interface MigrationJournal { applied(entity: string, checksum: string, context?: RepositoryContext): Promise<boolean>; record(entry: MigrationJournalEntry): Promise<void>; }",
   ],
   "(internal) MigrationJournalEntry": [
     "export interface MigrationJournalEntry { readonly entity: string; readonly plan: SchemaPlan; readonly checksum: string; readonly appliedAt: string; }",
@@ -6787,7 +6787,7 @@ exports[`testing entry (contract) 1`] = `
     "Meta: unique symbol",
   ],
   "(internal) MigrationJournal": [
-    "export interface MigrationJournal { applied(entity: string, checksum: string): Promise<boolean>; record(entry: MigrationJournalEntry): Promise<void>; }",
+    "export interface MigrationJournal { applied(entity: string, checksum: string, context?: RepositoryContext): Promise<boolean>; record(entry: MigrationJournalEntry): Promise<void>; }",
   ],
   "(internal) MigrationJournalEntry": [
     "export interface MigrationJournalEntry { readonly entity: string; readonly plan: SchemaPlan; readonly checksum: string; readonly appliedAt: string; }",
