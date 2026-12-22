@@ -18,6 +18,7 @@ import type {
 	PaymentWebhookRequest,
 	Refund,
 	Subscription,
+	SubscriptionCheckoutRequest,
 } from "./types";
 import {
 	base64Of,
@@ -62,6 +63,12 @@ export interface MemoryGateway
 	pay(paymentId: string): Payment;
 	/** The payment fails. */
 	fail(paymentId: string): Payment;
+	/**
+	 * Someone subscribes on the page of a `subscriptionCheckout`: gives the
+	 * subscription, active, with its `reference`, and a new customer when the
+	 * request named none. Completed once: again, it gives the same one.
+	 */
+	completeCheckout(checkoutId: string): Subscription;
 	/**
 	 * Moves a subscription as the provider would, and gives the event that
 	 * tells it, to be signed by `webhookOf([event])`. `subscription.started`
@@ -127,6 +134,10 @@ export function memoryGateway(
 ): MemoryGateway {
 	const payments = new Map<string, Stored>();
 	const subscriptions = new Map<string, Subscription>();
+	const checkouts = new Map<
+		string,
+		{ readonly request: SubscriptionCheckoutRequest; subscription?: string }
+	>();
 	const calls: string[] = [];
 	const secret = options.webhookSecret ?? DEFAULT_SECRET;
 	const declared = new Set(
@@ -136,6 +147,7 @@ export function memoryGateway(
 			"subscribe",
 			"cancel",
 			"findSubscription",
+			"subscriptionCheckout",
 			"verifyWebhook",
 		],
 	);
@@ -166,6 +178,25 @@ export function memoryGateway(
 			});
 		}
 		return found;
+	};
+	/** A new subscription, paid. */
+	const opened = (
+		plan: string,
+		customer: string,
+		reference?: string,
+	): Subscription => {
+		sequence += 1;
+		const subscription: Subscription = {
+			id: `sub_memory_${instance}_${sequence}`,
+			plan,
+			customer,
+			status: "active",
+			currentPeriodEnd: new Date(Date.now() + PERIOD),
+			cancelAtPeriodEnd: false,
+			...(reference === undefined ? {} : { reference }),
+		};
+		subscriptions.set(subscription.id, subscription);
+		return subscription;
 	};
 	const update = (id: string, change: Partial<Payment>): Payment => {
 		const entry = stored(id);
@@ -222,17 +253,7 @@ export function memoryGateway(
 		},
 		async subscribe(plan, customer) {
 			calls.push("subscribe");
-			sequence += 1;
-			const subscription: Subscription = {
-				id: `sub_memory_${instance}_${sequence}`,
-				plan,
-				customer,
-				status: "active",
-				currentPeriodEnd: new Date(Date.now() + PERIOD),
-				cancelAtPeriodEnd: false,
-			};
-			subscriptions.set(subscription.id, subscription);
-			return subscription;
+			return opened(plan, customer);
 		},
 		async cancel(subscriptionId) {
 			calls.push("cancel");
@@ -246,6 +267,16 @@ export function memoryGateway(
 		async findSubscription(subscriptionId) {
 			calls.push("findSubscription");
 			return subscribed(subscriptionId);
+		},
+		async subscriptionCheckout(request) {
+			calls.push("subscriptionCheckout");
+			sequence += 1;
+			const id = `checkout_memory_${instance}_${sequence}`;
+			checkouts.set(id, { request });
+			return {
+				id,
+				redirectUrl: `https://pay.memory.example/subscribe/${id}`,
+			};
 		},
 		async verifyWebhook(request) {
 			calls.push("verifyWebhook");
@@ -377,6 +408,26 @@ export function memoryGateway(
 				: update(paymentId, { status: "paid", captured: payment.amount });
 		},
 		fail: (paymentId) => update(paymentId, { status: "failed" }),
+		completeCheckout(checkoutId) {
+			const checkout = checkouts.get(checkoutId);
+			if (checkout === undefined) {
+				throw new PaymentNotFound({
+					source: "memory",
+					details: { gateway: "memory", id: checkoutId },
+				});
+			}
+			if (checkout.subscription !== undefined) {
+				return subscribed(checkout.subscription);
+			}
+			const { plan, customer, reference } = checkout.request;
+			const subscription = opened(
+				plan,
+				customer ?? `customer_memory_${instance}_${sequence + 1}`,
+				reference,
+			);
+			checkout.subscription = subscription.id;
+			return subscription;
+		},
 		raise(type, subscriptionId, change) {
 			const current = subscribed(subscriptionId);
 			const moved: MemorySubscriptionChange =

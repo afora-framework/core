@@ -18,6 +18,7 @@ import type {
 	PaymentGateway,
 	PaymentIntent,
 	PaymentWebhookRequest,
+	SubscriptionCheckout,
 } from "./types";
 
 /** What the kit asks the webhook settings to sign. */
@@ -29,6 +30,12 @@ export interface PaymentWebhookInput {
 	/** `false`: signed with a secret the gateway does not hold. */
 	readonly valid: boolean;
 }
+
+/** The issue each capability after the first five came with, for the names of the cases. */
+const ISSUES: Readonly<Partial<Record<PaymentCapability, number>>> = {
+	findSubscription: 559,
+	subscriptionCheckout: 557,
+};
 
 /** What {@link paymentGatewayContract} takes besides the runner. */
 export interface PaymentGatewayContractSettings<
@@ -69,10 +76,19 @@ export interface PaymentGatewayContractSettings<
 	 */
 	readonly subscription?: { readonly plan: string; readonly customer: string };
 	/**
+	 * Completes a `subscriptionCheckout` in the test environment, as someone
+	 * who subscribes would, and gives the id of the subscription. With it, the
+	 * kit checks that the subscription keeps the plan and the `reference`.
+	 */
+	completeCheckout?(
+		gateway: Gateway,
+		checkout: SubscriptionCheckout,
+	): string | Promise<string>;
+	/**
 	 * Declared capabilities the kit does not exercise, for a test account
 	 * where no payer settles a payment (a live sandbox). Without this, a
 	 * gateway that declares `capture` or `refund` needs `settle`, and one
-	 * that declares `subscribe` needs `subscription`.
+	 * that declares `subscribe` or `subscriptionCheckout` needs `subscription`.
 	 */
 	readonly unexercised?: readonly PaymentCapability[];
 	/** An id the gateway has no payment for; 30 letters and digits by default. */
@@ -534,11 +550,12 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 			"subscribe",
 			"cancel",
 			"findSubscription",
+			"subscriptionCheckout",
 			"verifyWebhook",
 		] as const) {
 			if (gateway.has(capability)) continue;
 			cases.push({
-				name: `${capability}, which it does not declare, throws PaymentCapabilityMissing (#${capability === "findSubscription" ? 559 : 316})`,
+				name: `${capability}, which it does not declare, throws PaymentCapabilityMissing (#${ISSUES[capability] ?? 316})`,
 				run: (service) =>
 					throwsOf(
 						`${capability} without the capability`,
@@ -547,6 +564,12 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 							subscribe: () => service.subscribe("plan", "customer"),
 							cancel: () => service.cancel("subscription"),
 							findSubscription: () => service.findSubscription("subscription"),
+							subscriptionCheckout: () =>
+								service.subscriptionCheckout({
+									plan: "plan",
+									reference: "account",
+									returnUrl: "https://shop.example/return",
+								}),
 							verifyWebhook: () =>
 								service.verifyWebhook({
 									header: () => undefined,
@@ -580,6 +603,84 @@ export function paymentGatewayContract<Gateway extends PaymentGateway>(
 					expect(cancelled.status).toBe("cancelled");
 				},
 			});
+		}
+		if (
+			gateway.has("subscriptionCheckout") &&
+			!skipped.has("subscriptionCheckout")
+		) {
+			if (plan === undefined) {
+				fail(
+					"subscriptionCheckout",
+					"the gateway declares subscriptionCheckout: give settings.subscription, or name subscriptionCheckout in settings.unexercised.",
+				);
+			}
+			const { plan: planId, customer } = plan as NonNullable<typeof plan>;
+			const request = {
+				plan: planId,
+				reference: "kit-account",
+				returnUrl: "https://shop.example/return",
+			};
+			cases.push({
+				name: "subscriptionCheckout gives a page of its own, for a new customer and for a known one (#557)",
+				async run(service, expect) {
+					const where = "subscriptionCheckout";
+					const first = await service.subscriptionCheckout(request);
+					const second = await service.subscriptionCheckout({
+						...request,
+						customer,
+						cancelUrl: "https://shop.example/plans",
+						quantity: 2,
+					});
+					for (const { id, redirectUrl } of [first, second]) {
+						expect(typeof id).toBe("string");
+						if (!/^https?:/.test(redirectUrl)) {
+							fail(where, "the redirectUrl is not a page.");
+						}
+					}
+					if (first.id === second.id) {
+						fail(where, "two checkouts gave the same id.");
+					}
+				},
+			});
+			cases.push({
+				name: "a subscriptionCheckout with a field that is not valid is refused (#557)",
+				async run(service) {
+					for (const wrong of [
+						{ plan: "" },
+						{ reference: "" },
+						{ customer: "" },
+						{ returnUrl: "/return" },
+						{ cancelUrl: "javascript:void(0)" },
+						{ quantity: 0 },
+						{ quantity: 1.5 },
+					]) {
+						await throwsOf(
+							`subscriptionCheckout with ${JSON.stringify(wrong)}`,
+							InvalidPaymentRequest,
+							() => service.subscriptionCheckout({ ...request, ...wrong }),
+						);
+					}
+				},
+			});
+			const { completeCheckout } = settings;
+			if (completeCheckout !== undefined && gateway.has("findSubscription")) {
+				cases.push({
+					name: "a completed subscriptionCheckout gives a subscription with its plan and reference (#557)",
+					async run(service, expect) {
+						const checkout = await service.subscriptionCheckout({
+							...request,
+							customer,
+						});
+						const found = await service.findSubscription(
+							await completeCheckout(service, checkout),
+						);
+						expect(found.plan).toBe(planId);
+						expect(found.customer).toBe(customer);
+						expect(found.reference).toBe(request.reference);
+						expect(found.status).toBe("active");
+					},
+				});
+			}
 		}
 		if (gateway.has("findSubscription") && !skipped.has("findSubscription")) {
 			cases.push({

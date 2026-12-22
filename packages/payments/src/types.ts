@@ -150,6 +150,32 @@ export interface Subscription {
 	readonly reference?: string;
 }
 
+/** What `subscriptionCheckout` takes. */
+export interface SubscriptionCheckoutRequest {
+	/** The id of the plan at the gateway. */
+	readonly plan: string;
+	/**
+	 * The id of the customer at the gateway, when the application has one; the
+	 * gateway makes one otherwise. Read it from the caller's own record, never
+	 * from the input: the page may show what that customer saved.
+	 */
+	readonly customer?: string;
+	/** The application's own reference (an account id), given back in the events of the subscription. */
+	readonly reference: string;
+	/** Where the payer returns, as in the input of `card`. The return proves nothing: the webhook does. */
+	readonly returnUrl: string;
+	readonly cancelUrl?: string;
+	/** How many of the plan, a positive integer; one by default. */
+	readonly quantity?: number;
+}
+
+/** What `subscriptionCheckout` gives: the page to send the payer to. */
+export interface SubscriptionCheckout {
+	/** The id of the checkout at the gateway, not of the subscription it may start. */
+	readonly id: string;
+	readonly redirectUrl: string;
+}
+
 /** A webhook request, as `verifyWebhook` reads it: the shape of `@afora/core/adapters`. */
 export interface PaymentWebhookRequest {
 	/** A header by name, case-insensitive. */
@@ -232,6 +258,7 @@ export type PaymentCapability =
 	| "subscribe"
 	| "cancel"
 	| "findSubscription"
+	| "subscriptionCheckout"
 	| "verifyWebhook";
 
 /** The optional capabilities a gateway implements, given to `paymentGatewayOf`. */
@@ -247,6 +274,10 @@ export interface PaymentCapabilities {
 	cancel?(subscriptionId: string): Promise<Subscription>;
 	/** The subscription with this id as it is now, cancelled or not; throws `PaymentNotFound` when there is none. */
 	findSubscription?(subscriptionId: string): Promise<Subscription>;
+	/** Receives a checked request; keeps its `reference` where later events of the subscription find it. */
+	subscriptionCheckout?(
+		request: SubscriptionCheckoutRequest,
+	): Promise<SubscriptionCheckout>;
 	/** Throws `InvalidWebhookSignature` of `@afora/core` for a request it does not trust. */
 	verifyWebhook?(
 		request: PaymentWebhookRequest,
@@ -326,6 +357,15 @@ export interface PaymentGateway<
 	 * no longer matters.
 	 */
 	findSubscription(subscriptionId: string): Promise<Subscription>;
+	/**
+	 * Opens a page of the gateway where someone subscribes to a plan and gives
+	 * a way to pay. Nothing is subscribed yet, and the return to `returnUrl`
+	 * proves nothing: the subscription counts when `subscription.started`
+	 * arrives, with the `reference` given here.
+	 */
+	subscriptionCheckout(
+		request: SubscriptionCheckoutRequest,
+	): Promise<SubscriptionCheckout>;
 	/**
 	 * Checks the signature of a webhook and gives its events, normalized; an
 	 * event the gateway sends that the contract has no type for gives none.

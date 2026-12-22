@@ -38,6 +38,7 @@ if (key.startsWith("sk_test_")) {
 				"subscribe",
 				"cancel",
 				"findSubscription",
+				"subscriptionCheckout",
 			],
 			unknownId: "cs_test_afora_unknown",
 		},

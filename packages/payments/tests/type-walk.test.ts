@@ -138,6 +138,7 @@ describe("the contract names no provider", () => {
 				"subscription.payment_failed",
 				"past_due",
 				"findSubscription",
+				"subscriptionCheckout",
 				"verifyWebhook",
 			]) {
 				expect(literals.has(literal)).toBe(true);

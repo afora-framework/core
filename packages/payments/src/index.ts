@@ -20,6 +20,7 @@ export {
 	InvalidPaymentRequest,
 	InvalidPaymentResponse,
 	PaymentCapabilityMissing,
+	PaymentCustomerNotFound,
 	PaymentDeclined,
 	PaymentGatewayFailed,
 	PaymentMethodNotSupported,
@@ -70,6 +71,8 @@ export type {
 	Refund,
 	RefundRequest,
 	Subscription,
+	SubscriptionCheckout,
+	SubscriptionCheckoutRequest,
 } from "./types";
 
 /** The built-in methods, `card` and `pix`. */
