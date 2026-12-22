@@ -960,17 +960,15 @@ type AtPath<Path extends string, Scope> = Path extends `delivery.${string}`
 		? unknown
 		: { readonly delivery: CurrentDeliveryInfo }
 	: Path extends `${infer Head}.${infer Tail}`
-		? { readonly [Key in Head]: AtPath<Tail, never> }
+		? {
+				// An item says that its list is there: what a list holds is not told by index.
+				readonly [Key in Head]: Tail extends `${number}` | `${number}.${string}`
+					? // biome-ignore lint/complexity/noBannedTypes: what is neither undefined nor null
+						{}
+					: AtPath<Tail, never>;
+			}
 		: // biome-ignore lint/complexity/noBannedTypes: what is neither undefined nor null
 			{ readonly [Key in Path]: {} };
-
-type Both<Union> = (
-	Union extends unknown
-		? (value: Union) => void
-		: never
-) extends (value: infer All) => void
-	? All
-	: never;
 
 /** What `Scope` holds for sure when `Expression` is `true`: what it says `exists`, alone or in an `and`. */
 type Existing<Expression, Scope> = [Expression] extends [
@@ -978,7 +976,14 @@ type Existing<Expression, Scope> = [Expression] extends [
 ]
 	? AtPath<Path, Scope>
 	: [Expression] extends [{ readonly and: readonly (infer Each)[] }]
-		? Both<Each extends unknown ? Existing<Each, Scope> : never>
+		? // Each as a parameter, so that one that says nothing does not hide the rest.
+			(
+				Each extends unknown
+					? (value: Existing<Each, Scope>) => void
+					: never
+			) extends (value: infer All) => void
+			? All
+			: never
 		: unknown;
 
 /** What `Scope` holds for sure after a `return` that ran only when `Expression` is `true`. */
@@ -1000,14 +1005,7 @@ type ScopeAfter<Step, Result, Dependencies, Scope, Response> = [Step] extends [
 		: [Step] extends [
 					{ readonly ensure: "exists"; readonly value: `$${infer Name}` },
 				]
-			? Name extends keyof Scope
-				? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]> }
-				: Name extends `delivery.${string}`
-					? // One value of the delivery is there when the call runs for one.
-						"delivery" extends keyof Scope
-						? Scope
-						: Scope & { readonly delivery: CurrentDeliveryInfo }
-					: Scope
+			? Scope & AtPath<Name, Scope>
 			: [Step] extends [{ readonly ensure: infer Expression extends object }]
 				? Scope & Existing<Expression, Scope>
 				: [Step] extends [{ readonly cases: infer Chooser }]
@@ -1108,11 +1106,12 @@ type EndOfCases<Step, Chooser, Dependencies, Scope, Response> = [Step] extends [
 					? EndOf<Steps, Dependencies, Scope, Response>
 					: Scope);
 
-/** `Scope` with the names every one of `Ends` binds. */
+/** `Scope` with the names every one of `Ends` binds, and what every one of them found to exist. */
 type ScopeAfterCases<Ends, Scope> = [Ends] extends [never]
 	? Scope
 	: Scope & {
-			readonly [Name in Exclude<keyof Ends, keyof Scope>]: Ends[Name];
+			// Not a mapping of each end on its own, which would keep what only one binds.
+			readonly [Name in Extract<keyof Ends, string>]: Ends[Name];
 		};
 
 // ----------------------------------------------------------------------- try

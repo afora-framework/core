@@ -161,9 +161,17 @@ function typeOfExpression(
 	expression: Json,
 	context: StepTypesContext,
 ): StepType {
+	return joinedTypes(typesOfExpression(expression, context), context.scope);
+}
+
+/** The types of the values `expression` may give: more than one for `coalesce` only. */
+function typesOfExpression(
+	expression: Json,
+	context: StepTypesContext,
+): readonly StepType[] {
 	const { coalesce, concat } = expression;
 	const operands = Array.isArray(coalesce) ? coalesce : concat;
-	if (!Array.isArray(operands)) return boolean;
+	if (!Array.isArray(operands)) return [boolean];
 	const types = operands.map((operand) => typeOfOperand(operand, context));
 	const { scope } = context;
 	if (operands === concat) {
@@ -179,7 +187,7 @@ function typeOfExpression(
 					))
 			);
 		});
-		return joins ? string : maybeType(string);
+		return [joins ? string : maybeType(string)];
 	}
 	// The first that is there: those after one that always is are never read.
 	const always = types.findIndex(
@@ -187,21 +195,22 @@ function typeOfExpression(
 	);
 	const read = always < 0 ? types : types.slice(0, always + 1);
 	const last = read.at(-1);
-	if (last === undefined) return UNKNOWN;
-	const joined = joinedTypes([...read.map(presentType), last], scope);
 	// An operand of a type not known may be the one that is there.
-	return read.some((type) => shapesOf({ types: [type] }, scope) === undefined)
-		? UNKNOWN
-		: joined;
+	return last === undefined ||
+		read.some((type) => shapesOf({ types: [type] }, scope) === undefined)
+		? [UNKNOWN]
+		: [...read.slice(0, -1).map(presentType), last];
 }
 
-/** Checks a reference an expression orders or joins; `at` ends in the operator and the index. */
+/** Checks an operand that an expression orders or joins; `at` ends in the operator and the index. */
 export function checkOrdered(
-	text: string,
+	operand: unknown,
 	at: Path,
 	context: StepTypesContext,
 ): void {
-	if (ORDERING.has(at.at(-2))) checkFit(text, ORDERED, at, context);
+	// What another expression gives is compared as it comes.
+	if (!ORDERING.has(at.at(-2)) || typeof operand === "object") return;
+	checkFit(operand, ORDERED, at, context);
 }
 
 /**
@@ -265,7 +274,12 @@ function checkFit(
 	}
 	if (!isObject(value) || isLiteralEscape(value)) return;
 	if (isComputedValue(value)) {
-		fits(typeOfExpression(value.expr, context), "What it computes");
+		for (const type of typesOfExpression(value.expr, context)) {
+			const reason = misfitOf(type, expected, scope);
+			if (reason === undefined) continue;
+			wrong("What it computes", reason);
+			return;
+		}
 		return;
 	}
 	if (isViewValue(value, scope)) {
@@ -512,7 +526,15 @@ function checkChange(step: Json, context: StepTypesContext): StepType {
 				} as StepType,
 			]),
 		);
-		checkFit(step.from, { types: [objectOfTypes(fields)] }, ["from"], context);
+		const clears = step.keys.some((key) =>
+			mayLack(fieldOf(decl, String(key)), scope),
+		);
+		checkFit(
+			step.from,
+			{ types: [objectOfTypes(fields)], clears },
+			["from"],
+			context,
+		);
 		return target;
 	}
 	if (typeof step.key === "string") {
@@ -523,6 +545,7 @@ function checkChange(step: Json, context: StepTypesContext): StepType {
 				...expected,
 				optional: expected.optional === true || step.ifPresent === true,
 				nullable: expected.nullable === true || clear,
+				clears: mayLack(fieldOf(decl, step.key), scope),
 			},
 			["value"],
 			context,

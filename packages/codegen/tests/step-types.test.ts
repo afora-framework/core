@@ -20,6 +20,7 @@ const DEPENDENCIES = {
 	users: "Users",
 	posts: "Posts",
 	notes: "Notes",
+	tickets: "Tickets",
 	mail: "Mail",
 	greeting: "Greeting",
 };
@@ -34,6 +35,7 @@ const shop = (cases: Readonly<Record<string, Json>>): Spec =>
 		environments: {
 			Mail: { fields: { FROM: "string", RETRIES: "integer" } },
 		},
+		properties: { Remark: { base: "text", optional: true } },
 		blueprints: {
 			Address: { fields: { zip: "string" } },
 			SignUp: {
@@ -43,6 +45,7 @@ const shop = (cases: Readonly<Record<string, Json>>): Spec =>
 					password: "string",
 					age: "integer",
 					nickname: "string?",
+					bio: { type: "string", clearable: true },
 					address: "Address",
 					tags: "string[]",
 					status: { enum: ["draft", "live"] },
@@ -50,6 +53,13 @@ const shop = (cases: Readonly<Record<string, Json>>): Spec =>
 			},
 		},
 		entities: {
+			Ticket: {
+				fields: {
+					title: "string",
+					number: { sequence: {} },
+					remark: "Remark",
+				},
+			},
 			Note: {
 				fields: { userId: "string", text: "string", heading: "string" },
 				derive: { heading: "text" },
@@ -76,6 +86,7 @@ const shop = (cases: Readonly<Record<string, Json>>): Spec =>
 			},
 		},
 		repositories: {
+			Tickets: { entity: "Ticket", actions: ["findById", "findMany"] },
 			Notes: {
 				entity: "Note",
 				actions: ["create", "findMany"],
@@ -397,6 +408,40 @@ const MORE: readonly Wrong[] = [
 		["type_mismatch@2/value", "type_mismatch@3/value/expr/gt/0"],
 	],
 	[
+		"a boolean where an order is asked",
+		[{ ensure: { gt: [true, 1] }, error: "Missing" }, done],
+		["type_mismatch@0/ensure/gt/0"],
+	],
+	[
+		"a coalesce of a text and a number",
+		[
+			found,
+			there,
+			{
+				change: "$u",
+				key: "name",
+				value: { expr: { coalesce: ["$input.nickname", "$input.age"] } },
+			},
+			done,
+		],
+		["type_mismatch@2/value"],
+	],
+	[
+		"a null among what an each collects",
+		[
+			{
+				each: "$input.tags",
+				item: "tag",
+				steps: [{ find: "users.count" }],
+				collect: "$input.bio",
+				as: "all",
+			},
+			{ return: { v: "$all" } },
+		],
+		["type_mismatch@1/return/v"],
+		{ response: { fields: { v: "string[]" } } },
+	],
+	[
 		"a result that a when may skip",
 		[
 			{ ...found, find: "users.exists", args: [{}] },
@@ -425,7 +470,108 @@ const MORE: readonly Wrong[] = [
 ];
 
 /** What TypeScript takes, and so does `check`. */
+/** Each kind of key whose declaration says that it may be missing, and the type it has when it is there. */
+const LACKING = [
+	["a sequence", "number", "integer"],
+	["a time stamp", "updatedAt", "dateTime"],
+	["a property that is optional", "remark", "string"],
+] as const;
+
+const ticket = [
+	{ find: "tickets.findById", args: ["$input.name"], as: "t" },
+	{ ensure: "exists", value: "$t", error: "Missing" },
+];
+
+/** What proves that a key of each of `LACKING` is there. */
+const FOUND = LACKING.flatMap(([kind, key, type]) => {
+	const at = `$t.${key}`;
+	const other = type === "integer" ? 1 : type === "string" ? "a" : "$now";
+	const gives = (type: string) => ({ response: { fields: { v: type } } });
+	const give = { return: { v: at } };
+	return [
+		[
+			`${kind}, by ensure`,
+			[...ticket, { ensure: "exists", value: at, error: "Missing" }, give],
+			gives(type),
+		],
+		[
+			`${kind}, by an exists`,
+			[...ticket, { ensure: { exists: at }, error: "Missing" }, give],
+			gives(type),
+		],
+		[
+			`${kind}, by a coalesce`,
+			[...ticket, { return: { v: { expr: { coalesce: [at, other] } } } }],
+			gives(type),
+		],
+		[
+			`${kind}, in present`,
+			[
+				...ticket,
+				{ cases: at, present: [give], absent: [{ return: { v: other } }] },
+			],
+			gives(type),
+		],
+		[
+			`${kind}, by a when`,
+			[...ticket, { ...give, when: { exists: at } }, { return: { v: other } }],
+			gives(type),
+		],
+		[
+			`${kind}, once the absent returned`,
+			[
+				...ticket,
+				{ return: { v: other }, when: { not: { exists: at } } },
+				give,
+			],
+			gives(type),
+		],
+		[
+			`${kind}, collected`,
+			[
+				{ find: "tickets.findMany", as: "all" },
+				{
+					each: "$all",
+					item: "t",
+					steps: [{ find: "users.count" }],
+					collect: at,
+					as: "found",
+				},
+				{ return: { v: "$found" } },
+			],
+			gives(`${type}[]`),
+		],
+	] as const;
+});
+
 const RIGHT: readonly (readonly [string, readonly unknown[], Json?])[] = [
+	...FOUND,
+	[
+		"what exists beside another condition",
+		[
+			found,
+			{
+				update: "users",
+				value: "$u",
+				when: { and: [{ exists: "$u" }, { eq: ["$input.age", 1] }] },
+			},
+			{
+				ensure: { and: [{ eq: ["$u.name", "a"] }, { exists: "$u" }] },
+				error: "Missing",
+			},
+			{ update: "users", value: "$u" },
+			done,
+		],
+	],
+	[
+		"what is there once absent returned",
+		[
+			found,
+			{ cases: "$u", present: [], absent: [done] },
+			{ update: "users", value: "$u" },
+			done,
+		],
+	],
 	[
 		"what a step finds to exist",
 		[
@@ -520,14 +666,16 @@ const TOLD = [...STRICT, ...MORE];
 /** The use case `name` as a person writes it: the same steps, in code. */
 const written = (name: string, steps: readonly unknown[], useCase?: Json) => {
 	const { fields } = (useCase?.response ?? RESPONSE) as { fields: Json };
-	const response = Object.entries(fields).map(
-		([key, type]) => `${key}: ${type === "User" ? type : `ctx.${type}`}`,
-	);
+	const response = Object.entries(fields).map(([key, type]) => {
+		const [item = "", list] = String(type).split("[");
+		const field = item === "User" ? item : `ctx.${item}`;
+		return `${key}: ${list ? `ctx.listOf(${field})` : field}`;
+	});
 	return `export const ${name} = useCaseOf({
 	name: "${name}",
 	blueprint: SignUp,
 	response: blueprintOf((ctx) => ({ ${response.join(", ")} })),
-	dependencies: { users: Users, posts: Posts, notes: Notes, mail: Mail, greeting: Greeting },
+	dependencies: { users: Users, posts: Posts, notes: Notes, tickets: Tickets, mail: Mail, greeting: Greeting },
 	errors: [Missing],
 	strictSteps: true,
 	steps: ${JSON.stringify(steps, null, "\t")
@@ -565,7 +713,7 @@ describe("the types of the steps", () => {
 	test("the compiler tells the same cases apart under strictSteps (#295)", async () => {
 		const dir = await makeProject(generate(shop({})), {
 			"src/cases.ts": `import { blueprintOf, useCaseOf } from "@afora/core";
-import { Greeting, Mail, Missing, Notes, Posts, SignUp, User, Users } from "./domain";
+import { Greeting, Mail, Missing, Notes, Posts, SignUp, Tickets, User, Users } from "./domain";
 
 ${[
 	...TOLD.map(([, steps, , useCase], index) =>
@@ -594,6 +742,69 @@ ${[
 			TOLD.map((_, index) => label("Wrong", index)).sort(),
 		);
 	}, 120_000);
+
+	test("a null where a change could clear the key tells how (#295)", () => {
+		const messages = (step: Json) =>
+			validateSpec(
+				shop({
+					Try: { implementation: { steps: [found, there, step, done] } },
+				}),
+			).map(({ message }) => message);
+		const [one, ...others] = messages({
+			change: "$u",
+			key: "nickname",
+			value: "$input.bio",
+		});
+		expect(one).toContain('add "clear": "null"');
+		expect(others).toEqual([]);
+		expect(
+			messages({
+				change: "$u",
+				key: "nickname",
+				value: "$input.bio",
+				clear: "null",
+			}),
+		).toEqual([]);
+		// A required key is not one a change clears.
+		expect(
+			messages({ change: "$u", key: "name", value: "$input.bio" })[0],
+		).toContain("ensure it exists first");
+	});
+
+	test("two families of nested blueprints are compared once each (#295)", () => {
+		const depth = 14;
+		const family = (side: string, last: string) =>
+			Array.from({ length: depth }, (_, level) => {
+				const type = level + 1 < depth ? `${side}${level + 1}` : last;
+				return [
+					`${side}${level}`,
+					{ fields: { a: type, b: type, c: type, d: type } },
+				];
+			});
+		const of = (last: string) => {
+			const spec = shop({}) as unknown as Record<string, object>;
+			return validateSpec({
+				...spec,
+				blueprints: {
+					...spec.blueprints,
+					...Object.fromEntries([
+						...family("One", "string"),
+						...family("Two", last),
+					]),
+				},
+				useCases: {
+					...spec.useCases,
+					Deep: {
+						input: { fields: { one: "One0" } },
+						response: { fields: { two: "Two0" } },
+						implementation: { steps: [{ return: { two: "$input.one" } }] },
+					},
+				},
+			} as unknown as Spec).map(({ code }) => code);
+		};
+		expect(of("string")).toEqual([]);
+		expect(of("integer")).toEqual(["type_mismatch"]);
+	});
 
 	test("a wrong path names the key it was likely meant to be (#295)", () => {
 		const [issue] = validateSpec(

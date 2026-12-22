@@ -1547,10 +1547,14 @@ function checkList(
 		const checkCondition = (expression: unknown, field: Path): void =>
 			checkExpression(expression, {
 				reference: (text, path) => {
-					const at = [...field, ...path];
-					checkReference(text, at);
-					checkOrdered(text, at, { ...ctx, names: seen, fail });
+					checkReference(text, [...field, ...path]);
 				},
+				operand: (value, path) =>
+					checkOrdered(value, [...field, ...path], {
+						...ctx,
+						names: seen,
+						fail,
+					}),
 				issue: (code, message, path) =>
 					fail(code, message, [...field, ...path]),
 			});

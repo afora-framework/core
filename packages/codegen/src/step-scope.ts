@@ -1,5 +1,5 @@
 import type { Scope } from "./scope";
-import { joinedTypes, type StepType } from "./step-types";
+import { joinedTypes, presentType, type StepType } from "./step-types";
 import { parseReference } from "./use-case";
 
 /** The operands of an `and`, each a condition of its own; the condition itself otherwise. */
@@ -108,9 +108,7 @@ export class StepNames {
 
 	/** The type of `name`, which is there when the list found it. */
 	private typeAtEnd(name: string): StepType {
-		const { clearable: _, ...type } = this.types.get(name) as StepType;
-		return this.isPresent(`$${name}`)
-			? ({ ...type, optional: false } as StepType)
-			: (this.types.get(name) as StepType);
+		const type = this.types.get(name) as StepType;
+		return this.isPresent(`$${name}`) ? presentType(type) : type;
 	}
 }

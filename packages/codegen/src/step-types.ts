@@ -12,7 +12,12 @@ import { instanceFieldsOf } from "./views";
  * says that it may be missing, `clearable` that it may be `null` too, and
  * `UNKNOWN` that the spec does not tell, about which nothing is reported.
  */
-export type StepType = Field;
+export type StepType = Field & {
+	/** Known to be there, whatever its declaration says. */
+	readonly found?: true;
+	/** A list whose items may be `null`. */
+	readonly nullItems?: true;
+};
 
 type Fields = Readonly<Record<string, Field>>;
 
@@ -23,7 +28,11 @@ export function typeOfName(type: string, optional = false): StepType {
 const UNKNOWN_NAME = "json";
 export const UNKNOWN: StepType = typeOfName(UNKNOWN_NAME);
 export function listOfType(type: StepType): StepType {
-	return { ...presentType(type), list: {} };
+	return {
+		...presentType(type),
+		list: {},
+		...(type.clearable ? { nullItems: true } : {}),
+	};
 }
 export function objectOfTypes(fields: Fields, optional = false): StepType {
 	return { kind: "inline", fields, optional };
@@ -37,7 +46,7 @@ const enumOfValues = (values: readonly EnumValue[]): StepType => ({
 /** `type`, of a value that is there. */
 export function presentType(type: StepType): StepType {
 	const { clearable: _, ...rest } = type;
-	return { ...rest, optional: false } as StepType;
+	return { ...rest, optional: false, found: true } as StepType;
 }
 
 export function maybeType(type: StepType): StepType {
@@ -46,7 +55,9 @@ export function maybeType(type: StepType): StepType {
 
 /** Whether a value of `type` may be missing. */
 export function mayLack(type: StepType, scope: Scope): boolean {
-	if (type.optional || type.kind === "sequence") return true;
+	if (type.optional) return true;
+	if (type.found) return false;
+	if (type.kind === "sequence") return true;
 	if (type.kind !== "type" || type.list) return false;
 	let name = type.type;
 	for (const seen = new Set<string>(); !seen.has(name); ) {
@@ -87,8 +98,11 @@ function shapeOfEnum(values: readonly EnumValue[]): Shape | undefined {
 
 /** The type of an item of the list `type`. */
 export function itemOf(type: StepType): StepType {
-	const { list: _, ...item } = type;
-	return presentType(item as StepType);
+	const { list: _, nullItems, ...item } = type;
+	return {
+		...presentType(item as StepType),
+		...(nullItems ? { clearable: true } : {}),
+	} as StepType;
 }
 
 /** `undefined` when the spec does not tell what the values of `type` are. */
@@ -290,7 +304,12 @@ export function typeAt(
 // ---------------------------------------------------------------------- joins
 
 const sameAs = (type: StepType): string =>
-	JSON.stringify({ ...type, optional: false, clearable: undefined });
+	JSON.stringify({
+		...type,
+		optional: false,
+		clearable: undefined,
+		found: undefined,
+	});
 
 /** The type of a value that has one of `types`: `UNKNOWN` when they differ in more than what they hold. */
 export function joinedTypes(
@@ -360,6 +379,8 @@ export interface Expected {
 	 * there.
 	 */
 	readonly parsed?: boolean;
+	/** The step may take `null` with a `clear`, which it does not have. */
+	readonly clears?: boolean;
 	/** An entity that exists: what would build one is not taken. */
 	readonly instance?: boolean;
 }
@@ -389,21 +410,32 @@ export function shapesOf(
 		: undefined;
 }
 
-type Pairs = ReadonlySet<string>;
+type ObjectShape = Extract<Shape, { kind: "object" }>;
+
+/**
+ * What was found of two declarations in one comparison, so that each two are
+ * compared once: `undefined` for those that fit, or are being compared.
+ */
+type Pairs = Map<string, string | undefined>;
+
+/** What of a place holds for what is inside its value too. */
+type Modes = Pick<Expected, "parsed" | "clears">;
 
 /** Why a value of `given` is not taken where `expected` is; `undefined` when it is, or when that is not known. */
 export function misfitOf(
 	given: StepType,
 	expected: Expected,
 	scope: Scope,
-	seen: Pairs = new Set(),
+	seen: Pairs = new Map(),
 ): string | undefined {
 	const shape = shapeOf(given, scope);
 	const shapes = shapesOf(expected, scope);
 	if (shape === undefined || shapes === undefined) return undefined;
 	if (expected.parsed !== true) {
 		if (given.clearable && expected.nullable !== true) {
-			return "it may be null: ensure it exists first";
+			return expected.clears
+				? 'it may be null: add "clear": "null" for it to clear the key'
+				: "it may be null: ensure it exists first";
 		}
 		if (mayLack(given, scope) && expected.optional !== true) {
 			return "it may be missing: ensure it exists first";
@@ -413,7 +445,7 @@ export function misfitOf(
 	const reasons = shapes.map((wanted) =>
 		expected.instance === true && !built
 			? ""
-			: shapeMisfit(shape, wanted, expected.parsed === true, scope, seen),
+			: shapeMisfit(shape, wanted, expected, scope, seen),
 	);
 	if (reasons.includes(undefined)) return undefined;
 	const inside = reasons.find((reason) => reason !== "");
@@ -424,14 +456,14 @@ export function misfitOf(
 function shapeMisfit(
 	given: Shape,
 	wanted: Shape,
-	parsed: boolean,
+	{ parsed, clears }: Modes,
 	scope: Scope,
 	seen: Pairs,
 ): string | undefined {
 	if (given.kind === "list" && wanted.kind === "list") {
 		const reason = misfitOf(
 			given.item,
-			{ ...expectedOf(wanted.item, scope), parsed },
+			{ ...expectedOf(wanted.item, scope), parsed, clears },
 			scope,
 			seen,
 		);
@@ -449,12 +481,27 @@ function shapeMisfit(
 	if (given.kind !== "object" || wanted.kind !== "object") return "";
 	if (given.decl !== undefined && given.decl === wanted.decl) return undefined;
 	// Two declarations that hold each other are compared once.
-	const pair = `${given.decl?.name}:${wanted.decl?.name}`;
-	const named = given.decl !== undefined && wanted.decl !== undefined;
-	if (named && seen.has(pair)) return undefined;
-	const within = named ? new Set([...seen, pair]) : seen;
+	const compared = () =>
+		fieldsMisfit(given, wanted, { parsed, clears }, scope, seen);
+	if (given.decl === undefined || wanted.decl === undefined) return compared();
+	const pair = `${given.decl.name}:${wanted.decl.name}`;
+	if (!seen.has(pair)) {
+		seen.set(pair, undefined);
+		seen.set(pair, compared());
+	}
+	return seen.get(pair);
+}
+
+/** Why the object `given` is not what makes a `wanted`, key by key. */
+function fieldsMisfit(
+	given: ObjectShape,
+	wanted: ObjectShape,
+	{ parsed, clears }: Modes,
+	scope: Scope,
+	seen: Pairs,
+): string | undefined {
 	for (const [key, field] of Object.entries(inputFieldsOf(wanted))) {
-		const expected = { ...expectedOf(field, scope), parsed };
+		const expected = { ...expectedOf(field, scope), parsed, clears };
 		const held = Object.hasOwn(given.fields, key)
 			? given.fields[key]
 			: undefined;
@@ -462,7 +509,7 @@ function shapeMisfit(
 			if (expected.optional) continue;
 			return `it has no "${key}"`;
 		}
-		const reason = misfitOf(held, expected, scope, within);
+		const reason = misfitOf(held, expected, scope, seen);
 		if (reason !== undefined) return `of "${key}", ${reason}`;
 	}
 	return undefined;
