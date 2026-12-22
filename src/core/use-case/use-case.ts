@@ -61,8 +61,10 @@ import { recordNameOf } from "../record/name";
 import { keepConflictFrame } from "../repository/current";
 import {
 	InvalidRepositoryDeclaration,
+	InvalidRepositoryQuery,
 	TenantMismatch,
 } from "../repository/exceptions";
+import { isHeld } from "../repository/lock";
 import { AbstractRepository, isRepository } from "../repository/repository";
 import {
 	actionGetters,
@@ -1065,6 +1067,34 @@ function bindRepository(
 		args: unknown[],
 		parent: ITraceSpan | undefined,
 	) => Promise<unknown>;
+	/**
+	 * A `findBy<Key>` asked to lock gives the entity of a locked read, or none:
+	 * an override that leaves the options out would hold nothing. What a test
+	 * gives `execute` in place of the method, with no transaction, is its own.
+	 */
+	const assertHeld = (
+		name: string,
+		[, options]: unknown[],
+		result: unknown,
+		target: object,
+	) => {
+		if (
+			!name.startsWith("findBy") ||
+			(options as { lock?: unknown } | null | undefined)?.lock !== true ||
+			typeof result !== "object" ||
+			result === null
+		)
+			return;
+		const providers = state.scope?.providers;
+		if (!providers?.size && !(target instanceof AbstractRepository)) return;
+		if (isHeld(result, providers?.values() ?? [])) return;
+		throw new InvalidRepositoryQuery({
+			source: declared?.name ?? repositoryName,
+			details: {
+				reason: `"${name}" with lock gave an entity whose row is not held: its override must give the options to the method it calls (docs/repositories.md#lock-a-row).`,
+			},
+		});
+	};
 	const bind = (target: object, name: string, receiver: object) => {
 		const method = (target as Record<string, (...args: unknown[]) => unknown>)[
 			name
@@ -1096,6 +1126,7 @@ function bindRepository(
 									args,
 								),
 						);
+			assertHeld(name, args, result, target);
 			writeLog(loggerOfCall(state), "debug", "repository", {
 				repository: repositoryName,
 				method: name,

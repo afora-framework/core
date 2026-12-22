@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { Exception, ExceptionLayers, exceptionOf } from "@afora/core";
+import {
+	Exception,
+	ExceptionLayers,
+	exceptionOf,
+	RepositoryDeadlock,
+} from "@afora/core";
 import { driverFailure } from "./driver-error";
 
 /** A driver error as drizzle-orm wraps it: the SQL and the parameters in the message. */
@@ -209,5 +214,23 @@ describe("SEC-57: driverFailure", () => {
 		});
 		const exception = new Declared({ source: "R" });
 		expect(driverFailure(exception, "R", "insert")).toBe(exception);
+	});
+
+	it("a deadlock is an exception with a name, on each driver (#606)", () => {
+		for (const fields of [
+			{ code: "40P01" },
+			{ code: "ERR_POSTGRES_SERVER_ERROR", errno: "40P01" },
+		]) {
+			const failure = driverFailure(
+				wrapped(Object.assign(new Error("deadlock detected"), fields)),
+				"R",
+				"findOne",
+			);
+			expect(failure).toBeInstanceOf(RepositoryDeadlock);
+			expect((failure as Exception).details).toEqual({ operation: "findOne" });
+			expect(((failure as Exception).cause as Error).message).toBe(
+				"deadlock detected",
+			);
+		}
 	});
 });

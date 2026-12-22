@@ -1,5 +1,6 @@
 import { checkEventPolicy, type PolicyEntry } from "./policy";
 import { checkImport, isImportObject } from "./provider";
+import { checkCommandLocks } from "./read-lock";
 import { checkEnvironmentNames, type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
@@ -154,6 +155,8 @@ export function checkCommand(
 			}
 		}
 	}
+
+	checkCommandLocks(decl, scope, issues);
 
 	const { events, onEventError } = spec;
 	if (

@@ -223,6 +223,8 @@ function scopeOf(initial: Store, root: boolean, counters: Counters) {
 			generatedIds: true,
 			scopes: true,
 			sequences: true,
+			// Transactions run one at a time: what one read, no other changes.
+			locks: true,
 		}),
 		findOne: (context, query = {}) =>
 			whenIdle(() => {
