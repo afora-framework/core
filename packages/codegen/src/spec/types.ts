@@ -510,6 +510,19 @@ export interface StepRetrySpec {
 }
 
 /**
+ * What follows an error of the list of a `try`: the first entry whose `on`
+ * and `when` match runs its `steps`, with `{ name }` of the error in `as`.
+ *
+ * @experimental
+ */
+export interface StepHandlerSpec {
+	readonly on?: readonly string[];
+	readonly when?: StepExpressionSpec;
+	readonly as?: string;
+	readonly steps: readonly StepSpec[];
+}
+
+/**
  * What a `find` loads with each entity: the children of a repository
  * dependency whose `parents` name the repository read, or their number.
  *
@@ -691,6 +704,12 @@ export type StepSpec =
 			/** The most items: with more, the step throws before it runs any. */
 			readonly limit?: number;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** Steps that may fail; in a transaction, what they did is undone when they do. */
+			readonly try: readonly StepSpec[];
+			readonly catch: readonly StepHandlerSpec[];
 			readonly when?: StepExpressionSpec;
 	  }
 	| {

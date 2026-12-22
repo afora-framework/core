@@ -14,6 +14,7 @@ import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
 import type { ResolvedSpec, SpecIssue } from "./spec/types";
 import { undeclaredEventsOf } from "./subscriptions";
+import { unknownHandledOf } from "./try";
 
 type Json = Record<string, unknown>;
 
@@ -185,6 +186,20 @@ function effectsOfSteps(
 				const after: (string | undefined)[] = [];
 				for (const [, nested] of listsOf(step)) {
 					check = before;
+					if (!visit(nested)) after.push(check);
+				}
+				check = before ?? after.find((found) => found !== undefined);
+				continue;
+			}
+			if (Object.hasOwn(step, "try")) {
+				// It may fail after what it checked, which then decides the steps that follow.
+				const before = check;
+				const [tried, ...handlers] = listsOf(step).map(([, nested]) => nested);
+				const after: (string | undefined)[] = [];
+				if (!visit(tried ?? [])) after.push(check);
+				const checked = check;
+				for (const nested of handlers) {
+					check = checked;
 					if (!visit(nested)) after.push(check);
 				}
 				check = before ?? after.find((found) => found !== undefined);
@@ -399,6 +414,7 @@ export function warningsOf(
 			warnings.push(
 				...loginsWithoutRefresh(scope),
 				...unreadableTokenChecks(scope),
+				...unknownHandledOf(scope),
 			);
 		}
 	} catch {

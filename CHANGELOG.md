@@ -22,6 +22,7 @@
 - A value of a step takes an expression inside `expr`: `{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } }`. `strictSteps` types what it gives. Experimental (#609).
 - The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).
 - The step `increment` adds to number keys of a stored entity in one atomic write: `{ increment: "counters", id: "$counterId", by: { used: 1 }, create: { metric: "$input.metric" }, as: "counter" }`. Concurrent calls lose nothing, `create` makes the entity when the id holds none, and `as` binds it as stored. Experimental. See [Counters](docs/use-cases.md#counters) (#605).
+- `try` holds a list of steps, and its `catch` the steps that follow an error: `{ try: [...], catch: [{ on: ["AddressRefused"], when, as: "error", steps: [...] }] }`. The first entry that is for the error runs, by its name, by a condition or by both, and any other error passes through. In a transaction, what the failed list wrote is undone with its events and its jobs before the `catch` runs, also after an earlier write, and the entities in scope are put back as they were, `version` and deletion included; without one, it all stays. The attempts of a `retry` in a transaction put the entities back too. `as` gives the name of the error and not its message. Its span has the name in `afora.step.handled`. Experimental. See [Steps after an error](docs/use-cases.md#steps-after-an-error) (#607).
 
 ### Repositories
 

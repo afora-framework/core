@@ -6990,7 +6990,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 103 exports.
+Tier: experimental (may change in any release). 104 exports.
 
 ### CommandTransactionInfo
 
@@ -7508,6 +7508,14 @@ operator per object: `{ and: [{ eq: ["$entry.status", "published"] }, { not:
 *type* · tier: experimental · `import type { StepExpressionOperator } from "@afora/core/experimental"`
 
 The operators of a {@link StepExpression}.
+
+### StepHandler
+
+*interface* · tier: experimental · `import type { StepHandler } from "@afora/core/experimental"`
+
+One entry of the `catch` of a `try`: the steps that follow an error it is
+for. The first entry whose `on` and `when` match runs, and an entry with
+neither is for every error.
 
 ### StepOperand
 

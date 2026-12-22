@@ -48,7 +48,7 @@ export function describeSteps(
 		}
 		if (Object.hasOwn(step, "build")) copy.build = names.record(step.build);
 		if (Object.hasOwn(step, "ensure")) copy.error = names.error(step.error);
-		if (step.catch !== undefined) {
+		if (isPlain(step.catch)) {
 			copy.catch = Object.fromEntries(
 				Object.entries(step.catch as object).map(([name, Target]) => [
 					name,
@@ -60,10 +60,12 @@ export function describeSteps(
 			copy.fn = { kind: "opaque" };
 			if (step.params !== undefined) copy.params = names.params(step.params);
 		}
-		for (const [[field, name], nested] of listsOf(step)) {
-			const described = describeSteps(nested, names);
-			if (name === undefined) copy[field as string] = described;
-			else (copy[field as string] as Record<string, unknown>)[name] = described;
+		for (const [path, nested] of listsOf(step)) {
+			let holder = copy as Record<string | number, unknown>;
+			for (const key of path.slice(0, -1)) {
+				holder = holder[key] as Record<string | number, unknown>;
+			}
+			holder[path.at(-1) as string] = describeSteps(nested, names);
 		}
 		return copy as unknown as UseCaseStepDescription;
 	});

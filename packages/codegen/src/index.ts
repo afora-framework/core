@@ -60,6 +60,7 @@ export {
 	resolveExtended,
 	SpecLoadError,
 } from "./load";
+export { ensuredErrorOf, outcomeOfTry } from "./nested-steps";
 export { compactSpec, normalizeSpec } from "./normalize";
 export {
 	documentHash,
@@ -140,6 +141,7 @@ export type {
 	StageCatalogEntry,
 	StepCatchSpec,
 	StepExpressionSpec,
+	StepHandlerSpec,
 	StepIncludeSpec,
 	StepOperandSpec,
 	StepRetrySpec,
@@ -150,8 +152,8 @@ export type {
 	UseCaseImplementationSpec,
 	UseCaseSpec,
 	VariantField,
-	ViewSpec,
 	VariantSpec,
+	ViewSpec,
 	WithOptions,
 } from "./spec/types";
 export { COLLECTIONS as COLLECTION_KEYS } from "./spec/types";

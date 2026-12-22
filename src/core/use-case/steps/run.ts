@@ -4,7 +4,7 @@ import type { Step, StepFrame } from "./actions";
 import { type CompiledSteps, StepsEngineKey } from "./engine";
 import { evaluateExpression } from "./expression";
 import { stepHostOf } from "./host";
-import { type Bound, runSteps, stepsCallOf } from "./list";
+import { type Bound, type Held, runSteps, stepsCallOf } from "./list";
 import { followPath, type ParsedReference, resolveValue } from "./references";
 import type { StepExpression } from "./types/expression.interface";
 
@@ -39,7 +39,8 @@ export async function executeSteps(
 	const host = stepHostOf(this);
 	const startedAt = currentTime();
 	let now: string | undefined;
-	const frameOf = (bound: Bound): StepFrame => {
+	const frameOf = (bound: Bound, held: Held): StepFrame => {
+		const inScope = () => [this.input, this.context, ...held()];
 		const lookup = ({ root, path }: ParsedReference): unknown => {
 			if (root === "input") return followPath(this.input, path);
 			if (root === "context") return followPath(this.context, path);
@@ -65,8 +66,10 @@ export async function executeSteps(
 			dependencies,
 			value,
 			enqueue: host?.enqueue,
-			attempt: host?.attempt,
+			attempt: host && ((run) => host.attempt(run, inScope)),
 			retryRefusal: host?.retryRefusal,
+			guarded: host && ((run) => host.guarded(run, inScope)),
+			tryRefusal: host?.tryRefusal,
 			trace: host?.trace,
 			holds: (scope) => callerHolds(this, scope),
 		};

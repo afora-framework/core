@@ -124,6 +124,7 @@ export type {
 export type {
 	StepCatch,
 	StepClear,
+	StepHandler,
 	StepRetry,
 } from "./core/use-case/steps/types/steps.interface";
 // promote when: a use case plugin outside the core needs the target outside

@@ -1,4 +1,4 @@
-import { everyStepOf } from "./nested-steps";
+import { ensuredErrorOf, everyStepOf, outcomeOfTry } from "./nested-steps";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
 import { isGeneric, isImported } from "./use-case";
@@ -11,6 +11,7 @@ type Json = Record<string, unknown>;
  */
 const NOT_READ: ReadonlySet<string> = new Set([
 	"steps",
+	"try",
 	"of",
 	"present",
 	"absent",
@@ -37,6 +38,40 @@ export function referencesOf(value: unknown): string[] {
 	return Object.values(value).flatMap(referencesOf);
 }
 
+type Path = readonly (string | number)[];
+type PlacedStep = ReturnType<typeof everyStepOf>[number];
+
+/** Whether `path` is in the list of the `try` at `tried`. */
+const isTriedAt = (tried: Path, path: Path): boolean =>
+	path[tried.length] === "try" && tried.every((key, at) => path[at] === key);
+
+/**
+ * Whether what `placed` checks also holds the steps that reach the row: not
+ * when it is in a `try` whose `catch` goes on after its error, unless the row
+ * is reached in the list of that `try` too, which ends with the check.
+ */
+function isGuard(
+	{ step, path }: PlacedStep,
+	steps: readonly PlacedStep[],
+	reachedAt: Path | undefined,
+): boolean {
+	const error = ensuredErrorOf(step);
+	// The innermost first: an entry that ends the use case leaves nothing to the others.
+	const around = steps
+		.filter(
+			(held) => Object.hasOwn(held.step, "try") && isTriedAt(held.path, path),
+		)
+		.sort((a, b) => b.path.length - a.path.length);
+	for (const tried of around) {
+		const outcome = outcomeOfTry(tried.step, error);
+		if (outcome === "returns") return true;
+		if (outcome === "goes on") {
+			return reachedAt !== undefined && isTriedAt(tried.path, reachedAt);
+		}
+	}
+	return true;
+}
+
 /** The row a use case reaches, and what says who calls. */
 export interface Checked {
 	/** The references that hold the row, or what it was found by. */
@@ -45,6 +80,8 @@ export interface Checked {
 	readonly key: string;
 	/** Whether the context key says who the caller is, and not only their tenant. */
 	readonly callerKey: (key: string) => boolean;
+	/** Where the step that reaches the row is; none for a row given to the use case. */
+	readonly at?: Path;
 	/** The input keys that hold the caller, as `access.owner` checks. */
 	readonly callerInputs: ReadonlySet<string>;
 }
@@ -92,14 +129,18 @@ function checksOf(step: Json): { value: unknown; equal: boolean }[] {
 export function comparesCaller(
 	useCase: Decl,
 	scope: Scope,
-	{ row, key, callerKey, callerInputs }: Checked,
+	{ row, key, at, callerKey, callerInputs }: Checked,
 	seen: ReadonlySet<string> = new Set(),
 ): boolean {
 	if (seen.has(useCase.name)) return false;
 	const { spec } = useCase;
 	const within = new Set([...seen, useCase.name]);
 	const dependencies = isObject(spec.dependencies) ? spec.dependencies : {};
-	const steps = everyStepOf(spec.implementation).map(({ step }) => step);
+	const placed = everyStepOf(spec.implementation);
+	const steps = placed.map(({ step }) => step);
+	const guards = placed
+		.filter((held) => isGuard(held, placed, at))
+		.map(({ step }) => step);
 	const ofRow = new Set(row);
 	const ofCaller = new Set([...callerInputs].map((name) => `$input.${name}`));
 	const isRow = (reference: string) =>
@@ -120,7 +161,7 @@ export function comparesCaller(
 	};
 
 	// What each name holds, until nothing changes: a step may tie an earlier one.
-	const checks = steps.flatMap(checksOf);
+	const checks = guards.flatMap(checksOf);
 	for (let size = -1; size !== ofRow.size + ofCaller.size; ) {
 		size = ofRow.size + ofCaller.size;
 		for (const step of steps) {
@@ -156,7 +197,7 @@ export function comparesCaller(
 						reference.startsWith("$context."),
 					)),
 		) ||
-		steps.some((step) => {
+		guards.some((step) => {
 			// `holds` asks for a scope of the caller.
 			if (step.ensure === "holds") return true;
 			if (step.run !== undefined) return both(step.args);

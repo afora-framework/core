@@ -30,6 +30,7 @@ import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
 import { isEntity } from "../entity/entity";
 import { type EntityEvent, eventMark, returnEvents } from "../entity/event";
 import { keepEventStates } from "../entity/event-state";
+import { recordsSnapshot } from "../entity/snapshot";
 import {
 	type AnyEnvironment,
 	type EnvironmentValue,
@@ -146,7 +147,7 @@ import {
 	StepsEngineKey,
 	stepsEngineOf,
 } from "./steps/engine";
-import { setStepHost } from "./steps/host";
+import { type StepEnding, setStepHost } from "./steps/host";
 import { freezeData } from "./steps/references";
 import { executeSteps } from "./steps/run";
 import type { CheckedSteps } from "./steps/types/check.interface";
@@ -636,35 +637,44 @@ function markWritten(state: ExecutionState): void {
 	if (providers !== undefined && providers.size > 0) written.add(providers);
 }
 
+/** Why what `what` does cannot be undone in the transaction of the call, if so. */
+function nestingRefusalOf(
+	state: ExecutionState,
+	what: "retry" | "try",
+): string | undefined {
+	const [provider] = state.scope?.providers.values() ?? [];
+	return provider === undefined || typeof provider.transaction === "function"
+		? undefined
+		: `${what} in a transaction needs a provider that runs a transaction inside another.`;
+}
+
 /** Why no step of the call may run again, if so (see `StepHost.retryRefusal`). */
 function retryRefusalOf(state: ExecutionState): string | undefined {
 	const providers = state.scope?.providers;
-	const [provider] = providers?.values() ?? [];
-	if (providers === undefined || provider === undefined) return undefined;
-	if (written.has(providers)) {
-		return "a step with retry cannot run in a transaction after a write: put it before the writes, or run the use case in a command without a transaction.";
-	}
-	return typeof provider.transaction === "function"
-		? undefined
-		: "retry in a transaction needs a provider that runs a transaction inside another.";
+	return providers !== undefined && written.has(providers)
+		? "a step with retry cannot run in a transaction after a write: put it before the writes, or run the use case in a command without a transaction."
+		: nestingRefusalOf(state, "retry");
 }
 
 /**
  * Runs one attempt of a step (see `StepHost.attempt`). In a transaction it has
  * one of its own, a savepoint in SQL: a statement that fails on Postgres
  * aborts the transaction it is in, and the next attempt would fail with it.
- * The events queued before the attempt go back to their entities.
+ * The events queued before the attempt go back to their entities, and in a
+ * transaction what is reached from `held` is as it was, as its rows are.
  */
 async function attemptIn<Result>(
 	state: ExecutionState,
 	run: () => Promise<Result>,
+	held: () => readonly unknown[],
 ): Promise<Result> {
 	const { scope, childScope } = state;
 	const collected = state.events.length;
 	const mark = eventMark();
-	const [held] = scope?.providers ?? [];
+	const [only] = scope?.providers ?? [];
+	let putBack: (() => void) | undefined;
 	try {
-		const [declared, provider] = held ?? [];
+		const [declared, provider] = only ?? [];
 		if (
 			scope === undefined ||
 			declared === undefined ||
@@ -672,7 +682,10 @@ async function attemptIn<Result>(
 		) {
 			return await run();
 		}
+		putBack = recordsSnapshot(held());
 		const providers = new Map(scope.providers);
+		// A `try` may come after a write, which the steps in it come after too.
+		if (written.has(scope.providers)) written.add(providers);
 		const result = await provider.transaction(async (nested) => {
 			providers.set(declared, nested);
 			state.scope = { ...scope, providers };
@@ -688,6 +701,7 @@ async function attemptIn<Result>(
 		return result;
 	} catch (error) {
 		returnEvents(state.events.splice(collected), mark);
+		putBack?.();
 		throw error;
 	}
 }
@@ -945,15 +959,15 @@ function untrace(state: ExecutionState): void {
 /**
  * Runs a step in a span of its own, a child of the span of its use case or of
  * the step it is nested in, and the parent of what it calls meanwhile: the
- * steps of a call run one at a time. `skipped` says whether what it gave means
- * that it did nothing.
+ * steps of a call run one at a time. `ending` says what the span tells of what
+ * it gave.
  */
 async function tracedStep<Result>(
 	state: ExecutionState,
 	name: string,
 	attributes: TraceAttributes,
 	run: () => Promise<Result>,
-	skipped: (result: Result) => boolean,
+	ending: (result: Result) => StepEnding,
 ): Promise<Result> {
 	const { tracer, span: parent, childScope } = state;
 	const span =
@@ -965,8 +979,14 @@ async function tracedStep<Result>(
 	if (childScope) state.childScope = { ...childScope, span };
 	try {
 		const result = await runInSpan(tracer, span, run);
-		if (skipped(result)) skipSpan(span);
-		else endSpan(span);
+		const { skipped, handled } = ending(result);
+		if (skipped) skipSpan(span);
+		else {
+			endSpan(
+				span,
+				handled === undefined ? undefined : { "afora.step.handled": handled },
+			);
+		}
 		return result;
 	} catch (error) {
 		failSpan(span, error, ExceptionLayers.UseCase);
@@ -1757,8 +1777,11 @@ export abstract class AbstractUseCase<
 						delivery: state.scope?.delivery,
 						enqueue: (name, value, options) =>
 							enqueueJob(state, source, name, value, options),
-						attempt: (run) => attemptIn(state, run),
+						attempt: (run, held) => attemptIn(state, run, held),
 						retryRefusal: () => retryRefusalOf(state),
+						guarded: (run, held) =>
+							state.scope?.providers.size ? attemptIn(state, run, held) : run(),
+						tryRefusal: () => nestingRefusalOf(state, "try"),
 						trace:
 							span === undefined
 								? undefined
