@@ -5,6 +5,7 @@
  * gives is never changed, and a spec valid without derivation gets nothing.
  */
 
+import { repositoriesOfAuth } from "./api-key";
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { LINK_ACTIONS } from "./email-link";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
@@ -354,11 +355,12 @@ function usesIn(scope: Scope): Uses {
 			}
 		}
 	}
-	// `auth.check` of a sink reads the entity of each token.
+	// `auth.check` of a sink reads the entity of each token, and `auth.apiKey` each key.
 	for (const output of declsOf(scope, "output").filter(isOwn)) {
 		for (const { auth, path } of authsOf(output)) {
-			if (!isObject(auth) || !isObject(auth.check)) continue;
-			uses.add(auth.check.repository, "findById", [...path, "check"]);
+			for (const { option, repository } of repositoriesOfAuth(auth)) {
+				uses.add(repository, "findById", [...path, option]);
+			}
 		}
 	}
 	return uses;
@@ -393,7 +395,7 @@ export function whyNoActions(name: string, scope: Scope): string {
 
 /**
  * `actions`: what the standard use cases, the steps, the repositories that
- * relate to it and the `auth.check` of a sink use. A repository code is
+ * relate to it and the `auth` of a sink use. A repository code is
  * given, or nothing uses, is left for the author: `whyNoActions` says why.
  */
 function deriveActions(draft: Draft): void {

@@ -29,6 +29,7 @@ import {
 	checkFile,
 	checkMoney,
 	type Field,
+	isScalarField,
 	parseFields,
 	targetOf,
 } from "./model";
@@ -1161,25 +1162,6 @@ function checkIndexes(
 		}
 		seen.set(signature, name);
 	}
-}
-
-/** Whether `field` holds one scalar: not a list, an inline object, a variant, or a blueprint, record or entity. */
-function isScalarField(field: Field, scope: Scope): boolean {
-	if (
-		field.list ||
-		field.kind === "inline" ||
-		field.kind === "variant" ||
-		(field.kind === "money" && typeof field.currency !== "string")
-	)
-		return false;
-	if (field.kind !== "type" || !/^[A-Z]/.test(field.type)) return true;
-	const decl = scope.decls.get(field.type);
-	return (
-		decl === undefined ||
-		(decl.kind !== "blueprint" &&
-			decl.kind !== "record" &&
-			decl.kind !== "entity")
-	);
 }
 
 function checkRepository(

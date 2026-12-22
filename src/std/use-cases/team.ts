@@ -368,8 +368,7 @@ const accountField = (team: AnyTeam): BlueprintField =>
 export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
 	"teamCreate",
 	{
-		description:
-			"Builds the entity of a team from the input, as create, and makes who calls its first owner. Experimental.",
+		description: "Makes a team, and its caller the first owner. Experimental.",
 		requires: { actions: ["create", "findById"] },
 		compile: (target, options) => {
 			// Those of `create`, but `owner`: who owns is a member with that role.
@@ -451,8 +450,7 @@ export const teamCreate = useCasePluginOf<"teamCreate", TeamCreateMaker>(
 
 /** Gives a member of a team another role. */
 export const teamRole = useCasePluginOf<"teamRole", TeamRoleMaker>("teamRole", {
-	description:
-		"Gives a member of the team of the call another role, none with a scope the caller lacks, and keeps an owner. Experimental.",
+	description: "Gives a member of the team another role. Experimental.",
 	requires: { actions: ["findById"] },
 	compile: (target, options) =>
 		memberCompilation(
@@ -505,7 +503,7 @@ export const teamRemove = useCasePluginOf<"teamRemove", TeamRemoveMaker>(
 	"teamRemove",
 	{
 		description:
-			"Removes a member of the team of the call, none with a scope the caller lacks, or lets the caller leave, and keeps an owner. Experimental.",
+			"Removes a member of the team, or the caller who leaves. Experimental.",
 		requires: { actions: ["findById"] },
 		compile: (target, options) =>
 			memberCompilation(

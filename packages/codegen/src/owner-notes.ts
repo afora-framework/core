@@ -12,7 +12,11 @@ import { isGeneric, isImported } from "./use-case";
 type Json = Record<string, unknown>;
 
 /** The standard use cases that make the entity: they take its owner, not its id. */
-const MAKING: ReadonlySet<unknown> = new Set(["create", "register"]);
+const MAKING: ReadonlySet<unknown> = new Set([
+	"create",
+	"register",
+	"apiKeyCreate",
+]);
 
 /** Who owns an entity: the key that says it, and the `owner` option that names the caller. */
 interface Owner {

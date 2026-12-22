@@ -511,6 +511,14 @@ function livesOf(name: string, { generic, options }: Json): [string, number][] {
 	if (generic === "emailLinkStart") {
 		return life("a link", given.expiresIn ?? DEFAULT_LIFE);
 	}
+	if (generic === "apiKeyCreate") {
+		// With no `maxLife` a key may have no end: longer than any.
+		const { maxLife } = given;
+		return life(
+			"an API key",
+			maxLife === undefined ? Number.POSITIVE_INFINITY : secondsOf(maxLife),
+		);
+	}
 	const { token } = given;
 	if (!["login", "refresh", "emailLinkFinish"].includes(String(generic))) {
 		return [];
@@ -834,6 +842,7 @@ function readable(spec: CheckedGuarantees): Held {
 /** The lives of `held` that `other` does not have, those it has longer or, with `any`, another. */
 const livesBeyond = (held: Held, other: Held, any: boolean): string[] =>
 	[...held.lives].flatMap(([what, life]) => {
+		if (life === Number.POSITIVE_INFINITY) return [];
 		const theirs = other.lives.get(what);
 		return (theirs === undefined ? any : any ? theirs !== life : theirs > life)
 			? [`${what} of ${life} s at most`]

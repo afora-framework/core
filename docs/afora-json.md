@@ -68,7 +68,7 @@ What the declarations already say does not have to be written again. `check`, `g
 | Left out | Derived from | In the example |
 | --- | --- | --- |
 | `relations` of a repository | The entities its entity holds, when each has exactly one repository | `Posts`: `["Authors"]` |
-| `actions` of a repository | The standard use cases and the steps that use it, the repositories that name it in `relations` or `parents`, and the `auth.check` of a sink | `Authors`: `["findById", "create"]`; `Posts`: `["findById"]` |
+| `actions` of a repository | The standard use cases and the steps that use it, the repositories that name it in `relations` or `parents`, and the `auth.check` and `auth.apiKey` of a sink | `Authors`: `["findById", "create"]`; `Posts`: `["findById"]` |
 | A dependency on a service | The `service` steps that name it, when `dependencies` has no such name | None |
 | `commands` of an output | The use cases of the spec that no command holds, grouped by entity | `AuthorCommands.addAuthor`, `PostCommands.getPost` |
 | `transaction` of a command derived this way | A use case that checks a value it read and then writes, itself or through a `call`, on one provider known to isolate | None needed |
@@ -722,7 +722,7 @@ The scopes are then the ones the caller holds in that tenant or everywhere ([Acc
 - A use case that depends on the repository, on one that lists it in `relations`, or on a use case that does, declares the context key as a required one: else `missing_scope_context`.
 - A [standard use case](#standard-use-cases) adds the context key itself and never takes the key of the scope as input: naming it in `omit`, `values` or `computed` of `create` and `register`, or in `where` of `list`, is `invalid_generic_option`. An `owner` on the key of the scope with another context key is one too. `update` leaves it out of what it changes, and `restore` needs the action `exists`.
 - Deleting the parent of a scoped repository reads its children in the tenant of the call. When the parent has no scope of the same context key, the standard `delete` is `missing_scope_context`: write it with steps, with the key in its `context`. A child whose scope key holds the id of the parent needs none, as the parent is the tenant.
-- `auth.check` of a sink reads before the call has a tenant, so its `repository` cannot have a scope (`invalid_stage_options`): name one of the same entity without it.
+- `auth.check` and `auth.apiKey` of a sink read before the call has a tenant, so their `repository` cannot have a scope (`invalid_stage_options`): name one of the same entity without it. When a scoped repository makes the API keys, `auth.apiKey` also needs `tenant`, the scope key.
 - The provider must keep tenants apart (`capabilities.scopes`), as `inMemory` and those of `@afora/drizzle` and `@afora/dynamodb` do. A spec does not say what a provider can do, so one that does not is refused when the application is declared, or when it starts for a provider made on start. With a provider whose tables are generated, the table gets the key of the scope (`drizzleTableOf(Page, { scope: "siteId" })`). What holds the provider by its own reference, such as a service written by hand, reaches the rows of every tenant.
 
 It is generated as `scope` of `repositoryOf`, given by `describe()` and extracted back. The [tenant recipe](recipes/tenant-uniqueness.md) shows a whole example.

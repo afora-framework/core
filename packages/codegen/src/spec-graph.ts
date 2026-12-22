@@ -5,6 +5,7 @@
  * API.
  */
 
+import { repositoriesOfAuth } from "./api-key";
 import { catalog } from "./catalog";
 import { completeSpec } from "./complete";
 import { isEmailLink } from "./email-link";
@@ -353,8 +354,7 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 				(stage) => {
 					const options = isObject(stage) ? stage.options : undefined;
 					const auth = isObject(options) ? options.auth : undefined;
-					const check = isObject(auth) ? auth.check : undefined;
-					return isObject(check) ? strings(check.repository) : [];
+					return repositoriesOfAuth(auth).map(({ repository }) => repository);
 				},
 			);
 			return [

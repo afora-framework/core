@@ -3,6 +3,7 @@
  * `register` or `teamCreate` chooses: those its input takes, and those the entity derives
  * from them. The rules are those the core holds at declaration.
  */
+import { keysOfApiKey } from "./api-key";
 import { identityKeysOf } from "./catalog";
 import { fieldsOfDecl } from "./graph";
 import { deriveOf } from "./record-derive";
@@ -19,9 +20,11 @@ const stringsOf = (value: unknown): string[] =>
 const optionsOf = ({ options }: Json): Json =>
 	isObject(options) ? options : {};
 
-/** Whether the use case makes an entity from its input. */
+/** Whether the standard use case makes an entity from its input. */
 export const makesEntity = ({ generic }: Json): boolean =>
-	generic === "create" || generic === "register" || generic === "teamCreate";
+	["create", "register", "apiKeyCreate", "teamCreate"].includes(
+		String(generic),
+	);
 
 /** The keys the options of a `create` or a `register` keep out of its input. */
 export function keptOut(spec: Json): string[] {
@@ -50,6 +53,7 @@ export function derivedFromInput(
 	const { omit, computed, values, owner } = optionsOf(spec);
 	const held = scope.decls.get(String(spec.repository))?.spec.scope;
 	const set = new Set<unknown>([
+		...keysOfApiKey(spec),
 		...stringsOf(computed),
 		...(isObject(values) ? Object.keys(values) : []),
 		...(isObject(owner) ? [owner.key ?? "ownerId"] : []),

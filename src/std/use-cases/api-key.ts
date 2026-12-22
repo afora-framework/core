@@ -103,7 +103,7 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 	"apiKeyCreate",
 	{
 		description:
-			"Makes an API key with scopes its caller holds, stores its digest and answers the key once. Experimental.",
+			"Makes an API key with scopes its caller holds, answered once. Experimental.",
 		requires: { actions: ["create"], plugins: ["apiKey"] },
 		compile: (target, options) => {
 			checkOptions(target, options, [
@@ -289,8 +289,7 @@ interface KeysRepository {
 export const apiKeyRevoke = useCasePluginOf<"apiKeyRevoke", ApiKeyRevokeMaker>(
 	"apiKeyRevoke",
 	{
-		description:
-			"Revokes an API key, which stops on the next request; a key revoked before keeps its date. Experimental.",
+		description: "Revokes an API key. Experimental.",
 		requires: { actions: ["findById", "update"], plugins: ["apiKey"] },
 		compile: (target, options) => {
 			checkOptions(target, options, ["as", "owner"]);

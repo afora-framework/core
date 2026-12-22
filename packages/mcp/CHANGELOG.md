@@ -13,6 +13,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - `afora_project` and `afora_spec_validate` give the note `owner_not_declared`, for an operation that may lack an owner. The receipt gives it too, unless it already says that the operation has no `owner` beside others that do (#271).
 - The `guarantees` of a change to a spec have the rows a use case holds (`"lock": true` of a `find` step), so removing one is told as lost (#606).
 - The `guarantees` of a change have the `attempts` of `login` and `emailLinkStart`: taking them out, a larger `max` or a shorter `window` is a loss (#272). So do the `limits` of a use case (#276).
+- The `guarantees` have how long an API key may live (`maxLife` of `apiKeyCreate`): a longer one, or none, is a loss. `afora_project` says whether an output reads tokens, API keys or either (#642).
 - The operations of `afora_project` have their `limits` (#276).
 - A tool refused by a limit answers a problem of status 429, with `code` and `retryAfter` (#272).
 - `view` is a kind of declaration of `afora_spec_upsert`, `afora_spec_remove` and `afora_schema`, and `afora_project` lists the `views` with their keys (#354).
