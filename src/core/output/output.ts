@@ -8,7 +8,7 @@ import {
 	resolveTracer,
 	traced,
 } from "../tracing/tracing";
-import { isVersionedUseCase } from "../use-case/plugin";
+import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { respondedWith } from "../use-case/response";
 import {
 	CallerSpanKey,
@@ -284,6 +284,7 @@ function operationsOfCommand(
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
+			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
 			meta: Object.freeze({}),
 			invoke: tracedInvoke(
 				output,

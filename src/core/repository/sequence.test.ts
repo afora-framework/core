@@ -27,6 +27,8 @@ import {
 	variantOf,
 } from "../../index";
 import { factoryOf } from "../../testing/index";
+import { filePathOf } from "../blueprint/files";
+import { assertOwnSequences } from "../entity/sequence";
 
 class Deploy extends entityOf(
 	blueprintOf((ctx) => ({
@@ -330,6 +332,79 @@ describe("sequences", () => {
 		expect(await bill("two", "x")).toEqual([1, 1]);
 	});
 
+	test("two repositories that would count apart are refused by the application (#353)", async () => {
+		const declare = (
+			per: "tenantId" | "teamId" | undefined,
+			scopes: readonly (string | undefined)[],
+			{ apart = false, actions = ["create"] } = {},
+		) => {
+			class Invoice extends entityOf(
+				blueprintOf((ctx) => ({
+					tenantId: ctx.string,
+					teamId: ctx.string,
+					number: ctx.sequence(per === undefined ? {} : { per }),
+				})),
+				{ name: "Invoice" },
+			) {}
+			const shared = inMemoryProvider();
+			const [One, Two] = scopes.map((key, index) =>
+				repositoryOf({
+					entity: Invoice,
+					actions: index === 0 ? ["create"] : actions,
+					provider: apart ? inMemoryProvider() : shared,
+					...(key === undefined ? {} : { scope: { key, context: key } }),
+				} as never),
+			);
+			const parts = { entities: { Invoice }, commands: {} };
+			return {
+				together: () =>
+					applicationOf({
+						...parts,
+						name: "app",
+						repositories: { One, Two },
+					} as never),
+				inherited: () =>
+					applicationOf({
+						...parts,
+						name: "app",
+						extends: [
+							applicationOf({
+								...parts,
+								name: "base",
+								repositories: { One },
+							} as never),
+						],
+						repositories: { Two },
+					} as never),
+			};
+		};
+		for (const { together, inherited } of [
+			declare(undefined, ["tenantId", undefined]),
+			declare(undefined, [undefined, "tenantId"]),
+			declare("teamId", ["tenantId", undefined]),
+			declare(undefined, ["tenantId", "teamId"]),
+			declare("tenantId", ["tenantId", "teamId"]),
+		]) {
+			for (const make of [together, inherited]) {
+				const error = (await failure(make)) as InstanceType<
+					typeof InvalidRepositoryDeclaration
+				>;
+				expect(error).toBeInstanceOf(InvalidRepositoryDeclaration);
+				expect(JSON.stringify(error.details)).toContain("apart");
+			}
+		}
+		for (const { together, inherited } of [
+			declare("tenantId", ["tenantId", undefined]),
+			declare(undefined, ["tenantId", "tenantId"]),
+			declare(undefined, [undefined, undefined]),
+			declare(undefined, ["tenantId", undefined], { apart: true }),
+			declare(undefined, ["tenantId", undefined], { actions: ["findMany"] }),
+		]) {
+			expect(together).not.toThrow();
+			expect(inherited).not.toThrow();
+		}
+	});
+
 	test("counts by the id of an entity, next to a Serial id (#353)", async () => {
 		class Project extends entityOf(
 			blueprintOf((ctx) => ({ name: ctx.string })),
@@ -524,6 +599,31 @@ describe("sequences", () => {
 		).toThrow(InvalidSequence);
 		// Another entity is stored apart, with its own number.
 		expect(holding(Numbered)).not.toThrow();
+	});
+
+	test("a blueprint held in many places is read once (#353)", () => {
+		let reads = 0;
+		const Leaf = blueprintOf((ctx) => ({ title: ctx.string }));
+		const { properties } = Leaf;
+		const counted = new Proxy(Leaf, {
+			get(target, key) {
+				if (key === "properties") reads += 1;
+				return key === "properties" ? properties : Reflect.get(target, key);
+			},
+		});
+		let Tree: typeof Leaf = counted;
+		for (let depth = 0; depth < 10; depth++) {
+			const Held = Tree;
+			Tree = blueprintOf(() => ({
+				one: Held,
+				two: listOf(Held),
+				three: variantOf("kind", { a: Held }),
+			})) as never;
+		}
+		reads = 0;
+		assertOwnSequences("Tree", Tree.properties, undefined);
+		filePathOf(Tree.properties);
+		expect(reads).toBe(2);
 	});
 
 	test("the standard create and update take no number (#353)", async () => {

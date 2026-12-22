@@ -117,6 +117,9 @@ describe("recentTracer", () => {
 		const tracer = recentTracer();
 		tracer.startSpan("a\n\u001b[31mb", {}, undefined);
 		expect(String(tracer.requests[0])).toBe("a??[31mb  running");
+		// Right to left, zero width, and the separators of lines and paragraphs.
+		tracer.startSpan("a\u202eb\u200bc\u2028d\u2029e", {}, undefined);
+		expect(String(tracer.requests[1])).toBe("a?b?c?d?e  running");
 	});
 
 	test("a limit out of its bounds is refused (#490)", () => {
@@ -129,6 +132,39 @@ describe("recentTracer", () => {
 			expect(() => recentTracer(options)).toThrow(InvalidTraceDeclaration);
 		}
 	});
+
+	test("afora dev --trace prints a job under its delivery (#490)", async () => {
+		const script = `
+			import { applicationOf, blueprintOf, inMemoryProvider, useCaseOf } from "./src/index.ts";
+			import { deliveriesOf, Delivery } from "./src/experimental.ts";
+			const Empty = blueprintOf(() => ({}));
+			class Ping extends useCaseOf({ name: "Ping", blueprint: Empty, response: Empty }) {
+				async execute() { return {}; }
+			}
+			const Deliveries = deliveriesOf();
+			const App = applicationOf({
+				name: "blog",
+				provider: inMemoryProvider(),
+				entities: { Delivery },
+				repositories: { Deliveries },
+				useCases: { Ping },
+				delivery: { repository: Deliveries },
+				jobs: { ping: { run: Ping } },
+			});
+			await App.jobs.ping.enqueue({});
+			await App.deliveries.drain();
+		`;
+		const child = Bun.spawn([process.execPath, "-e", script], {
+			cwd: new URL("../../..", import.meta.url).pathname,
+			env: { ...process.env, NODE_ENV: "development", AFORA_DEV_TRACE: "1" },
+			stdout: "ignore",
+			stderr: "pipe",
+		});
+		const printed = (await new Response(child.stderr).text()).trim();
+		expect(printed.replace(/ +\d+ms/g, "")).toBe(
+			"delivery job ping  ok\n└─ use-case Ping   ok",
+		);
+	}, 30_000);
 
 	test("afora dev --trace prints each request, and nothing in production (#490)", async () => {
 		const script = `

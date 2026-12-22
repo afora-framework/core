@@ -898,6 +898,7 @@ async function applyPolicy(
 		await deliveriesIn(
 			boundDeliveries(command) as DeliveryRepository,
 			undefined,
+			call.span,
 		).write(late);
 	} catch (cause) {
 		failure = { cause };

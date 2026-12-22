@@ -34,9 +34,13 @@ export const aforaSpecWriteTool: ToolDefinition = {
 		const spec = asSpec(args.spec);
 		// A file that cannot be read is replaced, with nothing to compare.
 		const before = await readSpec(project, file).catch(() => undefined);
-		const saved = await saveIfValid(project, file, spec, {
-			action: "replaced",
-		});
+		const saved = await saveIfValid(
+			project,
+			file,
+			spec,
+			{ action: "replaced" },
+			{ before },
+		);
 		const hint = saved.written
 			? wholeWriteHint(before, spec, file.isRoot ? undefined : file.path)
 			: undefined;

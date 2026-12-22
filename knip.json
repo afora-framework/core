@@ -88,6 +88,7 @@
 				"src/cli.ts",
 				"src/bin.ts",
 				"src/extract-child.ts",
+				"src/probe-child.ts",
 				"src/experimental.ts",
 				"src/testing.ts",
 				"tests/**/*.test.ts",

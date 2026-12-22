@@ -2110,6 +2110,22 @@ export function providerContract(
 				]).toEqual([1, 2, 1, 3]);
 			});
 
+			sequenced(
+				"counted per the key of a scope, repositories with it and without share the numbers",
+				async () => {
+					const { plain, scoped, insert } = await numbered();
+					const sequences = { number: { per: "tenantId" } };
+					const all = { ...plain, sequences };
+					const one = { ...scoped("one"), sequences };
+					expect([
+						await insert({}, one),
+						await insert({}, all),
+						await insert({}, one),
+						await insert({ tenantId: "two" }, all),
+					]).toEqual([1, 2, 3, 1]);
+				},
+			);
+
 			sequenced("the number of a removed row is not given again", async () => {
 				const { provider, plain, insert } = await numbered();
 				await insert();

@@ -114,6 +114,33 @@ describe("afora_catalog with about", () => {
 		expect(none.data).toContain("lists the names");
 	});
 
+	test("an action of a key, and a name that is taken, are found; an error points to name (#468)", async () => {
+		for (const about of ["findByEmail", "repositoryActions.findByEmail"]) {
+			const { data } = await call({ about });
+			expect(data).toMatchObject({
+				about: "findBy<Key>",
+				section: "repositoryActions",
+			});
+		}
+		expect((await call({ about: "findManyByAuthorId" })).data.about).toBe(
+			"findManyBy<Key>",
+		);
+		for (const about of ["reservedRecordKeys.set", "set"]) {
+			const { isError, data } = await call({ about });
+			expect(isError).toBe(false);
+			expect(data).toMatchObject({
+				about: "set",
+				section: "reservedRecordKeys",
+			});
+			expect(data.note).toContain("taken");
+		}
+		for (const about of ["emial", "zzzzzz"]) {
+			const { isError, data } = await call({ about });
+			expect(isError).toBe(true);
+			expect(data).toContain("afora_catalog({ name })");
+		}
+	});
+
 	test("goes alone, and must be a name (#475)", async () => {
 		for (const args of [
 			{ about: "email", section: "properties" },

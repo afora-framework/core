@@ -32,7 +32,7 @@ export interface CardNode extends GraphNode {
 export type AnyNode = CatalogNode | CardNode | SpecNode;
 
 /** The sections that only say which names are taken: nothing to read one by one. */
-const TAKEN: ReadonlySet<string> = new Set([
+export const TAKEN: ReadonlySet<string> = new Set([
 	"reservedRecordKeys",
 	"reservedEntityKeys",
 	"reservedDeclarationNames",

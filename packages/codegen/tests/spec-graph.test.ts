@@ -302,6 +302,16 @@ describe("specGraphOf", () => {
 	});
 });
 
+test("a spec nested deeper than the stack gives an empty graph, and validateSpec an issue (#468)", () => {
+	let field: unknown = "text";
+	for (let level = 0; level < 10_000; level++) field = { fields: { a: field } };
+	const spec = { version: 1, blueprints: { B: { fields: { a: field } } } };
+	expect(specGraphOf(spec).size).toBe(0);
+	expect(validateSpec(spec).map(({ code }) => code)).toEqual([
+		"internal_error",
+	]);
+});
+
 describe("sliceOf", () => {
 	test("a slice of any node, put back into an empty spec with its references, validates (#475)", () => {
 		for (const { path, spec, extended } of samples) {

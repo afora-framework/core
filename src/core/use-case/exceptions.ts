@@ -101,6 +101,19 @@ export const UseCaseInvalidCredentials = exceptionOf({
 });
 
 /**
+ * The mail service failed to send a sign-in link (`emailLinkSend`), and the
+ * job tries again. `details.failure` is the name of its error, and its code
+ * when that is a number: the message may quote the email, which has the token
+ * of the link, so it is left out, and so is the cause.
+ */
+export const EmailLinkNotSent = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "EmailLinkNotSent",
+	message: ({ failure }: { readonly failure: string }) =>
+		`The mail service did not send the sign-in link: ${failure}.`,
+});
+
+/**
  * The `replace` of a call (`UseCase.run`, `app.run`, `command.run` or
  * `command.execute`) names declarations that no use case it runs declares,
  * past those it replaces: a renamed or removed dependency is not silently
