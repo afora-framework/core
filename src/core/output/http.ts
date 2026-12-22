@@ -1,3 +1,4 @@
+import { apiKeyOriginOf } from "../auth/api-key";
 import {
 	isTenantsClaim,
 	jwtOf,
@@ -23,6 +24,13 @@ import { CallerSpanKey } from "../use-case/scope";
 import { takeStatus } from "../use-case/status";
 import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
+import {
+	apiKeyAuthenticatorOf,
+	apiKeyOptionIssue,
+	namedRepository,
+	schemesOfAuth,
+	withAlternatives,
+} from "./api-key-auth";
 import { coerceTextValues } from "./coerce";
 import { contractsDocumentFrom, DEFAULT_CONTRACTS_PATH } from "./contracts";
 import { etagKeyOf, etagOf, ifMatchOf } from "./etag";
@@ -104,6 +112,11 @@ export const HTTP_OPTION_KEYS = [
 	"webhooks",
 ] as const;
 
+/** The options of `auth` that say who calls, at least one of which is there. */
+const AUTHENTICATES = ["jwt", "apiKey"];
+/** Every option of `auth`: the others apply to who was authenticated. */
+const AUTH_KEYS = [...AUTHENTICATES, "check"];
+
 /**
  * Why the {@link HttpOptions} are not valid, naming them `where.<option>`;
  * `undefined` when they are. Other keys of `options` are not looked at.
@@ -163,10 +176,17 @@ export function httpOptionsIssue(
 	if (auth !== undefined) {
 		if (
 			!isObject(auth) ||
-			!Object.hasOwn(auth, "jwt") ||
-			Object.keys(auth).some((key) => key !== "jwt" && key !== "check")
+			AUTHENTICATES.every((key) => auth[key] === undefined) ||
+			Object.keys(auth).some((key) => !AUTH_KEYS.includes(key))
 		) {
-			return `Expected ${where}.auth to be { jwt: { secret, ... }, check?: { repository, versionFrom } }.`;
+			return `Expected ${where}.auth to be { jwt: { secret, ... }, check?: { repository, versionFrom }, apiKey?: { repository, header?, tenant? } }, with jwt, apiKey or both.`;
+		}
+		if (auth.apiKey !== undefined) {
+			const bad = apiKeyOptionIssue(auth.apiKey, `${where}.auth.apiKey`);
+			if (bad) return bad;
+		}
+		if (auth.check !== undefined && auth.jwt === undefined) {
+			return `${where}.auth.check checks the tokens of ${where}.auth.jwt, which is not there.`;
 		}
 		if (auth.check !== undefined) {
 			const { check } = auth;
@@ -183,14 +203,17 @@ export function httpOptionsIssue(
 				return `Expected ${where}.auth.check to be { repository, versionFrom }: the name of the repository of the entity the tokens are for, and the key of its token version.`;
 			}
 		}
-		const bad = jwtOptionsIssue(
-			auth.jwt,
-			`${where}.auth.jwt`,
-			["header", "cookie", "tenants"],
-			true,
-		);
+		const bad =
+			auth.jwt === undefined
+				? undefined
+				: jwtOptionsIssue(
+						auth.jwt,
+						`${where}.auth.jwt`,
+						["header", "cookie", "tenants"],
+						true,
+					);
 		if (bad) return bad;
-		const { header, cookie, tenants } = auth.jwt as Obj;
+		const { header, cookie, tenants } = (auth.jwt ?? {}) as Obj;
 		if (tenants !== undefined && !isTenantsClaim(tenants)) {
 			return `Expected ${where}.auth.jwt.tenants to be the name of a claim that is not registered.`;
 		}
@@ -369,12 +392,7 @@ function tokenCheckOf(
 	const check = options.auth?.check;
 	if (check === undefined) return undefined;
 	const { repository: name, versionFrom } = check;
-	const among = (repositories?: Readonly<Record<string, unknown>>) =>
-		repositories !== undefined && Object.hasOwn(repositories, name)
-			? repositories[name]
-			: undefined;
-	const repository = (among(settings.repositories) ??
-		among(context.repositories)) as
+	const repository = namedRepository(name, context, settings) as
 		| { readonly findById?: (id: unknown) => Promise<unknown> }
 		| undefined;
 	if (typeof repository?.findById !== "function") {
@@ -477,13 +495,21 @@ export function compileRoutes(
 	const { output } = context;
 	// The hook of the sink, else the token the options describe.
 	let authenticator = settings.authenticator;
-	if (!authenticator && options.auth) {
+	if (!authenticator && options.auth?.jwt) {
 		const { header, cookie, tenants, ...jwt } = options.auth.jwt;
 		authenticator = jwtOf(jwt).authenticator({
 			...(header === undefined ? {} : { header }),
 			...(cookie === undefined ? {} : { cookie }),
 			...(tenants === undefined ? {} : { tenants }),
 		});
+	}
+	if (!settings.authenticator && options.auth?.apiKey) {
+		authenticator = apiKeyAuthenticatorOf(
+			options.auth.apiKey,
+			authenticator,
+			context,
+			settings,
+		);
 	}
 	const checkToken = tokenCheckOf(options, context, settings);
 	const routes = operationRoutes(operations, options, source);
@@ -696,8 +722,11 @@ export function compileRoutes(
 						operation,
 						native: request.native,
 					});
-					// auth.check: the entity of the token, read on each request.
-					if (principal && checkToken) await checkToken(principal);
+					// auth.check: the entity of the token, read on each request. An
+					// API key was read as it is now.
+					if (principal && checkToken && !apiKeyOriginOf(principal)) {
+						await checkToken(principal);
+					}
 				}
 
 				let input: unknown;
@@ -975,29 +1004,22 @@ export function compileRoutes(
 		for (const key of ROUTE_OPTION_KEYS) {
 			if (options[key] !== undefined) routing[key] = options[key];
 		}
-		// The token of `auth` is the scheme of the document, unless it declares its own.
-		if (options.auth && routing.security === undefined) {
-			const { header, cookie } = options.auth.jwt;
-			routing.security = {
-				schemes:
-					cookie !== undefined && header === undefined
-						? { session: { type: "apiKey", in: "cookie", name: cookie } }
-						: header !== undefined && header.toLowerCase() !== "authorization"
-							? { token: { type: "apiKey", in: "header", name: header } }
-							: {
-									bearer: {
-										type: "http",
-										scheme: "bearer",
-										bearerFormat: "JWT",
-									},
-								},
-			};
+		// What `auth` takes is in the document, unless it declares its own schemes.
+		const schemes =
+			options.auth && routing.security === undefined
+				? schemesOfAuth(options.auth)
+				: {};
+		const [first] = Object.keys(schemes);
+		if (first !== undefined) {
+			routing.security = { schemes: { [first]: schemes[first] } };
 		}
-		const document = openapi({
+		const built = openapi({
 			info,
 			...(servers ? { servers } : {}),
 			...(routing as RouteOptions),
 		}).build(operations, context);
+		const document =
+			first === undefined ? built : withAlternatives(built, first, schemes);
 		const served =
 			Object.keys(webhooks).length > 0
 				? withWebhooks(document, webhooks, routes)

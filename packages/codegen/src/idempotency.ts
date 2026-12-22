@@ -18,7 +18,7 @@ const MAX_DAYS = 36_500;
 
 const KEYS = ["provider", "retention"];
 
-/** The standard use cases that answer tokens, or take a password or a token. */
+/** The standard use cases that answer tokens or a key, or take a password or a token. */
 const CREDENTIALS: ReadonlySet<unknown> = new Set([
 	"register",
 	"login",
@@ -28,6 +28,7 @@ const CREDENTIALS: ReadonlySet<unknown> = new Set([
 	"emailLinkStart",
 	"emailLinkSend",
 	"emailLinkFinish",
+	"apiKeyCreate",
 ]);
 
 /** The labels of the extended specs that declare `idempotency`, at any depth, each once. */
