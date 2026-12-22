@@ -7,11 +7,11 @@
 
 ### Fixed
 
-- `migrate` follows the `casing` of the database for the columns of added, renamed, removed and unique keys, as queries do. A database that an earlier version changed with a `casing` may have a column or an index under the name of the key (`taxId`, not `tax_id`): drop it, and make the change with a migration of your own, since the journal has the plan as applied.
-- A table that `createTables` creates gets the unique index of each unique key of the entity, also of those its Drizzle table does not declare, and so does a unique key added to a table that exists.
-- A unique index is told by its table and columns: one of the same name, on another table or after the 63 bytes Postgres keeps, no longer hides it, and is never dropped in its place. Names already in a database are kept.
+- `migrate` follows the `casing` of the database for the columns of added, renamed and unique keys, as queries do. A database that an earlier version changed with a `casing` needs a repair by hand: see the [root CHANGELOG](../../CHANGELOG.md).
+- A table that `createTables` creates gets the unique index of each unique key of the entity, also of those its Drizzle table does not declare, and so does a unique key added to a table that exists. The index is made in the transaction that creates the table, also when another entity needed it for a foreign key.
+- A unique index is told by its table and columns: one of the same name, on another table or after the 63 bytes Postgres keeps, no longer hides it, and is never dropped in its place. Names already in a database are kept. A partial index, or one on an expression, does not stand for a unique key, and is never dropped.
 - An added column with an `sql` default, or a value its column stores in another form, gets the same default as in a new table.
-- A destructive removal finds a column named in snake_case or by the `casing`, keeps one that another key uses, and says in the `notes` of the report what it left.
+- A destructive removal keeps a column that another key uses. When no column is named as the key, it drops none and says so in the `notes` of the report, where it reported success alone.
 - `migrate` refuses a table that lacks a column its plan does not add, as with no `lock` after an entity changed, and names the columns and the command that writes the lock. It reported success before, and changed nothing.
 - On SQLite, a read over a table that lacks a column is an error, as on Postgres. SQLite gave the name of the column as its value.
 - On Postgres, the journal is that of the current schema, also when a provider moves to another `search_path`.

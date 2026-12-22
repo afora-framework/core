@@ -495,6 +495,16 @@ export type ProviderMigrationResult = {
 };
 
 /**
+ * A repository of the application, as `IRepositoryProvider.migrate` is given
+ * them beside the one it migrates: the table of one entity may need that of
+ * another, for a foreign key.
+ */
+export type RelatedRepository = Pick<
+	RepositoryContext,
+	"entity" | "name" | "unique" | "scope"
+>;
+
+/**
  * How a repository reads and writes: plain values of its entity, by its
  * context. Implement it to store entities somewhere else; `inMemoryProvider`
  * is the default, and `providerContract` (from `@afora/core/testing`) checks
@@ -593,10 +603,12 @@ export interface IRepositoryProvider<Environment = unknown> {
 	 * the plan to the store (it wrote it to a file to be run later): the
 	 * backfill of the entity is then skipped, as its rows cannot be written
 	 * in the new shape yet. `{ notes }` says what of the plan it left undone.
+	 * `related` has the repositories of the application, one for each entity.
 	 */
 	migrate?(
 		context: RepositoryContext<Environment>,
 		plan: SchemaPlan,
+		related?: readonly RelatedRepository[],
 		// biome-ignore lint/suspicious/noConfusingVoidType: an `async migrate() {}` gives Promise<void>
 	): Promise<void | ProviderMigrationResult>;
 	/**

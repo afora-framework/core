@@ -162,6 +162,8 @@ export function defaultOf(
 export interface TableIndex {
 	readonly name: string;
 	readonly unique: boolean;
+	/** Whether it leaves rows out (`WHERE`), so it makes no key unique. */
+	readonly partial: boolean;
 	/** The SQL names of its columns, `null` for an expression. */
 	readonly columns: readonly (string | null)[];
 	/** `inline` is one SQLite made for a `UNIQUE` of `CREATE TABLE`. */
@@ -185,6 +187,7 @@ export function declaredIndexesOf(
 					({
 						name: column.uniqueName as string,
 						unique: true,
+						partial: false,
 						columns: [nameOf(column)],
 						kind,
 					}) as const,
@@ -194,6 +197,7 @@ export function declaredIndexesOf(
 			return {
 				name: constraint.getName() ?? uniqueNameOf(config.name, columns),
 				unique: true,
+				partial: false,
 				columns,
 				kind,
 			} as const;
@@ -205,6 +209,7 @@ export function declaredIndexesOf(
 			return {
 				name: index.name ?? indexNameOf(config.name, columns),
 				unique: index.unique === true,
+				partial: index.where !== undefined,
 				columns,
 				kind: "index",
 			} as const;

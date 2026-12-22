@@ -661,6 +661,31 @@ describe("app.migrate", () => {
 		expect(check.entities.Entry?.upgraded).toBe(3);
 	});
 
+	test("gives a provider the repositories of the application beside the one it migrates", async () => {
+		const { provider } = await seeded();
+		const given: unknown[] = [];
+		const Providers = providersOf({
+			main: {
+				...provider,
+				capabilities: provider.capabilities,
+				async migrate(...args: unknown[]) {
+					given.push(args[2]);
+				},
+			},
+		});
+		const app = applicationOf({
+			name: "cms",
+			entities: { Entry },
+			repositories: { Entries },
+			providers: Providers,
+			provider: Providers.main,
+		});
+		await app.migrate({ mode: "apply" });
+		expect(given).toEqual([
+			[expect.objectContaining({ entity: Entry, unique: expect.any(Array) })],
+		]);
+	});
+
 	test("reports the notes of a provider on what it left undone", async () => {
 		const notes = ['removed "slug": the table has no column "slug".'];
 		for (const [result, expected] of [

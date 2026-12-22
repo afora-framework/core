@@ -291,7 +291,7 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			]);
 		});
 
-		it("drops the column of a removed key when asked", async () => {
+		it("keeps the column of a removed key, whose name is not certain, and says so", async () => {
 			const store = await created();
 			const User = entity("User", ["fullName"]);
 			const run = {
@@ -300,8 +300,13 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			};
 			await migrate(store, { User }, run);
 			expect(await store.columns("user")).toContain("tax_id");
-			await migrate(store, { User }, { ...run, destructive: true });
-			expect(await store.columns("user")).not.toContain("tax_id");
+			const report = await migrate(
+				store,
+				{ User },
+				{ ...run, destructive: true },
+			);
+			expect(await store.columns("user")).toContain("tax_id");
+			expect(report.entities.User.notes[0]).toContain('"tax_id" may be');
 		});
 	});
 
@@ -326,9 +331,9 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			return { store, report };
 		};
 
-		it("drops a column named in snake_case, with its unique index", async () => {
-			const { store, report } = await remove("tax_id");
-			expect(await store.columns("user")).not.toContain("tax_id");
+		it("drops the column named as the key, with its unique index", async () => {
+			const { store, report } = await remove("taxId");
+			expect(await store.columns("user")).not.toContain("taxId");
 			expect(await store.uniques()).toEqual([]);
 			expect(report.entities.User.notes).toBeUndefined();
 		});
@@ -337,7 +342,25 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			const { store, report } = await remove("fiscal number");
 			expect(await store.columns("user")).toContain("fiscal number");
 			expect(report.entities.User.notes).toHaveLength(1);
-			expect(report.entities.User.notes[0]).toContain('"taxId" or "tax_id"');
+			expect(report.entities.User.notes[0]).toContain('no column "taxId"');
+		});
+
+		it("never drops a column by a guess at its name", async () => {
+			const store = await open[dialect]();
+			await migrate(
+				store,
+				{ User: V1 },
+				{ tables: { User: tableOf("document") } },
+			);
+			await store.run(`ALTER TABLE "user" ADD COLUMN tax_id text`);
+			const before = await store.columns("user");
+			const report = await migrate(
+				store,
+				{ User: V2 },
+				{ from: { User: V1 }, tables: { User: after }, destructive: true },
+			);
+			expect(await store.columns("user")).toEqual(before);
+			expect(report.entities.User.notes[0]).toContain("migration of your own");
 		});
 
 		it("keeps a column that another key uses, and its unique index", async () => {
@@ -416,19 +439,90 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			]);
 		});
 
-		it("leaves the unique index the Drizzle table declares in its place", async () => {
-			const store = await open[dialect]();
-			const partial = make(
+		/** Its unique indexes leave rows out, or are not on the key as it is. */
+		const partial = (name: string) =>
+			make(
 				"user",
 				{ ...identity(), email: (text as Any)("email") },
 				(each: Any) => [
-					uniqueIndex("one_email")
+					uniqueIndex(name)
 						.on(each.email)
 						.where(sql`${each.deletedAt} is null`),
+					uniqueIndex("lower_email").on(sql`lower(${each.email})`),
 				],
 			);
-			await migrate(store, { User }, { tables: { User: partial } });
-			expect(await store.uniques()).toEqual(["user: one_email (email)"]);
+
+		it("has them beside a partial index and one on an expression", async () => {
+			for (const existing of [false, true]) {
+				const store = await open[dialect]();
+				const tables = { User: partial("one_email") };
+				if (existing) await migrate(store, { User: V1 }, { tables });
+				await migrate(store, { User }, { tables, from: { User: V1 } });
+				expect(await store.uniques()).toContain(
+					"user: user_email_unique (email)",
+				);
+			}
+		});
+
+		it("drops its own alone when the key is no longer unique", async () => {
+			const store = await open[dialect]();
+			const tables = { User: partial("active_email_unique") };
+			await migrate(store, { User }, { tables });
+			expect(await store.uniques()).toHaveLength(3);
+			const report = await migrate(
+				store,
+				{ User: V1 },
+				{ tables, from: { User } },
+			);
+			const left = await store.uniques();
+			expect(left).toHaveLength(2);
+			expect(left).toContain("user: active_email_unique (email)");
+			expect(report.entities.User.notes[0]).toContain("active_email_unique");
+		});
+
+		it("has them when another entity needs the table, in one transaction", async () => {
+			const Author = entity("Author", ["email"], ["email"]);
+			const Book = entity("Book", ["title", "author"]);
+			const author = make("author", {
+				...identity(),
+				email: (text as Any)("email"),
+			});
+			const book = make("book", {
+				...identity(),
+				title: (text as Any)("title"),
+				author: (text as Any)("author").references(() => author.id),
+			});
+			const tables = { Author: author, Book: book };
+			const store = await open[dialect]();
+			const app = appOf(store, { Author, Book }, { tables });
+			await app.migrate({ mode: "apply", entities: ["Book"] });
+			const unique = ["author: author_email_unique (email)"];
+			expect(await store.uniques()).toEqual(unique);
+			await app.migrate({ mode: "apply" });
+			expect(await store.uniques()).toEqual(unique);
+
+			// A failure leaves neither the tables nor the index.
+			const other = await open[dialect]();
+			await other.run(
+				`CREATE TABLE "taken" (id text); CREATE INDEX "by_title" ON "taken" (id)`,
+			);
+			const clash = make(
+				"book",
+				{ ...identity(), author: (text as Any)("author") },
+				(each: Any) => [
+					(dialect === "sqlite" ? lite : (pg as Any))
+						.index("by_title")
+						.on(each.author),
+				],
+			);
+			await expect(
+				migrate(
+					other,
+					{ Book: entity("Book", ["author"], ["author"]) },
+					{ tables: { Book: clash } },
+				),
+			).rejects.toThrow();
+			expect(await other.columns("book")).toEqual([]);
 		});
 
 		it("writes them to the file too", async () => {
