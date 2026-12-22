@@ -38,6 +38,7 @@ import {
 	getTableConfig as sqliteConfigOf,
 } from "drizzle-orm/sqlite-core";
 import { driverFailure, shielded } from "./driver-error";
+import { lazyTransactions, type Transaction } from "./lazy-transaction";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
 import { scopeOfTable } from "./scope-registry";
@@ -90,6 +91,15 @@ export interface DrizzleProviderOptions {
 	 * Defaults to `schema_version`; used when the table has it.
 	 */
 	readonly schemaVersionColumn?: string;
+	/**
+	 * When a transaction of an asynchronous driver takes its connection:
+	 * `"lazy"`, the default, at its first operation, so work that comes before
+	 * it holds none and a transaction without an operation is never sent;
+	 * `"eager"` before anything runs. Either way it holds the connection until
+	 * it ends. A synchronous SQLite driver has one connection, and its
+	 * transactions begin at once whatever this says.
+	 */
+	readonly transactions?: "lazy" | "eager";
 }
 
 /** What the scopes of one provider share. */
@@ -160,6 +170,17 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly sequences: true;
 	};
 };
+
+const CAPABILITIES: DrizzleProvider["capabilities"] = Object.freeze({
+	transactions: true,
+	keyset: true,
+	versioning: true,
+	atomic: true,
+	expiry: true,
+	generatedIds: true,
+	scopes: true,
+	sequences: true,
+});
 
 interface Mapping {
 	readonly table: DrizzleTable;
@@ -1009,16 +1030,7 @@ function providerOver(
 	};
 
 	return {
-		capabilities: Object.freeze({
-			transactions: true,
-			keyset: true,
-			versioning: true,
-			atomic: true,
-			expiry: true,
-			generatedIds: true,
-			scopes: true,
-			sequences: true,
-		}),
+		capabilities: CAPABILITIES,
 		findOne: (context, query = {}) =>
 			guarded(
 				context,
@@ -1391,7 +1403,7 @@ function nestedTransactions(
 	settings: Settings,
 	exec: Executor,
 	outer?: { readonly lane: Lane; readonly alive: () => boolean },
-): IRepositoryProvider["transaction"] {
+): Transaction {
 	return async <Result>(
 		run: (provider: IRepositoryProvider) => Promise<Result>,
 	) => {
@@ -1569,17 +1581,24 @@ export function drizzleProvider(
 		invalid(
 			'createTables needs migrations, "apply" or { file }: it says where the tables are created.',
 		);
+	const { transactions = "lazy" } = options;
+	if (transactions !== "lazy" && transactions !== "eager")
+		invalid('Expected transactions to be "lazy" or "eager".');
 	const settings: Settings = {
 		tables,
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
 		mappings: new WeakMap(),
 	};
 	const alwaysAlive = () => true;
+	const eager = nestedTransactions(settings, db);
 	const provider = isSyncSqlite(db)
 		? manualScope(settings, db, undefined, alwaysAlive)
 		: providerOver(settings, db, {
 				guard: (work) => work(),
-				transaction: nestedTransactions(settings, db),
+				transaction:
+					transactions === "eager"
+						? eager
+						: lazyTransactions(async () => eager, CAPABILITIES),
 			});
 	if (migrations === undefined) return provider as DrizzleProvider;
 	return Object.assign(provider, {

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### What behaves differently from beta 3
+
+- **A transaction of `@afora/drizzle` takes its connection at its first query,** no longer before the use case runs, on every asynchronous driver. A command with `transaction: true` that validates or calls a service first holds no connection meanwhile, and one that runs no query sends no `BEGIN`. The connection is still held from the first query to the end. A database that cannot be reached is now an error at the first query, and none for a call without one. `drizzleProvider({ transactions: "eager" })` keeps the behavior of before (#604).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The third beta of 27.2. Steps can decide: a condition made of several, a step that runs only when it holds, a list of steps chosen by a value or run per item, an error caught or tried again. An entity can number its rows inside a parent, `@afora/drizzle` creates the tables of a new database, `@afora/payments` starts subscriptions on a page of the gateway and follows them, a person can sign in with a link sent by email, and a request is one trace. An agent changes an `afora.json` with a patch, and is told which guarantees the change loses. The steps that decide, the email link, code mode, the trace across a queue, `recentTracer` and the Stripe adapter are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). What behaves differently comes first: most of it is in `@afora/payments`, and a few specs that were valid are now refused.
