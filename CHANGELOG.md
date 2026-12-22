@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Code mode takes the authoring server's tools** (experimental). `codeModeTool` of `@afora/mcp/experimental` takes any `{ tools, call }`, and `authoringTools(options)` gives the tools of `createServer` in that shape. In the code, a failure of a tool that the agent can act on is a `ToolError` of status 400 with its text, up to 4,000 characters; any other failure stays a 500 with no detail. Without `allowAnonymous`, a source runs code only for a call with `extra.principal`. The MCP server answers a client as before (#450, #451).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The second beta of 27.2. Work can run later: as a job on a queue, on a schedule, or when an event is raised. A client can repeat a call with an idempotency key, and say with `If-Match` which version its change expects. Access can be checked per tenant, an output can refuse any operation that has no `access`, steps can run on the step engine `@esteira/core`, and the HTTP contract of a brief compiles into a draft of `afora.json`. Jobs, schedules, subscriptions, idempotency and the step engine are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 or on beta 1 do not have to change; what behaves differently comes first, starting with the shorter default answers of the MCP tools.

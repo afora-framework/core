@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `codeModeTool` takes any source of tools, `{ tools, call }`, and `authoringTools` of `@afora/mcp/experimental` gives the tools of the authoring server in that shape; a failure the agent can act on reaches the code as a 400 problem with its text (#450, #451).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
