@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Also new
+
+- **A note for an access that may lack an owner.** `owner_not_declared` names a standard use case, or one of steps, that any authenticated caller can use on an entity with an owner, when nothing in the spec compares the two. `afora_project`, `afora_spec_validate`, the receipt and the command line give it; the spec stays valid. The `owner` option of a standard use case, a step that compares the owner with the caller, or `scopes` in the `access` silences it (#271).
 ### What behaves differently from beta 3
 
 - **A use case written by hand that differs from its spec is refused when the application is declared.** For each use case whose `implementation` is an `import`, the generated `application.ts` compares the class with the spec: `route`, `access`, `input`, `response`, `context` and `errors`. A difference throws `InvalidApplicationDeclaration`, naming the use case and the keys; before, the class was served as it was and nothing said so. A class that extends its `<Name>Base` and overrides none of them passes. Any other passes when it means the same. The generated `application.ts` of these specs changes: run `afora-codegen generate` again. The code of every other spec stays as it was (#603). See [A class is checked against its spec](docs/afora-json.md#a-class-is-checked-against-its-spec).

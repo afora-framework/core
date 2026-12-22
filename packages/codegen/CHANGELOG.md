@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `checkSpec` gives the note `owner_not_declared`: an operation that any authenticated caller can use on an entity with an owner, with nothing in the spec that compares the two (#271).
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - The generated `application.ts` refuses a use case class, named by `implementation.import`, that declares another `route`, `access`, `input`, `response`, `context` or `errors` than the spec. The code of a spec without one does not change (#603).
