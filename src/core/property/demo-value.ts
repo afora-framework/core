@@ -8,7 +8,6 @@ const MULTIPLES = 64;
 
 /** The keywords of a schema that a demo value is made to fit. */
 interface Bounds {
-	readonly type?: unknown;
 	readonly minimum?: number;
 	readonly maximum?: number;
 	readonly exclusiveMinimum?: number;
@@ -19,40 +18,33 @@ interface Bounds {
 	readonly maxLength?: number;
 }
 
-const greatestDivisor = (a: number, b: number): number =>
-	b === 0 ? a : greatestDivisor(b, a % b);
-
 /** Numbers within the bounds of `schema`, the closest to `from` first. */
 function numbersNear(schema: Bounds, from: number): number[] {
 	const low = Math.max(
-		schema.minimum ?? Number.NEGATIVE_INFINITY,
-		schema.exclusiveMinimum ?? Number.NEGATIVE_INFINITY,
+		schema.minimum ?? -Infinity,
+		schema.exclusiveMinimum ?? -Infinity,
 	);
 	const high = Math.min(
-		schema.maximum ?? Number.POSITIVE_INFINITY,
-		schema.exclusiveMaximum ?? Number.POSITIVE_INFINITY,
+		schema.maximum ?? Infinity,
+		schema.exclusiveMaximum ?? Infinity,
 	);
 	const clamped = Math.min(Math.max(from, low), high);
-	const points = [clamped, low, high, low + 1, high - 1, (low + high) / 2];
-	if (schema.type === "integer") {
-		points.push(...points.flatMap((n) => [Math.ceil(n), Math.floor(n)]));
-		points.push(Math.floor(low) + 1, Math.ceil(high) - 1);
-	}
-
-	const steps = [schema, ...(schema.allOf ?? [])].flatMap((part) =>
-		part.multipleOf === undefined ? [] : [part.multipleOf],
-	);
-	if (steps.length > 1 && steps.every(Number.isInteger)) {
-		steps.push(steps.reduce((a, b) => (a / greatestDivisor(a, b)) * b));
-	}
-	for (const step of steps) {
+	const points = [
+		clamped,
+		low,
+		high,
+		low + 1,
+		high - 1,
+		(low + high) / 2,
+	].flatMap((n) => [n, Math.ceil(n), Math.floor(n)]);
+	for (const { multipleOf: step } of [schema, ...(schema.allOf ?? [])]) {
+		if (step === undefined) continue;
 		const above = Math.ceil(clamped / step);
 		const below = Math.floor(clamped / step);
 		for (let i = 0; i < MULTIPLES; i++) {
 			points.push((above + i) * step, (below - i) * step);
 		}
 	}
-
 	return points
 		.filter(Number.isFinite)
 		.sort((a, b) => Math.abs(a - from) - Math.abs(b - from));
@@ -70,7 +62,6 @@ function textsNear(schema: Bounds, text: string): string[] {
 		text.padEnd(min, text || "a"),
 		text.padStart(min, "a"),
 		text.padEnd(min, "a"),
-		text.padEnd(min, "0"),
 	];
 }
 
