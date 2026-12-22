@@ -88,6 +88,7 @@ Writes store the current shape (and `$v`), so the rows converge as they are writ
 
 - A query filters and orders on the stored rows: `where: { locale: "pt" }` does not match an old row that lacks `locale`, nor `where: { title }` one that still has `name`. Run the backfill before relying on such queries.
 - Each read of an old row repeats the steps. On large lists, run the backfill.
+- `patch` brings a row up the same way when it stores, or asks for in `where`, a key with `renamedFrom`. An entity with `upgrade` steps cannot have it.
 - `increment` of a key with `renamedFrom` reads the row first and, when it still holds the old key, writes it brought up (at the version read, for a versioned entity) before the provider adds the delta, so the delta adds to the old value instead of to 0. Without `capabilities.versioning`, a write of the same row in between can be lost; the backfill avoids it.
 
 ## app.migrate
@@ -158,7 +159,7 @@ The pieces above, in the order a change goes through them. The example renames `
 
 ## Providers
 
-A provider needs nothing new to support schema evolution: the core brings rows up, and the backfill uses `findMany`, `update`, `insert` and `remove` (and `increment` of a renamed key, `findOne`). A provider that stores rows as documents keeps `$v` as any key; one with a fixed set of columns needs a column for it, or maps `context.schema.key` to one of its own.
+A provider needs nothing new to support schema evolution: the core brings rows up, and the backfill uses `findMany`, `update`, `insert` and `remove` (and `increment` or `patch` of a renamed key, `findOne`). A provider that stores rows as documents keeps `$v` as any key; one with a fixed set of columns needs a column for it, or maps `context.schema.key` to one of its own.
 
 - `context.schema` (`RepositorySchema`), for an entity with `schemaVersion`: `{ version, key, previousNames }`.
 - `provider.migrate?(context, plan)` is optional. `app.migrate({ mode: "apply" })` calls it before the backfill of each entity, with `{ entity, changes, destructive }`: the changes of `diffSchemas` from the given `lock`, or none without one. A provider with a structural schema (SQL) turns them into DDL; it applies destructive changes only when `plan.destructive`. Document stores leave it out. `@afora/drizzle` with `createTables: true` also creates here the tables a new database lacks, with or without a `lock`. It gives nothing once the plan is applied, or `{ deferred: true }` (`ProviderMigrationResult`) when it only wrote it for later (`@afora/drizzle` with `migrations: { file }`): the store does not have the new shape yet, so `app.migrate` skips the backfill of the entity instead of writing rows a column is missing for. Either way it may give `notes`, one sentence for each thing of the plan it left undone, which the report of the entity has as `notes`. Its third argument, `related`, has the name, the entity, the unique keys and the scope of one repository for each entity of the application, for a provider that creates the table of one with that of another.

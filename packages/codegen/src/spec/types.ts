@@ -594,6 +594,20 @@ export type StepSpec =
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
+			/** Stores keys of an entity in one atomic write that does not read it first. Experimental. */
+			readonly patch: string;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValueSpec;
+			/** The value of each change key it stores; `null` clears an optional one. */
+			readonly set: { readonly [key: string]: StepValueSpec };
+			/** What the stored entity must hold, and `null` for a key with no value. */
+			readonly where?: { readonly [key: string]: StepValueSpec };
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
 			readonly call: string;
 			readonly input: StepValueSpec;
 			readonly as?: string;

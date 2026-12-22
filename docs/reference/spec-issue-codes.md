@@ -116,6 +116,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `missing_relation`         | The repository's entity holds an entity (in its fields, or inside the records, blueprints, nested objects and variants they hold) whose repository is not listed in `relations`. |
 | `parent_cycle`             | `parents` make a loop of repositories; a delete walks parents to children, so they cannot loop.                                        |
 | `provider_conflict`        | Two specs joined by `extends` declare a provider of the same key that is not the same provider.                                        |
+| `patch_unavailable`        | `patch` is listed but the entity has no change key it could write, or has `upgrade`.                                                   |
 | `restore_needs_soft`       | `restore` is listed but the repository does not have `"deletion": "soft"`.                                                             |
 | `unknown_entity`           | The `entity` of a repository is not a declared entity.                                                                                 |
 | `unknown_index_key`        | An index names a key the entity does not have.                                                                                         |

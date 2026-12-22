@@ -352,6 +352,10 @@ const REPOSITORY_ACTIONS: readonly { action: string; rule: string }[] = [
 		rule: 'Adds numbers to keys of the entity in one atomic write: increment(id, { views: 1 }, { create? }). Only number keys in its "change"; create gives the input of the entity to create when the id holds none. Bumps the version of a versioned entity. Needs a provider with atomic increment (inMemory and drizzle).',
 	},
 	{
+		action: "patch",
+		rule: 'Stores some keys of the entity in one atomic write that does not read it first: patch(id, { lastUsedAt }, { where? }) gives the entity as stored, or undefined when none matched. Only keys in its "change"; null clears an optional one; where is what the stored entity must hold (equality or { in }, null for no value). Bumps the version of a versioned entity. Not for an entity whose class checks or does something on a change (onSet, a constructor). Needs a provider with an atomic patch (inMemory, drizzle and dynamodb).',
+	},
+	{
 		action: "count",
 		rule: "Counts the entities; takes an optional query to count only the matching ones.",
 	},

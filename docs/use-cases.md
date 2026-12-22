@@ -649,6 +649,7 @@ class HashOnly extends useCaseOf({
 | `{ change: "$ref", from: "$ref", keys, clear?, trim?, as? }` | changes each key of `keys` that `from` has, with its value there ([Changing several keys](#changing-several-keys)) | the record |
 | `{ invoke: "$ref", method, args?, as? }`               | a public method of a record or entity (`publish`, `verifyPassword`...), awaited                                                                                                    | its result    |
 | `{ create \| update \| delete: "<repo>", value, as? }` | the repository action of that name                                                                                                                                                 | its result    |
+| `{ patch: "<repo>", id, set, where?, as? }` | the `patch` action of a repository, experimental: stores the change keys of `set` in one atomic write when the stored entity matches `where` ([Patch](repositories.md#repositories)). A value that resolves to none is left out of `set`, and `null` clears an optional key; in `where`, a written `null` asks for a key with no value, and a reference that resolves to none matches nothing | the entity as stored, or `undefined` when none matched |
 | `{ restore: "<repo>", value, as? }`                    | the `restore` action of a repository with soft deletion: `value` is the deleted entity or its id                                                                                   | the entity    |
 | `{ call: "<useCase>", input, as? }`                    | the use case dependency: validated child, inherited context, events moved up                                                                                                       | its response  |
 | `{ enqueue: "<job>", input, delay?, at?, key?, as? }` | stores a [job](jobs.md) of the application (experimental), in the transaction of the call when it has one; a `delay`, `at` or `key` given as a reference must hold a value | `{ id, stored }` |
@@ -785,7 +786,7 @@ The items are those the list has when the step starts. There is no concurrency.
 
 #### Errors and retries
 
-Experimental. `find`, `create`, `update`, `delete`, `restore`, `call` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
+Experimental. `find`, `create`, `update`, `delete`, `restore`, `patch`, `call` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
 
 <!-- docs:code skip: steps of a steps array, shown alone -->
 ```ts
@@ -856,7 +857,7 @@ class StrictRegister extends useCaseOf({
 ```
 
 - every reference must name a value in scope, at any depth (`$input.address.zip`, `$existing.email`, `$env.mail.FROM`); a name bound by a later step is an error;
-- the `args` of `find`, `invoke` and `run` must fit the parameters of the repository method, the record method and the function (for `run`, without the `{ context, dependencies }` the interpreter adds); the `values` of `build` the input of the record class, keys included (a missing key or one it does not declare is an error); the `value` of `change` the change key, and of `create`, `update`, `delete` and `restore` the repository method; the `input` of `call` the input of the use case;
+- the `args` of `find`, `invoke` and `run` must fit the parameters of the repository method, the record method and the function (for `run`, without the `{ context, dependencies }` the interpreter adds); the `values` of `build` the input of the record class, keys included (a missing key or one it does not declare is an error); the `value` of `change` the change key, and of `create`, `update`, `delete` and `restore` the repository method, as the `id`, `set` and `where` of `patch`; the `input` of `call` the input of the use case;
 - `invoke.method` must be a public method of the record, and `change.key` one of its change keys;
 - the `return` must fit what the response blueprint takes, keys included (a missing key, a value of another type, or a result that may be `undefined` is an error);
 - the values of `ensure` and `details` are checked as references only, but for the `value` of `holds`, which must be a text;

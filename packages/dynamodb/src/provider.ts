@@ -58,6 +58,7 @@ import {
 	DynamoDbLimitExceeded,
 	DynamoDbRetriesExhausted,
 } from "./exceptions";
+import { patchOver } from "./patch";
 
 export interface DynamoDbProviderOptions {
 	/** The name of the table: string keys `pk` (partition) and `sk` (sort). */
@@ -122,7 +123,7 @@ const DEFAULT_GSIS = ["gsi1", "gsi2", "gsi3", "gsi4", "gsi5"] as const;
 
 /**
  * The provider of `dynamoDbProvider`: it reads by cursor, honors expected
- * versions, increments atomically, leaves expired records out, keeps the
+ * versions, increments and patches atomically, leaves expired records out, keeps the
  * tenants of scoped repositories apart and numbers sequences. It has no
  * transactions: DynamoDB only writes up to 100 items at once, without reads
  * in between.
@@ -132,6 +133,7 @@ export type DynamoDbProvider = IRepositoryProvider & {
 		readonly keyset: true;
 		readonly versioning: true;
 		readonly atomic: true;
+		readonly patch: true;
 		readonly expiry: true;
 		readonly scopes: true;
 		/** Unique and increasing; a `create` that fails may leave a gap. */
@@ -1939,11 +1941,48 @@ export function dynamoDbProvider(
 			}
 		};
 
+	const patch = patchOver<EntityItem>({
+		db,
+		TableName,
+		attempts,
+		baseDelayMs,
+		logger,
+		sleep,
+		keyOf: entityKey,
+		assertMoved,
+		assertIndexable(context, set, id) {
+			for (const index of layoutOf(context)) {
+				if (index.orderBy !== undefined && isPresent(set[index.orderBy]))
+					indexSk(context, index, set, id);
+				const values = index.where.map((key) => set[key]);
+				if (values.every(isPresent)) indexPk(context, index, values);
+			}
+		},
+		getItem,
+		async moved(context, stored) {
+			const { scope } = context;
+			if (scope?.value !== undefined && stored.data[scope.key] !== scope.value)
+				return false;
+			if (
+				isPresent(stored.data.deletedAt) ||
+				isExpired(context, stored.data, undefined)
+			)
+				return false;
+			assertMarkers(context, stored);
+			if (!isLegacy(context, stored)) return false;
+			await replace(context, stored, stored.data, tenantEqual(context));
+			return true;
+		},
+		syncIndexes,
+		exhausted,
+	});
+
 	return {
 		capabilities: Object.freeze({
 			keyset: true,
 			versioning: true,
 			atomic: true,
+			patch: true,
 			expiry: true,
 			scopes: true,
 			sequences: true,
@@ -2272,6 +2311,8 @@ export function dynamoDbProvider(
 				return exhausted(context, "increment");
 			},
 		),
+
+		patch: logged("patch", patch),
 
 		async migrate(context?: RepositoryContext) {
 			// DynamoDB has no schema: items keep every key of their data

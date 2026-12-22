@@ -818,7 +818,7 @@ const RepositoryDeclaration = Type.Object(
 		actions: Type.Optional(
 			Type.Array(Type.String(), {
 				description:
-					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count.",
+					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), count.",
 			}),
 		),
 		provider: Type.Optional(ProviderOrKey),
@@ -1174,6 +1174,31 @@ const stepDefinition = Type.Union(
 		),
 		Type.Object(
 			{
+				patch: Type.String({
+					description:
+						"Experimental: stores keys of an entity in one atomic write, without reading it. A repository dependency.",
+				}),
+				id: Type.Unknown({ description: "The id, or the entity." }),
+				set: Type.Record(Type.String(), Type.Unknown(), {
+					minProperties: 1,
+					description:
+						"Change key -> value; null clears an optional one, an absent value keeps it.",
+				}),
+				where: Type.Optional(
+					Type.Record(Type.String(), Type.Unknown(), {
+						description:
+							"What the stored entity must hold: a value, { in } or null (none). No match: nothing written, as is undefined.",
+					}),
+				),
+				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
 				call: Type.String({ description: "A use case dependency." }),
 				input: StepValue,
 				as: StepAs,
@@ -1269,7 +1294,7 @@ const stepDefinition = Type.Union(
 	],
 	{
 		description:
-			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again.",
+			"A step: find, ensure, build, change, invoke, create, update, delete, restore, patch, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again.",
 	},
 );
 

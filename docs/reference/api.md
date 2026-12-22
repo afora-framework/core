@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 631 exports.
+Tier: stable. 634 exports.
 
 ### Access
 
@@ -1629,6 +1629,14 @@ A method of a repository got a value that is not an entity of it.
 `change` list of the entity, or a value that is not a finite number. Its
 `issues` name each, so an output answers it as invalid input.
 
+### InvalidRepositoryPatch
+
+*const* · tier: stable · `import { InvalidRepositoryPatch } from "@afora/core"`
+
+`patch` got values it cannot store: none, a key out of the `change` list of
+the entity, or a value its property refuses. Its `issues` name each, so an
+output answers it as invalid input.
+
 ### InvalidRepositoryQuery
 
 *const* · tier: stable · `import { InvalidRepositoryQuery } from "@afora/core"`
@@ -2591,6 +2599,19 @@ holds the id of the parent: the repository of the parent, and what its
 `delete` does to them, once an application registers both: delete them
 with it (`"cascade"`, hard or soft as their repository deletes), or
 refuse with `RepositoryDeleteRestricted` while any is left (`"restrict"`).
+
+### RepositoryPatchOptions
+
+*interface* · tier: stable · `import type { RepositoryPatchOptions } from "@afora/core"`
+
+The options of `patch`.
+
+### RepositoryPatchSet
+
+*type* · tier: stable · `import type { RepositoryPatchSet } from "@afora/core"`
+
+What `patch` stores, by key of the `change` list of `Entity`: a key left
+out keeps its value, and `null` clears an optional one.
 
 ### RepositoryPlan
 
@@ -4933,7 +4954,7 @@ const Shop = applicationOf({
 A repository of `entity` with the methods of `actions`: `findBy<Key>` for a
 unique key (`id`, `options.unique`, a `unique` property), giving the entity
 or `undefined`; `findManyBy<Key>` for any other key, giving a list;
-`create`, `update`, `delete`, `restore` (soft deletion only), `increment`, `count`, and the queries `findMany`,
+`create`, `update`, `delete`, `restore` (soft deletion only), `increment`, `patch`, `count`, and the queries `findMany`,
 `exists`, `findPage` and `findCursor`, and `forEachPage`, which walks the
 pages of a cursor query, resumably. Every method is async and reads and writes through `provider`
 (a new {@link inMemoryProvider } by default), which gets the variables of
@@ -5831,7 +5852,7 @@ stored.
 
 ## @afora/core/adapters
 
-Tier: adapters. 112 exports.
+Tier: adapters. 113 exports.
 
 ### ApplicationDescription
 
@@ -6134,6 +6155,12 @@ What `IRepositoryProvider.migrate` may give. With `deferred` it did not
 apply the plan to the store (it wrote it to a file to be run later):
 `app.migrate` skips the backfill of the entity and reports it `deferred`.
 `notes` says what of the plan it left undone, for the report.
+
+### ProviderPatchOptions
+
+*interface* · tier: adapters · `import type { ProviderPatchOptions } from "@afora/core/adapters"`
+
+What `patch` of a provider gets after the values to store.
 
 ### ProviderQuery
 
@@ -6782,7 +6809,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 92 exports.
+Tier: experimental (may change in any release). 93 exports.
 
 ### CommandTransactionInfo
 
@@ -7142,6 +7169,18 @@ The `forEachPage` method of a repository, for the actions that list it.
 
 `increment`: adds the deltas to the numeric keys of the entity of the id
 (or the one given) in one atomic write, and gives the entity as stored.
+
+### RepositoryPatch
+
+*interface* · tier: experimental · `import type { RepositoryPatch } from "@afora/core/experimental"`
+
+`patch`: stores `set` in the entity of the id (or the one given) in one
+atomic write that does not read it first, and gives the entity as stored;
+`undefined`, with nothing written, when none has the id or it does not
+match `where`. Deleted and expired entities, and those of another tenant,
+never match.
+
+**Throws** {
 
 ### RepositoryRestore
 

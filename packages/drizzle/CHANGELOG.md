@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `patch`: `capabilities.patch` is `true`. One conditional `UPDATE ... RETURNING`, on SQLite and Postgres (#608).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 - Sequences (#353): `capabilities.sequences` is `true`, with consecutive numbers across connections, also when a transaction rolls back. The counters are in the table `afora_sequences`, which `drizzleSequencesTable(dialect)` gives and a database whose entities have a sequence needs; `migrations` creates it, and `drizzleCatalogOf` has codegen write it. See [Sequences](README.md#sequences).

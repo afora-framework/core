@@ -17,11 +17,19 @@ export const CALLING_STEPS: ReadonlySet<string> = new Set([
 	"update",
 	"delete",
 	"restore",
+	"patch",
 	"call",
 	"run",
 ]);
 
-const WRITE_STEPS = ["create", "update", "delete", "restore", "enqueue"];
+const WRITE_STEPS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"patch",
+	"enqueue",
+];
 
 /** Whether the message of an exception of the core reads its details, which a `catch` does not give. */
 function readsDetails(name: string): boolean {

@@ -39,7 +39,7 @@ const CHECK_KINDS: ReadonlySet<string> = new Set(
 const OWNER_KINDS: ReadonlySet<string> = new Set(["equals", "notEquals"]);
 
 /** The steps that write through a repository. */
-const WRITE_STEPS = ["create", "update", "delete", "restore"] as const;
+const WRITE_STEPS = ["create", "update", "delete", "restore", "patch"] as const;
 
 /** The roots of the references in `value` (`$sold.total` gives `sold`). */
 function rootsOf(value: unknown, roots: Set<string> = new Set()): Set<string> {

@@ -28,7 +28,7 @@ export const changeSourceOf = (step: Json): "from" | "value" =>
 	changesFrom(step) ? "from" : "value";
 
 /** Whether `decl` declares `key` as one that may have no value. */
-function isOptionalKey(decl: Decl, key: string, scope: Scope): boolean {
+export function isOptionalKey(decl: Decl, key: string, scope: Scope): boolean {
 	const field = parseFields(decl.spec.fields, [], [])?.[key];
 	// A key of a record plugin: the core knows whether it is optional.
 	if (!field) return true;
