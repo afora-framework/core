@@ -6,6 +6,7 @@ import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
 import { evaluateExpression, pointerOf } from "./expression";
 import type { StepHost } from "./host";
+import { includeOptionsOf, lacksIncludes } from "./includes";
 import type { StepOutput, StepPosition } from "./list";
 import type { StepExpression } from "./types/expression.interface";
 
@@ -177,6 +178,20 @@ export async function runStep(
 			string,
 		];
 		const methods = dependencies[repository] as Record<string, Method>;
+		if (step.include !== undefined) {
+			const [query] = list(step.args);
+			const result = await (methods[action] as Method).call(
+				methods,
+				query,
+				includeOptionsOf(step.include, dependencies, value),
+			);
+			if (lacksIncludes(result)) {
+				invalid(
+					`"${step.find}" gave an entity without its include: what replaces the read gives { entity, ... } too.`,
+				);
+			}
+			return { result };
+		}
 		return {
 			result: await (methods[action] as Method).call(
 				methods,

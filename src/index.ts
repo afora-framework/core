@@ -435,6 +435,11 @@ export type {
 } from "./core/repository/repository";
 export { RepositoryOf, repositoryOf } from "./core/repository/repository";
 export type {
+	RepositoryInclude,
+	RepositoryIncludes,
+	WithIncludes,
+} from "./core/repository/types/include.interface";
+export type {
 	ProviderOption,
 	ProviderOptions,
 	ProviderSettings,
@@ -558,6 +563,7 @@ export type {
 	StepEnsureKind,
 	StepErrorDescription,
 	StepFindTarget,
+	StepInclude,
 	StepReadAction,
 	StepReference,
 	StepRepositoryWith,

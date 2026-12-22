@@ -18,6 +18,7 @@ import type { AccessDeclaration } from "../types/access.interface";
 import type { AnyExceptionClass } from "../use-case";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./attempts";
 import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
+import { includeProblem } from "./includes";
 import type { StepPosition } from "./list";
 import { listsOf } from "./nested";
 import {
@@ -52,7 +53,7 @@ const CALLING = new Set<string>([
 
 /** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING` `catch` and `retry`. */
 const SHAPES = {
-	find: { required: ["find"], optional: ["args", "as"] },
+	find: { required: ["find"], optional: ["args", "include", "as"] },
 	ensure: {
 		required: ["ensure", "value", "error"],
 		optional: ["other", "details"],
@@ -757,6 +758,11 @@ export function validateSteps(
 					}
 					repositoryOf(at, repository, action as string);
 					checkArgs(at, record.args);
+					if (record.include !== undefined) {
+						const wrong = includeProblem(record, declaration.dependencies);
+						if (wrong) fail(at, wrong.code, wrong.reason, wrong.path);
+						checkValue(at, record.include, "include");
+					}
 					break;
 				}
 				case "ensure": {

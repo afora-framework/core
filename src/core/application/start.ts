@@ -9,6 +9,7 @@ import {
 import type { LogSettings } from "../logger/logger";
 import type { IRepositoryProvider } from "../repository/types/repository.interface";
 import { Kind } from "../symbols/kind";
+import type { StepInclude } from "../use-case/steps/includes";
 import {
 	ApplicationNotStarted,
 	InvalidApplicationDeclaration,
@@ -333,6 +334,26 @@ export function checkTransactions(
 			},
 		});
 	}
+}
+
+/**
+ * Throws `InvalidApplicationDeclaration` when `provider` does not read by
+ * group (`capabilities.groups`) and some of `includes`, those of the steps
+ * over it, need it.
+ * @internal
+ */
+export function checkIncludes(
+	source: string,
+	provider: IRepositoryProvider,
+	[first]: readonly StepInclude[],
+): void {
+	if (first === undefined || provider.capabilities?.groups === true) return;
+	throw new InvalidApplicationDeclaration({
+		source,
+		details: {
+			reason: `The provider made on start cannot read the children of many parents in one query (capabilities.groups), which the include "${first.name}" of ${first.useCase} needs.`,
+		},
+	});
 }
 
 /**

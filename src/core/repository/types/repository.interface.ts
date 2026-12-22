@@ -16,6 +16,11 @@ import type {
 import type { RecordSettings } from "../../record/types/record.interface";
 import type { AbstractRepository } from "../repository";
 import type {
+	ReadWithIncludes,
+	RepositoryIncludeOptions,
+	RepositoryIncludes,
+} from "./include.interface";
+import type {
 	ProviderCapabilities,
 	ProviderQuery,
 	RepositoryExists,
@@ -203,9 +208,15 @@ export interface RepositoryCount<Entity = unknown> {
 export type RepositoryFindBy<Entity, Actions extends string = string> = {
 	readonly [Key in EntityUniqueKeyOf<Entity> as `findBy${Capitalize<Key>}` extends Actions
 		? `findBy${Capitalize<Key>}`
-		: never]: (
-		value: QueryValueOf<NonNullable<ValueAt<Entity, Key>>>,
-	) => Promise<EntityInstanceOf<Entity> | undefined>;
+		: never]: {
+		<const Includes extends RepositoryIncludes>(
+			value: QueryValueOf<NonNullable<ValueAt<Entity, Key>>>,
+			options: RepositoryIncludeOptions<Includes>,
+		): Promise<ReadWithIncludes<Entity, Includes> | undefined>;
+		(
+			value: QueryValueOf<NonNullable<ValueAt<Entity, Key>>>,
+		): Promise<EntityInstanceOf<Entity> | undefined>;
+	};
 };
 
 /**
@@ -224,9 +235,15 @@ export type EntityNonUniqueKeyOf<Entity> =
 export type RepositoryFindManyBy<Entity, Actions extends string = string> = {
 	readonly [Key in EntityNonUniqueKeyOf<Entity> as `findManyBy${Capitalize<Key>}` extends Actions
 		? `findManyBy${Capitalize<Key>}`
-		: never]: (
-		value: QueryValueOf<ValueAt<Entity, Key>>,
-	) => Promise<EntityInstanceOf<Entity>[]>;
+		: never]: {
+		<const Includes extends RepositoryIncludes>(
+			value: QueryValueOf<ValueAt<Entity, Key>>,
+			options: RepositoryIncludeOptions<Includes>,
+		): Promise<ReadWithIncludes<Entity, Includes>[]>;
+		(
+			value: QueryValueOf<ValueAt<Entity, Key>>,
+		): Promise<EntityInstanceOf<Entity>[]>;
+	};
 };
 
 /**

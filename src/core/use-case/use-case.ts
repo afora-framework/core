@@ -63,6 +63,7 @@ import {
 	InvalidRepositoryDeclaration,
 	TenantMismatch,
 } from "../repository/exceptions";
+import { keepIncludeView } from "../repository/include";
 import { AbstractRepository, isRepository } from "../repository/repository";
 import {
 	actionGetters,
@@ -78,6 +79,7 @@ import {
 	scopeLostBy,
 	tenantOf,
 } from "../repository/tenant";
+import type { RepositoryFakeOf } from "../repository/types/include.interface";
 import type {
 	AnyRepository,
 	RepositoryData,
@@ -289,7 +291,7 @@ export type DependencyFunctions<Dependencies extends UseCaseCollection> = {
  */
 export type DependencyOverrides<Dependencies extends UseCaseCollection> = {
 	readonly [Key in keyof Dependencies]?: Dependencies[Key] extends AnyRepository
-		? Partial<Dependencies[Key]>
+		? RepositoryFakeOf<Dependencies[Key]>
 		: DependencyOf<Dependencies[Key]>;
 };
 
@@ -299,7 +301,7 @@ export type DependencyOverrides<Dependencies extends UseCaseCollection> = {
  * `ILogger` or the value of a service, as an override of `execute` gives it.
  */
 export type ReplacementOf<Declaration> = Declaration extends AnyRepository
-	? Partial<Declaration>
+	? RepositoryFakeOf<Declaration>
 	: DependencyOf<Declaration>;
 
 /** @internal */
@@ -1124,6 +1126,12 @@ function bindRepository(
 	bound.entity = Entity;
 	bound.actions = repository.actions;
 	if (declared?.scope !== undefined) bound.scope = declared.scope;
+	keepIncludeView(
+		bound,
+		overrides === undefined
+			? view
+			: findState(overrides) && overridesView(overrides, state),
+	);
 	return Object.freeze(bound);
 }
 

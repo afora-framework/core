@@ -136,6 +136,7 @@ import {
 	type ServiceFactory,
 } from "../use-case/service";
 import { describeSteps } from "../use-case/steps/describe";
+import { boundIncludeRefusal, includesOf } from "../use-case/steps/includes";
 import { everyStep, exceptionsOf } from "../use-case/steps/nested";
 import { interpretedStepsOf } from "../use-case/steps/run";
 import {
@@ -197,6 +198,7 @@ import {
 import { schemaLockOf, schemaLockProblemsOf } from "./schema";
 import {
 	checkCapabilities,
+	checkIncludes,
 	checkTransactions,
 	deferredEnvironments,
 	deferredProvider,
@@ -2473,6 +2475,10 @@ export function applicationOf<
 		boundUseCaseOf.set(entry.value, bound);
 		useCases[entry.name] = bound;
 	}
+	const refusedInclude = boundIncludeRefusal(
+		Object.values(useCases) as AnyUseCaseClass[],
+	);
+	if (refusedInclude !== undefined) invalid(name, refusedInclude);
 
 	// With a provider a command is rebuilt over the bound use cases, with the
 	// same settings, and its transaction check runs now, on the bound providers.
@@ -2661,6 +2667,13 @@ export function applicationOf<
 							commandTransactionProvider(command as object) === instance,
 					)
 					.map(([key]) => key),
+			);
+			checkIncludes(
+				name,
+				made,
+				includesOf(Object.values(useCases) as AnyUseCaseClass[]).filter(
+					({ repository }) => repository.provider === instance,
+				),
 			);
 			checkCapabilities(
 				name,
