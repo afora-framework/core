@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A span gives its W3C `traceparent` as its `id`, and the span of a delivery stored with one links to it (#490).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.1. See the [root CHANGELOG](../../CHANGELOG.md).

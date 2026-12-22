@@ -1678,10 +1678,10 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface IStageCatalog<Factories extends Readonly<Record<string, StageFactory>> = Readonly<Record<string, StageFactory>>> { readonly [Kind]: "stage-catalog"; readonly stages: Factories; readonly list: readonly StageFactory[]; resolve(name: string, options?: StageOptions): Stage; }",
   ],
   "ITraceSpan": [
-    "export interface ITraceSpan { end(status: TraceStatus, attributes: TraceAttributes): void; }",
+    "export interface ITraceSpan { readonly id?: string; end(status: TraceStatus, attributes: TraceAttributes): void; }",
   ],
   "ITracer": [
-    "export interface ITracer { startSpan(name: string, attributes: TraceAttributes, parent: ITraceSpan | undefined): ITraceSpan; withSpan?<Result>(span: ITraceSpan, run: () => Result): Result; }",
+    "export interface ITracer { startSpan(name: string, attributes: TraceAttributes, parent: ITraceSpan | undefined, link?: string): ITraceSpan; withSpan?<Result>(span: ITraceSpan, run: () => Result): Result; }",
   ],
   "IUseCaseCatalog": [
     "export interface IUseCaseCatalog<Plugins extends Readonly<Record<string, AnyUseCasePlugin>> = Readonly<Record<string, AnyUseCasePlugin>>> { readonly [Kind]: "use-case-catalog"; readonly plugins: Plugins; readonly list: readonly AnyUseCasePlugin[]; readonly context: UseCaseContextOf<Plugins>; resolve(reference: string): AnyUseCasePlugin; }",
@@ -1927,7 +1927,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface MemoryLogProvider extends ILogProvider { readonly entries: readonly LogEntry[]; clear(): void; }",
   ],
   "MemorySpan": [
-    "export interface MemorySpan { readonly name: string; readonly attributes: TraceAttributes; readonly parent: MemorySpan | undefined; readonly status: TraceStatus | undefined; }",
+    "export interface MemorySpan { readonly name: string; readonly attributes: TraceAttributes; readonly parent: MemorySpan | undefined; readonly id: string; readonly link: string | undefined; readonly status: TraceStatus | undefined; }",
   ],
   "MemoryTracer": [
     "export interface MemoryTracer extends ITracer { readonly spans: readonly MemorySpan[]; clear(): void; }",
@@ -5149,10 +5149,10 @@ exports[`experimental entry (not contract) 1`] = `
     "export type ISchemaType<SchemaType extends TSchema, Value = Static<SchemaType>> = Validator<Record<string, TSchema>, SchemaType, Value, Value>;",
   ],
   "(internal) ITraceSpan": [
-    "export interface ITraceSpan { end(status: TraceStatus, attributes: TraceAttributes): void; }",
+    "export interface ITraceSpan { readonly id?: string; end(status: TraceStatus, attributes: TraceAttributes): void; }",
   ],
   "(internal) ITracer": [
-    "export interface ITracer { startSpan(name: string, attributes: TraceAttributes, parent: ITraceSpan | undefined): ITraceSpan; withSpan?<Result>(span: ITraceSpan, run: () => Result): Result; }",
+    "export interface ITracer { startSpan(name: string, attributes: TraceAttributes, parent: ITraceSpan | undefined, link?: string): ITraceSpan; withSpan?<Result>(span: ITraceSpan, run: () => Result): Result; }",
   ],
   "(internal) IUseCasePlugin": [
     "export interface IUseCasePlugin<Name extends string = string, Make extends UseCaseMaker = UseCaseMaker> { readonly [Kind]: "use-case-plugin"; readonly name: Name; readonly version: string; readonly description?: string; readonly requires: Required<UseCasePluginRequirements>; readonly make: Make; toJSON(): UseCasePluginDescriptor; }",
@@ -5585,6 +5585,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) TraceStatus": [
     "export type TraceStatus = "ok" | "error";",
   ],
+  "(internal) TracedDelivery_base": [
+    "TracedDelivery_base: import("../index.js").EntityConstructor<import("../core/property/types/property-options.interface.js").StoredFields<{ id: typeof import("../index.js").Id; createdAt: typeof import("../index.js").CreatedAt; updatedAt: typeof import("../index.js").UpdatedAt; deletedAt: typeof import("../index.js").DeletedAt; }> & import("../index.js").IEntityVersion, { attempts: import("../index.js").PropertyClass<import("typebox").TInteger, number>; claimedBy: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; dueAt: typeof import("../index.js").DateTime; key: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; kind: import("../index.js").EnumClass<[ "publish", "subscription", "job" ], false>; lastError: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; next: Omit<import("../index.js").CallableProperty<typeof import("../index.js").Id>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").Id, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; payload: import("../index.js").PropertyClass<import("typebox").TUnsafe<import("../index.js").JsonValue>, import("../index.js").JsonValue>; queue: import("../index.js").PropertyClass<import("typebox").TString, string>; status: import("../index.js").EnumClass<[ "pending", "held", "done", "dead" ], false>; target: import("../index.js").PropertyClass<import("typebox").TString, string>; trace: Omit<import("../index.js").CallableProperty<import("../index.js").PropertyClass<import("typebox").TString, string>>, "prototype" | "safeParse" | "type" | "~standard" | typeof import("../core/property/types/property-options.interface.js").Callable> & { new (value: string | undefined): import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TOptional<import("typebox").TString>, string> & Omit<import("../index.js").DeclaredProperty<import("typebox").TString, string>, keyof import("../core/property/abstract-property.js").AbstractProperty<import("typebox").TSchema, unknown>>; readonly type: import("../index.js").IPropertyType<import("typebox").TOptional<import("typebox").TString>, string>; safeParse(value: unknown): import("../index.js").ParseResult<string | undefined>; readonly "~standard": import("../index.js").StandardSchemaV1.Props<string | undefined, string | undefined>; }; }, readonly [ "status", "dueAt", "attempts", "claimedBy", "lastError" ], readonly "key"[], unknown, never>",
+  ],
   "(internal) Types": [
     "interface Types<Input = unknown, Output = Input> { readonly input: Input; readonly output: Output; }",
   ],
@@ -5769,7 +5772,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export interface QueueSettings { readonly concurrency?: number; }",
   ],
   "RecentRequest": [
-    "export interface RecentRequest extends RecentSpan { readonly dropped: number; toString(): string; }",
+    "export interface RecentRequest extends RecentSpan { readonly dropped: number; readonly from: string | undefined; toString(): string; }",
   ],
   "RecentSpan": [
     "export interface RecentSpan { readonly name: string; readonly attributes: TraceAttributes; readonly status: TraceStatus | undefined; readonly ms: number | undefined; readonly children: readonly RecentSpan[]; }",
@@ -5864,6 +5867,9 @@ exports[`experimental entry (not contract) 1`] = `
   "SubscriptionSettings": [
     "export interface SubscriptionSettings { readonly on: string; readonly run: string; readonly input?: Readonly<Record<string, unknown>>; readonly context?: Readonly<Record<string, unknown>>; readonly queue?: string; }",
   ],
+  "TracedDelivery": [
+    "export declare class TracedDelivery extends TracedDelivery_base { }",
+  ],
   "UseCaseOriginInfo": [
     "export interface UseCaseOriginInfo { readonly plugin: AnyUseCasePlugin; readonly repository: AnyRepository; readonly options: Readonly<Record<string, unknown>>; readonly index?: string; readonly versioned?: true; readonly postOnly?: true; }",
   ],
@@ -5902,6 +5908,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "sliceValue": [
     "sliceValue: { <Value, const Selector extends AnyBlueprint | AnyRecordClass>(value: Value, selector: Selector): SlicedValue<Value, MaskOf<Selector>>; <Value, const Selector extends ValueMask>(value: Value, selector: Selector): SlicedValue<Value, Selector>; }",
+  ],
+  "tracedDeliveriesOf": [
+    "export declare function tracedDeliveriesOf(settings?: { readonly provider?: IRepositoryProvider; }): import("../core/repository/types/repository.interface.js").RepositoryOf<typeof TracedDelivery, readonly [ "findById", "findByKey", "findMany", "count", "explain", "create", "update", "delete" ], Readonly<Record<never, never>>>;",
   ],
   "useCaseOriginOf": [
     "export declare function useCaseOriginOf(UseCase: unknown): UseCaseOriginInfo | undefined;",

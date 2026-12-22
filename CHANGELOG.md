@@ -36,6 +36,8 @@
 - **The span of a command that an output runs is now a child of the span of the output**, and a repository or service call made by a step is a child of the step. The spans that existed keep their names and attributes, and `@afora/otel` gives the new ones with no change.
 - With a trace, a use case gets each service as a view that starts the spans and calls the real one.
 - `recentTracer()` of `@afora/core/experimental` keeps the last requests in memory, up to a limit, and gives each as text: the tree, with the outcome, the duration and why it failed. `afora dev --run "<command>" --trace` prints each request of an application that has no `trace`. See [The last requests, as text](docs/tracing.md#the-last-requests-as-text).
+- A delivery can link to the request that stored it. Register `TracedDelivery` and `tracedDeliveriesOf()` (experimental) in the place of `Delivery` and `deliveriesOf()`, once the table has a `trace` column: the row keeps the identifier of the span that enqueued the job or stored the event, and the span of each attempt links to it. `Delivery` and its table are as they were. For it, `ITraceSpan` has an optional `id` and `ITracer.startSpan` an optional fourth argument, `link`; `@afora/otel` and `memoryTracer()` implement both. See [Across a queue](docs/tracing.md#across-a-queue).
+- The use case of a job, and the command of a subscription, are now children of the span of their delivery. Before, each started a trace of its own.
 
 ### Steps that decide
 

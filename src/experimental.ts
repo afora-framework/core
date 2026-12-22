@@ -177,7 +177,13 @@ export {
 // promote when: the outbox, jobs and schedules run on it, and a test with two
 // instances on a Postgres server has run in CI for one minor release without
 // a change to the stored shape.
-export { Delivery, DeliveryIndexes, deliveriesOf } from "./std/delivery";
+export {
+	Delivery,
+	DeliveryIndexes,
+	deliveriesOf,
+	TracedDelivery,
+	tracedDeliveriesOf,
+} from "./std/delivery";
 // promote when: two instances on a Postgres server have run it in CI for one
 // minor release without a change to the stored shape.
 export { IdempotencyKey, idempotencyKeysOf } from "./std/idempotency";

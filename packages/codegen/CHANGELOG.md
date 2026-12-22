@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The standard use cases `emailLinkStart`, `emailLinkSend` and `emailLinkFinish`, and the record plugin `emailLink`, all experimental, are validated (`invalid_generic_option`), generated and extracted back. A `create` or a `register` that takes the key of `verified` from its input is told too (#560).
+- `extract` warns on standard error of an application that stores `TracedDelivery`: a spec gives it as `Delivery` (#490).
 - The field `{ "sequence": { "per" } }` of an entity is validated, generated and extracted back (#353). New issue code: `invalid_sequence`. A provider of the catalog names the factory of the table of the counters in `tables.sequences`. The types `SequenceField` and `SequenceOptionsSpec` are exported.
 - `ensure` takes an expression, experimental, validated, generated and extracted back (#358). Issue: `invalid_expression`, at the place in the tree. `read_then_write_without_transaction` reads it too. The types `StepExpressionSpec` and `StepOperandSpec` are exported.
 - Steps take `when`, and `cases` with lists of steps, experimental: validated, generated and extracted back, each issue at its place in the list (#359). What reads the steps of a spec (`actions` left out, warnings, jobs, imports) reads the lists too. In the JSON Schema, a step and an expression are `$defs.Step` and `$defs.StepExpression`.

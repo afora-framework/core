@@ -92,6 +92,7 @@ describe("@afora/core/experimental", () => {
 			"IdempotencyKeyReused",
 			"InvalidDeliveryRequest",
 			"InvalidIdempotencyKey",
+			"TracedDelivery",
 			"deliveriesOf",
 			"deliveryContract",
 			"eventPolicyDescriptionOf",
@@ -103,6 +104,7 @@ describe("@afora/core/experimental", () => {
 			"scheduleProblemOf",
 			"sliceOf",
 			"sliceValue",
+			"tracedDeliveriesOf",
 			"useCaseOriginOf",
 			"useCaseTargetOf",
 		]);

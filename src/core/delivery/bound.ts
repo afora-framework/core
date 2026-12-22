@@ -1,3 +1,4 @@
+import type { ITraceSpan } from "../tracing/tracing";
 import type { ExecutionScope } from "../use-case/scope";
 import type { DeliveryWriter } from "./types/delivery.interface";
 import type { DeliveryRepository } from "./types/engine.interface";
@@ -28,6 +29,7 @@ export function boundDeliveries(
 export function deliveriesIn(
 	repository: DeliveryRepository,
 	scope: ExecutionScope | undefined,
+	span?: ITraceSpan,
 ): DeliveryWriter {
-	return deliveryWriterOf(repository, scope);
+	return deliveryWriterOf(repository, scope, span);
 }
