@@ -791,8 +791,10 @@ The operators and what they give are in [Expressions](use-cases.md#expressions).
 A value takes an expression inside `expr`, and `$now` is the time of the call (experimental), so a default, an id made of others or a date needs no `run` ([Computed values](use-cases.md#computed-values)):
 
 ```json
-{ "change": "$key", "key": "revokedAt", "value": "$now", "as": "revoked" },
-{ "find": "members.findById", "args": [{ "expr": { "concat": ["$context.workspaceId", ":", "$context.userId"] } }], "as": "member" }
+[
+	{ "change": "$key", "key": "revokedAt", "value": "$now", "as": "revoked" },
+	{ "find": "members.findById", "args": [{ "expr": { "concat": ["$context.workspaceId", ":", "$context.userId"] } }], "as": "member" }
+]
 ```
 
 `now` is a reserved name: a step that binds it, with `as` or as the `item` of an `each`, is an `invalid_step_name`.
