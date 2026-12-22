@@ -5,8 +5,11 @@
 - The standard use cases `emailLinkStart`, `emailLinkSend` and `emailLinkFinish`, and the record plugin `emailLink`, all experimental, are validated (`invalid_generic_option`), generated and extracted back (#560).
 - The field `{ "sequence": { "per" } }` of an entity is validated, generated and extracted back (#353). New issue code: `invalid_sequence`. A provider of the catalog names the factory of the table of the counters in `tables.sequences`. The types `SequenceField` and `SequenceOptionsSpec` are exported.
 - `ensure` takes an expression, experimental, validated, generated and extracted back (#358). Issue: `invalid_expression`, at the place in the tree. `read_then_write_without_transaction` reads it too. The types `StepExpressionSpec` and `StepOperandSpec` are exported.
+- Steps take `when`, and `cases` with lists of steps, experimental: validated, generated and extracted back, each issue at its place in the list (#359). What reads the steps of a spec (`actions` left out, warnings, jobs, imports) reads the lists too. In the JSON Schema, a step and an expression are `$defs.Step` and `$defs.StepExpression`.
+- Steps take `each`, with steps that run per item of a list, experimental: validated, generated and extracted back (#360).
 - The `default` of an enum makes its key optional in the input of the generated `create` and `register` (#554).
 - A required key with a `default` that nothing gives is told in the `context` of a job, the input of a schedule and that of an `enqueue` step (#554).
+- `useCaseIdsOf` bounds its work and its paths, and says so with `truncated` (#525).
 - `specGraphOf`, `sliceOf`, `specOfNodes` and `findNode` read a spec as a graph: a declaration with what it refers to, in place of the whole spec (#475).
 - `validateSpec` refuses a standard `refresh` without `token.refresh` (`invalid_generic_option` at `options.token`), and `specWarnings` has the new warning `login_without_refresh_token` (#553).
 - `specWarnings` has the new warning `auth_check_without_find_by_id`, for the `auth.check` of a sink (#526).

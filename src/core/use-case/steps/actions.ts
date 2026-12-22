@@ -4,8 +4,9 @@ import type { JobEnqueueOptions } from "../../delivery/job";
 import type { Issue } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
-import { evaluateExpression } from "./expression";
+import { evaluateExpression, pointerOf } from "./expression";
 import type { StepHost } from "./host";
+import type { StepPosition } from "./list";
 import type { StepExpression } from "./types/expression.interface";
 
 /** A step as `useCaseOf` checked it. */
@@ -115,26 +116,41 @@ export interface StepFrame {
 	readonly holds: (scope: unknown) => boolean;
 }
 
-/**
- * Runs `step`, at `index` of its list, and gives what its `as` binds, in an
- * object: a promise that resolves with a record would call a `then` of it.
- * Every step but `return`, which ends the list and belongs to what runs it.
- */
-export async function runStep(
-	step: Step,
-	index: number,
-	{ useCaseName, context, dependencies, value, enqueue, holds }: StepFrame,
-): Promise<{ readonly result: unknown }> {
-	const invalid = (
+/** What throws that the step at `position` of `useCaseName` cannot run, while it runs. */
+export function invalidStepOf(
+	useCaseName: string,
+	[index, ...path]: StepPosition,
+): (reason: string, code?: string, issues?: readonly Issue[]) => never {
+	return (
 		reason: string,
 		code = "invalid_target",
 		issues?: readonly Issue[],
 	): never => {
 		throw new InvalidUseCaseStep({
 			source: useCaseName,
-			details: { index, reason, code, ...(issues ? { issues } : {}) },
+			details: {
+				index,
+				reason: path.length > 0 ? `${reason} At ${pointerOf(path)}.` : reason,
+				code,
+				...(issues ? { issues } : {}),
+				...(path.length > 0 ? { pointer: pointerOf(path) } : {}),
+			},
 		});
 	};
+}
+
+/**
+ * Runs `step`, at `position`, and gives what its `as` binds, in an
+ * object: a promise that resolves with a record would call a `then` of it.
+ * Every step but `return`, `cases` and `each`, which say what runs next and belong to
+ * `enterStep`.
+ */
+export async function runStep(
+	step: Step,
+	position: StepPosition,
+	{ useCaseName, context, dependencies, value, enqueue, holds }: StepFrame,
+): Promise<{ readonly result: unknown }> {
+	const invalid = invalidStepOf(useCaseName, position);
 	const list = (raw: unknown): unknown[] => {
 		if (raw === undefined) return [];
 		const resolved = value(raw);

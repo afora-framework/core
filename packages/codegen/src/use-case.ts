@@ -29,7 +29,7 @@ import { suggestionOf } from "./suggest";
 
 type Path = readonly (string | number)[];
 
-/** The kind of each step, with the fields it requires and those it may add. */
+/** The kind of each step, with the fields it requires and those it may add. Any step may add `when`. */
 const STEP_SHAPES = {
 	find: { required: ["find"], optional: ["args", "as"] },
 	ensure: {
@@ -52,6 +52,14 @@ const STEP_SHAPES = {
 		optional: ["delay", "at", "key", "as"],
 	},
 	run: { required: ["run", "fn"], optional: ["args", "params", "as"] },
+	cases: {
+		required: ["cases"],
+		optional: ["of", "default", "present", "absent"],
+	},
+	each: {
+		required: ["each", "item", "steps"],
+		optional: ["collect", "limit", "as"],
+	},
 	return: { required: ["return"], optional: [] },
 } as const;
 
@@ -60,6 +68,9 @@ const ENSURE_EXPRESSION = {
 	required: ["ensure", "error"],
 	optional: ["details"],
 } as const;
+
+/** How long the path of a step with lists may be, from the steps: `cases` and `each` nest at most about eight deep, as in the core. */
+const MAX_NESTING = 24;
 
 type StepKind = keyof typeof STEP_SHAPES;
 const STEP_KINDS = Object.keys(STEP_SHAPES) as StepKind[];
@@ -1423,7 +1434,7 @@ interface StepsContext {
 }
 
 function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
-	const { scope, issues } = ctx;
+	const { issues } = ctx;
 	const stepsPath = [...implPath, "steps"];
 	if (!Array.isArray(steps) || steps.length === 0) {
 		issues.push(
@@ -1435,12 +1446,39 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 		);
 		return;
 	}
-	const bound = new Map<string, { record: Decl | undefined }>();
-	const runs = new Set<string>();
+	if (!checkList(steps, stepsPath, new Map(), new Set(), 0, ctx)) {
+		issues.push(
+			issue(
+				[...stepsPath, steps.length],
+				"missing_return",
+				"The steps must end with return.",
+			),
+		);
+	}
+}
+
+/** The names in scope of a list of steps, with the record each is known to hold. */
+type BoundNames = Map<string, { readonly record: Decl | undefined }>;
+
+/**
+ * Checks a list of steps at `listPath`, adding to `bound` the names it binds,
+ * and gives whether it always returns. `depth` is how long its path is from
+ * the steps of the use case, 0 for these.
+ */
+function checkList(
+	steps: readonly unknown[],
+	listPath: Path,
+	bound: BoundNames,
+	/** The names of the `run` steps so far, unique in the use case. */
+	runs: Set<string>,
+	depth: number,
+	ctx: StepsContext,
+): boolean {
+	const { scope, issues } = ctx;
 	let returned = false;
 
 	for (const [index, step] of steps.entries()) {
-		const here = [...stepsPath, index];
+		const here = [...listPath, index];
 		const fail = (
 			code: string,
 			message: string,
@@ -1457,7 +1495,11 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				issue: (code, message, path) => fail(code, message, [field, ...path]),
 			});
 
-		const checkReference = (text: string, key: string | Path): void => {
+		const checkReference = (
+			text: string,
+			key: string | Path,
+			names: ReadonlyMap<string, unknown> = bound,
+		): void => {
 			const reference = parseReference(text);
 			if (!reference) {
 				fail("invalid_reference", `"${text}" is not a valid reference.`, key);
@@ -1509,7 +1551,7 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				return;
 			}
 			// The delivery the call runs for, unless an earlier step binds the name.
-			if (root === "delivery" && !bound.has(root)) {
+			if (root === "delivery" && !names.has(root)) {
 				if (path.length !== 1 || (first !== "id" && first !== "attempt")) {
 					fail(
 						"unknown_key",
@@ -1523,13 +1565,13 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 				fail("invalid_reference", `"${root}" is reserved.`, key);
 				return;
 			}
-			if (!bound.has(root)) {
+			if (!names.has(root)) {
 				fail(
 					"unbound_reference",
 					`"${text}" uses "${root}", which no earlier step binds.`,
 					key,
 					referenceMeant(text, "$", root, [
-						...bound.keys(),
+						...names.keys(),
 						"input",
 						...(ctx.hasContext ? ["context"] : []),
 						"env",
@@ -1566,12 +1608,16 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 			}
 			checkValue(args, "args");
 		};
-		const checkTarget = (target: unknown, key: string): void => {
+		const checkTarget = (
+			target: unknown,
+			key: string,
+			names: ReadonlyMap<string, unknown> = bound,
+		): void => {
 			if (typeof target !== "string" || !target.startsWith("$")) {
 				fail("invalid_reference", `${key} must be a reference.`, key);
 				return;
 			}
-			checkReference(target, key);
+			checkReference(target, key, names);
 		};
 		const repository = (key: unknown, action: string, field: string): void => {
 			const dependency =
@@ -1602,6 +1648,121 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 					},
 				);
 			}
+		};
+
+		/** Checks the lists of a `cases` step, each in a scope of its own, and gives whether every way through it returns; `undefined` when they are malformed. */
+		const checkCases = (
+			step: Readonly<Record<string, unknown>>,
+		): boolean | undefined => {
+			const { of } = step;
+			const byValue = of !== undefined;
+			if (byValue && (!isObject(of) || Object.keys(of).length === 0)) {
+				fail(
+					"invalid_step",
+					"cases.of must hold a list of steps by value.",
+					"of",
+				);
+				return undefined;
+			}
+			if (
+				byValue
+					? step.present !== undefined || step.absent !== undefined
+					: step.default !== undefined ||
+						(step.present === undefined && step.absent === undefined)
+			) {
+				fail(
+					"invalid_step",
+					'cases takes "of", with an optional "default", or "present" and "absent", or one of these two.',
+				);
+				return undefined;
+			}
+			if (isObject(of) && Object.hasOwn(of, "__proto__")) {
+				fail("invalid_step", '"__proto__" cannot be a case.', "of");
+				return undefined;
+			}
+			if (depth + 1 > MAX_NESTING) {
+				fail("invalid_step", "The lists of steps are nested too deep.");
+				return undefined;
+			}
+			const named: [Path, unknown][] = [
+				...Object.entries(isObject(of) ? of : {}).map(
+					([name, list]): [Path, unknown] => [["of", name], list],
+				),
+				...["default", "present", "absent"]
+					.filter((field) => step[field] !== undefined)
+					.map((field): [Path, unknown] => [[field], step[field]]),
+			];
+			let malformed = false;
+			const ends: BoundNames[] = [];
+			for (const [path, list] of named) {
+				if (!Array.isArray(list)) {
+					fail("invalid_step", "A case must be a list of steps.", path);
+					malformed = true;
+					continue;
+				}
+				const names: BoundNames = new Map(bound);
+				const inner = depth + 1 + path.length;
+				// What a list that returns binds is never read after it.
+				if (!checkList(list, [...here, ...path], names, runs, inner, ctx)) {
+					ends.push(names);
+				}
+			}
+			// With no list for some value, nothing is bound for it.
+			const total = byValue
+				? step.default !== undefined
+				: step.present !== undefined && step.absent !== undefined;
+			if (!total || step.when !== undefined) ends.push(new Map(bound));
+			const [first, ...others] = ends;
+			for (const [name, { record }] of [...(first ?? [])]) {
+				if (bound.has(name) || !others.every((end) => end.has(name))) continue;
+				const same = others.every((end) => end.get(name)?.record === record);
+				bound.set(name, { record: same ? record : undefined });
+			}
+			return malformed ? undefined : ends.length === 0;
+		};
+
+		/** Checks the steps of an `each`, in a scope of their own with the item. */
+		const checkEach = (step: Readonly<Record<string, unknown>>): void => {
+			const { item, collect, limit } = step;
+			if (
+				!isStepName(item) ||
+				RESERVED_NAMES.includes(item) ||
+				item === "delivery" ||
+				bound.has(item) ||
+				item === step.as
+			) {
+				fail(
+					"invalid_step_name",
+					`"${String(item)}" must be an identifier, not reserved, bound once.`,
+					"item",
+				);
+			}
+			if (
+				limit !== undefined &&
+				!(Number.isSafeInteger(limit) && (limit as number) > 0)
+			) {
+				fail("invalid_step", "each.limit must be a positive integer.", "limit");
+			}
+			if ((collect === undefined) !== (step.as === undefined)) {
+				fail(
+					"invalid_step",
+					'each takes "collect" and "as" together: what each run gives, and the name of the list of them.',
+				);
+			}
+			if (!Array.isArray(step.steps) || step.steps.length === 0) {
+				fail("invalid_step", "each.steps must be a list of steps.", "steps");
+				return;
+			}
+			if (depth + 1 > MAX_NESTING) {
+				fail("invalid_step", "The lists of steps are nested too deep.");
+				return;
+			}
+			const names: BoundNames = new Map(bound);
+			if (typeof item === "string") names.set(item, { record: undefined });
+			const path = [...here, "steps"];
+			checkList(step.steps, path, names, runs, depth + 2, ctx);
+			// Read where the steps end, not where they start.
+			if (collect !== undefined) checkTarget(collect, "collect", names);
 		};
 
 		if (!isObject(step)) {
@@ -1642,13 +1803,29 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 			}
 		}
 		for (const key of Object.keys(step)) {
-			if (!shape.required.includes(key) && !shape.optional.includes(key)) {
+			if (
+				key !== "when" &&
+				!shape.required.includes(key) &&
+				!shape.optional.includes(key)
+			) {
 				fail("invalid_step", `A ${kind} step has no "${key}".`, key);
 				shapeOk = false;
 			}
 		}
-		if (!shapeOk) continue;
+		if (!shapeOk) {
+			// Said once: not also that the list has no return.
+			if (kind === "return" || kind === "cases") returned = true;
+			continue;
+		}
+		if (step.when !== undefined) checkCondition(step.when, "when");
 		const as = step.as;
+		if (as === "delivery" && depth > 0) {
+			fail(
+				"invalid_step_name",
+				'"delivery" cannot be bound in a nested list.',
+				"as",
+			);
+		}
 		if (as !== undefined) {
 			if (!isStepName(as) || RESERVED_NAMES.includes(as) || bound.has(as)) {
 				fail(
@@ -1896,11 +2073,30 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 			}
 			case "return": {
 				checkValue(step.return, "return");
+				if (step.when !== undefined) break;
 				returned = true;
 				if (index !== steps.length - 1) {
 					fail(
 						"misplaced_return",
-						"return must be the last step, exactly once.",
+						"return must be the last step, exactly once, unless it has a when.",
+					);
+				}
+				break;
+			}
+			case "each": {
+				checkTarget(step.each, "each");
+				checkEach(step);
+				break;
+			}
+			case "cases": {
+				checkTarget(step.cases, "cases");
+				const ends = checkCases(step);
+				// Malformed, that is said once: not also that the list has no return.
+				returned = ends !== false;
+				if (ends === true && index !== steps.length - 1) {
+					fail(
+						"misplaced_return",
+						"Every case returns, so no step after them runs.",
 					);
 				}
 				break;
@@ -1908,15 +2104,7 @@ function checkSteps(steps: unknown, implPath: Path, ctx: StepsContext): void {
 		}
 		if (typeof as === "string") bound.set(as, { record: knownRecord });
 	}
-	if (!returned) {
-		issues.push(
-			issue(
-				[...stepsPath, steps.length],
-				"missing_return",
-				"The steps must end with return.",
-			),
-		);
-	}
+	return returned;
 }
 
 /**

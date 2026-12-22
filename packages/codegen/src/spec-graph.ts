@@ -16,6 +16,7 @@ import {
 } from "./graph";
 import { jobDependencyOf } from "./jobs";
 import { type Field, parseField, parseFields } from "./model";
+import { everyStepOf } from "./nested-steps";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
 import {
@@ -161,9 +162,7 @@ const usesOfProvider = (value: unknown): string[] =>
 			: [];
 
 const stepsOf = ({ implementation }: Json): readonly Json[] =>
-	isObject(implementation) && Array.isArray(implementation.steps)
-		? implementation.steps.filter(isObject)
-		: [];
+	everyStepOf(implementation).map(({ step }) => step);
 
 /** The names of exceptions that are of the core, not declared. */
 const coreExceptionsIn = (names: readonly string[], scope: Scope): string[] =>

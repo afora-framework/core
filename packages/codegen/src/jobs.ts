@@ -11,6 +11,7 @@ import {
 import { enqueuesLink } from "./email-link";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { type Field, parseFields } from "./model";
+import { everyStepOf } from "./nested-steps";
 import { isOptional, unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
@@ -170,14 +171,12 @@ export function enqueuesJobs(
 				? Object.values(options.dependencies)
 				: []),
 		].filter((value): value is string => typeof value === "string");
-		const steps = isObject(implementation) ? implementation.steps : undefined;
 		return (
 			enqueuesLink(decl.spec) ||
 			called.some((value) => jobNameOf(value) !== undefined) ||
-			(Array.isArray(steps) &&
-				steps.some(
-					(step) => isObject(step) && Object.hasOwn(step, "enqueue"),
-				)) ||
+			everyStepOf(implementation).some(({ step }) =>
+				Object.hasOwn(step, "enqueue"),
+			) ||
 			enqueuesJobs(called, scope, seen)
 		);
 	});

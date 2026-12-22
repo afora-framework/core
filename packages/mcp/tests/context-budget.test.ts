@@ -64,7 +64,9 @@ const BUDGET = {
 		// Raised once, to 21_000, for the whole of 27.2.0 beta 2: jobs, queues,
 		// schedules, subscriptions, idempotency and tenant access enter the schema.
 		// Agents read the outline of a spec and not the schema since #466.
-		"afora://spec/schema": 21_000,
+		// Raised from 21_000 with the steps `when` and `each` (#359, #360), about 21_020
+		// already, and the names of the email link, 22 tokens (#560).
+		"afora://spec/schema": 21_050,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -264,7 +266,7 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_520 with the step enqueue (#486).
 		// Raised from 1_540 with `versioned` on a contract (#371).
 		// Raised from 1_570 with the expression an `ensure` takes (#358).
-		'afora_schema {"kind":"useCase"}': 1_690,
+		'afora_schema {"kind":"useCase"}': 1_800,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

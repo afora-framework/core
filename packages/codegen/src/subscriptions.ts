@@ -9,6 +9,7 @@ import {
 	rootOf,
 } from "./graph";
 import { type Field, parseFields } from "./model";
+import { everyStepOf } from "./nested-steps";
 import { isOptional, unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
@@ -29,7 +30,15 @@ type Path = readonly (string | number)[];
 
 const KEYS = ["on", "run", "input", "context", "queue"];
 /** The steps that raise no event: a `call` is read in the use case it calls. */
-const READING_STEPS = ["find", "ensure", "return", "call", "enqueue"];
+const READING_STEPS = [
+	"find",
+	"ensure",
+	"return",
+	"call",
+	"enqueue",
+	"cases",
+	"each",
+];
 /** The standard use cases whose steps only read. */
 const READING_USE_CASES = ["get", "list"];
 /** The identity keys an entity may lack: only a change, or a delete, sets them. */
@@ -731,11 +740,12 @@ function entitiesRaisedBy(command: Decl, scope: Scope): ReadonlySet<string> {
 		seen.add(decl.name);
 		const { dependencies, repository, options } = decl.spec;
 		const steps = stepsOf(decl);
+		const every = everyStepOf(decl.spec.implementation).map(({ step }) => step);
 		const reads =
-			steps?.every(isStepOf(READING_STEPS)) === true ||
+			(steps !== undefined && every.every(isStepOf(READING_STEPS))) ||
 			(isGeneric(decl.spec) &&
 				READING_USE_CASES.includes(String(decl.spec.generic)));
-		for (const step of steps ?? []) {
+		for (const step of every) {
 			if (typeof step.build === "string") found.add(step.build);
 		}
 		const given = [
@@ -763,11 +773,15 @@ function entitiesRaisedBy(command: Decl, scope: Scope): ReadonlySet<string> {
 	return found;
 }
 
-/** The events, as `on` names them, that every call of `useCase` raises: only of one made of steps no rule of which can stop it. */
+/** The events, as `on` names them, that every call of `useCase` raises: only of one made of steps that all run (no `when`, no `cases`, no `each`) and no rule of which can stop it. */
 function certainEventsOf(useCase: Decl, scope: Scope): ReadonlySet<string> {
 	const found = new Set<string>();
 	const steps = stepsOf(useCase);
-	if (steps === undefined || !steps.every(isStepOf(CERTAIN_STEPS))) {
+	if (
+		steps === undefined ||
+		!steps.every(isStepOf(CERTAIN_STEPS)) ||
+		steps.some((step) => step.when !== undefined)
+	) {
 		return found;
 	}
 	const { dependencies } = useCase.spec;

@@ -1,6 +1,7 @@
 import { type StdPropertyInfo, stdProperty } from "./catalog";
 import { declaredBy } from "./jobs";
 import { type Field, parseField, parseFields } from "./model";
+import { everyStepOf } from "./nested-steps";
 import type { Decl, Scope } from "./scope";
 import { isListResponseSpec } from "./spec/field";
 import type { EnumValue, SpecIssue } from "./spec/types";
@@ -128,12 +129,8 @@ export function useCaseNamesOf(decl: Decl): string[] {
 		);
 	}
 	names.push(...stringsOf(spec.errors));
-	const implementation = spec.implementation as { steps?: unknown } | undefined;
-	if (Array.isArray(implementation?.steps)) {
-		for (const step of implementation.steps as Record<string, unknown>[]) {
-			if (step && typeof step.build === "string") names.push(step.build);
-			if (step && typeof step.error === "string") names.push(step.error);
-		}
+	for (const { step } of everyStepOf(spec.implementation)) {
+		names.push(...stringsOf([step.build, step.error]));
 	}
 	return names;
 }

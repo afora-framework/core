@@ -19,6 +19,7 @@ import { isEmailLink } from "./email-link";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
+import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
 import { describedSchedules } from "./schedules";
 import {
@@ -824,27 +825,32 @@ export function extractSpec(
 				),
 			};
 		}
+		type Described = (typeof value.implementation & {
+			kind: "steps";
+		})["steps"][number];
+		const written = (step: Described): Json => {
+			const own: Json = withLists({ ...step }, (steps) =>
+				(steps as Described[]).map(written),
+			);
+			if (!("run" in step && "fn" in step)) return own;
+			const key = `useCases.${name}.run.${step.run}`;
+			return {
+				...own,
+				fn: {
+					import: importFor(
+						options.imports,
+						key,
+						`The function of the step run "${step.run}" of the use case "${name}"`,
+					),
+				},
+				...(step.params === undefined
+					? {}
+					: { params: { fields: extraction.json(step.params) } }),
+			};
+		};
 		const steps =
 			value.implementation.kind === "steps"
-				? value.implementation.steps.map((step) => {
-						if ("run" in step && "fn" in step) {
-							const key = `useCases.${name}.run.${step.run}`;
-							return {
-								...step,
-								fn: {
-									import: importFor(
-										options.imports,
-										key,
-										`The function of the step run "${step.run}" of the use case "${name}"`,
-									),
-								},
-								...(step.params === undefined
-									? {}
-									: { params: { fields: extraction.json(step.params) } }),
-							};
-						}
-						return { ...step };
-					})
+				? value.implementation.steps.map(written)
 				: undefined;
 		return {
 			...(value.description === undefined

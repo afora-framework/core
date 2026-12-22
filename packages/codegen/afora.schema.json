@@ -2449,487 +2449,7 @@
 												"steps": {
 													"type": "array",
 													"items": {
-														"anyOf": [
-															{
-																"type": "object",
-																"required": ["find"],
-																"properties": {
-																	"find": {
-																		"type": "string",
-																		"description": "\"<repository>.<read action>\", e.g. \"users.findByEmail\"."
-																	},
-																	"args": {
-																		"anyOf": [
-																			{
-																				"type": "array",
-																				"items": {
-																					"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																				}
-																			},
-																			{
-																				"type": "string",
-																				"pattern": "^\\$"
-																			}
-																		],
-																		"description": "The arguments: a list of values, or one \"$reference\" to a list, which is spread."
-																	},
-																	"as": {
-																		"type": "string",
-																		"description": "Binds the result."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["ensure", "value", "error"],
-																"properties": {
-																	"ensure": {
-																		"anyOf": [
-																			{
-																				"type": "string",
-																				"const": "exists"
-																			},
-																			{
-																				"type": "string",
-																				"const": "absent"
-																			},
-																			{
-																				"type": "string",
-																				"const": "equals"
-																			},
-																			{
-																				"type": "string",
-																				"const": "notEquals"
-																			},
-																			{
-																				"type": "string",
-																				"const": "lessThan"
-																			},
-																			{
-																				"type": "string",
-																				"const": "atMost"
-																			},
-																			{
-																				"type": "string",
-																				"const": "atLeast"
-																			},
-																			{
-																				"type": "string",
-																				"const": "greaterThan"
-																			},
-																			{
-																				"type": "string",
-																				"const": "true"
-																			},
-																			{
-																				"type": "string",
-																				"const": "false"
-																			},
-																			{
-																				"type": "string",
-																				"const": "holds"
-																			}
-																		],
-																		"description": "What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). `holds`: the caller has the scope `value`, in the tenant of `access.tenant` or everywhere. The comparing kinds require `other`; the others refuse it."
-																	},
-																	"value": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	},
-																	"other": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	},
-																	"error": {
-																		"anyOf": [
-																			{
-																				"type": "string"
-																			},
-																			{
-																				"type": "object",
-																				"required": ["core"],
-																				"properties": {
-																					"core": {
-																						"type": "string"
-																					}
-																				},
-																				"additionalProperties": false
-																			}
-																		]
-																	},
-																	"details": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["ensure", "error"],
-																"properties": {
-																	"ensure": {
-																		"type": "object",
-																		"properties": {
-																			"eq": {
-																				"type": "array",
-																				"items": {},
-																				"minItems": 2,
-																				"maxItems": 2
-																			},
-																			"ne": {
-																				"type": "array",
-																				"items": {},
-																				"minItems": 2,
-																				"maxItems": 2
-																			},
-																			"lt": {
-																				"type": "array",
-																				"items": {},
-																				"minItems": 2,
-																				"maxItems": 2
-																			},
-																			"lte": {
-																				"type": "array",
-																				"items": {},
-																				"minItems": 2,
-																				"maxItems": 2
-																			},
-																			"gt": {
-																				"type": "array",
-																				"items": {},
-																				"minItems": 2,
-																				"maxItems": 2
-																			},
-																			"gte": {
-																				"type": "array",
-																				"items": {},
-																				"minItems": 2,
-																				"maxItems": 2
-																			},
-																			"in": {
-																				"type": "array",
-																				"items": {},
-																				"minItems": 2,
-																				"maxItems": 2
-																			},
-																			"and": {
-																				"type": "array",
-																				"items": {},
-																				"minItems": 1
-																			},
-																			"or": {
-																				"type": "array",
-																				"items": {},
-																				"minItems": 1
-																			},
-																			"not": {},
-																			"exists": {},
-																			"coalesce": {
-																				"type": "array",
-																				"items": {},
-																				"minItems": 1
-																			}
-																		},
-																		"additionalProperties": false,
-																		"minProperties": 1,
-																		"maxProperties": 1,
-																		"description": "Experimental: one operator. An operand is a \"$reference\", a literal, a list, { \"literal\": <object> } or an expression. Only true holds."
-																	},
-																	"error": {
-																		"anyOf": [
-																			{
-																				"type": "string"
-																			},
-																			{
-																				"type": "object",
-																				"required": ["core"],
-																				"properties": {
-																					"core": {
-																						"type": "string"
-																					}
-																				},
-																				"additionalProperties": false
-																			}
-																		]
-																	},
-																	"details": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["build", "values", "as"],
-																"properties": {
-																	"build": {
-																		"type": "string",
-																		"description": "A declared record or entity."
-																	},
-																	"values": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	},
-																	"as": {
-																		"type": "string"
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["change", "key", "value"],
-																"properties": {
-																	"change": {
-																		"type": "string",
-																		"description": "A $reference to a record."
-																	},
-																	"key": {
-																		"type": "string"
-																	},
-																	"value": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	},
-																	"ifPresent": {
-																		"type": "boolean",
-																		"description": "Skips the step when the value is absent: a partial update."
-																	},
-																	"as": {
-																		"type": "string",
-																		"description": "Binds the result."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["invoke", "method"],
-																"properties": {
-																	"invoke": {
-																		"type": "string",
-																		"description": "A $reference to a record."
-																	},
-																	"method": {
-																		"type": "string"
-																	},
-																	"args": {
-																		"anyOf": [
-																			{
-																				"type": "array",
-																				"items": {
-																					"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																				}
-																			},
-																			{
-																				"type": "string",
-																				"pattern": "^\\$"
-																			}
-																		],
-																		"description": "The arguments: a list of values, or one \"$reference\" to a list, which is spread."
-																	},
-																	"as": {
-																		"type": "string",
-																		"description": "Binds the result."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["create", "value"],
-																"properties": {
-																	"create": {
-																		"type": "string",
-																		"description": "A repository dependency."
-																	},
-																	"value": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	},
-																	"as": {
-																		"type": "string",
-																		"description": "Binds the result."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["update", "value"],
-																"properties": {
-																	"update": {
-																		"type": "string",
-																		"description": "A repository dependency."
-																	},
-																	"value": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	},
-																	"as": {
-																		"type": "string",
-																		"description": "Binds the result."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["delete", "value"],
-																"properties": {
-																	"delete": {
-																		"type": "string",
-																		"description": "A repository dependency."
-																	},
-																	"value": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	},
-																	"as": {
-																		"type": "string",
-																		"description": "Binds the result."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["restore", "value"],
-																"properties": {
-																	"restore": {
-																		"type": "string",
-																		"description": "A repository dependency with soft deletion."
-																	},
-																	"value": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	},
-																	"as": {
-																		"type": "string",
-																		"description": "Binds the result."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["call", "input"],
-																"properties": {
-																	"call": {
-																		"type": "string",
-																		"description": "A use case dependency."
-																	},
-																	"input": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	},
-																	"as": {
-																		"type": "string",
-																		"description": "Binds the result."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["enqueue", "input"],
-																"properties": {
-																	"enqueue": {
-																		"type": "string",
-																		"description": "A key of jobs."
-																	},
-																	"input": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	},
-																	"delay": {
-																		"description": "{ \"minutes\": 5 }. Not with at."
-																	},
-																	"at": {
-																		"description": "A date with its offset."
-																	},
-																	"key": {
-																		"description": "Stores it once per key."
-																	},
-																	"as": {
-																		"type": "string",
-																		"description": "Binds the result."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["run", "fn"],
-																"properties": {
-																	"run": {
-																		"type": "string",
-																		"description": "A name, unique in the use case."
-																	},
-																	"fn": {
-																		"type": "object",
-																		"required": ["import"],
-																		"properties": {
-																			"import": {
-																				"type": "string",
-																				"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-																				"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
-																			}
-																		},
-																		"additionalProperties": false
-																	},
-																	"args": {
-																		"anyOf": [
-																			{
-																				"type": "array",
-																				"items": {
-																					"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																				}
-																			},
-																			{
-																				"type": "string",
-																				"pattern": "^\\$"
-																			}
-																		],
-																		"description": "The arguments: a list of values, or one \"$reference\" to a list, which is spread."
-																	},
-																	"params": {
-																		"anyOf": [
-																			{
-																				"type": "string",
-																				"pattern": "^[A-Z][A-Za-z0-9]*$",
-																				"description": "The name of a declared blueprint."
-																			},
-																			{
-																				"type": "object",
-																				"required": ["fields"],
-																				"properties": {
-																					"fields": {
-																						"type": "object",
-																						"patternProperties": {
-																							"^[A-Za-z_$][A-Za-z0-9_$]*$": {
-																								"$ref": "#/$defs/Field"
-																							}
-																						},
-																						"additionalProperties": false,
-																						"description": "Fields by key."
-																					}
-																				},
-																				"additionalProperties": false
-																			}
-																		],
-																		"description": "A blueprint by name (\"RegisterInput\") or declared in place ({ \"fields\": {...} })."
-																	},
-																	"as": {
-																		"type": "string",
-																		"description": "Binds the result."
-																	}
-																},
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"required": ["return"],
-																"properties": {
-																	"return": {
-																		"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
-																	}
-																},
-																"additionalProperties": false
-															}
-														],
-														"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run or return (exactly one, last)."
+														"$ref": "#/$defs/Step"
 													},
 													"minItems": 1
 												}
@@ -2972,7 +2492,7 @@
 									"patternProperties": {
 										"^[A-Za-z_$][A-Za-z0-9_$]*$": {}
 									},
-									"description": "\"errors\" ({ \"notFound\" | \"conflict\" | \"invalid\" | \"owner\": an exception name }) and those of each in afora_catalog useCases: \"as\" (the response key), \"owner\" ({ \"key\"?, \"context\" }; \"key\": \"id\" for an entity that is the caller, not for create and register), and per use case \"omit\", \"values\", \"relations\" (create and register: { <key>: { \"shared\": true } } lets the input name an entity of another owner), \"takesTokenKeys\" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), \"set\", \"computed\" (create: a list of keys of the entity that the input does not take and that \"before\", which it needs, gives back; they may be required keys of the entity), \"where\" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), \"orderBy\", \"maxLimit\" (list: the largest limit, 100 by default), and \"token\" for login and refresh ({ \"secret\": { \"env\": \"NAME\" }, \"issuer\"?, \"audience\"?, \"expiresIn\"?, \"algorithm\"?, \"refresh\"?: { \"expiresIn\" }, \"scopes\"?, \"scopesFrom\"?, \"claims\"?, \"versionFrom\"?, \"rotate\"? }: login then answers a token; \"versionFrom\" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; \"rotate\": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { \"versionFrom\" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs \"owner\": { \"key\": \"id\", \"context\" }), \"sessions\" for login, refresh and logout (the name of a repository of an entity with the plugin \"session\", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); for a link sent by email, emailLinkStart takes \"job\" (the job that runs emailLinkSend) and \"expiresIn\"; emailLinkSend and emailLinkFinish take \"links\" (a repository of an entity with the plugin \"emailLink\") and \"verified\" (an optional, sensitive email key: the email that was proven, needed when the entity keeps a password); emailLinkSend takes \"mail\" (a service), \"url\" (the page, or { \"env\" }), \"from\", \"subject\", \"text\" (with {link}) and \"signUp\"; emailLinkFinish takes \"token\", \"sessions\" and \"create\" (true or { \"values\" }); those that write also take \"before\" and \"after\" ({ \"import\": \"./file.ts#function\" }, run before and after the write), \"dependencies\" (key -> name of a use case, repository or environment, for them) and \"throws\" (the exceptions they throw, as in \"errors\")."
+									"description": "\"errors\" ({ \"notFound\" | \"conflict\" | \"invalid\" | \"owner\": an exception name }) and those of each in afora_catalog useCases: \"as\" (the response key), \"owner\" ({ \"key\"?, \"context\" }; \"key\": \"id\" for an entity that is the caller, not for create and register), and per use case \"omit\", \"values\", \"relations\" (create and register: { <key>: { \"shared\": true } } lets the input name an entity of another owner), \"takesTokenKeys\" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), \"set\", \"computed\" (create: a list of keys of the entity that the input does not take and that \"before\", which it needs, gives back; they may be required keys of the entity), \"where\" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), \"orderBy\", \"maxLimit\" (list: the largest limit, 100 by default), and \"token\" for login and refresh ({ \"secret\": { \"env\": \"NAME\" }, \"issuer\"?, \"audience\"?, \"expiresIn\"?, \"algorithm\"?, \"refresh\"?: { \"expiresIn\" }, \"scopes\"?, \"scopesFrom\"?, \"claims\"?, \"versionFrom\"?, \"rotate\"? }: login then answers a token; \"versionFrom\" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; \"rotate\": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { \"versionFrom\" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs \"owner\": { \"key\": \"id\", \"context\" }), \"sessions\" for login, refresh and logout (the name of a repository of an entity with the plugin \"session\", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); those of emailLink* are in docs/auth.md; those that write also take \"before\" and \"after\" ({ \"import\": \"./file.ts#function\" }, run before and after the write), \"dependencies\" (key -> name of a use case, repository or environment, for them) and \"throws\" (the exceptions they throw, as in \"errors\")."
 								},
 								"description": {
 									"type": "string"
@@ -3910,6 +3430,632 @@
 				}
 			],
 			"description": "A field of a blueprint, record, entity or environment."
+		},
+		"Step": {
+			"anyOf": [
+				{
+					"type": "object",
+					"required": ["find"],
+					"properties": {
+						"find": {
+							"type": "string",
+							"description": "\"<repository>.<read action>\", e.g. \"users.findByEmail\"."
+						},
+						"args": {
+							"anyOf": [
+								{
+									"type": "array",
+									"items": {
+										"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+									}
+								},
+								{
+									"type": "string",
+									"pattern": "^\\$"
+								}
+							],
+							"description": "The arguments: a list of values, or one \"$reference\" to a list, which is spread."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["ensure", "value", "error"],
+					"properties": {
+						"ensure": {
+							"anyOf": [
+								{
+									"type": "string",
+									"const": "exists"
+								},
+								{
+									"type": "string",
+									"const": "absent"
+								},
+								{
+									"type": "string",
+									"const": "equals"
+								},
+								{
+									"type": "string",
+									"const": "notEquals"
+								},
+								{
+									"type": "string",
+									"const": "lessThan"
+								},
+								{
+									"type": "string",
+									"const": "atMost"
+								},
+								{
+									"type": "string",
+									"const": "atLeast"
+								},
+								{
+									"type": "string",
+									"const": "greaterThan"
+								},
+								{
+									"type": "string",
+									"const": "true"
+								},
+								{
+									"type": "string",
+									"const": "false"
+								},
+								{
+									"type": "string",
+									"const": "holds"
+								}
+							],
+							"description": "What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). `holds`: the caller has the scope `value`, in the tenant of `access.tenant` or everywhere. The comparing kinds require `other`; the others refuse it."
+						},
+						"value": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"other": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"error": {
+							"anyOf": [
+								{
+									"type": "string"
+								},
+								{
+									"type": "object",
+									"required": ["core"],
+									"properties": {
+										"core": {
+											"type": "string"
+										}
+									},
+									"additionalProperties": false
+								}
+							]
+						},
+						"details": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["ensure", "error"],
+					"properties": {
+						"ensure": {
+							"$ref": "#/$defs/StepExpression"
+						},
+						"error": {
+							"anyOf": [
+								{
+									"type": "string"
+								},
+								{
+									"type": "object",
+									"required": ["core"],
+									"properties": {
+										"core": {
+											"type": "string"
+										}
+									},
+									"additionalProperties": false
+								}
+							]
+						},
+						"details": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["build", "values", "as"],
+					"properties": {
+						"build": {
+							"type": "string",
+							"description": "A declared record or entity."
+						},
+						"values": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"as": {
+							"type": "string"
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["change", "key", "value"],
+					"properties": {
+						"change": {
+							"type": "string",
+							"description": "A $reference to a record."
+						},
+						"key": {
+							"type": "string"
+						},
+						"value": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"ifPresent": {
+							"type": "boolean",
+							"description": "Skips the step when the value is absent: a partial update."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["invoke", "method"],
+					"properties": {
+						"invoke": {
+							"type": "string",
+							"description": "A $reference to a record."
+						},
+						"method": {
+							"type": "string"
+						},
+						"args": {
+							"anyOf": [
+								{
+									"type": "array",
+									"items": {
+										"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+									}
+								},
+								{
+									"type": "string",
+									"pattern": "^\\$"
+								}
+							],
+							"description": "The arguments: a list of values, or one \"$reference\" to a list, which is spread."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["create", "value"],
+					"properties": {
+						"create": {
+							"type": "string",
+							"description": "A repository dependency."
+						},
+						"value": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["update", "value"],
+					"properties": {
+						"update": {
+							"type": "string",
+							"description": "A repository dependency."
+						},
+						"value": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["delete", "value"],
+					"properties": {
+						"delete": {
+							"type": "string",
+							"description": "A repository dependency."
+						},
+						"value": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["restore", "value"],
+					"properties": {
+						"restore": {
+							"type": "string",
+							"description": "A repository dependency with soft deletion."
+						},
+						"value": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["call", "input"],
+					"properties": {
+						"call": {
+							"type": "string",
+							"description": "A use case dependency."
+						},
+						"input": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["enqueue", "input"],
+					"properties": {
+						"enqueue": {
+							"type": "string",
+							"description": "A key of jobs."
+						},
+						"input": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"delay": {
+							"description": "{ \"minutes\": 5 }. Not with at."
+						},
+						"at": {
+							"description": "A date with its offset."
+						},
+						"key": {
+							"description": "Stores it once per key."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["run", "fn"],
+					"properties": {
+						"run": {
+							"type": "string",
+							"description": "A name, unique in the use case."
+						},
+						"fn": {
+							"type": "object",
+							"required": ["import"],
+							"properties": {
+								"import": {
+									"type": "string",
+									"pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+									"description": "A hand-written export: \"./file.ts#name\" or \"package#name\", relative to the output directory. Never evaluated by the validator."
+								}
+							},
+							"additionalProperties": false
+						},
+						"args": {
+							"anyOf": [
+								{
+									"type": "array",
+									"items": {
+										"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+									}
+								},
+								{
+									"type": "string",
+									"pattern": "^\\$"
+								}
+							],
+							"description": "The arguments: a list of values, or one \"$reference\" to a list, which is spread."
+						},
+						"params": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[A-Z][A-Za-z0-9]*$",
+									"description": "The name of a declared blueprint."
+								},
+								{
+									"type": "object",
+									"required": ["fields"],
+									"properties": {
+										"fields": {
+											"type": "object",
+											"patternProperties": {
+												"^[A-Za-z_$][A-Za-z0-9_$]*$": {
+													"$ref": "#/$defs/Field"
+												}
+											},
+											"additionalProperties": false,
+											"description": "Fields by key."
+										}
+									},
+									"additionalProperties": false
+								}
+							],
+							"description": "A blueprint by name (\"RegisterInput\") or declared in place ({ \"fields\": {...} })."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["return"],
+					"properties": {
+						"return": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["each", "item", "steps"],
+					"properties": {
+						"each": {
+							"type": "string",
+							"pattern": "^\\$",
+							"description": "A $reference to a list: `steps` run once per item, in order."
+						},
+						"item": {
+							"type": "string"
+						},
+						"steps": {
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/Step"
+							},
+							"minItems": 1
+						},
+						"collect": {
+							"type": "string",
+							"pattern": "^\\$",
+							"description": "What each run gives to the list of `as`."
+						},
+						"limit": {
+							"type": "integer",
+							"minimum": 1
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["cases"],
+					"properties": {
+						"cases": {
+							"type": "string",
+							"pattern": "^\\$",
+							"description": "A $reference: absent runs when it is undefined or null, else present."
+						},
+						"present": {
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/Step"
+							}
+						},
+						"absent": {
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/Step"
+							}
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["cases", "of"],
+					"properties": {
+						"cases": {
+							"type": "string",
+							"pattern": "^\\$",
+							"description": "A $reference: its value names the list of `of` to run."
+						},
+						"of": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {
+									"type": "array",
+									"items": {
+										"$ref": "#/$defs/Step"
+									}
+								}
+							},
+							"minProperties": 1
+						},
+						"default": {
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/Step"
+							}
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				}
+			],
+			"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item."
+		},
+		"StepExpression": {
+			"type": "object",
+			"properties": {
+				"eq": {
+					"type": "array",
+					"items": {},
+					"minItems": 2,
+					"maxItems": 2
+				},
+				"ne": {
+					"type": "array",
+					"items": {},
+					"minItems": 2,
+					"maxItems": 2
+				},
+				"lt": {
+					"type": "array",
+					"items": {},
+					"minItems": 2,
+					"maxItems": 2
+				},
+				"lte": {
+					"type": "array",
+					"items": {},
+					"minItems": 2,
+					"maxItems": 2
+				},
+				"gt": {
+					"type": "array",
+					"items": {},
+					"minItems": 2,
+					"maxItems": 2
+				},
+				"gte": {
+					"type": "array",
+					"items": {},
+					"minItems": 2,
+					"maxItems": 2
+				},
+				"in": {
+					"type": "array",
+					"items": {},
+					"minItems": 2,
+					"maxItems": 2
+				},
+				"and": {
+					"type": "array",
+					"items": {},
+					"minItems": 1
+				},
+				"or": {
+					"type": "array",
+					"items": {},
+					"minItems": 1
+				},
+				"not": {},
+				"exists": {},
+				"coalesce": {
+					"type": "array",
+					"items": {},
+					"minItems": 1
+				}
+			},
+			"additionalProperties": false,
+			"minProperties": 1,
+			"maxProperties": 1,
+			"description": "Experimental: one operator. An operand is a \"$reference\", a literal, a list, { \"literal\": <object> } or an expression. Only true holds."
 		}
 	}
 }

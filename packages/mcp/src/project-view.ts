@@ -158,7 +158,8 @@ export interface ProjectView {
 		/**
 		 * The ids of its input and response by path (`item.id`, `items[].id`,
 		 * `authorId`), each `"string"` or `"integer"`: the `id` of an entity
-		 * given whole, and each key that holds an entity or an id.
+		 * given whole, and each key that holds an entity or an id. `truncated`
+		 * says that there are more paths than are listed (1,000 per side).
 		 */
 		readonly ids: UseCaseIds;
 		readonly route?: Json;
@@ -674,35 +675,77 @@ function describedStrategyOf(entity: Json): IdStrategy {
 		: "uuid7";
 }
 
+/** The bounds `useCaseIdsOf` puts on one side (input or response) of a use case. */
+const MAX_PATHS = 1_000;
+const MAX_VISITS = 20_000;
+const MAX_DEPTH = 64;
+
 /**
- * The ids of the fields of a description under `prefix`, into `out`, as
- * `useCaseIdsOf` finds them in a spec: an entity is given whole, at any
- * depth (its `id` and the ids of its keys), and a property of an id (Std
- * `Id`, or the id of a strategy) is an id.
+ * The ids of the fields of a description, as `useCaseIdsOf` finds them in a
+ * spec, within the same bounds: an entity is given whole, at any depth (its
+ * `id` and the ids of its keys), and a property of an id (Std `Id`, or the id
+ * of a strategy) is an id.
  */
 function describedIdsOf(
 	source: Json,
 	fields: unknown,
-	prefix: string,
-	out: Record<string, IdWireType>,
-	seen: ReadonlySet<string> = new Set(),
-): void {
+): { readonly ids: Record<string, IdWireType>; readonly truncated: boolean } {
+	const out: Record<string, IdWireType> = {};
+	let paths = 0;
+	let visits = 0;
+	let full = false;
+	let truncated = false;
+	const cut = () => {
+		full = true;
+		truncated = true;
+	};
+	const add = (path: string, wire: IdWireType) => {
+		if (!Object.hasOwn(out, path)) {
+			if (paths >= MAX_PATHS) {
+				cut();
+				return;
+			}
+			paths += 1;
+		}
+		out[path] = wire;
+	};
 	const collection = (key: string): Json =>
 		isObject(source[key]) ? (source[key] as Json) : {};
-	const join = (key: string) => (prefix === "" ? key : `${prefix}.${key}`);
-	const visit = (field: unknown, path: string): void => {
-		if (!isObject(field)) return;
+	const walk = (
+		held: unknown,
+		prefix: string,
+		seen: ReadonlySet<string>,
+	): void => {
+		if (!isObject(held)) return;
+		for (const [key, field] of Object.entries(held)) {
+			if (full) return;
+			visit(field, prefix === "" ? key : `${prefix}.${key}`, seen);
+		}
+	};
+	const visit = (
+		field: unknown,
+		path: string,
+		seen: ReadonlySet<string>,
+	): void => {
+		if (full || !isObject(field)) return;
+		visits += 1;
+		if (visits > MAX_VISITS) {
+			cut();
+			return;
+		}
 		if (field.kind === "list") {
-			visit(field.item, `${path}[]`);
+			visit(field.item, `${path}[]`, seen);
 		} else if (field.kind === "variant" && isObject(field.variants)) {
-			for (const variant of Object.values(field.variants)) visit(variant, path);
+			for (const variant of Object.values(field.variants)) {
+				visit(variant, path, seen);
+			}
 		} else if (field.kind === "property") {
 			if (typeof field.name === "string" && ID_PROPERTIES.has(field.name)) {
 				const schema = isObject(field.schema) ? field.schema : {};
-				out[path] = schema.type === "integer" ? "integer" : "string";
+				add(path, schema.type === "integer" ? "integer" : "string");
 			}
 		} else if (isObject(field.fields)) {
-			describedIdsOf(source, field.fields, path, out, seen);
+			walk(field.fields, path, seen);
 		} else if (typeof field.ref === "string" && !seen.has(field.ref)) {
 			const kind = field.kind;
 			const named = collection(
@@ -713,36 +756,36 @@ function describedIdsOf(
 						: "blueprints",
 			)[field.ref];
 			if (!isObject(named)) return;
-			if (kind === "entity") {
-				out[`${path}.id`] = idViewOf(describedStrategyOf(named)).wire;
+			if (seen.size >= MAX_DEPTH) {
+				truncated = true;
+				return;
 			}
-			describedIdsOf(
-				source,
-				named.fields,
-				path,
-				out,
-				new Set([...seen, field.ref]),
-			);
+			if (kind === "entity") {
+				add(`${path}.id`, idViewOf(describedStrategyOf(named)).wire);
+			}
+			walk(named.fields, path, new Set([...seen, field.ref]));
 		}
 	};
-	if (!isObject(fields)) return;
-	for (const [key, field] of Object.entries(fields)) visit(field, join(key));
+	walk(fields, "", new Set());
+	return { ids: out, truncated };
 }
 
 /** The ids of a use case of a description, by path. */
 function describedUseCaseIdsOf(source: Json, useCase: Json): UseCaseIds {
-	const input: Record<string, IdWireType> = {};
-	const response: Record<string, IdWireType> = {};
-	describedIdsOf(source, useCase.input, "", input);
-	describedIdsOf(
+	const input = describedIdsOf(source, useCase.input);
+	const response = describedIdsOf(
 		source,
 		isObject(useCase.responseList)
 			? { "": useCase.responseList }
 			: useCase.response,
-		"",
-		response,
 	);
-	return { input, response };
+	return {
+		input: input.ids,
+		response: response.ids,
+		...(input.truncated || response.truncated
+			? { truncated: true as const }
+			: {}),
+	};
 }
 
 /** The view of a running application, from what its `describe()` gives. */

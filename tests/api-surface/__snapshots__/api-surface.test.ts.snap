@@ -56,6 +56,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) AsOf": [
     "type AsOf<Options> = Options extends { readonly as: infer Key extends string; } ? Key : "item";",
   ],
+  "(internal) AtPath": [
+    "type AtPath<Path extends string, Scope> = Path extends \`delivery.\${string}\` ? "delivery" extends keyof Scope ? unknown : { readonly delivery: CurrentDeliveryInfo; } : Path extends \`\${infer Head}.\${infer Tail}\` ? { readonly [Key in Head]: AtPath<Tail, never>; } : { readonly [Key in Path]: {}; };",
+  ],
   "(internal) Authenticatable": [
     "type Authenticatable = { verifyPassword(plain: string): Promise<boolean>; };",
   ],
@@ -70,6 +73,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) BlueprintFactoryContext": [
     "export type BlueprintFactoryContext<Sources extends readonly BlueprintSource[]> = Sources extends readonly [ infer Head, ...infer Tail extends readonly BlueprintSource[] ] ? Override<Head extends { readonly factories?: infer Factories; } ? NonNullable<Factories> extends infer Defined extends IBlueprintFactories ? string extends keyof Defined ? Record<never, never> : Defined : Record<never, never> : Record<never, never>, BlueprintFactoryContext<Tail>> : Record<never, never>;",
+  ],
+  "(internal) Both": [
+    "type Both<Union> = (Union extends unknown ? (value: Union) => void : never) extends (value: infer All) => void ? All : never;",
   ],
   "(internal) ById": [
     "type ById<Repository> = { readonly id: IdField<Repository>; };",
@@ -107,11 +113,20 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) CheckArgs": [
     "type CheckArgs<Args, Parameters extends readonly unknown[], Scope> = [ Args ] extends [ \`$\${string}\` ] ? CheckReference<Args, readonly unknown[], Scope> : { readonly [Index in keyof Args]: StepValueCheck<Args[Index], ParameterAt<Parameters, Index>, Scope>; };",
   ],
+  "(internal) CheckBranch": [
+    "type CheckBranch<Steps, Dependencies, Scope, Response> = [ Steps ] extends [ readonly unknown[] ] ? CheckSteps<Steps, Dependencies, Scope, Response> : Steps;",
+  ],
+  "(internal) CheckCases": [
+    "type CheckCases<Step, Chooser, Dependencies, Scope, Response> = { readonly [Field in keyof Step]: Field extends "cases" ? CheckReference<Step[Field], unknown, Scope> : Field extends "of" ? { readonly [Name in keyof Step[Field]]: CheckBranch<Step[Field][Name], Dependencies, Scope, Response>; } : Field extends "present" | "absent" | "default" ? CheckBranch<Step[Field], Dependencies, ScopeIn<Field, Chooser, Scope>, Response> : Step[Field]; };",
+  ],
   "(internal) CheckExpression": [
     "type CheckExpression<Expression, Scope> = { readonly [Operator in keyof Expression]: [ Expression[Operator] ] extends [ readonly unknown[] ] ? CheckOperands<Expression[Operator], Operator extends "lt" | "lte" | "gt" | "gte" ? Ordered : unknown, Scope> : CheckOperand<Expression[Operator], unknown, Scope>; };",
   ],
   "(internal) CheckKeys": [
     "type CheckKeys<Value, Expected, Scope> = Value extends unknown ? { readonly [Key in keyof Value as Key extends KnownKeys<Expected> ? Key : never]: StepValueCheck<Value[Key], ExpectedAt<Expected, Key>, Scope>; } : never;",
+  ],
+  "(internal) CheckKind": [
+    "type CheckKind<Step, Dependencies, Scope, Response> = [ Step ] extends [ { readonly find: infer Target; } ] ? CallStep<Step, FindMethod<Dependencies, Target>, Scope> : [ Step ] extends [ { readonly run: unknown; readonly fn: infer Run; } ] ? CallStep<Step, Run, Scope> : [ Step ] extends [ { readonly invoke: infer Reference; } ] ? InvokeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly change: infer Reference; } ] ? ChangeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly build: abstract new (value: infer Input) => infer Built; } ] ? ValueStep<Step, "values", Input, Built, Scope> : [ Step ] extends [ { readonly call: infer Name; } ] ? ValueStep<Step, "input", UseCaseInput<UseCaseOf<Dependencies, Name>>, UseCaseResponse<UseCaseOf<Dependencies, Name>>, Scope> : [ Step ] extends [ { readonly create: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "create">, Scope> : [ Step ] extends [ { readonly update: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "update">, Scope> : [ Step ] extends [ { readonly delete: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "delete">, Scope> : [ Step ] extends [ { readonly restore: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "restore">, Scope> : [ Step ] extends [ { readonly return: unknown; } ] ? ValueStep<Step, "return", ResponseInput<Response>, unknown, Scope> : [ Step ] extends [ { readonly enqueue: unknown; } ] ? ValueStep<Step, "input" | "delay" | "at" | "key", unknown, DeliveryReceipt, Scope> : [ Step ] extends [ { readonly ensure: "holds"; } ] ? HoldsStep<Step, Scope> : [ Step ] extends [ { readonly ensure: object; } ] ? ExpressionStep<Step, "ensure", Scope> : [ Step ] extends [ { readonly cases: infer Chooser; } ] ? [ CheckCases<Step, Chooser, Dependencies, Scope, Response>, unknown ] : [ Step ] extends [ { readonly each: infer List; readonly item: infer Item extends string; readonly steps: infer Steps; } ] ? EachStep<Step, Steps, Dependencies, Scope, Scope & { readonly [Name in Item]: ItemOf<StepReferenceType<Scope, List>>; }, Response> : ValueStep<Step, "value" | "other" | "details", unknown, unknown, Scope>;",
   ],
   "(internal) CheckMapping": [
     "type CheckMapping<Value, Expected, Scope> = unknown extends Expected ? { readonly [Key in keyof Value]: StepValueCheck<Value[Key], unknown, Scope>; } : [ Exclude<RequiredKeys<Expected>, keyof Value> ] extends [ never ] ? CheckKeys<Value, Expected, Scope> : CheckKeys<Value, Expected, Scope> & { readonly [Key in Exclude<RequiredKeys<Expected>, keyof Value>]: ExpectedAt<Expected, Key>; };",
@@ -126,10 +141,10 @@ exports[`exports of the package and their declarations 1`] = `
     "type CheckReference<Reference, Expected, Scope> = [ StepReferenceType<Scope, Reference> ] extends [ infer Type ] ? [ Type ] extends [ never ] ? Suggested<Expected, Scope> : [ Type ] extends [ Expected ] ? Reference : [ NonNullable<Type> ] extends [ Expected ] ? Suggested<Expected, Scope> | \`\${Reference & string} may be undefined: ensure it exists first\` : Suggested<Expected, Scope> : never;",
   ],
   "(internal) CheckStep": [
-    "type CheckStep<Step, Dependencies, Scope, Response> = [ Step ] extends [ { readonly find: infer Target; } ] ? CallStep<Step, FindMethod<Dependencies, Target>, Scope> : [ Step ] extends [ { readonly run: unknown; readonly fn: infer Run; } ] ? CallStep<Step, Run, Scope> : [ Step ] extends [ { readonly invoke: infer Reference; } ] ? InvokeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly change: infer Reference; } ] ? ChangeStep<Step, NonNullable<StepReferenceType<Scope, Reference>>, Scope> : [ Step ] extends [ { readonly build: abstract new (value: infer Input) => infer Built; } ] ? ValueStep<Step, "values", Input, Built, Scope> : [ Step ] extends [ { readonly call: infer Name; } ] ? ValueStep<Step, "input", UseCaseInput<UseCaseOf<Dependencies, Name>>, UseCaseResponse<UseCaseOf<Dependencies, Name>>, Scope> : [ Step ] extends [ { readonly create: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "create">, Scope> : [ Step ] extends [ { readonly update: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "update">, Scope> : [ Step ] extends [ { readonly delete: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "delete">, Scope> : [ Step ] extends [ { readonly restore: infer Repository; } ] ? WriteStep<Step, MemberOf<Dependencies, Repository, "restore">, Scope> : [ Step ] extends [ { readonly return: unknown; } ] ? ValueStep<Step, "return", ResponseInput<Response>, unknown, Scope> : [ Step ] extends [ { readonly enqueue: unknown; } ] ? ValueStep<Step, "input" | "delay" | "at" | "key", unknown, DeliveryReceipt, Scope> : [ Step ] extends [ { readonly ensure: "holds"; } ] ? HoldsStep<Step, Scope> : [ Step ] extends [ { readonly ensure: object; } ] ? ExpressionStep<Step, "ensure", Scope> : ValueStep<Step, "value" | "other" | "details", unknown, unknown, Scope>;",
+    "type CheckStep<Step, Dependencies, Scope, Response> = [ Step ] extends [ { readonly when: infer Condition; } ] ? CheckKind<Step, Dependencies, Scope & Existing<Condition, Scope>, Response> extends [ infer Checked, infer Result ] ? [ { readonly [Key in keyof Checked]: Key extends "when" ? CheckExpression<Condition, Scope> : Checked[Key]; }, Result | undefined ] : never : CheckKind<Step, Dependencies, Scope, Response>;",
   ],
   "(internal) CheckSteps": [
-    "type CheckSteps<Steps extends readonly unknown[], Dependencies, Scope, Response, Checked extends readonly unknown[] = [ ]> = [ Steps ] extends [ readonly [ infer Step, ...infer Rest ] ] ? CheckStep<Step, Dependencies, Scope, Response> extends [ infer Current, infer Result ] ? CheckSteps<Rest, Dependencies, ScopeAfter<Step, Result, Scope>, Response, [ ...Checked, Current ]> : never : readonly [ ...Checked ];",
+    "type CheckSteps<Steps extends readonly unknown[], Dependencies, Scope, Response, Checked extends readonly unknown[] = [ ]> = [ Steps ] extends [ readonly [ infer Step, ...infer Rest ] ] ? CheckStep<Step, Dependencies, Scope, Response> extends [ infer Current, infer Result ] ? CheckSteps<Rest, Dependencies, ScopeAfter<Step, Result, Dependencies, Scope, Response>, Response, [ ...Checked, Current ]> : never : readonly [ ...Checked ];",
   ],
   "(internal) ClassContext": [
     "type ClassContext = { readonly kind: string; };",
@@ -234,6 +249,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) DescribedJwtOptions": [
     "export interface DescribedJwtOptions extends Omit<JwtOptions, "secret"> { readonly secret: { readonly env: string; }; }",
   ],
+  "(internal) EachStep": [
+    "type EachStep<Step, Steps, Dependencies, Scope, Inner, Response> = [ { readonly [Field in keyof Step]: Field extends "each" ? CheckReference<Step[Field], readonly unknown[], Scope> : Field extends "steps" ? CheckBranch<Steps, Dependencies, Inner, Response> : Field extends "collect" ? CheckReference<Step[Field], unknown, EndOf<Steps, Dependencies, Inner, Response>> : Step[Field]; }, [ Step ] extends [ { readonly collect: infer Collect; } ] ? Exclude<StepReferenceType<EndOf<Steps, Dependencies, Inner, Response>, Collect>, undefined>[] : unknown ];",
+  ],
   "(internal) ElementAt": [
     "type ElementAt<Expected, Index> = unknown extends Expected ? unknown : Expected extends readonly unknown[] ? Index extends keyof Expected ? Expected[Index] : Expected[number] : never;",
   ],
@@ -257,6 +275,15 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) EmailLinkVerified": [
     "interface EmailLinkVerified<Repository> { readonly verified?: KeyOf<Repository>; }",
+  ],
+  "(internal) EndOf": [
+    "type EndOf<Steps, Dependencies, Scope, Response> = [ Steps ] extends [ readonly [ infer Step, ...infer Rest ] ] ? [ Step ] extends [ { readonly return: unknown; } ] ? [ Step ] extends [ { readonly when: unknown; } ] ? EndOfRest<Step, Rest, Dependencies, Scope, Response> : never : EndOfRest<Step, Rest, Dependencies, Scope, Response> : Scope;",
+  ],
+  "(internal) EndOfCases": [
+    "type EndOfCases<Step, Chooser, Dependencies, Scope, Response> = [ Step ] extends [ { readonly of: infer Of; } ] ? { [Name in keyof Of]: EndOf<Of[Name], Dependencies, Scope, Response>; }[keyof Of] | ([ Step ] extends [ { readonly default: infer Steps; } ] ? EndOf<Steps, Dependencies, Scope, Response> : Scope) : ([ Step ] extends [ { readonly present: infer Steps; } ] ? EndOf<Steps, Dependencies, ScopeIn<"present", Chooser, Scope>, Response> : Scope) | ([ Step ] extends [ { readonly absent: infer Steps; } ] ? EndOf<Steps, Dependencies, Scope, Response> : Scope);",
+  ],
+  "(internal) EndOfRest": [
+    "type EndOfRest<Step, Rest, Dependencies, Scope, Response> = CheckStep<Step, Dependencies, Scope, Response> extends [ unknown, infer Result ] ? EndOf<Rest, Dependencies, ScopeAfter<Step, Result, Dependencies, Scope, Response>, Response> : never;",
   ],
   "(internal) EntityClassBrand": [
     "EntityClassBrand: unique symbol",
@@ -287,6 +314,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) ExceptionDescription": [
     "export interface ExceptionDescription { readonly from: string; readonly layer: ExceptionLayers; readonly message?: string; }",
+  ],
+  "(internal) Existing": [
+    "type Existing<Expression, Scope> = [ Expression ] extends [ { readonly exists: \`$\${infer Path}\`; } ] ? AtPath<Path, Scope> : [ Expression ] extends [ { readonly and: readonly (infer Each)[]; } ] ? Both<Each extends unknown ? Existing<Each, Scope> : never> : unknown;",
   ],
   "(internal) Expected": [
     "type Expected<Repository, Input> = EntityOf<Repository> extends { readonly blueprint: { readonly properties: { readonly version: typeof EntityVersion; }; }; } ? Input & { readonly version: OptionalProperty<typeof Integer>; } : Input;",
@@ -398,6 +428,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) Issue": [
     "interface Issue { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | PathSegment> | undefined; }",
+  ],
+  "(internal) ItemOf": [
+    "type ItemOf<List> = List extends readonly (infer Item)[] ? Item : unknown;",
   ],
   "(internal) JobCollection": [
     "export type JobCollection = Readonly<Record<string, JobSettings>>;",
@@ -725,6 +758,9 @@ exports[`exports of the package and their declarations 1`] = `
   "(internal) RefreshMaker": [
     "export type RefreshMaker = <Repository extends AnyRepository>(repository: Repository & UseCaseTarget<Repository, "findById">, options: StdUseCaseOptions & { readonly token: StdTokenOptions & { readonly refresh: { readonly expiresIn: number; }; }; readonly sessions?: AnyRepository; } & StdNoHookOptions) => StepsUseCaseConstructor<{ readonly refreshToken: typeof StringProperty; }, { readonly token: typeof StringProperty; readonly refreshToken: typeof StringProperty; }, { readonly repository: Repository; }, OwnerContext<Repository, None>>;",
   ],
+  "(internal) Remaining": [
+    "type Remaining<Expression, Scope> = [ Expression ] extends [ { readonly not: infer Negated; } ] ? Existing<Negated, Scope> : unknown;",
+  ],
   "(internal) ReplacedDeclaration": [
     "type ReplacedDeclaration<Declaration> = Declaration extends UseCaseDependency ? Declaration : UseCaseDependency;",
   ],
@@ -850,7 +886,13 @@ exports[`exports of the package and their declarations 1`] = `
     "type SchemaValueType<SchemaType extends TSchema, Optional extends boolean = false> = Optional extends true ? TOptional<SchemaType> : SchemaType;",
   ],
   "(internal) ScopeAfter": [
-    "type ScopeAfter<Step, Result, Scope> = [ Step ] extends [ { readonly as: infer Name extends string; } ] ? Scope & { readonly [Key in Name]: Result; } : [ Step ] extends [ { readonly ensure: "exists"; readonly value: \`$\${infer Name}\`; } | { readonly ensure: { readonly exists: \`$\${infer Name}\`; }; } ] ? Name extends keyof Scope ? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]>; } : Name extends \`delivery.\${string}\` ? "delivery" extends keyof Scope ? Scope : Scope & { readonly delivery: CurrentDeliveryInfo; } : Scope : Scope;",
+    "type ScopeAfter<Step, Result, Dependencies, Scope, Response> = [ Step ] extends [ { readonly as: infer Name extends string; } ] ? Scope & { readonly [Key in Name]: Result; } : [ Step ] extends [ { readonly when: infer Condition; } ] ? [ Step ] extends [ { readonly return: unknown; } ] ? Scope & Remaining<Condition, Scope> : Scope : [ Step ] extends [ { readonly ensure: "exists"; readonly value: \`$\${infer Name}\`; } ] ? Name extends keyof Scope ? Scope & { readonly [Key in Name]: NonNullable<Scope[Name]>; } : Name extends \`delivery.\${string}\` ? "delivery" extends keyof Scope ? Scope : Scope & { readonly delivery: CurrentDeliveryInfo; } : Scope : [ Step ] extends [ { readonly ensure: infer Expression extends object; } ] ? Scope & Existing<Expression, Scope> : [ Step ] extends [ { readonly cases: infer Chooser; } ] ? ScopeAfterCases<EndOfCases<Step, Chooser, Dependencies, Scope, Response>, Scope> : Scope;",
+  ],
+  "(internal) ScopeAfterCases": [
+    "type ScopeAfterCases<Ends, Scope> = [ Ends ] extends [ never ] ? Scope : Scope & { readonly [Name in Exclude<keyof Ends, keyof Scope>]: Ends[Name]; };",
+  ],
+  "(internal) ScopeIn": [
+    "type ScopeIn<Field, Chooser, Scope> = Field extends "present" ? Chooser extends \`$\${infer Path}\` ? Scope & AtPath<Path, Scope> : Scope : Scope;",
   ],
   "(internal) ScopeKeyOf": [
     "type ScopeKeyOf<Repository> = Repository extends { readonly scope: { readonly key: infer Key extends string; }; } ? Key : never;",
@@ -2656,10 +2698,10 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface UseCaseSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Dependencies extends UseCaseCollection, Context extends IBlueprintCollection | undefined = undefined> { readonly name: string; readonly blueprint: IBlueprint<Input>; readonly response: ResponseSetting<Output>; readonly dependencies?: Dependencies; readonly context?: IBlueprint<Exclude<Context, undefined>>; readonly description?: string; readonly tags?: readonly string[]; readonly deprecated?: boolean; readonly errors?: readonly AnyExceptionClass[]; readonly route?: RouteSettings; readonly access?: AccessDeclaration; readonly idempotent?: boolean; }",
   ],
   "UseCaseStep": [
-    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; } | { readonly return: StepValue; };",
+    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStep<Dependencies>[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStep<Dependencies>[]; readonly absent?: readonly UseCaseStep<Dependencies>[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStep<Dependencies>[]; }; readonly default?: readonly UseCaseStep<Dependencies>[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
   ],
   "UseCaseStepDescription": [
-    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly build: string; readonly values: StepValue; readonly as: string; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: string; readonly value: StepValue; readonly as?: string; } | { readonly update: string; readonly value: StepValue; readonly as?: string; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; } | { readonly call: string; readonly input: StepValue; readonly as?: string; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; } | { readonly return: StepValue; };",
+    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: string; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly update: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly call: string; readonly input: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStepDescription[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStepDescription[]; readonly absent?: readonly UseCaseStepDescription[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStepDescription[]; }; readonly default?: readonly UseCaseStepDescription[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
   ],
   "UseCaseStepsSettings": [
     "export interface UseCaseStepsSettings<Input extends IBlueprintCollection, Output extends UseCaseOutput, Dependencies extends UseCaseCollection, Context extends IBlueprintCollection | undefined = undefined> extends UseCaseSettings<Input, Output, Dependencies, Context> { readonly steps: readonly UseCaseStep<NoInfer<Dependencies>>[]; readonly strictSteps?: boolean; }",
@@ -4313,7 +4355,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type UseCaseResponse<Class extends Declaration> = ResponseOf<Class["response"]>;",
   ],
   "(internal) UseCaseStepDescription": [
-    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly build: string; readonly values: StepValue; readonly as: string; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: string; readonly value: StepValue; readonly as?: string; } | { readonly update: string; readonly value: StepValue; readonly as?: string; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; } | { readonly call: string; readonly input: StepValue; readonly as?: string; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; } | { readonly return: StepValue; };",
+    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: string; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly update: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly call: string; readonly input: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStepDescription[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStepDescription[]; readonly absent?: readonly UseCaseStepDescription[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStepDescription[]; }; readonly default?: readonly UseCaseStepDescription[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",
@@ -5834,7 +5876,7 @@ exports[`steps entry (not contract) 1`] = `
     "export interface AnyBlueprintVariant { readonly [Kind]: "variant"; readonly key: string; readonly variants: any; readonly optional: boolean; readonly "~standard": StandardSchemaV1.Props<any, any>; safeParse(value: unknown): ParseResult<unknown>; }",
   ],
   "(internal) AnyDependency": [
-    "type AnyDependency<Step> = Step extends unknown ? { readonly [Field in keyof Step]: Field extends DependencyField ? string : Step[Field]; } : never;",
+    "type AnyDependency<Step> = Step extends unknown ? { readonly [Field in keyof Step]: Field extends DependencyField ? string : Field extends "present" | "absent" | "default" ? readonly AnyStep[] | undefined : Field extends "of" ? { readonly [value: string]: readonly AnyStep[]; } | undefined : Field extends "steps" ? readonly AnyStep[] : Step[Field]; } : never;",
   ],
   "(internal) AnyEntityClass": [
     "export type AnyEntityClass = (abstract new (value: never) => object) & { readonly [EntityClassBrand]: true; };",
@@ -6342,7 +6384,7 @@ exports[`steps entry (not contract) 1`] = `
     "type UseCaseKeys<Dependencies> = { [Key in keyof Dependencies & string]: Dependencies[Key] extends AnyUseCaseClass ? Key : never; }[keyof Dependencies & string];",
   ],
   "(internal) UseCaseStep": [
-    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; } | { readonly return: StepValue; };",
+    "export type UseCaseStep<Dependencies extends UseCaseCollection = UseCaseCollection> = { readonly find: StepFindTarget<Dependencies>; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly ensure: "exists" | "absent" | "true" | "false" | "holds"; readonly value: StepValue; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepCompareKind; readonly value: StepValue; readonly other: StepValue; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: AnyExceptionClass; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: AnyRecordClass; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: StepReference; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: StepReference; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: StepRepositoryWith<Dependencies, "create">; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly update: StepRepositoryWith<Dependencies, "update">; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly delete: StepRepositoryWith<Dependencies, "delete">; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly restore: StepRepositoryWith<Dependencies, "restore">; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly call: UseCaseKeys<Dependencies>; readonly input: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: (...args: any[]) => unknown; readonly args?: StepArgs; readonly params?: AnyBlueprint; readonly as?: string; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStep<Dependencies>[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStep<Dependencies>[]; readonly absent?: readonly UseCaseStep<Dependencies>[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStep<Dependencies>[]; }; readonly default?: readonly UseCaseStep<Dependencies>[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",
@@ -7327,7 +7369,7 @@ exports[`testing entry (contract) 1`] = `
     "export type UseCaseResponse<Class extends Declaration> = ResponseOf<Class["response"]>;",
   ],
   "(internal) UseCaseStepDescription": [
-    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; } | { readonly build: string; readonly values: StepValue; readonly as: string; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; } | { readonly create: string; readonly value: StepValue; readonly as?: string; } | { readonly update: string; readonly value: StepValue; readonly as?: string; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; } | { readonly call: string; readonly input: StepValue; readonly as?: string; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; } | { readonly return: StepValue; };",
+    "export type UseCaseStepDescription = { readonly find: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly ensure: StepEnsureKind; readonly value: StepValue; readonly other?: StepValue; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly ensure: StepExpression; readonly value?: undefined; readonly other?: undefined; readonly error: StepErrorDescription; readonly details?: StepValue; readonly when?: StepExpression; } | { readonly build: string; readonly values: StepValue; readonly as: string; readonly when?: StepExpression; } | { readonly change: string; readonly key: string; readonly value: StepValue; readonly ifPresent?: boolean; readonly as?: string; readonly when?: StepExpression; } | { readonly invoke: string; readonly method: string; readonly args?: StepArgs; readonly as?: string; readonly when?: StepExpression; } | { readonly create: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly update: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly delete: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly restore: string; readonly value: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly call: string; readonly input: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly enqueue: string; readonly input: StepValue; readonly delay?: StepValue; readonly at?: StepValue; readonly key?: StepValue; readonly as?: string; readonly when?: StepExpression; } | { readonly run: string; readonly fn: { readonly kind: "opaque"; }; readonly args?: StepArgs; readonly params?: FieldsDescription; readonly as?: string; readonly when?: StepExpression; } | { readonly return: StepValue; readonly when?: StepExpression; } | { readonly each: StepReference; readonly item: string; readonly steps: readonly UseCaseStepDescription[]; readonly collect?: StepReference; readonly limit?: number; readonly as?: string; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly present?: readonly UseCaseStepDescription[]; readonly absent?: readonly UseCaseStepDescription[]; readonly of?: undefined; readonly default?: undefined; readonly when?: StepExpression; } | { readonly cases: StepReference; readonly of: { readonly [value: string]: readonly UseCaseStepDescription[]; }; readonly default?: readonly UseCaseStepDescription[]; readonly present?: undefined; readonly absent?: undefined; readonly when?: StepExpression; };",
   ],
   "(internal) ValueAt": [
     "type ValueAt<Entity, Key extends string> = Key extends keyof EntityValueOf<Entity> ? EntityValueOf<Entity>[Key] : never;",
@@ -7899,6 +7941,692 @@ exports[`afora.json schema 1`] = `
         },
       ],
       "description": "A field of a blueprint, record, entity or environment.",
+    },
+    "Step": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "args": {
+              "anyOf": [
+                {
+                  "items": {
+                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+                  },
+                  "type": "array",
+                },
+                {
+                  "pattern": "^\\$",
+                  "type": "string",
+                },
+              ],
+              "description": "The arguments: a list of values, or one "$reference" to a list, which is spread.",
+            },
+            "as": {
+              "description": "Binds the result.",
+              "type": "string",
+            },
+            "find": {
+              "description": ""<repository>.<read action>", e.g. "users.findByEmail".",
+              "type": "string",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "find",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "details": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "ensure": {
+              "anyOf": [
+                {
+                  "const": "exists",
+                  "type": "string",
+                },
+                {
+                  "const": "absent",
+                  "type": "string",
+                },
+                {
+                  "const": "equals",
+                  "type": "string",
+                },
+                {
+                  "const": "notEquals",
+                  "type": "string",
+                },
+                {
+                  "const": "lessThan",
+                  "type": "string",
+                },
+                {
+                  "const": "atMost",
+                  "type": "string",
+                },
+                {
+                  "const": "atLeast",
+                  "type": "string",
+                },
+                {
+                  "const": "greaterThan",
+                  "type": "string",
+                },
+                {
+                  "const": "true",
+                  "type": "string",
+                },
+                {
+                  "const": "false",
+                  "type": "string",
+                },
+                {
+                  "const": "holds",
+                  "type": "string",
+                },
+              ],
+              "description": "What to check; throws \`error\` when it fails. \`equals\`/\`notEquals\` compare \`value\` with \`other\` structurally; \`lessThan\` (<), \`atMost\` (<=), \`atLeast\` (>=) and \`greaterThan\` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). \`holds\`: the caller has the scope \`value\`, in the tenant of \`access.tenant\` or everywhere. The comparing kinds require \`other\`; the others refuse it.",
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string",
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "core": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "core",
+                  ],
+                  "type": "object",
+                },
+              ],
+            },
+            "other": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "value": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "ensure",
+            "value",
+            "error",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "details": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "ensure": {
+              "$ref": "#/$defs/StepExpression",
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string",
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "core": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "core",
+                  ],
+                  "type": "object",
+                },
+              ],
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "ensure",
+            "error",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "as": {
+              "type": "string",
+            },
+            "build": {
+              "description": "A declared record or entity.",
+              "type": "string",
+            },
+            "values": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "build",
+            "values",
+            "as",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "as": {
+              "description": "Binds the result.",
+              "type": "string",
+            },
+            "change": {
+              "description": "A $reference to a record.",
+              "type": "string",
+            },
+            "ifPresent": {
+              "description": "Skips the step when the value is absent: a partial update.",
+              "type": "boolean",
+            },
+            "key": {
+              "type": "string",
+            },
+            "value": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "change",
+            "key",
+            "value",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "args": {
+              "anyOf": [
+                {
+                  "items": {
+                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+                  },
+                  "type": "array",
+                },
+                {
+                  "pattern": "^\\$",
+                  "type": "string",
+                },
+              ],
+              "description": "The arguments: a list of values, or one "$reference" to a list, which is spread.",
+            },
+            "as": {
+              "description": "Binds the result.",
+              "type": "string",
+            },
+            "invoke": {
+              "description": "A $reference to a record.",
+              "type": "string",
+            },
+            "method": {
+              "type": "string",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "invoke",
+            "method",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "as": {
+              "description": "Binds the result.",
+              "type": "string",
+            },
+            "create": {
+              "description": "A repository dependency.",
+              "type": "string",
+            },
+            "value": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "create",
+            "value",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "as": {
+              "description": "Binds the result.",
+              "type": "string",
+            },
+            "update": {
+              "description": "A repository dependency.",
+              "type": "string",
+            },
+            "value": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "update",
+            "value",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "as": {
+              "description": "Binds the result.",
+              "type": "string",
+            },
+            "delete": {
+              "description": "A repository dependency.",
+              "type": "string",
+            },
+            "value": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "delete",
+            "value",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "as": {
+              "description": "Binds the result.",
+              "type": "string",
+            },
+            "restore": {
+              "description": "A repository dependency with soft deletion.",
+              "type": "string",
+            },
+            "value": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "restore",
+            "value",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "as": {
+              "description": "Binds the result.",
+              "type": "string",
+            },
+            "call": {
+              "description": "A use case dependency.",
+              "type": "string",
+            },
+            "input": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "call",
+            "input",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "as": {
+              "description": "Binds the result.",
+              "type": "string",
+            },
+            "at": {
+              "description": "A date with its offset.",
+            },
+            "delay": {
+              "description": "{ "minutes": 5 }. Not with at.",
+            },
+            "enqueue": {
+              "description": "A key of jobs.",
+              "type": "string",
+            },
+            "input": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "key": {
+              "description": "Stores it once per key.",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "enqueue",
+            "input",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "args": {
+              "anyOf": [
+                {
+                  "items": {
+                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+                  },
+                  "type": "array",
+                },
+                {
+                  "pattern": "^\\$",
+                  "type": "string",
+                },
+              ],
+              "description": "The arguments: a list of values, or one "$reference" to a list, which is spread.",
+            },
+            "as": {
+              "description": "Binds the result.",
+              "type": "string",
+            },
+            "fn": {
+              "additionalProperties": false,
+              "properties": {
+                "import": {
+                  "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
+                  "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "import",
+              ],
+              "type": "object",
+            },
+            "params": {
+              "anyOf": [
+                {
+                  "description": "The name of a declared blueprint.",
+                  "pattern": "^[A-Z][A-Za-z0-9]*$",
+                  "type": "string",
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "fields": {
+                      "additionalProperties": false,
+                      "description": "Fields by key.",
+                      "patternProperties": {
+                        "^[A-Za-z_$][A-Za-z0-9_$]*$": {
+                          "$ref": "#/$defs/Field",
+                        },
+                      },
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "fields",
+                  ],
+                  "type": "object",
+                },
+              ],
+              "description": "A blueprint by name ("RegisterInput") or declared in place ({ "fields": {...} }).",
+            },
+            "run": {
+              "description": "A name, unique in the use case.",
+              "type": "string",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "run",
+            "fn",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "return": {
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "return",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "as": {
+              "description": "Binds the result.",
+              "type": "string",
+            },
+            "collect": {
+              "description": "What each run gives to the list of \`as\`.",
+              "pattern": "^\\$",
+              "type": "string",
+            },
+            "each": {
+              "description": "A $reference to a list: \`steps\` run once per item, in order.",
+              "pattern": "^\\$",
+              "type": "string",
+            },
+            "item": {
+              "type": "string",
+            },
+            "limit": {
+              "minimum": 1,
+              "type": "integer",
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/Step",
+              },
+              "minItems": 1,
+              "type": "array",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "each",
+            "item",
+            "steps",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "absent": {
+              "items": {
+                "$ref": "#/$defs/Step",
+              },
+              "type": "array",
+            },
+            "cases": {
+              "description": "A $reference: absent runs when it is undefined or null, else present.",
+              "pattern": "^\\$",
+              "type": "string",
+            },
+            "present": {
+              "items": {
+                "$ref": "#/$defs/Step",
+              },
+              "type": "array",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "cases",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "cases": {
+              "description": "A $reference: its value names the list of \`of\` to run.",
+              "pattern": "^\\$",
+              "type": "string",
+            },
+            "default": {
+              "items": {
+                "$ref": "#/$defs/Step",
+              },
+              "type": "array",
+            },
+            "of": {
+              "minProperties": 1,
+              "patternProperties": {
+                "^.*$": {
+                  "items": {
+                    "$ref": "#/$defs/Step",
+                  },
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
+            "when": {
+              "$ref": "#/$defs/StepExpression",
+            },
+          },
+          "required": [
+            "cases",
+            "of",
+          ],
+          "type": "object",
+        },
+      ],
+      "description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item.",
+    },
+    "StepExpression": {
+      "additionalProperties": false,
+      "description": "Experimental: one operator. An operand is a "$reference", a literal, a list, { "literal": <object> } or an expression. Only true holds.",
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "and": {
+          "items": {},
+          "minItems": 1,
+          "type": "array",
+        },
+        "coalesce": {
+          "items": {},
+          "minItems": 1,
+          "type": "array",
+        },
+        "eq": {
+          "items": {},
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array",
+        },
+        "exists": {},
+        "gt": {
+          "items": {},
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array",
+        },
+        "gte": {
+          "items": {},
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array",
+        },
+        "in": {
+          "items": {},
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array",
+        },
+        "lt": {
+          "items": {},
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array",
+        },
+        "lte": {
+          "items": {},
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array",
+        },
+        "ne": {
+          "items": {},
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array",
+        },
+        "not": {},
+        "or": {
+          "items": {},
+          "minItems": 1,
+          "type": "array",
+        },
+      },
+      "type": "object",
     },
   },
   "$schema": "http://json-schema.org/draft-07/schema#",
@@ -10501,538 +11229,7 @@ exports[`afora.json schema 1`] = `
                       "properties": {
                         "steps": {
                           "items": {
-                            "anyOf": [
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "args": {
-                                    "anyOf": [
-                                      {
-                                        "items": {
-                                          "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                        },
-                                        "type": "array",
-                                      },
-                                      {
-                                        "pattern": "^\\$",
-                                        "type": "string",
-                                      },
-                                    ],
-                                    "description": "The arguments: a list of values, or one "$reference" to a list, which is spread.",
-                                  },
-                                  "as": {
-                                    "description": "Binds the result.",
-                                    "type": "string",
-                                  },
-                                  "find": {
-                                    "description": ""<repository>.<read action>", e.g. "users.findByEmail".",
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "find",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "details": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                  "ensure": {
-                                    "anyOf": [
-                                      {
-                                        "const": "exists",
-                                        "type": "string",
-                                      },
-                                      {
-                                        "const": "absent",
-                                        "type": "string",
-                                      },
-                                      {
-                                        "const": "equals",
-                                        "type": "string",
-                                      },
-                                      {
-                                        "const": "notEquals",
-                                        "type": "string",
-                                      },
-                                      {
-                                        "const": "lessThan",
-                                        "type": "string",
-                                      },
-                                      {
-                                        "const": "atMost",
-                                        "type": "string",
-                                      },
-                                      {
-                                        "const": "atLeast",
-                                        "type": "string",
-                                      },
-                                      {
-                                        "const": "greaterThan",
-                                        "type": "string",
-                                      },
-                                      {
-                                        "const": "true",
-                                        "type": "string",
-                                      },
-                                      {
-                                        "const": "false",
-                                        "type": "string",
-                                      },
-                                      {
-                                        "const": "holds",
-                                        "type": "string",
-                                      },
-                                    ],
-                                    "description": "What to check; throws \`error\` when it fails. \`equals\`/\`notEquals\` compare \`value\` with \`other\` structurally; \`lessThan\` (<), \`atMost\` (<=), \`atLeast\` (>=) and \`greaterThan\` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). \`holds\`: the caller has the scope \`value\`, in the tenant of \`access.tenant\` or everywhere. The comparing kinds require \`other\`; the others refuse it.",
-                                  },
-                                  "error": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string",
-                                      },
-                                      {
-                                        "additionalProperties": false,
-                                        "properties": {
-                                          "core": {
-                                            "type": "string",
-                                          },
-                                        },
-                                        "required": [
-                                          "core",
-                                        ],
-                                        "type": "object",
-                                      },
-                                    ],
-                                  },
-                                  "other": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                  "value": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                },
-                                "required": [
-                                  "ensure",
-                                  "value",
-                                  "error",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "details": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                  "ensure": {
-                                    "additionalProperties": false,
-                                    "description": "Experimental: one operator. An operand is a "$reference", a literal, a list, { "literal": <object> } or an expression. Only true holds.",
-                                    "maxProperties": 1,
-                                    "minProperties": 1,
-                                    "properties": {
-                                      "and": {
-                                        "items": {},
-                                        "minItems": 1,
-                                        "type": "array",
-                                      },
-                                      "coalesce": {
-                                        "items": {},
-                                        "minItems": 1,
-                                        "type": "array",
-                                      },
-                                      "eq": {
-                                        "items": {},
-                                        "maxItems": 2,
-                                        "minItems": 2,
-                                        "type": "array",
-                                      },
-                                      "exists": {},
-                                      "gt": {
-                                        "items": {},
-                                        "maxItems": 2,
-                                        "minItems": 2,
-                                        "type": "array",
-                                      },
-                                      "gte": {
-                                        "items": {},
-                                        "maxItems": 2,
-                                        "minItems": 2,
-                                        "type": "array",
-                                      },
-                                      "in": {
-                                        "items": {},
-                                        "maxItems": 2,
-                                        "minItems": 2,
-                                        "type": "array",
-                                      },
-                                      "lt": {
-                                        "items": {},
-                                        "maxItems": 2,
-                                        "minItems": 2,
-                                        "type": "array",
-                                      },
-                                      "lte": {
-                                        "items": {},
-                                        "maxItems": 2,
-                                        "minItems": 2,
-                                        "type": "array",
-                                      },
-                                      "ne": {
-                                        "items": {},
-                                        "maxItems": 2,
-                                        "minItems": 2,
-                                        "type": "array",
-                                      },
-                                      "not": {},
-                                      "or": {
-                                        "items": {},
-                                        "minItems": 1,
-                                        "type": "array",
-                                      },
-                                    },
-                                    "type": "object",
-                                  },
-                                  "error": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string",
-                                      },
-                                      {
-                                        "additionalProperties": false,
-                                        "properties": {
-                                          "core": {
-                                            "type": "string",
-                                          },
-                                        },
-                                        "required": [
-                                          "core",
-                                        ],
-                                        "type": "object",
-                                      },
-                                    ],
-                                  },
-                                },
-                                "required": [
-                                  "ensure",
-                                  "error",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "as": {
-                                    "type": "string",
-                                  },
-                                  "build": {
-                                    "description": "A declared record or entity.",
-                                    "type": "string",
-                                  },
-                                  "values": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                },
-                                "required": [
-                                  "build",
-                                  "values",
-                                  "as",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "as": {
-                                    "description": "Binds the result.",
-                                    "type": "string",
-                                  },
-                                  "change": {
-                                    "description": "A $reference to a record.",
-                                    "type": "string",
-                                  },
-                                  "ifPresent": {
-                                    "description": "Skips the step when the value is absent: a partial update.",
-                                    "type": "boolean",
-                                  },
-                                  "key": {
-                                    "type": "string",
-                                  },
-                                  "value": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                },
-                                "required": [
-                                  "change",
-                                  "key",
-                                  "value",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "args": {
-                                    "anyOf": [
-                                      {
-                                        "items": {
-                                          "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                        },
-                                        "type": "array",
-                                      },
-                                      {
-                                        "pattern": "^\\$",
-                                        "type": "string",
-                                      },
-                                    ],
-                                    "description": "The arguments: a list of values, or one "$reference" to a list, which is spread.",
-                                  },
-                                  "as": {
-                                    "description": "Binds the result.",
-                                    "type": "string",
-                                  },
-                                  "invoke": {
-                                    "description": "A $reference to a record.",
-                                    "type": "string",
-                                  },
-                                  "method": {
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "invoke",
-                                  "method",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "as": {
-                                    "description": "Binds the result.",
-                                    "type": "string",
-                                  },
-                                  "create": {
-                                    "description": "A repository dependency.",
-                                    "type": "string",
-                                  },
-                                  "value": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                },
-                                "required": [
-                                  "create",
-                                  "value",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "as": {
-                                    "description": "Binds the result.",
-                                    "type": "string",
-                                  },
-                                  "update": {
-                                    "description": "A repository dependency.",
-                                    "type": "string",
-                                  },
-                                  "value": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                },
-                                "required": [
-                                  "update",
-                                  "value",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "as": {
-                                    "description": "Binds the result.",
-                                    "type": "string",
-                                  },
-                                  "delete": {
-                                    "description": "A repository dependency.",
-                                    "type": "string",
-                                  },
-                                  "value": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                },
-                                "required": [
-                                  "delete",
-                                  "value",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "as": {
-                                    "description": "Binds the result.",
-                                    "type": "string",
-                                  },
-                                  "restore": {
-                                    "description": "A repository dependency with soft deletion.",
-                                    "type": "string",
-                                  },
-                                  "value": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                },
-                                "required": [
-                                  "restore",
-                                  "value",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "as": {
-                                    "description": "Binds the result.",
-                                    "type": "string",
-                                  },
-                                  "call": {
-                                    "description": "A use case dependency.",
-                                    "type": "string",
-                                  },
-                                  "input": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                },
-                                "required": [
-                                  "call",
-                                  "input",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "as": {
-                                    "description": "Binds the result.",
-                                    "type": "string",
-                                  },
-                                  "at": {
-                                    "description": "A date with its offset.",
-                                  },
-                                  "delay": {
-                                    "description": "{ "minutes": 5 }. Not with at.",
-                                  },
-                                  "enqueue": {
-                                    "description": "A key of jobs.",
-                                    "type": "string",
-                                  },
-                                  "input": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                  "key": {
-                                    "description": "Stores it once per key.",
-                                  },
-                                },
-                                "required": [
-                                  "enqueue",
-                                  "input",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "args": {
-                                    "anyOf": [
-                                      {
-                                        "items": {
-                                          "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                        },
-                                        "type": "array",
-                                      },
-                                      {
-                                        "pattern": "^\\$",
-                                        "type": "string",
-                                      },
-                                    ],
-                                    "description": "The arguments: a list of values, or one "$reference" to a list, which is spread.",
-                                  },
-                                  "as": {
-                                    "description": "Binds the result.",
-                                    "type": "string",
-                                  },
-                                  "fn": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "import": {
-                                        "description": "A hand-written export: "./file.ts#name" or "package#name", relative to the output directory. Never evaluated by the validator.",
-                                        "pattern": "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$",
-                                        "type": "string",
-                                      },
-                                    },
-                                    "required": [
-                                      "import",
-                                    ],
-                                    "type": "object",
-                                  },
-                                  "params": {
-                                    "anyOf": [
-                                      {
-                                        "description": "The name of a declared blueprint.",
-                                        "pattern": "^[A-Z][A-Za-z0-9]*$",
-                                        "type": "string",
-                                      },
-                                      {
-                                        "additionalProperties": false,
-                                        "properties": {
-                                          "fields": {
-                                            "additionalProperties": false,
-                                            "description": "Fields by key.",
-                                            "patternProperties": {
-                                              "^[A-Za-z_$][A-Za-z0-9_$]*$": {
-                                                "$ref": "#/$defs/Field",
-                                              },
-                                            },
-                                            "type": "object",
-                                          },
-                                        },
-                                        "required": [
-                                          "fields",
-                                        ],
-                                        "type": "object",
-                                      },
-                                    ],
-                                    "description": "A blueprint by name ("RegisterInput") or declared in place ({ "fields": {...} }).",
-                                  },
-                                  "run": {
-                                    "description": "A name, unique in the use case.",
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "run",
-                                  "fn",
-                                ],
-                                "type": "object",
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "return": {
-                                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
-                                  },
-                                },
-                                "required": [
-                                  "return",
-                                ],
-                                "type": "object",
-                              },
-                            ],
-                            "description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run or return (exactly one, last).",
+                            "$ref": "#/$defs/Step",
                           },
                           "minItems": 1,
                           "type": "array",
@@ -11439,7 +11636,7 @@ exports[`afora.json schema 1`] = `
                   "type": "boolean",
                 },
                 "options": {
-                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); for a link sent by email, emailLinkStart takes "job" (the job that runs emailLinkSend) and "expiresIn"; emailLinkSend and emailLinkFinish take "links" (a repository of an entity with the plugin "emailLink") and "verified" (an optional, sensitive email key: the email that was proven, needed when the entity keeps a password); emailLinkSend takes "mail" (a service), "url" (the page, or { "env" }), "from", "subject", "text" (with {link}) and "signUp"; emailLinkFinish takes "token", "sessions" and "create" (true or { "values" }); those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
+                  "description": ""errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); those of emailLink* are in docs/auth.md; those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").",
                   "patternProperties": {
                     "^[A-Za-z_$][A-Za-z0-9_$]*$": {},
                   },

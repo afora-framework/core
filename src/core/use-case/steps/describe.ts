@@ -1,4 +1,5 @@
 import type { FieldsDescription } from "../../application/types/application.interface";
+import { listsOf } from "./nested";
 import { isPlain } from "./references";
 import type {
 	StepErrorDescription,
@@ -42,6 +43,11 @@ export function describeSteps(
 		if (Object.hasOwn(step, "run")) {
 			copy.fn = { kind: "opaque" };
 			if (step.params !== undefined) copy.params = names.params(step.params);
+		}
+		for (const [[field, name], nested] of listsOf(step)) {
+			const described = describeSteps(nested, names);
+			if (name === undefined) copy[field as string] = described;
+			else (copy[field as string] as Record<string, unknown>)[name] = described;
 		}
 		return copy as unknown as UseCaseStepDescription;
 	});

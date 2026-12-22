@@ -9,6 +9,7 @@ import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { LINK_ACTIONS } from "./email-link";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
+import { everyStepOf } from "./nested-steps";
 import { isImportObject } from "./provider";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
@@ -99,13 +100,9 @@ const namesIn = (value: unknown): string[] =>
 			)
 		: [];
 
-/** The steps of a use case; none for one in code, a contract or a standard one. */
-function stepsOf(useCase: Decl): readonly Json[] {
-	const { implementation } = useCase.spec;
-	return isObject(implementation) && Array.isArray(implementation.steps)
-		? implementation.steps.filter(isObject)
-		: [];
-}
+/** The steps of a use case, nested ones too; none for one in code, a contract or a standard one. */
+const stepsOf = (useCase: Decl): readonly Json[] =>
+	everyStepOf(useCase.spec.implementation).map(({ step }) => step);
 
 // ----------------------------------------------------------------- relations
 
@@ -272,8 +269,8 @@ function usesOfUseCase(useCase: Decl, path: Path, uses: Uses): void {
 		Object.hasOwn(dependencies, key)
 			? dependencies[key]
 			: undefined;
-	for (const [index, step] of steps.entries()) {
-		const here = [...path, "implementation", "steps", index];
+	for (const { step, path: at } of everyStepOf(implementation)) {
+		const here = [...path, "implementation", ...at];
 		if (typeof step.find === "string") {
 			const [key, action, ...rest] = step.find.split(".");
 			if (action !== undefined && rest.length === 0 && isFindAction(action)) {
