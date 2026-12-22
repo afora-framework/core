@@ -69,6 +69,58 @@ export function isReadingStored(): boolean {
 	return readingStored;
 }
 
+const NO_KEYS: readonly string[] = [];
+let withheld = NO_KEYS;
+
+/**
+ * Runs `build`, which makes one record: those of `keys` it is given no value
+ * for stay absent instead of being derived. Synchronous.
+ */
+export function withholding<Result>(
+	keys: readonly string[],
+	build: () => Result,
+): Result {
+	const outer = withheld;
+	withheld = keys;
+	try {
+		return build();
+	} finally {
+		withheld = outer;
+	}
+}
+
+/** The keys the record being built does not derive (see `withholding`), for it alone and none inside it. */
+export function takeWithheld(): readonly string[] {
+	const keys = withheld;
+	withheld = NO_KEYS;
+	return keys;
+}
+
+/**
+ * The keys `Class` derives, through any chain, from a key of `given`. A
+ * function is not followed: it reads the whole value, so it counts as
+ * reading what is given. Those of `fixed` are never derived.
+ */
+export function derivedFrom(
+	Class: unknown,
+	given: readonly string[],
+	fixed: readonly string[],
+): string[] {
+	const reached = new Set(given);
+	const derived: string[] = [];
+	// In the order they run, a key comes after the one it is copied from.
+	for (const { key, path } of derivedKeysOf(Class)?.steps ?? []) {
+		if (reached.has(key) || fixed.includes(key)) continue;
+		if (
+			path === undefined ? given.length > 0 : reached.has(path[0] as string)
+		) {
+			reached.add(key);
+			derived.push(key);
+		}
+	}
+	return derived;
+}
+
 /** What `derivedKeysFrom` needs of the record being declared. */
 interface Declaration {
 	readonly name: string;

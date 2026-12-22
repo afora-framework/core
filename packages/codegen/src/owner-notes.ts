@@ -1,5 +1,6 @@
 import { genericUseCase } from "./catalog";
 import { selectedBy } from "./derive";
+import { derivedFromInput, keptOut } from "./input-keys";
 import { everyStepOf } from "./nested-steps";
 import { comparesCaller, referencesOf } from "./owner-checks";
 import type { Decl, Scope } from "./scope";
@@ -144,11 +145,11 @@ function reachedByGeneric(
 	const { key, option } = owners.get(entity) as Owner;
 	if (MAKING.has(spec.generic)) {
 		// One that is its own owner has none to give; the others may set it.
-		const { omit, computed, values } = isObject(spec.options)
-			? spec.options
-			: ({} as Json);
-		const set = [omit, computed].some((keys) => stringsOf(keys).includes(key));
-		if (key === "id" || set || (isObject(values) && key in values)) {
+		// One it leaves out may still be derived from what the input gives.
+		const made = declOf(scope, entity, "entity");
+		const derived =
+			made !== undefined && derivedFromInput(spec, made, scope).has(key);
+		if (key === "id" || (!derived && keptOut(spec).includes(key))) {
 			return undefined;
 		}
 	}

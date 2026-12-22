@@ -19,13 +19,14 @@ import {
 	queueAwaited,
 	storeEntityVersion,
 } from "../entity/abstract-entity";
-import { isEntity, isEntityClass } from "../entity/entity";
+import { isEntityClass } from "../entity/entity";
 import { enqueueLifecycle, moveEntityEvents } from "../entity/event";
 import {
 	ImmutableEntityKey,
 	InvalidEntitySchemaVersion,
 } from "../entity/exceptions";
 import { isIdValue } from "../entity/id";
+import { isEntity } from "../entity/is-entity";
 import { sequencesOf } from "../entity/sequence";
 import type { EntityStorageSettings } from "../entity/types/entity.interface";
 import type { IdValue } from "../entity/types/id.interface";

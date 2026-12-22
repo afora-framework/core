@@ -49,7 +49,7 @@ const isCount = (child: unknown): boolean =>
 	isObject(child) && child.count === true;
 
 /** The names a view uses: its source, the children of its includes, its nested views and the types of its functions. */
-function viewNamesOf(view: Json): string[] {
+export function viewNamesOf(view: Json): string[] {
 	const { of, include, fields } = partsOf(view);
 	const names: unknown[] = [of, ...Object.values(include ?? {})];
 	for (const given of Object.values(fields)) {

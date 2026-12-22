@@ -586,6 +586,16 @@ test("strictSteps follows the scope of when and cases (#359)", async () => {
 			{ return: { name: "$found.name" } },
 		],
 	});
+	// With no `present` at all, too (#295).
+	useCaseOf({
+		...base,
+		name: "RightOnlyAbsent",
+		steps: [
+			find,
+			{ cases: "$found", absent: [{ return: { name: "none" } }] },
+			{ return: { name: "$found.name" } },
+		],
+	});
 	// An item of a list, and a key of it, that a condition found (#295).
 	useCaseOf({
 		...base,

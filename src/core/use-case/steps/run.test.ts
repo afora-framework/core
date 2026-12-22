@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { blueprintOf, listOf } from "../../../index";
+import { blueprintOf, listOf, recordOf } from "../../../index";
 import {
 	invalidStep,
 	RUNNERS,
@@ -230,6 +230,15 @@ describe.each(RUNNERS)("run.returns, on %s", (_, { stepsCase }) => {
 			got: handled,
 		});
 		expect(await giving(word, "a", "$r")).toEqual({ got: "a" });
+		expect(await giving(word, undefined, "$input")).toBeDefined();
+		class Line extends recordOf(Total) {}
+		const { line } = blueprintOf((ctx) => ({
+			line: ctx.optionalOf(Line),
+		})).properties;
+		expect(await giving(line, new Line(given), "$r.email")).toEqual({
+			got: handled.email,
+		});
+		expect(await giving(line, undefined, "$input")).toBeDefined();
 		expect(await giving(undefined, given, "$r")).toEqual({ got: given });
 	});
 

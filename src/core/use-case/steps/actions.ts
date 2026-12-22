@@ -1,12 +1,11 @@
 import { fieldOf } from "../../blueprint/callable";
-import { isRecordClass } from "../../blueprint/record-field";
+import { isRecordClass, recordFieldOf } from "../../blueprint/record-field";
 import type {
 	AnyBlueprint,
 	BlueprintField,
 } from "../../blueprint/types/blueprint.interface";
 import type { JobEnqueueOptions } from "../../delivery/job";
-import { parseField } from "../../parse/parse";
-import type { Issue } from "../../parse/types/parse.interface";
+import type { Issue, ParseResult } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
 import { invalidUseCaseValue } from "../use-case";
@@ -112,6 +111,10 @@ function parsedArgs(
 	return keys.map((key) => value[key]);
 }
 
+interface ParsedField {
+	safeParse(value: unknown): ParseResult<unknown>;
+}
+
 /** What the function of a `run` gave, checked by its `returns` and handled by it. */
 function parsedResult(
 	returns: unknown,
@@ -119,7 +122,10 @@ function parsedResult(
 	invalid: (reason: string, code: string, issues?: readonly Issue[]) => never,
 ): unknown {
 	const field = fieldOf(returns as BlueprintField);
-	const parsed = parseField(field, given, [], "run", true);
+	const held = recordFieldOf(field);
+	if (held?.optional && given === undefined) return undefined;
+	// By the method of the field, so that the steps do not load the parser.
+	const parsed = (held?.record ?? (field as ParsedField)).safeParse(given);
 	if (parsed.issues === undefined) return parsed.value;
 	const { issues } = parsed;
 	const [first] = issues;

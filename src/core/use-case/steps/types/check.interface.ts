@@ -1096,7 +1096,8 @@ type EndOfCases<Step, Chooser, Dependencies, Scope, Response> = [Step] extends [
 							ScopeIn<"present", Chooser, Scope>,
 							Response
 						>
-					: Scope)
+					: // Left out, it is a list with no steps.
+						ScopeIn<"present", Chooser, Scope>)
 			| ([Step] extends [{ readonly absent: infer Steps }]
 					? EndOf<Steps, Dependencies, Scope, Response>
 					: Scope);

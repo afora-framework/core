@@ -106,6 +106,9 @@ export function attemptsOf(
 		);
 	}
 
+	// Two entities may each have a sign-in of the same name.
+	const counted = `${target.entityName}.${name}`;
+
 	const take = async (
 		email: unknown,
 		{ context }: { readonly context: unknown },
@@ -113,7 +116,7 @@ export function attemptsOf(
 		const counter = currentCounter();
 		const given = (context ?? {}) as Readonly<Record<string, unknown>>;
 		const count = async (path: string, values: readonly unknown[]) => {
-			const key = await limitKeyOf("attempts", name, path, values);
+			const key = await limitKeyOf("attempts", counted, path, values);
 			const resetsAt = await countWithin(
 				counter,
 				key,

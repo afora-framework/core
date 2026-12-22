@@ -570,6 +570,15 @@ const RIGHT: readonly (readonly [string, readonly unknown[], Json?])[] = [
 		],
 	],
 	[
+		"what is there once absent returned, with no present",
+		[
+			found,
+			{ cases: "$u", absent: [done] },
+			{ update: "users", value: "$u" },
+			done,
+		],
+	],
+	[
 		"what is there once absent returned",
 		[
 			found,

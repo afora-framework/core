@@ -15,6 +15,7 @@ import { fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
 import { checkInclude } from "./include";
 import { checkIncrement } from "./increment";
+import { checkDerivedTokenKeys } from "./input-keys";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
@@ -685,6 +686,7 @@ function checkGenericUseCase(
 	if (info?.name === "refresh") checkRefreshToken(options, invalid);
 	checkEmailLink(spec, entity, repository, scope, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
+	checkDerivedTokenKeys(decl, entity, scope, invalid);
 	if (info?.name === "update" && entity?.kind === "entity") {
 		const owner = options?.owner;
 		const ownerKey = isObject(owner)
@@ -1799,7 +1801,13 @@ function checkList(
 			const total = byValue
 				? step.default !== undefined
 				: step.present !== undefined && step.absent !== undefined;
-			if (!total || step.when !== undefined) ends.push(bound.copy());
+			if (!total) {
+				const rest = seen.copy();
+				// Left out, "present" is a list with no steps.
+				if (!byValue && step.present === undefined) rest.found(step.cases);
+				ends.push(rest);
+			}
+			if (step.when !== undefined) ends.push(bound.copy());
 			bound.keepCommon(ends, scope);
 			return malformed ? undefined : ends.length === 0;
 		};

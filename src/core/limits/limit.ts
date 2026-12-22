@@ -1,5 +1,6 @@
 import { currentTime } from "../clock";
 import { millisecondsOf } from "../delivery/duration";
+import { activeRuntime, CountingApplicationKey } from "../runtime-scope";
 import { UseCaseLimitReached } from "../use-case/exceptions";
 import type { LimitCounter } from "./types/counter.interface";
 
@@ -19,7 +20,9 @@ export const isLimitMax = (max: unknown): max is number =>
 
 /**
  * The key `values` are counted under: what it is for in clear, so that a
- * store can be read by a person, and the values only in a SHA-256. @internal
+ * store can be read by a person, and the values only in a SHA-256. It has the
+ * name of the application running the call, when there is one: two that share
+ * a counter do not share a count. @internal
  */
 export async function limitKeyOf(
 	use: "attempts" | "limits",
@@ -27,14 +30,19 @@ export async function limitKeyOf(
 	path: string,
 	values: readonly unknown[],
 ): Promise<string> {
+	const application =
+		activeRuntime()?.application?.[CountingApplicationKey] ?? null;
 	const digest = await crypto.subtle.digest(
 		"SHA-256",
-		new TextEncoder().encode(JSON.stringify([use, source, path, ...values])),
+		new TextEncoder().encode(
+			JSON.stringify([use, application, source, path, ...values]),
+		),
 	);
 	const hex = [...new Uint8Array(digest)]
 		.map((byte) => byte.toString(16).padStart(2, "0"))
 		.join("");
-	return `${use}:${source}:${path}:${hex}`;
+	const owner = application === null ? "" : `${application}:`;
+	return `${use}:${owner}${source}:${path}:${hex}`;
 }
 
 /**

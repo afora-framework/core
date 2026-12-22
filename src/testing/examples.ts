@@ -281,6 +281,8 @@ function checkInput(
 		blueprint.properties,
 		recordNameOf(Class),
 		derived,
+		false,
+		() => [],
 	);
 	const { issues } = parse(value);
 	if (issues !== undefined) throw invalidValueOf(issues, "blueprint");

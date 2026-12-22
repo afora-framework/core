@@ -19,7 +19,7 @@ import {
 } from "../../repository/repository";
 import type { AnyRepository } from "../../repository/types/repository.interface";
 import { Kind } from "../../symbols/kind";
-import { isField } from "../../view/view";
+import { isField } from "../../view/definition";
 import { InvalidUseCaseStep } from "../exceptions";
 import { isService } from "../service";
 import type { AccessDeclaration } from "../types/access.interface";

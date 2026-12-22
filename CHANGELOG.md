@@ -57,22 +57,24 @@
 ### Records and entities
 
 - **`derive`, an option of `recordOf` and `entityOf`, fills a key when a new value leaves it out.** `{ derive: { slug: "title" } }` copies another key, or a path inside an object, and the copy goes through its own field. A function of the other keys works too, in TypeScript. The key becomes optional in the types of the input, in the standard `create` and `register`, in OpenAPI and in the generated client. What a repository reads is never derived. The copies are part of `afora.json` and of `describe()`. See [Derived keys](docs/records.md#derived-keys) (#416).
+- A key that an entity derives from what the input gives counts as taken from the input: `register` and `create` refuse it when a token or a proven email is read from it, with `omit` too, and `validateSpec` says so. A key set by `values`, `computed` or `owner` is never derived (SEC-82). See [Derived keys](docs/records.md#derived-keys).
 - `toOpenAPI(field, { input: true })` gives the schema of what is given: a derived key is not `required` (#416).
 
 ### Limits
 
 - **`login` and `emailLinkStart` limit attempts,** experimental, with `attempts: { max, window, by }`: by email, by a context key that holds the address of the caller, or both. Past `max` in the window the answer is a 429 with `Retry-After`, the new exception `UseCaseLimitReached`, the same whether the email has an account or not, and without checking the password. Attempts made at the same time cannot pass `max`, and a sign-in that succeeds starts the count of its email again. A limit by email alone lets someone lock out another person: [Limiting attempts](docs/auth.md#limiting-attempts) says how to choose (#272, part of #560).
 - **A use case says how many times it may be called,** experimental, with `limits: [{ max, per, window }]` beside `access`: per the subject, a claim, a key of the context, a key of the input, or several of them together. Every output checks them after the `access` and before the use case runs, with the same 429. A key that may have no value is refused at declaration, so that callers never share a count silently. See [Limiting calls](docs/auth.md#limiting-calls) (#276).
-- **The counts live behind `LimitCounter`,** experimental: in the memory of each application by default (`memoryCounter`), or where `configure({ counter })`, the `runtime` of an application or `withRuntime` says, for instances that share a store. `limitCounterContract` checks one. When the counter fails, the attempt is refused (#272).
+- **The counts live behind `LimitCounter`,** experimental: in the memory of each application by default (`memoryCounter`), or where `configure({ counter })`, the `runtime` of an application or `withRuntime` says, for instances that share a store. `limitCounterContract` checks one. When the counter fails, the attempt is refused. The keys carry the name of the application, so applications of different names that share a counter count apart (#272).
 - **A 429 of afora has `code` and `retryAfter` in its problem,** in HTTP, MCP tools and WebSocket. The OpenAPI document lists the answer and its header, and `clientOf` gives both in the `details` of the exception (#272).
 - `UseCaseLimitReached` is a new export of `@afora/core`, so a declaration of an `afora.json` or of a contract can no longer have that name (#272).
 - `ctx.<property>(options)` now goes through the property's own `with`, so what a property takes beyond the common options applies there too: `ctx.url({ protocols })` was ignored before. In TypeScript, write `ctx.url.with({ hosts: "public" })`, since the type of the call does not list the options of `Url` (#275).
 
 ### Also new
 
+- A new example, [`examples/rental`](examples/rental/README.md): an equipment rental shop declared in one `afora.json`, whose use cases are all steps (#364).
 - `checkedUseCase` in `@afora/core/experimental`: the comparison that generated code calls (#603).
 - **A note for an access that may lack an owner.** `owner_not_declared` names a standard use case, or one of steps, that any authenticated caller can use on an entity with an owner, when nothing in the spec compares the two. `afora_project`, `afora_spec_validate`, the receipt and the command line give it; the spec stays valid. The `owner` option of a standard use case, a step that compares the owner with the caller, or `scopes` in the `access` silences it (#271).
-- `Url.with({ hosts: "public" })`, for a URL the server fetches: `localhost`, names with no dot or under `.local`, `.internal`, `.home.arpa` and `.service.arpa`, and loopback, link-local, private and reserved addresses, however written, are rejected with the new issue code `private_host`. It reads the text and does not resolve names. In `afora.json`, the `with` of `url` takes `hosts`, and `protocols` too (#275).
+- `Url.with({ hosts: "public" })`, for a URL the server fetches: `localhost`, names with no dot or under `.local`, `.localdomain`, `.internal`, `.home.arpa` and `.service.arpa`, and loopback, link-local, private and reserved addresses, however written, are rejected with the new issue code `private_host`. It reads the text and does not resolve names. In `afora.json`, the `with` of `url` takes `hosts`, and `protocols` too (#275).
 
 ### Fixed
 
