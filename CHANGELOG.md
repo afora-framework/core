@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### What behaves differently from beta 3
+
+- **A use case written by hand that differs from its spec is refused when the application is declared.** For each use case whose `implementation` is an `import`, the generated `application.ts` compares the class with the spec: `route`, `access`, `input`, `response`, `context` and `errors`. A difference throws `InvalidApplicationDeclaration`, naming the use case and the keys; before, the class was served as it was and nothing said so. A class that extends its `<Name>Base` and overrides none of them passes. Any other passes when it means the same. The generated `application.ts` of these specs changes: run `afora-codegen generate` again. The code of every other spec stays as it was (#603). See [A class is checked against its spec](docs/afora-json.md#a-class-is-checked-against-its-spec).
+
+### Also new
+
+- `checkedUseCase` in `@afora/core/experimental`: the comparison that generated code calls (#603).
 ### Fixed
 
 - A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).
