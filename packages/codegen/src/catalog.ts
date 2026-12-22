@@ -438,6 +438,8 @@ const GENERIC_IDS: Readonly<
 	emailLinkStart: NO_IDS,
 	emailLinkSend: NO_IDS,
 	emailLinkFinish: MAKES,
+	apiKeyCreate: MAKES,
+	apiKeyRevoke: BY_ID,
 };
 
 /**
@@ -497,6 +499,17 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"verified",
 	],
 	emailLinkFinish: ["as", "links", "token", "sessions", "create", "verified"],
+	apiKeyCreate: [
+		"as",
+		"owner",
+		"omit",
+		"values",
+		"relations",
+		"scopes",
+		"prefix",
+		"maxLife",
+	],
+	apiKeyRevoke: ["as", "owner"],
 };
 
 let cached: Catalog | undefined;

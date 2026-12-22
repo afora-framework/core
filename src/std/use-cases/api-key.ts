@@ -26,7 +26,13 @@ import { enumOf } from "../properties/enum";
 import { StringProperty } from "../properties/primitives";
 import { DateTime } from "../properties/time";
 import { createCompilation } from "./crud";
-import { entityUseCase, errorOf, metaOf, type Options } from "./shared";
+import {
+	checkOptions,
+	entityUseCase,
+	errorOf,
+	metaOf,
+	type Options,
+} from "./shared";
 import type { ApiKeyCreateMaker, ApiKeyRevokeMaker } from "./types";
 
 /** The keys the plugin gives the entity, which only these use cases write. */
@@ -95,11 +101,16 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 			"Makes an API key with scopes its caller holds, stores its digest and answers the key once. Experimental.",
 		requires: { actions: ["create"], plugins: ["apiKey"] },
 		compile: (target, options) => {
-			for (const hook of ["before", "after", "dependencies", "throws"]) {
-				if (options[hook] !== undefined) {
-					target.unavailable(`it has no option "${hook}"`);
-				}
-			}
+			checkOptions(target, options, [
+				"as",
+				"owner",
+				"omit",
+				"values",
+				"relations",
+				"scopes",
+				"prefix",
+				"maxLife",
+			]);
 			if (options.idempotent === true) {
 				target.unavailable(
 					"idempotent stores the answer, and this one holds the key: it cannot be idempotent",
@@ -112,7 +123,7 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 				);
 			}
 			checkEntity(target);
-			for (const option of ["omit", "values", "computed"]) {
+			for (const option of ["omit", "values"]) {
 				const given = options[option];
 				const named = Array.isArray(given)
 					? given
@@ -266,6 +277,7 @@ export const apiKeyRevoke = useCasePluginOf<"apiKeyRevoke", ApiKeyRevokeMaker>(
 			"Revokes an API key, which stops on the next request; a key revoked before keeps its date. Experimental.",
 		requires: { actions: ["findById", "update"], plugins: ["apiKey"] },
 		compile: (target, options) => {
+			checkOptions(target, options, ["as", "owner"]);
 			checkEntity(target);
 			const { name } = metaOf(target, options, "Revoke");
 			const notFound = errorOf(
