@@ -19,3 +19,15 @@ export const TeamNeedsOwner = exceptionOf({
 	name: "TeamNeedsOwner",
 	message: "A team always has an owner: give the role to someone else first.",
 });
+
+/**
+ * The mail service failed to send an invitation (`teamInviteSend`), and the
+ * job tries again. As in `EmailLinkNotSent`, `details.failure` is the name of
+ * its error and never its message, which may quote the link.
+ */
+export const TeamInviteNotSent = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "TeamInviteNotSent",
+	message: ({ failure }: { readonly failure: string }) =>
+		`The mail service did not send the invitation: ${failure}.`,
+});

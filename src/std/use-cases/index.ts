@@ -13,6 +13,12 @@ import {
 	untag,
 } from "./lifecycle";
 import { teamCreate, teamRemove, teamRole } from "./team";
+import {
+	teamInvitations,
+	teamInvite,
+	teamInviteSend,
+	teamJoin,
+} from "./team-invite";
 import type { StdUseCasePlugins } from "./types";
 
 /**
@@ -24,7 +30,9 @@ import type { StdUseCasePlugins } from "./types";
  * for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
  * `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
  * email; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
- * `teamCreate`, `teamRole` and `teamRemove` for the members of a team.
+ * `teamCreate`, `teamRole` and `teamRemove` for the members of a team, and
+ * `teamInvite`, `teamInviteSend`, `teamInvitations` and `teamJoin` for who is
+ * invited to one.
  * `StdUseCases.context` is that `ctx`.
  */
 // Annotated: inferring the catalog from twenty plugins is costly to check.
@@ -52,6 +60,10 @@ export const StdUseCases: IUseCaseCatalog<StdUseCasePlugins> = useCaseCatalogOf(
 	apiKeyCreate,
 	apiKeyRevoke,
 	teamCreate,
+	teamInvite,
+	teamInviteSend,
+	teamInvitations,
+	teamJoin,
 	teamRole,
 	teamRemove,
 ) as unknown as IUseCaseCatalog<StdUseCasePlugins>;

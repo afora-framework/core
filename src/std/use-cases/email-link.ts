@@ -1,6 +1,4 @@
-import { Type } from "typebox";
 import { digestOfSecret, isSecret, newSecret } from "../../core/auth/secret";
-import { fieldOf } from "../../core/blueprint/callable";
 import { optionalOf } from "../../core/blueprint/optional";
 import { currentTime } from "../../core/clock";
 import {
@@ -9,8 +7,6 @@ import {
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
 import { Exception } from "../../core/exception/exception";
-import { isProperty } from "../../core/property/is-property";
-import { propertyOf } from "../../core/property/property";
 import { derivedSourcesOf } from "../../core/record/derived-keys";
 import { hasPlugin } from "../../core/record/plugin";
 import {
@@ -30,7 +26,6 @@ import { isPlain } from "../../core/use-case/steps/references";
 import { useCaseTargetOf } from "../../core/use-case/target";
 import type {
 	UseCaseCompilation,
-	UseCaseFieldPlan,
 	UseCaseTargetInfo,
 } from "../../core/use-case/types/plugin.interface";
 import type { UseCaseDependency } from "../../core/use-case/use-case";
@@ -48,7 +43,14 @@ import {
 	tokensOf,
 } from "./auth";
 import { builtFrom } from "./derived";
-import { failureOf, type MailSender, messageOf, pageOf } from "./sent-link";
+import {
+	failureOf,
+	type MailSender,
+	messageOf,
+	pageOf,
+	Secret,
+	timeOf,
+} from "./sent-link";
 import {
 	checkOptions,
 	distinct,
@@ -65,7 +67,7 @@ import type {
 	EmailLinkSendMaker,
 	EmailLinkStartMaker,
 } from "./types";
-import { noVerifiedInInput } from "./verified";
+import { holdsPassword, propertyNameOf, verifiedOf } from "./verified";
 
 /**
  * The cookie that ties a link to the browser that asked for it. `__Host-`
@@ -97,14 +99,6 @@ const SUBJECT = "Your sign-in link";
 const TEXT =
 	"Open this link to sign in:\n\n{link}\n\nIt works once, for a short time, and only in the browser where you asked for it. If you did not ask for it, ignore this message.";
 
-/** A text no answer, log or description shows: the two secrets of a link. */
-const Secret = propertyOf({
-	name: "secret",
-	schema: Type.String(),
-	default: "demo",
-	sensitive: true,
-});
-
 /** What is stored of a secret, for one use and one entity. */
 const digestOf = (
 	use: "token" | "browser",
@@ -112,7 +106,6 @@ const digestOf = (
 	secret: string,
 ): Promise<string> => digestOfSecret(`email-link:${use}:${entityName}`, secret);
 
-const timeOf = (value: unknown): number => new Date(value as string).getTime();
 const textOf = (time: number): string => new Date(time).toISOString();
 
 type Row = Readonly<Record<string, unknown>>;
@@ -143,12 +136,6 @@ const isTaken = (error: unknown): boolean =>
 /** Whether a write was refused because another one changed the row since it was read. */
 const isConflict = (error: unknown): boolean =>
 	error instanceof Exception && error.is(RepositoryConcurrencyConflict);
-
-/** The property of the field of `plan`, by name. */
-function propertyNameOf(plan: UseCaseFieldPlan): string | undefined {
-	const property = fieldOf(plan.field);
-	return isProperty(property) ? property.type.name : undefined;
-}
 
 /**
  * What the three use cases need of the entity: no tenant, since nothing says
@@ -219,58 +206,6 @@ function linksOf(
 		);
 	}
 	return given as AnyRepository;
-}
-
-/** Whether the entity keeps a password, which someone else may have chosen. */
-const holdsPassword = (target: UseCaseTargetInfo): boolean =>
-	hasPlugin(target.entity, "authenticatable") ||
-	target.fields.some((plan) =>
-		["password", "plainPassword"].includes(propertyNameOf(plan) ?? ""),
-	);
-
-/**
- * The option `verified`, checked: the key that holds the email the owner of
- * the account proved to have. It is needed when an account may be in the
- * name of an email its owner does not have: one that keeps a password, made
- * by a register anyone may call, or one whose email may change.
- */
-function verifiedOf(
-	target: UseCaseTargetInfo,
-	options: Options,
-	by: string,
-): string | undefined {
-	const { verified } = options;
-	if (verified === undefined) {
-		if (holdsPassword(target)) {
-			return target.unavailable(
-				'its entity keeps a password, and whoever registered it may not have the email: name in the option verified the key that holds the proven email (verified: "verifiedEmail")',
-			);
-		}
-		if (target.changeKeys.includes("email")) {
-			return target.unavailable(
-				'the email of its entity may change to one its owner does not have: name in the option verified the key that holds the proven email (verified: "verifiedEmail")',
-			);
-		}
-		return undefined;
-	}
-	if (typeof verified !== "string") {
-		return target.unavailable(
-			"the option verified must name a key of the entity",
-		);
-	}
-	const plan = target.field(verified);
-	if (
-		verified === "email" ||
-		!plan.optional ||
-		!plan.sensitive ||
-		propertyNameOf(plan) !== "email"
-	) {
-		return target.unavailable(
-			`verified "${verified}" must be an optional key of the email property, sensitive (sensitive: ["${verified}"]), so that update never takes it as input: it holds the email that was proven, not a yes or no`,
-		);
-	}
-	noVerifiedInInput(target, "verified", [verified], by);
-	return verified;
 }
 
 /** Whether a link sent to `email` signs in to `account`. */

@@ -21,6 +21,7 @@ import { useCaseTargetOf } from "../use-case/target";
 import { InvalidTeamDeclaration } from "./exceptions";
 import {
 	freeKeyMakerOf,
+	registerInvitationsOfTeam,
 	registerKeysOfTeam,
 	registerTeam,
 	teamOfKeys,
@@ -38,14 +39,33 @@ const SETTINGS = [
 	"owner",
 	"manage",
 	"keys",
+	"invitations",
+	"verified",
 ];
 /** The keys the use cases give a member; the entity cannot require another. */
 const MEMBER_KEYS = ["teamId", "memberId", "role", "membership"];
+/** The keys the use cases give an invitation. */
+const INVITATION_KEYS = [
+	"teamId",
+	"email",
+	"role",
+	"invitedBy",
+	"expiresAt",
+	"digest",
+	"invitation",
+];
+const INVITATION_ACTIONS = [
+	"findById",
+	"findMany",
+	"create",
+	"update",
+	"delete",
+];
 const MEMBER_ACTIONS = ["findMany", "count", "create", "update", "delete"];
 
 /**
- * Declares a team, for the option `team` of `teamCreate`, `teamRole` and
- * `teamRemove` and for `auth.team` of an output: the repositories of the
+ * Declares a team, for the option `team` of the standard use cases of a team
+ * and of `apiKeyCreate`, and for `auth.team` of an output: the repositories of the
  * tenant, of its members and of the accounts, the scopes of each role, which
  * one owns and the scope that manages. Experimental.
  *
@@ -64,9 +84,19 @@ export function teamOf<
 	const Accounts extends AnyRepository,
 	const Roles extends TeamRoles,
 	const Context extends string,
+	const Invitations extends AnyRepository | undefined = undefined,
+	const Verified extends string | undefined = undefined,
 >(
-	settings: TeamSettings<Teams, Members, Accounts, Roles, Context>,
-): Team<Teams, Members, Accounts, Roles, Context> {
+	settings: TeamSettings<
+		Teams,
+		Members,
+		Accounts,
+		Roles,
+		Context,
+		Invitations,
+		Verified
+	>,
+): Team<Teams, Members, Accounts, Roles, Context, Invitations, Verified> {
 	const given = (isPlain(settings) ? settings : {}) as Partial<TeamSettings>;
 	const source = typeof given.name === "string" ? given.name : "teamOf";
 	const invalid = (reason: string): never => {
@@ -87,15 +117,22 @@ export function teamOf<
 	checkRepository("teams", given.teams, ["findById"], invalid);
 	checkRepository("accounts", given.accounts, ["findById"], invalid);
 	checkMembers(given.members, invalid);
+	const invitations = invitationsOf(given, invalid);
 	const keys = keysOf(given, invalid);
 	const roles = rolesOf(given, invalid);
 	const team = Object.freeze(
 		Object.assign(Object.create(TeamPrototype), given, { roles }),
-	) as Team<Teams, Members, Accounts, Roles, Context>;
+	) as Team<Teams, Members, Accounts, Roles, Context, Invitations, Verified>;
 	if (!registerTeam(entityOf(given.members), team as never)) {
 		invalid(
 			"the entity of its members already has a team, and a role would then hold two lists of scopes",
 		);
+	}
+	if (
+		invitations !== undefined &&
+		!registerInvitationsOfTeam(invitations, team as never)
+	) {
+		invalid("the entity of its invitations is that of another team");
 	}
 	if (keys !== undefined) registerKeysOfTeam(keys, team as never);
 	return team;
@@ -132,50 +169,109 @@ function checkRepository(
 	}
 }
 
-function checkMembers(repository: unknown, invalid: Refuse): void {
-	checkRepository("members", repository, MEMBER_ACTIONS, invalid);
+/** What a repository of rows the use cases of a team write must be. */
+interface Rows {
+	readonly key: "members" | "invitations";
+	readonly plugin: string;
+	readonly actions: readonly string[];
+	/** The keys the use cases give; the entity cannot require another. */
+	readonly given: readonly string[];
+	readonly soft: string;
+	readonly expires: string;
+	readonly versioned: string;
+}
+
+const checkMembers = (repository: unknown, invalid: Refuse): void =>
+	checkRows(
+		{
+			key: "members",
+			plugin: "teamMember",
+			actions: MEMBER_ACTIONS,
+			given: MEMBER_KEYS,
+			soft: "who left would keep the place of who comes back",
+			expires: "an owner no read gives would leave a team without one",
+			versioned:
+				"a write of what was read before a change of role never brings the old one back",
+		},
+		repository,
+		invalid,
+	);
+
+/** The entity of the invitations, checked with the key of the proven email. */
+function invitationsOf(
+	{ invitations, verified }: Partial<TeamSettings>,
+	invalid: Refuse,
+): object | undefined {
+	if (verified !== undefined) {
+		if (typeof verified !== "string") {
+			invalid("verified must name a key of the accounts");
+		}
+		if (invitations === undefined) {
+			invalid(
+				"verified says who sees and accepts an invitation, and it has no invitations",
+			);
+		}
+	}
+	if (invitations === undefined) return undefined;
+	checkRows(
+		{
+			key: "invitations",
+			plugin: "teamInvitation",
+			actions: INVITATION_ACTIONS,
+			given: INVITATION_KEYS,
+			soft: "one that was revoked would keep the place of the next",
+			expires: "one that no read gives would keep the place of the next",
+			versioned: "of two links sent for one invitation, the last one works",
+		},
+		invitations,
+		invalid,
+	);
+	return entityOf(invitations);
+}
+
+function checkRows(rows: Rows, repository: unknown, invalid: Refuse): void {
+	const { key, plugin, given } = rows;
+	checkRepository(key, repository, rows.actions, invalid);
 	const target = useCaseTargetOf(repository as AnyRepository, "teamOf");
 	const { entity } = target;
-	if (!hasPlugin(entity, "teamMember")) {
+	if (!hasPlugin(entity, plugin)) {
 		invalid(
-			"the entity of members must have the teamMember plugin (plugins: (ctx) => [ctx.teamMember])",
+			`the entity of ${key} must have the ${plugin} plugin (plugins: (ctx) => [ctx.${plugin}])`,
 		);
 	}
 	if (target.deletion !== "hard") {
 		invalid(
-			"the repository of members deletes softly, and who left would keep the place of who comes back: use a hard one",
+			`the repository of ${key} deletes softly, and ${rows.soft}: use a hard one`,
 		);
 	}
 	const { [EntitySettings]: settings } = entity as unknown as {
 		readonly [EntitySettings]?: { readonly expires?: unknown };
 	};
 	if (settings?.expires !== undefined) {
-		invalid(
-			"the entity of members declares expires, and an owner no read gives would leave a team without one",
-		);
+		invalid(`the entity of ${key} declares expires, and ${rows.expires}`);
 	}
 	if (!isVersionedEntityClass(entity)) {
 		invalid(
-			"the entity of members must be versioned (versioned: true), so that a write of what was read before a change of role never brings the old one back",
+			`the entity of ${key} must be versioned (versioned: true), so that ${rows.versioned}`,
 		);
 	}
-	const changed = MEMBER_KEYS.filter((key) => target.changeKeys.includes(key));
+	const changed = given.filter((name) => target.changeKeys.includes(name));
 	if (changed.length > 0) {
 		invalid(
-			`the entity of members has ${changed.map((key) => `"${key}"`).join(", ")} in change, which the standard update would take from its input`,
+			`the entity of ${key} has ${changed.map((name) => `"${name}"`).join(", ")} in change, which the standard update would take from its input`,
 		);
 	}
 	const derived = derivedSourcesOf(entity);
 	const extra = target.fields.filter(
 		(plan) =>
 			!plan.optional &&
-			!MEMBER_KEYS.includes(plan.key) &&
+			!given.includes(plan.key) &&
 			!derived.has(plan.key) &&
 			(plan.identity ? plan.key === "id" && !generatesIds(entity) : true),
 	);
 	if (extra.length > 0) {
 		invalid(
-			`the entity of members requires ${extra.map((plan) => `"${plan.key}"`).join(", ")}, which nothing gives a new member: make it optional`,
+			`the entity of ${key} requires ${extra.map((plan) => `"${plan.key}"`).join(", ")}, which nothing gives a new one: make it optional`,
 		);
 	}
 }

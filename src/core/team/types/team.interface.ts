@@ -11,6 +11,8 @@ export interface TeamSettings<
 	Accounts extends AnyRepository = AnyRepository,
 	Roles extends TeamRoles = TeamRoles,
 	Context extends string = string,
+	Invitations extends AnyRepository | undefined = AnyRepository | undefined,
+	Verified extends string | undefined = string | undefined,
 > {
 	readonly name: string;
 	/** The repository of the tenant, whose row each change of a team holds: with `findById`. */
@@ -29,7 +31,7 @@ export interface TeamSettings<
 	readonly roles: Roles;
 	/** The role that owns: a team always has a member with it, and only they change another. */
 	readonly owner: keyof Roles & string;
-	/** The scope a member needs to change the role of others or remove them. */
+	/** The scope a member needs to invite, change the role of others or remove them. */
 	readonly manage: string;
 	/**
 	 * The repository of the API keys made in a team, with `scope` by the same
@@ -38,6 +40,19 @@ export interface TeamSettings<
 	 * Each `apiKeyCreate` over its entity then names the team.
 	 */
 	readonly keys?: AnyRepository;
+	/**
+	 * The repository of an entity with the `teamInvitation` record plugin,
+	 * `versioned: true`, with `findById`, `findMany`, `create`, `update` and
+	 * `delete`, and no `scope`: what `teamInvite` and the use cases after it
+	 * need.
+	 */
+	readonly invitations?: Invitations;
+	/**
+	 * The key of the accounts that holds their proven email, as the `verified`
+	 * of the email link. With it an account whose email is proven also sees
+	 * its invitations and accepts one without the link.
+	 */
+	readonly verified?: Verified;
 }
 
 /** A team declared by `teamOf`: its repositories, its roles and who owns. */
@@ -47,19 +62,33 @@ export interface Team<
 	Accounts extends AnyRepository = AnyRepository,
 	Roles extends TeamRoles = TeamRoles,
 	Context extends string = string,
-> extends Readonly<TeamSettings<Teams, Members, Accounts, Roles, Context>> {
+	Invitations extends AnyRepository | undefined = AnyRepository | undefined,
+	Verified extends string | undefined = string | undefined,
+> extends Readonly<
+		TeamSettings<
+			Teams,
+			Members,
+			Accounts,
+			Roles,
+			Context,
+			Invitations,
+			Verified
+		>
+	> {
 	readonly [Kind]: "team";
 }
 
 /** Any team. */
 // biome-ignore lint/suspicious/noExplicitAny: a team of any repositories and roles
-export type AnyTeam = Team<any, any, any, any, any>;
+export type AnyTeam = Team<any, any, any, any, any, any, any>;
 
 /** A team as `describe` gives it: its repositories by name. */
 export interface TeamDescription {
 	/** The application that has it. */
 	readonly from: string;
 	readonly keys?: string;
+	readonly invitations?: string;
+	readonly verified?: string;
 	readonly teams: string;
 	readonly members: string;
 	readonly accounts: string;

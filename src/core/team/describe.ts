@@ -52,6 +52,10 @@ export function teamsDescriptionOf(
 					owner: team.owner,
 					manage: team.manage,
 					...(team.keys === undefined ? {} : { keys: nameOf(team.keys) }),
+					...(team.invitations === undefined
+						? {}
+						: { invitations: nameOf(team.invitations) }),
+					...(team.verified === undefined ? {} : { verified: team.verified }),
 				},
 			]),
 		),

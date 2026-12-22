@@ -47,6 +47,8 @@ class Lineage<Value> {
 
 /** The team declared over each entity of members: one, or its roles would have two meanings. */
 const teams = new Lineage<AnyTeam>();
+/** The team of each entity of invitations: the role one gives is of one team. */
+const invites = new Lineage<AnyTeam>();
 /** The team that ends the keys of an entity with who made them. */
 const endsKeys = new Lineage<AnyTeam>();
 /** The `apiKeyCreate` over an entity that names no team, by its name. */
@@ -59,6 +61,16 @@ const freeMakers = new Lineage<string>();
 export function registerTeam(members: object, team: AnyTeam): boolean {
 	if (teams.find(members) !== undefined) return false;
 	teams.add(members, team);
+	return true;
+}
+
+/** Records `team` as the one over the entity `invitations`, as `registerTeam`. */
+export function registerInvitationsOfTeam(
+	invitations: object,
+	team: AnyTeam,
+): boolean {
+	if (invites.find(invitations) !== undefined) return false;
+	invites.add(invitations, team);
 	return true;
 }
 
@@ -83,8 +95,8 @@ export const freeKeyMakerOf = (entity: object): string | undefined =>
 	freeMakers.find(entity);
 
 /**
- * What says that an account is in a team, as one text: the unique key of a
- * member. It names the team, so it holds in a repository with a `scope` and
+ * What says that an account is in a team, or that an email is invited to it,
+ * as one text: the unique key of a member and of an invitation. It names the team, so it holds in a repository with a `scope` and
  * in one without; as JSON, `a:b` and `c` are not `a` and `b:c`.
  */
 export const membershipOf = (

@@ -1,10 +1,24 @@
+import { Type } from "typebox";
 import { Exception } from "../../core/exception/exception";
+import { propertyOf } from "../../core/property/property";
 import { isPlain } from "../../core/use-case/steps/references";
 import type { UseCaseTargetInfo } from "../../core/use-case/types/plugin.interface";
 import type { Options } from "./shared";
 
 // What the use cases that send a link by email share: the page it opens and
 // the message. The secret of the link is in `core/auth/secret`.
+
+/** A text no answer, log or description shows: a secret of a link. */
+export const Secret = propertyOf({
+	name: "secret",
+	schema: Type.String(),
+	default: "demo",
+	sensitive: true,
+});
+
+/** A stored date as a time to compare. */
+export const timeOf = (value: unknown): number =>
+	new Date(value as string).getTime();
 
 /** The page a link opens: absolute, over https (http on this machine only), without credentials or a fragment. */
 function pageIssue(url: unknown): string | undefined {
