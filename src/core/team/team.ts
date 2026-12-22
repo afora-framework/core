@@ -157,12 +157,6 @@ function checkMembers(repository: unknown, invalid: Refuse): void {
 			"the entity of members must be versioned (versioned: true), so that a write of what was read before a change of role never brings the old one back",
 		);
 	}
-	const changed = MEMBER_KEYS.filter((key) => target.changeKeys.includes(key));
-	if (changed.length > 0) {
-		invalid(
-			`the entity of members has ${changed.map((key) => `"${key}"`).join(", ")} in change, which the standard update would take from its input`,
-		);
-	}
 	const derived = derivedSourcesOf(entity);
 	const extra = target.fields.filter(
 		(plan) =>

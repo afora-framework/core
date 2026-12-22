@@ -8,6 +8,7 @@ import {
 	ExceptionLayers,
 	entityOf,
 	exceptionOf,
+	InvalidRecordDeclaration,
 	inMemoryProvider,
 	memoryTracer,
 	outputOf,
@@ -1057,4 +1058,25 @@ test("the route of an output cannot make them a get, nor put an input in the pat
 			),
 		).not.toThrow();
 	}
+});
+
+describe("the entity of the links", () => {
+	const linkOf = (change: readonly string[]) => () =>
+		entityOf(
+			blueprintOf((ctx) => ({ note: ctx.optional.string })),
+			{
+				name: "Loose",
+				versioned: true,
+				change,
+				plugins: (ctx: { emailLink: unknown }) => [ctx.emailLink],
+			} as never,
+		);
+
+	test("refuses email in change: a link never becomes that of another email (#560)", () => {
+		expect(linkOf(["email"])).toThrow(InvalidRecordDeclaration);
+	});
+
+	test("takes a key of its own, and one the plugin already changes (#560)", () => {
+		expect(linkOf(["note", "uses"])).not.toThrow();
+	});
 });

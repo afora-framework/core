@@ -77,7 +77,7 @@
 
 - **`teamOf` declares who is in a tenant, and with which role,** experimental: the repositories, the scopes of each role, the one that owns and the scope that manages. `teamCreate` makes a tenant and its first owner, `teamRole` gives a member another role, and `teamRemove` removes one or lets the caller leave. See [Teams](docs/teams.md) (#643).
 - A team always has an owner (`TeamNeedsOwner`, a 409), also when two leave at once, and nobody gives, changes or takes a role with a scope they lack. The role of the caller is read from the store in each call, while the row of the tenant is held, so the command needs `transaction: true` and a provider with `capabilities.locks`.
-- The record plugin `teamMember` gives an entity the keys of a member.
+- The record plugin `teamMember` gives an entity the keys of a member, which cannot be in its `change` list.
 
 ### API keys
 
@@ -98,6 +98,7 @@
 
 ### Fixed
 
+- An entity with the record plugin `emailLink` cannot list `email` in `change` (`InvalidRecordDeclaration`) (#560).
 - `auth.check` also reads `deletedAt` of the entity (SEC-89).
 - `@afora/drizzle`: a repository with a `scope` over a key of any id, such as the `ownerId` of `ownable`, found no row of its tenant, since that key is stored as JSON. It now reads and writes them (#643).
 - A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).

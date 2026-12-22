@@ -453,6 +453,7 @@ describe("what is refused when it is declared (#643)", () => {
 			work();
 		} catch (error) {
 			expect([
+				"InvalidRecordDeclaration",
 				"InvalidTeamDeclaration",
 				"UseCaseUnavailable",
 				"InvalidCommandDeclaration",
@@ -568,6 +569,24 @@ describe("what is refused when it is declared (#643)", () => {
 		expect(Members).toBeDefined();
 	});
 
+	test("no class of a member lists what only its team writes in change (#643)", () => {
+		for (const key of ["teamId", "memberId", "role", "membership"]) {
+			expect(
+				reason(() =>
+					entityOf(
+						blueprintOf((ctx) => ({ nickname: ctx.string })),
+						{
+							name: "Loose",
+							versioned: true,
+							change: ["nickname", key],
+							plugins: (ctx: { teamMember: unknown }) => [ctx.teamMember],
+						} as never,
+					),
+				),
+			).toContain("change list");
+		}
+	});
+
 	test("a team whose roles or repositories contradict its rules (#643)", () => {
 		const made = setup();
 		const provider = inMemoryProvider();
@@ -615,9 +634,6 @@ describe("what is refused when it is declared (#643)", () => {
 		expect(team({ seats: 3 })).toContain('no setting "seats"');
 		expect(team({ members: membersOf({ versioned: false }) })).toContain(
 			"must be versioned",
-		);
-		expect(team({ members: membersOf({ change: ["role"] }) })).toContain(
-			'"role" in change',
 		);
 		expect(
 			team({ members: membersOf({ expires: { after: { days: 1 } } }) }),

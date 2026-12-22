@@ -1,4 +1,3 @@
-import { isFixedByApiKey } from "./api-key";
 import {
 	catalog,
 	identityKeysOf,
@@ -25,6 +24,7 @@ import {
 import { checkIdempotency } from "./idempotency";
 import { numericChangeKeysOf } from "./increment";
 import { checkJobs } from "./jobs";
+import { keeperOf } from "./kept-keys";
 import {
 	checkEnum,
 	checkFile,
@@ -1009,6 +1009,8 @@ function checkRecord(
 		const keys = checkStringList(decl.spec[option], [...path, option], issues);
 		for (const [index, key] of (keys ?? []).entries()) {
 			const here = [...path, option, index];
+			const keeper =
+				option === "change" ? keeperOf(key, seenPlugins) : undefined;
 			if (option === "change" && owner === "entity" && identity.has(key)) {
 				issues.push(
 					issue(
@@ -1017,12 +1019,12 @@ function checkRecord(
 						`"${key}" is part of the identity of an entity and cannot be changed (no change.${key}).`,
 					),
 				);
-			} else if (option === "change" && isFixedByApiKey(key, seenPlugins)) {
+			} else if (keeper !== undefined) {
 				issues.push(
 					issue(
 						here,
 						"plugin_conflict",
-						`"${key}" is a key of the plugin "apiKey", which only "apiKeyCreate" and "apiKeyRevoke" write: it cannot be in the "change" of "${decl.name}".`,
+						`"${key}" is a key of the plugin "${keeper}", which no input may give: it cannot be in the "change" of "${decl.name}".`,
 					),
 				);
 			} else if (
