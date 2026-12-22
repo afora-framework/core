@@ -1,5 +1,6 @@
 import { type MoneyValue, moneyFromDecimal, moneyToDecimal } from "@afora/core";
 import type { WebhookOptions } from "@afora/core/adapters";
+import { hasControlCharacter, isPrintableAscii } from "../checks";
 import {
 	InvalidPaymentDeclaration,
 	InvalidPaymentResponse,
@@ -103,6 +104,13 @@ export function apiPix(options: ApiPixOptions): PaymentGateway<typeof pix> {
 	if (!options.oauth?.clientId || !options.oauth?.clientSecret) {
 		fail("apiPix needs the OAuth2 clientId and clientSecret.");
 	}
+	for (const key of ["clientId", "clientSecret"] as const) {
+		if (hasControlCharacter(String(options.oauth[key]))) {
+			fail(
+				`The OAuth2 ${key} of apiPix has a line break or another control character.`,
+			);
+		}
+	}
 	if (typeof options.key !== "string" || options.key.length === 0) {
 		fail("apiPix needs the Pix key the charges are paid to.");
 	}
@@ -132,6 +140,13 @@ export function apiPix(options: ApiPixOptions): PaymentGateway<typeof pix> {
 		const json = objectOf(body);
 		if (status !== 200 || typeof json.access_token !== "string") {
 			return failed(name, status, "The OAuth2 token request failed.");
+		}
+		if (!isPrintableAscii(json.access_token)) {
+			return failed(
+				name,
+				status,
+				"The OAuth2 token has a character a header does not take.",
+			);
 		}
 		const seconds = typeof json.expires_in === "number" ? json.expires_in : 300;
 		token = {
