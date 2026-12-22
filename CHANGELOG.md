@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). The `applied` of a `MigrationJournal` is also given the `context` of the repository; one that takes two arguments works as before. See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).
 ### What behaves differently from beta 2
 
 - **The `default` of an enum fills the key in `create` and `register`.** In the input of these two standard use cases, a key whose enum declares a `default` is now optional, and the entity gets the default when the input leaves it out: a call that was a `400` succeeds. An optional enum with a `default` gets it too, where the key stayed absent. `before` and `after` see the input with the default in it. The input types, OpenAPI, the contracts and the generated clients say the same. The constructor of the entity, `update`, an enum without `default` and the `default` of any other property or of `.with()`, the demo value, do not change, nor does a key the `path` of the `route` takes as a parameter. A job that runs a standard `create` or `register` and whose `context` takes `"$input.<key>"` from a key that is now optional is refused when the application is declared, as the context needs a key that is always there (#554). See [What follows the properties](docs/std-use-cases.md#the-use-cases).
@@ -21,6 +20,10 @@
 
 - A standard `refresh` whose `token` has no `refresh` is refused when the spec is validated, with `invalid_generic_option` at `useCases.<Name>.options.token`. Before, only the type check of the generated code told it. A `login` whose `token` has no `refresh`, beside a `refresh` of the same entity, gets the new warning `login_without_refresh_token` (#553).
 - An `auth.check` whose repository lists its `actions` without `findById`, or that the spec does not declare, gets the new warning `auth_check_without_find_by_id`. Before, only the build of the output told it (#526).
+
+### Tables of a new database
+
+- `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). The `applied` of a `MigrationJournal` is also given the `context` of the repository; one that takes two arguments works as before. See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).
 
 ## 27.2.0-beta.2 — 2026-12-21
 
