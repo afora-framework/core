@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The option `attempts` of `login` and `emailLinkStart`, experimental, is validated (`invalid_generic_option`), generated and extracted back (#272).
+- The `limits` of a use case, experimental, are validated (the new issue `invalid_limits`), generated and extracted back, and a generated client has `UseCaseLimitReached` in the errors of the contract (#276).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

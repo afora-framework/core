@@ -973,8 +973,9 @@ function validateOutputs(source: string, registry: Registry): void {
 	}
 }
 
-/** Whether `UseCase` counts its calls: a standard one with `attempts`. */
+/** Whether `UseCase` counts its calls: one with `limits`, or a standard one with `attempts`. */
 const countsCalls = (UseCase: AnyUseCaseClass): boolean =>
+	UseCase.limits !== undefined ||
 	useCaseOriginOf(UseCase)?.options.attempts !== undefined;
 
 /** Whether `UseCase`, or one it depends on, counts its calls. */
@@ -1656,6 +1657,7 @@ function describeRegistry(
 				deprecated: UseCase.deprecated,
 				...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 				...(UseCase.access === undefined ? {} : { access: UseCase.access }),
+				...(UseCase.limits === undefined ? {} : { limits: UseCase.limits }),
 				...(UseCase.idempotent ? { idempotent: true } : {}),
 				...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 				input: fieldsDescriptionOf(UseCase.blueprint.properties, scope),

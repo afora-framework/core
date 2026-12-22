@@ -13,6 +13,7 @@ import { checkRefreshToken } from "./generic-token";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
+import { checkLimits } from "./limits";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
 import {
@@ -502,6 +503,7 @@ function checkGenericUseCase(
 		"route",
 		"access",
 		"idempotent",
+		"limits",
 	];
 	for (const key of Object.keys(spec)) {
 		if (!allowed.includes(key)) {
@@ -526,6 +528,7 @@ function checkGenericUseCase(
 		checkTenantAccess(decl, scope, issues);
 	}
 	checkIdempotent(spec, path, scope, [], issues);
+	checkLimits(spec, path, scope, {}, issues);
 	const names = catalog().useCases.map((useCase) => useCase.name);
 	const info =
 		typeof spec.generic === "string" ? genericUseCase(spec.generic) : undefined;
@@ -1151,6 +1154,7 @@ export function checkUseCase(
 		"route",
 		"access",
 		"idempotent",
+		"limits",
 		"versioned",
 		"input",
 		"response",
@@ -1228,6 +1232,20 @@ export function checkUseCase(
 		checkTenantAccess(decl, scope, issues);
 	}
 	checkIdempotent(spec, path, scope, [inputFields, contextFields], issues);
+	checkLimits(
+		spec,
+		path,
+		scope,
+		{
+			...(inputFields ? { input: inputFields } : {}),
+			...(context === undefined
+				? { context: {} }
+				: contextFields
+					? { context: contextFields }
+					: {}),
+		},
+		issues,
+	);
 	checkVersioned(spec, path, inputFields, issues);
 
 	const dependencies = checkDependencies(
@@ -1287,7 +1305,7 @@ export function checkUseCase(
 	const implPath = [...path, "implementation"];
 	if (implementation === undefined) {
 		// A contract: what a client calls. It runs nothing, so it has nothing to run with.
-		for (const key of ["context", "dependencies"] as const) {
+		for (const key of ["context", "dependencies", "limits"] as const) {
 			if (spec[key] !== undefined) {
 				issues.push(
 					issue(

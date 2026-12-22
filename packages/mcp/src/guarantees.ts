@@ -408,15 +408,40 @@ const secondsOf = (window: unknown): number =>
 		0,
 	);
 
-/** What the option `attempts` of a standard use case limits, by what it counts. */
-function limitsOf(name: string, { generic, options }: Json): [string, Limit][] {
+/** What the option `attempts` of a standard use case and the `limits` of any limit, by what they count. */
+function limitsOf(
+	name: string,
+	{ generic, options, limits }: Json,
+): [string, Limit][] {
 	const attempts = isObject(options) ? options.attempts : undefined;
-	if (typeof generic !== "string" || !isObject(attempts)) return [];
-	const { max, window, by } = attempts;
-	return (Array.isArray(by) ? by : [by]).map((path) => [
-		`limit: ${name} by ${path}`,
-		{ max: Number(max), seconds: secondsOf(window) },
-	]);
+	const limitOf = ({ max, window }: Json): Limit => ({
+		max: Number(max),
+		seconds: secondsOf(window),
+	});
+	const counts = Array.isArray(limits) ? limits.filter(isObject) : [];
+	const perOf = ({ per }: Json) =>
+		(Array.isArray(per) ? [...per].sort() : [per]).join(" and ");
+	return [
+		...(typeof generic === "string" && isObject(attempts)
+			? (Array.isArray(attempts.by) ? attempts.by : [attempts.by]).map(
+					(path): [string, Limit] => [
+						`limit: ${name} by ${path}`,
+						limitOf(attempts),
+					],
+				)
+			: []),
+		// Several of one key, as a minute and a day, are told apart by their order.
+		...counts.map((limit, index): [string, Limit] => {
+			const per = perOf(limit);
+			const same = counts
+				.slice(0, index)
+				.filter((other) => perOf(other) === per).length;
+			return [
+				`limit: ${name} per ${per}${same === 0 ? "" : ` (${same + 1})`}`,
+				limitOf(limit),
+			];
+		}),
+	];
 }
 
 /** The kinds of step that take a `catch`. */

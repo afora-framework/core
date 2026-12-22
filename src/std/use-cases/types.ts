@@ -31,6 +31,7 @@ import type {
 } from "../../core/repository/types/repository.interface";
 import type { ServiceDeclaration } from "../../core/use-case/service";
 import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
+import type { UseCaseLimit } from "../../core/use-case/types/limits.interface";
 import type {
 	IUseCasePlugin,
 	UseCaseTarget,
@@ -129,6 +130,13 @@ export interface StdUseCaseOptions {
 	 * @experimental
 	 */
 	readonly idempotent?: boolean;
+	/**
+	 * How many times it may be called in a window of time: the `limits` of
+	 * `useCaseOf`. Every call counts; for failed sign-ins, see `attempts`.
+	 *
+	 * @experimental
+	 */
+	readonly limits?: readonly UseCaseLimit[];
 }
 
 /**

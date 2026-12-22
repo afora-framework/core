@@ -1,6 +1,7 @@
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { ExceptionLayers } from "../exception/enums/exception-layers";
+import { ApplicationRuntimeKey, type RuntimeHolder } from "../runtime-scope";
 import { Kind } from "../symbols/kind";
 import {
 	type ITracer,
@@ -8,6 +9,7 @@ import {
 	resolveTracer,
 	traced,
 } from "../tracing/tracing";
+import { UseCaseLimitReached } from "../use-case/exceptions";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { respondedWith } from "../use-case/response";
 import {
@@ -22,6 +24,7 @@ import type { AnyUseCaseClass } from "../use-case/use-case";
 import { accessGuardOf } from "./access";
 import { DuplicateOperation, InvalidOutputStage } from "./exceptions";
 import { idempotentRunOf, type KeyedRunOptions } from "./idempotency";
+import { limitGuardOf } from "./limits";
 import { replacedInvoke } from "./problem";
 import { isStage } from "./stage";
 import type {
@@ -264,6 +267,16 @@ function operationsOfCommand(
 						UseCase.blueprint,
 						UseCase.dependencies,
 					);
+		const limit =
+			UseCase.limits === undefined
+				? undefined
+				: limitGuardOf(id, {
+						limits: UseCase.limits,
+						access: UseCase.access,
+						contexts: [command.context, UseCase.context],
+						input: UseCase.blueprint,
+						runtime: (UseCase as RuntimeHolder)[ApplicationRuntimeKey],
+					});
 		return Object.freeze({
 			kind: "operation" as const,
 			version: 1 as const,
@@ -279,9 +292,13 @@ function operationsOfCommand(
 			input: UseCase.blueprint,
 			response: UseCase.response,
 			...(context ? { context } : {}),
-			errors: UseCase.errors,
+			errors:
+				limit === undefined || UseCase.errors.includes(UseCaseLimitReached)
+					? UseCase.errors
+					: Object.freeze([...UseCase.errors, UseCaseLimitReached]),
 			...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
+			...(UseCase.limits === undefined ? {} : { limits: UseCase.limits }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
@@ -294,6 +311,11 @@ function operationsOfCommand(
 				guard
 					? async (input, options, span) => {
 							const call = guard(input, options);
+							await limit?.({
+								input,
+								context: call.options?.context,
+								principal: options?.principal,
+							});
 							return run(
 								name,
 								input,
@@ -305,8 +327,13 @@ function operationsOfCommand(
 						}
 					: // Only what an operation call carries reaches the command: never
 						// what a caller could add to it, such as a `replace`.
-						(input, options, span) =>
-							run(
+						async (input, options, span) => {
+							await limit?.({
+								input,
+								context: options?.context,
+								principal: options?.principal,
+							});
+							return run(
 								name,
 								input,
 								withSpanOf(
@@ -315,7 +342,8 @@ function operationsOfCommand(
 										: withOrigin({ context: options.context }, options),
 									span,
 								),
-							),
+							);
+						},
 			),
 		});
 	});

@@ -635,6 +635,27 @@ describe("guarantees", () => {
 		});
 	}
 
+	test("the limits of a use case are a guarantee, and looser ones a loss (#276)", () => {
+		const limited = (...limits: object[]) => ({
+			generic: "create",
+			repository: "Users",
+			limits,
+		});
+		const minute = { max: 5, per: "subject", window: { minutes: 1 } };
+		const day = { max: 50, per: "subject", window: { days: 1 } };
+		const pair = { ...day, per: ["subject", "input.name"] };
+		expect(lost(limited(minute), limited())).toEqual([
+			"limit: Edit per subject, 5 in 60 s",
+		]);
+		expect(lost(limited(minute, day), limited(minute))).toEqual([
+			"limit: Edit per subject (2), 50 in 86400 s",
+		]);
+		expect(lost(limited(pair), limited({ ...pair, max: 51 }))).toEqual([
+			"limit: Edit per input.name and subject, 50 in 86400 s",
+		]);
+		expect(lost(limited(pair), limited({ ...pair, max: 49 }))).toEqual([]);
+	});
+
 	for (const generic of ["login", "refresh", "emailLinkFinish"]) {
 		test(`a token of ${generic} that lives longer is a loss (#468)`, () => {
 			const token = (expiresIn: number, refresh?: number) =>

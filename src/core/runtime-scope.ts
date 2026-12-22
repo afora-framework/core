@@ -23,7 +23,7 @@ export interface RuntimeServices {
 	/** The current time in epoch milliseconds; `manualClock()` of `@afora/core/testing` is one. */
 	clock?: Clock;
 	/**
-	 * Where the counts of `attempts` live; in the memory of the process by
+	 * Where the counts of `limits` and `attempts` live; in the memory of the process by
 	 * default. Give one that every instance shares when there are several.
 	 *
 	 * @experimental

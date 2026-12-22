@@ -1,0 +1,130 @@
+/**
+ * The `limits` of a use case: how many times it may be called in a window of
+ * time. The rules are those the core holds at declaration and when an output
+ * serves the use case, told before anything is generated.
+ */
+import { isLimitMax, windowProblem } from "./attempts";
+import { canonicalDuration } from "./delivery";
+import { flagOf } from "./graph";
+import type { Field } from "./model";
+import { isOptional } from "./repository-scope";
+import { issue, type Scope } from "./scope";
+import { isObject } from "./spec/field";
+import type { SpecIssue } from "./spec/types";
+
+type Json = Record<string, unknown>;
+type Fields = Readonly<Record<string, Field>>;
+
+const KEYS = ["max", "per", "window"];
+const PER = /^(?:subject|(?:claims|context|input)\.[^.]+)$/;
+
+/** Why `key` cannot tell the calls of a limit apart, or `undefined`. */
+function keyProblem(
+	fields: Fields,
+	path: string,
+	key: string,
+	scope: Scope,
+): string | undefined {
+	const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
+	if (field === undefined) {
+		return `"${path}" names no key. Keys: ${Object.keys(fields).join(", ") || "(none)"}.`;
+	}
+	if (
+		field.list !== undefined ||
+		["inline", "variant", "file"].includes(field.kind)
+	) {
+		return `"${path}" is not a scalar key.`;
+	}
+	if (isOptional(field, scope)) {
+		return `"${path}" may be absent, and the calls without it would share one count: make the key required.`;
+	}
+	return flagOf(field, "sensitive", scope)
+		? `"${path}" is sensitive, and the store of the counts would hold a digest of it.`
+		: undefined;
+}
+
+/**
+ * Checks the `limits` of a use case at `path`. The keys of the input and of
+ * the context are checked when the spec tells them.
+ */
+export function checkLimits(
+	spec: Json,
+	path: readonly (string | number)[],
+	scope: Scope,
+	known: { readonly input?: Fields; readonly context?: Fields },
+	issues: SpecIssue[],
+): void {
+	const { limits, access } = spec;
+	if (limits === undefined) return;
+	const bad = (at: readonly (string | number)[], message: string) =>
+		issues.push(issue([...path, "limits", ...at], "invalid_limits", message));
+	if (!Array.isArray(limits) || limits.length === 0) {
+		bad([], '"limits" is a list of { "max", "per", "window" }.');
+		return;
+	}
+	const seen = new Set<string>();
+	for (const [index, limit] of limits.entries()) {
+		if (
+			!isObject(limit) ||
+			Object.keys(limit).some((key) => !KEYS.includes(key))
+		) {
+			bad([index], 'A limit is { "max", "per", "window" }.');
+			continue;
+		}
+		if (!isLimitMax(limit.max)) {
+			bad([index, "max"], '"max" must be a whole number above 0.');
+		}
+		const window = windowProblem(limit.window);
+		if (window !== undefined) bad([index, "window"], window);
+		const paths: readonly unknown[] = Array.isArray(limit.per)
+			? limit.per
+			: [limit.per];
+		if (
+			paths.length === 0 ||
+			new Set(paths).size !== paths.length ||
+			paths.some((each) => typeof each !== "string" || !PER.test(each))
+		) {
+			bad(
+				[index, "per"],
+				'"per" must be "subject", "claims.<name>", "context.<key>", "input.<key>", or a list of them, each once.',
+			);
+			continue;
+		}
+		for (const each of paths as string[]) {
+			const [side, key = ""] = each.split(".") as [string, string?];
+			const fields =
+				side === "input" || side === "context" ? known[side] : undefined;
+			const problem =
+				fields !== undefined
+					? keyProblem(fields, each, key, scope)
+					: (side === "subject" || side === "claims") &&
+							(!isObject(access) || access.public === true)
+						? `"${each}" needs an "access" that asks who calls, if only {}.`
+						: undefined;
+			if (problem !== undefined) bad([index, "per"], problem);
+		}
+		if (window !== undefined) continue;
+		const same = JSON.stringify([
+			[...paths].sort(),
+			canonicalDuration(limit.window),
+		]);
+		if (seen.has(same)) {
+			bad([index], "Another limit counts the same, in the same window.");
+		}
+		seen.add(same);
+	}
+}
+
+/** `limits` in the form the core keeps, the keys of each in one order. */
+export const canonicalLimits = (limits: unknown): unknown =>
+	Array.isArray(limits)
+		? limits.map((limit) =>
+				isObject(limit)
+					? {
+							max: limit.max,
+							per: limit.per,
+							window: canonicalDuration(limit.window),
+						}
+					: limit,
+			)
+		: limits;
