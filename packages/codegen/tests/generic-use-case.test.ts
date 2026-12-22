@@ -240,7 +240,9 @@ describe("validation", () => {
 		const scope = { scope: { key: "teamId", context: "workspaceId" } };
 		for (const generic of ["create", "delete"])
 			expect([generic, over(generic, scope)]).toEqual([generic, refused]);
-		expect(over("apiKeyCreate", scope)).toContain(refused[0]);
+		expect(over("apiKeyCreate", scope)).toEqual(
+			expect.arrayContaining(refused),
+		);
 		expect(over("teamRole", scope)).toEqual([
 			"unknown_generic@useCases.Go.generic",
 		]);
