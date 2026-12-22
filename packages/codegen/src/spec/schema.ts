@@ -1018,6 +1018,29 @@ const stepRetryDefinition = Type.Object(
 const StepCatch = Type.Optional(Type.Ref("#/$defs/StepCatch"));
 const StepRetry = Type.Optional(Type.Ref("#/$defs/StepRetry"));
 
+const StepInclude = Type.Optional(
+	Type.Record(
+		Type.String(),
+		Type.Object(
+			{
+				where: Type.Optional(StepValue),
+				orderBy: Type.Optional(StepValue),
+				limit: Type.Optional(StepValue),
+				count: Type.Optional(Type.Literal(true)),
+				by: Type.Optional(
+					Type.String({ description: "The parent key, if several." }),
+				),
+			},
+			{ additionalProperties: false },
+		),
+		{
+			minProperties: 1,
+			description:
+				'Experimental: children per entity, by repository dependency whose "parents" name this one, or their count; `as` is { entity, <dependency> }.',
+		},
+	),
+);
+
 /** The definition of a step, `$defs.Step`: its lists hold steps. */
 const stepDefinition = Type.Union(
 	[
@@ -1028,6 +1051,7 @@ const stepDefinition = Type.Union(
 						'"<repository>.<read action>", e.g. "users.findByEmail".',
 				}),
 				args: StepArgs,
+				include: StepInclude,
 				lock: Type.Optional(
 					Type.Literal(true, {
 						description:

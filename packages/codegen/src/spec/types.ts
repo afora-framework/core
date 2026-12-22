@@ -509,11 +509,29 @@ export interface StepRetrySpec {
 	readonly when: readonly string[];
 }
 
+/**
+ * What a `find` loads with each entity: the children of a repository
+ * dependency whose `parents` name the repository read, or their number.
+ *
+ * @experimental
+ */
+export interface StepIncludeSpec {
+	readonly where?: StepValueSpec;
+	readonly orderBy?: StepValueSpec;
+	/** At most this many of each entity. */
+	readonly limit?: StepValueSpec;
+	readonly count?: true;
+	/** The key that holds the parent, when several do. */
+	readonly by?: string;
+}
+
 /** One step of the DSL, as JSON: see `docs/plans/T15-design.md`. With `when`, it runs only if the expression is `true`. */
 export type StepSpec =
 	| {
 			readonly find: string;
 			readonly args?: readonly StepValueSpec[] | string;
+			/** By repository dependency; the result is then `{ entity, <dependency> }`. */
+			readonly include?: Readonly<Record<string, StepIncludeSpec>>;
 			/** Holds the row until the transaction of the command ends; only for `findBy<Key>`. */
 			readonly lock?: true;
 			readonly as?: string;

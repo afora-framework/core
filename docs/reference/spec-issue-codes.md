@@ -165,6 +165,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_change_key`   | A `change` step names a key that is not a change key of the record or entity it changes, or the `by` of an `increment` one that is not a number in the `change` list of the entity.                                         |
 | `invalid_class`        | A `build` step does not name a declared record or entity.                                                                        |
 | `invalid_import`       | An `import` is not `{ "import": "./file.ts#name" }` (module, `#`, exported name), for example the `fn` of a `run` step, an event handler, a service, a publisher or a schema upgrade. |
+| `invalid_include`      | The `include` of a `find` step names a repository whose `parents` do not name the one read, or has an option it does not take or a wrong value, or the read gives no entity (`count`, `exists`). |
 | `invalid_lock`         | The `lock` of a `find` step is not `true`, or its action is not `findBy<Key>`, which reads one row. |
 | `invalid_reference`    | A string starting with `$` is not a valid reference, `$context` is used by a use case with no context, or the root is reserved.  |
 | `invalid_expression`   | An [expression](../use-cases.md#expressions) of a step has an unknown operator, operands the operator does not take, or more levels or nodes than allowed. |

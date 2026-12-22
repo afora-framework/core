@@ -67,6 +67,23 @@ export type StepFindTarget<Dependencies> = {
 	[Key in RepositoryKeys<Dependencies>]: `${Key}.${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}`;
 }[RepositoryKeys<Dependencies>];
 
+/**
+ * An include of a `find` step: the children of each entity it gives, or, with
+ * `count`, their number.
+ *
+ * @experimental
+ */
+export interface StepInclude {
+	/** Only the children that match. */
+	readonly where?: StepValue;
+	readonly orderBy?: StepValue;
+	/** At most this many children of each entity. */
+	readonly limit?: StepValue;
+	readonly count?: true;
+	/** The key of the children that holds the id, when their `parents` name the repository read by more than one. */
+	readonly by?: string;
+}
+
 /** The repository dependencies that have the action `Action`. */
 export type StepRepositoryWith<Dependencies, Action extends string> = {
 	[Key in RepositoryKeys<Dependencies>]: Action extends ActionsOf<
@@ -148,6 +165,10 @@ export type UseCaseStep<
 			/** `"<repository>.<read action>"`. */
 			readonly find: StepFindTarget<Dependencies>;
 			readonly args?: StepArgs;
+			/** What to load with each entity, by the repository dependency that holds it: `as` is then `{ entity, <include> }`. Experimental. */
+			readonly include?: {
+				readonly [Key in RepositoryKeys<Dependencies>]?: StepInclude;
+			};
 			/** Holds the row until the transaction of the call ends; only for `findBy<Key>`. */
 			readonly lock?: true;
 			readonly as?: string;
@@ -367,6 +388,7 @@ export type UseCaseStepDescription =
 	| {
 			readonly find: string;
 			readonly args?: StepArgs;
+			readonly include?: Readonly<Record<string, StepInclude>>;
 			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;

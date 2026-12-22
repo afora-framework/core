@@ -8,6 +8,7 @@
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { LINK_ACTIONS } from "./email-link";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
+import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { everyStepOf, isStepOf } from "./nested-steps";
 import { isImportObject } from "./provider";
@@ -290,6 +291,9 @@ function usesOfUseCase(useCase: Decl, path: Path, uses: Uses): void {
 					uses.unread.set(name, { useCase: useCase.name, find: step.find });
 				}
 			}
+		}
+		for (const { name, action } of includesOfStep(step)) {
+			uses.add(repositoryOf(name), action, [...here, "include", name]);
 		}
 		for (const kind of WRITE_STEPS) {
 			if (isStepOf(step, kind)) uses.add(repositoryOf(step[kind]), kind, here);
