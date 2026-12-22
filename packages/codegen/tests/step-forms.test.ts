@@ -551,6 +551,77 @@ describe("catch and retry in afora.json", () => {
 		).toEqual(["retry_after_write@3/retry"]);
 	});
 
+	test("a write in a list that returns is not before the steps after it (#361)", () => {
+		const { retry } = saved;
+		const write = { update: "entries", value: "$entry" };
+		const count = { find: "entries.count", retry };
+		const after = (...steps: readonly unknown[]) =>
+			validateSpec(over([...found, ...steps, done], true)).map(
+				({ code, path }) => `${code}@${path.slice(4).join("/")}`,
+			);
+		const cases = (
+			present: readonly unknown[],
+			absent: readonly unknown[],
+		) => ({
+			cases: "$input.title",
+			present,
+			absent,
+		});
+		expect(after(cases([write, done], []), count)).toEqual([]);
+		// Those of the list itself are checked.
+		expect(after(cases([write, count, done], []), count)).toEqual([
+			"retry_after_write@2/present/1/retry",
+		]);
+		// One that returns on a condition lets the next steps run.
+		expect(
+			after(cases([write, { ...done, when: { exists: "$entry" } }], []), count),
+		).toEqual(["retry_after_write@3/retry"]);
+		// Each way through the list returns.
+		expect(after(cases([write, cases([done], [done])], []), count)).toEqual([]);
+		expect(after(cases([write, cases([done], [])], []), count)).toEqual([
+			"retry_after_write@3/retry",
+		]);
+	});
+
+	test("a use case that writes in a list that returns has written for the one that calls it (#361)", () => {
+		const steps = [
+			...found,
+			{ call: "inner", input: {}, as: "called" },
+			{ find: "entries.count", retry: saved.retry },
+			done,
+		];
+		const spec = over(steps, true) as unknown as {
+			useCases: Record<string, Record<string, unknown>>;
+		};
+		const [name = "", outer = {}] = Object.entries(spec.useCases)[0] ?? [];
+		const inner = {
+			...outer,
+			implementation: {
+				steps: [
+					...found,
+					{
+						cases: "$input.title",
+						present: [{ update: "entries", value: "$entry" }, done],
+						absent: [],
+					},
+					done,
+				],
+			},
+		};
+		const codes = validateSpec({
+			...spec,
+			useCases: {
+				...spec.useCases,
+				[name]: {
+					...outer,
+					dependencies: { ...(outer.dependencies as object), inner: "Inner" },
+				},
+				Inner: inner,
+			},
+		} as never).map(({ code }) => code);
+		expect(codes).toContain("retry_after_write");
+	});
+
 	test("the exceptions a catch maps to are in the graph of the spec (#361)", () => {
 		const graph = specGraphOf(over([...found, saved, done]));
 		expect(JSON.stringify([...graph.values()])).toContain(

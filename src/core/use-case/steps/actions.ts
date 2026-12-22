@@ -6,7 +6,7 @@ import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
 import { evaluateExpression, pointerOf } from "./expression";
 import type { StepHost } from "./host";
-import type { StepPosition } from "./list";
+import type { StepOutput, StepPosition } from "./list";
 import type { StepExpression } from "./types/expression.interface";
 
 /** A step as `useCaseOf` checked it. */
@@ -155,7 +155,7 @@ export async function runStep(
 	step: Step,
 	position: StepPosition,
 	{ useCaseName, context, dependencies, value, enqueue, holds }: StepFrame,
-): Promise<{ readonly result: unknown }> {
+): Promise<StepOutput> {
 	const invalid = invalidStepOf(useCaseName, position);
 	const list = (raw: unknown): unknown[] => {
 		if (raw === undefined) return [];
@@ -259,9 +259,10 @@ export async function runStep(
 			invalid(`"${key}" is not a change key of the record.`);
 		}
 		const changed = value(step.value);
-		if (step.ifPresent !== true || changed !== undefined) {
-			await (namespace as Record<string, Method>)[key]?.(changed);
+		if (step.ifPresent === true && changed === undefined) {
+			return { result: record, skipped: true };
 		}
+		await (namespace as Record<string, Method>)[key]?.(changed);
 		return { result: record };
 	}
 	if (Object.hasOwn(step, "invoke")) {
