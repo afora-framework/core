@@ -14,7 +14,7 @@ const OF_TEAM = ["teamCreate", "teamRole", "teamRemove"];
 export const isOfTeam = (name: unknown): name is string =>
 	OF_TEAM.includes(name as string);
 /** Those that would go around its rules, whatever the repository. */
-const AROUND_TEAM = ["create", "register", "restore", "delete"];
+const AROUND_TEAM = ["create", "register", "apiKeyCreate", "restore", "delete"];
 
 /** Checks a standard use case over the members of a team. */
 export function checkTeam(

@@ -153,8 +153,12 @@ useCases: (ctx) => ({
 | `teamCreate`           | `create`, `findById`                                           |                   | as `create`                                                                                 | `{ <as>: entity }`                |
 | `teamRole`             | `findById`                                                     |                   | `{ memberId, role }`                                                                        | `{ <as>: member }`                |
 | `teamRemove`           | `findById`                                                     |                   | `{ memberId }`                                                                              | `{ <as>: member }`, removed       |
+| `apiKeyCreate`         | `create`                                                       | `apiKey`          | as `create`, `scopes` and `expiresAt?`                       | `{ <as>: entity, key }`           |
+| `apiKeyRevoke`         | `findById`, `update`                                           | `apiKey`          | `{ id }`                                                     | `{ <as>: entity }`                |
 
 The three of a team are experimental, and need the option `team`: see [Teams](teams.md).
+
+The two of the API keys are experimental, take no hooks, and have options of their own, in [API keys](auth.md#api-keys): `scopes`, `prefix` and `maxLife`.
 
 The three of the link sent by email are experimental, and have options of their own: `job`, `links`, `mail`, `url`, `verified` and others, in [A link sent by email](auth.md#a-link-sent-by-email). `emailLinkStart` takes `attempts`, `before`, `dependencies` and `throws`, and neither of the other two takes hooks. A `create` or a `register` of the same entity cannot take the key of `verified` from its input.
 

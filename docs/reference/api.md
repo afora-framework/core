@@ -1126,7 +1126,8 @@ scope the `access` of the operation asks for (`details.reason` is
 `"scope"`, with the missing `scopes`), the call names no tenant to hold it
 in, or a use case it runs would work in another one than the one checked
 (`"tenant"`), or is not the owner (`"owner"`), or
-nothing says whose count a `limits` of the operation is (`"limit"`). A 403.
+nothing says whose count a `limits` of the operation is (`"limit"`), or is
+an API key that asks for another one (`"apiKey"`). A 403.
 
 ### GetMaker
 
@@ -3274,7 +3275,8 @@ pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 with those record plugins; `register`, `login` and `changePassword`
 for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
 `emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
-email; `teamCreate`, `teamRole` and `teamRemove` for the members of a team.
+email; `apiKeyCreate` and `apiKeyRevoke` for the keys of an API;
+`teamCreate`, `teamRole` and `teamRemove` for the members of a team.
 `StdUseCases.context` is that `ctx`.
 
 ### StepArgs
@@ -7020,7 +7022,19 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 110 exports.
+Tier: experimental (may change in any release). 114 exports.
+
+### ApiKeys
+
+*interface* · tier: experimental · `import type { ApiKeys } from "@afora/core/experimental"`
+
+Reads the API keys `apiKeyCreate` makes (see `apiKeysOf`).
+
+### ApiKeysOptions
+
+*interface* · tier: experimental · `import type { ApiKeysOptions } from "@afora/core/experimental"`
+
+Where the keys of `apiKeyCreate` are, for {@link ApiKeys}.
 
 ### CommandTransactionInfo
 
@@ -7500,6 +7514,12 @@ The blueprint of `Properties` that keeps only the keys of `Mask`.
 `Value` with only the keys of `Mask`, in objects, records (by `toJSON`, with
 the keys their blueprint requires) and lists.
 
+### StdApiKeyOptions
+
+*interface* · tier: experimental · `import type { StdApiKeyOptions } from "@afora/core/experimental"`
+
+What `apiKeyCreate` takes besides the options of `create`. Experimental.
+
 ### StdAttemptOptions
 
 *interface* · tier: experimental · `import type { StdAttemptOptions } from "@afora/core/experimental"`
@@ -7643,6 +7663,21 @@ Where a use case class made by a plugin comes from, as `useCaseOriginOf` gives i
 *interface* · tier: experimental · `import type { ValueMask } from "@afora/core/experimental"`
 
 A mask for values, which have no blueprint to check its keys against.
+
+### apiKeysOf
+
+*function* · tier: experimental · `import { apiKeysOf } from "@afora/core/experimental"`
+
+Reads the API keys `apiKeyCreate` makes, where a sink has no option
+`auth.apiKey`:
+
+```ts
+const keys = apiKeysOf({ repository: app.repositories.Keys });
+mcpTools({}, { authenticator: keys.authenticator({ otherwise: jwt.authenticator() }) });
+```
+
+A key is read on each call, so one that was revoked stops at once. Throws
+`InvalidOutputStage` for a repository it cannot read keys from.
 
 ### checkedUseCase
 

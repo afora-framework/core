@@ -43,6 +43,14 @@ export type {
 	ScheduleSettings,
 	ScheduleTiming,
 } from "./core/application/types/schedules.interface";
+// promote when: with `apiKeyCreate` and the `auth.apiKey` of the HTTP sinks,
+// once an application has run on them for one minor release without a change.
+export { apiKeysOf } from "./core/auth/api-key";
+// promote when: with `apiKeysOf`, what it takes and gives.
+export type {
+	ApiKeys,
+	ApiKeysOptions,
+} from "./core/auth/types/api-key.interface";
 // promote when: an example or a package uses slicing, and the selector (a
 // mask, a blueprint or a record class) has not changed for one release.
 export { sliceOf, sliceValue } from "./core/blueprint/slice";
@@ -156,6 +164,7 @@ export type { UseCaseOriginInfo } from "./core/use-case/types/plugin.interface";
 // `attempts`, once an application has run on them with limits (#272, #276).
 export type {
 	EmailLinkMailer,
+	StdApiKeyOptions,
 	StdAttemptOptions,
 	StdTokenOptions,
 } from "./std/use-cases/types";
