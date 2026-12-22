@@ -8,7 +8,7 @@ An equipment rental shop in which every use case is a list of [steps](../../docs
 - **The staff** (scope `shop:manage`) adds items and their units, sends a unit to maintenance, hands a paid reservation over and takes it back.
 - **A customer reserves** units of an item. No unit is held twice, and one customer has at most three open reservations.
 - **A payment** goes through the `payments` service. One that is refused leaves the reservation as it was: nothing is marked as paid, and the customer is told.
-- **A job** cancels a reservation that is still unpaid after 30 minutes. Another sends the notices.
+- **Jobs** cancel a reservation that is still unpaid after 30 minutes, give back what was charged for a cancelled one, and send the notices.
 
 ## The files
 
@@ -27,22 +27,23 @@ Written by hand:
 
 | Use case            | Who                | What its steps show                                                                                        |
 | ------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `RegisterCustomer`  | any signed-in user | `find`, `ensure`, `build`, `create`, a view as the response, `hosts: "public"`                             |
-| `UpdateProfile`     | the customer       | `change` with `keys` and `clear`                                                                           |
+| `RegisterCustomer`  | any signed-in user | `find`, `ensure`, `build`, `create` with `catch`, a view as the response, `hosts: "public"`                |
+| `UpdateProfile`     | the customer       | `lock`, `change` with `keys` and `clear`                                                                   |
 | `MyAccount`         | the customer       | a `find` with `include`, a view over it                                                                    |
-| `AddItem`           | staff              | a derived key (`slug` from `name`)                                                                         |
+| `AddItem`           | staff              | a derived key (`slug` from `name`), `catch`                                                                |
 | `UpdateItem`        | staff              | `lock`, `change` with `keys` and `clear`                                                                   |
 | `AddUnits`          | staff              | `each` with `collect` and `limit`, `catch`                                                                 |
-| `SetMaintenance`    | staff              | `cases`, `patch` with `where`                                                                              |
+| `SetMaintenance`    | staff              | `patch` with `where`, to the status asked for                                                              |
 | `ListItems`         | anyone             | `findPage` with a count by `include`                                                                       |
 | `GetItem`           | anyone             | `include` with `count`                                                                                     |
 | `Reserve`           | the customer       | `limits`, `lock`, `increment` checked against a limit, `each`, `patch` with `where`, `$now`, a delayed job |
 | `Pay`               | the customer       | `try` with `on`, `service`, `expr` and `concat`, `enqueue`                                                 |
-| `Cancel`            | the customer       | a condition made of several, `cases`, `service`, `call`                                                    |
+| `Cancel`            | the customer       | a condition, `enqueue`, `call`                                                                             |
 | `HandOver`          | staff              | a condition made of several, `each`                                                                        |
 | `Return`            | staff              | `call`                                                                                                     |
-| `ReleaseUnits`      | other use cases    | `each`, `increment`, a `null` that clears a key                                                            |
-| `ExpireReservation` | a job              | `when` with an early `return`                                                                              |
+| `ReleaseUnits`      | other use cases    | `each`, `increment`, a `null` that clears a key, `patch` with `where`                                      |
+| `ExpireReservation` | a job              | `cases`, `call`, `enqueue`                                                                                 |
+| `RefundPayment`     | a job              | `service`                                                                                                  |
 | `SendNotice`        | a job              | `service`, `$delivery`                                                                                     |
 
 ## What makes it correct
@@ -50,7 +51,8 @@ Written by hand:
 - **Ownership and access.** Every served operation declares an `access` (`access.required`). A use case of a customer finds the customer by the subject of the token, never by an id the request sends, and answers 404 for a reservation of someone else.
 - **No unit held twice.** Each command that writes has `transaction: true`, so `inMemory` runs those calls one at a time. `Reserve` also locks the item (`"lock": true`, which holds the row on Postgres), and takes each unit with a `patch` that only matches while it is `available`.
 - **A refused payment.** The steps that mark the reservation as paid and call the gateway are in a `try`. When the gateway refuses, what they wrote is undone before the `catch` runs.
-- **What a transaction does not undo.** A charge or a refund stays when a later step fails. Both take the reference of the reservation, so a real gateway can tell a repeated call. A real gateway is also slow, and the call to it happens inside the transaction.
+- **What a transaction does not undo.** A charge stays when the call fails after it, such as when the answer of the gateway is lost. `Pay` can be sent again: the gateway here takes the reference of the reservation as the identity of the charge, so it charges once. A reservation that is cancelled, by the customer or by expiry, enqueues `refundPayment`, stored with the commit, which refunds by that reference and does nothing when there was no charge. No refund is asked for inside a transaction.
+- **A real gateway.** One that replays the first answer of a repeated key would answer a second attempt with the first refusal: give each attempt its own key there, and keep the reference to find the charges. It is also slow, and the charge happens inside the transaction.
 
 `check` reports no error and no warning.
 

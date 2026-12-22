@@ -247,8 +247,7 @@
 		},
 		"PaymentRefused": {
 			"layer": "use-case",
-			"message": "The payment was refused.",
-			"status": 402
+			"message": "The payment was refused."
 		}
 	},
 	"useCases": {
@@ -308,7 +307,10 @@
 					{
 						"create": "customers",
 						"value": "$customer",
-						"as": "saved"
+						"as": "saved",
+						"catch": {
+							"RepositoryUniqueViolation": "AlreadyRegistered"
+						}
 					},
 					{
 						"return": {
@@ -357,7 +359,8 @@
 					{
 						"find": "customers.findByAccount",
 						"args": ["$context.account"],
-						"as": "customer"
+						"as": "customer",
+						"lock": true
 					},
 					{
 						"ensure": "exists",
@@ -501,7 +504,10 @@
 					{
 						"create": "items",
 						"value": "$item",
-						"as": "saved"
+						"as": "saved",
+						"catch": {
+							"RepositoryUniqueViolation": "ItemExists"
+						}
 					},
 					{
 						"return": {
@@ -586,7 +592,9 @@
 					"itemId": "string",
 					"serials": {
 						"type": "string",
-						"list": true
+						"list": {
+							"maxItems": 50
+						}
 					}
 				}
 			},
@@ -660,7 +668,10 @@
 			},
 			"input": {
 				"fields": {
-					"unitId": "string"
+					"unitId": "string",
+					"status": {
+						"enum": ["available", "maintenance"]
+					}
 				}
 			},
 			"response": "UnitView",
@@ -687,35 +698,15 @@
 						"error": "UnitInUse"
 					},
 					{
-						"cases": "$unit.status",
-						"of": {
-							"available": [
-								{
-									"patch": "units",
-									"id": "$unit.id",
-									"set": {
-										"status": "maintenance"
-									},
-									"where": {
-										"status": "available"
-									},
-									"as": "changed"
-								}
-							]
+						"patch": "units",
+						"id": "$unit.id",
+						"set": {
+							"status": "$input.status"
 						},
-						"default": [
-							{
-								"patch": "units",
-								"id": "$unit.id",
-								"set": {
-									"status": "available"
-								},
-								"where": {
-									"status": "maintenance"
-								},
-								"as": "changed"
-							}
-						]
+						"where": {
+							"status": "$unit.status"
+						},
+						"as": "changed"
 					},
 					{
 						"ensure": "exists",
@@ -1235,27 +1226,16 @@
 					},
 					{
 						"ensure": {
-							"or": [
-								{
-									"eq": ["$reservation.status", "pending"]
-								},
-								{
-									"eq": ["$reservation.status", "paid"]
-								}
-							]
+							"in": ["$reservation.status", ["pending", "paid"]]
 						},
 						"error": "WrongStatus"
 					},
 					{
-						"cases": "$reservation.status",
-						"of": {
-							"paid": [
-								{
-									"service": "payments.refund",
-									"args": ["$reservation.id"]
-								}
-							]
-						}
+						"enqueue": "refundPayment",
+						"input": {
+							"reservationId": "$reservation.id"
+						},
+						"key": "$reservation.id"
 					},
 					{
 						"call": "release",
@@ -1435,7 +1415,7 @@
 				"units": "Units",
 				"reservations": "Reservations"
 			},
-			"errors": ["ReservationNotFound"],
+			"errors": ["ReservationNotFound", "WrongStatus"],
 			"implementation": {
 				"steps": [
 					{
@@ -1496,12 +1476,15 @@
 							"status": "$input.status",
 							"closedAt": "$now"
 						},
+						"where": {
+							"status": "$reservation.status"
+						},
 						"as": "closed"
 					},
 					{
 						"ensure": "exists",
 						"value": "$closed",
-						"error": "ReservationNotFound"
+						"error": "WrongStatus"
 					},
 					{
 						"return": {
@@ -1542,38 +1525,74 @@
 						"error": "ReservationNotFound"
 					},
 					{
-						"when": {
-							"ne": ["$reservation.status", "pending"]
-						},
+						"cases": "$reservation.status",
+						"of": {
+							"pending": [
+								{
+									"call": "release",
+									"input": {
+										"reservationId": "$reservation.id",
+										"status": "cancelled"
+									}
+								},
+								{
+									"enqueue": "refundPayment",
+									"input": {
+										"reservationId": "$reservation.id"
+									},
+									"key": "$reservation.id"
+								},
+								{
+									"enqueue": "sendNotice",
+									"input": {
+										"customerId": "$reservation.customerId",
+										"message": {
+											"expr": {
+												"concat": [
+													"Reservation ",
+													"$reservation.id",
+													" expired without payment."
+												]
+											}
+										}
+									}
+								},
+								{
+									"return": {
+										"expired": true
+									}
+								}
+							]
+						}
+					},
+					{
 						"return": {
 							"expired": false
 						}
-					},
+					}
+				]
+			}
+		},
+		"RefundPayment": {
+			"input": {
+				"fields": {
+					"reservationId": "string"
+				}
+			},
+			"response": {
+				"fields": {
+					"asked": "boolean"
+				}
+			},
+			"implementation": {
+				"steps": [
 					{
-						"call": "release",
-						"input": {
-							"reservationId": "$reservation.id",
-							"status": "cancelled"
-						}
-					},
-					{
-						"enqueue": "sendNotice",
-						"input": {
-							"customerId": "$reservation.customerId",
-							"message": {
-								"expr": {
-									"concat": [
-										"Reservation ",
-										"$reservation.id",
-										" expired without payment."
-									]
-								}
-							}
-						}
+						"service": "payments.refund",
+						"args": ["$input.reservationId"]
 					},
 					{
 						"return": {
-							"expired": true
+							"asked": true
 						}
 					}
 				]
@@ -1632,6 +1651,9 @@
 		},
 		"expireReservation": {
 			"run": "Background.expire"
+		},
+		"refundPayment": {
+			"run": "Background.refund"
 		}
 	},
 	"commands": {
@@ -1671,6 +1693,7 @@
 		"Background": {
 			"useCases": {
 				"expire": "ExpireReservation",
+				"refund": "RefundPayment",
 				"notify": "SendNotice"
 			},
 			"transaction": true

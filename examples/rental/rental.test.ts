@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { extractSpec, generate, loadSpec } from "@afora/codegen";
@@ -6,7 +6,7 @@ import { jwtOf } from "@afora/core/adapters";
 import { manualClock, testApplicationOf } from "@afora/core/testing";
 import { stages } from "./catalogs.ts";
 import { App } from "./src/domain";
-import { charges, refunds, sent } from "./src/services.ts";
+import { charges, payments, refunds, sent } from "./src/services.ts";
 
 const SECRET = "a-test-secret-of-at-least-32-characters";
 process.env.JWT_SECRET = SECRET;
@@ -25,6 +25,7 @@ let app: Awaited<ReturnType<typeof testApplicationOf<typeof App>>>;
 let api: ReturnType<typeof app.outputs.Api.build>;
 
 beforeEach(async () => {
+	mock.restore();
 	clock = manualClock("2027-03-01T09:00:00Z");
 	app = await testApplicationOf(App, { runtime: { clock } });
 	api = app.outputs.Api.build();
@@ -213,6 +214,10 @@ describe("stock", () => {
 			serials: ["new-1", "drill-1"],
 		});
 		expect(units.status).toBe(409);
+		const many = await clerk("POST", `/items/${drill}/units`, {
+			serials: Array.from({ length: 51 }, (_, n) => `many-${n}`),
+		});
+		expect(many.status).toBe(400);
 		expect(await available(drill)).toBe(1);
 	});
 
@@ -281,15 +286,24 @@ describe("stock", () => {
 		const ana = await customer("ana");
 		const [unit] = await app.repositories.Units.findMany();
 		const id = (unit as { id: string }).id;
-		const broken = await clerk("POST", `/units/${id}/maintenance`, {});
+		const broken = await clerk("POST", `/units/${id}/maintenance`, {
+			status: "maintenance",
+		});
 		expect(broken.body.status).toBe("maintenance");
 		expect((await reserve(ana, drill)).status).toBe(409);
-		const fixed = await clerk("POST", `/units/${id}/maintenance`, {});
+		const twice = await clerk("POST", `/units/${id}/maintenance`, {
+			status: "maintenance",
+		});
+		expect(twice.body.status).toBe("maintenance");
+		const fixed = await clerk("POST", `/units/${id}/maintenance`, {
+			status: "available",
+		});
 		expect(fixed.body.status).toBe("available");
 		expect((await reserve(ana, drill)).status).toBe(201);
-		expect((await clerk("POST", `/units/${id}/maintenance`, {})).status).toBe(
-			409,
-		);
+		const held = await clerk("POST", `/units/${id}/maintenance`, {
+			status: "maintenance",
+		});
+		expect(held.status).toBe(409);
 	});
 });
 
@@ -360,6 +374,7 @@ describe("the life of a reservation", () => {
 		const path = `/reservations/${body.id}/cancellation`;
 		expect((await ana("POST", path, {})).body.status).toBe("cancelled");
 		expect((await ana("POST", path, {})).status).toBe(409);
+		await app.deliveries.drain();
 		expect(refunds).toEqual([body.id]);
 		expect(await available(drill)).toBe(1);
 	});
@@ -387,5 +402,59 @@ describe("the life of a reservation", () => {
 		expect(sent.at(-1)?.text).toBe(
 			`Reservation ${unpaid.id} expired without payment.`,
 		);
+	});
+
+	test("cancelling an unpaid reservation refunds nothing", async () => {
+		const drill = await item("drill", 1);
+		const ana = await customer("ana");
+		const { body } = await reserve(ana, drill);
+		await ana("POST", `/reservations/${body.id}/cancellation`, {});
+		await app.deliveries.drain();
+		expect(refunds).toEqual([]);
+	});
+
+	test("a charge whose answer is lost is refunded when the reservation expires", async () => {
+		const drill = await item("drill", 1);
+		const ana = await customer("ana");
+		const { body } = await reserve(ana, drill);
+		const gateway = payments();
+		const charge = gateway.charge;
+		spyOn(gateway, "charge").mockImplementationOnce(async (asked) => {
+			await charge(asked);
+			throw new Error("the answer was lost");
+		});
+		expect((await pay(ana, body.id)).status).toBe(500);
+		expect([...charges.keys()]).toEqual([body.id]);
+
+		clock.advance({ minutes: 30 });
+		await app.deliveries.drain();
+		await app.deliveries.drain();
+		expect(refunds).toEqual([body.id]);
+		expect(await available(drill)).toBe(1);
+	});
+
+	test("a refund whose answer is lost does not let the equipment out", async () => {
+		const drill = await item("drill", 1);
+		const clerk = await staff();
+		const ana = await customer("ana");
+		const { body } = await reserve(ana, drill);
+		await pay(ana, body.id);
+		const gateway = payments();
+		const refund = gateway.refund;
+		spyOn(gateway, "refund").mockImplementationOnce(async (reference) => {
+			await refund(reference);
+			throw new Error("the answer was lost");
+		});
+		const path = `/reservations/${body.id}`;
+		const cancelled = await ana("POST", `${path}/cancellation`, {});
+		expect(cancelled.body.status).toBe("cancelled");
+		await app.deliveries.drain();
+		expect(refunds).toEqual([body.id]);
+		expect((await clerk("POST", `${path}/handover`, {})).status).toBe(409);
+
+		// the job runs again, and the gateway refunds once
+		clock.advance({ hours: 1 });
+		await app.deliveries.drain();
+		expect(refunds).toEqual([body.id]);
 	});
 });

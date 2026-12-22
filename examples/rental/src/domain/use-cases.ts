@@ -33,6 +33,24 @@ import {
 	UnitView,
 } from "./views";
 
+export class RefundPayment extends useCaseOf({
+	name: "RefundPayment",
+	blueprint: blueprintOf((ctx) => ({
+		reservationId: ctx.string,
+	})),
+	response: blueprintOf((ctx) => ({
+		asked: ctx.boolean,
+	})),
+	dependencies: {
+		payments: serviceOf<Awaited<ReturnType<typeof payments>>>("payments"),
+	},
+	strictSteps: true,
+	steps: [
+		{ service: "payments.refund", args: ["$input.reservationId"] },
+		{ return: { asked: true } },
+	],
+}) {}
+
 export class AddItem extends useCaseOf({
 	name: "AddItem",
 	blueprint: blueprintOf((ctx) => ({
@@ -61,7 +79,12 @@ export class AddItem extends useCaseOf({
 		},
 		{ find: "items.findBySlug", args: ["$item.slug"], as: "existing" },
 		{ ensure: "absent", value: "$existing", error: ItemExists },
-		{ create: "items", value: "$item", as: "saved" },
+		{
+			create: "items",
+			value: "$item",
+			as: "saved",
+			catch: { RepositoryUniqueViolation: ItemExists },
+		},
 		{ return: { id: "$saved.id", slug: "$saved.slug" } },
 	],
 }) {}
@@ -102,7 +125,12 @@ export class RegisterCustomer extends useCaseOf({
 			},
 			as: "customer",
 		},
-		{ create: "customers", value: "$customer", as: "saved" },
+		{
+			create: "customers",
+			value: "$customer",
+			as: "saved",
+			catch: { RepositoryUniqueViolation: AlreadyRegistered },
+		},
 		{ return: { view: CustomerView, of: "$saved" } },
 	],
 }) {}
@@ -174,7 +202,7 @@ export class AddUnits extends useCaseOf({
 	name: "AddUnits",
 	blueprint: blueprintOf((ctx) => ({
 		itemId: ctx.string,
-		serials: ctx.list.string,
+		serials: listOf(ctx.string, { maxItems: 50 }),
 	})),
 	response: blueprintOf(() => ({
 		units: listOf(UnitView),
@@ -255,112 +283,6 @@ export class ListItems extends useCaseOf({
 				total: "$page.total",
 			},
 		},
-	],
-}) {}
-
-export class ReleaseUnits extends useCaseOf({
-	name: "ReleaseUnits",
-	blueprint: blueprintOf((ctx) => ({
-		reservationId: ctx.string,
-		status: ReservationStatus,
-	})),
-	response: ReservationView,
-	dependencies: {
-		customers: Customers,
-		units: Units,
-		reservations: Reservations,
-	},
-	errors: [ReservationNotFound],
-	strictSteps: true,
-	steps: [
-		{
-			find: "reservations.findById",
-			args: ["$input.reservationId"],
-			lock: true,
-			as: "reservation",
-		},
-		{ ensure: "exists", value: "$reservation", error: ReservationNotFound },
-		{
-			find: "units.findMany",
-			args: [
-				{
-					where: { reservationId: "$reservation.id" },
-					orderBy: [{ key: "serial" }],
-				},
-			],
-			as: "units",
-		},
-		{
-			each: "$units",
-			item: "unit",
-			steps: [
-				{
-					patch: "units",
-					id: "$unit.id",
-					set: { status: "available", reservationId: null },
-					where: { reservationId: "$reservation.id" },
-				},
-			],
-		},
-		{
-			increment: "customers",
-			id: "$reservation.customerId",
-			by: { openRentals: -1 },
-		},
-		{
-			patch: "reservations",
-			id: "$reservation.id",
-			set: { status: "$input.status", closedAt: "$now" },
-			as: "closed",
-		},
-		{ ensure: "exists", value: "$closed", error: ReservationNotFound },
-		{ return: { view: ReservationView, of: "$closed" } },
-	],
-}) {}
-
-export class ExpireReservation extends useCaseOf({
-	name: "ExpireReservation",
-	blueprint: blueprintOf((ctx) => ({
-		reservationId: ctx.string,
-	})),
-	response: blueprintOf((ctx) => ({
-		expired: ctx.boolean,
-	})),
-	dependencies: { reservations: Reservations, release: ReleaseUnits },
-	errors: [ReservationNotFound],
-	strictSteps: true,
-	steps: [
-		{
-			find: "reservations.findById",
-			args: ["$input.reservationId"],
-			lock: true,
-			as: "reservation",
-		},
-		{ ensure: "exists", value: "$reservation", error: ReservationNotFound },
-		{
-			when: { ne: ["$reservation.status", "pending"] },
-			return: { expired: false },
-		},
-		{
-			call: "release",
-			input: { reservationId: "$reservation.id", status: "cancelled" },
-		},
-		{
-			enqueue: "sendNotice",
-			input: {
-				customerId: "$reservation.customerId",
-				message: {
-					expr: {
-						concat: [
-							"Reservation ",
-							"$reservation.id",
-							" expired without payment.",
-						],
-					},
-				},
-			},
-		},
-		{ return: { expired: true } },
 	],
 }) {}
 
@@ -474,6 +396,7 @@ export class SetMaintenance extends useCaseOf({
 	name: "SetMaintenance",
 	blueprint: blueprintOf((ctx) => ({
 		unitId: ctx.string,
+		status: ctx.enumOf(["available", "maintenance"]),
 	})),
 	response: UnitView,
 	dependencies: { units: Units },
@@ -489,27 +412,11 @@ export class SetMaintenance extends useCaseOf({
 			error: UnitInUse,
 		},
 		{
-			cases: "$unit.status",
-			of: {
-				available: [
-					{
-						patch: "units",
-						id: "$unit.id",
-						set: { status: "maintenance" },
-						where: { status: "available" },
-						as: "changed",
-					},
-				],
-			},
-			default: [
-				{
-					patch: "units",
-					id: "$unit.id",
-					set: { status: "available" },
-					where: { status: "maintenance" },
-					as: "changed",
-				},
-			],
+			patch: "units",
+			id: "$unit.id",
+			set: { status: "$input.status" },
+			where: { status: "$unit.status" },
+			as: "changed",
 		},
 		{ ensure: "exists", value: "$changed", error: UnitInUse },
 		{ return: { view: UnitView, of: "$changed" } },
@@ -567,6 +474,7 @@ export class UpdateProfile extends useCaseOf({
 			find: "customers.findByAccount",
 			args: ["$context.account"],
 			as: "customer",
+			lock: true,
 		},
 		{ ensure: "exists", value: "$customer", error: NotRegistered },
 		{
@@ -578,67 +486,6 @@ export class UpdateProfile extends useCaseOf({
 		},
 		{ update: "customers", value: "$customer", as: "saved" },
 		{ return: { view: CustomerView, of: "$saved" } },
-	],
-}) {}
-
-export class Cancel extends useCaseOf({
-	name: "Cancel",
-	blueprint: blueprintOf((ctx) => ({
-		reservationId: ctx.string,
-	})),
-	response: ReservationView,
-	context: blueprintOf((ctx) => ({
-		account: ctx.string,
-	})),
-	dependencies: {
-		customers: Customers,
-		reservations: Reservations,
-		release: ReleaseUnits,
-		payments: serviceOf<Awaited<ReturnType<typeof payments>>>("payments"),
-	},
-	errors: [NotRegistered, ReservationNotFound, WrongStatus],
-	route: { method: "post", path: "/reservations/{reservationId}/cancellation" },
-	access: { context: { account: "subject" } },
-	strictSteps: true,
-	steps: [
-		{
-			find: "customers.findByAccount",
-			args: ["$context.account"],
-			as: "customer",
-		},
-		{ ensure: "exists", value: "$customer", error: NotRegistered },
-		{
-			find: "reservations.findById",
-			args: ["$input.reservationId"],
-			lock: true,
-			as: "reservation",
-		},
-		{ ensure: "exists", value: "$reservation", error: ReservationNotFound },
-		{
-			ensure: "equals",
-			value: "$reservation.customerId",
-			other: "$customer.id",
-			error: ReservationNotFound,
-		},
-		{
-			ensure: {
-				or: [
-					{ eq: ["$reservation.status", "pending"] },
-					{ eq: ["$reservation.status", "paid"] },
-				],
-			},
-			error: WrongStatus,
-		},
-		{
-			cases: "$reservation.status",
-			of: { paid: [{ service: "payments.refund", args: ["$reservation.id"] }] },
-		},
-		{
-			call: "release",
-			input: { reservationId: "$reservation.id", status: "cancelled" },
-			as: "released",
-		},
-		{ return: "$released" },
 	],
 }) {}
 
@@ -789,6 +636,178 @@ export class Pay extends useCaseOf({
 				},
 			], catch: [{ on: ["PaymentRefused"], steps: [{ enqueue: "sendNotice", input: { customerId: "$customer.id", message: { expr: { concat: ["The payment for reservation ", "$reservation.id", " was refused."] } } } }, { return: { paid: false } }] }] },
 		{ return: { paid: true } },
+	],
+}) {}
+
+export class ReleaseUnits extends useCaseOf({
+	name: "ReleaseUnits",
+	blueprint: blueprintOf((ctx) => ({
+		reservationId: ctx.string,
+		status: ReservationStatus,
+	})),
+	response: ReservationView,
+	dependencies: {
+		customers: Customers,
+		units: Units,
+		reservations: Reservations,
+	},
+	errors: [ReservationNotFound, WrongStatus],
+	strictSteps: true,
+	steps: [
+		{
+			find: "reservations.findById",
+			args: ["$input.reservationId"],
+			lock: true,
+			as: "reservation",
+		},
+		{ ensure: "exists", value: "$reservation", error: ReservationNotFound },
+		{
+			find: "units.findMany",
+			args: [
+				{
+					where: { reservationId: "$reservation.id" },
+					orderBy: [{ key: "serial" }],
+				},
+			],
+			as: "units",
+		},
+		{
+			each: "$units",
+			item: "unit",
+			steps: [
+				{
+					patch: "units",
+					id: "$unit.id",
+					set: { status: "available", reservationId: null },
+					where: { reservationId: "$reservation.id" },
+				},
+			],
+		},
+		{
+			increment: "customers",
+			id: "$reservation.customerId",
+			by: { openRentals: -1 },
+		},
+		{
+			patch: "reservations",
+			id: "$reservation.id",
+			set: { status: "$input.status", closedAt: "$now" },
+			where: { status: "$reservation.status" },
+			as: "closed",
+		},
+		{ ensure: "exists", value: "$closed", error: WrongStatus },
+		{ return: { view: ReservationView, of: "$closed" } },
+	],
+}) {}
+
+export class Cancel extends useCaseOf({
+	name: "Cancel",
+	blueprint: blueprintOf((ctx) => ({
+		reservationId: ctx.string,
+	})),
+	response: ReservationView,
+	context: blueprintOf((ctx) => ({
+		account: ctx.string,
+	})),
+	dependencies: {
+		customers: Customers,
+		reservations: Reservations,
+		release: ReleaseUnits,
+	},
+	errors: [NotRegistered, ReservationNotFound, WrongStatus],
+	route: { method: "post", path: "/reservations/{reservationId}/cancellation" },
+	access: { context: { account: "subject" } },
+	strictSteps: true,
+	steps: [
+		{
+			find: "customers.findByAccount",
+			args: ["$context.account"],
+			as: "customer",
+		},
+		{ ensure: "exists", value: "$customer", error: NotRegistered },
+		{
+			find: "reservations.findById",
+			args: ["$input.reservationId"],
+			lock: true,
+			as: "reservation",
+		},
+		{ ensure: "exists", value: "$reservation", error: ReservationNotFound },
+		{
+			ensure: "equals",
+			value: "$reservation.customerId",
+			other: "$customer.id",
+			error: ReservationNotFound,
+		},
+		{
+			ensure: { in: ["$reservation.status", ["pending", "paid"]] },
+			error: WrongStatus,
+		},
+		{
+			enqueue: "refundPayment",
+			input: { reservationId: "$reservation.id" },
+			key: "$reservation.id",
+		},
+		{
+			call: "release",
+			input: { reservationId: "$reservation.id", status: "cancelled" },
+			as: "released",
+		},
+		{ return: "$released" },
+	],
+}) {}
+
+export class ExpireReservation extends useCaseOf({
+	name: "ExpireReservation",
+	blueprint: blueprintOf((ctx) => ({
+		reservationId: ctx.string,
+	})),
+	response: blueprintOf((ctx) => ({
+		expired: ctx.boolean,
+	})),
+	dependencies: { reservations: Reservations, release: ReleaseUnits },
+	errors: [ReservationNotFound],
+	strictSteps: true,
+	steps: [
+		{
+			find: "reservations.findById",
+			args: ["$input.reservationId"],
+			lock: true,
+			as: "reservation",
+		},
+		{ ensure: "exists", value: "$reservation", error: ReservationNotFound },
+		{
+			cases: "$reservation.status",
+			of: {
+				pending: [
+					{
+						call: "release",
+						input: { reservationId: "$reservation.id", status: "cancelled" },
+					},
+					{
+						enqueue: "refundPayment",
+						input: { reservationId: "$reservation.id" },
+						key: "$reservation.id",
+					},
+					{
+						enqueue: "sendNotice",
+						input: {
+							customerId: "$reservation.customerId",
+							message: {
+								expr: {
+									concat: [
+										"Reservation ",
+										"$reservation.id",
+										" expired without payment.",
+									],
+								},
+							},
+						},
+					},
+					{ return: { expired: true } },
+				],
+			},
+		},
+		{ return: { expired: false } },
 	],
 }) {}
 

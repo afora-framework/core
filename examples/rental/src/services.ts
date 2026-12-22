@@ -22,7 +22,13 @@ const gateway = {
 		charges.set(reference, amount);
 		return { id: `ch_${reference}` };
 	},
+	/**
+	 * Gives back the charge of a reference. A job asks for it whenever a
+	 * reservation is cancelled, so one never charged, or already refunded,
+	 * is left alone.
+	 */
 	async refund(reference: string) {
+		if (!charges.has(reference) || refunds.includes(reference)) return;
 		refunds.push(reference);
 	},
 };

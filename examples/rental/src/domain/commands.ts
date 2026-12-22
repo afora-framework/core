@@ -11,6 +11,7 @@ import {
 	ListItems,
 	MyAccount,
 	Pay,
+	RefundPayment,
 	RegisterCustomer,
 	Reserve,
 	Return,
@@ -23,12 +24,6 @@ import {
 export const Catalog = commandOf({
 	name: "Catalog",
 	useCases: { list: ListItems, get: GetItem },
-});
-
-export const Background = commandOf({
-	name: "Background",
-	useCases: { expire: ExpireReservation, notify: SendNotice },
-	transaction: true,
 });
 
 export const Inventory = commandOf({
@@ -48,6 +43,16 @@ export const Accounts = commandOf({
 		register: RegisterCustomer,
 		update: UpdateProfile,
 		me: MyAccount,
+	},
+	transaction: true,
+});
+
+export const Background = commandOf({
+	name: "Background",
+	useCases: {
+		expire: ExpireReservation,
+		refund: RefundPayment,
+		notify: SendNotice,
 	},
 	transaction: true,
 });

@@ -13,7 +13,6 @@ export const Api = outputOf({
 		ItemNotFound: 404,
 		NotRegistered: 404,
 		OutOfStock: 409,
-		PaymentRefused: 402,
 		ReservationNotFound: 404,
 		SerialTaken: 409,
 		TooManyOpenReservations: 409,

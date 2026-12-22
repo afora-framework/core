@@ -44,6 +44,7 @@ import {
 	ListItems,
 	MyAccount,
 	Pay,
+	RefundPayment,
 	RegisterCustomer,
 	ReleaseUnits,
 	Reserve,
@@ -67,6 +68,7 @@ export const App = applicationOf({
 	delivery: { repository: Deliveries },
 	jobs: {
 		expireReservation: { run: "Background.expire" },
+		refundPayment: { run: "Background.refund" },
 		sendNotice: { run: "Background.notify" },
 	},
 	services: { notices, payments },
@@ -104,6 +106,7 @@ export const App = applicationOf({
 		ListItems,
 		MyAccount,
 		Pay,
+		RefundPayment,
 		RegisterCustomer,
 		ReleaseUnits,
 		Reserve,

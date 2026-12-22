@@ -386,7 +386,7 @@ function referencesOfNamed(key: NamedKey, value: unknown, spec: Json) {
 		case "subscriptions":
 			return [
 				...headOf(value.on),
-				...headOf(value.run),
+				...runOf(value.run, spec),
 				...queueOf(),
 				"delivery",
 			];
