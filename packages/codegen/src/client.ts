@@ -217,9 +217,13 @@ class ClientWriter {
 			["blueprint", this.input(spec.input)],
 			["response", response],
 		];
-		const errors = Array.isArray(spec.errors)
-			? (spec.errors as string[]).map((error) => this.exception(error))
-			: [];
+		const thrown = Array.isArray(spec.errors) ? (spec.errors as string[]) : [];
+		// The server answers it for a use case with `limits`.
+		const errors = [
+			...new Set(
+				spec.limits === undefined ? thrown : [...thrown, "UseCaseLimitReached"],
+			),
+		].map((error) => this.exception(error));
 		// The errors are the classes, by name.
 		if (errors.length > 0)
 			props.push(["errors", ["[", join(", ", errors), "]"]]);

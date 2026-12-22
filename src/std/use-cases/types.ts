@@ -13,7 +13,10 @@ import type {
 	OptionalRecord,
 } from "../../core/blueprint/types/blueprint.interface";
 import type { EntityIdStrategy } from "../../core/entity/abstract-entity";
-import type { EntityIdentityKey } from "../../core/entity/types/entity.interface";
+import type {
+	EntityDuration,
+	EntityIdentityKey,
+} from "../../core/entity/types/entity.interface";
 import type { IdStrategy } from "../../core/entity/types/id.interface";
 import type { EntityVersion } from "../../core/entity/version";
 import type { OptionalProperty } from "../../core/property/types/optional-property.type";
@@ -31,6 +34,7 @@ import type {
 } from "../../core/repository/types/repository.interface";
 import type { ServiceDeclaration } from "../../core/use-case/service";
 import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
+import type { UseCaseLimit } from "../../core/use-case/types/limits.interface";
 import type {
 	IUseCasePlugin,
 	UseCaseTarget,
@@ -48,6 +52,7 @@ import type {
 	BooleanProperty,
 	Integer,
 	StringProperty,
+	Text,
 } from "../properties/primitives";
 import type { DateTime } from "../properties/time";
 
@@ -128,6 +133,13 @@ export interface StdUseCaseOptions {
 	 * @experimental
 	 */
 	readonly idempotent?: boolean;
+	/**
+	 * How many times it may be called in a window of time: the `limits` of
+	 * `useCaseOf`. Every call counts; for failed sign-ins, see `attempts`.
+	 *
+	 * @experimental
+	 */
+	readonly limits?: readonly UseCaseLimit[];
 }
 
 /**
@@ -947,6 +959,47 @@ export type RegisterMaker = <
 	Dependencies
 >;
 
+/**
+ * The option `attempts` of `login` and `emailLinkStart`: how many a caller
+ * may make in a window of time, before a 429 (`UseCaseLimitReached`).
+ * Experimental: it may change in any release.
+ */
+export interface StdAttemptOptions {
+	/** How many are answered in a window: failed sign-ins, or requests for a link. */
+	readonly max: number;
+	/** How long the window lasts, from the first attempt: `{ minutes: 15 }`. */
+	readonly window: EntityDuration;
+	/**
+	 * What is counted: `"email"`, `"context.<key>"` (a context key that holds
+	 * the address of the caller, which the sink fills), or both. By `"email"`
+	 * alone, anyone can block the email of another person for a window.
+	 */
+	readonly by:
+		| "email"
+		| `context.${string}`
+		| readonly ("email" | `context.${string}`)[];
+}
+
+/** The context keys `By` names. */
+type AttemptKey<By> = By extends `context.${infer Key}` ? Key : never;
+
+/** The context of `login` with `attempts`: the keys it counts by, and that of the `scope` of the repository. */
+type LoginContext<Repository, Options> = Options extends {
+	readonly attempts: { readonly by: infer By };
+}
+	? AttemptContext<
+			Repository,
+			AttemptKey<By extends readonly unknown[] ? By[number] : By>
+		>
+	: OwnerContext<Repository, None>;
+type AttemptContext<Repository, Key extends string> = [Key] extends [never]
+	? OwnerContext<Repository, None>
+	: {
+			readonly [Name in Key | ScopeNameOf<Repository>]: Name extends Key
+				? typeof Text
+				: FieldAt<Props<Repository>, ScopeKeyOf<Repository>>;
+		};
+
 /** `login`: for an authenticatable entity, with `findByEmail`. */
 export type LoginMaker = <
 	Repository extends AnyRepository,
@@ -965,6 +1018,12 @@ export type LoginMaker = <
 		 * Experimental.
 		 */
 		readonly sessions?: AnyRepository;
+		/**
+		 * Refuses with a 429 the attempts past `max` in `window`, without
+		 * checking the password. A sign-in that succeeds starts the count of
+		 * its email again. Experimental.
+		 */
+		readonly attempts?: StdAttemptOptions;
 	} & StdNoHookOptions = None,
 >(
 	repository: Repository &
@@ -982,7 +1041,7 @@ export type LoginMaker = <
 	},
 	EntityResponse<Repository, Options> & TokenResponse<Options>,
 	{ readonly repository: Repository },
-	OwnerContext<Repository, None>
+	LoginContext<Repository, Options>
 >;
 
 /** `refresh`: exchanges a refresh token of `login` for new tokens; needs `findById`. */
@@ -1078,6 +1137,7 @@ interface EmailLinkVerified<Repository> {
 export type EmailLinkStartMaker = <
 	Repository extends AnyRepository,
 	const Dependencies extends UseCaseCollection = None,
+	const By extends StdAttemptOptions["by"] = never,
 >(
 	repository: Repository & UseCaseTarget<Repository, "findByEmail">,
 	options: StdUseCaseOptions & {
@@ -1089,9 +1149,11 @@ export type EmailLinkStartMaker = <
 		 * @default 900
 		 */
 		readonly expiresIn?: number;
+		/** Refuses with a 429 the requests past `max` in `window`. Every request counts. */
+		readonly attempts?: StdAttemptOptions & { readonly by: By };
 		/** Repositories, use cases or environments `before` uses, by name. */
 		readonly dependencies?: Dependencies;
-		/** Runs before the link is asked for, as to limit attempts; it knows no more of the account than the caller does. */
+		/** Runs before the link is asked for, as to limit in a way of your own; it knows no more of the account than the caller does. */
 		readonly before?: (
 			args: StdHookArgs<
 				{ readonly email: string },
@@ -1106,7 +1168,11 @@ export type EmailLinkStartMaker = <
 ) => StepsUseCaseConstructor<
 	{ readonly email: FieldAt<Props<Repository>, "email"> },
 	{ readonly browser: typeof StringProperty },
-	Dependencies
+	Dependencies,
+	AttemptContext<
+		Repository,
+		AttemptKey<By extends readonly unknown[] ? By[number] : By>
+	>
 >;
 
 /**

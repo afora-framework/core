@@ -8,6 +8,8 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The generated `application.ts` refuses a use case class, named by `implementation.import`, that declares another `route`, `access`, `input`, `response`, `context` or `errors` than the spec. The code of a spec without one does not change (#603).
 - Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
 - A record and an entity take `derive`: validated (`unknown_field`, `invalid_derive`), generated and extracted back. The generated client may leave a derived key out of what it sends (#416).
+- The option `attempts` of `login` and `emailLinkStart`, experimental, is validated (`invalid_generic_option`), generated and extracted back (#272).
+- The `limits` of a use case, experimental, are validated (the new issue `invalid_limits`), generated and extracted back, and a generated client has `UseCaseLimitReached` in the errors of the contract (#276).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

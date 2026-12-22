@@ -57,6 +57,7 @@ import {
 	isDeclaredException,
 } from "../exception/exception";
 import { isExportedException } from "../exception/exported";
+import { memoryCounter } from "../limits/counter";
 import {
 	ApplicationLoggerKey,
 	applicationLogger,
@@ -109,6 +110,7 @@ import type { SchemaMigrationOptions } from "../repository/types/schema.interfac
 import {
 	ApplicationRuntimeKey,
 	applicationRuntimeOf,
+	DefaultCounterKey,
 	type RuntimeServices,
 	runtimeServicesProblem,
 } from "../runtime-scope";
@@ -120,6 +122,7 @@ import {
 	checkTracer,
 	type ITracer,
 } from "../tracing/tracing";
+import { useCaseLimitsOf } from "../use-case/limits";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { responsePropertiesOf } from "../use-case/response";
 import {
@@ -972,6 +975,18 @@ function validateOutputs(source: string, registry: Registry): void {
 	}
 }
 
+/** Whether `UseCase` counts its calls: one with `limits`, or a standard one with `attempts`. */
+const countsCalls = (UseCase: AnyUseCaseClass): boolean =>
+	useCaseLimitsOf(UseCase) !== undefined ||
+	useCaseOriginOf(UseCase)?.options.attempts !== undefined;
+
+/** Whether `UseCase`, or one it depends on, counts its calls. */
+const reachesCounted = (UseCase: AnyUseCaseClass): boolean =>
+	countsCalls(UseCase) ||
+	Object.values(UseCase.dependencies).some(
+		(dependency) => isUseCaseClass(dependency) && reachesCounted(dependency),
+	);
+
 /** Checks the use cases of the resolved set: dependencies, records and errors. */
 function validateUseCases(
 	source: string,
@@ -1651,6 +1666,7 @@ function describeRegistry(
 		}),
 		useCases: each("useCases", (entry) => {
 			const UseCase = entry.value as AnyUseCaseClass;
+			const limits = useCaseLimitsOf(UseCase);
 			return {
 				from: entry.from,
 				name: UseCase.useCaseName,
@@ -1661,6 +1677,7 @@ function describeRegistry(
 				deprecated: UseCase.deprecated,
 				...(UseCase.route === undefined ? {} : { route: UseCase.route }),
 				...(UseCase.access === undefined ? {} : { access: UseCase.access }),
+				...(limits === undefined ? {} : { limits }),
 				...(UseCase.idempotent ? { idempotent: true } : {}),
 				...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 				input: fieldsDescriptionOf(UseCase.blueprint.properties, scope),
@@ -2212,12 +2229,23 @@ export function applicationOf<
 				(inspectRepository(entry.value) as RepositoryInspection).parents,
 			).length > 0,
 	);
+	// The use cases that count run with a counter of this application, unless
+	// something gives one: two applications of a process never share a count.
+	const countingRuntime = [
+		...[...registry.useCases.values()].map(({ value }) => value),
+		...[...registry.commands.values()].flatMap(({ value }) =>
+			Object.values((value as AnyCommand).useCases),
+		),
+	].some((UseCase) => reachesCounted(UseCase as AnyUseCaseClass))
+		? Object.freeze({ ...runtime, [DefaultCounterKey]: memoryCounter() })
+		: undefined;
 	const rebinds =
 		bindsProviders ||
 		hasParents ||
 		logger !== undefined ||
 		tracer !== undefined ||
 		runtime !== undefined ||
+		countingRuntime !== undefined ||
 		hasPublishers ||
 		delivery !== undefined ||
 		idempotency !== undefined ||
@@ -2432,8 +2460,14 @@ export function applicationOf<
 			Object.defineProperty(Bound, ApplicationLoggerKey, { value: logger });
 		if (tracer)
 			Object.defineProperty(Bound, ApplicationTracerKey, { value: tracer });
-		if (runtime)
-			Object.defineProperty(Bound, ApplicationRuntimeKey, { value: runtime });
+		const boundRuntime =
+			countingRuntime !== undefined && countsCalls(UseCase)
+				? countingRuntime
+				: runtime;
+		if (boundRuntime)
+			Object.defineProperty(Bound, ApplicationRuntimeKey, {
+				value: boundRuntime,
+			});
 		if (test?.strict)
 			Object.defineProperty(Bound, StrictWritesKey, {
 				value: () => runningStrictWrites,

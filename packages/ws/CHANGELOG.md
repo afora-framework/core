@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The `inputSchema` of an operation does not require a key that a record derives (#416).
+- A message refused by a limit answers a problem of status 429, with `code` and `retryAfter` (#272).
 
 ## 27.2.0-beta.3 — 2026-12-22
 
