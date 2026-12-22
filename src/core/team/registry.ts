@@ -1,11 +1,15 @@
 import { idKeyOf } from "../entity/id";
-import type { AnyTeam } from "./types/team.interface";
+import { Kind } from "../symbols/kind";
+import type { AnyTeam, Team } from "./types/team.interface";
 
-/** The team declared over each entity of members: one, or its roles would have two meanings. */
-const teams = new WeakMap<object, AnyTeam>();
-
-/** The classes an entity with a team is made from: one of them has the same rows. */
-const ancestors = new WeakSet<object>();
+/** Whether `value` is a team made by `teamOf`. */
+export function isTeam(value: unknown): value is Team {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		(value as { readonly [Kind]?: unknown })[Kind] === "team"
+	);
+}
 
 /** The classes `entity` extends, the nearest first. */
 function* parentsOf(entity: object): Generator<object> {
@@ -18,22 +22,65 @@ function* parentsOf(entity: object): Generator<object> {
 	}
 }
 
+/** What is known of an entity, of a class it extends and of one that extends it: they may have the same rows. */
+class Lineage<Value> {
+	readonly #own = new WeakMap<object, Value>();
+	readonly #above = new WeakMap<object, Value>();
+
+	exactly(entity: object): Value | undefined {
+		return this.#own.get(entity);
+	}
+
+	find(entity: object): Value | undefined {
+		for (const known of [entity, ...parentsOf(entity)]) {
+			const value = this.#own.get(known);
+			if (value !== undefined) return value;
+		}
+		return this.#above.get(entity);
+	}
+
+	add(entity: object, value: Value): void {
+		this.#own.set(entity, value);
+		for (const parent of parentsOf(entity)) this.#above.set(parent, value);
+	}
+}
+
+/** The team declared over each entity of members: one, or its roles would have two meanings. */
+const teams = new Lineage<AnyTeam>();
+/** The team that ends the keys of an entity with who made them. */
+const endsKeys = new Lineage<AnyTeam>();
+/** The `apiKeyCreate` over an entity that names no team, by its name. */
+const freeMakers = new Lineage<string>();
+
 /**
  * Records `team` as the one over the entity `members`; `false` when it, a
  * class it extends or one that extends it has a team already.
  */
 export function registerTeam(members: object, team: AnyTeam): boolean {
-	const parents = [...parentsOf(members)];
-	if (
-		ancestors.has(members) ||
-		[members, ...parents].some((entity) => teams.has(entity))
-	) {
-		return false;
-	}
-	teams.set(members, team);
-	for (const parent of parents) ancestors.add(parent);
+	if (teams.find(members) !== undefined) return false;
+	teams.add(members, team);
 	return true;
 }
+
+/** The team whose members `entity` is. */
+export const teamOfMembers = (entity: object): AnyTeam | undefined =>
+	teams.exactly(entity);
+
+/** Records that `team` ends the keys of `entity`. */
+export const registerKeysOfTeam = (entity: object, team: AnyTeam): void =>
+	endsKeys.add(entity, team);
+
+/** The team that ends the keys of `entity`: whoever makes one names it. */
+export const teamOfKeys = (entity: object): AnyTeam | undefined =>
+	endsKeys.find(entity);
+
+/** Records that the use case `name` makes keys of `entity` for no team. */
+export const registerFreeKeyMaker = (entity: object, name: string): void =>
+	freeMakers.add(entity, name);
+
+/** The use case that makes keys of `entity` for no team, if one does. */
+export const freeKeyMakerOf = (entity: object): string | undefined =>
+	freeMakers.find(entity);
 
 /**
  * What says that an account is in a team, as one text: the unique key of a

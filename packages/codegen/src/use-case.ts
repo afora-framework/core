@@ -55,7 +55,7 @@ import {
 	UNKNOWN,
 } from "./step-types";
 import { suggestionOf } from "./suggest";
-import { checkTeam, isOfTeam } from "./team";
+import { checkOverMembers, checkTeamUseCase } from "./team";
 import { checkTry } from "./try";
 
 type Path = readonly (string | number)[];
@@ -612,9 +612,7 @@ function checkGenericUseCase(
 			issue(
 				[...path, "generic"],
 				"unknown_generic",
-				isOfTeam(spec.generic)
-					? `"${spec.generic}" needs a team, which an afora.json does not declare yet: write the use case in TypeScript and name it in "implementation".`
-					: `"${String(spec.generic)}" is not a standard use case. Use one of: ${names.join(", ")}.`,
+				`"${String(spec.generic)}" is not a standard use case. Use one of: ${names.join(", ")}.`,
 			),
 		);
 	}
@@ -691,7 +689,10 @@ function checkGenericUseCase(
 	checkEmailLink(spec, entity, repository, scope, invalid);
 	checkApiKey(spec, entity, repository, invalid);
 	checkVerifiedInput(decl, entity, scope, invalid);
-	checkTeam(spec, entity, repository, invalid);
+	checkOverMembers(spec, entity, repository, invalid);
+	checkTeamUseCase(spec, scope, invalid, (at, message) =>
+		issues.push(issue([...path, "access", ...at], "invalid_access", message)),
+	);
 	checkDerivedTokenKeys(decl, entity, scope, invalid);
 	if (info?.name === "update" && entity?.kind === "entity") {
 		const owner = options?.owner;

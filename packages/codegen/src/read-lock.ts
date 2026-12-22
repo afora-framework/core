@@ -2,6 +2,7 @@ import { everyStepOf } from "./nested-steps";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
+import { isOfTeam, namesTeam } from "./team";
 
 /** Why the `lock` of a `find` step that calls `action` cannot be, if so. */
 export function lockRefusal(
@@ -41,7 +42,7 @@ interface Lock {
 	readonly find: string;
 }
 
-/** The first `find` step with `lock` that a call of the use case `name` may run, its own or of one it calls. */
+/** The first `find` with `lock` that a call of the use case `name` may run, its own or of one it calls. */
 export function lockOf(
 	name: unknown,
 	scope: Scope,
@@ -50,7 +51,14 @@ export function lockOf(
 	const decl = typeof name === "string" ? scope.decls.get(name) : undefined;
 	if (decl?.kind !== "useCase" || seen.has(name)) return undefined;
 	seen.add(name);
-	const { implementation, dependencies, options } = decl.spec;
+	const { generic, implementation, dependencies, options } = decl.spec;
+	// Every use case of a team holds the row of the team.
+	if (isOfTeam(generic)) {
+		return { useCase: decl.name, find: "repository.findById" };
+	}
+	if (namesTeam(generic) && isObject(options) && options.team !== undefined) {
+		return { useCase: decl.name, find: "teams.findById" };
+	}
 	for (const { step } of everyStepOf(implementation)) {
 		if (step.lock === true && typeof step.find === "string") {
 			return { useCase: decl.name, find: step.find };

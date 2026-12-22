@@ -7022,7 +7022,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 114 exports.
+Tier: experimental (may change in any release). 115 exports.
 
 ### ApiKeys
 
@@ -7608,6 +7608,12 @@ One of the `subscriptions` of an application.
 *interface* · tier: experimental · `import type { Team } from "@afora/core/experimental"`
 
 A team declared by `teamOf`: its repositories, its roles and who owns.
+
+### TeamDescription
+
+*interface* · tier: experimental · `import type { TeamDescription } from "@afora/core/experimental"`
+
+A team as `describe` gives it: its repositories by name.
 
 ### TeamNeedsOwner
 

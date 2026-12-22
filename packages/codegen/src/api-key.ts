@@ -54,15 +54,24 @@ export const isFixedByApiKey = (
 	plugins: ReadonlySet<string>,
 ): boolean => plugins.has(PLUGIN) && KEYS.includes(key);
 
-/** Each option of the `auth` of a sink that names a repository it reads by id, and that name. */
-export function repositoriesOfAuth(
-	auth: unknown,
-): { readonly option: "check" | "apiKey"; readonly repository: string }[] {
+const AUTH_READS = {
+	check: "findById",
+	apiKey: "findById",
+	team: "findMany",
+} as const;
+
+/** Each option of the `auth` of a sink that names a repository it reads, and that name. */
+export function repositoriesOfAuth(auth: unknown): {
+	readonly option: keyof typeof AUTH_READS;
+	readonly repository: string;
+	/** The action it is read with. */
+	readonly action: "findById" | "findMany";
+}[] {
 	if (!isObject(auth)) return [];
-	return (["check", "apiKey"] as const).flatMap((option) => {
+	return (["check", "apiKey", "team"] as const).flatMap((option) => {
 		const held = auth[option];
 		return isObject(held) && typeof held.repository === "string"
-			? [{ option, repository: held.repository }]
+			? [{ option, repository: held.repository, action: AUTH_READS[option] }]
 			: [];
 	});
 }
@@ -206,6 +215,7 @@ export function checkAuthShape(
 		["jwt", { jwt: given.jwt }],
 		["apiKey", { apiKey: given.apiKey }],
 		["check", { jwt, check: given.check }],
+		["team", { team: given.team }],
 	] as const;
 	const wrong = parts.filter(
 		([key, part]) => given[key] !== undefined && refused(part, key),

@@ -150,6 +150,7 @@ export type {
 	StepSpec,
 	StepValueSpec,
 	SubscriptionSpec,
+	TeamSpec,
 	TypeField,
 	UseCaseImplementationSpec,
 	UseCaseSpec,

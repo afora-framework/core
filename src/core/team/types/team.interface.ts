@@ -31,6 +31,13 @@ export interface TeamSettings<
 	readonly owner: keyof Roles & string;
 	/** The scope a member needs to change the role of others or remove them. */
 	readonly manage: string;
+	/**
+	 * The repository of the API keys made in a team, with `scope` by the same
+	 * context key, `findMany` and `update`: a member who is removed, or gets a
+	 * role with fewer scopes, loses the keys they made and could not make now.
+	 * Each `apiKeyCreate` over its entity then names the team.
+	 */
+	readonly keys?: AnyRepository;
 }
 
 /** A team declared by `teamOf`: its repositories, its roles and who owns. */
@@ -47,3 +54,17 @@ export interface Team<
 /** Any team. */
 // biome-ignore lint/suspicious/noExplicitAny: a team of any repositories and roles
 export type AnyTeam = Team<any, any, any, any, any>;
+
+/** A team as `describe` gives it: its repositories by name. */
+export interface TeamDescription {
+	/** The application that has it. */
+	readonly from: string;
+	readonly keys?: string;
+	readonly teams: string;
+	readonly members: string;
+	readonly accounts: string;
+	readonly context: string;
+	readonly roles: TeamRoles;
+	readonly owner: string;
+	readonly manage: string;
+}

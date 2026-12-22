@@ -11,6 +11,7 @@ import {
 	type SpecIssue,
 } from "./spec/types";
 import { suggestionOf } from "./suggest";
+import { type TeamDecl, teamsInScope } from "./team";
 import { resolveViews } from "./views";
 
 /** A declaration of the spec, or of one it extends. */
@@ -60,6 +61,8 @@ export interface Scope {
 	readonly delivery: boolean;
 	/** The `jobs`, its own and inherited ones (at any depth, as an application inherits them). */
 	readonly jobs: ReadonlyMap<string, JobDecl>;
+	/** The `teams`, its own and inherited ones (at any depth). */
+	readonly teams: ReadonlyMap<string, TeamDecl>;
 }
 
 /** Every name of `services` that `resolved` declares or inherits. */
@@ -269,11 +272,13 @@ export function scopeOf(
 			if (!serviceNames.has(key)) serviceNames.set(key, { remote: value });
 		}
 	}
+	const teams = teamsInScope(spec, extendedRefs);
 	/** Whether a declaration cannot be given the name: it is one already, reserved, or a service a dependency names. */
 	const isTaken = (name: string): boolean =>
 		reserved.has(name) ||
 		decls.has(name) ||
 		serviceNames.has(name) ||
+		teams.has(name) ||
 		COLLECTIONS.some((collection) => {
 			const declared = spec[collection];
 			return isObject(declared) && Object.hasOwn(declared, name);
@@ -416,6 +421,7 @@ export function scopeOf(
 		serviceNames,
 		delivery: spec.delivery !== undefined,
 		jobs: jobsInScope(spec, extendedRefs),
+		teams,
 	};
 }
 
