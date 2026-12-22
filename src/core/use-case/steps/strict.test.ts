@@ -182,6 +182,8 @@ describe("strictSteps", () => {
 			context: Tenant,
 			strictSteps: true,
 		} as const;
+		const sizeOf = (_title: string, extra: Record<string, unknown>) =>
+			Object.keys(extra).length;
 		const args = ["$input.name"] as const;
 		class Right extends useCaseOf({
 			...base,
@@ -190,6 +192,7 @@ describe("strictSteps", () => {
 				{ run: "tenant", fn: inTenant, args: ["$input.name"], as: "a" },
 				{ run: "label", fn: label, args: ["$a", true], as: "b" },
 				{ run: "wrapped", fn: (text: string) => label(text), args: ["$b"] },
+				{ run: "size", fn: sizeOf, args: ["$b"] },
 				{ run: "all", fn: (...all: unknown[]) => all.length, args: ["$b"] },
 				{ return: { text: "$b" } },
 			],

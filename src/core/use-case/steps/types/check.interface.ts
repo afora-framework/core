@@ -465,13 +465,13 @@ type CountOfArgs<Step> = [Step] extends [{ readonly args: infer Args }]
 		: number
 	: 0;
 
-/** What the function of a `run` gets after its `args`. */
-interface RunExtra {
+/** What the function of a `run` gets after its `args`: a type, as a `Record<string, unknown>` does not take an interface. */
+type RunExtra = {
 	// biome-ignore lint/suspicious/noExplicitAny: a function may type what it reads of them
 	readonly context: any;
 	// biome-ignore lint/suspicious/noExplicitAny: a function may type what it reads of them
 	readonly dependencies: any;
-}
+};
 
 /** A `run`, whose function must take what it gets after the `args` when it has a parameter there. */
 type RunStep<Step, Run, Scope> =
