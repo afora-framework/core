@@ -5,6 +5,7 @@
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - The generated `application.ts` refuses a use case class, named by `implementation.import`, that declares another `route`, `access`, `input`, `response`, `context` or `errors` than the spec. The code of a spec without one does not change (#603).
+- Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
 
 ## 27.2.0-beta.3 — 2026-12-22
 

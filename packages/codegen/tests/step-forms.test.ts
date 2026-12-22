@@ -653,3 +653,95 @@ test("the validator follows lists of steps no deeper than they may nest", () => 
 		"missing_return",
 	]);
 });
+
+describe("computed values in afora.json", () => {
+	const flow = [
+		...found,
+		{
+			change: "$entry",
+			key: "title",
+			value: { expr: { coalesce: ["$input.title", "Untitled"] } },
+		},
+		{ update: "entries", value: "$entry", as: "saved" },
+		{
+			cases: "$saved",
+			present: [
+				{
+					find: "entries.findMany",
+					args: [
+						{
+							where: { ownerId: { expr: { concat: ["$context.userId", ""] } } },
+							limit: { expr: { coalesce: [5] } },
+						},
+					],
+				},
+				{
+					ensure: "true",
+					value: { expr: { gt: ["$now", "2026"] } },
+					error: "NotAllowed",
+				},
+			],
+		},
+		{ return: { entry: "$saved" } },
+	];
+
+	test("they are generated, type-checked, run and extracted back (#609)", async () => {
+		const { create, publish } = await build(flow);
+		const { id } = await create({});
+		expect((await publish({ id })).entry.title).toBe("Untitled");
+		expect((await publish({ id, title: "New" })).entry.title).toBe("New");
+	}, 120_000);
+
+	test("what is wrong in one is reported where it is (#609)", () => {
+		expect(
+			issues([
+				{ return: { a: { expr: { concat: ["$input.nope", "$entri"] } } } },
+			]),
+		).toEqual([
+			"unknown_key@0/return/a/expr/concat/0",
+			"unbound_reference@0/return/a/expr/concat/1",
+		]);
+		expect(issues([{ return: { expr: { add: [1, 2] } } }])).toEqual([
+			"invalid_expression@0/return/expr",
+		]);
+		expect(issues([{ return: { entry: "$now.year" } }])).toEqual([
+			"unknown_key@0/return",
+		]);
+	});
+
+	test("now is a reserved name, told by a clear issue (#609)", () => {
+		const count = { find: "entries.findMany", as: "now" };
+		const reserved = validateSpec(
+			cms([
+				count,
+				{
+					each: "$input.title",
+					item: "now",
+					steps: [{ find: "entries.count" }],
+				},
+				{ return: {} },
+			]),
+		);
+		expect(reserved.map(({ code }) => code)).toEqual([
+			"invalid_step_name",
+			"invalid_step_name",
+		]);
+		for (const { message } of reserved)
+			expect(message).toContain("$now is the time of the call");
+	});
+
+	test("a check of a computed value on what was read asks for a transaction (#609)", () => {
+		expect(
+			warnings([
+				...found,
+				{
+					ensure: "true",
+					value: { expr: { eq: ["$entry.status", "draft"] } },
+					error: "NotAllowed",
+				},
+				{ update: "entries", value: "$entry" },
+				done,
+			]),
+		).toEqual(["read_then_write_without_transaction"]);
+	});
+});

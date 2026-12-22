@@ -141,7 +141,19 @@ jobs:
       dynamodb:
         image: amazon/dynamodb-local:3.3.2@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86
         ports: ["8000:8000"]
+      # What two connections do at once, which PGlite cannot show (packages/drizzle)
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: afora
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
     env:
+      AFORA_POSTGRES_URL: postgres://postgres:afora@localhost:5432/postgres
       DYNAMODB_ENDPOINT: http://localhost:8000
       AWS_REGION: local
       AWS_ACCESS_KEY_ID: local
