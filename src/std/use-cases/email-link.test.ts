@@ -662,6 +662,26 @@ describe("emailLink: accounts", () => {
 		expect((await closed.ask("ana@x.dev")).message).toBeUndefined();
 	});
 
+	test("create asks for no value of a sequence, which the repository assigns (#560)", () => {
+		class Numbered extends entityOf(
+			blueprintOf((ctx) => ({
+				email: ctx.email,
+				plan: ctx.string,
+				number: ctx.sequence({ per: "plan" }),
+			})),
+			{ name: "Numbered", unique: ["email"] },
+		) {}
+		const Finish = ctx.emailLinkFinish(
+			repositoryOf({ entity: Numbered, actions: ["findByEmail", "create"] }),
+			{
+				links: repositoryOf({ entity: Link, actions: linkActions }),
+				token,
+				create: { values: { plan: "free" } },
+			},
+		);
+		expect(Finish.useCaseName).toBe("EmailLinkFinishNumbered");
+	});
+
 	test("the declarations that would open an account to someone else are refused (#560)", () => {
 		const { Members, Links } = members();
 		const Readers = repositoryOf({

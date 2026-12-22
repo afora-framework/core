@@ -122,6 +122,8 @@ export function checkEmailLink(
 							Object.hasOwn(entity.spec.fields, key) &&
 							key !== "email" &&
 							field.optional !== true &&
+							// The repository assigns its number.
+							field.kind !== "sequence" &&
 							!Object.hasOwn(values, key),
 					)
 					.map(([key]) => `"${key}"`);

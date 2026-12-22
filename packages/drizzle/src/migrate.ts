@@ -19,6 +19,11 @@ import {
 	tableOf,
 	versionPropertyOf,
 } from "./provider";
+import {
+	drizzleSequencesTable,
+	SEQUENCES_TABLE,
+	sequencesDdlOf,
+} from "./sequences";
 
 /**
  * The part of a `SchemaPlan` of `@afora/core` the provider reads, written out
@@ -599,7 +604,10 @@ function journalOf(
 const SEPARATOR = "--> statement-breakpoint";
 const BREAKPOINT = `\n${SEPARATOR}\n`;
 
-/** The tables `context` reads: its own, then those of the previous names of its entity. */
+/**
+ * The tables `context` reads: its own, those of the previous names of its
+ * entity, and that of the counters when it has sequences.
+ */
 function tablesRead(
 	settings: Settings,
 	context: RepositoryContext,
@@ -612,13 +620,18 @@ function tablesRead(
 				};
 			}
 		)[EntitySettings]?.previousNames ?? [];
+	const table = tableOf(settings, context);
+	const counters =
+		settings.tables[SEQUENCES_TABLE] ??
+		drizzleSequencesTable(isPostgres(table) ? "postgres" : "sqlite");
 	return [
-		tableOf(settings, context),
+		table,
 		...previous
 			.map(
 				(name) => settings.tables[`${name}Repository`] ?? settings.tables[name],
 			)
 			.filter((table) => table !== undefined),
+		...(context.sequences === undefined ? [] : [counters]),
 	];
 }
 
@@ -789,6 +802,18 @@ function migrateOf(
 				`The table "${name}" of ${plan.entity} does not exist: create it first (drizzle-kit, or a migration of your own), or give the provider createTables: true.`,
 			);
 		}
+		// The counters of its sequences, when the database has no table for them;
+		// createTables made it with the others.
+		if (
+			!createTables &&
+			context.sequences !== undefined &&
+			(
+				await shielded(context.name, "migrate", () =>
+					existingColumns(db, SEQUENCES_TABLE, postgres),
+				)
+			).length === 0
+		)
+			statements.push(sequencesDdlOf(postgres));
 		if (!applied && !fresh.has(label)) {
 			const changes = against(existing);
 			statements.push(...changes.statements);

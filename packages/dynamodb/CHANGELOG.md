@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Sequences (#353): `capabilities.sequences` is `true`. The numbers are unique and increasing, kept in items of the same table; a create that fails may leave a gap. `migrateTable` copies the counters. See [Sequences](README.md#sequences).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 - `remove` reads `expectedVersion`: a hard delete of a versioned entity with the version it expects removes the item only at that version, in the condition of the write, and throws `RepositoryConcurrencyConflict` otherwise (#371).

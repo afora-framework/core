@@ -20,6 +20,7 @@ import {
 	pullEntityEvents,
 } from "./event";
 import { DeletedEntity, ImmutableEntityKey } from "./exceptions";
+import { isCountedKey, sequencesOf } from "./sequence";
 import type { ValidMakers } from "./trust";
 import type {
 	EntityIdentityKey,
@@ -110,9 +111,24 @@ export function identityKeysOf(entityClass: unknown): readonly string[] {
 	return keys;
 }
 
-/** Whether `key` is an identity key of the entities of `Entity`, which only the entity changes. */
-function isIdentityKey(Entity: unknown, key: string): boolean {
-	return identityKeysOf(Entity).includes(key);
+/**
+ * The keys of the entities of `entityClass` no input gives: `identityKeysOf`,
+ * and its sequences (`sequenceOf`), which `repository.create` assigns.
+ */
+export function assignedKeysOf(entityClass: unknown): readonly string[] {
+	const sequences = sequencesOf(entityClass);
+	const identity = identityKeysOf(entityClass);
+	return sequences === undefined
+		? identity
+		: [...identity, ...Object.keys(sequences)];
+}
+
+/**
+ * Whether `key` of the entities of `Entity` is not changed by `set`: an
+ * identity key, a sequence, or the key a sequence is counted by.
+ */
+function isFixedKey(Entity: unknown, key: string): boolean {
+	return identityKeysOf(Entity).includes(key) || isCountedKey(Entity, key);
 }
 
 /**
@@ -125,6 +141,18 @@ export function storeEntityVersion(entity: object, version: number): void {
 		ENTITY_VERSION_KEY,
 		version,
 	);
+}
+
+/**
+ * Sets `value`, the number its repository assigned as it created `entity`,
+ * under `key`, a sequence. @internal
+ */
+export function assignEntitySequence(
+	entity: object,
+	key: string,
+	value: unknown,
+): void {
+	storeRecordValue(entity as AbstractEntity<IBlueprintCollection>, key, value);
 }
 
 /**
@@ -231,8 +259,8 @@ export function assignsIdsOnInsert(entityClass: unknown): boolean {
 	);
 }
 
-/** The new entities whose id the database is still to assign, and whose `onCreate` waits for it. */
-const awaitingId = new WeakSet<object>();
+/** The new entities whose id or sequences `create` is still to assign, and whose `onCreate` waits for them. */
+const awaitingStore = new WeakSet<object>();
 
 /**
  * Sets `id`, the one the database assigned as it stored `entity`, as its id,
@@ -241,7 +269,30 @@ const awaitingId = new WeakSet<object>();
  */
 export function assignEntityId(entity: object, id: IdValue): void {
 	storeRecordValue(entity as AbstractEntity<IBlueprintCollection>, "id", id);
-	if (awaitingId.delete(entity)) enqueueLifecycle(entity, "onCreate", true);
+	queueAwaited(entity);
+}
+
+/**
+ * Queues the `onCreate` of `entity` when it waited for what `create`
+ * assigns, before any event queued since it was built. @internal
+ */
+export function queueAwaited(entity: object): void {
+	if (awaitingStore.delete(entity)) enqueueLifecycle(entity, "onCreate", true);
+}
+
+/** Whether `entity`, a new one, has an id or a number that only `create` gives it. */
+function awaitsStore(entity: object): boolean {
+	const entityClass = entity.constructor;
+	if (identityOf(entity).id === undefined && assignsIdsOnInsert(entityClass)) {
+		return true;
+	}
+	const sequences = sequencesOf(entityClass);
+	return (
+		sequences !== undefined &&
+		Object.keys(sequences).some(
+			(key) => (entity as Record<string, unknown>)[key] === undefined,
+		)
+	);
 }
 
 /** How the class of `entity` makes its id and timestamps. */
@@ -378,11 +429,10 @@ export abstract class AbstractEntity<
 		);
 		const input = value as { id?: unknown; createdAt?: unknown };
 		if (input.id === undefined && input.createdAt === undefined) {
-			// An id the database assigns: `onCreate` waits for it, so that no
-			// event of it is ever handled without one.
-			if (identityOf(this).id === undefined && assignsIdsOnInsert(new.target)) {
-				awaitingId.add(this);
-			} else enqueueLifecycle(this, "onCreate");
+			// An id the database assigns, or a number of a sequence: `onCreate`
+			// waits for it, so that no event of it is ever handled without one.
+			if (awaitsStore(this)) awaitingStore.add(this);
+			else enqueueLifecycle(this, "onCreate");
 		}
 	}
 
@@ -431,7 +481,8 @@ export abstract class AbstractEntity<
 	/**
 	 * Validates `value` and stores it under `key`, sets `updatedAt` to now, then
 	 * runs `onSetAll` and the effect of `key` in `onSet`. Throws
-	 * `ImmutableEntityKey` for a key of the identity, and `DeletedEntity` once
+	 * `ImmutableEntityKey` for a key of the identity, a sequence or the key it
+	 * is counted by, and `DeletedEntity` once
 	 * the entity is destroyed.
 	 */
 	protected override set<Key extends keyof BlueprintValue<Properties>>(
@@ -439,7 +490,7 @@ export abstract class AbstractEntity<
 		value: BlueprintValue<Properties>[Key],
 	): this {
 		const name = String(key);
-		if (isIdentityKey(this.constructor, name)) {
+		if (isFixedKey(this.constructor, name)) {
 			throw new ImmutableEntityKey({
 				source: recordNameOf(this.constructor),
 				details: { key: name },

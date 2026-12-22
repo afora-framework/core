@@ -236,6 +236,13 @@ describe("the email link in afora.json (#560)", () => {
 		expect(issuesOf(members)).toEqual([]);
 	});
 
+	test("create asks for no value of a sequence, which the repository assigns (#560)", () => {
+		const counted = draft((c) => {
+			c.entities.Reader.fields.number = { sequence: { per: "plan" } };
+		});
+		expect(issuesOf(counted)).toEqual([]);
+	});
+
 	test("generates, runs, and extracts back unchanged (#560)", async () => {
 		const files = generate(spec);
 		const dir = await makeProject(files, {

@@ -60,12 +60,13 @@ There is no fix when no repository is involved, or when the new name is already 
 | `identity_key`              | A field uses a key every entity already has (`id`, `createdAt`, `updatedAt`, `deletedAt`, or the `expires` key); remove it from the fields. |
 | `invalid_enum`              | An `enum` is not a non-empty array of unique strings or numbers, has no valid `name`, or its `default` or `fill` is not one of its values. |
 | `invalid_environment_field` | A variable of an environment is a list, a file, an object or one of several objects: an environment holds properties only.        |
-| `invalid_field`             | A field is not a type name (with optional `[]` and `?`) or an object with exactly one of `type`, `enum`, `file`, `money`, `fields` or `variant`; also a bad `optional`, `fill` or `renamedFrom`. |
+| `invalid_field`             | A field is not a type name (with optional `[]` and `?`) or an object with exactly one of `type`, `enum`, `file`, `money`, `sequence`, `fields` or `variant`; also a bad `optional`, `fill` or `renamedFrom`. |
 | `invalid_fields`            | `fields` is not an object of fields by key.                                                                                       |
 | `invalid_file`              | A `file` field is malformed (`types`, `maxBytes` or `name`), or a file is used where it cannot be (for example as a unique key).  |
 | `invalid_key`               | A field key is not an identifier (letters, digits, `_` or `$`, not starting with a digit).                                        |
 | `invalid_list`              | `list` is not `true` or an object of `minItems` and `maxItems`, an option is not a non-negative integer, or `minItems` is above `maxItems`. |
 | `invalid_money`             | A `money` field is malformed: its `currency` is not an ISO 4217 code (or a list of them), `nonNegative` is not a boolean, or no amount is accepted. |
+| `invalid_sequence`          | A `sequence` is not `{ "per"?: key }`, is not a field of an entity itself, or is in `change`; its `per` is not a required, non-sensitive field holding a text, a number or an entity, or is in `change`; or the key is in `unique` while its `per` is not the key of the repository's `scope`. |
 | `invalid_property`          | A declared property does not have exactly one of `base`, `enum`, `file`, `money` or `opaque`, or its `optional`, `opaque`, `import`, `ref` or `base` is malformed. |
 | `invalid_variant`           | A `variant` is malformed (`key` or `of`), names something that is not a declaration, names a record or entity as two variants, or a variant declares the key the variant is told apart by. |
 | `invalid_with`              | `with` is not an object, refines an opaque property, names an option the property does not have, or gives an option the wrong kind of value (`pattern`, `multipleOf`, `min` above `max`...); also `with` on something that is not a property. |

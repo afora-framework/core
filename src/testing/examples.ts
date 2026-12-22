@@ -15,7 +15,7 @@ import {
 	blueprintOfVariant,
 	isBlueprintVariant,
 } from "../core/blueprint/variant";
-import { identityKeysOf } from "../core/entity/abstract-entity";
+import { assignedKeysOf } from "../core/entity/abstract-entity";
 import { isEntityClass } from "../core/entity/entity";
 import { isProperty } from "../core/property/is-property";
 import { Demo } from "../core/symbols/demo";
@@ -270,7 +270,7 @@ export function factoryOf<Class extends AnyRecordClass>(
 		throw new TypeError("factoryOf expects its defaults to be an object.");
 	}
 	const blueprint = Class.blueprint;
-	const identity = new Set(isEntityClass(Class) ? identityKeysOf(Class) : []);
+	const identity = new Set(isEntityClass(Class) ? assignedKeysOf(Class) : []);
 	const declared = (Class as { readonly options?: { unique?: unknown } })
 		.options?.unique;
 	const unique = (Array.isArray(declared) ? (declared as string[]) : []).filter(

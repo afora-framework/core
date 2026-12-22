@@ -310,6 +310,14 @@ class Extraction {
 						...(name === undefined ? {} : { name }),
 					};
 				}
+				if (lineage.factory === "sequenceOf") {
+					const { per } = lineage.args as { per?: string };
+					return {
+						kind: "sequence",
+						optional: false,
+						...(per === undefined ? {} : { per }),
+					};
+				}
 				if (lineage.factory !== "enumOf") return this.opaqueFor(property);
 				const {
 					values,
