@@ -517,12 +517,14 @@ The result is `{ entity, <include>: ... }` in place of the entity: a list of tho
 | `by`         | The key that holds the parent. Only needed when the children name the same parent by more than one key, such as `fromId` and `toId`.     |
 
 - Each include is one query, whatever the number of parents: a list of 50 projects with two includes is three queries. No parent found, no query.
+- That query has the id of each parent as a parameter, and a driver limits how many a statement takes: 65,535 on Postgres. Read a very long list in pages, with `findPage` or `findCursor`, rather than with one `findMany`.
 - The children are read as their own repository reads them: those of another [tenant](#tenants), soft-deleted and [expired](#records-that-expire) ones are left out, also of the count, and `scans: "reject"` and its [indexes](#indexes) hold. The key of the parent counts as a key of `where`, so an index on it serves the include.
 - An include reads the children of any parent the read gave. It does not check who owns them, as no read does.
 - Inside a use case, name the children with the dependency (`repository: this.dependencies.languages`): they are then read in the transaction, with the tenant of the call.
 - What is not possible throws `InvalidRepositoryQuery` before anything is read: a repository whose `parents` do not name the one read, an unknown key or option.
 - The provider reads the children of many parents in one query, `capabilities.groups` (`inMemoryProvider` and `@afora/drizzle` do; `@afora/dynamodb` does not). Over one that does not, an include throws `InvalidRepositoryDeclaration`, never a query per parent. For the `include` of a [step](use-cases.md#children-with-a-find) this is checked when the application is declared, or on `app.start()` for a provider made then.
 - To answer with some keys of the entity and of its children, declare a [view](use-cases.md#a-view-as-the-response) of the result.
+- A class that replaces a read hands on the options too, `super.findById(id, options)` and not `super.findById(id)`. One that drops them drops the `include` too, and the caller gets the entity alone.
 - A test that replaces the read of the parent gives the whole answer, `{ entity, languages: [] }`.
 
 ## Tenants

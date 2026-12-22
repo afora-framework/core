@@ -260,20 +260,20 @@ async function readInclude(
 		limit === undefined || orderBy?.some((order) => order.key === "id")
 			? orderBy
 			: [...(orderBy ?? []), { key: "id" }];
-	const one = reads.queryOf(child, {
-		where: { ...where, [key]: first },
-		orderBy,
-	});
+	const queryOf = (parent: unknown) =>
+		reads.queryOf(child, { where: { ...where, [key]: parent }, orderBy });
 	// The parent is a condition of equality, for the indexes and the scan policy.
-	const { index } = reads.planned(child, "include", one);
+	const { index } = reads.planned(child, "include", queryOf(first));
 	const { provider, context } = child;
 	const found = new Map<unknown, unknown>();
-	if (reads.matchesNothing(one.where)) return found;
-	const { orderBy: _orderBy, ...rest } = one;
-	const query: ProviderQuery =
-		ids.length === 1
-			? { ...rest, ...(index === undefined ? {} : { index }) }
-			: { ...rest, where: { ...one.where, [key]: { in: ids } } };
+	// The query of every parent: the tenant of the call may be any one of them.
+	const all = queryOf(ids.length === 1 ? first : { in: ids });
+	if (reads.matchesNothing(all.where)) return found;
+	const { orderBy: _orderBy, ...rest } = all;
+	const query: ProviderQuery = {
+		...rest,
+		...(ids.length === 1 && index !== undefined ? { index } : {}),
+	};
 	if (count) {
 		if (ids.length === 1) {
 			return found.set(first, await provider.count(context, query));

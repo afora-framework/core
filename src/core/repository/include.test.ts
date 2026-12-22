@@ -286,6 +286,54 @@ describe("include", () => {
 		).rejects.toMatchObject({ name: "RepositoryScopeRequired" });
 	});
 
+	test("the tenant of the children may be any of the parents (#355)", async () => {
+		const { Projects, seed } = setup();
+		const { a, b, c } = await seed();
+		// Its scope is the key that holds the parent.
+		const Members = repositoryOf({
+			entity: Page,
+			provider: inMemoryProvider(),
+			actions: ["create"],
+			parents: { projectId: { repository: Projects, onDelete: "cascade" } },
+			scope: { key: "projectId", context: "projectId" },
+		});
+		class Show extends useCaseOf({
+			name: "Show",
+			blueprint: blueprintOf(() => ({})),
+			context: blueprintOf((ctx) => ({ projectId: ctx.string })),
+			response: blueprintOf((ctx) => ({
+				listed: ctx.listOf(ctx.number),
+				counted: ctx.listOf(ctx.number),
+			})),
+			dependencies: { projects: Projects, members: Members },
+		}) {
+			override async execute() {
+				const { projects, members } = this.dependencies;
+				await members.create({ tenant: "t" });
+				await members.create({ tenant: "t" });
+				const found = await projects.findMany(
+					{ orderBy: [{ key: "name" }] },
+					{
+						include: {
+							members: { repository: members, limit: 1 },
+							total: { repository: members, count: true },
+						},
+					},
+				);
+				return {
+					listed: found.map(({ members }) => members.length),
+					counted: found.map(({ total }) => total),
+				};
+			}
+		}
+		const of = async (projectId: string) => ({
+			...(await new Show({}, { context: { projectId } }).execute()),
+		});
+		expect(await of(a.id)).toEqual({ listed: [1, 0, 0], counted: [2, 0, 0] });
+		expect(await of(b.id)).toEqual({ listed: [0, 1, 0], counted: [0, 2, 0] });
+		expect(await of(c.id)).toEqual({ listed: [0, 0, 1], counted: [0, 0, 2] });
+	});
+
 	test("reads the children of the application, named by their declaration (#355)", async () => {
 		const Projects = repositoryOf({
 			entity: Project,
