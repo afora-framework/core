@@ -153,7 +153,8 @@ const settings: Record<
 const withoutRegistration: ContractRunner = {
 	...runner,
 	it: (name, body) => {
-		if (!name.startsWith("the class it makes registers")) it(name, body);
+		if (!name.startsWith("the class it makes registers"))
+			runner.it(name, body as () => void);
 	},
 };
 
