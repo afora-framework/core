@@ -172,6 +172,25 @@ export interface SubscriptionCheckout {
 	readonly redirectUrl: string;
 }
 
+/** What `customerPortal` takes. */
+export interface CustomerPortalRequest {
+	/**
+	 * The id of the customer at the gateway. It decides whose billing opens:
+	 * read it from the caller's own record, never from the input.
+	 */
+	readonly customer: string;
+	/** Where the page leads back to: an absolute `https:` URL (`http://localhost` too). */
+	readonly returnUrl: string;
+}
+
+/** What `customerPortal` gives: a link to someone's billing, which asks for no other sign-in. */
+export interface CustomerPortal {
+	/** Send the customer there at once; never store it nor log it. */
+	readonly redirectUrl: string;
+	/** When the link stops working, when the gateway says it. */
+	readonly expiresAt?: Date;
+}
+
 /** A webhook request, as `verifyWebhook` reads it: the shape of `@afora/core/adapters`. */
 export interface PaymentWebhookRequest {
 	/** A header by name, case-insensitive. */
@@ -255,6 +274,7 @@ export type PaymentCapability =
 	| "cancel"
 	| "findSubscription"
 	| "subscriptionCheckout"
+	| "customerPortal"
 	| "verifyWebhook";
 
 /** The optional capabilities a gateway implements, given to `paymentGatewayOf`. */
@@ -274,6 +294,8 @@ export interface PaymentCapabilities {
 	subscriptionCheckout?(
 		request: SubscriptionCheckoutRequest,
 	): Promise<SubscriptionCheckout>;
+	/** Receives a checked request; throws `PaymentCustomerNotFound` for a customer it does not know. */
+	customerPortal?(request: CustomerPortalRequest): Promise<CustomerPortal>;
 	/** Throws `InvalidWebhookSignature` of `@afora/core` for a request it does not trust. */
 	verifyWebhook?(
 		request: PaymentWebhookRequest,
@@ -362,6 +384,14 @@ export interface PaymentGateway<
 	subscriptionCheckout(
 		request: SubscriptionCheckoutRequest,
 	): Promise<SubscriptionCheckout>;
+	/**
+	 * Makes a link to the page of the gateway where a customer changes the
+	 * card or the plan, reads invoices and cancels. The link opens that
+	 * billing with no other sign-in: take `customer` from the caller's own
+	 * record, make the link when it is asked for, and do not store or log it.
+	 * Throws `PaymentCustomerNotFound` for a customer the gateway does not know.
+	 */
+	customerPortal(request: CustomerPortalRequest): Promise<CustomerPortal>;
 	/**
 	 * Checks the signature of a webhook and gives its events, normalized; an
 	 * event the gateway sends that the contract has no type for gives none.

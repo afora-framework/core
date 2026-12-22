@@ -210,7 +210,8 @@ function subscriptionOf(json: Json): Subscription {
  * Checkout Session, whose `url` is the redirect; its id is the payment id.
  * `capture`, `refund` (through the session's PaymentIntent),
  * `subscribe`/`cancel` (a price and a customer), `findSubscription`,
- * `subscriptionCheckout` (a Checkout Session of a price) and `verifyWebhook` (the
+ * `subscriptionCheckout` (a Checkout Session of a price), `customerPortal`
+ * (a billing portal session) and `verifyWebhook` (the
  * `"stripe"` scheme of `@afora/core/adapters`, given `webhookSecrets`).
  *
  * Experimental: see the promotion condition in `docs/payments.md`.
@@ -509,6 +510,17 @@ export function stripe(options: StripeOptions): PaymentGateway<typeof card> {
 					id: session.id as string,
 					redirectUrl: session.url as string,
 				};
+			},
+			async customerPortal({ customer, returnUrl }) {
+				const session = await request(
+					"POST",
+					"/v1/billing_portal/sessions",
+					{ customer, return_url: returnUrl },
+					undefined,
+					// The customer is the only object the request names.
+					() => customerNotFound(customer),
+				);
+				return { redirectUrl: session.url as string };
 			},
 			...(secrets.length === 0
 				? {}

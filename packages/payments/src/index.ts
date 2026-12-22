@@ -53,6 +53,8 @@ export type {
 	Charge,
 	ChargeIntent,
 	ChargeResult,
+	CustomerPortal,
+	CustomerPortalRequest,
 	Payment,
 	PaymentCapabilities,
 	PaymentCapability,
