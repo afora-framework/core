@@ -1,5 +1,6 @@
 import { isBlueprint } from "../core/blueprint/is-blueprint";
 import { isBlueprintList } from "../core/blueprint/list";
+import { invalidValueOf } from "../core/blueprint/parse";
 import {
 	isOptionalRecord,
 	isRecordClass,
@@ -17,7 +18,10 @@ import {
 } from "../core/blueprint/variant";
 import { assignedKeysOf } from "../core/entity/abstract-entity";
 import { isEntityClass } from "../core/entity/entity";
+import { derivingParserOf } from "../core/parse/parse";
 import { isProperty } from "../core/property/is-property";
+import { derivedKeysOf, derivedSourcesOf } from "../core/record/derived-keys";
+import { recordNameOf } from "../core/record/name";
 import { Demo } from "../core/symbols/demo";
 import { MissingSample } from "./exceptions";
 
@@ -40,7 +44,14 @@ function sampleOf(field: unknown, path: Path): unknown {
 		return sample;
 	}
 	if (isBlueprint(field)) return samplesOf(field, path, new Set());
-	if (isRecordClass(field)) return samplesOf(field.blueprint, path, new Set());
+	if (isRecordClass(field)) {
+		// What the record derives is left to it, as for any input.
+		return samplesOf(
+			field.blueprint,
+			path,
+			new Set(derivedSourcesOf(field).keys()),
+		);
+	}
 	if (isBlueprintList(field)) {
 		const items: unknown[] = [];
 		for (let index = 0; index < (field.minItems ?? 0); index++) {
@@ -54,7 +65,11 @@ function sampleOf(field: unknown, path: Path): unknown {
 		)[0] as [string, never];
 		return {
 			[field.key]: name,
-			...samplesOf(blueprintOfVariant(variant), path, new Set()),
+			...samplesOf(
+				blueprintOfVariant(variant),
+				path,
+				new Set(derivedSourcesOf(variant).keys()),
+			),
 		};
 	}
 	return missing(path, "the field is of a kind exampleOf does not know.");
@@ -227,6 +242,50 @@ function numbered(
 	return candidates.find((candidate) => !property.safeParse(candidate).issues);
 }
 
+/**
+ * The key to number so that a derived `key` of `Class` differs on each
+ * build: the one its value is copied from, through other derived keys, or
+ * `key` itself when a function makes it or it is read from inside an object.
+ */
+function numberedKeyOf(Class: AnyRecordClass, key: string): string {
+	const sources = derivedSourcesOf(Class);
+	let origin = key;
+	for (
+		let source = sources.get(origin);
+		source !== undefined;
+		source = sources.get(origin)
+	) {
+		if (
+			typeof source !== "string" ||
+			!isProperty(Class.blueprint.properties[source])
+		) {
+			return key;
+		}
+		origin = source;
+	}
+	return origin;
+}
+
+/** Throws, as the `parse` of the blueprint of `Class`, for an input it rejects, once its derived keys are filled. */
+function checkInput(
+	Class: AnyRecordClass,
+	value: Record<string, unknown>,
+): void {
+	const { blueprint } = Class;
+	const derived = derivedKeysOf(Class);
+	if (derived === undefined) {
+		blueprint.parse(value);
+		return;
+	}
+	const parse = derivingParserOf(
+		blueprint.properties,
+		recordNameOf(Class),
+		derived,
+	);
+	const { issues } = parse(value);
+	if (issues !== undefined) throw invalidValueOf(issues, "blueprint");
+}
+
 /** How many inputs the factories of each class have made, which numbers its unique keys. */
 const uniqueCounts = new WeakMap<object, number>();
 
@@ -240,7 +299,9 @@ const uniqueCounts = new WeakMap<object, number>();
  * class declares gets a numbered sample on each build (`demo1@example.com`,
  * `demo-slug-2`), so that two builds do not collide. That number counts the
  * builds of every factory of the class, so two factories of it do not collide
- * either; a sequence counts the builds of its own factory.
+ * either; a sequence counts the builds of its own factory. A key the class
+ * derives (`options.derive`) is left out too, so the class fills it, and a
+ * unique one gets its number from the key it is copied from.
  *
  * @throws {@link MissingSample} when a key has no sample, or a unique key has no valid numbered one: give it in `defaults`.
  * @throws {@link InvalidBlueprintValue} when a default or an override is not valid.
@@ -273,6 +334,7 @@ export function factoryOf<Class extends AnyRecordClass>(
 	const identity = new Set(isEntityClass(Class) ? assignedKeysOf(Class) : []);
 	const declared = (Class as { readonly options?: { unique?: unknown } })
 		.options?.unique;
+	const derived = derivedSourcesOf(Class);
 	const unique = (Array.isArray(declared) ? (declared as string[]) : []).filter(
 		(key) => !identity.has(key) && isProperty(blueprint.properties[key]),
 	);
@@ -290,10 +352,17 @@ export function factoryOf<Class extends AnyRecordClass>(
 		}
 		for (const [key, value] of Object.entries(overrides))
 			put(given, key, value);
-		const skip = new Set([...identity, ...Object.keys(given)]);
+		const skip = new Set([
+			...identity,
+			...derived.keys(),
+			...Object.keys(given),
+		]);
 		const value = samplesOf(blueprint, [], skip);
-		for (const key of unique) {
-			if (Object.hasOwn(given, key)) continue;
+		for (const name of unique) {
+			if (Object.hasOwn(given, name)) continue;
+			const key = numberedKeyOf(Class, name);
+			// A derived key follows the source it was given.
+			if (key !== name && Object.hasOwn(given, key)) continue;
 			const property = blueprint.properties[key] as never as {
 				readonly type: { readonly [Demo]: unknown };
 				safeParse(value: unknown): { readonly issues?: unknown };
@@ -311,10 +380,14 @@ export function factoryOf<Class extends AnyRecordClass>(
 		// Checked with the samples of the identity keys the entity makes, which
 		// are not returned: no id is made, so a test's ids stay in order.
 		const checked = {
-			...samplesOf(blueprint, [], new Set(Object.keys(made))),
+			...samplesOf(
+				blueprint,
+				[],
+				new Set([...derived.keys(), ...Object.keys(made)]),
+			),
 			...made,
 		};
-		blueprint.parse(checked);
+		checkInput(Class, checked);
 		return made as FactoryInput<Class>;
 	};
 

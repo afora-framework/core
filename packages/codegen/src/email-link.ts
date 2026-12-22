@@ -4,6 +4,7 @@
  * those the core holds at declaration, told before anything is generated.
  */
 import { fieldsOfDecl } from "./graph";
+import { deriveOf } from "./record-derive";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";
 
@@ -172,6 +173,7 @@ export function checkEmailLink(
 							field.optional !== true &&
 							// The repository assigns its number.
 							field.kind !== "sequence" &&
+							!Object.hasOwn(deriveOf(entity.spec), key) &&
 							!Object.hasOwn(values, key),
 					)
 					.map(([key]) => `"${key}"`);

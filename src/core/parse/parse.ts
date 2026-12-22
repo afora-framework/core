@@ -14,6 +14,7 @@ import type {
 	IBlueprintCollection,
 } from "../blueprint/types/blueprint.interface";
 import { isBlueprintVariant } from "../blueprint/variant";
+import { Exception } from "../exception/exception";
 import {
 	AbstractProperty,
 	parsingDefinitionOf,
@@ -23,6 +24,7 @@ import {
 	parserOf,
 	takeRejectionIssues,
 } from "../property/define-property";
+import { InvalidPropertyValue } from "../property/exceptions";
 import { isProperty } from "../property/is-property";
 import type { AnyPropertyConstructor } from "../property/types/property-collection.type";
 import { recordNameOf } from "../record/name";
@@ -643,6 +645,176 @@ export function collectionParserOf(
 			collectionAt(collection, value, run, 0, vouched, undefined, complete),
 		);
 	};
+}
+
+/** One key a record fills when its input leaves it out. @internal */
+export interface DeriveStep {
+	readonly key: string;
+	/** Where the value is copied from, or `undefined` when `make` gives it. */
+	readonly path: readonly string[] | undefined;
+	readonly make:
+		| ((value: Readonly<Record<string, unknown>>) => unknown)
+		| undefined;
+}
+
+/** The derived keys of a record, in the order they are filled. @internal */
+export interface DerivePlan {
+	readonly steps: readonly DeriveStep[];
+	/** The keys a `make` is not shown: those an entity makes at the end. */
+	readonly hidden: readonly string[];
+}
+
+/**
+ * `collectionParserOf` for a record with derived keys: a value that gives
+ * them all is parsed by it; one that leaves some out has them filled from
+ * its other keys, once those are handled. A parser apart, so that a record
+ * without derived keys runs none of this.
+ * @internal
+ */
+export function derivingParserOf(
+	properties: IBlueprintCollection,
+	source: string,
+	plan: DerivePlan,
+	freeze = false,
+): ReturnType<typeof collectionParserOf> {
+	const parse = collectionParserOf(properties, source, freeze);
+	return (value, vouched, complete) => {
+		if (typeof value !== "object" || value === null || Array.isArray(value)) {
+			return parse(value, vouched, complete);
+		}
+		const given = value as Record<string, unknown>;
+		const missing = plan.steps.filter(
+			({ key }) => valueAt(given, key, true) === undefined,
+		);
+		if (missing.length === 0) return parse(value, vouched, complete);
+		const run = runOf(ROOT, source, freeze);
+		return resultOf(
+			run,
+			derivedAt(
+				collectionOf(properties),
+				given,
+				run,
+				missing,
+				plan.hidden,
+				vouched ?? [],
+				complete,
+			),
+		);
+	};
+}
+
+/** What the path of a step holds in `handled`, whose keys are declared. */
+function valueAtPath(
+	handled: Readonly<Record<string, unknown>>,
+	path: readonly string[],
+): unknown {
+	let held: unknown = handled;
+	for (const name of path) {
+		if (typeof held !== "object" || held === null) return undefined;
+		held = valueAt(held as Record<string, unknown>, name, true);
+	}
+	return held;
+}
+
+/**
+ * `collectionAt`, its general path, for `value`, the root of a parse, that
+ * leaves out the keys of `missing`: every other field is handled first, then
+ * each of those is filled, handled by its own field, and seen by the next. A
+ * copy whose source was rejected is not made, nor a `make` once any value was,
+ * so that only the source has an issue.
+ */
+function derivedAt(
+	{ properties, names, steps }: Collection,
+	value: Record<string, unknown>,
+	run: Run,
+	missing: readonly DeriveStep[],
+	hidden: readonly string[],
+	vouched: readonly string[],
+	complete: Complete | undefined,
+): unknown {
+	const failed = new Set<string>();
+	for (const name of Object.keys(value)) {
+		if (Object.hasOwn(properties, name)) continue;
+		failed.add(name);
+		reject(run, "undeclared_key", "is not declared", [name]);
+		if (isFull(run)) return REJECTED;
+	}
+
+	const handled: Record<string, unknown> = {};
+	const handle = (name: string, item: unknown): void => {
+		run.keys[0] = name;
+		const kept = fieldAt(steps[names.indexOf(name)] as Step, item, run, 1);
+		if (kept === REJECTED) failed.add(name);
+		else handled[name] = kept;
+	};
+	for (const name of names) {
+		// In its place, so that the keys keep the order of the blueprint.
+		handled[name] = undefined;
+		if (missing.some(({ key }) => key === name)) continue;
+		const item = valueAt(value, name, true);
+		if (vouched.includes(name)) handled[name] = item;
+		else handle(name, item);
+		if (isFull(run)) return REJECTED;
+	}
+
+	for (const { key, path, make } of missing) {
+		if (path !== undefined) {
+			if (failed.has(path[0] as string)) failed.add(key);
+			else handle(key, valueAtPath(handled, path));
+		} else if (failed.size > 0) {
+			failed.add(key);
+		} else {
+			let made: unknown;
+			try {
+				made = (make as NonNullable<DeriveStep["make"]>)(
+					Object.freeze(
+						Object.fromEntries(
+							Object.entries(handled).filter(
+								([name, item]) => item !== undefined && !hidden.includes(name),
+							),
+						),
+					),
+				);
+			} catch (error) {
+				failed.add(key);
+				rejectThrown(run, key, error);
+				continue;
+			}
+			handle(key, made);
+		}
+		if (isFull(run)) return REJECTED;
+	}
+
+	if (failed.size === 0 && complete !== undefined) {
+		for (const name of complete(handled) ?? []) handle(name, handled[name]);
+	}
+	if (failed.size > 0) return REJECTED;
+	for (const name of names) {
+		if (handled[name] === undefined) delete handled[name];
+	}
+	return run.freeze ? Object.freeze(handled) : handled;
+}
+
+/** Rejects `key` with what the function deriving it threw, as a handler of a property that throws. */
+function rejectThrown(run: Run, key: string, error: unknown): void {
+	const thrown = error instanceof Error ? error.message : String(error);
+	const message = thrown === "" ? "is invalid" : thrown;
+	const cause =
+		error instanceof Exception
+			? error
+			: new InvalidPropertyValue({
+					source: key,
+					details: { errors: [message] },
+					cause: error,
+				});
+	run.issues ??= [];
+	run.issues.push({
+		code: "invalid_value",
+		message,
+		path: [key],
+		source: run.source,
+		cause,
+	});
 }
 
 /**

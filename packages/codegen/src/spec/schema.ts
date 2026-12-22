@@ -746,6 +746,12 @@ const RecordDeclaration = Type.Object(
 		change: Type.Optional(
 			StringList("Keys that get a change.<key>(value) method."),
 		),
+		derive: Type.Optional(
+			Type.Record(Type.String(), Type.String({ minLength: 1 }), {
+				description:
+					'Keys filled when a new value omits them, each copied from another key or a path in an object: { "slug": "title", "city": "address.city" }.',
+			}),
+		),
 		plugins: Type.Optional(
 			StringList(
 				"Std record plugins: publishable, archivable, taggable, ownable (ownerId), authenticatable, session.",

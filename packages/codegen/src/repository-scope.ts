@@ -8,6 +8,7 @@ import { identityKeysOf, recordPlugin, scalarPluginKeys } from "./catalog";
 import { fieldsOfDecl, rootOf } from "./graph";
 import type { Field } from "./model";
 import { everyStepOf } from "./nested-steps";
+import { derivedTenant } from "./record-derive";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { RepositoryScopeSpec, SpecIssue } from "./spec/types";
@@ -142,6 +143,11 @@ export function checkRepositoryScope(
 			`"${key}" is an identity key of "${entity.name}"; a tenant is held by a key of its own.`,
 			"key",
 		);
+		return;
+	}
+	const derived = derivedTenant(entity, key);
+	if (derived !== undefined) {
+		invalid(derived, "key");
 		return;
 	}
 	const fields = fieldsOfDecl(entity) ?? {};

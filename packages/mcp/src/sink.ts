@@ -677,7 +677,7 @@ export const mcpTools = sinkOf<McpTools, McpToolsOptions, McpToolsHooks>({
 					},
 				});
 			}
-			const schema = toOpenAPI(operation.input) as Obj;
+			const schema = toOpenAPI(operation.input, { input: true }) as Obj;
 			const description = [
 				operation.description ?? `${operation.command}.${operation.name}`,
 				operation.deprecated ? "Deprecated." : undefined,

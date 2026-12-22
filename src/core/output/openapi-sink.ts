@@ -1136,8 +1136,11 @@ export const openapi = sinkOf<OpenAPIDocument, OpenAPISinkOptions>({
 			models[`${operation.id}#response`] = operation.response;
 		}
 		// A response is sent masked (`maskValueOf`), and described so.
-		const { schemas } = componentsOf(models, "#/components/schemas/", (name) =>
-			name.endsWith("#response"),
+		const { schemas } = componentsOf(
+			models,
+			"#/components/schemas/",
+			(name) => name.endsWith("#response"),
+			(name) => name.endsWith("#input"),
 		) as {
 			schemas: Record<string, OpenAPISchema>;
 		};

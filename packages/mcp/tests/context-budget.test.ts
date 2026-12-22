@@ -81,7 +81,8 @@ const BUDGET = {
 		// Raised from 23_050 with `views` (#354).
 		// Raised from 23_600 with the step try (#607).
 		// Raised from 23_800 with the step service (#356).
-		"afora://spec/schema": 23_990,
+		// Raised from 23_990 with `derive` of a record and an entity (#416).
+		"afora://spec/schema": 24_100,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).

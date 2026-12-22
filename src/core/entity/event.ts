@@ -1,4 +1,5 @@
 import { type ILogger, resolveLogger, silentLogger } from "../logger/logger";
+import { noteChange } from "../record/changes";
 import { isEntityClass } from "./entity";
 
 /** A class made by `entityOf`, including subclasses. */
@@ -203,7 +204,10 @@ export function emittedEventsOf(
 	return reference === undefined ? [] : definitionsOf(reference);
 }
 
-/** Queues `event` for `entity`; `first` puts it before those already queued. */
+/**
+ * Queues `event` for `entity`; `first` puts it before those already queued.
+ * What queues one for an entity already built calls `noteChange` first.
+ */
 export function enqueueEvent(
 	entity: object,
 	event: EventDefinition,
@@ -223,7 +227,9 @@ export function enqueueEvent(
 export function pullEntityEvents<Entity extends object>(
 	entity: Entity,
 ): EntityEvent<Entity>[] {
-	const queue = queues.get(entity) ?? [];
+	const queue = queues.get(entity);
+	if (queue === undefined) return [];
+	noteChange(entity);
 	queues.delete(entity);
 	return queue as EntityEvent<Entity>[];
 }
@@ -270,6 +276,8 @@ export function putQueuedEvents(
 export function moveEntityEvents(from: object, to: object): void {
 	const moved = queues.get(from);
 	if (moved === undefined || moved.length === 0) return;
+	noteChange(from);
+	noteChange(to);
 	queues.delete(from);
 	queues.set(to, [...(queues.get(to) ?? []), ...moved]);
 }

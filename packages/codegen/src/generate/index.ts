@@ -21,6 +21,7 @@ import { defaultMessageOf, normalizeComplete } from "../normalize";
 import { pipeKindOf } from "../output";
 import { POLICY_MODULES } from "../policy";
 import { dialectsOf, isImportObject, parseImportRef } from "../provider";
+import { canonicalDerive } from "../record-derive";
 import {
 	remoteDocumentIssues,
 	remoteFiles,
@@ -569,6 +570,8 @@ function recordDoc(decl: Decl, e: Emitter, providers: Providers): Doc {
 			options.push([key, literal([...list].sort())]);
 		}
 	}
+	const { derive } = canonicalDerive(decl.spec);
+	if (derive) options.push(["derive", literal(derive)]);
 	const plugins = decl.spec.plugins;
 	if (Array.isArray(plugins) && plugins.length > 0) {
 		options.push([

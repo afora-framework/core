@@ -10,6 +10,7 @@ import {
 import { Exception } from "../../core/exception/exception";
 import { isProperty } from "../../core/property/is-property";
 import { propertyOf } from "../../core/property/property";
+import { derivedSourcesOf } from "../../core/record/derived-keys";
 import { hasPlugin } from "../../core/record/plugin";
 import {
 	RepositoryConcurrencyConflict,
@@ -45,6 +46,7 @@ import {
 	signedInOf,
 	tokensOf,
 } from "./auth";
+import { builtFrom } from "./derived";
 import {
 	checkOptions,
 	distinct,
@@ -335,9 +337,11 @@ function createOf(
 			target.unavailable(`create.values.${key} is the email that was proven`);
 		}
 	}
+	const derived = derivedSourcesOf(target.entity);
 	const missing = target.fields.filter(
 		(plan) =>
 			!plan.optional &&
+			!derived.has(plan.key) &&
 			plan.key !== "email" &&
 			!Object.hasOwn(values, plan.key) &&
 			(plan.identity
@@ -796,14 +800,17 @@ export const emailLinkFinish = useCasePluginOf<
 				return opensFor(account, email, verified) ? account : undefined;
 			}
 			if (!values) return undefined;
-			const Entity = target.entity as unknown as new (values: object) => object;
 			try {
 				return await repository.create(
-					new Entity({
-						...structuredClone(values),
-						email,
-						...(verified === undefined ? {} : { [verified]: email }),
-					}),
+					builtFrom(
+						target,
+						{
+							...structuredClone(values),
+							email,
+							...(verified === undefined ? {} : { [verified]: email }),
+						},
+						meta.name,
+					),
 				);
 			} catch (error) {
 				// Made by someone else since it was read: not known to be theirs.

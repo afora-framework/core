@@ -479,9 +479,9 @@ export const websocket = sinkOf<
 					...(operation.description
 						? { description: operation.description }
 						: {}),
-					inputSchema: toOpenAPI(operation.input) as Readonly<
-						Record<string, unknown>
-					>,
+					inputSchema: toOpenAPI(operation.input, {
+						input: true,
+					}) as Readonly<Record<string, unknown>>,
 				}),
 			),
 			handle,

@@ -13,6 +13,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The client takes any value for a sensitive `json`, whose mask keeps its shape, in place of text (#354).
 - A `find` step takes `include`, experimental: validated (`invalid_include`), generated and extracted back, and the actions of the repositories it names are derived (#355).
 - Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
+- A record and an entity take `derive`: validated (`unknown_field`, `invalid_derive`), generated and extracted back. The generated client may leave a derived key out of what it sends (#416).
 - Steps take `try` with its `catch`, experimental: validated, generated and extracted back (#607). `specWarnings` has the new warning `unknown_handled_exception`, for a name in `on` that no known exception has.
 - Steps take `service`, experimental: validated, generated and extracted back, its dependency derived (#356). An entry of the service catalog may state its `methods`, with how many arguments each takes, which `check` verifies the steps against (`unknown_method`, `invalid_args`).
 - The `with` of `url` takes `hosts: "public"` and `protocols`, which `validateSpec` refused. The generated code, `extractSpec` and the validators carry them; the validators report a host that is not public with `private_host` (#275).

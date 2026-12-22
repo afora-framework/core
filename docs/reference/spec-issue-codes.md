@@ -63,6 +63,7 @@ There is no fix when no repository is involved, or when the new name is already 
 | `invalid_field`             | A field is not a type name (with optional `[]` and `?`) or an object with exactly one of `type`, `enum`, `file`, `money`, `sequence`, `fields` or `variant`; also a bad `optional`, `fill` or `renamedFrom`. |
 | `invalid_fields`            | `fields` is not an object of fields by key.                                                                                       |
 | `invalid_file`              | A `file` field is malformed (`types`, `maxBytes` or `name`), or a file is used where it cannot be (for example as a unique key).  |
+| `invalid_derive`            | `derive` is not an object of keys, names an identity key or a sequence, derives a key from itself or in a cycle, reads through a list or a variant, or copies a sensitive value into a key that is not `sensitive`. |
 | `invalid_key`               | A field key is not an identifier (letters, digits, `_` or `$`, not starting with a digit).                                        |
 | `invalid_list`              | `list` is not `true` or an object of `minItems` and `maxItems`, an option is not a non-negative integer, or `minItems` is above `maxItems`. |
 | `invalid_money`             | A `money` field is malformed: its `currency` is not an ISO 4217 code (or a list of them), `nonNegative` is not a boolean, or no amount is accepted. |
