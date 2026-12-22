@@ -531,7 +531,7 @@ The types are `RemoteService<Contracts>` (the declaration, its `contracts` and i
 
 ## Steps
 
-Instead of writing `execute`, a use case can declare `steps`: plain data that the use case interprets. The class is concrete, so it needs no body, and `describe()` reports the steps (a hand-written `execute` is `{ kind: "opaque" }`). Steps are a sequence, with no branching, loops or expressions; a rule that needs them is written in code (see [What steps have, and when to write code](#what-steps-have-and-when-to-write-code)).
+Instead of writing `execute`, a use case can declare `steps`: plain data that the use case interprets. The class is concrete, so it needs no body, and `describe()` reports the steps (a hand-written `execute` is `{ kind: "opaque" }`). Steps are a sequence, with [conditions and cases](#conditions-and-cases) and [a step per item](#a-step-per-item) of a list (experimental); a rule that needs more is written in code (see [What steps have, and when to write code](#what-steps-have-and-when-to-write-code)).
 
 ```ts
 import {
@@ -612,7 +612,7 @@ A _value_ is a reference, a literal or a mapping:
 
 The `args` of `find`, `invoke` and `run` are a list of values or one reference to a list, which is spread (`args: "$input.tags"` calls `tag(...tags)`); a reference that does not resolve to a list throws `InvalidUseCaseStep` while the steps run.
 
-There are no operators or interpolation: anything computed goes through `run`. The names `input`, `context`, `env` and `literal` are reserved.
+A value has no operators or interpolation: anything computed goes through `run`. Only `ensure` and `when` take an [expression](#expressions). The names `input`, `context`, `env` and `literal` are reserved.
 
 **The args of `run` are not checked at run time unless it declares `params`.** `fn` is any function, so without `params` it gets the resolved values as they are, whatever its parameters say (only [`strictSteps`](#strict-steps) checks them, at compile time, and only in TypeScript). `params` is a blueprint whose keys match the `args` by position: the args are parsed before `fn` is called, `fn` gets the values as the keys handled them (an `email` trimmed and lowercased), and a rejected arg throws `InvalidUseCaseStep` with `code: "invalid_args"`, the key in the message and the issues in `details.issues`; `fn` does not run. The number of args must equal the number of keys (checked at declaration for a list, while the steps run for a reference). Declare it whenever `fn` relies on what it gets. In an `afora.json` it is required: a `run` with `args` and no `params` is the error `run_without_params` of `afora-codegen check`, of `generate` and of the [MCP server](../packages/mcp/README.md)'s validation, since no compile step there knows the parameters of `fn` (a `run` without `args` needs none). In TypeScript `useCaseOf` does not require it: with [`strictSteps`](#strict-steps) the parameters of `fn` are checked at compile time, and that is the check for hand-written code; `params` adds the check at run time on top. A use case written without `params` is still extracted by `extractSpec`, but the spec it gives fails validation until `params` is declared:
 
@@ -848,7 +848,7 @@ class StrictRegister extends useCaseOf({
 
 A reference that does not fit is reported with the references that would (`'"$input.emial"' is not assignable to type '"$input.name" | "$input.email" | ...'`), and the editor offers them inside a `"$"` string. When no reference in scope fits, the error names the type that is taken (`Type 'string' is not assignable to type 'number'`); when a reference only fails because it may be `undefined` (the result of a `find` before an `ensure: "exists"`), the references offered include the hint `"$found.email may be undefined: ensure it exists first"`. A path through a value that may be `undefined` (the result of `findByEmail`, an optional key) resolves to a possibly `undefined` value, as `followPath` reads it. A list index is typed as the item. Paths are offered three keys deep below their root.
 
-Checking costs the editor about 11,000 more type instantiations per edit (20%) on a use case of five steps (see `bun run test:type-perf`), which is why it is opt-in. It only applies to steps written inline (a tuple); steps built at run time are checked at declaration only. `strictSteps` has no effect at run time and must be a boolean. The code [codegen](../packages/codegen/README.md) generates from `afora.json` declares it.
+Checking costs the editor about 10,000 more type instantiations per edit (19%) on a use case of five steps (see `bun run test:type-perf`), which is why it is opt-in. It only applies to steps written inline (a tuple); steps built at run time are checked at declaration only. `strictSteps` has no effect at run time and must be a boolean. The code [codegen](../packages/codegen/README.md) generates from `afora.json` declares it.
 
 **Renaming a key or a dependency.** The references are strings, so an editor rename (F2) of a key of a blueprint, of a dependency name or of a repository action does not touch the `"$..."` and `"<repo>.<action>"` strings of the steps. Nothing goes stale silently:
 
@@ -865,7 +865,7 @@ Steps are for a rule that is a sequence: read, check, build, change, store, call
 
 The vocabulary is the table above. A step can be skipped, end the use case early or choose between lists ([Conditions and cases](#conditions-and-cases), experimental), and a list of steps can run per item of a list ([A step per item](#a-step-per-item), experimental). There is no other loop (`while`). The [expressions](#expressions) of `when` and `ensure` are conditions, as data; the values of the steps take none, and there is no interpolation. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
 
-A step that calls something can translate its errors and run again ([Errors and retries](#errors-and-retries), experimental). These forms, as expressions, cases and `each`, are experimental ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). The meaning of these forms (scope, order of evaluation, errors) will come from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
+A step that calls something can translate its errors and run again ([Errors and retries](#errors-and-retries), experimental). The experimental forms are outside that compatibility until they are promoted ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). Their meaning (scope, order of evaluation, errors) comes from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
 
 What does not fit leaves the steps in one of two ways, and neither changes the declaration:
 
@@ -892,7 +892,7 @@ class Greet extends useCaseOf({
 ```
 
 - **The use case is the same.** The validation at declaration, `strictSteps`, `describe()`, the response, the errors with their details and trace frames, the events, the transaction, the overrides of `execute` and the spans do not change. The engine adds no error and no span of its own, and captures no value. When a `run` step calls a pipe of your own and it fails, `failureOf` of `@esteira/core` describes the outer pipe, the one of the use case; give it `error.cause` when what your pipe threw was not an afora exception, since the use case wraps it.
-- **Today there is no need to choose it.** It runs the vocabulary above and nothing more. It is the base for the forms to come; a plain list keeps working with no new import.
+- **Today there is no need to choose it.** It runs the vocabulary above and nothing more, and a plain list keeps working with no new import.
 - **The choice belongs to the list.** Nothing is registered when the entry is imported, and a copy (`[...steps]`) is a plain list again. `afora.json` has no field for it: the generated code declares plain lists, and extraction gives the same steps for both.
 - **Only this entry loads the engine**, about 28 kB gzipped by itself. An application that does not import `@afora/core/steps` does not ship it, although the package is installed with `@afora/core`.
 - **With `stepsOf`, the editor helps less.** It does not know the dependencies of the use case, so it does not complete their names, and a wrong one is reported on `steps`, not on the step.
