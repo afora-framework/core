@@ -548,6 +548,98 @@ describe("guarantees", () => {
 		]);
 	});
 
+	const CREATE = { create: "posts", value: "$input", as: "post" };
+	const away = { ...CREATE, catch: { RepositoryUniqueViolation: "NotFound" } };
+
+	test("a 409 a step catches as another status is lost (#468)", () => {
+		const line =
+			"409: Edit creates with RepositoryUniqueViolation not caught as another status";
+		expect(lost(steps(CREATE), steps(away))).toEqual([line]);
+		expect(
+			lost(
+				steps({ when: "$input.draft", ...CREATE }),
+				steps({ each: "$input.ids", steps: [away] }),
+			),
+		).toEqual([line]);
+		expect(lost(steps(CREATE, CREATE), steps(CREATE, away))).toEqual([line]);
+	});
+
+	test("a catch that takes no 409 away loses nothing (#468)", () => {
+		const other = { ...CREATE, catch: { EntityNotFound: "NotFound" } };
+		const still = {
+			...CREATE,
+			catch: { RepositoryUniqueViolation: { core: "UseCaseEntityConflict" } },
+		};
+		expect(lost(steps(CREATE), steps(other))).toEqual([]);
+		expect(lost(steps(CREATE), steps(still))).toEqual([]);
+		expect(lost(steps(CREATE), steps(CREATE, away))).toEqual([]);
+		expect(lost(steps(away), steps(away))).toEqual([]);
+		expect(lost(steps(away), steps(CREATE))).toEqual([]);
+	});
+
+	const standard = (generic: string, options: object) => ({
+		generic,
+		repository: "Users",
+		options,
+	});
+
+	for (const generic of ["emailLinkSend", "emailLinkFinish"]) {
+		test(`the proven email of ${generic} is a guarantee (#468)`, () => {
+			const verified = standard(generic, { verified: "verifiedEmail" });
+			expect(lost(verified, standard(generic, {}))).toEqual([
+				"owner: Edit needs an email proven in verifiedEmail",
+			]);
+			expect(lost(verified, verified)).toEqual([]);
+		});
+	}
+
+	for (const generic of ["login", "refresh", "logout", "emailLinkFinish"]) {
+		test(`the sessions of ${generic} are a guarantee (#468)`, () => {
+			expect(
+				lost(
+					standard(generic, { sessions: "Sessions" }),
+					standard(generic, {}),
+				),
+			).toEqual(["session: Edit keeps each in Sessions"]);
+		});
+	}
+
+	test("a link that lives longer is a loss, and a shorter one is not (#468)", () => {
+		const link = (options: object) => standard("emailLinkStart", options);
+		expect(lost(link({ expiresIn: 300 }), link({ expiresIn: 600 }))).toEqual([
+			"session: Edit gives a link of 300 s at most",
+		]);
+		expect(lost(link({}), link({ expiresIn: 3600 }))).toEqual([
+			"session: Edit gives a link of 900 s at most",
+		]);
+		expect(lost(link({ expiresIn: 300 }), link({}))).toHaveLength(1);
+		expect(lost(link({ expiresIn: 600 }), link({ expiresIn: 300 }))).toEqual(
+			[],
+		);
+		expect(lost(link({}), link({ expiresIn: 900 }))).toEqual([]);
+	});
+
+	for (const generic of ["login", "refresh", "emailLinkFinish"]) {
+		test(`a token of ${generic} that lives longer is a loss (#468)`, () => {
+			const token = (expiresIn: number, refresh?: number) =>
+				standard(generic, {
+					token: {
+						secret: { env: "JWT_SECRET" },
+						expiresIn,
+						...(refresh === undefined
+							? {}
+							: { refresh: { expiresIn: refresh } }),
+					},
+				});
+			expect(lost(token(900, 60), token(901, 61))).toEqual([
+				"session: Edit gives a token of 900 s at most",
+				"session: Edit gives a refresh token of 60 s at most",
+			]);
+			expect(lost(token(900, 60), token(600, 30))).toEqual([]);
+			expect(lost(token(900, 60), token(900))).toEqual([]);
+		});
+	}
+
 	const HARMLESS: [what: string, before: unknown[], after: unknown[]][] = [
 		[
 			"cases in another order",
