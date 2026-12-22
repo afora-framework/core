@@ -39,8 +39,11 @@ export const tools: readonly ToolDefinition[] = [
 	aforaDocsTool,
 ].map((tool) => (tool.readOnly ? tool : takingTurns(tool)));
 
-/** The tools of a server started with `probe`: one more, which runs the application. */
-export const toolsWithProbe: readonly ToolDefinition[] = [
-	...tools,
-	takingTurns(aforaProbeTool),
-];
+const withProbe = [...tools, takingTurns(aforaProbeTool)];
+
+/** The tools of a server: with `probe`, one more, which runs the application. */
+export const toolsOf = ({
+	probe,
+}: {
+	readonly probe?: boolean;
+} = {}): readonly ToolDefinition[] => (probe === true ? withProbe : tools);

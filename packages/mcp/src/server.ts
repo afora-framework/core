@@ -20,7 +20,7 @@ import { instructionsOf } from "./instructions";
 import { servePrompts } from "./prompts";
 import { openProject, type Project } from "./spec-file";
 import { renderResult } from "./text-result";
-import { tools as defaultTools, toolsWithProbe } from "./tools";
+import { toolsOf } from "./tools";
 
 export interface ServerOptions {
 	/** The project directory; every write stays inside it. The current directory by default. */
@@ -75,15 +75,9 @@ const RESOURCES = [
 	},
 ] as const;
 
-/**
- * An MCP server for the project: tools to read, edit, validate and generate
- * its afora.json, and resources with the schema, the catalog and a guide.
- * Connect it to any transport.
- */
-export async function createServer(
-	options: ServerOptions = {},
-): Promise<Server> {
-	const project: Project = await openProject(
+/** The project of `options`, opened: what `createServer` and `authoringTools` work on. */
+export function projectOf(options: ServerOptions): Promise<Project> {
+	return openProject(
 		options.project ?? process.cwd(),
 		options.app,
 		options.providers,
@@ -92,7 +86,18 @@ export async function createServer(
 		options.services,
 		options.discover ?? true,
 	);
-	const tools = options.probe === true ? toolsWithProbe : defaultTools;
+}
+
+/**
+ * An MCP server for the project: tools to read, edit, validate and generate
+ * its afora.json, and resources with the schema, the catalog and a guide.
+ * Connect it to any transport.
+ */
+export async function createServer(
+	options: ServerOptions = {},
+): Promise<Server> {
+	const project = await projectOf(options);
+	const tools = toolsOf(options);
 	const server = new Server(
 		{ name: "afora", version: "0.0.1" },
 		{

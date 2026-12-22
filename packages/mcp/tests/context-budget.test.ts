@@ -8,7 +8,7 @@ import {
 	measureContext,
 	SAMPLE_PROJECT,
 } from "../scripts/context-budget";
-import { tools, toolsWithProbe } from "../src/tools";
+import { toolsOf } from "../src/tools";
 
 /**
  * The most each item may cost, in estimated tokens (characters / 4), as
@@ -143,6 +143,8 @@ const limitOf = (item: ContextItem): number | undefined =>
 			: BUDGET.instructions;
 
 test("afora_probe costs a client nothing until the server is started with it (#468)", () => {
+	const tools = toolsOf();
+	const toolsWithProbe = toolsOf({ probe: true });
 	const listed = (all: readonly { readonly name: string }[]) =>
 		all.map(({ name }) => name);
 	expect(listed(tools)).not.toContain("afora_probe");
