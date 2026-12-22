@@ -88,7 +88,8 @@ const BUDGET = {
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
 		// Raised from 6_640 with the action `patch` (#608).
 		// Raised with the two exceptions of a view (#354).
-		"afora://catalog": 6_690,
+		// Raised with the plugin and the two use cases of the API keys (#642).
+		"afora://catalog": 6_920,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -128,7 +129,8 @@ const BUDGET = {
 	// Raised from 11_088 with the kind `sequence` (#353).
 	// Raised from 11_150 with the email link in the catalog (#560).
 	// Raised with the two exceptions of a view (#354).
-	firstCall: 11_640,
+	// Raised with the plugin and the two use cases of the API keys (#642).
+	firstCall: 11_885,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -289,12 +291,14 @@ const SAMPLE_BUDGET = {
 		// Raised from 705: `errors` beside each, and how to get the whole (#466).
 		// Raised from 745 with the names of the email link (#560).
 		// Raised from 820 with UseCaseLimitReached (#272).
-		afora_catalog: 825,
+		// Raised with the plugin and the two use cases of the API keys (#642).
+		afora_catalog: 875,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		// Raised from 7_130 with the action `patch` (#608).
 		// Raised with the two exceptions of a view (#354).
-		'afora_catalog {"section":"all"}': 7_180,
+		// Raised with the plugin and the two use cases of the API keys (#642).
+		'afora_catalog {"section":"all"}': 7_415,
 		'afora_catalog {"section":"index"}': 260,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -328,7 +332,8 @@ const SAMPLE_BUDGET = {
 	// Raised from 5_716 with the guide of #371, merged.
 	// Raised from 5_720 with the kind `sequence` (#353).
 	// Raised from 5_730 with the names of the email link (#560).
-	leanCallWithCatalog: 5_805,
+	// Raised with the plugin and the two use cases of the API keys (#642).
+	leanCallWithCatalog: 5_840,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

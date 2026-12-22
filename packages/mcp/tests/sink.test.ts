@@ -205,6 +205,14 @@ describe("mcpTools sink", () => {
 			mcpTools({ name: "a", version: "1", extra: 1 } as never),
 		).toThrow();
 		expect(() => build({ include: ["Nope.x"] })).toThrow();
+		// So is auth.apiKey: apiKeysOf gives an authenticator (#642).
+		expect(() =>
+			mcpTools({
+				name: "a",
+				version: "1",
+				auth: { apiKey: { repository: "Keys" } },
+			} as never),
+		).toThrow("apiKeysOf");
 		// auth.check of the HTTP sinks is refused, never ignored (#193).
 		expect(() =>
 			mcpTools({

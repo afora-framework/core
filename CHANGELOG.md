@@ -18,7 +18,7 @@
 - **A deadlock on Postgres is a `RepositoryDeadlock`,** where it was an `UnexpectedError`: `catch` and `retry` of a step name it. One that named `UnexpectedError` for it names the new exception instead (#606).
 - **A `switch` over the operations of a provider has one more case.** `ProviderOperation`, which `wrapProvider` gives its interceptor, gains `"patch"`. Only a wrapped provider that has `patch` is called with it (#608).
 - **`strictSteps` refuses a `run` whose function has a parameter after the `args` that cannot take `{ context, dependencies }`,** which it gets there: with one arg, the `loud` of `(title: string, loud = false) => ...` was that object, and nothing said so. The type check of such a step, of the code generated from an `afora.json` too, now fails. Give the arg or wrap the function. What the function receives does not change (#610).
-- **`check`, `generate` and the MCP server refuse an `afora.json` whose steps do not fit their types.** A path the result of a step lacks is `unknown_key`, and a value of another type, or one that may be missing, is `type_mismatch`. The generated code of such a spec already failed its type check, so one that is generated and compiles does not change (#295).
+- **`check`, `generate` and the MCP server refuse an `afora.json` whose steps do not fit their types.** A path the result of a step lacks is `unknown_key`, a value of another type, or one that may be missing, is `type_mismatch`, and a `change` of a key that is not in the `change` list of its entity is `invalid_change_key`. The generated code of such a spec already failed its type check, or, for that `change` and for a list or an object in the place of another value, it compiled and the step failed on every call: a spec whose steps work does not change (#295).
 - **The `path` of an issue about a reference in a step is that of the reference:** `steps.0.args.1` or `steps.2.return.user`, where it ended at `args` or `return` (#295).
 
 ### Steps
@@ -72,6 +72,12 @@
 - **A 429 of afora has `code` and `retryAfter` in its problem,** in HTTP, MCP tools and WebSocket. The OpenAPI document lists the answer and its header, and `clientOf` gives both in the `details` of the exception (#272).
 - `UseCaseLimitReached` is a new export of `@afora/core`, so a declaration of an `afora.json` or of a contract can no longer have that name (#272).
 - `ctx.<property>(options)` now goes through the property's own `with`, so what a property takes beyond the common options applies there too: `ctx.url({ protocols })` was ignored before. In TypeScript, write `ctx.url.with({ hosts: "public" })`, since the type of the call does not list the options of `Url` (#275).
+
+### API keys
+
+- **`apiKeyCreate` and `apiKeyRevoke`** are standard use cases, experimental, over an entity with the record plugin `apiKey`. The first answers `{ item, key }` once and stores a digest: a caller gives a key only scopes they hold, in the tenant of the call when the repository has a `scope`. `prefix`, `scopes` and `maxLife` are its options. See [API keys](docs/auth.md#api-keys) (#642).
+- **`auth.apiKey: { repository, header?, tenant? }`** of the HTTP sinks takes those keys, alone or beside `auth.jwt`, which is now optional in `auth`. The caller is `apiKey:<id>`, with the scopes of the key, in its tenant when it has one. A key that is unknown, revoked or expired is a 401 on the next request. Code that reads `options.auth.jwt` of `HttpOptions` may need a check (#642).
+- `apiKeysOf({ repository, tenant? })` reads the keys in the other sinks, with `verify` and `authenticator`, as `jwtOf` has (#642).
 
 ### Also new
 
