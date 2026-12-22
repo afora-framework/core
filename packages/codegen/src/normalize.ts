@@ -7,6 +7,7 @@ import { canonicalEntitySchema } from "./entity-schema";
 import { flagOf } from "./graph";
 import { canonicalIdempotency } from "./idempotency";
 import { canonicalJobs } from "./jobs";
+import { canonicalLimits } from "./limits";
 import { type Field, parseField } from "./model";
 import { everyStepOf, withLists } from "./nested-steps";
 import { canonicalSchedules } from "./schedules";
@@ -386,7 +387,7 @@ function canonicalGenericOptions(options: Json): Json {
 }
 
 /**
- * The `route`, `access` and `idempotent` of a use case as `useCaseOf` keeps them: the
+ * The `route`, `access`, `idempotent` and `limits` of a use case as `useCaseOf` keeps them: the
  * method and the header names in lower case, the keys in one order, and no
  * `public: false` nor `idempotent: false`.
  */
@@ -433,6 +434,7 @@ function canonicalRouting(value: Json): Json {
 	if (value.idempotent !== undefined && value.idempotent !== false) {
 		out.idempotent = value.idempotent;
 	}
+	if (value.limits !== undefined) out.limits = canonicalLimits(value.limits);
 	if (value.versioned !== undefined && value.versioned !== false) {
 		out.versioned = value.versioned;
 	}

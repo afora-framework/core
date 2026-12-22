@@ -455,7 +455,8 @@ interface RequestTrace {
  *   that status, when the route declares it (its status or one of its
  *   `statuses`); any other is an `UndeclaredStatus`, a masked 500.
  *   Errors are `application/problem+json`, with the status of `statusOf`
- *   (the output `statuses` first). `requestId` puts the request id on every
+ *   (the output `statuses` first), and `Retry-After` when a limit was
+ *   reached. `requestId` puts the request id on every
  *   result, `notFound` and `failure` included.
  * - `docs.path` serves the `openapi` document of the same operations, and
  *   `contracts.path` their contracts (`contractsDocumentOf`).
@@ -521,12 +522,20 @@ export function compileRoutes(
 		body: unknown,
 		status: number,
 		request: Pick<HttpRequest, "header"> | undefined,
-	): HttpResult => ({
-		status,
-		headers: headersOf(problemHeaders, request),
-		cookies: NO_COOKIES,
-		body: JSON.stringify(body),
-	});
+	): HttpResult => {
+		const { retryAfter } = body as { readonly retryAfter?: number };
+		return {
+			status,
+			headers: headersOf(
+				retryAfter === undefined
+					? problemHeaders
+					: { ...problemHeaders, "retry-after": String(retryAfter) },
+				request,
+			),
+			cookies: NO_COOKIES,
+			body: JSON.stringify(body),
+		};
+	};
 	const fail = (
 		error: unknown,
 		operation: OperationDescriptor | undefined,

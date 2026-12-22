@@ -20,6 +20,7 @@ interface UseCaseFacts {
 	readonly route?: Json;
 	readonly access?: Json;
 	readonly idempotent?: true;
+	readonly limits?: readonly unknown[];
 	readonly input?: readonly string[];
 	readonly ids?: UseCaseIds;
 	/** Hand-written, depends on no repository, use case or service, and on an environment. */
@@ -165,6 +166,7 @@ export interface ProjectView {
 		readonly route?: Json;
 		readonly access?: Json;
 		readonly idempotent?: true;
+		readonly limits?: readonly unknown[];
 	}[];
 	readonly outputs: readonly {
 		readonly name: string;
@@ -386,6 +388,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				...(known?.route ? { route: known.route } : {}),
 				...(known?.access ? { access: known.access } : {}),
 				...(known?.idempotent ? { idempotent: true as const } : {}),
+				...(known?.limits ? { limits: known.limits } : {}),
 			});
 		}
 	}
@@ -583,6 +586,7 @@ export function projectViewOfSpec(
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
+			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
 			...(fields ? { input: fields } : {}),
 			ids: useCaseIdsOf(spec, name),
 		};
@@ -606,6 +610,9 @@ export function projectViewOfSpec(
 						...(isObject(useCase.access) ? { access: useCase.access } : {}),
 						...(useCase.idempotent === true
 							? { idempotent: true as const }
+							: {}),
+						...(Array.isArray(useCase.limits)
+							? { limits: useCase.limits }
 							: {}),
 						ids: useCaseIdsOf(spec, useCase),
 					};
@@ -826,6 +833,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			...(isObject(value.route) ? { route: value.route } : {}),
 			...(isObject(value.access) ? { access: value.access } : {}),
 			...(value.idempotent === true ? { idempotent: true as const } : {}),
+			...(Array.isArray(value.limits) ? { limits: value.limits } : {}),
 			...(isObject(value.input) ? { input: Object.keys(value.input) } : {}),
 			ids: describedUseCaseIdsOf(source, value),
 		};
@@ -1021,6 +1029,7 @@ export function projectDifferences(
 			"route",
 			"access",
 			"idempotent",
+			"limits",
 		] as const) {
 			if (canonical(inApp[key]) !== canonical(inFile[key])) {
 				differences.push(

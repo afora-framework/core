@@ -516,6 +516,7 @@ export {
 	UseCaseEntityConflict,
 	UseCaseEntityNotFound,
 	UseCaseInvalidCredentials,
+	UseCaseLimitReached,
 	UseCaseUnavailable,
 } from "./core/use-case/exceptions";
 export { isUseCasePlugin, useCasePluginOf } from "./core/use-case/plugin";
