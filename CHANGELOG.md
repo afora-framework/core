@@ -12,6 +12,7 @@
 - `$now` is the time of the call: one ISO text in UTC for all its steps, those of an `each` included, from the clock of the application or of `withRuntime`. Experimental. See [Computed values](docs/use-cases.md#computed-values) (#609).
 - A value of a step takes an expression inside `expr`: `{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } }`. `strictSteps` types what it gives. Experimental (#609).
 - The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).
+- The step `increment` adds to number keys of a stored entity in one atomic write: `{ increment: "counters", id: "$counterId", by: { used: 1 }, create: { metric: "$input.metric" }, as: "counter" }`. Concurrent calls lose nothing, `create` makes the entity when the id holds none, and `as` binds it as stored. Experimental. See [Counters](docs/use-cases.md#counters) (#605).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

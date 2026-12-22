@@ -60,12 +60,15 @@ function leavesOf(value: unknown, path = ""): [path: string, leaf: unknown][] {
 /** The keys of a step that hold values, not steps. */
 const VALUES: ReadonlySet<string> = new Set([
 	"args",
+	"by",
 	"cases",
 	"catch",
 	"collect",
+	"create",
 	"details",
 	"each",
 	"ensure",
+	"id",
 	"input",
 	"other",
 	"params",
@@ -261,6 +264,7 @@ function stepLines(
 				["enqueue", step.input],
 				["run", step.args],
 				["build", step.values],
+				["increment", { id: step.id, by: step.by, create: step.create }],
 			] as const) {
 				if (step[verb] === undefined) continue;
 				for (const [path, leaf] of caller(value)) {
@@ -396,6 +400,7 @@ const CATCHING = [
 	"update",
 	"delete",
 	"restore",
+	"increment",
 	"call",
 	"run",
 ] as const;
@@ -419,7 +424,12 @@ function caughtIn(name: string, { implementation }: Json): [string, Caught][] {
 	const steps = isObject(implementation) ? implementation.steps : [];
 	visit(Array.isArray(steps) ? steps : []);
 	return CATCHING.map((kind) => {
-		const some = all.filter((step) => step[kind] !== undefined);
+		const some = all.filter(
+			(step) =>
+				step[kind] !== undefined &&
+				// An increment says what to create.
+				(kind !== "create" || step.increment === undefined),
+		);
 		return [
 			`${name} ${kind}s`,
 			{

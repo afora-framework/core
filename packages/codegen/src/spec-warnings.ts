@@ -8,7 +8,7 @@ import { genericUseCase } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { comparedReadOf } from "./expression";
 import { loginsWithoutRefresh } from "./generic-token";
-import { everyStepOf, listsOf } from "./nested-steps";
+import { everyStepOf, isStepOf, listsOf } from "./nested-steps";
 import { unreadableTokenChecks } from "./output";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
@@ -39,7 +39,13 @@ const CHECK_KINDS: ReadonlySet<string> = new Set(
 const OWNER_KINDS: ReadonlySet<string> = new Set(["equals", "notEquals"]);
 
 /** The steps that write through a repository. */
-const WRITE_STEPS = ["create", "update", "delete", "restore"] as const;
+const WRITE_STEPS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+] as const;
 
 /** The roots of the references in `value` (`$sold.total` gives `sold`). */
 function rootsOf(value: unknown, roots: Set<string> = new Set()): Set<string> {
@@ -211,7 +217,7 @@ function effectsOfSteps(
 				check ??= comparedReadOf(step.ensure, isRead);
 				continue;
 			}
-			const write = WRITE_STEPS.find((kind) => Object.hasOwn(step, kind));
+			const write = WRITE_STEPS.find((kind) => isStepOf(step, kind));
 			if (write !== undefined) {
 				wrote(write);
 				continue;

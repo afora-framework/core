@@ -762,8 +762,9 @@ class Probe {
 
 	/** The entity an operation creates. */
 	#makes(operation: Operation): string | undefined {
-		for (const { create } of operation.steps) {
-			if (typeof create === "string") return this.#entityOf(operation, create);
+		for (const { create, increment } of operation.steps) {
+			if (typeof create === "string" && increment === undefined)
+				return this.#entityOf(operation, create);
 		}
 		return undefined;
 	}

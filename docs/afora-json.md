@@ -89,7 +89,7 @@ Over the specs recorded in the [agent-built evaluation](../examples/agent-built/
 
 An entity takes `"versioned": true`, generated as `entityOf(..., { versioned: true })` and extracted back from `describe()`: it gets a `version` identity key, so its fields cannot declare `version` (`identity_key`) nor its `change` name it (`change_identity`), and `update` throws `RepositoryConcurrencyConflict` (409) on a stale write (see [Repositories](repositories.md)). A record does not take it (`unknown_key`).
 
-A repository lists `"increment"` among its actions for atomic counters; the entity needs a number key (a Std `integer` or `number` property, not a list) in its `change` (`increment_needs_number` otherwise). It is called by code written by hand: a `find` step cannot call it (`write_in_find`), and there is no step for it.
+A repository lists `"increment"` among its actions for atomic counters; the entity needs a number key (a Std `integer` or `number` property, not a list) in its `change` (`increment_needs_number` otherwise). The step [`increment`](use-cases.md#counters) calls it, and so does code written by hand; a `find` step cannot (`write_in_find`).
 
 ```json
 {
@@ -798,6 +798,17 @@ A value takes an expression inside `expr`, and `$now` is the time of the call (e
 ```
 
 `now` is a reserved name: a step that binds it, with `as` or as the `item` of an `each`, is an `invalid_step_name`.
+
+`increment` (experimental) adds to number keys of a stored entity in one atomic write, and creates it from `create` when the id holds none ([Counters](use-cases.md#counters)):
+
+```json
+[
+	{ "increment": "counters", "id": "$input.counterId", "by": { "used": 1 }, "create": { "metric": "$input.metric" }, "as": "counter" },
+	{ "ensure": "atMost", "value": "$counter.used", "other": "$plan.limit", "error": "QuotaSpent" }
+]
+```
+
+`check` reports a repository without the action (`unknown_action`) and a key of `by` that is not a number in the `change` list of the entity (`invalid_change_key`). When the repository leaves `actions` out, the step gives it `increment`.
 
 A step can also have a condition, and a list can be chosen by a value (experimental): `when` skips the step unless its expression is `true`, a `return` with `when` ends the use case early, and `cases` runs one of its lists:
 

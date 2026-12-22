@@ -296,6 +296,37 @@ describe("guarantees", () => {
 		]);
 	});
 
+	test("an increment tells what it takes of the caller, and is no create (#605)", () => {
+		const { added } = guaranteesOf(undefined, {
+			spec: {
+				version: 1,
+				exceptions: { Full: { layer: "use-case", status: 409 } },
+				useCases: {
+					Buy: {
+						implementation: {
+							steps: [
+								{
+									increment: "seats",
+									id: "$context.userId",
+									by: { used: 1 },
+									create: { tags: ["$context.team"] },
+									catch: { RepositoryUniqueViolation: "Full" },
+								},
+							],
+						},
+					},
+				},
+			} as unknown as Spec,
+			extended: {},
+		});
+		expect(added).toEqual([
+			"409: Full",
+			"409: Buy catches RepositoryUniqueViolation, Full",
+			"owner: Buy increments seats with id = $context.userId",
+			"owner: Buy increments seats with create.tags.0 = $context.team",
+		]);
+	});
+
 	/** What a spec of one use case loses when `before` becomes `after`. */
 	const lost = (before: object, after: object, more: object = {}) => {
 		const of = (useCase: object) => ({

@@ -1185,6 +1185,18 @@ function isNumericField(field: BlueprintField | undefined): boolean {
 	return type === "number" || type === "integer";
 }
 
+/** Whether `increment` takes `key` of `entity`: a number in its `change` list. */
+export function isIncrementKey(
+	entity: AnyRepositoryEntity,
+	key: string,
+): boolean {
+	const { change } = entity.options as { readonly change: readonly string[] };
+	const properties = entity.blueprint.properties as Readonly<
+		Record<string, BlueprintField | undefined>
+	>;
+	return change.includes(key) && isNumericField(properties[key]);
+}
+
 /**
  * `deltas`, checked: each key is a number in the `change` list of the
  * entity, each value a finite number. Throws `InvalidRepositoryIncrement`
@@ -1205,12 +1217,6 @@ function deltasOf(
 		const message = "Expected an object of the numbers to add, by key.";
 		fail(message, [{ code: "invalid_type", path: [], message, source }]);
 	}
-	const { change } = context.entity.options as {
-		readonly change: readonly string[];
-	};
-	const properties = context.entity.blueprint.properties as Readonly<
-		Record<string, BlueprintField | undefined>
-	>;
 	const issues: Issue[] = [];
 	for (const [key, value] of Object.entries(deltas as object)) {
 		if (key === context.scope?.key) {
@@ -1220,7 +1226,7 @@ function deltasOf(
 				message: `"${key}" holds the tenant of ${recordNameOf(context.entity)} and never changes.`,
 				source,
 			});
-		} else if (!change.includes(key) || !isNumericField(properties[key])) {
+		} else if (!isIncrementKey(context.entity, key)) {
 			issues.push({
 				code: "undeclared_key",
 				path: [key],

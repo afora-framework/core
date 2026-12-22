@@ -160,7 +160,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | Code                   | When                                                                                                                             |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `invalid_args`         | The `args` of a `run` step are not as many as the `params` it declares.                                                          |
-| `invalid_change_key`   | A `change` step names a key that is not a change key of the record or entity it changes.                                         |
+| `invalid_change_key`   | A `change` step names a key that is not a change key of the record or entity it changes, or the `by` of an `increment` one that is not a number in the `change` list of the entity.                                         |
 | `invalid_class`        | A `build` step does not name a declared record or entity.                                                                        |
 | `invalid_import`       | An `import` is not `{ "import": "./file.ts#name" }` (module, `#`, exported name), for example the `fn` of a `run` step, an event handler, a service, a publisher or a schema upgrade. |
 | `invalid_reference`    | A string starting with `$` is not a valid reference, `$context` is used by a use case with no context, or the root is reserved.  |

@@ -745,3 +745,150 @@ describe("computed values in afora.json", () => {
 		).toEqual(["read_then_write_without_transaction"]);
 	});
 });
+
+describe("increment in afora.json", () => {
+	/** A quota over `steps`: a counter of each metric, and entries. */
+	const quota = (steps: readonly unknown[], counters: object = {}): Spec => ({
+		version: 1,
+		name: "quota",
+		output: { dir: "src/domain" },
+		provider: "inMemory",
+		entities: {
+			Counter: {
+				fields: { metric: "text", used: "integer", cost: "number" },
+				change: ["used", "cost", "metric"],
+			},
+			Entry: { fields: { title: "text" } },
+		},
+		repositories: {
+			Counters: { entity: "Counter", ...counters },
+			Entries: { entity: "Entry", actions: ["findMany"] },
+		},
+		exceptions: { QuotaSpent: { layer: "use-case", message: "Spent." } },
+		useCases: {
+			Publish: {
+				input: { fields: { id: "string", metric: "text", n: "integer?" } },
+				response: { fields: { used: "integer" } },
+				dependencies: { counters: "Counters", entries: "Entries" },
+				errors: ["QuotaSpent"],
+				implementation: { steps: steps as StepSpec[] },
+			},
+		},
+		commands: { Quota: { useCases: { publish: "Publish" } } },
+	});
+	const add = {
+		increment: "counters",
+		id: "$input.id",
+		by: { used: { expr: { coalesce: ["$input.n", 1] } }, cost: 0.5 },
+		create: { metric: "$input.metric" },
+		as: "counter",
+	};
+	const flow = [
+		add,
+		{
+			ensure: "atMost",
+			value: "$counter.used",
+			other: 3,
+			error: "QuotaSpent",
+		},
+		{ return: { used: "$counter.used" } },
+	];
+	const issues = (steps: readonly unknown[], counters: object = {}) =>
+		validateSpec(quota(steps, counters)).map(
+			({ code, path }) => `${code}@${path.join("/")}`,
+		);
+	const at = (path: string) => `useCases/Publish/implementation/steps/${path}`;
+
+	test("it is generated, type-checked, run and extracted back, its action derived (#605)", async () => {
+		const spec = quota(flow);
+		expect(validateSpec(spec)).toEqual([]);
+		expect(Value.Check(specSchema, spec)).toBe(true);
+		expect(normalizeSpec(spec).repositories?.Counters?.actions).toEqual([
+			"increment",
+		]);
+		const dir = await makeProject(generate(spec), {});
+		projects.push(dir);
+		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
+		expect(tsc.output).toBe("");
+		const { App } = await import(join(dir, "src/domain/index.ts"));
+		expect(normalizeSpec(extractSpec(App))).toEqual(normalizeSpec(spec));
+		const publish = (input: object = {}) =>
+			App.useCases.Publish.run({
+				id: "0192f0c1-0000-7000-8000-000000000001",
+				metric: "builds",
+				...input,
+			});
+		await Promise.all([publish(), publish()]);
+		expect((await publish()).used).toBe(3);
+		const spent = await publish().catch((error: Error) => error);
+		expect(spent.name).toBe("QuotaSpent");
+	}, 120_000);
+
+	test("what is wrong in one is reported where it is (#605)", () => {
+		const wrong = (step: object, counters?: object) =>
+			issues([{ ...add, ...step }, ...flow.slice(1)], counters);
+		expect(wrong({}, { actions: ["findById"] })).toEqual([
+			`unknown_action@${at("0/increment")}`,
+		]);
+		expect(wrong({ by: { metric: 1, nope: 1 } })).toEqual([
+			`invalid_change_key@${at("0/by/metric")}`,
+			`invalid_change_key@${at("0/by/nope")}`,
+		]);
+		expect(wrong({ by: { used: "1" } })).toEqual([
+			`invalid_step@${at("0/by/used")}`,
+		]);
+		expect(wrong({ by: {} })).toEqual([`invalid_step@${at("0/by")}`]);
+		expect(wrong({ create: "counters" })).toEqual([
+			`invalid_step@${at("0/create")}`,
+		]);
+		expect(wrong({ create: { metric: "$input.metrc" } })).toEqual([
+			`unknown_key@${at("0/create")}`,
+		]);
+		expect(wrong({ increment: "nope" }, { actions: ["increment"] })).toEqual([
+			`unknown_dependency@${at("0/increment")}`,
+		]);
+	});
+
+	test("it is a write: no retry after it in a transaction, and a check of what was read before it (#605)", () => {
+		const retry = { times: 1, when: ["RepositoryUniqueViolation"] };
+		const inTransaction = (steps: readonly unknown[]) => {
+			const spec = quota(steps);
+			return validateSpec({
+				...spec,
+				commands: {
+					Quota: { useCases: { publish: "Publish" }, transaction: true },
+				},
+			}).map(({ code }) => code);
+		};
+		const read = [
+			{ find: "counters.findById", args: ["$input.id"], as: "before" },
+			{
+				ensure: "atMost",
+				value: "$before.used",
+				other: 3,
+				error: "QuotaSpent",
+			},
+		];
+		expect(inTransaction([{ ...add, retry }, ...flow.slice(1)])).toEqual([]);
+		expect(
+			inTransaction([
+				add,
+				{ find: "entries.findMany", retry },
+				...flow.slice(1),
+			]),
+		).toEqual(["retry_after_write"]);
+		const warned = (steps: readonly unknown[]) =>
+			specWarnings(quota(steps)).map(({ code }) => code);
+		expect(warned([...read, ...flow])).toEqual([
+			"read_then_write_without_transaction",
+		]);
+		// What the increment gave is no longer a read another call can outrun.
+		expect(
+			warned([
+				...flow.slice(0, 2),
+				{ increment: "counters", id: "$input.id", by: { used: 1 } },
+				flow[2],
+			]),
+		).toEqual([]);
+	});
+});
