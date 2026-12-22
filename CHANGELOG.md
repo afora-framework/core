@@ -34,6 +34,9 @@
 - `Subscription` has `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference`, all optional (#559).
 - The optional capability `findSubscription(id)` reads a subscription as the gateway holds it now, so that a copy is right even when events arrive twice or out of order (#559). See [Keeping a copy of a subscription](docs/payments.md#keeping-a-copy-of-a-subscription).
 - `memoryGateway().raise(type, id, change?)` moves a subscription and gives its event, to test a renewal and the days of grace with no network. `paymentGatewayContract` covers the new events and capability for a gateway that declares `findSubscription` (#559).
+### Tables of a new database
+
+- `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). The `applied` of a `MigrationJournal` is also given the `context` of the repository; one that takes two arguments works as before. See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).
 
 ## 27.2.0-beta.2 — 2026-12-21
 
