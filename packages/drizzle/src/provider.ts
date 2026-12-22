@@ -28,6 +28,7 @@ import {
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { driverFailure, shielded } from "./driver-error";
+import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
 import { journalOf, migrateOf } from "./migrate";
 
 /** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
@@ -74,6 +75,8 @@ export interface Settings {
 	readonly tables: DrizzleProviderOptions["tables"];
 	readonly schemaVersionColumn: string;
 	readonly mappings: WeakMap<object, Mapping>;
+	/** How the JSON columns of Postgres are read. */
+	readonly json: JsonReader;
 }
 
 /** The default column of the schema version. */
@@ -145,6 +148,8 @@ interface Mapping {
 	/** The data key of the schema version, mapped to its column when the table has one. */
 	readonly schemaKey: string;
 	readonly postgres: boolean;
+	/** What a read selects, by data key. */
+	readonly selection: Readonly<Record<string, Column | SQL>>;
 }
 
 /**
@@ -209,6 +214,12 @@ function mappingOf(settings: Settings, context: RepositoryContext): Mapping {
 		schemaKey,
 		postgres: Object.values(declared).some((column) =>
 			column.columnType.startsWith("Pg"),
+		),
+		selection: Object.fromEntries(
+			Object.entries(columns).map(([key, column]) => [
+				key,
+				readOf(column, settings.json),
+			]),
 		),
 	};
 	settings.mappings.set(table, mapping);
@@ -461,7 +472,7 @@ function providerOver(
 		const limit = one ? Math.min(query.limit ?? 1, 1) : query.limit;
 		if (limit === 0) return [];
 		let builder = exec
-			.select(mapping.columns)
+			.select(mapping.selection)
 			.from(mapping.table)
 			.where(and(whereOf(mapping, context, query), keysetOf(mapping, query)))
 			.orderBy(...orderOf(mapping, query));
@@ -693,7 +704,7 @@ function providerOver(
 							.update(mapping.table)
 							.set(changes)
 							.where(and(eq(idColumn, id), alive, fresh))
-							.returning(mapping.columns),
+							.returning(mapping.selection),
 					)) as Record<string, unknown>[];
 					if (!updated) throw notFound(context, id);
 					return dataFromRow(updated);
@@ -712,7 +723,7 @@ function providerOver(
 									: replacingExpired(mapping, changes, fresh),
 							...(alive ? { setWhere: alive } : {}),
 						})
-						.returning(mapping.columns),
+						.returning(mapping.selection),
 				)) as Record<string, unknown>[];
 				// A soft-deleted row keeps its id, as an insert finds.
 				if (!stored) {
@@ -928,6 +939,7 @@ export function drizzleProvider(
 		tables,
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
 		mappings: new WeakMap(),
+		json: jsonReaderOf(db),
 	};
 	const alwaysAlive = () => true;
 	const provider = isSyncSqlite(db)

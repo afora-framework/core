@@ -5,6 +5,7 @@
 ### Fixed
 
 - `@afora/dynamodb`: `increment` no longer adds its deltas twice when the write of the index keys that follows conflicts with another transaction; the index write alone is repeated, and a failure left over is warned and repaired by `app.migrate` (#524).
+- **`@afora/drizzle` on Postgres reads a text in a JSON column as it was stored.** An `OwnerId` or a `ctx.json` that held `"7"` came back as the number 7, `"1e3"` as 1000, and `"true"` or `"null"` failed. A row that an `update` already stored as a number stays one: the README of the package says how to find them. Bun SQL was not affected. `providerContract` has a case for it.
 
 ## 27.1.0-rc.2 — 2026-12-22
 
