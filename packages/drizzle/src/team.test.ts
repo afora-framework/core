@@ -9,8 +9,9 @@ import {
 	outputOf,
 	repositoryOf,
 	StdUseCases,
+	serviceOf,
 } from "@afora/core";
-import { teamOf } from "@afora/core/experimental";
+import { Delivery, deliveriesOf, teamOf } from "@afora/core/experimental";
 import { PGlite } from "@electric-sql/pglite";
 import { SQL } from "bun";
 import { drizzle as drizzlePostgres } from "drizzle-orm/bun-sql";
@@ -32,8 +33,16 @@ class Space extends entityOf(
 	{ name: "Space" },
 ) {}
 class Person extends entityOf(
-	blueprintOf((ctx) => ({ email: ctx.email })),
-	{ name: "Person", unique: ["email"] },
+	blueprintOf((ctx) => ({ email: ctx.email, proven: ctx.optional.email })),
+	{ name: "Person", unique: ["email"], sensitive: ["proven"] },
+) {}
+class Invitation extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "Invitation",
+		versioned: true,
+		plugins: (ctx) => [ctx.teamInvitation],
+	},
 ) {}
 class Member extends entityOf(
 	blueprintOf(() => ({})),
@@ -66,6 +75,16 @@ const Keys = repositoryOf({
 	scope: { key: "spaceId", context: "spaceId" },
 });
 const AllKeys = repositoryOf({ entity: SpaceKey, actions: ["findMany"] });
+const Invitations = repositoryOf({
+	entity: Invitation,
+	actions: ["findById", "findMany", "create", "update", "delete"],
+});
+const TeamInvitations = repositoryOf({
+	entity: Invitation,
+	actions: ["findById", "delete"],
+	scope: { key: "teamId", context: "spaceId" },
+});
+const Deliveries = deliveriesOf();
 const Crew = teamOf({
 	name: "Crew",
 	teams: Spaces,
@@ -76,6 +95,8 @@ const Crew = teamOf({
 	owner: "boss",
 	manage: "crew:manage",
 	keys: Keys,
+	invitations: Invitations,
+	verified: "proven",
 });
 const inCrew = {
 	team: Crew,
@@ -89,7 +110,18 @@ const Crews = commandOf({
 		role: ctx.teamRole(Spaces, inCrew),
 		remove: ctx.teamRemove(Spaces, inCrew),
 		key: ctx.apiKeyCreate(Keys, { ...inCrew, scopes: ["crew:manage"] }),
+		invite: ctx.teamInvite(Spaces, { ...inCrew, job: "sendInvite" }),
+		mine: ctx.teamInvitations(Spaces, inCrew),
+		join: ctx.teamJoin(Spaces, inCrew),
+		revoke: ctx.delete(TeamInvitations),
 	}),
+});
+const Mail = serviceOf<{ send(message: object): Promise<unknown> }>("mail");
+const SendInvite = StdUseCases.context.teamInviteSend(Spaces, {
+	name: "SendInvite",
+	team: Crew,
+	mail: Mail,
+	url: "https://app.example/join",
 });
 const Api = outputOf({ name: "Api", commands: [Crews] });
 const Lists = commandOf({
@@ -105,16 +137,34 @@ async function build(provider: Provider) {
 	const App = applicationOf({
 		name: "crew-store",
 		provider,
-		entities: { Space, Person, Member, SpaceKey },
-		repositories: { Spaces, People, Members, TeamMembers, Keys, AllKeys },
+		entities: { Space, Person, Member, SpaceKey, Invitation, Delivery },
+		repositories: {
+			Spaces,
+			People,
+			Members,
+			TeamMembers,
+			Keys,
+			AllKeys,
+			Invitations,
+			TeamInvitations,
+			Deliveries,
+		},
+		useCases: { SendInvite },
+		services: { mail: () => ({ send: async () => undefined }) },
+		delivery: { repository: Deliveries },
+		jobs: { sendInvite: { run: SendInvite } },
 		commands: { Crews, Lists },
 		outputs: { Api },
 	});
 	await App.migrate({ mode: "apply" });
 	const { repositories, commands } = App;
 	let people = 0;
-	const person = async () =>
-		(await repositories.People.create({ email: `p${people++}@x.dev` })).id;
+	const guest = async () => {
+		const email = `p${people++}@x.dev`;
+		const { id } = await repositories.People.create({ email, proven: email });
+		return { id, email };
+	};
+	const person = async () => (await guest()).id;
 	const found = async (boss: string) =>
 		(
 			await commands.Crews.run(
@@ -131,7 +181,21 @@ async function build(provider: Provider) {
 	return {
 		...repositories,
 		person,
+		guest,
 		found,
+		invite: (spaceId: string, userId: string, email: string) =>
+			commands.Crews.run(
+				"invite",
+				{ email, role: "reader" },
+				{ context: { spaceId, userId } },
+			).then(({ item }) => item.id),
+		send: () => App.deliveries.drain(),
+		mine: async (userId: string) =>
+			(await commands.Crews.run("mine", {}, { context: { userId } })).items,
+		join: (userId: string, id: string) =>
+			answer(commands.Crews.run("join", { id }, { context: { userId } })),
+		revoke: (spaceId: string, id: string) =>
+			answer(commands.Crews.run("revoke", { id }, { context: { spaceId } })),
 		give: (
 			spaceId: string,
 			userId: string,
@@ -292,6 +356,75 @@ const cases: Record<string, (store: Store) => Promise<void>> = {
 			}
 		}
 	},
+	"an invitation lets in one time, at once or revoked meanwhile": async (
+		store,
+	) => {
+		const { Members, person, guest, found, invite, join, mine, revoke } = store;
+		const boss = await person();
+		const space = await found(boss);
+		for (let round = 0; round < ROUNDS; round++) {
+			const { id, email } = await guest();
+			const invitation = await invite(space, boss, email);
+			expect((await mine(id)).map((item) => item.id)).toEqual([invitation]);
+			const work =
+				round % 2 === 0
+					? [join(id, invitation), join(id, invitation)]
+					: [join(id, invitation), revoke(space, invitation)];
+			const answers = await Promise.all(work);
+			expect(answers.filter((item) => item === "done")).toHaveLength(1);
+			expect(await mine(id)).toEqual([]);
+			expect(
+				await Members.count({ where: { teamId: space, memberId: id } }),
+			).toBe(answers[0] === "done" || round % 2 === 0 ? 1 : 0);
+		}
+	},
+	"an invitation is of a sender who is there when it is accepted": async (
+		store,
+	) => {
+		const { Members, Invitations, person, guest, found, invite } = store;
+		const boss = await person();
+		const space = await found(boss);
+		for (let round = 0; round < ROUNDS; round++) {
+			const sender = await person();
+			await Members.create({
+				teamId: space,
+				memberId: sender,
+				role: "manager",
+			});
+			const { id, email } = await guest();
+			const invitation = await invite(space, sender, email);
+			const late = await guest();
+			const [removed, joined, sent] = await Promise.all([
+				store.remove(space, boss, sender),
+				store.join(id, invitation),
+				invite(space, sender, late.email).then(
+					() => "done",
+					(error: Error) => error.name,
+				),
+			]);
+			expect(removed).toBe("done");
+			expect(["done", "UseCaseEntityNotFound"]).toContain(joined);
+			expect(["done", "Forbidden"]).toContain(sent);
+			expect(await Invitations.findMany()).toEqual([]);
+		}
+	},
+	"an email invited twice at once has one invitation, whose job may run meanwhile":
+		async ({ Invitations, person, guest, found, invite, send, join }) => {
+			const boss = await person();
+			const space = await found(boss);
+			for (let round = 0; round < ROUNDS; round++) {
+				const { id, email } = await guest();
+				await invite(space, boss, email);
+				await Promise.all([
+					invite(space, boss, email),
+					send(),
+					invite(space, boss, email),
+				]);
+				const [open, ...others] = await Invitations.findMany();
+				expect(others).toEqual([]);
+				expect(await join(id, open?.id as string)).toBe("done");
+			}
+		},
 };
 
 /** Accounts and tenants whose ids are texts of their own, some of which look like JSON. */
@@ -360,6 +493,11 @@ for (const [name, open] of Object.entries(stores)) {
 										dialect,
 										scope: "teamId",
 									}),
+									Invitation: drizzleTableOf(Invitation, {
+										dialect,
+										scope: "teamId",
+									}),
+									Delivery: drizzleTableOf(Delivery, { dialect }),
 									SpaceKey: drizzleTableOf(SpaceKey, {
 										dialect,
 										scope: "spaceId",

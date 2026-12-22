@@ -8,7 +8,7 @@
 import { repositoriesOfAuth } from "./api-key";
 import { catalog } from "./catalog";
 import { completeSpec } from "./complete";
-import { isEmailLink } from "./email-link";
+import { sendsLinks } from "./email-link";
 import {
 	fieldsOfDecl,
 	parentRepositoriesOf,
@@ -320,7 +320,7 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 					`services.${name}`,
 					`remotes.${name}`,
 				]),
-				...(isObject(own.options) && isEmailLink(own.generic)
+				...(isObject(own.options) && sendsLinks(own.generic)
 					? [
 							...strings(own.options.job).map(jobDependencyOf),
 							...strings(own.options.mail).map((name) => `services.${name}`),
@@ -402,6 +402,7 @@ function referencesOfNamed(key: NamedKey, value: unknown, spec: Json) {
 				...strings(value.members),
 				...strings(value.accounts),
 				...strings(value.keys),
+				...strings(value.invitations),
 			];
 		case "subscriptions":
 			return [

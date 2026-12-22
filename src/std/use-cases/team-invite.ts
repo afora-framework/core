@@ -273,7 +273,7 @@ export const teamInviteSend = useCasePluginOf<
 	TeamInviteSendMaker
 >("teamInviteSend", {
 	description:
-		"Makes the link of an invitation and sends it: the run of the job of teamInvite. Experimental.",
+		"Sends the link of an invitation: the run of the job of teamInvite. Experimental.",
 	requires: { actions: ["findById"] },
 	compile: (target, options) => {
 		checkOptions(target, options, [

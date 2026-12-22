@@ -138,6 +138,68 @@ const served = (change: (copy: Any) => void = () => {}): Any => {
 	return spec;
 };
 
+/** The keyed team, with invitations by a link and by a proven email. */
+const invited = (change: (copy: Any) => void = () => {}): Any => {
+	const spec = keyed();
+	Object.assign(spec.teams.Crew, {
+		invitations: "Invitations",
+		verified: "provenEmail",
+	});
+	spec.entities.Person.fields.provenEmail = "email?";
+	spec.entities.Person.sensitive = ["provenEmail"];
+	spec.entities.Invitation = {
+		fields: {},
+		versioned: true,
+		plugins: ["teamInvitation"],
+	};
+	spec.repositories.Workspaces.actions.push("findMany");
+	spec.repositories.Invitations = {
+		entity: "Invitation",
+		actions: ["findById", "findMany", "create", "update", "delete"],
+	};
+	spec.repositories.TeamInvitations = {
+		entity: "Invitation",
+		scope: { key: "teamId", context: "workspaceId" },
+		actions: ["findById", "delete"],
+	};
+	spec.services = { mail: { import: "./mail.ts#mail" } };
+	spec.delivery = {};
+	spec.jobs = { sendInvite: { run: "SendInvite" } };
+	const ofTeam = { repository: "Workspaces", access };
+	Object.assign(spec.useCases, {
+		Invite: {
+			...ofTeam,
+			generic: "teamInvite",
+			options: { team: "Crew", job: "sendInvite", expiresIn: 86_400 },
+			limits: [{ max: 20, per: "subject", window: { hours: 1 } }],
+		},
+		SendInvite: {
+			generic: "teamInviteSend",
+			repository: "Workspaces",
+			options: {
+				team: "Crew",
+				mail: "mail",
+				url: "https://app.example/join",
+			},
+		},
+		Mine: {
+			...ofTeam,
+			generic: "teamInvitations",
+			options: { team: "Crew", show: ["title"] },
+		},
+		Join: { ...ofTeam, generic: "teamJoin", options: { team: "Crew" } },
+		Revoke: { generic: "delete", repository: "TeamInvitations" },
+	});
+	Object.assign(spec.commands.Crews.useCases, {
+		invite: "Invite",
+		mine: "Mine",
+		join: "Join",
+		revoke: "Revoke",
+	});
+	change(spec);
+	return spec;
+};
+
 const edit = (change: (copy: Any) => void): Any => {
 	const copy = structuredClone(site);
 	change(copy);
@@ -524,6 +586,157 @@ describe("the keys of a team, and auth.team", () => {
 	});
 });
 
+describe("invitations", () => {
+	const crewAt = "teams.Crew";
+	const options = "invalid_generic_option@useCases";
+	test("the fixture is valid and fits the schema (#643)", () => {
+		expect(codes(invited())).toEqual([]);
+		expect(Value.Check(specSchema, invited())).toBe(true);
+	});
+
+	const table: [string, (copy: Any) => void, string | string[]][] = [
+		[
+			"no invitations",
+			(c) => {
+				delete c.teams.Crew.invitations;
+				delete c.teams.Crew.verified;
+			},
+			["Invite", "SendInvite", "Mine", "Join"].map(
+				(name) => `${options}.${name}.options.team`,
+			),
+		],
+		[
+			"invitations without the plugin",
+			(c) => delete c.entities.Invitation.plugins,
+			[
+				"unknown_scope_key@repositories.TeamInvitations.scope.key",
+				`invalid_team@${crewAt}.invitations`,
+			],
+		],
+		[
+			"invitations with a scope",
+			(c) =>
+				(c.repositories.Invitations.scope = {
+					key: "teamId",
+					context: "workspaceId",
+				}),
+			`invalid_team@${crewAt}.invitations`,
+		],
+		[
+			"invitations that are not versioned",
+			(c) => delete c.entities.Invitation.versioned,
+			`invalid_team@${crewAt}.invitations`,
+		],
+		[
+			"a proven email that an answer shows",
+			(c) => delete c.entities.Person.sensitive,
+			`invalid_team@${crewAt}.verified`,
+		],
+		[
+			"a list with no proven email",
+			(c) => delete c.teams.Crew.verified,
+			`${options}.Mine.options.team`,
+		],
+		[
+			"accounts that share an email",
+			(c) => delete c.entities.Person.unique,
+			[`${options}.Mine.options.team`, `${options}.Join.options.team`],
+		],
+		[
+			"a life past 30 days",
+			(c) => (c.useCases.Invite.options.expiresIn = 3_000_000),
+			`${options}.Invite.options.expiresIn`,
+		],
+		[
+			"a job that sends nothing",
+			(c) => (c.useCases.Invite.options.job = "nope"),
+			`${options}.Invite.options.job`,
+		],
+		[
+			"a page over http",
+			(c) => (c.useCases.SendInvite.options.url = "http://app.example/join"),
+			`${options}.SendInvite.options.url`,
+		],
+		[
+			"a service that is not there",
+			(c) => (c.useCases.SendInvite.options.mail = "post"),
+			`${options}.SendInvite.options.mail`,
+		],
+		[
+			"a key of the team that is sensitive",
+			(c) => (c.entities.Workspace.sensitive = ["title"]),
+			`${options}.Mine.options.show`,
+		],
+		[
+			"a link that a get accepts",
+			(c) => (c.useCases.Join.route = { method: "get", path: "/join" }),
+			`${options}.Join.options`,
+		],
+		[
+			"a scope in a team one is not in",
+			(c) =>
+				(c.useCases.Join.access = {
+					...access,
+					scopes: ["entries:read"],
+					tenant: { context: "workspaceId" },
+				}),
+			"invalid_access@useCases.Join.access.tenant",
+		],
+		[
+			"an invitation made by its input",
+			(c) => (c.useCases.Revoke.generic = "create"),
+			[
+				"generic_requires_action@useCases.Revoke.repository",
+				`${options}.Revoke.options`,
+			],
+		],
+		[
+			"one revoked in any team",
+			(c) => (c.useCases.Revoke.repository = "Invitations"),
+			`${options}.Revoke.options`,
+		],
+		[
+			"a proven email the caller gives",
+			(c) => (c.useCases.SignUp = { generic: "create", repository: "People" }),
+			`${options}.SignUp.options.omit`,
+		],
+	];
+	for (const [name, change, expected] of table) {
+		test(`refuses ${name} (#643)`, () => {
+			const found = codes(invited(change));
+			expect([...found].sort()).toEqual([expected].flat().sort());
+		});
+	}
+
+	test("an invitation with no limits is warned of (#643)", () => {
+		const warned = (spec: Any) => specWarnings(spec).map(({ code }) => code);
+		expect(warned(invited())).toEqual([]);
+		expect(warned(invited((c) => delete c.useCases.Invite.limits))).toEqual([
+			"team_invite_without_limits",
+		]);
+	});
+
+	test("the actions they need are derived (#643)", () => {
+		const { spec } = deriveSpec(
+			invited((c) => {
+				delete c.repositories.Workspaces.actions;
+				delete c.repositories.Invitations.actions;
+			}),
+		);
+		const { Workspaces, Invitations } = (spec as Any).repositories;
+		expect(Workspaces.actions).toContain("findMany");
+		expect(Invitations.actions).toEqual(
+			expect.arrayContaining([
+				"findById",
+				"findMany",
+				"create",
+				"update",
+				"delete",
+			]),
+		);
+	});
+});
+
 test("a hook dependency with a name of the use case's own is refused (#643)", () => {
 	for (const useCase of ["Open", "GiveRole", "Leave"]) {
 		for (const name of ["repository", "members", "accounts"]) {
@@ -587,9 +800,17 @@ test("the actions a team needs are derived, and the graph has the team (#643)", 
 });
 
 test("JSON -> generate -> compile -> run -> extract is equal (#643)", async () => {
-	const whole: Spec = keyed();
+	const whole: Spec = invited();
 	const files = generate(whole);
-	const dir = await makeProject(files, {});
+	const dir = await makeProject(files, {
+		"src/domain/mail.ts": `export const outbox: { text: string }[] = [];
+export const mail = () => ({
+	send: async (message: { text: string }) => {
+		outbox.push(message);
+	},
+});
+`,
+	});
 	projects.push(dir);
 	await Bun.write(
 		join(dir, "biome.json"),
@@ -656,8 +877,29 @@ test("JSON -> generate -> compile -> run -> extract is equal (#643)", async () =
 	expect(kept.isRevoked).toBe(true);
 	await expect(newKey()).rejects.toMatchObject({ name: "Forbidden" });
 
+	const owner = { workspaceId: item.id, userId: bia.id };
+	const { item: invitation } = await App.commands.Crews.run(
+		"invite",
+		{ email: "ana@example.com", role: "reader" },
+		{ context: owner },
+	);
+	await App.deliveries.drain();
+	const { outbox } = (await import(join(dir, "src/domain/mail.ts"))) as Any;
+	const [, token] = outbox[0].text.match(/#token=(\S+)/);
+	expect(token).toStartWith(invitation.id);
+	const joined = await App.commands.Crews.run(
+		"join",
+		{ token },
+		{ context: { userId: ana.id } },
+	);
+	expect(joined.item.role).toBe("reader");
+
 	const canonical = (spec: Spec) => compactSpec(normalizeSpec(spec));
-	expect(canonical(extractSpec(App))).toEqual(canonical(whole));
+	expect(
+		canonical(
+			extractSpec(App, { imports: { "services.mail": "./mail.ts#mail" } }),
+		),
+	).toEqual(canonical(whole));
 }, 180_000);
 
 test("a spec without teams keeps a module named teams of its own (#643)", () => {

@@ -208,7 +208,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_queue` | `queues` is not settings by name, or a `concurrency` is not a whole number of at least 1. |
 | `invalid_schedule` | A schedule is not `{ job, input? }` with either `every` or `cron`, its `every` is not from one minute to 365 days in whole seconds, or its `cron` cannot be read or never happens. |
 | `invalid_subscription` | A subscription is not `{ on, run, input?, context?, queue? }`, its `input` or `context` lacks a required key, or it takes from the event a sensitive value, or one it may lack for a required key. |
-| `invalid_team` | A team is not `{ teams, members, accounts, context, roles, owner, manage, keys? }`, a repository or the entity of its members or keys cannot keep its rules, the role that owns lacks a scope, or the entity has two teams. |
+| `invalid_team` | A team is not `{ teams, members, accounts, context, roles, owner, manage, keys?, invitations?, verified? }`, a repository or the entity of its members, invitations or keys cannot keep its rules, the role that owns lacks a scope, or the entity has two teams. |
 | `job_conflict` | Two jobs have one name, across the spec and those it extends. |
 | `invalid_use_cases`                   | `useCases` is missing or is not a non-empty object of operation name to use case name.                                    |
 | `job_conflict` | Two jobs have one name, across the spec and those it extends. |
@@ -329,6 +329,7 @@ A warning has the same shape as an issue and never makes a spec invalid: `valid`
 | `login_without_refresh_token` | A standard `login` has a `token` without `refresh`, while a `refresh` of the same entity exists: that login answers no refresh token, so there is nothing to exchange. Give both the same `token`, with `"refresh": { "expiresIn": 604800 }`. |
 | `auth_check_without_find_by_id` | The `auth.check` or `auth.apiKey` of a sink names a repository whose `actions` lack `findById`, or its `auth.team` one that lacks `findMany`, written, or derived in a spec this one extends, or one the spec does not declare, so the output fails when it is built (`InvalidOutputStage`). Right only when the hooks of the sink give the repository. |
 | `team_without_authentication` | The `auth.team` of a sink reads the role of who calls, and there is no `auth.jwt` to say who that is. Right only when the hooks of the sink give an authenticator. |
+| `team_invite_without_limits` | A `teamInvite` has no `limits`, so it sends an email for each call, to any address its caller names ([Teams](../teams.md#inviting)). |
 | `team_without_keys` | An output takes API keys (`auth.apiKey`) and reads the members of a team (`auth.team`) that has no `keys`, so the keys of a member who is removed go on working ([Teams](../teams.md#the-api-keys-of-a-team)). |
 | `tenant_from_header` | An operation reaches a repository with a `scope`, and a sink gives its context key from a header (`context.headers`) that the `access.context` of the use case does not replace and its `access.tenant` does not check, so whoever sends the request chooses the tenant. Right only behind a gateway that always sets the header. |
 

@@ -709,4 +709,84 @@ describe("a card, copied and served, does what its rule says (#465)", () => {
 		const leave = await call("POST", "/c/remove", { memberId: ana }, asAna, at);
 		expect(leave.status).toBe(409);
 	});
+
+	test("team-invitations: the link lets in the account of its email, once (#643)", async () => {
+		const sink = sinkOf(["C"]);
+		Object.assign(sink.outputs.Api.pipe[0]?.options as object, {
+			context: { headers: { workspaceId: "x-workspace" } },
+			auth: { jwt: { secret: { env: "JWT_SECRET" } } },
+		});
+		const over = [
+			...frag("team-members", "team-invitations"),
+			{
+				useCases: {
+					SignUp: {
+						generic: "register",
+						repository: "Users",
+						access: { public: true },
+					},
+				},
+				commands: {
+					C: {
+						transaction: true,
+						useCases: {
+							up: "SignUp",
+							open: "CreateWorkspace",
+							invite: "Invite",
+							join: "Join",
+						},
+					},
+				},
+			},
+			sink,
+		];
+		expect(specWarnings(specOf(over), {}, CATALOG)).toEqual([]);
+		const at = `s${scenarios}`;
+		const call = await serve(over, {
+			"src/domain/mail.ts": `export const outbox: { text: string }[] = [];
+export const mail = () => ({
+	send: async (message: { text: string }) => {
+		outbox.push(message);
+	},
+});
+`,
+		});
+		const signUp = async (email: string) => {
+			const { body } = await call("POST", "/c/up", {
+				name: "One",
+				email,
+				password: "Str0ng-enough!",
+			});
+			return token(body.item.id as string);
+		};
+		const [ana, bia, eve] = [
+			await signUp("ana@x.dev"),
+			await signUp("bia@x.dev"),
+			await signUp("eve@x.dev"),
+		];
+		const opened = await call("POST", "/c/open", { title: "Docs" }, ana);
+		const headers = { "x-workspace": opened.body.item.id as string };
+		const invite = (as: string) =>
+			call(
+				"POST",
+				"/c/invite",
+				{ email: "bia@x.dev", role: "reader" },
+				as,
+				headers,
+			);
+		expect((await invite(eve)).status).toBe(403);
+		const invited = await invite(ana);
+		expect(invited.status).toBe(200);
+		expect(invited.body.item).not.toHaveProperty("digest");
+		const { App } = await import(join(dir, at, "src/domain/application.ts"));
+		await App.deliveries.drain();
+		const { outbox } = await import(join(dir, at, "src/domain/mail.ts"));
+		const link = outbox[0].text.match(/#token=(\S+)/)[1];
+		const accept = async (as?: string) =>
+			(await call("POST", "/c/join", { token: link }, as)).status;
+		expect(await accept()).toBe(401);
+		expect(await accept(eve)).toBe(404);
+		expect(await accept(bia)).toBe(200);
+		expect(await accept(bia)).toBe(404);
+	});
 });

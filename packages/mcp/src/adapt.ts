@@ -1232,6 +1232,13 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			} else if (kind === undefined || !isObject(value)) {
 				const mine = objectAt(spec, collection);
 				merged[collection] = isObject(value) ? { ...value, ...mine } : value;
+				// A team of the spec keeps what it says, and gains the settings it lacks.
+				for (const name of Object.keys(collection === "teams" ? mine : {})) {
+					(merged.teams as Json)[name] = {
+						...objectAt(value, name),
+						...objectAt(mine, name),
+					};
+				}
 			} else {
 				merged[collection] = Object.fromEntries(
 					Object.entries(value).map(([name, declaration]) => {

@@ -140,6 +140,32 @@ export const SYNTHETIC: readonly { name: string; spec: Spec }[] = [
 		}),
 	},
 	{
+		name: "a team, with nobody invited yet",
+		spec: shop((spec) => {
+			Object.assign(spec.entities, {
+				Workspace: { fields: { title: "text" } },
+				Member: { fields: {}, plugins: ["teamMember"], versioned: true },
+				Account: { fields: { email: "email" }, unique: ["email"] },
+			});
+			Object.assign(spec.repositories, {
+				Workspaces: { entity: "Workspace" },
+				Members: { entity: "Member" },
+				Accounts: { entity: "Account" },
+			});
+			spec.teams = {
+				Crew: {
+					teams: "Workspaces",
+					members: "Members",
+					accounts: "Accounts",
+					context: "workspaceId",
+					roles: { owner: ["members:manage"], reader: [] },
+					owner: "owner",
+					manage: "members:manage",
+				},
+			};
+		}),
+	},
+	{
 		name: "an auth of its own",
 		spec: shop((spec) => {
 			spec.entities.Badge = {

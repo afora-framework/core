@@ -464,7 +464,7 @@ When an output leaves `commands` out, a use case that a job runs by its name is 
 
 ## Teams
 
-`teams` (experimental) says who is in a tenant and with which role, for the standard use cases `teamCreate`, `teamRole` and `teamRemove`, which name one in the option `team` ([Teams](teams.md#in-an-aforajson)). A team names its three repositories, the context key that says the team of a call, the scopes of each role, the one that owns and the scope that manages the members:
+`teams` (experimental) says who is in a tenant and with which role, for the standard use cases of a team, which name one in the option `team` ([Teams](teams.md#in-an-aforajson)). A team names its three repositories, the context key that says the team of a call, the scopes of each role, the one that owns and the scope that manages the members:
 
 ```json
 {
@@ -483,7 +483,7 @@ When an output leaves `commands` out, a use case that a job runs by its name is 
 }
 ```
 
-A name is PascalCase and shared with every declaration. A team the core would refuse is `invalid_team`, and an entity of members, or of keys, has one team. `keys`, optional, names the scoped repository of [their API keys](teams.md#the-api-keys-of-a-team), which `apiKeyCreate` then makes with the option `team`.
+A name is PascalCase and shared with every declaration. A team the core would refuse is `invalid_team`, and an entity of members, or of keys, has one team. `keys`, optional, names the scoped repository of [their API keys](teams.md#the-api-keys-of-a-team), which `apiKeyCreate` then makes with the option `team`. `invitations` and `verified`, optional too, are for [inviting people](teams.md#inviting).
 
 ## Subscriptions
 

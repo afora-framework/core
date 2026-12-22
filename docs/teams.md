@@ -9,6 +9,7 @@ A team is a tenant with people in it: a workspace, a project, a clinic. Each per
 - [Who may do what](#who-may-do-what)
 - [What holds when calls run at once](#what-holds-when-calls-run-at-once)
 - [Reading the members](#reading-the-members)
+- [Inviting](#inviting)
 - [In an afora.json](#in-an-aforajson)
 - [What is refused](#what-is-refused)
 - [What stays with the application](#what-stays-with-the-application)
@@ -125,6 +126,8 @@ member.role; // "editor"
 | `manage`   | The scope a member needs to change the role of others or remove them.                                                |
 | `keys`     | Optional: the repository of the [API keys of the team](#the-api-keys-of-a-team), with a `scope`.                      |
 
+`invitations` and `verified`, both optional, are in [Inviting](#inviting).
+
 The first three repositories have no `scope`: creating a team happens before a call is in one. The use cases name the team in every read themselves.
 
 The record plugin `teamMember` gives the entity of members four keys: `teamId`, `memberId` (the id of the account), `role`, and `membership`, a unique key made from the first two, so that an account is once in a team. Keys of your own are optional, since nothing gives them to a new member. The entity is `versioned: true`: a write of a member that was read before a change of role is then refused, and never brings the old role back.
@@ -163,7 +166,7 @@ The message of a `Forbidden` is always the same. `error.details.reason` says `"t
 
 ## What holds when calls run at once
 
-Each use case holds the row of the tenant until its transaction ends, and reads the caller again once it holds it. Two owners who leave at the same time run one after the other, and the second is refused. A manager who loses the role while their call waits is refused with the role they have by then.
+Each use case holds the row of the tenant until its transaction ends, and reads the caller again once it holds it. Two owners who leave at the same time run one after the other, and the second is refused. A manager who loses the role while their call waits is refused with the role they have by then. `teamInvite` and `teamJoin` do the same, so an invitation is accepted once, and an email invited twice at once has one.
 
 That needs a command with `transaction: true` and a provider whose reads can hold a row (`capabilities.locks`): without the first the command throws when it is declared, and without the second the declaration that has the provider does (the use case, the command or the application). In memory, `@afora/drizzle` on Postgres and on synchronous SQLite have it; `@afora/dynamodb` does not.
 
@@ -251,6 +254,162 @@ For the teams of the caller, use `list` over a repository without a scope, with 
 
 With `@afora/drizzle` both repositories use one table, derived with `scope: "teamId"`.
 
+## Inviting
+
+An invitation gives a role in the team to an email, whether it has an account or not. It needs two more settings of `teamOf`:
+
+| Setting       | What it says                                                                                                                                                                                                            |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invitations` | The repository of the invitations, without a `scope`, with `findById`, `findMany`, `create`, `update` and `delete`. Its entity has the record plugin `teamInvitation` and `versioned: true`, deletes for good and is of one team. |
+| `verified`    | Optional: the key of the accounts that holds their proven email, as [the email link](auth.md#a-link-sent-by-email) keeps it. With it, someone sees and accepts their invitations without the link.                       |
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	repositoryOf,
+	serviceOf,
+	StdUseCases,
+} from "@afora/core";
+import { teamOf } from "@afora/core/experimental";
+
+class Workspace extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.string })),
+	{ name: "Workspace" },
+) {}
+class Account extends entityOf(
+	blueprintOf((ctx) => ({ email: ctx.email, provenEmail: ctx.optional.email })),
+	{ name: "Account", unique: ["email"], sensitive: ["provenEmail"] },
+) {}
+class Member extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "Member", versioned: true, plugins: (ctx) => [ctx.teamMember] },
+) {}
+class Invitation extends entityOf(
+	blueprintOf(() => ({})),
+	{
+		name: "Invitation",
+		versioned: true,
+		plugins: (ctx) => [ctx.teamInvitation],
+	},
+) {}
+
+const Workspaces = repositoryOf({
+	entity: Workspace,
+	actions: ["create", "findById", "findMany"],
+});
+const Accounts = repositoryOf({
+	entity: Account,
+	actions: ["create", "findById"],
+});
+const Members = repositoryOf({
+	entity: Member,
+	actions: ["findMany", "count", "create", "update", "delete"],
+});
+const Invitations = repositoryOf({
+	entity: Invitation,
+	actions: ["findById", "findMany", "create", "update", "delete"],
+	indexes: { byEmail: { where: ["email"] } },
+});
+
+const Crew = teamOf({
+	name: "Crew",
+	teams: Workspaces,
+	members: Members,
+	accounts: Accounts,
+	invitations: Invitations,
+	verified: "provenEmail",
+	context: "workspaceId",
+	roles: { owner: ["entries:read", "members:manage"], reader: ["entries:read"] },
+	owner: "owner",
+	manage: "members:manage",
+});
+
+const Mail = serviceOf<{ send(message: object): Promise<unknown> }>("mail");
+const SendInvite = StdUseCases.context.teamInviteSend(Workspaces, {
+	name: "SendInvite",
+	team: Crew,
+	mail: Mail,
+	url: "https://app.example/join",
+});
+const caller = { context: { userId: "subject" } } as const;
+
+const Invites = commandOf({
+	name: "Invites",
+	transaction: true,
+	useCases: (ctx) => ({
+		invite: ctx.teamInvite(Workspaces, {
+			team: Crew,
+			job: "sendInvite",
+			access: {
+				...caller,
+				scopes: ["members:manage"],
+				tenant: { context: "workspaceId" },
+			},
+			limits: [{ max: 20, per: "subject", window: { hours: 1 } }],
+		}),
+		mine: ctx.teamInvitations(Workspaces, {
+			team: Crew,
+			show: ["title"],
+			access: caller,
+		}),
+		join: ctx.teamJoin(Workspaces, { team: Crew, access: caller }),
+	}),
+});
+```
+
+The application gives the `mail` service, a [`delivery`](jobs.md) and the job: `jobs: { sendInvite: { run: SendInvite } }`. The `access.tenant` of `teamInvite` is for an output with [`auth.team`](#the-role-in-the-rest-of-the-api); without one, leave `scopes` and `tenant` out, as the use case reads the role itself.
+
+| Use case          | Input                | Response                                               | What it does                                                                   |
+| ----------------- | -------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `teamInvite`      | `{ email, role }`    | `{ <as>: invitation }`                                 | Stores the invitation and the job that sends its link.                         |
+| `teamInviteSend`  | that of its job      | `{ done }`                                             | Makes the link, stores its digest and sends it. No route: it is run by the job. |
+| `teamInvitations` | `{}`                 | `{ items: [{ id, teamId, role, expiresAt, team? }] }`  | The open invitations of the caller, in every team. Needs `verified`.           |
+| `teamJoin`        | `{ token }`, or `{ id }` with `verified` | `{ <as>: member }`                 | Accepts an invitation, once.                                                   |
+
+- **`teamInvite`** takes `job`, `expiresIn` (seconds, from an hour to 30 days, 7 days by default), `as` and the hooks. Its caller needs `manage` and each scope of the role, as in `teamRole`.
+- **`teamInviteSend`** takes `mail` and `url`, and `from`, `subject` and `text`, where `{link}` stands for the link. When the mail fails it throws `TeamInviteNotSent`, and the job tries again; the link of the last message is the one that works.
+- **`teamInvitations`** takes `show`: the keys of the tenant to give in `team`, none sensitive.
+- **`teamJoin`** takes `as`, `errors` (`{ notFound }`) and the hooks. `before` gets the invitation as `entity`, and what it throws leaves it open.
+
+**The page of the link.** The token comes after the `#` of the address, which no server receives. The page reads it, asks the person to sign in and then to accept, and sends `{ token }` in the body of a post. A `teamJoin` with another method, or with its input in the URL, is refused: mail scanners open links too.
+
+**Who may accept.** The account must have the email that was invited, and the link, or an email that was proven. Signing up with the email of someone else gives neither. Every refusal is one 404: a link that was used, revoked, replaced or has expired, or that is of another email. A second click on "accept" is a 404 too, so let the page read whether the person is already in.
+
+- **The link is a credential.** Whoever has it, and has no account yet, can sign up with the invited email and accept. Ask for the email to be proven before that when the team holds more than that is worth.
+- **Accepting proves no email.** It writes nothing on the account. When your application proves the email of an account that already existed, by a password reset for example, [end the sessions](auth.md#tokens-and-sessions) opened before it: whoever opened one could go on accepting in the name of that email.
+- **An invitation is worth what its sender still is.** It is refused when who sent it could not send it now, and `teamRemove` ends the ones the member sent, and the one for their own email.
+- **A member who accepts keeps the role they have.** An invitation never changes it.
+- **`teamInvite` reads no account,** so neither its answer nor its time says who has one. To say "already a member", read the members.
+- **One invitation for each email in a team.** Inviting again replaces it, with a new id, and the link before stops working. Only who could give the role of the first may replace it while it is open.
+- **Limit it.** Each call sends an email to an address its caller chooses. Without [`limits`](auth.md#limiting-calls) an `afora.json` gets the warning `team_invite_without_limits`. A limit per address, `per: ["subject", "input.email"]`, keeps the caller in it, or one team could use up the limit of another.
+- An invitation that expired stays in the store until the email is invited again. An index on `email` keeps `teamInvitations` cheap.
+
+**Listing and revoking** are the standard `list` and `delete` over a repository of the invitations with a `scope`. Its `access` says who may:
+
+<!-- docs:code continue -->
+```ts
+const TeamInvitations = repositoryOf({
+	entity: Invitation,
+	actions: ["findById", "findPage", "delete"],
+	scope: { key: "teamId", context: "workspaceId" },
+});
+const manager = {
+	scopes: ["members:manage"],
+	tenant: { context: "workspaceId" },
+} as const;
+const OpenInvites = commandOf({
+	name: "OpenInvites",
+	useCases: (ctx) => ({
+		list: ctx.list(TeamInvitations, { access: manager }),
+		revoke: ctx.delete(TeamInvitations, { access: manager }),
+	}),
+});
+```
+
+A revocation and an acceptance at once give one of the two: the member, with a 404 for who revokes, or nobody, with a 404 for who accepts.
+
 ## In an afora.json
 
 `teams` declares each team by a PascalCase name, with the settings of `teamOf` and its repositories by name. The option `team` of a use case names one, of this spec or of one it extends:
@@ -310,7 +469,65 @@ A team always has an owner, and nobody gives a role with a scope they lack. `mem
 ```
 <!-- /card -->
 
-The actions of the three repositories and the `transaction` of the command are [derived](afora-json.md#what-you-can-leave-out). What `teamOf` refuses is `invalid_team`, and a use case that names no team, or the team of another repository, is `invalid_generic_option`. The team is generated into `teams.ts`.
+Invitations add two settings, `invitations` and `verified`, a job and a mail service:
+
+<!-- card: team-invitations | keywords: invite, invites, invitation, invitations, accept invitation, join team, pending invitations, revoke invitation, teamInvite, teamInviteSend, teamInvitations, teamJoin, invite by email, invite link | names: Workspaces=repository, Members=repository, Users=repository, Invitation=entity, Invitations=repository, Invite=useCase, SendInvite=useCase, Join=useCase -->
+Over the card team-members. The page of `url` posts the `token` after its `#`. Revoke and list with `delete` and `list` over a repository scoped by `teamId`.
+
+```json afora:partial
+{
+	"teams": {
+		"Crew": {
+			"teams": "Workspaces",
+			"members": "Members",
+			"accounts": "Users",
+			"invitations": "Invitations",
+			"context": "workspaceId",
+			"roles": { "owner": ["members:manage"], "reader": [] },
+			"owner": "owner",
+			"manage": "members:manage"
+		}
+	},
+	"entities": {
+		"Invitation": {
+			"fields": {},
+			"plugins": ["teamInvitation"],
+			"versioned": true
+		}
+	},
+	"repositories": { "Invitations": { "entity": "Invitation" } },
+	"services": { "mail": { "import": "./mail.ts#mail" } },
+	"delivery": {},
+	"jobs": { "sendInvite": { "run": "SendInvite" } },
+	"useCases": {
+		"Invite": {
+			"generic": "teamInvite",
+			"repository": "Workspaces",
+			"options": { "team": "Crew", "job": "sendInvite" },
+			"access": { "context": { "userId": "subject" } },
+			"limits": [{ "max": 20, "per": "subject", "window": { "hours": 1 } }]
+		},
+		"SendInvite": {
+			"generic": "teamInviteSend",
+			"repository": "Workspaces",
+			"options": {
+				"team": "Crew",
+				"mail": "mail",
+				"url": "https://app.example/join"
+			}
+		},
+		"Join": {
+			"generic": "teamJoin",
+			"repository": "Workspaces",
+			"options": { "team": "Crew" },
+			"access": { "context": { "userId": "subject" } }
+		}
+	}
+}
+```
+<!-- /card -->
+
+The actions of the repositories and the `transaction` of the command are [derived](afora-json.md#what-you-can-leave-out). What `teamOf` refuses is `invalid_team`, and a use case that names no team, or the team of another repository, is `invalid_generic_option`. The team is generated into `teams.ts`.
 
 `app.describe()` gives the teams that a use case of the application names, under `teams`, and so does `extractSpec`: a team nothing uses is in neither. Two teams of one application cannot have the same name.
 
@@ -321,7 +538,9 @@ Over an entity with `teamMember`, these throw `UseCaseUnavailable` when they are
 - `create`, `register`, `restore` and `delete`, always: only the use cases of the team keep its rules.
 - the others, over a repository that is neither scoped by `teamId` nor owned by `memberId`: they would reach the members of every team.
 
-`teamOf` throws `InvalidTeamDeclaration` for a repository that has a `scope`, lacks an action or, for members, deletes softly; for an entity of members without the plugin, not versioned, with `expires`, with one of the four keys in `change` or with a required key of its own; for an owner that lacks a scope; and for a second team over the same entity, or over a class made from it.
+Over an entity with `teamInvitation`, `create`, `register` and `restore` are refused, and the others need a repository scoped by `teamId`. With `verified`, a `create` or `register` over the accounts that takes that key from its input is refused.
+
+`teamOf` throws `InvalidTeamDeclaration` for a repository that has a `scope`, lacks an action or, for members and invitations, deletes softly; for an entity of either without its plugin, not versioned, with `expires`, with a key of the plugin in `change` or with a required key of its own; for an owner that lacks a scope; and for a second team over the same entity, or over a class made from it.
 
 ## What stays with the application
 

@@ -484,7 +484,7 @@ function signInLines(name: string, { generic, options }: Json): string[] {
 /** What a team keeps: who owns it, what manages it, and what each other role cannot do. */
 function teamLines(
 	name: string,
-	{ roles, owner, manage, keys }: Json,
+	{ roles, owner, manage, keys, verified }: Json,
 ): string[] {
 	const scopesOf = (role: unknown): unknown[] => {
 		const scopes = isObject(roles) ? roles[String(role)] : undefined;
@@ -496,6 +496,9 @@ function teamLines(
 		...(keys === undefined
 			? []
 			: [`team: ${name} ends the keys of who leaves it, in ${keys}`]),
+		...(verified === undefined
+			? []
+			: [`team: ${name} shows invitations to an email proven in ${verified}`]),
 		...Object.keys(isObject(roles) ? roles : {}).flatMap((role) =>
 			scopesOf(owner)
 				.filter((scope) => !scopesOf(role).includes(scope))
@@ -506,6 +509,8 @@ function teamLines(
 
 /** How long a token or a link lives when `expiresIn` is absent, in seconds. */
 const DEFAULT_LIFE = 900;
+/** The same for an invitation. */
+const INVITATION_LIFE = 604_800;
 
 /** How long what a standard use case issues lives, in seconds, by what it is. */
 function livesOf(name: string, { generic, options }: Json): [string, number][] {
@@ -516,6 +521,9 @@ function livesOf(name: string, { generic, options }: Json): [string, number][] {
 			: [];
 	if (generic === "emailLinkStart") {
 		return life("a link", given.expiresIn ?? DEFAULT_LIFE);
+	}
+	if (generic === "teamInvite") {
+		return life("an invitation", given.expiresIn ?? INVITATION_LIFE);
 	}
 	if (generic === "apiKeyCreate") {
 		// With no `maxLife` a key may have no end: longer than any.

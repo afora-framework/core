@@ -15,6 +15,7 @@ import { scopeOf } from "./scope";
 import type { ResolvedSpec, SpecIssue } from "./spec/types";
 import { undeclaredEventsOf } from "./subscriptions";
 import { teamAuthWarnings } from "./team";
+import { invitesWithoutLimits } from "./team-invitations";
 import { unknownHandledOf } from "./try";
 
 type Json = Record<string, unknown>;
@@ -416,6 +417,7 @@ export function warningsOf(
 				...loginsWithoutRefresh(scope),
 				...unreadableTokenChecks(scope),
 				...teamAuthWarnings(scope),
+				...invitesWithoutLimits(scope),
 				...unknownHandledOf(scope),
 			);
 		}

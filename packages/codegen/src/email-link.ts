@@ -23,13 +23,23 @@ const NAMES = ["emailLinkStart", "emailLinkSend", "emailLinkFinish"];
 export const isEmailLink = (generic: unknown): boolean =>
 	NAMES.includes(String(generic));
 
-/** Whether a use case declaration enqueues the job of its option `job`. */
-export const enqueuesLink = (spec: Json): boolean =>
-	spec.generic === "emailLinkStart";
+/** The use case that sends the link the job of each asks for. */
+const SENDERS: Readonly<Record<string, string>> = {
+	emailLinkStart: "emailLinkSend",
+	teamInvite: "teamInviteSend",
+};
 
-/** The option `key` of `generic` that names a service: `mail` of `emailLinkSend`. */
-export const isServiceOption = (generic: unknown, key: string): boolean =>
-	generic === "emailLinkSend" && key === "mail";
+/** Whether a use case declaration enqueues the job of its option `job`. */
+export const enqueuesLink = ({ generic }: Json): boolean =>
+	Object.hasOwn(SENDERS, String(generic));
+
+/** Whether `generic` sends a link by email, or asks for one: its `job` and its `mail` name declarations. */
+export const sendsLinks = (generic: unknown): boolean =>
+	Object.entries(SENDERS).flat().includes(String(generic));
+
+/** The option `key` of `generic` that names a service: the `mail` of what sends a link. */
+export const isServiceOption = (generic: unknown, key: unknown): boolean =>
+	key === "mail" && Object.values(SENDERS).includes(String(generic));
 
 /**
  * Checks that no `create` nor `register` of `entity` takes from its input
@@ -48,6 +58,35 @@ export function checkVerifiedInput(
 			? other.options.verified
 			: undefined;
 	if (entity === undefined || !(makes(spec) || verifiedOf(spec))) return;
+	const taken = (maker: Json, verified: string): boolean | "derived" =>
+		derivedFromInput(maker, entity, scope).has(verified)
+			? "derived"
+			: !keptOut(maker).includes(verified);
+	const refuse = (
+		key: string,
+		reader: string,
+		maker: string,
+		verified: string,
+		how: boolean | "derived",
+	): void =>
+		invalid(
+			key,
+			how === "derived"
+				? `"${reader}" reads the proven email from "${verified}", which "${entity.name}" derives from what the caller of "${maker}" gives, whether "omit" names it or not: give it in the "values" or "computed" of "${maker}", or take it out of "derive".`
+				: `"${reader}" reads the proven email from "${verified}", so "${maker}" cannot take it from its input: name it in the "omit" of "${maker}", or give it in "values" or "computed".`,
+		);
+	if (makes(spec)) {
+		for (const { name: team, spec: declared } of scope.teams.values()) {
+			if (!isObject(declared) || typeof declared.verified !== "string")
+				continue;
+			const accounts = scope.decls.get(String(declared.accounts));
+			if (scope.decls.get(String(accounts?.spec.entity)) !== entity) continue;
+			const how = taken(spec, declared.verified);
+			if (how === false) continue;
+			refuse("omit", team, name, declared.verified, how);
+			return;
+		}
+	}
 	for (const other of scope.decls.values()) {
 		if (other.kind !== "useCase") continue;
 		const repository = scope.decls.get(String(other.spec.repository));
@@ -59,13 +98,14 @@ export function checkVerifiedInput(
 		if (maker === other && other.via === undefined) continue;
 		const verified = verifiedOf(link.spec);
 		if (typeof verified !== "string") continue;
-		const derived = derivedFromInput(maker.spec, entity, scope).has(verified);
-		if (!derived && keptOut(maker.spec).includes(verified)) continue;
-		invalid(
+		const how = taken(maker.spec, verified);
+		if (how === false) continue;
+		refuse(
 			maker === other ? "verified" : "omit",
-			derived
-				? `"${link.name}" reads the proven email from "${verified}", which "${entity.name}" derives from what the caller of "${maker.name}" gives, whether "omit" names it or not: give it in the "values" or "computed" of "${maker.name}", or take it out of "derive".`
-				: `"${link.name}" reads the proven email from "${verified}", so "${maker.name}" cannot take it from its input: name it in the "omit" of "${maker.name}", or give it in "values" or "computed".`,
+			link.name,
+			maker.name,
+			verified,
+			how,
 		);
 		return;
 	}
@@ -104,29 +144,7 @@ export function checkEmailLink(
 				'"expiresIn" must be a whole number of seconds from 60 to 3600.',
 			);
 		}
-		const job =
-			typeof options.job === "string" ? scope.jobs.get(options.job) : undefined;
-		const run = isObject(job?.spec) ? String(job.spec.run) : "";
-		const [command, operation] = run.split(".") as [string, string?];
-		const operations = scope.decls.get(command)?.spec.useCases;
-		const named =
-			operation === undefined
-				? command
-				: isObject(operations)
-					? String(operations[operation])
-					: "";
-		const sends = scope.decls.get(named)?.spec;
-		if (sends?.generic !== "emailLinkSend") {
-			invalid(
-				"job",
-				'"job" must name a job of "jobs" whose "run" is a use case { "generic": "emailLinkSend" }, which sends the link outside the time of the answer.',
-			);
-		} else if (sends.repository !== spec.repository) {
-			invalid(
-				"job",
-				`The job "${String(options.job)}" sends the links of "${String(sends.repository)}", and this use case is of "${String(spec.repository)}".`,
-			);
-		}
+		checkJob(spec, options, scope, invalid);
 		return;
 	}
 
@@ -180,6 +198,51 @@ export function checkEmailLink(
 		}
 		return;
 	}
+	checkMessage(options, scope, invalid);
+	if (options.signUp !== undefined && typeof options.signUp !== "boolean") {
+		invalid("signUp", '"signUp" must be true or false.');
+	}
+}
+
+/** Checks that the `job` of a use case runs the one that sends its link. */
+export function checkJob(
+	spec: Json,
+	options: Json,
+	scope: Scope,
+	invalid: (key: string | undefined, message: string) => void,
+): void {
+	const job =
+		typeof options.job === "string" ? scope.jobs.get(options.job) : undefined;
+	const run = isObject(job?.spec) ? String(job.spec.run) : "";
+	const [command, operation] = run.split(".") as [string, string?];
+	const operations = scope.decls.get(command)?.spec.useCases;
+	const named =
+		operation === undefined
+			? command
+			: isObject(operations)
+				? String(operations[operation])
+				: "";
+	const sends = scope.decls.get(named)?.spec;
+	const sender = SENDERS[String(spec.generic)];
+	if (sends === undefined || sends.generic !== sender) {
+		invalid(
+			"job",
+			`"job" must name a job of "jobs" whose "run" is a use case { "generic": "${sender}" }, which sends the link outside the time of the answer.`,
+		);
+	} else if (sends.repository !== spec.repository) {
+		invalid(
+			"job",
+			`The job "${String(options.job)}" sends the links of "${String(sends.repository)}", and this use case is of "${String(spec.repository)}".`,
+		);
+	}
+}
+
+/** Checks the mail service, the page and the text of what sends a link. */
+export function checkMessage(
+	options: Json,
+	scope: Scope,
+	invalid: (key: string | undefined, message: string) => void,
+): void {
 	if (
 		typeof options.mail !== "string" ||
 		!scope.serviceNames.has(options.mail)
@@ -188,9 +251,6 @@ export function checkEmailLink(
 			"mail",
 			`"mail" must name a service of "services" that sends mail${typeof options.mail === "string" ? ` ("${options.mail}" is not one)` : ""}.`,
 		);
-	}
-	if (options.signUp !== undefined && typeof options.signUp !== "boolean") {
-		invalid("signUp", '"signUp" must be true or false.');
 	}
 	const { url } = options;
 	if (
@@ -226,31 +286,16 @@ function isPage(url: string): boolean {
 	);
 }
 
-function checkRoute(
-	spec: Json,
+/** Checks that the route of a use case that takes a secret is a post with its input in the body. */
+export function checkBodyRoute(
+	{ generic, route }: Json,
 	invalid: (key: string | undefined, message: string) => void,
 ): void {
-	const { generic, route } = spec;
 	if (!isObject(route)) return;
-	if (generic === "emailLinkSend") {
-		invalid(
-			undefined,
-			'"emailLinkSend" is the run of a job, which nobody calls over HTTP: it takes no "route".',
-		);
-		return;
-	}
 	if (String(route.method).toLowerCase() !== "post") {
 		invalid(
 			undefined,
 			`The route of "${String(generic)}" must be a post: mail scanners open links too, so a get consumes nothing.`,
-		);
-	}
-	const side = generic === "emailLinkStart" ? "setCookie" : "cookie";
-	const named = route[side];
-	if (isObject(named) && Object.hasOwn(named, "browser")) {
-		invalid(
-			undefined,
-			`route.${side}.browser is set by "${String(generic)}" itself: leave it out.`,
 		);
 	}
 	if (
@@ -260,6 +305,39 @@ function checkRoute(
 		invalid(
 			undefined,
 			`The route of "${String(generic)}" must take the input in the body: a URL is kept in logs.`,
+		);
+	}
+}
+
+/** Refuses a route on what is the run of a job. */
+export function refuseRoute(
+	{ generic, route }: Json,
+	invalid: (key: string | undefined, message: string) => void,
+): void {
+	if (!isObject(route)) return;
+	invalid(
+		undefined,
+		`"${String(generic)}" is the run of a job, which nobody calls over HTTP: it takes no "route".`,
+	);
+}
+
+function checkRoute(
+	spec: Json,
+	invalid: (key: string | undefined, message: string) => void,
+): void {
+	const { generic, route } = spec;
+	if (!isObject(route)) return;
+	if (generic === "emailLinkSend") {
+		refuseRoute(spec, invalid);
+		return;
+	}
+	checkBodyRoute(spec, invalid);
+	const side = generic === "emailLinkStart" ? "setCookie" : "cookie";
+	const named = route[side];
+	if (isObject(named) && Object.hasOwn(named, "browser")) {
+		invalid(
+			undefined,
+			`route.${side}.browser is set by "${String(generic)}" itself: leave it out.`,
 		);
 	}
 }
@@ -350,6 +428,7 @@ const holdsPassword = ({ spec }: Decl): boolean =>
 			),
 		));
 
+/** Checks the option `verified`, a key of `entity` that holds the proven email. */
 function checkVerified(
 	{ verified }: Json,
 	entity: Decl | undefined,
@@ -365,17 +444,22 @@ function checkVerified(
 		}
 		return;
 	}
-	const field =
-		typeof verified === "string" ? fieldsOfDecl(entity)?.[verified] : undefined;
-	if (
-		field?.kind !== "type" ||
-		field.type !== "email" ||
-		field.optional !== true ||
-		!listed(entity.spec.sensitive, String(verified))
-	) {
-		invalid(
-			"verified",
-			`"verified" must name an optional key of type "email" of "${entity.name}", listed in its "sensitive": it holds the email that was proven.`,
-		);
+	if (!isProvenEmail(verified, entity)) {
+		invalid("verified", provenEmailMessage(entity));
 	}
 }
+
+/** Whether `verified` names a key of `entity` that may hold the proven email. */
+export function isProvenEmail(verified: unknown, entity: Decl): boolean {
+	const field =
+		typeof verified === "string" ? fieldsOfDecl(entity)?.[verified] : undefined;
+	return (
+		field?.kind === "type" &&
+		field.type === "email" &&
+		field.optional === true &&
+		listed(entity.spec.sensitive, String(verified))
+	);
+}
+
+export const provenEmailMessage = ({ name }: Decl): string =>
+	`"verified" must name an optional key of type "email" of "${name}", listed in its "sensitive": it holds the email that was proven.`;

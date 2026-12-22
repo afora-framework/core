@@ -5,7 +5,7 @@
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - `mcpTools` refuses `auth.team`: give the `tenants` of the caller in an `authenticator` (#643).
-- `afora_project` gives the `teams` of an application, the `guarantees` of a change tell who owns a team, what manages it and what each role cannot do, and `afora_docs` has the card `team-members` (#643).
+- `afora_project` gives the `teams` of an application, the `guarantees` of a change tell who owns a team, what manages it and what each role cannot do, and `afora_docs` has the cards `team-members` and `team-invitations` (#643).
 - `mcpTools` refuses `auth.apiKey`, as it does `auth.check`: give the authenticator of `apiKeysOf` in the hooks. `auth.jwt` stays required in its `auth` (#642).
 - `guarantees` tells a check of a key together with the earlier step that set it, so adding such a step before a check is told. The rows a use case holds are read from its steps only, not from a value written as one.
 - `guarantees` tells what a `patch` step takes of the caller and the errors it catches, and `afora_catalog` lists the action (#608).
