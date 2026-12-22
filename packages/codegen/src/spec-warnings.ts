@@ -179,7 +179,12 @@ function effectsOfSteps(
 				// An item of what was read was read too.
 				const items = typeof step.each === "string" && isRead(step.each);
 				if (items && typeof step.item === "string") read.add(step.item);
-				for (const [, nested] of listsOf(step)) visit(nested);
+				const before = check;
+				for (const [, nested] of listsOf(step)) {
+					visit(nested);
+					// The next item runs the steps above the check after it.
+					if (before === undefined && check !== undefined) visit(nested);
+				}
 				const collected =
 					typeof step.collect === "string" && isRead(step.collect);
 				if (collected && typeof step.as === "string") read.add(step.as);

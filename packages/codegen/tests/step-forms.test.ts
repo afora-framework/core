@@ -383,6 +383,24 @@ describe("each in afora.json", () => {
 		).toEqual(["unbound_reference@4/return"]);
 	});
 
+	test("a check at the end of the steps is before the writes of the next item (#360)", () => {
+		const over = (steps: unknown[]) =>
+			warnings([...found, { each: "$input.ids", item: "one", steps }, done]);
+		const save = { update: "entries", value: "$entry" };
+		const count = { find: "entries.count", as: "total" };
+		const guard = {
+			ensure: "lessThan",
+			value: "$total",
+			other: 3,
+			error: "NotAllowed",
+		};
+		const unsafe = ["read_then_write_without_transaction"];
+		expect(over([save, count, guard])).toEqual(unsafe);
+		expect(over([count, guard, save])).toEqual(unsafe);
+		expect(over([save, count])).toEqual([]);
+		expect(over([count, guard])).toEqual([]);
+	});
+
 	test("an item of a list that was read is a value read (#360)", () => {
 		expect(
 			warnings([

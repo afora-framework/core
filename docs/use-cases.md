@@ -775,7 +775,7 @@ Experimental. `each` takes a reference to a list and runs its `steps` once per i
 ```
 
 - **`item`** is the name of the item inside `steps`. It and the names the steps bind are not in scope after the step.
-- **`collect` and `as`** go together: `as` binds the list of what `collect` references at the end of each run. An `undefined` is left out, so an item whose step a `when` skipped adds nothing.
+- **`collect` and `as`** go together: `as` binds the list of what `collect` references at the end of each run. An `undefined` is left out, so an item whose step a `when` skipped adds nothing. An `each` that its own `when` skips binds `as` to `undefined`, not to an empty list.
 - **`limit`** is the most items the list may have. Above it, or on a value that is not a list, the step throws `InvalidUseCaseStep` before it runs any (`limit_exceeded`, `invalid_target`). For a list that comes in the input, a `maxItems` in the blueprint answers the caller with a validation issue instead.
 - **An error stops it.** The items after it do not run, and what the items before it did stays, unless the transaction of the command rolls it back. The error keeps its class and its `details`, and its `trace` has a frame with the step and the item, both counted from 0: `UnsetOthers (step 1, item 3)`.
 - **A `return` in `steps`** ends the use case, as anywhere.
