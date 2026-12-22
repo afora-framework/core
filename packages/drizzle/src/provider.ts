@@ -556,13 +556,20 @@ function whereOf(
  * `column` equals the text `value`, and byte for byte: on Postgres as text in the
  * collation "C" (so `citext` and a nondeterministic collation compare
  * exactly), on SQLite in the binary collation (so `NOCASE` does). A uuid
- * column and any other value are compared as `eq` does.
+ * column and any other value are compared as `eq` does. A column of JSON (the
+ * key of an id of any strategy) is compared in the form it is stored in.
  */
 function exactly(mapping: Mapping, column: Column, value: unknown): SQL {
 	if (!fits(column, value)) return sql`1 = 0`;
 	// A uuid is equal by value, whatever the case of its text.
 	if (typeof value !== "string" || column.getSQLType() === "uuid")
 		return eq(column, toColumn(column, value));
+	if (column.dataType === "json") {
+		// Two texts of jsonb are equal only byte for byte.
+		return mapping.postgres
+			? eq(column, value)
+			: sql`${column} = ${sql.param(value, column)} COLLATE BINARY`;
+	}
 	// The plain equality first, which an index of the column serves.
 	return and(
 		eq(column, value),

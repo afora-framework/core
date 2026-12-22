@@ -321,6 +321,67 @@ for (const [dialect, open] of Object.entries(backends)) {
 	});
 }
 
+describe("a scope that is a key of any id, stored as JSON (#643)", () => {
+	class Owned extends entityOf(
+		blueprintOf((ctx) => ({ name: ctx.string })),
+		{ name: "Owned", change: ["name"], plugins: (ctx) => [ctx.ownable] },
+	) {}
+	const stores = {
+		sqlite: () => sqliteDrizzle(new Database(":memory:")),
+		postgres: () => {
+			const client = new PGlite();
+			cleanups.push(() => client.close());
+			return pgDrizzle(client);
+		},
+	};
+	type SqliteDb = ReturnType<typeof stores.sqlite>;
+	type PgDb = ReturnType<typeof stores.postgres>;
+	for (const dialect of ["sqlite", "postgres"] as const) {
+		it(`reads and writes the rows of its tenant only, on ${dialect}`, async () => {
+			const db = stores[dialect]();
+			const create = `CREATE TABLE owned (id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, "ownerId" ${dialect === "sqlite" ? "text" : "jsonb"}, name text)`;
+			if (dialect === "sqlite") (db as SqliteDb).run(create);
+			else await (db as PgDb).execute(create);
+			const provider = drizzleProvider({
+				db,
+				tables: { Owned: drizzleTableOf(Owned, { dialect, scope: "ownerId" }) },
+			} as never);
+			const of = (value?: string | number) => ({
+				...contextOf(Owned, "Owned", {
+					key: "ownerId",
+					...(value === undefined ? {} : { value }),
+				}),
+				unique: ["id"],
+			});
+			const row = (ownerId: string | number, name: string) => ({
+				id: `${typeof ownerId}-${ownerId}`,
+				createdAt: "2027-01-01T00:00:00.000Z",
+				ownerId,
+				name,
+			});
+			// Drizzle reads the text "1" of a jsonb column back as the number.
+			const owners = ["one", "ONE", 1, ...(dialect === "sqlite" ? ["1"] : [])];
+			for (const owner of owners)
+				await provider.insert(of(owner), row(owner, "n"));
+			for (const owner of owners) {
+				const context = of(owner);
+				const mine = { where: { ownerId: owner } };
+				const read = await provider.findMany(context, mine);
+				expect(read.map(({ id }) => id)).toEqual([row(owner, "n").id]);
+				await provider.update(context, row(owner, "changed"));
+				expect((await provider.findOne(context, mine))?.name).toBe("changed");
+				const other = owners.find((item) => item !== owner) as string;
+				expect(
+					await failure(provider.remove(context, row(other, "n").id)),
+				).toBeInstanceOf(TenantMismatch);
+			}
+			for (const owner of owners)
+				await provider.remove(of(owner), row(owner, "n").id);
+			expect(await provider.count(of(), {})).toBe(0);
+		});
+	}
+});
+
 describe("the unique index of a scoped table (#352)", () => {
 	const indexesOf = (scope?: string) => {
 		const table = drizzleTableOf(Note, {
