@@ -1,7 +1,11 @@
 import type { ILogger, ITracer, ITraceSpan, LogFields } from "@afora/core";
 import type { McpCallExtra, McpToolResult, McpTools } from "./sink";
 import { callerOf, serveWith } from "./sink";
-import { functionNamesOf, toTypeScript } from "./typescript";
+import {
+	functionNamesOf,
+	type TypeScriptToolInput,
+	toTypeScript,
+} from "./typescript";
 
 /**
  * The limits of one execution of `execute_code`. Exceeding one ends the
@@ -370,6 +374,29 @@ export interface CodeModeToolDefinition {
 	};
 }
 
+/**
+ * Tools `codeModeTool` can take besides those of an `mcpTools` output: their
+ * input schemas and a way to call them, as `authoringTools` gives the tools
+ * of the authoring server. `call` checks the input and decides what `extra`,
+ * the caller of `execute_code`, may do; a failure is a result with `isError`
+ * whose text is a problem (`{ status, title, detail }`).
+ */
+export interface CodeModeSource {
+	readonly tools: readonly TypeScriptToolInput[];
+	call(
+		name: string,
+		input: unknown,
+		extra?: McpCallExtra,
+	): Promise<McpToolResult>;
+}
+
+/** What `codeModeTool` returns for a `CodeModeSource`: the tool, with no server. */
+export interface CodeModeSourceTool
+	extends Pick<CodeModeTool, "definition" | "declarations" | "run" | "call"> {
+	/** The tools of the source, then `execute_code`. */
+	readonly tools: readonly (TypeScriptToolInput | CodeModeToolDefinition)[];
+}
+
 /** What `codeModeTool` returns: the tool, and the server of `mcp` with it added. */
 export interface CodeModeTool {
 	readonly definition: CodeModeToolDefinition;
@@ -509,6 +536,16 @@ function end(
 	}
 }
 
+/** The caller of a source: `extra.principal`, when it is one. */
+function principalOf(extra: McpCallExtra | undefined) {
+	const principal = extra?.principal as unknown;
+	return isObject(principal) &&
+		typeof principal.subject === "string" &&
+		Array.isArray(principal.scopes)
+		? { principal }
+		: undefined;
+}
+
 /**
  * The value a tool answered, or its problem, from what `mcp.call` returned.
  * A tool that answers a text and not JSON (a page as Markdown) gives the text.
@@ -555,13 +592,30 @@ function outcomeOf(result: McpToolResult): BindingOutcome {
  *   Register `register`, `server` or `fetch` of the result in place of
  *   those of `mcp`.
  *
+ * It also takes any `CodeModeSource` (`tools` and `call`), such as
+ * `authoringTools`: the result then has no `register`, `server` or `fetch`,
+ * and an authenticated caller is one with `extra.principal`.
+ *
  * Experimental: outside the compatibility policy until it is promoted
  * (see `@afora/mcp/experimental`).
  */
 export function codeModeTool(
 	mcp: McpTools,
 	options: CodeModeOptions,
-): CodeModeTool {
+): CodeModeTool;
+export function codeModeTool(
+	source: CodeModeSource,
+	options: CodeModeOptions,
+): CodeModeSourceTool;
+// Last, again: what `ReturnType<typeof codeModeTool>` reads.
+export function codeModeTool(
+	mcp: McpTools,
+	options: CodeModeOptions,
+): CodeModeTool;
+export function codeModeTool(
+	mcp: McpTools | CodeModeSource,
+	options: CodeModeOptions,
+): CodeModeTool | CodeModeSourceTool {
 	if (!options || typeof options.executor?.run !== "function") {
 		throw new TypeError(
 			"codeModeTool needs an executor: { executor: cloudflareExecutor({ loader }) }.",
@@ -574,12 +628,24 @@ export function codeModeTool(
 			"Expected codeModeTool name to use only letters, digits, _, . and -.",
 		);
 	}
-	if (mcp.tools.some((tool) => tool.name === name)) {
+	// What has the serving members of an mcpTools output must be one: a copy
+	// of it has lost its authenticator.
+	const built = serveWith(mcp as McpTools, [], mcp.call) !== undefined;
+	if (
+		!built &&
+		["register", "server", "fetch"].some((member) => member in mcp)
+	) {
+		throw new TypeError(
+			"codeModeTool takes the tools an mcpTools stage built (output.build()).",
+		);
+	}
+	const sourceTools: readonly TypeScriptToolInput[] = [...mcp.tools];
+	if (sourceTools.some((tool) => tool.name === name)) {
 		throw new TypeError(
 			`codeModeTool: the server already has a tool named "${name}".`,
 		);
 	}
-	const functionNames = functionNamesOf(mcp.tools);
+	const functionNames = functionNamesOf(sourceTools);
 	for (const functionName of functionNames) {
 		if (RESERVED_BINDINGS.has(functionName)) {
 			throw new TypeError(
@@ -587,7 +653,7 @@ export function codeModeTool(
 			);
 		}
 	}
-	const declarations = `${toTypeScript(mcp.tools)}\n${TOOL_ERROR_DECLARATION}`;
+	const declarations = `${toTypeScript(sourceTools)}\n${TOOL_ERROR_DECLARATION}`;
 	const { executor, logger, tracer } = options;
 
 	const definition: CodeModeToolDefinition = Object.freeze({
@@ -619,9 +685,25 @@ export function codeModeTool(
 
 	const allowAnonymous = options.allowAnonymous === true;
 
+	// `mcp.call` never rejects; a source may, and its error is not for the code.
+	const invoke = async (
+		toolName: string,
+		input: unknown,
+		extra: McpCallExtra | undefined,
+	): Promise<McpToolResult> => {
+		try {
+			return await mcp.call(toolName, input, extra);
+		} catch {
+			return errorResult({ title: "InternalError", status: 500 });
+		}
+	};
+
 	const run: CodeModeTool["run"] = async (args, extra) => {
 		if (!allowAnonymous) {
-			const caller = await callerOf(mcp, name, extra);
+			// A source that is no mcpTools output has no authenticator.
+			const caller = built
+				? await callerOf(mcp as McpTools, name, extra)
+				: principalOf(extra);
 			if (!caller || "problem" in caller) {
 				const problem = caller?.problem ?? {
 					type: "urn:afora:exception:Unauthenticated",
@@ -664,7 +746,7 @@ export function codeModeTool(
 		// The inner calls started and not yet settled.
 		const pending = new Set<Promise<BindingOutcome>>();
 		const bindings: Record<string, CodeModeBinding> = Object.create(null);
-		mcp.tools.forEach((tool, index) => {
+		sourceTools.forEach((tool, index) => {
 			const functionName = functionNames[index] as string;
 			bindings[functionName] = async (input) => {
 				if (closed) {
@@ -741,8 +823,8 @@ export function codeModeTool(
 								detail: "The input is not plain JSON data.",
 							})
 						: await (inner && tracer?.withSpan
-								? tracer.withSpan(inner, () => mcp.call(tool.name, copy, extra))
-								: mcp.call(tool.name, copy, extra));
+								? tracer.withSpan(inner, () => invoke(tool.name, copy, extra))
+								: invoke(tool.name, copy, extra));
 				const outcome = outcomeOf(result);
 				const status = outcome.ok ? 200 : outcome.problem.status;
 				log(logger, "mcp.code.call", {
@@ -884,18 +966,14 @@ export function codeModeTool(
 
 	const call: McpTools["call"] = (toolName, args, extra) =>
 		toolName === name ? run(args, extra) : mcp.call(toolName, args, extra);
-	const serve = serveWith(mcp, [definition], call);
-	if (!serve) {
-		throw new TypeError(
-			"codeModeTool takes the tools an mcpTools stage built (output.build()).",
-		);
-	}
-	return Object.freeze({
+	const common = {
 		definition,
 		declarations,
 		run,
-		tools: Object.freeze([...mcp.tools, definition]),
+		tools: Object.freeze([...sourceTools, definition]),
 		call,
-		...serve,
-	});
+	};
+	if (!built) return Object.freeze(common);
+	const serve = serveWith(mcp as McpTools, [definition], call);
+	return Object.freeze({ ...common, ...serve }) as CodeModeTool;
 }
