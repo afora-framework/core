@@ -766,11 +766,13 @@ The operators and what they give are in [Expressions](use-cases.md#expressions).
 A step can also have a condition, and a list can be chosen by a value (experimental): `when` skips the step unless its expression is `true`, a `return` with `when` ends the use case early, and `cases` runs one of its lists:
 
 ```json
-{ "when": { "eq": ["$post.status", "published"] }, "return": { "post": "$post" } },
-{
-	"cases": "$input.title",
-	"present": [{ "change": "$post", "key": "title", "value": "$input.title" }]
-}
+[
+	{ "when": { "eq": ["$post.status", "published"] }, "return": { "post": "$post" } },
+	{
+		"cases": "$input.title",
+		"present": [{ "change": "$post", "key": "title", "value": "$input.title" }]
+	}
+]
 ```
 
 `cases` takes `present` and `absent`, or `of` with a list per value and an optional `default`. What each does, and which names are in scope after it, is in [Conditions and cases](use-cases.md#conditions-and-cases). An issue inside a list is at its place (`useCases.Edit.implementation.steps.2.of.draft.0.value`).

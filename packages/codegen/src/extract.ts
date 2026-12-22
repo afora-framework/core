@@ -1,4 +1,3 @@
-import { withLists } from "./nested-steps";
 import {
 	type AnyApplication,
 	EntityIdStrategy,
@@ -19,6 +18,7 @@ import { genericUseCase, stdProperty } from "./catalog";
 import { idempotencySpecOf, ownIdempotencyOf } from "./idempotency";
 import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
+import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
 import { describedSchedules } from "./schedules";
 import {

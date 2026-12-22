@@ -12,10 +12,10 @@ import {
 import { canonicalExpires } from "../entity-expires";
 import { canonicalEntitySchema } from "../entity-schema";
 import { fieldsOfDecl, orderOf } from "../graph";
-import { listsOf } from "../nested-steps";
 import { IDEMPOTENCY_KEY, IDEMPOTENCY_KEYS } from "../idempotency";
 import { declaredBy, jobNameOf } from "../jobs";
 import { type Field, parseField, parseFields } from "../model";
+import { listsOf } from "../nested-steps";
 import { defaultMessageOf, normalizeComplete } from "../normalize";
 import { pipeKindOf } from "../output";
 import { POLICY_MODULES } from "../policy";

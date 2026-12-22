@@ -1,7 +1,7 @@
-import { everyStepOf } from "./nested-steps";
 import { type StdPropertyInfo, stdProperty } from "./catalog";
 import { declaredBy } from "./jobs";
 import { type Field, parseField, parseFields } from "./model";
+import { everyStepOf } from "./nested-steps";
 import type { Decl, Scope } from "./scope";
 import { isListResponseSpec } from "./spec/field";
 import type { EnumValue, SpecIssue } from "./spec/types";

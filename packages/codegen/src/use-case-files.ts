@@ -1,7 +1,7 @@
-import { everyStepOf } from "./nested-steps";
 import { posix } from "node:path";
 import { cyclesOf, fieldsOfDecl, parentRepositoriesOf, typesIn } from "./graph";
 import { declaredBy } from "./jobs";
+import { everyStepOf } from "./nested-steps";
 import { isImportObject, parseImportRef } from "./provider";
 import type { Decl, Scope } from "./scope";
 import { isObject } from "./spec/field";

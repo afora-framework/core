@@ -1,4 +1,3 @@
-import { everyStepOf, withLists } from "./nested-steps";
 import { catalog, identityKeysOf, recordPlugin } from "./catalog";
 import { completeSpec } from "./complete";
 import { canonicalDelivery } from "./delivery";
@@ -9,6 +8,7 @@ import { flagOf } from "./graph";
 import { canonicalIdempotency } from "./idempotency";
 import { canonicalJobs } from "./jobs";
 import { type Field, parseField } from "./model";
+import { everyStepOf, withLists } from "./nested-steps";
 import { canonicalSchedules } from "./schedules";
 import { type Scope, scopeOf } from "./scope";
 import { isListResponseSpec, isObject } from "./spec/field";

@@ -1,8 +1,7 @@
-import { everyStepOf } from "./nested-steps";
 import {
 	canonicalDuration,
-	cappedDurationProblem,
 	canonicalQueues,
+	cappedDurationProblem,
 	checkQueues,
 	checkSameProvider,
 	declaresDelivery,
@@ -11,6 +10,7 @@ import {
 } from "./delivery";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { type Field, parseFields } from "./model";
+import { everyStepOf } from "./nested-steps";
 import { isOptional, unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
