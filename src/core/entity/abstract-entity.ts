@@ -10,6 +10,7 @@ import {
 	storeRecordValue,
 	vouchFor,
 } from "../record/abstract-record";
+import { noteChange } from "../record/changes";
 import { recordNameOf } from "../record/name";
 import { Meta } from "../symbols/meta";
 import {
@@ -277,7 +278,10 @@ export function assignEntityId(entity: object, id: IdValue): void {
  * assigns, before any event queued since it was built. @internal
  */
 export function queueAwaited(entity: object): void {
-	if (awaitingStore.delete(entity)) enqueueLifecycle(entity, "onCreate", true);
+	if (!awaitingStore.has(entity)) return;
+	noteChange(entity);
+	awaitingStore.delete(entity);
+	enqueueLifecycle(entity, "onCreate", true);
 }
 
 /** Whether `entity` waits for what `create` assigns. @internal */
@@ -449,6 +453,7 @@ export abstract class AbstractEntity<
 
 	/** Queues an event for this entity without running its handler. */
 	protected emit(event: EventDefinition): void {
+		noteChange(this);
 		enqueueEvent(this, event);
 	}
 
