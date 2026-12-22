@@ -27,6 +27,7 @@ import {
 } from "../remotes";
 import { scopeOfRepository } from "../repository-scope";
 import { type Decl, type Scope, scopeOf } from "../scope";
+import { sequenceKeysOf } from "../sequence";
 import { isIdentifier, isListResponseSpec, isObject } from "../spec/field";
 import {
 	type CodegenOptions,
@@ -341,7 +342,8 @@ function evolutionOptions(field: Field): Record<string, unknown> {
 		field.kind === "inline" ||
 		field.kind === "variant" ||
 		field.kind === "file" ||
-		field.kind === "money"
+		field.kind === "money" ||
+		field.kind === "sequence"
 	)
 		return {};
 	return {
@@ -419,6 +421,13 @@ function itemDoc(field: Field, e: Emitter, ctx: Ctx): Doc {
 	if (field.kind === "money") {
 		ctx.used = true;
 		return call("ctx.money", moneyArgs(field));
+	}
+	if (field.kind === "sequence") {
+		ctx.used = true;
+		return call(
+			"ctx.sequence",
+			field.per === undefined ? [] : [literal({ per: field.per })],
+		);
 	}
 	if (field.kind === "inline") return blueprintDoc(field.fields, e, false);
 	if (field.kind === "variant") {
@@ -1986,6 +1995,27 @@ export function generate(
 					";",
 				]);
 				declared.push([entity, local]);
+			}
+			const counted = [...stored.keys()].some((name) => {
+				const decl = scope.decls.get(name);
+				return decl !== undefined && sequenceKeysOf(decl).length > 0;
+			});
+			if (counted && tables.sequences !== undefined) {
+				body.push([
+					"/** The counters of the sequences. */",
+					hardline,
+					"export const aforaSequencesTable = ",
+					call(
+						e.bind(
+							tables.module ?? entry.module,
+							tables.sequences,
+							providers.taken,
+						),
+						[literal(dialect)],
+					),
+					";",
+				]);
+				declared.push(["afora_sequences", "aforaSequencesTable"]);
 			}
 			body.push([
 				"/** The table of each entity, by name, for the provider. */",

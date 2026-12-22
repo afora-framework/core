@@ -296,6 +296,14 @@ function checkTablesEntry(
 			'"tables.module" must be a package or a path relative to the output directory.',
 		);
 	}
+	if (
+		tables.sequences !== undefined &&
+		(typeof tables.sequences !== "string" || !isIdentifier(tables.sequences))
+	) {
+		bad(
+			'"tables.sequences" must be the name of the factory of the table that counts the sequences.',
+		);
+	}
 	const dialects =
 		typeof tables.dialect === "string" ? [tables.dialect] : tables.dialect;
 	if (
