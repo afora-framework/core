@@ -812,7 +812,8 @@ Experimental. `find`, `create`, `update`, `delete`, `restore`, `call` and `run` 
 - **Outside a transaction, what an attempt wrote stays written.** This is about a `call` or a `run` with more than one write: retry it only when running it twice is safe.
 - **In a transaction** (a command with `transaction: true`), each attempt has a transaction of its own inside it, a savepoint in SQL, so that what a failed one wrote is undone. On Postgres it is also what lets the next one run: there, a statement that fails aborts the transaction it is in. A `delay` keeps the transaction open.
 - **In a transaction, not after a write.** Once the call has written, a step with `retry` throws `InvalidUseCaseStep` (`retry_unavailable`) before it runs, whether or not it would have needed another attempt. A second item of an `each` comes after the writes of the first. Put the step before the writes, or run the use case in a command without a transaction. The validation of an `afora.json` reports it (`retry_after_write`), for the writes that the steps show.
-- **What a `run` changed in memory is not undone**, such as an entity it was given.
+- **The writes seen are those of the methods of a repository**, called from the steps or from code. One that a method of your own makes in another way, through `provider.insert` or `super.create`, is not seen, and a step with `retry` after it is not refused. Its attempts still have a savepoint each, so the write stays and only what a failed attempt did is undone.
+- **What a `run` changed in memory is not undone**, such as an entity it was given. An event it raised on that entity stays there too, and the next attempt raises another: raise it in a step after the one with `retry`.
 
 ### Strict steps
 
