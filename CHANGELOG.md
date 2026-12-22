@@ -33,12 +33,22 @@
 All of it is experimental.
 
 - `ensure` takes an expression in place of a kind: `{ ensure: { and: [{ eq: ["$entry.status", "published"] }, { not: "$canPublish" }] }, error }` (#358). An expression is a JSON tree with the operators `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `and`, `or`, `not`, `exists` and `coalesce`. It never throws over data, a missing path is `undefined`, and its depth and size are bounded. An invalid one, or a reference to what is not in scope, is refused at declaration with a JSON Pointer in `details.pointer`. `strictSteps` types the operands. In `afora.json` it is validated, generated and extracted back, with the new issue code `invalid_expression`. The types are `StepExpression`, `StepExpressionOperator` and `StepOperand`, in `@afora/core/experimental`. The values of the other steps take no expression. See [Expressions](docs/use-cases.md#expressions).
+- Any step takes `when`, an expression: the step runs only if it is `true`, and a skipped one binds its `as` to `undefined` (#359). `{ when, return }` ends the use case early: the response is validated and the transaction is committed.
+- `cases` runs one of its lists of steps, chosen by a value: `{ cases: "$existing", present: [...], absent: [...] }` or `{ cases: "$order.status", of: { paid: [...] }, default: [...] }` (#359). A name bound in a list is in scope after it only when every list that does not return binds it. Both forms run on the interpreter and on the step engine, are checked by `strictSteps` and listed by `describe()`, and are validated, generated and extracted back in `afora.json`. An `InvalidUseCaseStep` inside a list has the `index` of the outer step and where it is in `details.pointer`. See [Conditions and cases](docs/use-cases.md#conditions-and-cases).
+- `each` runs steps once per item of a list, in order and one at a time: `{ each: "$others", item: "other", steps: [...], collect: "$saved", limit: 100, as: "unset" }` (#360). `collect` and `as` give the list of what each run made, `limit` refuses a longer list before anything runs, and an error stops it with the index of the item in its `trace`. It runs on both engines, `strictSteps` types the item and the list, and `afora.json` holds it. There is no concurrency. See [A step per item](docs/use-cases.md#a-step-per-item).
 - The meaning of each operator is written as test vectors in JSON, in `tests/conformance/expressions/` (#358). See [Conformance](docs/conformance.md#expressions-of-steps).
 
 ### Specs
 
 - A standard `refresh` whose `token` has no `refresh` is refused when the spec is validated, with `invalid_generic_option` at `useCases.<Name>.options.token`. Before, only the type check of the generated code told it. A `login` whose `token` has no `refresh`, beside a `refresh` of the same entity, gets the new warning `login_without_refresh_token` (#553).
 - An `auth.check` whose repository lists its `actions` without `findById`, or that the spec does not declare, gets the new warning `auth_check_without_find_by_id`. Before, only the build of the output told it (#526).
+- `useCaseIdsOf` of `@afora/codegen`, and the `ids` of `afora_project`, have bounds: 1,000 paths and 20,000 fields and variants read per side, and 64 types one inside another. An answer that reached one has `truncated: true`; before, blueprints that named each other many times could keep the process busy for a long time (#525).
+
+### Sequences
+
+- `ctx.sequence({ per: "projectId" })` (`sequenceOf`) is a number `create` assigns, counted from 1 inside each value of a key of the entity, and inside each tenant of a repository with a `scope` (#353). No input takes it and it never changes. Concurrent creates get different numbers: consecutive in memory and with `@afora/drizzle`, also when a transaction rolls back; unique and increasing with `@afora/dynamodb`, where a failed create may leave a gap. The number of a removed row is not given again, and the first one follows the highest already stored. See [Sequences](docs/repositories.md#sequences).
+- A provider assigns the numbers with `capabilities.sequences`, and a repository with `create` over one without it is refused with the new `UnsupportedSequence`. `InvalidSequence` is a sequence declared wrong. `sequenceCounterOf` and `sequenceNumberOf` (`@afora/core/adapters`) help a provider of your own, and `providerContract` has the cases (#353).
+- `afora.json` has the field `{ "sequence": { "per" } }`, validated (`invalid_sequence`), generated and extracted back (#353). See [Sequences in afora.json](docs/afora-json.md#sequences).
 
 ### Payments
 
@@ -49,6 +59,7 @@ All of it is experimental.
 - `Subscription` has `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference`, all optional (#559).
 - The optional capability `findSubscription(id)` reads a subscription as the gateway holds it now, so that a copy is right even when events arrive twice or out of order (#559). See [Keeping a copy of a subscription](docs/payments.md#keeping-a-copy-of-a-subscription).
 - `memoryGateway().raise(type, id, change?)` moves a subscription and gives its event, to test a renewal and the days of grace with no network. `paymentGatewayContract` covers the new events and capability for a gateway that declares `findSubscription` (#559).
+
 ### Tables of a new database
 
 - `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). The `applied` of a `MigrationJournal` is also given the `context` of the repository; one that takes two arguments works as before. See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).

@@ -13,6 +13,7 @@ import {
 	RepositoryConcurrencyConflict,
 } from "./exceptions";
 import { resolveReferences } from "./references";
+import { asNumbered } from "./sequence";
 import { contextOf, type RepositoryState } from "./state";
 import { EVERY_TENANT } from "./tenant";
 import type { ProviderQuery } from "./types/query.interface";
@@ -388,10 +389,8 @@ export async function migrateRepository(
 				if (!moved.has(id)) {
 					tally.movedFromPreviousNames += 1;
 					if (apply) {
-						await provider.insert(
-							context,
-							writtenOf(state, plan, item, destructive),
-						);
+						const row = writtenOf(state, plan, item, destructive);
+						await provider.insert(asNumbered(context, row), row);
 					}
 				}
 				if (apply && destructive) {

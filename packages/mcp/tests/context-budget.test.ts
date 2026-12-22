@@ -71,7 +71,8 @@ const BUDGET = {
 		// Agents read the outline of a spec and not the schema since #466.
 		"afora://spec/schema": 21_000,
 		// Raised from 6_100 with the kind `holds` (#363).
-		"afora://catalog": 6_110,
+		// Raised from 6_110 with the kind `sequence` (#353).
+		"afora://catalog": 6_180,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -107,7 +108,8 @@ const BUDGET = {
 	// Raised from 10_820 with afora_from_contract (#467).
 	// Raised from 11_050 with `replace` of afora_spec_upsert (#467).
 	// Raised from 11_084 with the guide of #371, merged.
-	firstCall: 11_088,
+	// Raised from 11_088 with the kind `sequence` (#353).
+	firstCall: 11_150,
 	/** The tools, the instructions and the guide: the catalog read by section. */
 	// Raised from 4_420 with the guide, for the same sentence.
 	// Raised from 4_450 with afora_docs (#465).
@@ -267,7 +269,8 @@ const SAMPLE_BUDGET = {
 		// Lowered from 6_560: the names by section (#466). The whole of it is `section: "all"`.
 		// Raised from 705: `errors` beside each, and how to get the whole (#466).
 		afora_catalog: 745,
-		'afora_catalog {"section":"all"}': 6_600,
+		// Raised from 6_600 with the kind `sequence` (#353).
+		'afora_catalog {"section":"all"}': 6_670,
 		'afora_catalog {"section":"index"}': 260,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -277,7 +280,7 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_520 with the step enqueue (#486).
 		// Raised from 1_540 with `versioned` on a contract (#371).
 		// Raised from 1_570 with the expression an `ensure` takes (#358).
-		'afora_schema {"kind":"useCase"}': 1_690,
+		'afora_schema {"kind":"useCase"}': 1_800,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
@@ -292,7 +295,8 @@ const SAMPLE_BUDGET = {
 	// Raised from 5_455 with afora_from_contract (#467).
 	// Raised from 5_680 with `replace` of afora_spec_upsert (#467).
 	// Raised from 5_716 with the guide of #371, merged.
-	leanCallWithCatalog: 5_720,
+	// Raised from 5_720 with the kind `sequence` (#353).
+	leanCallWithCatalog: 5_730,
 };
 
 describe("the context the server costs an agent on a project that is not empty", async () => {

@@ -169,6 +169,29 @@ describe("SEC-70: a guarded use case counts for each repository it reaches", () 
 		}
 	});
 
+	test("SEC-70: an early return that depends on the caller is a check too (#359)", () => {
+		const when = (operator: "eq" | "ne") => ({
+			when: { [operator]: ["$post.authorId", "$context.userId"] },
+		});
+		const masked = { title: "Hidden" };
+		const refused = {
+			ensure: "true",
+			value: false,
+			error: "PostNotFound",
+		};
+		for (const checked of [
+			[{ ...when("ne"), return: masked }, answer],
+			[{ ...when("eq"), ...answer }, refused, { return: masked }],
+			[{ ...when("eq"), ...answer }, { return: masked }],
+		]) {
+			const implementation = { steps: [...steps, ...checked] };
+			for (const id of ["list-by-key", "access-levels"]) {
+				const { asWritten } = adapt(id, reads({ ...caller, implementation }));
+				expect(asWritten).toBeDefined();
+			}
+		}
+	});
+
 	test("SEC-70: a new use case beside it takes the access, and the owner its steps check", () => {
 		const access = { scopes: ["admin"] };
 		for (const implementation of [code, { steps: [...steps, answer] }]) {

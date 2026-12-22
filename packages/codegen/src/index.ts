@@ -128,6 +128,8 @@ export type {
 	ResolvedSpec,
 	RouteSpec,
 	ScheduleSpec,
+	SequenceField,
+	SequenceOptionsSpec,
 	ServiceCatalogEntry,
 	ServiceSpec,
 	ServiceUseSpec,

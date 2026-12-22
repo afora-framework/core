@@ -173,6 +173,19 @@ describe("codeModeTool over the authoring server", () => {
 		});
 		expect(parse(result)).toEqual({ title: "InternalError", status: 500 });
 	});
+
+	test("a source that answers no result is a 500 with no detail in the code (#451)", async () => {
+		for (const answer of [undefined, null, {}, { content: [null] }]) {
+			const code = codeModeTool(
+				{ tools: source.tools, call: async () => answer as never },
+				{ executor: nodeExecutor(), allowAnonymous: true },
+			);
+			const result = await code.run({
+				code: `try { await afora_catalog({}); } catch (error) { return error.problem; }`,
+			});
+			expect(parse(result)).toEqual({ title: "InternalError", status: 500 });
+		}
+	});
 });
 
 test("has afora_probe only when its options ask for it, as the server (#468)", async () => {

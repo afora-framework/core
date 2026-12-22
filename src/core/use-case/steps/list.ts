@@ -1,4 +1,9 @@
-import { runStep, type Step, type StepFrame } from "./actions";
+import { ExceptionLayers } from "../../exception/enums/exception-layers";
+import { guard } from "../../exception/guard";
+import { invalidStepOf, runStep, type Step, type StepFrame } from "./actions";
+import { evaluateExpression } from "./expression";
+import { isPlain } from "./references";
+import type { StepExpression } from "./types/expression.interface";
 
 /** What a step gave, in an object: a promise that resolves with a record would call a `then` of it. */
 export interface StepOutput {
@@ -18,20 +23,67 @@ export type StepPosition = readonly [number, ...(string | number)[]];
 export interface StepsCall {
 	/** What a step reads: the entry of the use case and the names bound so far. */
 	readonly frame: StepFrame;
-	/** The names bound so far, with what each step gave. */
+	/** The names bound so far by the steps of this call, without those of the call it is a child of. */
 	readonly names: Map<string, StepOutput>;
-	/** What the `return` that ended the use case gave; `undefined` while it goes on. */
+	/** What the `return` that ended the use case gave; `undefined` while it goes on. One for a call and its children. */
 	returned: StepOutput | undefined;
+	/**
+	 * A call for steps that run in a scope of their own: they read the names of
+	 * this one, and what they bind is not seen in it. One per item of an
+	 * `each`; one per attempt of a step that is run again, whose names are
+	 * copied here only when it succeeds.
+	 */
+	child(): StepsCall;
 }
 
 /** A new call; `frameOf` makes what a step reads, from what gives the value bound to a name. */
 export function stepsCallOf(frameOf: (bound: Bound) => StepFrame): StepsCall {
-	const names = new Map<string, StepOutput>();
-	return {
-		frame: frameOf((name) => names.get(name)),
-		names,
-		returned: undefined,
+	let returned: StepOutput | undefined;
+	const callIn = (around: Bound): StepsCall => {
+		const names = new Map<string, StepOutput>();
+		const bound: Bound = (name) => names.get(name) ?? around(name);
+		return {
+			frame: frameOf(bound),
+			names,
+			get returned() {
+				return returned;
+			},
+			set returned(output) {
+				returned = output;
+			},
+			child: () => callIn(bound),
+		};
 	};
+	return callIn(() => undefined);
+}
+
+const NOTHING: StepOutput = Object.freeze({ result: undefined });
+
+/**
+ * The list a `cases` step runs for `value`, and where it is; `undefined` when
+ * it has none for it. A text is the name of a case, and a number or a boolean
+ * is the case written as it is in JSON.
+ */
+function caseOf(
+	step: Step,
+	value: unknown,
+): readonly [path: readonly string[], steps: readonly Step[]] | undefined {
+	const listAt = (field: string) =>
+		step[field] === undefined
+			? undefined
+			: ([[field], step[field] as readonly Step[]] as const);
+	if (!isPlain(step.of)) {
+		return listAt(value === undefined || value === null ? "absent" : "present");
+	}
+	const name =
+		typeof value === "string" ||
+		typeof value === "number" ||
+		typeof value === "boolean"
+			? String(value)
+			: undefined;
+	return name !== undefined && Object.hasOwn(step.of, name)
+		? [["of", name], step.of[name] as readonly Step[]]
+		: listAt("default");
 }
 
 /**
@@ -40,12 +92,16 @@ export function stepsCallOf(frameOf: (bound: Bound) => StepFrame): StepsCall {
  * `runSteps` for the interpreter and for a nested list, a node of
  * `@esteira/core` for the engine). It gives what the step gave, binds its
  * `as`, and records the `return` that ends the use case, after which no step
- * of the call runs, in this list or in the ones around it.
+ * of the call runs, in this list or in the ones around it. A step whose `when`
+ * does not hold binds `undefined`; one with lists runs the one it chooses, or
+ * runs it once per item, and then each run of a nested step passes here too.
  *
  * What belongs to a step as a whole goes here, around `runStep`, and not in
  * what walks the list: a span per step (outermost, so that it sees a step
  * that was skipped), then what an error of the step becomes and running it
- * again. What a kind of step does goes in `runStep`.
+ * again. What a kind of step does goes in `runStep`. The check of
+ * `call.returned` stays ahead of all of it: the engine still visits the steps
+ * after a `return`, and nothing may be recorded for a step that never ran.
  */
 export async function enterStep(
 	step: Step,
@@ -53,13 +109,78 @@ export async function enterStep(
 	call: StepsCall,
 ): Promise<StepOutput> {
 	if (call.returned) return call.returned;
+	const { value } = call.frame;
+	if (
+		step.when !== undefined &&
+		evaluateExpression(step.when as StepExpression, value) !== true
+	) {
+		if (typeof step.as === "string") call.names.set(step.as, NOTHING);
+		return NOTHING;
+	}
 	if (Object.hasOwn(step, "return")) {
-		call.returned = { result: call.frame.value(step.return) };
+		call.returned = { result: value(step.return) };
 		return call.returned;
 	}
-	const output = await runStep(step, position[0], call.frame);
+	if (Object.hasOwn(step, "cases")) {
+		const [path, steps] = caseOf(step, value(step.cases)) ?? [];
+		if (path && steps) await runSteps(steps, call, [...position, ...path]);
+		return NOTHING;
+	}
+	const output = Object.hasOwn(step, "each")
+		? await runEach(step, position, call)
+		: await runStep(step, position, call.frame);
 	if (typeof step.as === "string") call.names.set(step.as, output);
 	return output;
+}
+
+/**
+ * Runs the steps of an `each` once per item, one at a time and in order, over
+ * the items the list has when it starts, and gives what `collect` found in
+ * each run, without the `undefined` ones. A `return` in it ends the use case,
+ * and an error the runs after it: what the items before did stays done, unless
+ * a transaction undoes it. The error keeps its class and its details, with a
+ * frame in its trace that has the step and the item.
+ */
+async function runEach(
+	step: Step,
+	position: StepPosition,
+	call: StepsCall,
+): Promise<StepOutput> {
+	const { value, useCaseName } = call.frame;
+	const list = value(step.each);
+	const invalid = invalidStepOf(useCaseName, position);
+	if (!Array.isArray(list)) invalid("each must reference a list.");
+	const items = [...(list as unknown[])];
+	const limit = step.limit as number | undefined;
+	if (limit !== undefined && items.length > limit) {
+		invalid(
+			`each has ${items.length} items, and its limit is ${limit}.`,
+			"limit_exceeded",
+		);
+	}
+	const collected: unknown[] = [];
+	for (const [index, item] of items.entries()) {
+		const iteration = call.child();
+		iteration.names.set(step.item as string, { result: item });
+		await guard(
+			{
+				layer: ExceptionLayers.UseCase,
+				source: `${useCaseName} (step ${position.join("/")}, item ${index})`,
+			},
+			() =>
+				runSteps(step.steps as readonly Step[], iteration, [
+					...position,
+					"steps",
+				]),
+		);
+		if (call.returned) return NOTHING;
+		const found =
+			step.collect === undefined
+				? undefined
+				: iteration.frame.value(step.collect);
+		if (found !== undefined) collected.push(found);
+	}
+	return { result: collected };
 }
 
 /**

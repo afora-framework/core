@@ -3,16 +3,16 @@
 // built module), in one process and taking turns, and fails when a guarded
 // row got slower than the limit. It is how a pull request is held to its base.
 import { resolve } from "node:path";
-import { type Contender, GUARDED, WATCHED } from "./contenders.ts";
+import { type Contender, ENTITY, GUARDED, WATCHED } from "./contenders.ts";
+import { COMPARE_LIMITS, compareLimitOf } from "./guard.limits.ts";
 import { fmtNs, pairedRatio, timeCases } from "./guard.ts";
 import { here, KINDS, loadAfora, loadScenarios } from "./harness.ts";
 import { repositoryRows, STORE_SIZE, timeRows } from "./repository.ts";
 
-/** The most a guarded row may take, as a multiple of the same row on the base. */
+/** The most a repository row may take, as a multiple of the same row on the base. */
 export const COMPARE_LIMIT = 1.1;
-/** Held to the limit. The others are shown, since they move with it. */
-const HELD = [GUARDED];
-const SHOWN = [GUARDED, WATCHED, "afora Entity.safeParse"];
+/** Those `compareLimitOf` holds fail; the others are shown, since they move with them. */
+const SHOWN = [GUARDED, WATCHED, ENTITY];
 
 /** Builds afora from the checkout at `root` into .dist/, the way the Node leg does. */
 async function build(root: string, name: string): Promise<string> {
@@ -69,7 +69,7 @@ export async function compare(base: string, only: string[]): Promise<boolean> {
 	const lines = [
 		"### afora against its base",
 		"",
-		`Best of 9 rounds of each side after a warm-up, taking turns in one process. A \`${GUARDED.replace("afora ", "")}\` row over ${COMPARE_LIMIT}x its base fails the check, as does a repository row (awaited calls on a store of ${STORE_SIZE} rows, 15 rounds, held by the median of the ratios of the rounds).`,
+		`Best of 9 rounds of each side after a warm-up, taking turns in one process. A \`${GUARDED.replace("afora ", "")}\` row over ${COMPARE_LIMITS[GUARDED]}x its base fails the check, as does an \`${ENTITY.replace("afora ", "")}\` row over ${COMPARE_LIMITS[ENTITY]}x on Linux, or a repository row (awaited calls on a store of ${STORE_SIZE} rows, 15 rounds, held by the median of the ratios of the rounds).`,
 		"",
 		"| Case | Row | Base | Head | Head / base | |",
 		"| --- | --- | ---: | ---: | ---: | --- |",
@@ -80,9 +80,9 @@ export async function compare(base: string, only: string[]): Promise<boolean> {
 			const headRun = runs.find((run) => run.name === `head: ${name}`);
 			if (!baseRun || !headRun) continue;
 			const ratio = headRun.best / baseRun.best;
-			const held = HELD.includes(name);
+			const limit = compareLimitOf(name, process.platform);
 			let mark = "";
-			if (held && ratio > COMPARE_LIMIT) {
+			if (limit !== undefined && ratio > limit) {
 				passed = false;
 				mark = "slower: fails";
 			} else if (ratio > COMPARE_LIMIT) mark = "slower";

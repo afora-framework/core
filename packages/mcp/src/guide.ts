@@ -52,8 +52,8 @@ It is derived when the spec is read, and \`afora_spec_read\` \`{ "derived": true
 - **Repository actions follow the keys.** \`findBy<Key>\` only for unique keys (id, \`unique\`, slug fields, unique plugin keys);
   \`findManyBy<Key>\` only for keys that are not unique; \`findMany\`, \`exists\`, \`count\` and \`findPage\` need no key.
 - **Prefer a standard use case** (\`{ "generic": "create", "repository": "Posts" }\`: create, get, list, update, delete, restore,
-  publish, archive, tag, register, login, changePassword; \`useCases\` of \`afora_catalog\`) to steps, and steps to code. A rule that
-  branches or loops goes in code: \`"implementation": { "import": "../handlers/x.ts#Name" }\`.
+  publish, archive, tag, register, login, changePassword; \`useCases\` of \`afora_catalog\`) to steps, and steps to code. Steps take
+  \`cases\` and \`each\`; else code: \`"implementation": { "import": "../handlers/x.ts#Name" }\`.
 
 ## Shape
 
