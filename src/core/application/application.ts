@@ -149,7 +149,7 @@ import {
 	isUseCaseClass,
 	markBoundUseCase,
 } from "../use-case/use-case";
-import { viewDefinitionOf } from "../view/view";
+import { viewDefinitionOf } from "../view/definition";
 import { applicationDeliveriesOf, withoutDeliveries } from "./deliveries";
 import {
 	ApplicationAlreadyStarted,

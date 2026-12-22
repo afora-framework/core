@@ -301,13 +301,6 @@ export function declaresOwnMembers(Class: object): boolean {
 	return false;
 }
 
-/** Whether `value` is an entity, an instance of a class made by `entityOf`. */
-export function isEntity(
-	value: unknown,
-): value is AbstractEntity<IBlueprintCollection> {
-	return value instanceof AbstractEntity;
-}
-
 /**
  * Throws `InvalidEntitySchemaVersion` unless `schemaVersion` is a positive
  * integer, each step of `upgrade` a function reaching a version in

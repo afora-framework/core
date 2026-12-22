@@ -158,7 +158,7 @@ export {
 	EntitySettings,
 	EntityUniqueKeys,
 } from "./core/entity/abstract-entity";
-export { entityBuilderOf, isEntity, isEntityClass } from "./core/entity/entity";
+export { entityBuilderOf, isEntityClass } from "./core/entity/entity";
 export type {
 	AnyEntityClass,
 	EntityEvent,
@@ -179,6 +179,7 @@ export {
 	ReservedEntityKey,
 } from "./core/entity/exceptions";
 export { idOf, isIdStrategy, isIdValue } from "./core/entity/id";
+export { isEntity } from "./core/entity/is-entity";
 export { type SequenceOptions, sequenceOf } from "./core/entity/sequence-of";
 export type {
 	DeclaredEntityInstance,
