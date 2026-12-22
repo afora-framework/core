@@ -12,7 +12,7 @@ type Json = Record<string, unknown>;
 /** What the repository of the option `links` must declare, by the use case that calls it. */
 export const LINK_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 	emailLinkSend: ["findByEmail", "create", "update"],
-	emailLinkFinish: ["findByDigest", "increment"],
+	emailLinkFinish: ["findByDigest", "update"],
 };
 
 const NAMES = ["emailLinkStart", "emailLinkSend", "emailLinkFinish"];
@@ -28,6 +28,54 @@ export const enqueuesLink = (spec: Json): boolean =>
 /** The option `key` of `generic` that names a service: `mail` of `emailLinkSend`. */
 export const isServiceOption = (generic: unknown, key: string): boolean =>
 	generic === "emailLinkSend" && key === "mail";
+
+/** The keys of the entity of `spec`, a `create` or a `register`, that its options keep out of the input. */
+function keptOut({ options }: Json): readonly unknown[] {
+	const { omit, computed, values } = isObject(options) ? options : ({} as Json);
+	return [
+		...(Array.isArray(omit) ? omit : []),
+		...(Array.isArray(computed) ? computed : []),
+		...(isObject(values) ? Object.keys(values) : []),
+	];
+}
+
+/**
+ * Checks that no `create` nor `register` of `entity` takes from its input
+ * the key a use case of the email link reads the proven email from. It is
+ * told on the one that takes it, or on the link when that one is inherited.
+ */
+export function checkVerifiedInput(
+	{ name, spec }: Decl,
+	entity: Decl | undefined,
+	scope: Scope,
+	invalid: (key: string | undefined, message: string) => void,
+): void {
+	const makes = (other: Json) =>
+		other.generic === "create" || other.generic === "register";
+	const verifiedOf = (other: Json) =>
+		isEmailLink(other.generic) && isObject(other.options)
+			? other.options.verified
+			: undefined;
+	if (entity === undefined || !(makes(spec) || verifiedOf(spec))) return;
+	for (const other of scope.decls.values()) {
+		if (other.kind !== "useCase") continue;
+		const repository = scope.decls.get(String(other.spec.repository));
+		if (scope.decls.get(String(repository?.spec.entity)) !== entity) continue;
+		const [maker, link] = makes(spec)
+			? [{ name, spec }, other]
+			: [other, { name, spec }];
+		if (!makes(maker.spec)) continue;
+		if (maker === other && other.via === undefined) continue;
+		const verified = verifiedOf(link.spec);
+		if (typeof verified !== "string") continue;
+		if (keptOut(maker.spec).includes(verified)) continue;
+		invalid(
+			maker === other ? "verified" : "omit",
+			`"${link.name}" reads the proven email from "${verified}", so "${maker.name}" cannot take it from its input: name it in the "omit" of "${maker.name}", or give it in "values" or "computed".`,
+		);
+		return;
+	}
+}
 
 /** Checks the options and the route of a use case of the email link. */
 export function checkEmailLink(
@@ -211,13 +259,12 @@ function checkRoute(
 		);
 	}
 	if (
-		generic === "emailLinkFinish" &&
-		((Array.isArray(route.query) && route.query.includes("token")) ||
-			String(route.path ?? "").includes("{token}"))
+		(Array.isArray(route.query) && route.query.length > 0) ||
+		String(route.path ?? "").includes("{")
 	) {
 		invalid(
 			undefined,
-			'The route of "emailLinkFinish" must take the token in the body: a URL is kept in logs.',
+			`The route of "${String(generic)}" must take the input in the body: a URL is kept in logs.`,
 		);
 	}
 }
@@ -256,6 +303,31 @@ function checkLinks(
 			`"links" names "${named.name}", which cannot have a "scope", nor an entity with "expires".`,
 		);
 		return;
+	}
+	if (entity?.kind === "entity") {
+		if (entity.spec.versioned !== true) {
+			invalid(
+				"links",
+				`"links" names "${named.name}", whose entity "${entity.name}" must be versioned ("versioned": true), so that a link is used once.`,
+			);
+			return;
+		}
+		const extra = Object.entries(fieldsOfDecl(entity) ?? {})
+			.filter(
+				([key, field]) =>
+					isObject(entity.spec.fields) &&
+					Object.hasOwn(entity.spec.fields, key) &&
+					field.optional !== true &&
+					field.kind !== "sequence",
+			)
+			.map(([key]) => `"${key}"`);
+		if (extra.length > 0) {
+			invalid(
+				"links",
+				`"links" names "${named.name}", whose entity "${entity.name}" requires ${extra.join(", ")}, which nothing gives a new link: make it optional.`,
+			);
+			return;
+		}
 	}
 	const { actions } = named.spec;
 	if (!Array.isArray(actions)) return;

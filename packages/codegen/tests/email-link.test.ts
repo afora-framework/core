@@ -33,7 +33,7 @@ const spec: Spec = {
 	provider: "inMemory",
 	entities: {
 		Reader: { fields: { email: "email", plan: "text" }, unique: ["email"] },
-		Link: { fields: {}, plugins: ["emailLink"] },
+		Link: { fields: {}, plugins: ["emailLink"], versioned: true },
 		Device: { fields: {}, plugins: ["session"] },
 	},
 	repositories: {
@@ -43,7 +43,7 @@ const spec: Spec = {
 		},
 		Links: {
 			entity: "Link",
-			actions: ["findByEmail", "findByDigest", "create", "update", "increment"],
+			actions: ["findByEmail", "findByDigest", "create", "update"],
 		},
 		Devices: {
 			entity: "Device",
@@ -150,6 +150,27 @@ describe("the email link in afora.json (#560)", () => {
 			},
 		],
 		[
+			"links that are not versioned",
+			"SendLink.options.links",
+			(c) => {
+				delete c.entities.Link.versioned;
+			},
+		],
+		[
+			"links that require another key",
+			"FinishLink.options.links",
+			(c) => {
+				c.entities.Link.fields = { campaign: "text" };
+			},
+		],
+		[
+			"the email in the path",
+			"StartLink.options",
+			(c) => {
+				c.useCases.StartLink.route.path = "/link/{email}";
+			},
+		],
+		[
 			"a mail that is no service",
 			"SendLink.options.mail",
 			(c) => {
@@ -234,6 +255,72 @@ describe("the email link in afora.json (#560)", () => {
 			delete c.useCases.SendLink.options.signUp;
 		});
 		expect(issuesOf(members)).toEqual([]);
+	});
+
+	test.each(["create", "register"])(
+		"%s cannot take the key of the proven email from its input (#560)",
+		(generic) => {
+			const members = (options?: Draft) =>
+				draft((c) => {
+					c.entities.Reader = {
+						fields: { plan: "text", verifiedEmail: "email?" },
+						plugins: ["authenticatable"],
+						sensitive: ["verifiedEmail"],
+					};
+					c.useCases.SendLink.options.verified = "verifiedEmail";
+					c.useCases.FinishLink.options.verified = "verifiedEmail";
+					delete c.useCases.FinishLink.options.create;
+					delete c.useCases.SendLink.options.signUp;
+					c.useCases.Add = { generic, repository: "Readers", options };
+					if (options === undefined) delete c.useCases.Add.options;
+				});
+			expect(issuesOf(members())).toEqual([
+				"invalid_generic_option@useCases.Add.options.omit",
+			]);
+			expect(issuesOf(members({ omit: ["verifiedEmail"] }))).toEqual([]);
+			expect(
+				issuesOf(members({ values: { verifiedEmail: "a@x.dev" } })),
+			).toEqual([]);
+		},
+	);
+
+	test("a create of an extended spec that takes the key of the proven email is told on the link (#560)", () => {
+		const base = draft((c) => {
+			c.name = "base";
+			c.entities = {
+				Reader: {
+					fields: { plan: "text", verifiedEmail: "email?" },
+					plugins: ["authenticatable"],
+					sensitive: ["verifiedEmail"],
+				},
+			};
+			c.repositories = { Readers: c.repositories.Readers };
+			c.useCases = { Add: { generic: "create", repository: "Readers" } };
+			for (const key of ["services", "delivery", "jobs", "commands"]) {
+				delete c[key];
+			}
+		});
+		const app = draft((c) => {
+			c.extends = ["../base"];
+			delete c.entities.Reader;
+			delete c.repositories.Readers;
+			const { FinishLink } = c.useCases;
+			FinishLink.options.verified = "verifiedEmail";
+			delete FinishLink.options.create;
+			c.useCases = { FinishLink };
+			for (const key of ["services", "delivery", "jobs", "commands"]) {
+				delete c[key];
+			}
+		});
+		const codes = () =>
+			validateSpec(app, { "../base": { spec: base } }).map(
+				(i) => `${i.code}@${i.path.join(".")}`,
+			);
+		expect(codes()).toEqual([
+			"invalid_generic_option@useCases.FinishLink.options.verified",
+		]);
+		base.useCases.Add.options = { omit: ["verifiedEmail"] };
+		expect(codes()).toEqual([]);
 	});
 
 	test("create asks for no value of a sequence, which the repository assigns (#560)", () => {
