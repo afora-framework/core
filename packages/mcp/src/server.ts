@@ -20,7 +20,7 @@ import { instructionsOf } from "./instructions";
 import { servePrompts } from "./prompts";
 import { openProject, type Project } from "./spec-file";
 import { renderResult } from "./text-result";
-import { tools } from "./tools";
+import { toolsOf } from "./tools";
 
 export interface ServerOptions {
 	/** The project directory; every write stays inside it. The current directory by default. */
@@ -41,6 +41,12 @@ export interface ServerOptions {
 	 * the catalogs above adding to them. `true` by default.
 	 */
 	readonly discover?: boolean;
+	/**
+	 * Whether the server has `afora_probe`, which generates the application of
+	 * afora.json, runs it in memory in a Bun subprocess and calls it. `false`
+	 * by default.
+	 */
+	readonly probe?: boolean;
 }
 
 const RESOURCES = [
@@ -91,6 +97,7 @@ export async function createServer(
 	options: ServerOptions = {},
 ): Promise<Server> {
 	const project = await projectOf(options);
+	const tools = toolsOf(options);
 	const server = new Server(
 		{ name: "afora", version: "0.0.1" },
 		{

@@ -26,6 +26,7 @@ import type {
 	EntityInstanceOf,
 	RepositoryScope,
 } from "../../core/repository/types/repository.interface";
+import type { ServiceDeclaration } from "../../core/use-case/service";
 import type { AccessDeclaration } from "../../core/use-case/types/access.interface";
 import type {
 	IUseCasePlugin,
@@ -38,8 +39,14 @@ import type {
 	StepsUseCaseConstructor,
 	UseCaseCollection,
 } from "../../core/use-case/use-case";
+import type { Email } from "../properties/contact";
 import type { PlainPassword } from "../properties/password";
-import type { Integer, StringProperty } from "../properties/primitives";
+import type {
+	BooleanProperty,
+	Integer,
+	StringProperty,
+} from "../properties/primitives";
+import type { DateTime } from "../properties/time";
 
 type EntityOf<Repository> = Repository extends {
 	readonly entity: infer Entity extends AnyRepositoryEntity;
@@ -1021,6 +1028,142 @@ export type LogoutMaker = <
 >;
 
 /**
+ * What an email link sends with: a service with this `send`, as the one of
+ * `@afora/mail`. Experimental: it may change in any release.
+ */
+export interface EmailLinkMailer {
+	send(message: {
+		readonly from?: string;
+		readonly to: string;
+		readonly subject: string;
+		readonly text: string;
+	}): Promise<unknown>;
+}
+
+/** The option of the use cases of the email link that says which accounts a link opens. */
+interface EmailLinkVerified<Repository> {
+	/**
+	 * An optional, `sensitive` key of the entity, of the `email` property,
+	 * that holds the email its owner proved to have: a link signs in only to
+	 * an account where it equals `email`, and `create` fills it. Needed when
+	 * the entity keeps a password or its `email` may change, since someone
+	 * else may then have an account in the name of the email.
+	 */
+	readonly verified?: KeyOf<Repository>;
+}
+
+/**
+ * `emailLinkStart`: takes an email, asks the job for a link and sets the
+ * cookie of the browser. The same answer for any email. Experimental.
+ */
+export type EmailLinkStartMaker = <
+	Repository extends AnyRepository,
+	const Dependencies extends UseCaseCollection = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findByEmail">,
+	options: StdUseCaseOptions & {
+		/** The name of the job of the application that runs `emailLinkSend`. */
+		readonly job: string;
+		/**
+		 * The life of the link and of the cookie, in seconds, from 60 to 3600.
+		 *
+		 * @default 900
+		 */
+		readonly expiresIn?: number;
+		/** Repositories, use cases or environments `before` uses, by name. */
+		readonly dependencies?: Dependencies;
+		/** Runs before the link is asked for, as to limit attempts; it knows no more of the account than the caller does. */
+		readonly before?: (
+			args: StdHookArgs<
+				{ readonly email: string },
+				DependencyFunctions<Dependencies>,
+				unknown
+			>,
+		) => HookResult<{ readonly email: string }, never>;
+		/** Exceptions (made by `exceptionOf`) `before` may throw. */
+		readonly throws?: readonly AnyExceptionClass[];
+		readonly after?: never;
+	},
+) => StepsUseCaseConstructor<
+	{ readonly email: FieldAt<Props<Repository>, "email"> },
+	{ readonly browser: typeof StringProperty },
+	Dependencies
+>;
+
+/**
+ * `emailLinkSend`: the run of the job of `emailLinkStart`, which makes the
+ * link and sends it. Experimental.
+ */
+export type EmailLinkSendMaker = <Repository extends AnyRepository>(
+	repository: Repository & UseCaseTarget<Repository, "findByEmail">,
+	options: Omit<StdUseCaseOptions, "route"> &
+		EmailLinkVerified<Repository> & {
+			/** A repository of an entity with the `emailLink` record plugin, `versioned: true`, with `findByEmail`, `create` and `update`. */
+			readonly links: AnyRepository;
+			/** The mail service, as `Mail` of `@afora/mail`. */
+			readonly mail: ServiceDeclaration<EmailLinkMailer>;
+			/** The page the link opens, which gets the token after `#token=`: an absolute URL, or the variable that holds it. */
+			readonly url: string | { readonly env: string };
+			readonly from?: string;
+			readonly subject?: string;
+			/** The text of the message, with `{link}` where the link goes. */
+			readonly text?: string;
+			/** Also sends to an email with no account, for an `emailLinkFinish` with `create`. */
+			readonly signUp?: boolean;
+			readonly route?: never;
+		} & StdNoHookOptions,
+) => StepsUseCaseConstructor<
+	{
+		readonly email: typeof Email;
+		readonly browser: typeof StringProperty;
+		readonly requestedAt: typeof DateTime;
+		readonly expiresAt: typeof DateTime;
+	},
+	{ readonly done: typeof BooleanProperty },
+	{ readonly repository: Repository }
+>;
+
+/**
+ * `emailLinkFinish`: uses a link once, given its token and the cookie of the
+ * browser that asked for it, and answers as `login`. Experimental.
+ */
+export type EmailLinkFinishMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdUseCaseOptions &
+		EmailLinkVerified<Repository> & {
+			readonly as?: string;
+			/** A repository of an entity with the `emailLink` record plugin, `versioned: true`, with `findByDigest` and `update`. */
+			readonly links: AnyRepository;
+			/** The tokens it issues, as `login` does. */
+			readonly token: StdTokenOptions;
+			/** The `sessions` of `login`. */
+			readonly sessions?: AnyRepository;
+			/**
+			 * Makes the entity of an email that has none, with that email and
+			 * these values, and nothing from the caller. Not for an entity
+			 * that keeps a password.
+			 */
+			readonly create?:
+				| boolean
+				| {
+						readonly values?: {
+							readonly [Key in KeyOf<Repository>]?: unknown;
+						};
+				  };
+		} & StdNoHookOptions,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findByEmail">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	{
+		readonly token: typeof StringProperty;
+		readonly browser: OptionalProperty<typeof StringProperty>;
+	},
+	EntityResponse<Repository, Options> & TokenResponse<Options>,
+	{ readonly repository: Repository }
+>;
+
+/**
  * The standard use cases, by name: what the `useCases` of `commandOf` gets
  * to pick from, each called with a repository and its options.
  */
@@ -1042,6 +1185,9 @@ export interface StdUseCaseContext {
 	readonly changePassword: ChangePasswordMaker;
 	readonly refresh: RefreshMaker;
 	readonly logout: LogoutMaker;
+	readonly emailLinkStart: EmailLinkStartMaker;
+	readonly emailLinkSend: EmailLinkSendMaker;
+	readonly emailLinkFinish: EmailLinkFinishMaker;
 }
 
 /** The plugins of `StdUseCases`, by name. */

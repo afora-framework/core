@@ -64,6 +64,7 @@ import {
 import {
 	checkEntitySequences,
 	checkRepositorySequences,
+	checkSharedCounters,
 	misplacedSequence,
 } from "./sequence";
 import { isIdentifier, isObject } from "./spec/field";
@@ -1768,6 +1769,7 @@ function check(
 		services,
 		issues,
 	);
+	checkSharedCounters(input, scope, issues);
 	checkDelivery(input, scope, issues);
 	checkIdempotency(input, scope, issues);
 	checkJobs(input, scope, issues);

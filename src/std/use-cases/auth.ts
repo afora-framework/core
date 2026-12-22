@@ -26,6 +26,7 @@ import {
 import { useCasePluginOf } from "../../core/use-case/plugin";
 import { isPlain } from "../../core/use-case/steps/references";
 import type {
+	UseCaseCompilation,
 	UseCaseFieldPlan,
 	UseCaseTargetInfo,
 } from "../../core/use-case/types/plugin.interface";
@@ -49,6 +50,7 @@ import {
 	metaOf,
 	type Options,
 	ownerOf,
+	type Step,
 } from "./shared";
 import type {
 	ChangePasswordMaker,
@@ -221,7 +223,7 @@ function versionOf(
 }
 
 /** What a `run` step gives its function after the args: the bound dependencies of the call. */
-interface RunOptions {
+export interface RunOptions {
 	readonly dependencies: Readonly<Record<string, unknown>>;
 }
 
@@ -236,7 +238,7 @@ function incrementOf({ dependencies }: RunOptions) {
 	return (id: unknown, key: string) => repository.increment(id, { [key]: 1 });
 }
 
-const isNotFound = (error: unknown): boolean =>
+export const isNotFound = (error: unknown): boolean =>
 	error instanceof Exception && error.is(RepositoryEntityNotFound);
 
 /**
@@ -294,7 +296,7 @@ interface RefreshCaller {
  * repository of an entity with the `session` plugin, with every action of
  * `SESSION_ACTIONS`. `undefined` without the option.
  */
-function sessionsOf(
+export function sessionsOf(
 	target: UseCaseTargetInfo,
 	options: Options,
 ): AnyRepository | undefined {
@@ -499,7 +501,7 @@ function versionOptionOf(
  * What issues and verifies the tokens of the `token` option, checked;
  * `undefined` without the option.
  */
-function tokensOf(
+export function tokensOf(
 	target: UseCaseTargetInfo,
 	options: Options,
 	verb: string,
@@ -687,7 +689,7 @@ function tokensOf(
  * sessions in `sessions` are verified, for `logout`; called once the use
  * case compiled, so that one refused at declaration leaves nothing.
  */
-function recordVerifier(
+export function recordVerifier(
 	sessions: AnyRepository | undefined,
 	target: UseCaseTargetInfo,
 	verify: (token: string) => Promise<RefreshCaller>,
@@ -791,7 +793,7 @@ export const register = useCasePluginOf<"register", RegisterMaker>("register", {
 });
 
 /** Refuses `idempotent` for a use case that gives tokens: its answer would be stored. */
-function refuseIdempotent(
+export function refuseIdempotent(
 	target: UseCaseTargetInfo,
 	options: Readonly<Record<string, unknown>>,
 ): void {
@@ -799,6 +801,59 @@ function refuseIdempotent(
 	target.unavailable(
 		"idempotent stores the answer, and this one holds tokens: it cannot be idempotent",
 	);
+}
+
+/**
+ * What a use case that signs in answers for the entity bound as `item`:
+ * `{ [as]: item, token?, refreshToken? }`, and the last steps, which open its
+ * session, issue its tokens and give them.
+ */
+export function signedInOf(
+	target: UseCaseTargetInfo,
+	options: Options,
+	tokens: ReturnType<typeof tokensOf>,
+	sessions: AnyRepository | undefined,
+): {
+	readonly response: UseCaseCompilation["response"];
+	readonly steps: readonly Step[];
+} {
+	const as = asOf(target, options);
+	return {
+		response: fields(() => ({
+			[as]: target.entity,
+			...(tokens ? { token: StringProperty } : {}),
+			...(tokens?.refresh ? { refreshToken: StringProperty } : {}),
+		})),
+		steps: [
+			...(sessions
+				? [
+						{
+							run: "openSession",
+							fn: openSession,
+							args: ["$item"],
+							as: "session",
+						},
+					]
+				: []),
+			...(tokens
+				? [
+						{
+							run: "issueTokens",
+							fn: tokens.issue,
+							args: sessions ? ["$item", "$session"] : ["$item"],
+							as: "tokens",
+						},
+					]
+				: []),
+			{
+				return: {
+					[as]: "$item",
+					...(tokens ? { token: "$tokens.token" } : {}),
+					...(tokens?.refresh ? { refreshToken: "$tokens.refreshToken" } : {}),
+				},
+			},
+		],
+	};
 }
 
 /** Gives the authenticatable entity of an email, when the password matches. */
@@ -817,6 +872,7 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 			"invalid",
 			UseCaseInvalidCredentials,
 		);
+		const signedIn = signedInOf(target, options, tokens, sessions);
 		if (tokens) recordVerifier(sessions, target, tokens.verifyRefresh);
 		return {
 			...metaOf(target, options, "Login"),
@@ -824,11 +880,7 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 				email: target.field("email").field,
 				password: StringProperty,
 			})),
-			response: fields(() => ({
-				[asOf(target, options)]: target.entity,
-				...(tokens ? { token: StringProperty } : {}),
-				...(tokens?.refresh ? { refreshToken: StringProperty } : {}),
-			})),
+			response: signedIn.response,
 			dependencies: {
 				repository: target.repository,
 				...(sessions ? { sessions } : {}),
@@ -849,35 +901,7 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 					as: "matches",
 				},
 				{ ensure: "true", value: "$matches", error: invalid },
-				...(sessions
-					? [
-							{
-								run: "openSession",
-								fn: openSession,
-								args: ["$item"],
-								as: "session",
-							},
-						]
-					: []),
-				...(tokens
-					? [
-							{
-								run: "issueTokens",
-								fn: tokens.issue,
-								args: sessions ? ["$item", "$session"] : ["$item"],
-								as: "tokens",
-							},
-						]
-					: []),
-				{
-					return: {
-						[asOf(target, options)]: "$item",
-						...(tokens ? { token: "$tokens.token" } : {}),
-						...(tokens?.refresh
-							? { refreshToken: "$tokens.refreshToken" }
-							: {}),
-					},
-				},
+				...signedIn.steps,
 			],
 		};
 	},

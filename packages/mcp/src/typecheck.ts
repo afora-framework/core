@@ -180,7 +180,16 @@ export async function typecheck(
 	// of any file of the project) is not what parseDiagnostics reads.
 	const result = await run(
 		process.execPath,
-		[tsc, "--noEmit", "--pretty", "false", "--listFiles", "-p", root],
+		[
+			...(process.versions.bun ? ["--no-install"] : []),
+			tsc,
+			"--noEmit",
+			"--pretty",
+			"false",
+			"--listFiles",
+			"-p",
+			root,
+		],
 		{
 			cwd: root,
 			timeoutMs: 180_000,

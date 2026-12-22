@@ -202,6 +202,100 @@ describe("sequence in afora.json", () => {
 		).toEqual([]);
 	});
 
+	test("two repositories that would count apart are an issue (#353)", () => {
+		const second = (
+			per: string | undefined,
+			scopes: readonly (string | undefined)[],
+			edit: (spec: Any) => void = () => {},
+		) =>
+			issuesOf((spec) => {
+				spec.entities.Deploy.fields = {
+					projectId: "string",
+					teamId: "string",
+					number: { sequence: per === undefined ? {} : { per } },
+				};
+				spec.entities.Deploy.change = [];
+				spec.useCases = {};
+				spec.commands = {};
+				spec.repositories.More = { entity: "Deploy", actions: ["create"] };
+				for (const [index, key] of scopes.entries()) {
+					if (key === undefined) continue;
+					spec.repositories[index === 0 ? "Deploys" : "More"].scope = {
+						key,
+						context: key,
+					};
+				}
+				edit(spec);
+			}).filter((found) => found.startsWith("invalid_sequence"));
+		const refused = ["invalid_sequence repositories/More"];
+		expect(second(undefined, ["projectId", undefined])).toEqual(refused);
+		expect(second(undefined, [undefined, "projectId"])).toEqual(refused);
+		expect(second("teamId", ["projectId", undefined])).toEqual(refused);
+		expect(second(undefined, ["projectId", "teamId"])).toEqual(refused);
+		expect(
+			second(undefined, ["projectId", undefined], (spec) => {
+				delete spec.repositories.More.actions;
+			}),
+		).toEqual(refused);
+		expect(second("projectId", ["projectId", undefined])).toEqual([]);
+		expect(second(undefined, ["projectId", "projectId"])).toEqual([]);
+		expect(
+			second(undefined, ["projectId", undefined], (spec) => {
+				spec.repositories.More.actions = ["findMany"];
+			}),
+		).toEqual([]);
+		expect(
+			second(undefined, ["projectId", undefined], (spec) => {
+				spec.providers = { other: "inMemory" };
+				spec.repositories.More.provider = "other";
+			}),
+		).toEqual([]);
+	});
+
+	test("repositories of extended specs are counted with the others (#353)", () => {
+		const at = (spec: Any, extended: Any) =>
+			validateSpec(spec, extended).map(
+				({ code, path }) => `${code} ${path.join("/")}`,
+			);
+		const entities = {
+			Invoice: {
+				fields: { tenantId: "string", number: { sequence: {} } },
+			},
+		};
+		const scoped = {
+			entity: "Invoice",
+			actions: ["create"],
+			scope: { key: "tenantId", context: "tenantId" },
+		};
+		const base = {
+			spec: { version: 1, name: "base", entities, repositories: {} },
+		} as Any;
+		const withRepository = (name: string, repositories: Any) =>
+			({
+				spec: { version: 1, name, extends: ["base"], repositories },
+				extends: { base },
+			}) as Any;
+		const one = withRepository("one", { Scoped: scoped });
+		const plain = { entity: "Invoice", actions: ["create"] };
+		expect(
+			at(
+				{
+					version: 1,
+					name: "app",
+					extends: ["one"],
+					repositories: { All: plain },
+				},
+				{ one },
+			),
+		).toEqual(["invalid_sequence repositories/All"]);
+		expect(
+			at(
+				{ version: 1, name: "app", extends: ["one", "two"] },
+				{ one, two: withRepository("two", { All: plain }) },
+			),
+		).toEqual(["invalid_sequence extends/1"]);
+	});
+
 	test("no option of a standard use case gives the number (#353)", () => {
 		expect(
 			issuesOf((spec) => {

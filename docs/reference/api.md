@@ -3162,7 +3162,9 @@ pick from, as `(ctx) => ({ create: ctx.create(Posts) })`: `create`, `get`,
 `list`, `update`, `delete` and `restore` for any entity; `publish`,
 `unpublish`, `archive`, `unarchive`, `tag` and `untag` for the entities
 with those record plugins; `register`, `login` and `changePassword`
-for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`. `StdUseCases.context` is that `ctx`.
+for the authenticatable ones, and `refresh` and `logout` for the tokens of `login`;
+`emailLinkStart`, `emailLinkSend` and `emailLinkFinish` for a link sent by
+email. `StdUseCases.context` is that `ctx`.
 
 ### StepArgs
 
@@ -6760,7 +6762,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 89 exports.
+Tier: experimental (may change in any release). 91 exports.
 
 ### CommandTransactionInfo
 
@@ -6888,6 +6890,22 @@ What `stop` takes.
 *interface* · tier: experimental · `import type { DeliveryWriter } from "@afora/core/experimental"`
 
 Stores deliveries, in the transaction of the call when it was made for one.
+
+### EmailLinkMailer
+
+*interface* · tier: experimental · `import type { EmailLinkMailer } from "@afora/core/experimental"`
+
+What an email link sends with: a service with this `send`, as the one of
+`@afora/mail`. Experimental: it may change in any release.
+
+### EmailLinkNotSent
+
+*const* · tier: experimental · `import { EmailLinkNotSent } from "@afora/core/experimental"`
+
+The mail service failed to send a sign-in link (`emailLinkSend`), and the
+job tries again. `details.failure` is the name of its error, and its code
+when that is a number: the message may quote the email, which has the token
+of the link, so it is left out, and so is the cause.
 
 ### EntityStorageSettings
 

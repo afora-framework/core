@@ -604,6 +604,196 @@ const Auth = commandOf({
 
 `sessions` without `token.refresh`, with `token.rotate`, or naming a repository without the `session` plugin or one of the four actions throws `UseCaseUnavailable` when the use case is declared. A session that is never refreshed lives until `expires`; expired rows stay in the database until you delete them. Each refresh costs one read and one atomic write on the sessions repository. Without `sessions` nothing changes: the same claims, the same steps, and `logout` takes no input.
 
+### A link sent by email
+
+**Experimental.** Three standard use cases sign a person in with a link sent to their email, and give the tokens and sessions of `login`:
+
+1. **`emailLinkStart`** takes `{ email }`. It sets a cookie in the browser, asks a [job](jobs.md) for the link and answers.
+2. **`emailLinkSend`** is what that job runs. It makes the token, stores its digest and sends the link, when the email has an account it may open.
+3. **`emailLinkFinish`** takes the token from the page the link opens and the cookie from the browser, uses the link once and answers `{ item, token, refreshToken? }`.
+
+```ts
+import {
+	applicationOf,
+	blueprintOf,
+	commandOf,
+	entityOf,
+	inMemoryProvider,
+	repositoryOf,
+	StdUseCases,
+} from "@afora/core";
+import { deliveriesOf, Delivery } from "@afora/core/experimental";
+import { Mail } from "@afora/mail";
+import { smtpMail } from "@afora/mail/smtp";
+
+class Reader extends entityOf(
+	blueprintOf((ctx) => ({ email: ctx.email, plan: ctx.string })),
+	{ unique: ["email"] },
+) {}
+const Readers = repositoryOf({
+	entity: Reader,
+	actions: ["findByEmail", "create"],
+});
+
+// One row for each email: its last link.
+class SignInLink extends entityOf(
+	blueprintOf(() => ({})),
+	{ name: "SignInLink", versioned: true, plugins: (ctx) => [ctx.emailLink] },
+) {}
+const Links = repositoryOf({
+	entity: SignInLink,
+	actions: ["findByEmail", "findByDigest", "create", "update"],
+});
+
+const SendLink = StdUseCases.context.emailLinkSend(Readers, {
+	name: "SendLink",
+	links: Links,
+	mail: Mail,
+	url: { env: "SIGN_IN_PAGE" }, // https://app.example/enter
+	signUp: true,
+});
+
+const Entrance = commandOf({
+	name: "Entrance",
+	useCases: (ctx) => ({
+		start: ctx.emailLinkStart(Readers, {
+			job: "sendLink",
+			route: { method: "post", path: "/auth/link" },
+			access: { public: true },
+		}),
+		finish: ctx.emailLinkFinish(Readers, {
+			links: Links,
+			token: { secret: { env: "JWT_SECRET" } },
+			create: { values: { plan: "free" } },
+			route: { method: "post", path: "/auth/enter" },
+			access: { public: true },
+		}),
+	}),
+});
+
+const Deliveries = deliveriesOf();
+
+export const App = applicationOf({
+	name: "library",
+	provider: inMemoryProvider(),
+	entities: { Reader, SignInLink, Delivery },
+	repositories: { Readers, Links, Deliveries },
+	useCases: { SendLink },
+	commands: { Entrance },
+	services: {
+		mail: smtpMail({ host: "smtp.example.com", from: "door@app.example" }),
+	},
+	delivery: { repository: Deliveries },
+	jobs: { sendLink: { run: SendLink } },
+});
+```
+
+The link is the page of `url` with the token after `#token=`. The page reads it and sends it with a POST, from the same site as the API so that the browser sends the cookie:
+
+<!-- docs:code skip: the script of a page -->
+```ts
+const token = new URLSearchParams(location.hash.slice(1)).get("token");
+history.replaceState(null, "", location.pathname);
+// On a click, or at once: the link was opened by a browser that runs scripts.
+await fetch("/auth/enter", {
+	method: "POST",
+	headers: { "content-type": "application/json" },
+	body: JSON.stringify({ token }),
+});
+```
+
+- **The link works only in the browser that asked for it.** Asking on a computer and opening the link on a phone does not work, and neither does an email application that opens links in a browser of its own. Nothing turns this off: without the cookie, someone could ask for a link in the name of another person and have them sign in for them. Say it on the page that asks for the email. A second request in the same browser takes the place of the first, for another email too. The cookie is `__Host-email-link`, `HttpOnly`, `Secure`, `SameSite=Strict`, for the whole host and for the life of the link. `Secure` cookies on `http://localhost` depend on the browser.
+- **The answer does not say who has an account.** `emailLinkStart` reads no account: it makes the cookie and stores a job, for any email, so its status, body and time do not depend on one. That is why the job is required, and why there is no way to send within the call. The job has to run: `app.deliveries.start()`, or `drain()` ([Running them](deliveries.md#running-them)). `emailLinkSend` answers 401 to any caller but the job, so keep it out of your commands: register it in `useCases`.
+- **A GET uses nothing.** The routes of `emailLinkStart` and `emailLinkFinish` are POST, with the input in the body. Any other method is refused at declaration, as is an input in the path or the query, and the `route` option of an output cannot change that (`InvalidOutputStage`). A mail scanner that opens the link loads the page, and the token, in the fragment of the URL, reaches no server.
+- **A link is used once, and the last one asked for is the one that works.** The entity of the links must be [versioned](entities.md#versioned-entities): every write is of the version that was read, in one atomic write of the provider. Of several uses at once one signs in, using an old link leaves the newer one as it is, and an older request that ends late does not take the place of a newer link. `emailLinkFinish` answers the same 401 (`UseCaseInvalidCredentials`) to a link that expired, was used, was replaced or was altered, and to one without its cookie, which stays unused.
+- **The token is stored nowhere.** It is 32 random bytes of Web Crypto, made inside the job. The database has the SHA-256 of the token and of the cookie, and the payload of the job has the email and the digest of the cookie. When the mail service fails, the job fails with `EmailLinkNotSent`, which has the name of the error and its numeric code but not its message, since the message may quote the email: log the details in the mail service, without the text. A mail service that logs what it sends logs the token.
+- **A job that fails tries again** with a new token, until the link would have expired. Then it ends and sends nothing.
+- **`url` is configuration**, a text or the variable that holds it, and never the host of the request: `https`, or `http` for localhost.
+
+| Option                    | Of              | Does                                                                                                                                        |
+| ------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `job`                     | start           | the job of the application that runs `emailLinkSend`                                                                                        |
+| `expiresIn`               | start           | the life of the link and of the cookie, in seconds: 900 by default, 3600 at most                                                            |
+| `before`                  | start           | runs first, with its `dependencies` and `throws`, as to limit attempts                                                                      |
+| `links`                   | send and finish | a repository of an entity with the plugin `emailLink`, `versioned: true` and no other required key                                                                                       |
+| `verified`                | send and finish | the key that holds the proven email, see below                                                                                              |
+| `mail`, `url`             | send            | the mail service (any service with the `send` of `@afora/mail`) and the page                                                                 |
+| `from`, `subject`, `text` | send            | the message; `text` has `{link}` where the link goes                                                                                        |
+| `signUp`                  | send            | also sends to an email that has no account: give it with `create`                                                                           |
+| `token`, `sessions`, `as` | finish          | those of `login`                                                                                                                            |
+| `create`                  | finish          | `true` or `{ values }`: makes the entity of an email that has none, with that email, those values and nothing from the caller               |
+
+**Which accounts a link opens.** The `email` of the entity must be the `email` property, which trims and lowercases it, so an address has one spelling. That an account exists in the name of an email does not say that its owner has it: anyone may `register` with the email of another person and a password of their own, and wait for that person to sign in to it. So for an entity that keeps a password, or whose `email` is in its `change` list, `emailLinkSend` and `emailLinkFinish` need `verified`: an optional, `sensitive` key of the `email` property that holds the email its owner proved to have. A link opens the account only when that key equals its `email`. For any other account no email is sent, and the 401 is the same as for any link. The link does not mark the account as proven, nor change its password: your application does the first when it verifies an email.
+
+afora only sees a password kept by the plugin `authenticatable` or in a key of a password property. If people get in by another credential of your own (a hash in a text key, a PIN, a passkey or an identity of another provider kept in another entity) and an account may be made before its email is proven, give `verified` too: nothing asks you for it.
+
+<!-- docs:code continue -->
+```ts
+class Member extends entityOf(
+	blueprintOf((ctx) => ({
+		name: ctx.text,
+		verifiedEmail: ctx.optional.email,
+	})),
+	{
+		sensitive: ["verifiedEmail"], // never an input of update
+		change: ["verifiedEmail"],
+		plugins: (ctx) => [ctx.authenticatable],
+	},
+) {}
+const Members = repositoryOf({
+	entity: Member,
+	actions: ["findByEmail", "create", "update"],
+});
+
+export const Doors = commandOf({
+	name: "Doors",
+	useCases: (ctx) => ({
+		register: ctx.register(Members, { omit: ["verifiedEmail"] }),
+		finish: ctx.emailLinkFinish(Members, {
+			links: Links,
+			verified: "verifiedEmail",
+			token: { secret: { env: "JWT_SECRET" } },
+		}),
+	}),
+});
+```
+
+It holds the email and not a yes or no, so an account that changes its email is no longer proven. A `register` or a `create` of the entity that takes that key from its input is refused at declaration, whichever is declared first: leave it out with `omit`, or give it in `values` or `computed`. `update` never takes it, since it is sensitive. The check sees the use cases declared in one process, over the same entity class. It does not see a public `create` deployed apart from the link use cases over the same database, nor one of another class stored in the same table: leave the key out of those yourself. A use case you write yourself is yours to check too. The option `create` of `emailLinkFinish` fills the key, and is refused for an entity that keeps a password, which nobody would have chosen: sign up with `register`.
+
+**Limit the attempts yourself, for now.** Nothing here limits how many links are asked for, so without a limit anyone can fill the mailbox of another person and your database with jobs. Until afora has limits of its own (#272, #276), count by email in `before`, which runs the same for any email, and by address where the address is known: a middleware of your server or the proxy before it.
+
+<!-- docs:code continue -->
+```ts
+import { ExceptionLayers, exceptionOf, serviceOf } from "@afora/core";
+
+const TooManyLinks = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "TooManyLinks",
+	message: "Too many links were asked for. Try again later.",
+});
+// Yours, over a store that counts atomically, such as Redis.
+const Limiter = serviceOf<{
+	allows(key: string, limit: { max: number; seconds: number }): Promise<boolean>;
+}>("limiter");
+
+export const Limited = StdUseCases.context.emailLinkStart(Readers, {
+	name: "LimitedStart",
+	job: "sendLink",
+	dependencies: { limiter: Limiter },
+	throws: [TooManyLinks],
+	before: async ({ input, dependencies }) => {
+		const limit = { max: 5, seconds: 3600 };
+		if (!(await dependencies.limiter.allows(input.email, limit))) {
+			throw new TooManyLinks({ source: "LimitedStart" });
+		}
+	},
+});
+```
+
+A limit by email alone lets someone use up the attempts of another person, so keep both. Asking for a link in the name of an email also replaces the one its owner just asked for: they ask again. The token itself needs no limit: it is too long to guess.
+
+**What it does not do.** It has no tenant: a repository with a [`scope`](repositories.md#tenants) is refused at declaration, for the accounts and for the links. The entity of `links` cannot declare `expires`, because its row is used again by the next link of the email: remove old rows yourself, by `expiresAt`. A row has the email of whoever asked, when an email was sent. There is no HTML body and no code to type in place of the link.
+
 ### Checking the token on each request
 
 **Experimental.** An access token is verified by its signature only. To refuse it as soon as its version changes, give the HTTP sink `auth.check`, with the name of the repository of the entity and the key of its token version (the `token.versionFrom` of `login`):

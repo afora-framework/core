@@ -16,6 +16,15 @@
 - **`verifyWebhook` of the Stripe adapter makes a call for a failed invoice of a subscription.** It reads the subscription from Stripe, for 10 seconds at most, and throws `PaymentGatewayFailed` when it cannot, so that Stripe sends the webhook again. Every other event is still read with no call (#559).
 - **The standard `list` refuses a `limit` under 1 and an `offset` under 0 as invalid input.** The answer is a 400, where it was a 500, and OpenAPI gives the `minimum` of both.
 
+### Sign in with a link sent by email
+
+- **`emailLinkStart`, `emailLinkSend` and `emailLinkFinish`** are standard use cases, experimental, that sign a person in with a link sent to their email and give the tokens and sessions of `login`. The link works once, for 15 minutes by default, and only in the browser that asked for it: asking on a computer and opening it on a phone does not work. The answer of `emailLinkStart` is the same for any email, since a [job](docs/jobs.md) looks for the account and sends the link, so an application needs `delivery` and a mail service. Only digests are stored. See [A link sent by email](docs/auth.md#a-link-sent-by-email) (#560).
+- The record plugin `emailLink` gives an entity the keys of the last link of an email, for the option `links`. That entity is `versioned: true` and requires no other key, so that each link is used once and an older one never replaces a newer one (#560).
+- An entity that keeps a password, or whose email may change, needs the option `verified`: a link opens an account only when its email was proven. A `create` or a `register` that takes that key from its input is refused at declaration (#560).
+- The routes of the email link are a `post` with the input in the body, and the `route` option of an output cannot change that (#560).
+- Attempts are not limited yet: the page shows how an application limits them by email and by address until #272 and #276 (#560).
+- `afora.json` declares the three, with `links`, `mail` and `job` by name, and `extractSpec` gives them back (#560).
+
 ### Code mode
 
 - **Code mode takes the authoring server's tools** (experimental). `codeModeTool` of `@afora/mcp/experimental` takes any `{ tools, call }`, and `authoringTools(options)` gives the tools of `createServer` in that shape. In the code, a failure of a tool that the agent can act on is a `ToolError` of status 400 with its text, up to 4,000 characters; any other failure stays a 500 with no detail. Without `allowAnonymous`, a source runs code only for a call with `extra.principal`. The MCP server answers a client as before (#450, #451).
@@ -30,6 +39,8 @@
 
 - `afora_spec_upsert` takes `ops`: a JSON Patch (RFC 6902) or a JSON Merge Patch (RFC 7396) of `afora.json`. The whole spec is validated and nothing of it is sent back. A path or a key that names a prototype is refused, and the operations, the patch and the spec it gives have limits. In code, it is `patchSpec(spec, patch)` of `@afora/codegen` (#468).
 - Every write of a spec answers `guarantees: { lost, added }`: the access, the owner and the idempotency of each operation, how an output reads callers, the tenant of a repository, the transactions, the 409s and the masked fields that the spec no longer declares, or that it now does. With `ops`, a change that loses one is not written until `accept` lists it; the other writes report it and go through, as before (#468).
+- `afora mcp --probe` adds the tool `afora_probe`, off by default: it generates the application of `afora.json`, runs it in memory in a subprocess and calls each HTTP operation, and returns only what does not hold: access, owners, undeclared input, 409s, masked values, limits under calls made at once (#468). It runs only code generated from the spec. See [Calling what was built](docs/building-with-an-agent.md#calling-what-was-built).
+- The subprocesses of the MCP server no longer let Bun install a package that is missing: it is an error (#468).
 
 ### One trace per request
 
@@ -62,6 +73,8 @@ All of it is experimental.
 - `ctx.sequence({ per: "projectId" })` (`sequenceOf`) is a number `create` assigns, counted from 1 inside each value of a key of the entity, and inside each tenant of a repository with a `scope` (#353). No input takes it and it never changes. Concurrent creates get different numbers: consecutive in memory and with `@afora/drizzle`, also when a transaction rolls back; unique and increasing with `@afora/dynamodb`, where a failed create may leave a gap. The number of a removed row is not given again, and the first one follows the highest already stored. See [Sequences](docs/repositories.md#sequences).
 - A provider assigns the numbers with `capabilities.sequences`, and a repository with `create` over one without it is refused with the new `UnsupportedSequence`. `InvalidSequence` is a sequence declared wrong. `sequenceCounterOf` and `sequenceNumberOf` (`@afora/core/adapters`) help a provider of your own, and `providerContract` has the cases (#353).
 - `afora.json` has the field `{ "sequence": { "per" } }`, validated (`invalid_sequence`), generated and extracted back (#353). See [Sequences in afora.json](docs/afora-json.md#sequences).
+- Two repositories that create one entity over one provider with other scopes, and so would count a sequence apart, are refused by `applicationOf` (`InvalidRepositoryDeclaration`) and `validateSpec` (`invalid_sequence`). Counted `per` the key of the scope, they share the numbers (#353).
+- Declaring an entity reads a blueprint it holds in several places once.
 
 ### Payments
 
