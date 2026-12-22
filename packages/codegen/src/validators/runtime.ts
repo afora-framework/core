@@ -89,6 +89,7 @@ export type Node =
 			/** The name of the property: the `source` of its issues. */
 			readonly name: string;
 			readonly optional?: boolean;
+			readonly clearable?: boolean;
 			readonly schema: Schema;
 			/** What a value must be for `pre` to take it: the schema without its constraints. */
 			readonly shape?: Schema;
@@ -102,6 +103,7 @@ export type Node =
 			readonly kind: "blueprint";
 			readonly fields: Fields;
 			readonly optional?: boolean;
+			readonly clearable?: boolean;
 	  }
 	| {
 			readonly kind: "list";
@@ -109,6 +111,7 @@ export type Node =
 			readonly minItems?: number;
 			readonly maxItems?: number;
 			readonly optional?: boolean;
+			readonly clearable?: boolean;
 	  }
 	| {
 			readonly kind: "variant";
@@ -116,6 +119,7 @@ export type Node =
 			/** The fields of each variant, by the value of `key` that names it. */
 			readonly variants: readonly (readonly [string, Fields])[];
 			readonly optional?: boolean;
+			readonly clearable?: boolean;
 	  };
 
 /** The Standard Schema V1 of a validator: `validate` never throws. */
@@ -1276,6 +1280,7 @@ function fieldsAt(
 }
 
 function fieldAt(node: Node, value: unknown, path: Path, run: Run): unknown {
+	if (value === null && node.clearable) return value;
 	if (node.kind === "property") return propertyAt(node, value, path, run);
 	if (value === undefined) {
 		return node.optional ? value : reject(run, "required", "is required", path);

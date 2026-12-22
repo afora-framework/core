@@ -84,6 +84,25 @@ A value is handled by the blueprint its key names, exactly as a nested blueprint
 
 `optionalOf` and `listOf` take a variant field, it has a `~standard` of its own, [`toOpenAPI`](openapi.md) gives it as `oneOf` with a `discriminator`, and `describe()` and the [schema lock](schema-evolution.md) hold each variant (a change inside one is told at `by.card.<its key>`).
 
+## A key that `null` clears
+
+`undefined` and a key left out are the same to a blueprint, and `null` is refused. The input of a partial update needs a third answer, "clear it", and `clearableOf` makes the field that gives it:
+
+```ts
+import { blueprintOf, clearableOf } from "@afora/core";
+
+const Changes = blueprintOf((ctx) => ({
+	name: ctx.optional.text,
+	bio: clearableOf(ctx.text),
+}));
+
+Changes.safeParse({}); // { value: {} }
+Changes.safeParse({ bio: null }); // { value: { bio: null } }
+Changes.safeParse({ name: null }); // { issues: [...] } at "name"
+```
+
+It takes a property, a list, a variant, a blueprint or a record, and what it gives is always optional. It belongs to inputs: a record or an entity that declares one, itself or through a blueprint, throws `InvalidRecordDeclaration`, since there a key with no value is absent. The standard [`update`](std-use-cases.md) uses it for its optional keys, and the [`change` step](use-cases.md#changing-several-keys) applies it with `clear: "null"`.
+
 A variant can also be a record class, an entity included:
 
 ```ts
@@ -128,7 +147,7 @@ const Post = contentBlueprintOf((ctx) => ({
 
 ### In a client
 
-An interface that validates a form needs blueprints and parsing, not records, repositories or use cases. `@afora/core/client` exports `blueprintOf`, `listOf`, `optionalOf`, `variantOf`, `enumOf`, `propertyOf`, `exceptionOf`, `ExceptionLayers` and the Standard Schema and parse types, with `contractOf` and `recordJsonOf` to call a use case through its contract ([Contracts](use-cases.md#contracts)), and reaches none of the modules only a server runs:
+An interface that validates a form needs blueprints and parsing, not records, repositories or use cases. `@afora/core/client` exports `blueprintOf`, `listOf`, `optionalOf`, `variantOf`, `clearableOf`, `enumOf`, `propertyOf`, `exceptionOf`, `ExceptionLayers` and the Standard Schema and parse types, with `contractOf` and `recordJsonOf` to call a use case through its contract ([Contracts](use-cases.md#contracts)), and reaches none of the modules only a server runs:
 
 ```ts
 import { blueprintOf, listOf } from "@afora/core/client";

@@ -156,6 +156,7 @@ const NOT_FOUND_BY_STEPS: ReadonlySet<string> = new Set([
 	"delete",
 	"restore",
 	"increment",
+	"patch",
 	"forEachPage",
 ]);
 const WRITE_STEPS = [
@@ -164,6 +165,7 @@ const WRITE_STEPS = [
 	"delete",
 	"restore",
 	"increment",
+	"patch",
 ] as const;
 /** What the option `sessions` of a standard use case calls, as the validator asks. */
 const SESSION_ACTIONS = ["create", "findById", "increment", "delete"];

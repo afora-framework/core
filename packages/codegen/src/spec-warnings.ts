@@ -45,6 +45,7 @@ const WRITE_STEPS = [
 	"delete",
 	"restore",
 	"increment",
+	"patch",
 ] as const;
 
 /** The roots of the references in `value` (`$sold.total` gives `sold`). */
