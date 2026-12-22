@@ -297,6 +297,23 @@ describe("teams: validation", () => {
 	});
 });
 
+test("a hook dependency with a name of the use case's own is refused (#643)", () => {
+	for (const useCase of ["Open", "GiveRole", "Leave"]) {
+		for (const name of ["repository", "members", "accounts"]) {
+			const spec = edit((c) => {
+				c.useCases[useCase].options.dependencies = { [name]: "People" };
+			});
+			expect(codes(spec)).toEqual([
+				`invalid_generic_option@useCases.${useCase}.options.dependencies`,
+			]);
+		}
+		const other = edit((c) => {
+			c.useCases[useCase].options.dependencies = { people: "People" };
+		});
+		expect(codes(other)).toEqual([]);
+	}
+});
+
 test("a repository renamed by a repair is renamed in its team (#643)", () => {
 	const spec = edit((c) => {
 		c.repositories.Member = c.repositories.Members;

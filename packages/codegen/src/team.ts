@@ -386,6 +386,9 @@ function checkRoles({ roles, owner, manage }: Json, report: Report): void {
 	}
 }
 
+/** What the use cases of a team name themselves, besides `repository`. */
+const OWN_DEPENDENCIES = ["members", "accounts"];
+
 type Invalid = (key: string | undefined, message: string) => void;
 
 /** Checks the option `team` and the `access` of a use case of a team. */
@@ -416,6 +419,15 @@ export function checkTeamUseCase(
 			"team",
 			`The team "${team.name}" is of "${teams}", and this use case is of "${String(spec.repository)}".`,
 		);
+	}
+	const hooked = isObject(options.dependencies) ? options.dependencies : {};
+	for (const name of OWN_DEPENDENCIES) {
+		if (Object.hasOwn(hooked, name)) {
+			invalid(
+				"dependencies",
+				`"${name}" is a name the use case gives its own dependency.`,
+			);
+		}
 	}
 	const access = isObject(spec.access) ? spec.access : {};
 	const callers = Object.entries(
