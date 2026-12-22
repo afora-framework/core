@@ -168,11 +168,13 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_view`         | A [view](../afora-json.md#views) has a field of no known form, a nested view of something its path does not hold, a sensitive value given to a function, or an `include` that is wrong. |
 | `unknown_path`         | A path of a view names a key its source does not have, or is not a path (`$.author.name`).                                        |
 | `unknown_view`         | A field of a view names a view that is not declared.                                                                             |
+| `invalid_lock`         | The `lock` of a `find` step is not `true`, or its action is not `findBy<Key>`, which reads one row. |
 | `invalid_reference`    | A string starting with `$` is not a valid reference, `$context` is used by a use case with no context, or the root is reserved.  |
 | `invalid_expression`   | An [expression](../use-cases.md#expressions) of a step has an unknown operator, operands the operator does not take, or more levels or nodes than allowed. |
 | `invalid_step`         | A step is malformed: a key it needs is missing or it has one that does not belong, `args` or `values` are of the wrong kind, `find` is not `<repository>.<action>`, `ensure` is not a known kind or misses (or has an unneeded) `other`, or a `cases` has no list, or lists that do not go together, or an `each` has no steps, a `limit` that is not a positive integer, or `collect` without `as`, or a `catch` or a `retry` is malformed or out of its bounds. |
 | `invalid_step_name`    | The name a step binds (`as`, or the name of a `run`) is not an identifier, is reserved, or is bound twice.                       |
 | `invalid_value`        | A value of a step holds something other than JSON values and references.                                                         |
+| `lock_without_transaction` | A `find` step with `lock` may be reached by a command without `"transaction": true`, or by a job that runs the use case with no command: nothing would hold the row. |
 | `misplaced_return`     | `return` is not the last step, or appears more than once without a `when`, or a step follows a `cases` in which every list returns. |
 | `missing_return`       | `steps` is empty or does not end with a `return` without `when`, or with a `cases` in which every list returns. |
 | `retry_after_write`    | A command with `"transaction": true` may reach a step with `retry` after a write, where a step cannot run again. |

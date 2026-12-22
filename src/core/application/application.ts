@@ -137,6 +137,7 @@ import {
 } from "../use-case/service";
 import { describeSteps } from "../use-case/steps/describe";
 import { boundIncludeRefusal, includesOf } from "../use-case/steps/includes";
+import { locksOf } from "../use-case/steps/locks";
 import { everyStep, exceptionsOf } from "../use-case/steps/nested";
 import { interpretedStepsOf } from "../use-case/steps/run";
 import { viewsIn } from "../use-case/steps/views";
@@ -201,6 +202,7 @@ import { schemaLockOf, schemaLockProblemsOf } from "./schema";
 import {
 	checkCapabilities,
 	checkIncludes,
+	checkLocks,
 	checkTransactions,
 	deferredEnvironments,
 	deferredProvider,
@@ -2722,6 +2724,13 @@ export function applicationOf<
 				name,
 				made,
 				includesOf(Object.values(useCases) as AnyUseCaseClass[]).filter(
+					({ repository }) => repository.provider === instance,
+				),
+			);
+			checkLocks(
+				name,
+				made,
+				locksOf(Object.values(useCases) as AnyUseCaseClass[]).filter(
 					({ repository }) => repository.provider === instance,
 				),
 			);

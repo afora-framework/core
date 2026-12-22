@@ -530,6 +530,8 @@ export type StepSpec =
 			readonly args?: readonly StepValueSpec[] | string;
 			/** By repository dependency; the result is then `{ entity, <dependency> }`. */
 			readonly include?: Readonly<Record<string, StepIncludeSpec>>;
+			/** Holds the row until the transaction of the command ends; only for `findBy<Key>`. */
+			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatchSpec;
 			readonly retry?: StepRetrySpec;

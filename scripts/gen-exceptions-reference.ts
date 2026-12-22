@@ -148,6 +148,8 @@ const HANDLING: Record<string, string> = {
 	RecordPluginConflict: DECLARATION,
 	RepositoryConcurrencyConflict:
 		"An output answers 409. Reload the entity, apply the change again and retry, or ask the caller to.",
+	RepositoryDeadlock:
+		"An output answers 500 unless its `statuses` says otherwise. Run the call again, and take the rows in one order.",
 	RepositoryDeleteRestricted:
 		'An output answers 409; `details.child` names the entity that still references it. Delete or reassign the children first, or declare the parent with `onDelete: "cascade"`.',
 	RepositoryEntityNotFound: "An output answers 404.",

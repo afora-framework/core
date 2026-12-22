@@ -1096,6 +1096,33 @@ export function providerContract(
 			};
 
 			transactional(
+				"concurrent transactions that lock one row keep a limit",
+				async () => {
+					const { provider, context, seed, transaction } = await open();
+					if (provider.capabilities?.locks !== true) return;
+					const [parent, limit] = [row({ name: "parent" }), 3];
+					await seed(parent);
+					const add = () =>
+						transaction(async (tx) => {
+							const held = await tx.findOne(context, {
+								where: { id: parent.id },
+								lock: true,
+							});
+							expect(held).toEqual(parent);
+							const where = { name: "child" };
+							if ((await tx.count(context, { where })) >= limit) return false;
+							await tx.insert(context, row(where));
+							return true;
+						});
+					const added = await Promise.all(Array.from({ length: 8 }, add));
+					expect(added.filter((made) => made).length).toBe(limit);
+					expect(
+						await provider.count(context, { where: { name: "child" } }),
+					).toBe(limit);
+				},
+			);
+
+			transactional(
 				"commits the writes when the callback resolves",
 				async () => {
 					const { provider, context, seed, transaction } = await open();

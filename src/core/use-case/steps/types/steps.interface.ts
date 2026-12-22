@@ -172,6 +172,8 @@ export type UseCaseStep<
 			readonly include?: {
 				readonly [Key in RepositoryKeys<Dependencies>]?: StepInclude;
 			};
+			/** Holds the row until the transaction of the call ends; only for `findBy<Key>`. */
+			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatch;
 			readonly retry?: StepRetry;
@@ -358,6 +360,7 @@ export type UseCaseStepDescription =
 			readonly find: string;
 			readonly args?: StepArgs;
 			readonly include?: Readonly<Record<string, StepInclude>>;
+			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;
 			readonly retry?: StepRetry;
