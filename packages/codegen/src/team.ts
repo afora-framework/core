@@ -26,11 +26,18 @@ export interface TeamDecl {
 
 /** The standard use cases of a team, which name it in the option `team`. */
 const OF_TEAM = ["teamCreate", "teamRole", "teamRemove"];
+/** Whether the standard use case `name` takes the option `team`. */
+export const namesTeam = (name: unknown): boolean =>
+	isOfTeam(name) || name === "apiKeyCreate";
 /** Whether the standard use case `name` is one of a team. */
 export const isOfTeam = (name: unknown): name is string =>
 	OF_TEAM.includes(name as string);
 /** Those that would go around its rules, whatever the repository. */
 const AROUND_TEAM = ["create", "register", "apiKeyCreate", "restore", "delete"];
+
+function quoted(names: readonly string[]): string {
+	return names.map((name) => `"${name}"`).join(", ");
+}
 
 const TEAM_KEYS = [
 	"teams",
@@ -40,7 +47,9 @@ const TEAM_KEYS = [
 	"roles",
 	"owner",
 	"manage",
+	"keys",
 ];
+const REQUIRED = quoted(TEAM_KEYS.slice(0, -1));
 /** The keys the use cases give a member; the entity cannot let anyone change them. */
 const MEMBER_KEYS = ["teamId", "memberId", "role", "membership"];
 
@@ -49,6 +58,7 @@ export const TEAM_ACTIONS = {
 	teams: ["findById"],
 	members: ["findMany", "count", "create", "update", "delete"],
 	accounts: ["findById"],
+	keys: ["findMany", "update"],
 } as const;
 type TeamRepository = keyof typeof TEAM_ACTIONS;
 
@@ -97,9 +107,6 @@ const stringsOf = (value: unknown): string[] =>
 		? value.filter((item): item is string => typeof item === "string")
 		: [];
 
-const quoted = (names: readonly string[]): string =>
-	names.map((name) => `"${name}"`).join(", ");
-
 /** A scope token (RFC 6749, 3.3), as the core asks: not empty, without a space or a control character. */
 const isScopeToken = (scope: unknown): scope is string =>
 	typeof scope === "string" &&
@@ -124,7 +131,7 @@ export function checkTeams(
 			issue(
 				["teams"],
 				"invalid_team",
-				`"teams" is teams by name: { "Crew": { ${quoted(TEAM_KEYS)} } }.`,
+				`"teams" is teams by name: { "Crew": { ${REQUIRED} } }.`,
 			),
 		);
 	}
@@ -198,7 +205,7 @@ function checkTeam(
 		return;
 	}
 	if (!isObject(team)) {
-		report([], `A team is { ${quoted(TEAM_KEYS)} }.`);
+		report([], `A team is { ${REQUIRED} }.`);
 		return;
 	}
 	for (const key of Object.keys(team)) {
@@ -213,6 +220,7 @@ function checkTeam(
 		);
 	}
 	for (const key of Object.keys(TEAM_ACTIONS) as TeamRepository[]) {
+		if (key === "keys" && team.keys === undefined) continue;
 		checkRepository(key, team[key], scope, path, issues);
 	}
 	const entity = entityOf(team.members, scope);
@@ -225,7 +233,33 @@ function checkTeam(
 			'"context" is required: the context key that says the team of a call, e.g. "workspaceId".',
 		);
 	}
+	checkKeys(team, scope, report);
 	checkRoles(team, report);
+}
+
+/** What the core asks of the repository of the keys of a team, and of who makes them. */
+function checkKeys(team: Json, scope: Scope, report: Report): void {
+	const repository = scope.decls.get(String(team.keys));
+	const entity = entityOf(team.keys, scope);
+	if (repository === undefined || entity === undefined) return;
+	const refuse = (message: string) => report(["keys"], message);
+	if (!stringsOf(entity.spec.plugins).includes("apiKey")) {
+		refuse(
+			`"${entity.name}", the entity of the keys, needs the plugin "apiKey".`,
+		);
+		return;
+	}
+	const held = repository.spec.scope;
+	if (!isObject(held) || held.context !== team.context) {
+		refuse(
+			`"${repository.name}" needs a "scope" with the context "${String(team.context)}", which says the team of a key.`,
+		);
+	}
+	if (entity.spec.versioned !== true) {
+		refuse(
+			`"${entity.name}" must be versioned ("versioned": true), so that no other write undoes a revocation.`,
+		);
+	}
 }
 
 function checkRepository(
@@ -255,7 +289,7 @@ function checkRepository(
 		);
 		return;
 	}
-	if (found.spec.scope !== undefined) {
+	if (key !== "keys" && found.spec.scope !== undefined) {
 		issues.push(
 			issue(
 				at,
@@ -396,8 +430,27 @@ export function checkTeamUseCase(
 	invalidAccess: (at: readonly string[], message: string) => void,
 ): void {
 	const { generic } = spec;
-	if (!isOfTeam(generic)) return;
+	if (!namesTeam(generic)) return;
 	const options = isObject(spec.options) ? spec.options : {};
+	const ofKeys = generic === "apiKeyCreate";
+	if (ofKeys) {
+		const entity = entityOf(spec.repository, scope);
+		const ending = [...scope.teams.values()].find(
+			({ spec: team }) =>
+				isObject(team) &&
+				entity !== undefined &&
+				entityOf(team.keys, scope) === entity,
+		);
+		if (options.team === undefined) {
+			if (ending !== undefined) {
+				invalid(
+					"team",
+					`The team "${ending.name}" ends these keys with who made them: add "team": "${ending.name}", or a key made while its maker is removed would stay.`,
+				);
+			}
+			return;
+		}
+	}
 	const team =
 		typeof options.team === "string"
 			? scope.teams.get(options.team)
@@ -410,8 +463,15 @@ export function checkTeamUseCase(
 		return;
 	}
 	if (!isObject(team.spec)) return;
-	const { teams, context } = team.spec;
-	if (typeof teams === "string" && teams !== spec.repository) {
+	const { teams, keys, context } = team.spec;
+	if (ofKeys) {
+		if (keys !== spec.repository) {
+			invalid(
+				"team",
+				`The team "${team.name}" does not have "${String(spec.repository)}" as "keys".`,
+			);
+		}
+	} else if (typeof teams === "string" && teams !== spec.repository) {
 		invalid(
 			"team",
 			`The team "${team.name}" is of "${teams}", and this use case is of "${String(spec.repository)}".`,
@@ -471,11 +531,105 @@ export function checkOverMembers(
 /** The repositories a use case of a team reads besides its own. */
 export function repositoriesOfTeam(spec: Json, scope: Scope): string[] {
 	const name = isObject(spec.options) ? spec.options.team : undefined;
+	const { generic } = spec;
 	const team =
-		isOfTeam(spec.generic) && typeof name === "string"
+		namesTeam(generic) && typeof name === "string"
 			? scope.teams.get(name)?.spec
 			: undefined;
-	return isObject(team) ? stringsOf([team.members, team.accounts]) : [];
+	if (!isObject(team)) return [];
+	const { teams, members, accounts, keys } = team;
+	return stringsOf([
+		members,
+		accounts,
+		...(generic === "apiKeyCreate" ? [teams] : []),
+		...(generic === "teamRole" || generic === "teamRemove" ? [keys] : []),
+	]);
+}
+
+/** The team whose members the repository `name` gives. */
+const teamOfRepository = (name: unknown, scope: Scope): TeamDecl | undefined =>
+	[...scope.teams.values()].find(
+		({ spec }) => isObject(spec) && spec.members === name,
+	);
+
+/**
+ * Checks `auth.team` of a sink: the repository of the members of a team, and
+ * operations whose tenant is that team.
+ */
+export function checkTeamAuth(
+	options: Json,
+	output: Json,
+	path: readonly (string | number)[],
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const auth = isObject(options.auth) ? options.auth : {};
+	if (!isObject(auth.team)) return;
+	const invalid = (message: string) =>
+		issues.push(
+			issue(
+				[...path, "auth", "team", "repository"],
+				"invalid_stage_options",
+				message,
+			),
+		);
+	const { repository } = auth.team;
+	const team = teamOfRepository(repository, scope);
+	if (team === undefined) {
+		// One the spec does not declare may be given by the hooks of the sink.
+		if (scope.decls.has(String(repository))) {
+			invalid(
+				`"${String(repository)}" is not the "members" of a team: name the one a team of "teams" has.`,
+			);
+		}
+		return;
+	}
+	const { context } = team.spec as Json;
+	const commands = Array.isArray(output.commands)
+		? stringsOf(output.commands)
+		: [...scope.decls.values()].flatMap(({ kind, name }) =>
+				kind === "command" ? [name] : [],
+			);
+	const served = new Set(
+		commands.flatMap((name) => {
+			const useCases = scope.decls.get(name)?.spec.useCases;
+			return isObject(useCases) ? Object.values(useCases) : [];
+		}),
+	);
+	for (const name of served) {
+		const access = scope.decls.get(String(name))?.spec.access;
+		const tenant = isObject(access) ? access.tenant : undefined;
+		if (isObject(tenant) && tenant.context !== context) {
+			invalid(
+				`"auth.team" reads who is in "${String(context)}", and the access of "${String(name)}" asks for the scopes in "${String(tenant.context)}".`,
+			);
+		}
+	}
+}
+
+/** `team_without_keys`: a sink that takes the API keys and the members of a team, whose keys outlive who made them. */
+export function teamsWithoutKeys(scope: Scope): SpecIssue[] {
+	return [...scope.decls.values()].flatMap((output) => {
+		if (output.kind !== "output" || output.via !== undefined) return [];
+		const { pipe } = output.spec;
+		return (Array.isArray(pipe) ? pipe : []).flatMap((stage, index) => {
+			const options = isObject(stage) ? stage.options : undefined;
+			const auth = isObject(options) ? options.auth : undefined;
+			if (!isObject(auth) || !isObject(auth.team) || !isObject(auth.apiKey)) {
+				return [];
+			}
+			const team = teamOfRepository(auth.team.repository, scope);
+			return !isObject(team?.spec) || team.spec.keys !== undefined
+				? []
+				: [
+						{
+							path: ["outputs", output.name, "pipe", index, "options", "auth"],
+							code: "team_without_keys",
+							message: `This output takes API keys, and the team "${team.name}" has no "keys": the keys of a member who is removed go on working. Name the scoped repository of the keys in "keys" of the team, unless they are not made by its members.`,
+						},
+					];
+		});
+	});
 }
 
 /** `teams` in its canonical form: by name, the keys of each in order, the roles as written. */

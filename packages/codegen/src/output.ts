@@ -6,6 +6,7 @@ import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { SpecIssue, StageCatalogEntry } from "./spec/types";
+import { checkTeamAuth } from "./team";
 
 type Path = readonly (string | number)[];
 
@@ -367,6 +368,7 @@ export function checkOutput(
 				checkTokenCheck(entry.options, at, scope, issues);
 				checkAuthShape(entry.sink, entry.options, at, issues);
 				checkApiKeyAuth(entry.options, at, scope, issues);
+				checkTeamAuth(entry.options, spec, at, scope, issues);
 			}
 		}
 	}
@@ -396,9 +398,17 @@ function checkTokenCheck(
 	);
 }
 
+/** What each option of `auth` reads. */
+const READ_BY = {
+	check: "the entity of each token",
+	apiKey: "each key",
+	team: "each member",
+} as const;
+
 /**
- * `auth_check_without_find_by_id`: an `auth.check` or an `auth.apiKey` that names a repository
- * whose `actions` lack `findById`, or one the spec does not declare. The
+ * `auth_check_without_find_by_id`: an `auth.check`, an `auth.apiKey` or an
+ * `auth.team` that names a repository whose `actions` lack the one it is read
+ * with (`findById`, or `findMany` for a team), or one the spec does not declare. The
  * output then fails when it is built. It is a warning, since the hooks of
  * the sink may give the repository.
  */
@@ -410,14 +420,16 @@ export function unreadableTokenChecks(scope: Scope): SpecIssue[] {
 		for (const [index, stage] of (Array.isArray(pipe) ? pipe : []).entries()) {
 			const options = isObject(stage) ? stage.options : undefined;
 			const auth = isObject(options) ? options.auth : undefined;
-			for (const { option, repository: name } of repositoriesOfAuth(auth)) {
+			for (const { option, repository: name, action } of repositoriesOfAuth(
+				auth,
+			)) {
 				const found = scope.decls.get(name);
 				const declared = found?.kind === "repository";
 				const actions = declared ? found.spec.actions : [];
-				// "actions" left out here are derived with `findById` for this check.
+				// "actions" left out here are derived with it for this check.
 				// Those of an extended spec are derived from what that spec uses,
 				// which does not see this check: they may lack it.
-				if (!Array.isArray(actions) || actions.includes("findById")) continue;
+				if (!Array.isArray(actions) || actions.includes(action)) continue;
 				warnings.push({
 					path: [
 						"outputs",
@@ -430,12 +442,12 @@ export function unreadableTokenChecks(scope: Scope): SpecIssue[] {
 						"repository",
 					],
 					code: "auth_check_without_find_by_id",
-					message: `"auth.${option}" reads ${option === "check" ? "the entity of each token" : "each key"} with "findById" of "${name}", ${
+					message: `"auth.${option}" reads ${READ_BY[option]} with "${action}" of "${name}", ${
 						declared
 							? found.via === undefined
-								? `whose "actions" (repositories.${name}.actions) do not list it: add "findById" there`
-								: `a repository of the extended spec "${found.origin}" (${found.via}), whose "actions", written or derived from what that spec uses, lack it: write repositories.${name}.actions there, with "findById"`
-							: `which is not a repository of this spec: name a declared one that has the action "findById"`
+								? `whose "actions" (repositories.${name}.actions) do not list it: add "${action}" there`
+								: `a repository of the extended spec "${found.origin}" (${found.via}), whose "actions", written or derived from what that spec uses, lack it: write repositories.${name}.actions there, with "${action}"`
+							: `which is not a repository of this spec: name a declared one that has the action "${action}"`
 					}, or the output fails when it is built, unless the hooks of the sink give the repository.`,
 				});
 			}

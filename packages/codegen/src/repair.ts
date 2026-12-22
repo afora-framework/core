@@ -155,13 +155,13 @@ function* repositoryPositions(
 		}
 	}
 	for (const [name, team] of entriesOf(spec.teams)) {
-		for (const key of ["teams", "members", "accounts"]) {
+		for (const key of ["teams", "members", "accounts", "keys"]) {
 			yield [["teams", name, key], at(team, key)];
 		}
 	}
 	for (const [name, output] of entriesOf(spec.outputs)) {
 		for (const [index, stage] of itemsOf(at(output, "pipe"))) {
-			for (const option of ["check", "apiKey"]) {
+			for (const option of ["check", "apiKey", "team"]) {
 				const named = ["options", "auth", option, "repository"];
 				yield [["outputs", name, "pipe", index, ...named], at(stage, ...named)];
 			}

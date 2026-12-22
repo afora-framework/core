@@ -1156,6 +1156,9 @@ describe("guarantees", () => {
 			"team: Crew keeps manage from the role reader",
 		]);
 		expect(guaranteesOf(wider, crew({})).lost).toEqual([]);
+		expect(guaranteesOf(crew({ keys: "Keys" }), crew({})).lost).toEqual([
+			"team: Crew ends the keys of who leaves it, in Keys",
+		]);
 	});
 
 	test("the tenant, the versions and the parents a repository keeps are guarantees (#468)", () => {

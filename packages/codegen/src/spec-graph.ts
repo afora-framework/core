@@ -28,7 +28,7 @@ import type {
 	Spec,
 } from "./spec/types";
 import { closestTo } from "./suggest";
-import { isOfTeam } from "./team";
+import { namesTeam } from "./team";
 import { collectionOfDecl, viewNamesOf, viewsInReturn } from "./views";
 
 type Json = Readonly<Record<string, unknown>>;
@@ -326,7 +326,7 @@ function referencesOf(decl: Decl, scope: Scope): string[] {
 							...strings(own.options.mail).map((name) => `services.${name}`),
 						]
 					: []),
-				...(isObject(own.options) && isOfTeam(own.generic)
+				...(isObject(own.options) && namesTeam(own.generic)
 					? strings(own.options.team).map((name) => `teams.${name}`)
 					: []),
 				...stepsOf(own).flatMap((step) => [
@@ -401,6 +401,7 @@ function referencesOfNamed(key: NamedKey, value: unknown, spec: Json) {
 				...strings(value.teams),
 				...strings(value.members),
 				...strings(value.accounts),
+				...strings(value.keys),
 			];
 		case "subscriptions":
 			return [

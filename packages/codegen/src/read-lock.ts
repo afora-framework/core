@@ -2,7 +2,7 @@ import { everyStepOf } from "./nested-steps";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
-import { isOfTeam } from "./team";
+import { isOfTeam, namesTeam } from "./team";
 
 /** Why the `lock` of a `find` step that calls `action` cannot be, if so. */
 export function lockRefusal(
@@ -55,6 +55,9 @@ export function lockOf(
 	// Every use case of a team holds the row of the team.
 	if (isOfTeam(generic)) {
 		return { useCase: decl.name, find: "repository.findById" };
+	}
+	if (namesTeam(generic) && isObject(options) && options.team !== undefined) {
+		return { useCase: decl.name, find: "teams.findById" };
 	}
 	for (const { step } of everyStepOf(implementation)) {
 		if (step.lock === true && typeof step.find === "string") {

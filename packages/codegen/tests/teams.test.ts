@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { outputOf } from "@afora/core";
 import { Value } from "typebox/value";
 import {
 	compactSpec,
@@ -11,6 +12,7 @@ import {
 	type Spec,
 	specGraphOf,
 	specSchema,
+	specWarnings,
 	validateSpec,
 } from "../src";
 import { BIOME, makeProject, removeProject, run } from "./project";
@@ -91,13 +93,63 @@ const site: Spec = {
 	},
 };
 
+/** The same, with the API keys that end with who made them, served by a sink that reads both. */
+const keyed = (): Any => {
+	const spec: Any = structuredClone(site);
+	spec.teams.Crew.keys = "Keys";
+	spec.entities.TeamKey = {
+		fields: { workspaceId: "string" },
+		versioned: true,
+		plugins: ["apiKey"],
+	};
+	spec.repositories.Keys = {
+		entity: "TeamKey",
+		scope: { key: "workspaceId", context: "workspaceId" },
+		actions: ["create", "findMany", "update"],
+	};
+	spec.repositories.AllKeys = { entity: "TeamKey", actions: ["findById"] };
+	spec.useCases.NewKey = {
+		generic: "apiKeyCreate",
+		repository: "Keys",
+		options: { team: "Crew", scopes: ["entries:read"] },
+		access: {
+			...access,
+			tenant: { context: "workspaceId" },
+			scopes: ["crew:manage"],
+		},
+	};
+	spec.commands.Crews.useCases.key = "NewKey";
+	return spec;
+};
+const auth = {
+	jwt: { secret: { env: "JWT_SECRET" } },
+	apiKey: { repository: "AllKeys", tenant: "workspaceId" },
+	team: { repository: "Members" },
+};
+const served = (change: (copy: Any) => void = () => {}): Any => {
+	const spec = keyed();
+	spec.outputs = {
+		Api: {
+			commands: ["Crews"],
+			pipe: [{ sink: "hono", options: { auth: structuredClone(auth) } }],
+		},
+	};
+	change(spec);
+	return spec;
+};
+
 const edit = (change: (copy: Any) => void): Any => {
 	const copy = structuredClone(site);
 	change(copy);
 	return copy;
 };
+const stages = [
+	{ name: "hono", module: "@afora/hono", export: "hono", kind: "sink" },
+] as const;
 const codes = (spec: unknown, extended = {}) =>
-	validateSpec(spec, extended).map((i) => `${i.code}@${i.path.join(".")}`);
+	validateSpec(spec, extended, { stages }).map(
+		(i) => `${i.code}@${i.path.join(".")}`,
+	);
 
 describe("teams: validation", () => {
 	test("the fixture is valid and fits the schema (#643)", () => {
@@ -297,6 +349,116 @@ describe("teams: validation", () => {
 	});
 });
 
+describe("the keys of a team, and auth.team", () => {
+	const at = "outputs.Api.pipe.0.options.auth.team";
+	test("the fixtures are valid and fit the schema (#643)", () => {
+		expect(codes(keyed())).toEqual([]);
+		expect(codes(served())).toEqual([]);
+		expect(Value.Check(specSchema, served())).toBe(true);
+	});
+
+	const table: [string, (copy: Any) => void, string | string[]][] = [
+		[
+			"keys of another plugin",
+			(c) => (c.teams.Crew.keys = "People"),
+			[
+				"invalid_generic_option@useCases.NewKey.options.team",
+				"invalid_team@teams.Crew.keys",
+				"invalid_team@teams.Crew.keys",
+			],
+		],
+		[
+			"keys of no tenant",
+			(c) => {
+				c.teams.Crew.keys = "AllKeys";
+				c.repositories.AllKeys.actions = ["findById", "findMany", "update"];
+			},
+			[
+				"invalid_generic_option@useCases.NewKey.options.team",
+				"invalid_team@teams.Crew.keys",
+			],
+		],
+		[
+			"a key made for no team",
+			(c) => delete c.useCases.NewKey.options.team,
+			"invalid_generic_option@useCases.NewKey.options.team",
+		],
+		[
+			"a key of a team that does not end it",
+			(c) => delete c.teams.Crew.keys,
+			"invalid_generic_option@useCases.NewKey.options.team",
+		],
+		[
+			"a maker the request would name",
+			(c) => delete c.useCases.NewKey.access.context,
+			"invalid_access@useCases.NewKey.access",
+		],
+		[
+			"a key made without a transaction",
+			(c) => {
+				delete c.commands.Crews.transaction;
+				c.commands.Crews.useCases = { key: "NewKey" };
+			},
+			"lock_without_transaction@commands.Crews.useCases.key",
+		],
+		[
+			"auth.team of what is no team",
+			(c) => (c.outputs.Api.pipe[0].options.auth.team.repository = "People"),
+			`invalid_stage_options@${at}.repository`,
+		],
+		[
+			"auth.team beside the tenants of a token",
+			(c) => (c.outputs.Api.pipe[0].options.auth.jwt.tenants = "teams"),
+			"invalid_stage_options@outputs.Api.pipe.0.options.auth",
+		],
+		[
+			"auth.team with an operation of another tenant",
+			(c) => {
+				c.useCases.GiveRole = {
+					generic: "create",
+					repository: "People",
+					access: { scopes: ["a"], tenant: { context: "regionId" } },
+				};
+			},
+			`invalid_stage_options@${at}.repository`,
+		],
+	];
+	for (const [name, change, expected] of table) {
+		test(`refuses ${name} (#643)`, () => {
+			expect(codes(served(change)).sort()).toEqual([expected].flat().sort());
+		});
+	}
+
+	test("a sink that takes keys no team ends is warned of (#643)", () => {
+		const warned = (spec: Any) =>
+			specWarnings(spec, {}, { stages }).map(({ code }) => code);
+		expect(warned(served())).toEqual([]);
+		const open = served((c) => {
+			delete c.teams.Crew.keys;
+			delete c.useCases.NewKey.options.team;
+		});
+		expect(warned(open)).toEqual(["team_without_keys"]);
+	});
+
+	test("the actions they need are derived (#643)", () => {
+		const { spec } = deriveSpec(
+			served((c) => {
+				delete c.repositories.Keys.actions;
+				delete c.repositories.AllKeys.actions;
+				delete c.repositories.Members.actions;
+			}),
+		);
+		const { repositories } = spec as Any;
+		expect([...repositories.Keys.actions].sort()).toEqual([
+			"create",
+			"findMany",
+			"update",
+		]);
+		expect(repositories.AllKeys.actions).toEqual(["findById"]);
+		expect(repositories.Members.actions).toContain("findMany");
+	});
+});
+
 test("a repository renamed by a repair is renamed in its team (#643)", () => {
 	const spec = edit((c) => {
 		c.repositories.Member = c.repositories.Members;
@@ -332,7 +494,8 @@ test("the actions a team needs are derived, and the graph has the team (#643)", 
 });
 
 test("JSON -> generate -> compile -> run -> extract is equal (#643)", async () => {
-	const files = generate(site);
+	const whole: Spec = keyed();
+	const files = generate(whole);
 	const dir = await makeProject(files, {});
 	projects.push(dir);
 	await Bun.write(
@@ -377,11 +540,31 @@ test("JSON -> generate -> compile -> run -> extract is equal (#643)", async () =
 		{ context },
 	);
 	expect(member.role).toBe("boss");
+	const { operations } = outputOf({
+		name: "Api",
+		commands: [App.commands.Crews],
+	});
+	const newKey = () =>
+		(operations as Any)
+			.find(({ name }: Any) => name === "key")
+			.invoke(
+				{ scopes: ["entries:read"] },
+				{
+					context: { workspaceId: item.id },
+					principal: { subject: ana.id, scopes: ["crew:manage"] },
+				},
+			);
+	const made: Any = await newKey();
+	expect(made.item.createdBy).toBe(ana.id);
+	expect(made.item.isRevoked).toBe(false);
 	await leave();
 	expect(await Members.count()).toBe(1);
+	const kept = await App.repositories.AllKeys.findById(made.item.id);
+	expect(kept.isRevoked).toBe(true);
+	await expect(newKey()).rejects.toMatchObject({ name: "Forbidden" });
 
 	const canonical = (spec: Spec) => compactSpec(normalizeSpec(spec));
-	expect(canonical(extractSpec(App))).toEqual(canonical(site));
+	expect(canonical(extractSpec(App))).toEqual(canonical(whole));
 }, 180_000);
 
 test("a spec without teams keeps a module named teams of its own (#643)", () => {

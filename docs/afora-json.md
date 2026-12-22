@@ -482,7 +482,7 @@ When an output leaves `commands` out, a use case that a job runs by its name is 
 }
 ```
 
-A name is PascalCase and shared with every declaration. A team the core would refuse is `invalid_team`, and an entity of members has one team.
+A name is PascalCase and shared with every declaration. A team the core would refuse is `invalid_team`, and an entity of members has one team. `keys` names the scoped repository of [their API keys](teams.md#the-api-keys-of-a-team), which `apiKeyCreate` then makes with the option `team`.
 
 ## Subscriptions
 
