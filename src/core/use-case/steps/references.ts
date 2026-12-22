@@ -1,4 +1,4 @@
-import { isView } from "../../view/view";
+import { Kind } from "../../symbols/kind";
 import type { StepExpression } from "./types/expression.interface";
 
 /** The names a step cannot bind with `as`: they are roots or escapes of values. */
@@ -185,10 +185,13 @@ export function resolveValue(
 	return value;
 }
 
+const isBranded = (value: unknown): boolean =>
+	typeof value === "object" && value !== null && Object.hasOwn(value, Kind);
+
 /** A copy of the data in `value`, frozen; classes and functions are kept as they are. */
 export function freezeData<Value>(value: Value): Value {
-	// A view, frozen already, is known by what it is.
-	if (isView(value)) return value;
+	// A blueprint, a list of one or a view is known by what it is.
+	if (isBranded(value)) return value;
 	if (Array.isArray(value)) {
 		return Object.freeze(value.map(freezeData)) as Value;
 	}

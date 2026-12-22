@@ -1475,6 +1475,7 @@ function describeRegistry(
 								(blueprint as AnyBlueprint).properties,
 								scope,
 							),
+						returns: (field) => fieldDescriptionOf(field, scope),
 						view: (view) => scope.blueprints.get(view.properties) as string,
 					}),
 				} as const);

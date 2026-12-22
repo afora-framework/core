@@ -19,6 +19,7 @@ import {
 } from "../../repository/repository";
 import type { AnyRepository } from "../../repository/types/repository.interface";
 import { Kind } from "../../symbols/kind";
+import { isField } from "../../view/view";
 import { InvalidUseCaseStep } from "../exceptions";
 import { isService } from "../service";
 import type { AccessDeclaration } from "../types/access.interface";
@@ -95,7 +96,10 @@ const SHAPES = {
 		required: ["enqueue", "input"],
 		optional: ["delay", "at", "key", "as"],
 	},
-	run: { required: ["run", "fn"], optional: ["args", "params", "as"] },
+	run: {
+		required: ["run", "fn"],
+		optional: ["args", "params", "returns", "as"],
+	},
 	cases: {
 		required: ["cases"],
 		optional: ["of", "default", "present", "absent"],
@@ -1220,6 +1224,13 @@ export function validateSteps(
 								`run.params declares ${declared} parameter(s), args gives ${given}.`,
 							);
 						}
+					}
+					if (record.returns !== undefined && !isField(record.returns)) {
+						fail(
+							at,
+							"invalid_step",
+							"run.returns must be the field the function gives.",
+						);
 					}
 					break;
 				}

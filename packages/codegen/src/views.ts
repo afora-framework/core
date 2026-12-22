@@ -91,7 +91,7 @@ function sensitiveKeysOf(decl: Decl): ReadonlySet<string> {
 }
 
 /** Every key an instance of a record or an entity has, with its field. */
-function instanceFieldsOf(decl: Decl): Fields {
+export function instanceFieldsOf(decl: Decl): Fields {
 	const { spec } = decl;
 	const fields: Record<string, Field> = {};
 	if (decl.kind === "entity") {
@@ -227,7 +227,7 @@ function below(
 }
 
 /** The source of a view as one field, when what it names is declared. */
-function sourceOf(view: Json, scope: Decls): Field | undefined {
+export function sourceOf(view: Json, scope: Decls): Field | undefined {
 	const { of, include } = partsOf(view);
 	if (typeof of !== "string") return undefined;
 	const kind = scope.decls.get(of)?.kind;

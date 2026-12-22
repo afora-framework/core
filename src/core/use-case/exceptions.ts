@@ -5,7 +5,8 @@ import type { Issue } from "../parse/types/parse.interface";
 /**
  * A step of a use case is invalid: at declaration (`useCaseOf({ steps })`),
  * or while the steps run (a `change` or `invoke` on something that is not a
- * record or has no such member, or `args` that a `run`'s `params` reject).
+ * record or has no such member, `args` that a `run`'s `params` reject, or a
+ * result its `returns` does).
  * `details.index` is the position of the step.
  */
 export const InvalidUseCaseStep = exceptionOf({
@@ -18,7 +19,7 @@ export const InvalidUseCaseStep = exceptionOf({
 		readonly index: number;
 		readonly reason: string;
 		readonly code?: string;
-		/** The issues of the `args` a `run` gave its `params` (`code: "invalid_args"`). */
+		/** The issues of the `args` a `run` gave its `params` (`code: "invalid_args"`), or its result its `returns` (`"invalid_result"`). */
 		readonly issues?: readonly Issue[];
 		/** Where in the step at `index`, as a JSON Pointer from it: inside an expression (`/ensure/and/0/eq/1`) or in a list nested in it (`/present/0`). */
 		readonly pointer?: string;

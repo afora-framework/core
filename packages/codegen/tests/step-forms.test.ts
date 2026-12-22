@@ -261,7 +261,7 @@ describe("when, return and cases in afora.json", () => {
 							{ delete: "entries", value: "$entry" },
 						],
 					},
-					default: [{ when: { exists: "$nope" }, return: {} }],
+					default: [{ ...done, when: { exists: "$nope" } }],
 				},
 				done,
 			]),
@@ -279,7 +279,7 @@ describe("when, return and cases in afora.json", () => {
 			{ return: { entry: "$saved" } },
 		];
 		const save = { update: "entries", value: "$entry", as: "saved" };
-		expect(issues(bind([save]))).toEqual(["unbound_reference@3/return"]);
+		expect(issues(bind([save]))).toEqual(["unbound_reference@3/return/entry"]);
 		expect(issues(bind([save, save]))).toEqual([]);
 		expect(issues(bind([save, done]))).toEqual([]);
 	});
@@ -382,7 +382,7 @@ describe("each in afora.json", () => {
 		).toEqual(["unknown_action@3/steps/0/delete"]);
 		expect(
 			issues([...found, all, retitle, { return: { entry: "$one" } }]),
-		).toEqual(["unbound_reference@4/return"]);
+		).toEqual(["unbound_reference@4/return/entry"]);
 	});
 
 	test("a check at the end of the steps is before the writes of the next item (#360)", () => {
@@ -696,17 +696,17 @@ describe("computed values in afora.json", () => {
 	test("what is wrong in one is reported where it is (#609)", () => {
 		expect(
 			issues([
-				{ return: { a: { expr: { concat: ["$input.nope", "$entri"] } } } },
+				{ return: { entry: { expr: { concat: ["$input.nope", "$entri"] } } } },
 			]),
 		).toEqual([
-			"unknown_key@0/return/a/expr/concat/0",
-			"unbound_reference@0/return/a/expr/concat/1",
+			"unknown_key@0/return/entry/expr/concat/0",
+			"unbound_reference@0/return/entry/expr/concat/1",
 		]);
 		expect(issues([{ return: { expr: { add: [1, 2] } } }])).toEqual([
 			"invalid_expression@0/return/expr",
 		]);
 		expect(issues([{ return: { entry: "$now.year" } }])).toEqual([
-			"unknown_key@0/return",
+			"unknown_key@0/return/entry",
 		]);
 	});
 
@@ -727,12 +727,13 @@ describe("computed values in afora.json", () => {
 		const reserved = validateSpec(
 			cms([
 				count,
+				{ ...count, as: "list" },
 				{
-					each: "$input.title",
+					each: "$list",
 					item: "now",
 					steps: [{ find: "entries.count" }],
 				},
-				{ return: {} },
+				{ return: { entry: "$list.0" } },
 			]),
 		);
 		expect(reserved.map(({ code }) => code)).toEqual([
@@ -1104,7 +1105,7 @@ describe("increment in afora.json", () => {
 			`unknown_key@${at("0/create/literal/metrc")}`,
 		]);
 		expect(wrong({ create: { metric: "$input.metrc" } })).toEqual([
-			`unknown_key@${at("0/create")}`,
+			`unknown_key@${at("0/create/metric")}`,
 		]);
 		expect(wrong({ increment: "nope" }, { actions: ["increment"] })).toEqual([
 			`unknown_dependency@${at("0/increment")}`,
@@ -1140,8 +1141,19 @@ describe("increment in afora.json", () => {
 				string,
 				{ fields: object }
 			>;
+			const { Publish } = spec.useCases as never as {
+				Publish: { input: { fields: object } };
+			};
+			// The id given is of the type of those of the entity.
+			const id = Object.hasOwn(entity, "id") ? "integer" : "string";
 			return validateSpec({
 				...spec,
+				useCases: {
+					Publish: {
+						...Publish,
+						input: { fields: { ...Publish.input.fields, id } },
+					},
+				},
 				entities: {
 					...entities,
 					Counter: {

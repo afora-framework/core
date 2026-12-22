@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { blueprintOf } from "../../../index";
+import { blueprintOf, listOf } from "../../../index";
 import {
 	invalidStep,
 	RUNNERS,
@@ -202,5 +202,59 @@ describe.each(RUNNERS)("run.params, on %s", (_, { stepsCase }) => {
 			declare({ run: "a", fn, args: ["$input.email"], params: Params }),
 		).toMatchObject({ index: 0, code: "invalid_args" });
 		expect(declare({ run: "a", fn, params: Params }).code).toBe("invalid_args");
+	});
+});
+
+describe.each(RUNNERS)("run.returns, on %s", (_, { stepsCase }) => {
+	const Total = blueprintOf((ctx) => ({
+		email: ctx.email,
+		count: ctx.integer,
+	}));
+	const { word } = blueprintOf((ctx) => ({
+		word: ctx.optional.string,
+	})).properties;
+	const giving = (returns: unknown, value: unknown, response: string) =>
+		new (stepsCase({
+			response: blueprintOf((ctx) => ({ got: ctx.json })),
+			steps: [
+				{ run: "give", fn: async () => value, returns, as: "r" },
+				{ return: { got: response } },
+			],
+		}))(sample).execute();
+
+	test("the result is what returns made of it (#295)", async () => {
+		const given = { email: " ANA@Example.com ", count: 2 };
+		const handled = { email: "ana@example.com", count: 2 };
+		expect(await giving(Total, given, "$r")).toEqual({ got: handled });
+		expect(await giving(listOf(Total), [given], "$r.0")).toEqual({
+			got: handled,
+		});
+		expect(await giving(word, "a", "$r")).toEqual({ got: "a" });
+		expect(await giving(undefined, given, "$r")).toEqual({ got: given });
+	});
+
+	test("a result returns rejects is an InvalidUseCaseStep with its issues (#295)", async () => {
+		const error = await giving(
+			Total,
+			{ email: "nope", count: 0.5 },
+			"$r",
+		).catch((e) => e);
+		expect(error.name).toBe("InvalidUseCaseStep");
+		expect(error.details).toMatchObject({ index: 0, code: "invalid_result" });
+		expect(error.message).toStartWith('Invalid step 0: the result "email" ');
+		expect(error.message).toEndWith("(and 1 more).");
+		expect(error.message).not.toContain("nope");
+		expect(
+			error.details.issues.map((issue: { path: unknown }) => issue.path),
+		).toEqual([["email"], ["count"]]);
+		const missing = await giving(Total, undefined, "$r").catch((e) => e);
+		expect(missing.details.code).toBe("invalid_result");
+	});
+
+	test("returns must be a field, at declaration (#295)", () => {
+		const step = { run: "a", fn: () => 1, returns: { email: "x" } };
+		expect(
+			invalidStep(() => stepsCase({ steps: [step, { return: {} }] })),
+		).toMatchObject({ index: 0, code: "invalid_step" });
 	});
 });

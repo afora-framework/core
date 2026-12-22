@@ -499,7 +499,8 @@ function madeField(
 	};
 }
 
-const isField = (field: unknown): boolean =>
+/** Whether `field` is one a blueprint may have. */
+export const isField = (field: unknown): boolean =>
 	isProperty(field) ||
 	isBlueprint(field) ||
 	isBlueprintList(field) ||

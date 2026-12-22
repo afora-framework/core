@@ -188,12 +188,22 @@ describe("include in a find step", () => {
 				"unknown_key",
 				"include.languages.orderBy.0.key",
 			],
-			[{ languages: { limit: "$nope" } }, "unbound_reference", "include"],
+			[
+				{ languages: { limit: "$nope" } },
+				"unbound_reference",
+				"include.languages.limit",
+			],
 		];
 		for (const [include, code, where] of wrong) {
 			expect(issuesOf(include)).toEqual([{ code, at: where }]);
 		}
-		expect(issuesOf({ links: { by: "toId" } })).toEqual([]);
+		expect(
+			issuesOf({
+				languages: {},
+				versions: { count: true },
+				links: { by: "toId" },
+			}),
+		).toEqual([]);
 		expect(
 			issuesOf({ languages: {} }, { find: "projects.count", args: [] }),
 		).toEqual([{ code: "invalid_include", at: "include" }]);

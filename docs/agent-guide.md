@@ -15,7 +15,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   "blueprints":   { "Address": { "fields": { "street": "string", "zip": "string" } } },
   "records":      { "Money": { "fields": { "amount": "number", "currency": "string" } } },
   "entities":     { "User": { "fields": { "name": "text", "email": "email", "password": "password",
-                                          "age": "Age?", "address": "Address", "tags": "string[]" },
+                                          "age": "Age?", "address": "Address?", "tags": "string[]" },
                               "unique": ["email"], "change": ["name"] },
                     "Post": { "fields": { "title": "text", "status": "Status",
                                           "author": "User", "coauthors": "User[]" } } },
@@ -116,7 +116,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
         { "find": "users.findByEmail", "args": ["$input.email"], "as": "existing" },
         { "ensure": "absent", "value": "$existing", "error": "UserAlreadyExists" },
         { "run": "hashPassword", "fn": { "import": "../hash#hashPassword" }, "args": ["$input.plainPassword"], "params": { "fields": { "plain": "string" } }, "as": "hash" },
-        { "build": "User", "values": { "name": "$input.name", "email": "$input.email", "password": "$hash" }, "as": "user" },
+        { "build": "User", "values": { "name": "$input.name", "email": "$input.email", "password": "$hash", "tags": [] }, "as": "user" },
         { "create": "users", "value": "$user", "as": "saved" },
         { "return": { "user": "$saved" } }
       ] }

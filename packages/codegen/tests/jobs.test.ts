@@ -398,7 +398,7 @@ describe("jobs: validation", () => {
 			(c) =>
 				(c.useCases.Charge.implementation.steps[1].value.attempt =
 					"$delivery.queue"),
-			"unknown_key@useCases.Charge.implementation.steps.1.value",
+			"unknown_key@useCases.Charge.implementation.steps.1.value.attempt",
 		],
 		[
 			"a dependency on a job that is not there",
