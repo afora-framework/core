@@ -57,6 +57,8 @@ interface ProjectFacts {
 	readonly jobViews: Pick<ProjectView, "queues" | "jobs" | "schedules">;
 	readonly name?: string;
 	readonly entities: Readonly<Record<string, Json>>;
+	/** The views, as the spec writes them. */
+	readonly views: Readonly<Record<string, unknown>>;
 	readonly repositories: Readonly<Record<string, Json>>;
 	readonly useCases: Readonly<Record<string, UseCaseFacts>>;
 	/** Command name -> operation name -> use case name. */
@@ -135,6 +137,12 @@ export interface ProjectView {
 		readonly plugins: readonly string[];
 		/** How its id is made (`entities.<Name>.id`), and its type on the wire. */
 		readonly id: EntityIdView;
+	}[];
+	/** What responses show of an entity, a record or a blueprint; left out when it declares none. */
+	readonly views?: readonly {
+		readonly name: string;
+		readonly of: string;
+		readonly fields: readonly string[];
 	}[];
 	readonly repositories: readonly {
 		readonly name: string;
@@ -507,6 +515,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 			),
 			id: idViewOf(strategyOf(entity.id)),
 		})),
+		...viewsOf(facts.views),
 		repositories: Object.entries(facts.repositories).map(
 			([name, repository]) => ({
 				name,
@@ -528,6 +537,22 @@ function viewOf(facts: ProjectFacts): ProjectView {
 		notes,
 		advice: adviceOf(facts),
 	};
+}
+
+/** `views` of the project: what each is of, and its keys. */
+function viewsOf(declared: Json): Pick<ProjectView, "views"> {
+	const views = Object.entries(declared).flatMap(([name, view]) =>
+		isObject(view) && typeof view.of === "string"
+			? [
+					{
+						name,
+						of: view.of,
+						fields: Object.keys(isObject(view.fields) ? view.fields : {}),
+					},
+				]
+			: [],
+	);
+	return views.length > 0 ? { views } : {};
 }
 
 /** The view of the project an `afora.json` describes. */
@@ -662,6 +687,7 @@ export function projectViewOfSpec(
 	return viewOf({
 		...(typeof source.name === "string" ? { name: source.name } : {}),
 		entities: collection("entities") as Record<string, Json>,
+		views: collection("views"),
 		repositories: collection("repositories") as Record<string, Json>,
 		useCases,
 		commands,
@@ -895,6 +921,11 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 	return viewOf({
 		...(typeof source.name === "string" ? { name: source.name } : {}),
 		entities,
+		views: Object.fromEntries(
+			Object.entries(collection("blueprints")).flatMap(([name, value]) =>
+				isObject(value) && isObject(value.view) ? [[name, value.view]] : [],
+			),
+		),
 		repositories,
 		useCases,
 		commands,

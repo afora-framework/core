@@ -142,6 +142,7 @@ export type {
 	StepCatchSpec,
 	StepExpressionSpec,
 	StepHandlerSpec,
+	StepIncludeSpec,
 	StepOperandSpec,
 	StepRetrySpec,
 	StepSpec,
@@ -152,6 +153,7 @@ export type {
 	UseCaseSpec,
 	VariantField,
 	VariantSpec,
+	ViewSpec,
 	WithOptions,
 } from "./spec/types";
 export { COLLECTIONS as COLLECTION_KEYS } from "./spec/types";

@@ -108,7 +108,7 @@ const wire = JSON.parse(
 AccountJson.safeParse(wire).issues; // undefined
 ```
 
-- **Each key keeps its field**, except what `toJSON` masks: a key of `options.sensitive` and a property declared `sensitive` (`Password`) become their mask, text for a property and any value for an object or a list. A nested record or entity is the blueprint of its own `toJSON`, at any depth of blueprints, lists, `optionalOf` and variants.
+- **Each key keeps its field**, except what `toJSON` masks: a key of `options.sensitive` and a property declared `sensitive` (`Password`) become their mask: text for a property that holds one scalar (`email`, an enum, a number), and any value for the rest (an object, a list, a `json`), whose mask keeps its shape. A nested record or entity is the blueprint of its own `toJSON`, at any depth of blueprints, lists, `optionalOf` and variants.
 - **Its value is plain**: a frozen object, never an instance, typed as `toJSON()` is (`RecordJsonBlueprint`), so a client parses a response with it.
 - **The masks are `sensitive`**: a use case whose response holds the blueprint and that returns the record itself, rather than its `toJSON()`, is still sent masked by every output.
 - **One class, one blueprint**: `recordJsonOf(Account)` gives the same object each time. It throws `InvalidRecordJson` for what is not a class made by `recordOf` or `entityOf`.

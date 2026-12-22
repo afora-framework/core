@@ -38,6 +38,7 @@ import {
 	getTableConfig as sqliteConfigOf,
 } from "drizzle-orm/sqlite-core";
 import { driverFailure, shielded } from "./driver-error";
+import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
 import { lazyTransactions, type Transaction } from "./lazy-transaction";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
@@ -152,6 +153,7 @@ function badQuery(reason: string): never {
 type KeysetQuery = RepositoryQuery & {
 	readonly after?: readonly unknown[];
 	readonly index?: string;
+	readonly group?: QueryGroup;
 	readonly now?: string;
 	readonly withExpired?: boolean;
 	readonly lock?: true;
@@ -162,7 +164,8 @@ const expiryKeyOf = (context: RepositoryContext): string | undefined =>
 	(context as { readonly expiry?: { readonly key: string } }).expiry?.key;
 
 /**
- * The provider of `drizzleProvider`: it runs transactions, reads by cursor,
+ * The provider of `drizzleProvider`: it runs transactions, reads by cursor
+ * and by group,
  * honors expected versions, increments and patches atomically, leaves expired
  * records out, gives the ids the database assigns (`Serial`), numbers sequences
  * and holds a row for a read with `lock`.
@@ -171,6 +174,7 @@ export type DrizzleProvider = IRepositoryProvider & {
 	readonly capabilities: {
 		readonly transactions: true;
 		readonly keyset: true;
+		readonly groups: true;
 		readonly versioning: true;
 		readonly atomic: true;
 		readonly patch: true;
@@ -187,6 +191,7 @@ const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
 	Object.freeze({
 		transactions: true,
 		keyset: true,
+		groups: true,
 		versioning: true,
 		atomic: true,
 		patch: true,
@@ -776,12 +781,38 @@ function providerOver(
 	): Promise<RepositoryData[]> => {
 		const mapping = mappingOf(settings, context);
 		const limit = one ? Math.min(query.limit ?? 1, 1) : query.limit;
-		if (limit === 0) return [];
+		if (limit === 0 || query.group?.limit === 0) return [];
+		const matching = and(
+			whereOf(mapping, context, query),
+			keysetOf(mapping, query),
+		);
+		const order = orderOf(mapping, query);
+		if (query.group?.count) {
+			const by = columnOf(mapping, query.group.key);
+			const counted = (await exec
+				.select(countedBy(by))
+				.from(mapping.table)
+				.where(matching)
+				.groupBy(by)) as Record<string, unknown>[];
+			return counted.map((row) => countOf(dataFromRow(row)));
+		}
+		const { group } = query;
 		let builder = exec
 			.select(mapping.selection)
 			.from(mapping.table)
-			.where(and(whereOf(mapping, context, query), keysetOf(mapping, query)))
-			.orderBy(...orderOf(mapping, query));
+			.where(
+				group?.limit === undefined
+					? matching
+					: firstOfEach(
+							mapping.table,
+							columnOf(mapping, "id"),
+							columnOf(mapping, group.key),
+							group.limit,
+							matching,
+							order,
+						),
+			)
+			.orderBy(...order);
 		if (limit !== undefined || query.offset)
 			builder = builder.limit(limit ?? NO_LIMIT);
 		if (query.offset) builder = builder.offset(query.offset);

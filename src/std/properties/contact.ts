@@ -10,6 +10,7 @@ import type { AnyPropertyConstructor } from "../../core/property/types/property-
 import type { PropertyOptions } from "../../core/property/types/property-options.interface";
 import { rawTypeOf, schemaOf } from "../../core/schema/schema";
 import { InvalidUrlOptions } from "./exceptions";
+import { publicHostsOf } from "./public-hosts-property";
 
 /** An email address of up to 254 characters, trimmed and lowercased. */
 export const Email = propertyOf({
@@ -90,7 +91,7 @@ function deniedPattern(protocols: readonly string[], source: string): string {
 	return `^(?!${protocolsAt(protocols, source)})`;
 }
 
-/** What `Url.with` takes: the options of any string property, and `protocols`. */
+/** What `Url.with` takes: the options of any string property, `protocols` and `hosts`. */
 export type UrlOptions = PropertyOptions<Type.TString, string> & {
 	/**
 	 * The protocols accepted, each with its colon (`["https:", "mailto:"]`),
@@ -99,32 +100,52 @@ export type UrlOptions = PropertyOptions<Type.TString, string> & {
 	 * `file:` for `Url`).
 	 */
 	readonly protocols?: readonly string[];
+	/**
+	 * `"public"` rejects, with the issue code `private_host`, a URL whose host
+	 * is written as one that is not public: `localhost`, and loopback,
+	 * link-local, private and reserved addresses. It reads the text, and does
+	 * not resolve names.
+	 */
+	readonly hosts?: "public";
 };
 
-/** `Base.with(options)` for `Url` and its subclasses: `protocols` replaces those it accepts. */
+/** `Base.with(options)` for `Url` and its subclasses: `protocols` replaces those it accepts, and `hosts` narrows the hosts. */
 function urlWith<Base extends AnyPropertyConstructor>(
 	Base: Base,
 	options: UrlOptions,
 ): Base {
-	const { protocols, ...rest } = options;
-	if (protocols === undefined) {
+	const { protocols, hosts, ...rest } = options;
+	if (protocols === undefined && hosts === undefined) {
 		return refinePropertyOf(Base, rest as PropertyOptions<TSchema>);
 	}
 	const base = Base.type;
-	const schema = Object.defineProperties(
-		{},
-		Object.getOwnPropertyDescriptors(rawTypeOf(base.schema)),
-	) as TSchema & { pattern?: string };
-	schema.pattern = allowedPattern(protocols, base.name);
-	const SchemaConstructor = schemaOf(base.name, schema);
-	const Widened = derivePropertyOf(
-		Base,
-		retypePropertyOf(base, { schema: new SchemaConstructor() }),
-	) as Base;
+	if (hosts !== undefined && hosts !== "public") {
+		throw new InvalidUrlOptions({
+			source: base.name,
+			details: { reason: `hosts is "public", not ${JSON.stringify(hosts)}` },
+		});
+	}
+	let type = base;
+	if (protocols !== undefined) {
+		const schema = Object.defineProperties(
+			{},
+			Object.getOwnPropertyDescriptors(rawTypeOf(base.schema)),
+		) as TSchema & { pattern?: string };
+		schema.pattern = allowedPattern(protocols, base.name);
+		const SchemaConstructor = schemaOf(base.name, schema);
+		type = retypePropertyOf(base, { schema: new SchemaConstructor() });
+	}
+	let Widened = derivePropertyOf(Base, type) as Base;
+	if (hosts !== undefined) Widened = publicHostsOf(Widened) as Base;
 	recordPropertyLineage(Widened, {
 		kind: "refined",
 		base: Base,
-		options: Object.freeze({ protocols: Object.freeze([...protocols]) }),
+		options: Object.freeze({
+			...(protocols !== undefined && {
+				protocols: Object.freeze([...protocols]),
+			}),
+			...(hosts !== undefined && { hosts }),
+		}),
 	});
 	return Object.keys(rest).length === 0
 		? Widened
@@ -135,7 +156,8 @@ function urlWith<Base extends AnyPropertyConstructor>(
  * A URL of up to 2048 characters, trimmed, of any protocol but `javascript:`,
  * `data:`, `vbscript:` and `file:` (in any case, however written).
  * `Url.with({ protocols: ["https:", "mailto:"] })` accepts only the
- * protocols it lists, instead.
+ * protocols it lists, instead, and `Url.with({ hosts: "public" })` rejects
+ * the hosts that are written as not public.
  */
 export class Url extends propertyOf({
 	name: "url",
@@ -149,7 +171,8 @@ export class Url extends propertyOf({
 }) {
 	/**
 	 * A subclass narrowed and documented by `options`, as for any property;
-	 * `protocols` replaces the protocols it accepts.
+	 * `protocols` replaces the protocols it accepts, and `hosts: "public"`
+	 * rejects the hosts that are not public.
 	 */
 	static override with<Self extends AnyPropertyConstructor>(
 		this: Self,

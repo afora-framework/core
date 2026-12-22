@@ -364,3 +364,73 @@ test("strictSteps types its method, its args and its result (#356)", () => {
 	];
 	expect(typed).toHaveLength(6);
 });
+
+test("strictSteps types what an include in a try gives to it (#356, #355, #607)", () => {
+	const Entries = repositoryOf({
+		entity: Entry,
+		provider: inMemoryProvider(),
+		actions: ["findById"],
+	});
+	class Note extends entityOf(
+		blueprintOf((ctx) => ({ entryId: ctx.string })),
+	) {}
+	const Notes = repositoryOf({
+		entity: Note,
+		provider: inMemoryProvider(),
+		actions: ["count"],
+		parents: { entryId: { repository: Entries, onDelete: "restrict" } },
+	});
+	const settings = {
+		name: "Typed",
+		blueprint: Input,
+		response: blueprintOf((ctx) => ({ position: ctx.number })),
+		dependencies: { entries: Entries, notes: Notes, search: SearchService },
+		errors: [Unavailable],
+		strictSteps: true,
+	} as const;
+	const find = {
+		find: "entries.findById",
+		args: ["$input.id"],
+		include: { notes: { count: true } },
+		as: "entry",
+	} as const;
+	const exists = {
+		ensure: "exists",
+		value: "$entry",
+		error: Unavailable,
+	} as const;
+	const done = { return: { position: "$indexed.position" } } as const;
+	const failed = [{ steps: [{ return: { position: 0 } }] }] as const;
+	const typed = [
+		useCaseOf({
+			...settings,
+			steps: [
+				{
+					try: [
+						find,
+						exists,
+						{ service: "search.index", args: ["$entry.entity"], as: "indexed" },
+						done,
+					],
+					catch: failed,
+				},
+			],
+		}),
+		useCaseOf({
+			...settings,
+			steps: [
+				{
+					try: [
+						find,
+						exists,
+						// @ts-expect-error the number of notes is not an entry
+						{ service: "search.index", args: ["$entry.notes"], as: "indexed" },
+						done,
+					],
+					catch: failed,
+				},
+			],
+		}),
+	];
+	expect(typed).toHaveLength(2);
+});

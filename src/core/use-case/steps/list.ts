@@ -8,6 +8,7 @@ import type { StepEnding } from "./host";
 import { isPlain } from "./references";
 import { spanOfStep } from "./span";
 import type { StepExpression } from "./types/expression.interface";
+import { returnedValue } from "./views";
 
 /** What a step gave, in an object: a promise that resolves with a record would call a `then` of it. */
 export interface StepOutput extends StepEnding {
@@ -154,7 +155,7 @@ async function performStep(
 		return SKIPPED;
 	}
 	if (Object.hasOwn(step, "return")) {
-		call.returned = { result: value(step.return) };
+		call.returned = { result: returnedValue(step.return, value) };
 		return call.returned;
 	}
 	if (Object.hasOwn(step, "cases")) {

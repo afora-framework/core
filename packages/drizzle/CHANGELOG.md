@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `capabilities.groups` is `true`: an `include` reads the children of many parents in one query on SQLite and Postgres, with a window function for a `limit` per parent (#355).
 - `patch`: `capabilities.patch` is `true`. One conditional `UPDATE ... RETURNING`, on SQLite and Postgres (#608).
 - A transaction takes its connection at its first query on asynchronous drivers, and one without a query sends no `BEGIN`. A nested one makes its savepoint at its own first query. `transactions: "eager"` begins before anything runs, as before. Synchronous SQLite does not change (#604).
 - An operation that the work of a transaction started and did not wait for now ends before the commit or the rollback. Once the connection of a transaction is lost, its next operations fail with the same error and send nothing (#604).
