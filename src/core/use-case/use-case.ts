@@ -95,7 +95,10 @@ import {
 	type ITraceSpan,
 	resolveTracer,
 	runInSpan,
+	skipSpan,
 	startSpan,
+	type TraceAttributes,
+	traced,
 } from "../tracing/tracing";
 import { accessDeclarationOf } from "./access";
 import { assertTenantOfCall, rememberCaller } from "./caller";
@@ -130,6 +133,7 @@ import {
 	type ServiceScope,
 	serviceFactoriesOf,
 } from "./service";
+import { tracedService } from "./service-trace";
 import { takeStatus } from "./status";
 import type { Step } from "./steps/actions";
 import {
@@ -907,36 +911,37 @@ function untrace(state: ExecutionState): void {
 }
 
 /**
- * A repository call in a span of its own, child of the span of its use case,
- * or of the repository call that made it through `this`. `run` gets the span.
+ * Runs a step in a span of its own, a child of the span of its use case or of
+ * the step it is nested in, and the parent of what it calls meanwhile: the
+ * steps of a call run one at a time. `skipped` says whether what it gave means
+ * that it did nothing.
  */
-async function tracedRepositoryCall(
-	tracer: ITracer,
-	parent: ITraceSpan,
-	repository: string,
-	method: string,
-	useCase: string,
-	run: (span: ITraceSpan | undefined) => unknown,
-): Promise<unknown> {
-	const span = startSpan(
-		tracer,
-		`repository ${repository}.${method}`,
-		{
-			"afora.repository": repository,
-			"afora.method": method,
-			"afora.use_case": useCase,
-		},
-		parent,
-	);
+async function tracedStep<Result>(
+	state: ExecutionState,
+	name: string,
+	attributes: TraceAttributes,
+	run: () => Promise<Result>,
+	skipped: (result: Result) => boolean,
+): Promise<Result> {
+	const { tracer, span: parent, childScope } = state;
+	const span =
+		tracer === undefined
+			? undefined
+			: startSpan(tracer, name, attributes, parent);
+	if (tracer === undefined || span === undefined) return run();
+	state.span = span;
+	if (childScope) state.childScope = { ...childScope, span };
 	try {
-		const result = await (span === undefined
-			? run(undefined)
-			: runInSpan(tracer, span, () => run(span)));
-		endSpan(span);
+		const result = await runInSpan(tracer, span, run);
+		if (skipped(result)) skipSpan(span);
+		else endSpan(span);
 		return result;
 	} catch (error) {
-		failSpan(span, error, ExceptionLayers.Repository);
+		failSpan(span, error, ExceptionLayers.UseCase);
 		throw error;
+	} finally {
+		state.span = parent;
+		state.childScope = childScope;
 	}
 }
 
@@ -1052,12 +1057,16 @@ function bindRepository(
 			const result =
 				parent === undefined
 					? await method.apply(receiver, args)
-					: await tracedRepositoryCall(
+					: await traced(
 							state.tracer as ITracer,
+							`repository ${repositoryName}.${name}`,
+							{
+								"afora.repository": repositoryName,
+								"afora.method": name,
+								"afora.use_case": source,
+							},
 							parent,
-							repositoryName,
-							name,
-							source,
+							ExceptionLayers.Repository,
 							(span) =>
 								method.apply(
 									span !== undefined && receiver === view
@@ -1659,7 +1668,16 @@ export abstract class AbstractUseCase<
 			// The values of the services, then the implementation.
 			const perform = async () => {
 				for (const [key, value] of services) {
-					(resolved as Record<string, unknown>)[key] = await value;
+					const made = await value;
+					(resolved as Record<string, unknown>)[key] =
+						span === undefined
+							? made
+							: tracedService(
+									made,
+									(declaration.dependencies[key] as AnyService).name,
+									source,
+									() => (state.active ? state : undefined),
+								);
 				}
 				state.resolved = Object.freeze(resolved);
 				if (declaration.steps !== undefined) {
@@ -1669,6 +1687,10 @@ export abstract class AbstractUseCase<
 							enqueueJob(state, source, name, value, options),
 						attempt: (run) => attemptIn(state, run),
 						retryRefusal: () => retryRefusalOf(state),
+						trace:
+							span === undefined
+								? undefined
+								: (...step) => tracedStep(state, ...step),
 					});
 				}
 				return implementation.call(

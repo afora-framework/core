@@ -1,6 +1,7 @@
 import type { CurrentDeliveryInfo } from "../../delivery/current";
 import type { JobEnqueueOptions } from "../../delivery/job";
 import type { DeliveryReceipt } from "../../delivery/types/delivery.interface";
+import type { TraceAttributes } from "../../tracing/tracing";
 
 /** What the steps of a use case reach beyond its dependencies. */
 export interface StepHost {
@@ -24,6 +25,15 @@ export interface StepHost {
 	 * when it can, and without a transaction.
 	 */
 	readonly retryRefusal: () => string | undefined;
+	/** Runs a step in a span; `undefined` when the use case has none. */
+	readonly trace:
+		| (<Result>(
+				name: string,
+				attributes: TraceAttributes,
+				run: () => Promise<Result>,
+				skipped: (result: Result) => boolean,
+		  ) => Promise<Result>)
+		| undefined;
 }
 
 const hosts = new WeakMap<object, StepHost>();

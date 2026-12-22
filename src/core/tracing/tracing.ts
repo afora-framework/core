@@ -20,8 +20,9 @@ export interface ITraceSpan {
 }
 
 /**
- * What traces an application: a span per command operation, use case and
- * repository call made through a use case. `@afora/otel` adapts an
+ * What traces an application: a span per output operation, command operation,
+ * use case, step of one made of steps, repository or service call made through
+ * a use case, and event handler. `@afora/otel` adapts an
  * OpenTelemetry `Tracer` to it; `memoryTracer()` keeps the spans for tests.
  */
 export interface ITracer {
@@ -168,6 +169,56 @@ export function failSpan(
 		});
 	} catch {
 		// Tracing is bookkeeping.
+	}
+}
+
+const SKIPPED: TraceAttributes = Object.freeze({ "afora.outcome": "skipped" });
+
+/** Ends the span of what did not run, by its own declaration (a step whose `when` does not hold). */
+export function skipSpan(span: ITraceSpan | undefined): void {
+	try {
+		span?.end("ok", SKIPPED);
+	} catch {
+		// Tracing is bookkeeping.
+	}
+}
+
+/**
+ * Ends the span of a call its output refused with no exception, such as a
+ * body that is not JSON. `name` is that of the problem it answered.
+ */
+export function refuseSpan(span: ITraceSpan, name: string): void {
+	try {
+		span.end("error", {
+			"afora.outcome": "error",
+			"afora.exception.layer": "output",
+			"afora.exception.name": name,
+			"afora.exception.unexpected": false,
+		});
+	} catch {
+		// Tracing is bookkeeping.
+	}
+}
+
+/** Runs `run`, which gets the span, in a span of its own: a child of `parent` that ends as it does. */
+export async function traced<Result>(
+	tracer: ITracer,
+	name: string,
+	attributes: TraceAttributes,
+	parent: ITraceSpan | undefined,
+	layer: ExceptionLayers,
+	run: (span: ITraceSpan | undefined) => Result | Promise<Result>,
+): Promise<Result> {
+	const span = startSpan(tracer, name, attributes, parent);
+	try {
+		const result = await (span === undefined
+			? run(undefined)
+			: runInSpan(tracer, span, () => run(span)));
+		endSpan(span);
+		return result;
+	} catch (error) {
+		failSpan(span, error, layer);
+		throw error;
 	}
 }
 

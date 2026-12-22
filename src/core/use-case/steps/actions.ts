@@ -116,6 +116,8 @@ export interface StepFrame {
 	readonly attempt?: StepHost["attempt"] | undefined;
 	/** Why no step may run again now, if so (see `stepHostOf`). */
 	readonly retryRefusal?: StepHost["retryRefusal"] | undefined;
+	/** Runs a step in a span, when the call is traced (see `stepHostOf`). */
+	readonly trace?: StepHost["trace"];
 	/** Whether the caller holds a scope, in the tenant of `access.tenant` when the use case declares it. */
 	readonly holds: (scope: unknown) => boolean;
 }

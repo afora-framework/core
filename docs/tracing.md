@@ -1,6 +1,6 @@
 # Tracing
 
-An application with a `trace` makes a span for each command operation, use case and repository call made through a use case, nested as the calls are. The tracer is an `ITracer`, a small interface of `@afora/core`: [`@afora/otel`](../packages/otel/README.md) gives one over OpenTelemetry, and `memoryTracer()` keeps the spans for tests. `@afora/core` itself has no OpenTelemetry dependency. Without a `trace` nothing is traced.
+An application with a `trace` makes one trace per request: a span for the operation of the output, the command, each use case, each step of one made of [steps](use-cases.md#steps), each repository and service call made through a use case, and each event handler, nested as the calls are. The tracer is an `ITracer`, a small interface of `@afora/core`: [`@afora/otel`](../packages/otel/README.md) gives one over OpenTelemetry, and `memoryTracer()` keeps the spans for tests. `@afora/core` itself has no OpenTelemetry dependency. Without a `trace` nothing is traced.
 
 ## Turning it on
 
@@ -20,27 +20,46 @@ export const App = applicationOf({
 One request to an output, on any of the HTTP sinks, is then one trace:
 
 ```text
-command Posts.publish                    afora.command=Posts.publish afora.operation=publish
-└─ use-case Publish                      afora.use_case=Publish
-   ├─ repository Post.findBySlug         afora.repository=Post afora.method=findBySlug
-   ├─ use-case Notify                    (a use case run by Publish)
-   │  └─ repository Subscriber.findMany
-   └─ repository Post.create
+output Api POST /posts                   afora.output=Api http.route=/posts
+└─ command Posts.publish                 afora.command=Posts.publish afora.operation=publish
+   ├─ use-case Publish                   afora.use_case=Publish
+   │  ├─ repository Post.findBySlug      afora.repository=Post afora.method=findBySlug
+   │  ├─ use-case Notify                 (a use case run by Publish)
+   │  │  ├─ repository Subscriber.findMany
+   │  │  └─ service mail.send            afora.service=mail afora.method=send
+   │  └─ repository Post.create
+   └─ event post.created                 (its handler)
 ```
 
-A command span is a child of the span active when it runs, such as the server span of an HTTP instrumentation. The nesting below it does not depend on a context manager: afora passes the parent of each span itself, so it holds on Bun, Node, Workers and in the browser. With a context manager (the `NodeSDK` registers one), each call also runs with its span active, so the spans your code and instrumented drivers start inside a use case or a repository call nest in it.
+In a use case made of steps, each call is under its step, on the interpreter and on `@esteira/core` alike:
+
+```text
+use-case Publish
+├─ step author (find)                    ok
+│  └─ repository User.findById           ok
+├─ step review (find)                    skipped, its `when` does not hold
+└─ step post (create)                    ok
+   └─ repository Post.create             ok
+```
+
+The span of the output is a child of the span active when the request arrives, such as the server span of an HTTP instrumentation; so is the span of a command run with no output. The nesting below it does not depend on a context manager: afora passes the parent of each span itself, so it holds on Bun, Node, Workers and in the browser. With a context manager (the `NodeSDK` registers one), each call also runs with its span active, so the spans your code and instrumented drivers start inside a use case or a repository call nest in it.
 
 ## Spans and attributes
 
 | Span                            | When                                                                                 | Attributes                                            |
 | ------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| `output <Output> <METHOD> <path>` | An HTTP output handles a request to one of its operations, from the check of who calls to the response. | `afora.output`, `afora.command` (`Name.operation`), `afora.operation`, `http.request.method`, `http.route` (the declared path, `/posts/{id}`) |
+| `output <Output> <Command>.<operation>` | Any other output (WebSocket, MCP, your own sink) invokes an operation, from the check of its `access`. | `afora.output`, `afora.command`, `afora.operation` |
 | `command <Command>.<operation>` | A command operation runs, from the check of its context to its event policy (`run`). | `afora.command` (`Name.operation`), `afora.operation` |
 | `use-case <UseCase>`            | A use case executes, from the check of its dependencies.                             | `afora.use_case`                                      |
+| `step <name> (<kind>)`          | A step runs, its `retry` included, or is skipped. The name is its `as`; without one, what it names (`posts.count`, a job, the exception of an `ensure`). | `afora.step`, `afora.step.kind`, `afora.step.position` (`2/steps/0` for one nested in the third), `afora.use_case` |
+| `service <service>.<method>`    | A use case calls a method of a [service](use-cases.md#services), or the service itself when it is a function (`service <service>`). | `afora.service`, `afora.method`, `afora.use_case` |
+| `event <event>`                 | The command runs the handler of an event (the `"after-commit"` policy). | `afora.event` |
 | `repository <Entity>.<method>`  | A repository method is called by a use case, or by another method through `this`.    | `afora.repository`, `afora.method`, `afora.use_case`  |
 
 The [deliveries](deliveries.md) of an application make one span per attempt, `delivery <kind> <target>`, with `afora.delivery.kind`, `afora.delivery.target`, `afora.delivery.queue` and `afora.delivery.attempt`, and with `afora.delivery.schedule` when a [schedule](schedules.md) stored it. It has no parent: it runs after the call that stored it.
 
-Each span ends with `afora.outcome`, `"ok"` or `"error"`. A failed span also has:
+Each span ends with `afora.outcome`: `"ok"`, `"error"`, or `"skipped"` for a step whose `when` does not hold, or a `change` with `ifPresent` whose value is not there. A skipped span has the status of one that succeeded. A failed span also has:
 
 | Attribute                    | Value                                                                                                   |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -48,15 +67,19 @@ Each span ends with `afora.outcome`, `"ok"` or `"error"`. A failed span also has
 | `afora.exception.name`       | Its name, such as `PostNotFound`; `UnexpectedError` for anything thrown that is not an afora exception. |
 | `afora.exception.unexpected` | `true` for an `UnexpectedError`.                                                                        |
 
-With `@afora/otel` its status is `ERROR`, with the exception name as the message; a span that succeeded keeps the status unset, as OpenTelemetry asks of libraries. Every span on the way up fails with the same attributes: the use case that threw, the use cases that ran it, the command.
+With `@afora/otel` its status is `ERROR`, with the exception name as the message; a span that succeeded keeps the status unset, as OpenTelemetry asks of libraries. Every span on the way up fails with the same attributes: the use case that threw, the use cases that ran it, the command, the output. A request that an HTTP output refuses by itself, such as a body that is not JSON, fails the span of the output with the name of the problem (`InvalidRequestBody`).
 
-These are the points that [log](logging.md#what-afora-logs), on the same code paths: a repository called directly, outside a use case, makes no span. A span starts before the checks of its call, so an invalid context or environment of a command, or an invalid override of a use case, leaves a failed span. A repository method that calls another through `this` (a method of your own calling `this.create`) has the span of the inner call as a child of its own, even when calls run concurrently.
+A step after a `return` has no span, as it never ran. The steps of an `each` have theirs once per item, so a long list makes a long trace. A step with a [`retry`](use-cases.md#errors-and-retries) has one span, with the calls of every attempt under it: a failed call under a step that is `ok` is an attempt that was tried again.
 
-The span of a command run with `run` covers its [event policy](commands.md#event-policies): a handler or a publisher that fails sets it to error, though the use case span stays ok. What the policy runs (an event handler calling a use case) nests in the command span when the tracer has a current span, as `@afora/otel` does with a context manager; without one it starts its own trace, since afora cannot hand the span through the handler. `execute`, which applies no policy, ends the span when the use case returns.
+With a trace, a use case gets each service as a view that starts these spans and calls the real one, which a method still gets as its `this`. A method reached through another object (`client.users.list()`) has no span, nor has one called after the use case ended. A value that is an instance of a class of the runtime, such as a `Map` or a binding of Workers, is given as it is, without spans.
+
+The use cases, commands and repositories are the points that [log](logging.md#what-afora-logs), on the same code paths: a repository called directly, outside a use case, makes no span. A span starts before the checks of its call, so an invalid context or environment of a command, or an invalid override of a use case, leaves a failed span. A repository method that calls another through `this` (a method of your own calling `this.create`) has the span of the inner call as a child of its own, even when calls run concurrently.
+
+The span of a command run with `run` covers its [event policy](commands.md#event-policies): a handler or a publisher that fails sets it to error, though the use case span stays ok. The span of each handler is a child of it, with or without a context manager. A use case that a handler calls, or that a policy of your own runs, nests in it only when the tracer has a current span, as `@afora/otel` does with a context manager; without one it starts its own trace, since afora cannot hand the span through the handler. `execute`, which applies no policy, ends the span when the use case returns.
 
 ## No value in any span
 
-A span holds names and outcomes, never a value: no input, argument, context, response, id or field of a record, so no [sensitive](records.md) value either. A failure gives the layer and the name of the exception, not its message, details or cause, which can hold values (the message of an `UnexpectedError` is the message of whatever was thrown). `@afora/otel` records no exception event for the same reason. Add the attributes you need yourself, in your code, inside the span of the use case.
+A span holds names and outcomes, never a value: no input, argument, context, response, id or field of a record, so no [sensitive](records.md) value either. The path of a route is the one declared, and a step over `$input.email` is named by that reference. The name of a service method is the one your code calls: a client that takes data as the name of a method would put it there. A failure gives the layer and the name of the exception, not its message, details or cause, which can hold values (the message of an `UnexpectedError` is the message of whatever was thrown). `@afora/otel` records no exception event for the same reason. Add the attributes you need yourself, in your code, inside the span of the use case.
 
 The tests of the core (with a `sensitive` field) and of `@afora/otel` check it: a request to a Hono output that registers a user with a password (a sensitive field) and fails a second time leaves neither the password, nor its hash, nor any input or id in any span.
 
@@ -91,7 +114,7 @@ Which tracer traces a call: the one of the application that bound the command or
 
 ## Cost
 
-Without a `trace`, a call costs what it did: the code looks up the tracer once per use case and per command, as it looks up the logger, and takes the same path, with no allocation and no closure added. A repository call checks only whether its use case has a span. `bun run bench:guard` covers validation, which tracing does not touch.
+Without a `trace`, a call costs what it did: the code looks up the tracer once per use case and per command, as it looks up the logger, and takes the same path. An output looks it up once per request, a step and a repository call check only whether their use case has a span, and a service is the value its factory made. `bun run bench:guard` covers validation, which tracing does not touch.
 
 ## Extending
 
@@ -104,10 +127,11 @@ Issue #65. **Context:** teams running an afora backend in production ask for tra
 **Decision:** a structural hook in the core and the binding in a companion package.
 
 - `ITracer` in `@afora/core` is `startSpan(name, attributes, parent)` and an optional `withSpan(span, run)`; `ITraceSpan` is `end(status, attributes)`. The core decides the span names and attribute keys, so the guarantee about values lives in one place, and an adapter only maps them.
+- Issue #490 added the spans of outputs, steps, services and event handlers. A step has its span in the function that every step passes through, whatever engine runs the list, so the observers of `@esteira/core` are not used and there is no second trace.
 - Spans start and end at the three points that already log (command `perform`, the use case `execute` wrapper, the repository methods bound for a use case), reusing the resolution of the logger: the scope of the call, else the bound class, else the started application.
 - The parent is passed explicitly: the command puts its span in the `ExecutionScope`, a use case keeps its span on its execution state for its repository calls and gives its children a scope with it. Nesting holds without a context manager; `withSpan` adds the OpenTelemetry context on top for spans started by other code.
 - Without a tracer, the code takes the existing path: one lookup per use case and command, one property check per repository call, no allocation.
 
 **Options weighed:** making the core depend on `@opentelemetry/api` (rejected: a dependency for everyone, and the API's global state in the core); nesting only through the active OpenTelemetry context (rejected: needs a context manager, absent on Workers and in tests by default); a tracer made on start like `logFrom` (not needed: an OpenTelemetry tracer is a proxy that works before the SDK registers).
 
-**Consequences:** `ApplicationDescription` gains `trace`, the `afora.json` spec gains `"trace"`, and every HTTP sink gets tracing through `compileRoutes` and commands, with no change to the sinks. Event handlers and steps inside a use case are not spans of their own yet; they can be added at the same points later.
+**Consequences:** `ApplicationDescription` gains `trace`, the `afora.json` spec gains `"trace"`, and every HTTP sink gets tracing through `compileRoutes` and commands, with no change to the sinks.
