@@ -1821,7 +1821,7 @@
 							"items": {
 								"type": "string"
 							},
-							"description": "Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count."
+							"description": "Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), count."
 						},
 						"provider": {
 							"anyOf": [
@@ -3996,6 +3996,48 @@
 				},
 				{
 					"type": "object",
+					"required": ["patch", "id", "set"],
+					"properties": {
+						"patch": {
+							"type": "string",
+							"description": "Experimental: stores keys of an entity in one atomic write, without reading it. A repository dependency."
+						},
+						"id": {
+							"description": "The id, or the entity."
+						},
+						"set": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"minProperties": 1,
+							"description": "Change key -> value; null clears an optional one, an absent value keeps it."
+						},
+						"where": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"description": "What the stored entity must hold: a value, { in } or null (none). No match: nothing written, as is undefined."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
 					"required": ["call", "input"],
 					"properties": {
 						"call": {
@@ -4241,7 +4283,7 @@
 					"additionalProperties": false
 				}
 			],
-			"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again."
+			"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, patch, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again."
 		},
 		"StepExpression": {
 			"type": "object",

@@ -327,6 +327,36 @@ describe("guarantees", () => {
 		]);
 	});
 
+	test("a patch tells what it takes of the caller, and what it catches (#608)", () => {
+		const { added } = guaranteesOf(undefined, {
+			spec: {
+				version: 1,
+				exceptions: { Taken: { layer: "use-case", status: 409 } },
+				useCases: {
+					Take: {
+						implementation: {
+							steps: [
+								{
+									patch: "jobs",
+									id: "$input.id",
+									set: { status: "running" },
+									where: { worker: "$context.userId" },
+									catch: { RepositoryUniqueViolation: "Taken" },
+								},
+							],
+						},
+					},
+				},
+			} as unknown as Spec,
+			extended: {},
+		});
+		expect(added).toEqual([
+			"409: Taken",
+			"409: Take catches RepositoryUniqueViolation, Taken",
+			"owner: Take patches jobs with where.worker = $context.userId",
+		]);
+	});
+
 	/** What a spec of one use case loses when `before` becomes `after`. */
 	const lost = (before: object, after: object, more: object = {}) => {
 		const of = (useCase: object) => ({

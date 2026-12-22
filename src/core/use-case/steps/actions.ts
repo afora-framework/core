@@ -10,6 +10,7 @@ import { evaluateExpression, pointerOf } from "./expression";
 import type { StepHost } from "./host";
 import { isStepOf } from "./kind";
 import type { StepOutput, StepPosition } from "./list";
+import { runPatchStep } from "./patch";
 import type { StepExpression } from "./types/expression.interface";
 
 /** A step as `useCaseOf` checked it. */
@@ -174,6 +175,9 @@ export async function runStep(
 		return resolved as Record<string, unknown>;
 	};
 
+	if (Object.hasOwn(step, "patch")) {
+		return { result: await runPatchStep(step, dependencies, value) };
+	}
 	if (Object.hasOwn(step, "find")) {
 		const [repository, action] = (step.find as string).split(".") as [
 			string,

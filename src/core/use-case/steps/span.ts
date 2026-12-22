@@ -4,6 +4,7 @@ import { isStepOf } from "./kind";
 import type { StepPosition } from "./list";
 
 const KINDS = [
+	"patch",
 	"find",
 	"ensure",
 	"build",

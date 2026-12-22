@@ -13,6 +13,7 @@
 - **`{ expr: { ... } }` is a computed value in steps.** An object whose only key is `expr`, and which holds an object there, was a mapping. Data of that shape goes in `{ literal: ... }`. With other keys, or when `expr` holds a reference, a list or a `literal`, it is still a mapping (#609).
 - **`findById` and `findBy<Key>` have a second parameter,** so TypeScript refuses `ids.map(users.findById)`: write `ids.map((id) => users.findById(id))`. At run time the index is ignored, as before (#606).
 - **A deadlock on Postgres is a `RepositoryDeadlock`,** where it was an `UnexpectedError`: `catch` and `retry` of a step name it. One that named `UnexpectedError` for it names the new exception instead (#606).
+- **A `switch` over the operations of a provider has one more case.** `ProviderOperation`, which `wrapProvider` gives its interceptor, gains `"patch"`. Only a wrapped provider that has `patch` is called with it (#608).
 
 ### Steps
 
@@ -27,6 +28,8 @@
 
 ### Changing part of an entity
 
+- **`patch`, a repository action,** stores some keys in one atomic write that does not read the entity: `ApiKeys.patch(id, { lastUsedAt })`, or `Jobs.patch(id, { status: "running" }, { where: { status: "queued" } })`, which gives the entity to one of many concurrent calls and `undefined` to the others. It takes change keys, each checked by its property, bumps the version and `updatedAt`, raises `onUpdate` once when an entity matched, and never writes a row that is deleted, expired or of another tenant. An entity that checks or does something on a change is refused when the repository is declared. The provider advertises `capabilities.patch`: memory, Drizzle and DynamoDB do, and `providerContract` has its cases (#608). See [Repositories](docs/repositories.md#repositories).
+- The step `patch`, experimental: `{ patch: "keys", id: "$context.keyId", set: { lastUsedAt: "$now" }, where: { status: "queued" }, as: "patched" }`, in TypeScript and in `afora.json` (#608).
 - A `change` step takes several keys from one object: `{ change: "$project", from: "$input", keys: ["name", "tagline"], clear: "empty", trim: true, as: "changed" }`. A key left out keeps its value. `clear: "null"` or `"empty"` clears an optional key, in the form with `key` and `value` too, and is refused when it reaches only required keys. An input that empties a required key is a 400 at that key. It runs on the interpreter and on the step engine, `strictSteps` checks the keys, and `afora.json` validates it, generates it and extracts it back (#357).
 - `clearableOf(field)` is an optional field of an input that takes `null` too, `{ "type": "text", "clearable": true }` in `afora.json`. A record or an entity refuses it (#418).
 

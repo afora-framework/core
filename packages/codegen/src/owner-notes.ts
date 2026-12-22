@@ -163,6 +163,9 @@ function byIdOf(
 	if (typeof step.increment === "string") {
 		return { repository: step.increment, id: step.id, writes: true };
 	}
+	if (typeof step.patch === "string") {
+		return { repository: step.patch, id: step.id, writes: true };
+	}
 	if (typeof step.find !== "string") return undefined;
 	const [repository = "", action] = step.find.split(".");
 	const [id] = Array.isArray(step.args) ? step.args : [];
@@ -204,6 +207,15 @@ function reachedBySteps(
 		const entity = entityOf(scope, repository, owners);
 		if (entity === undefined) continue;
 		const { key } = owners.get(entity) as Owner;
+		// A patch whose `where` asks for the caller writes only what is theirs.
+		const asked = isObject(step.where) ? step.where[key] : undefined;
+		if (
+			typeof step.patch === "string" &&
+			typeof asked === "string" &&
+			isCaller(asked)
+		) {
+			continue;
+		}
 		const row = new Set(
 			inputs.map((id) => id.split(".").slice(0, 2).join(".")),
 		);
@@ -221,9 +233,12 @@ function reachedBySteps(
 		return {
 			entity,
 			key,
-			fix: reached.writes
-				? `a find and an ensure before the write that compare its "${key}" with ${caller}`
-				: `an ensure that compares "$${String(step.as ?? "found")}.${key}" with ${caller}`,
+			fix:
+				typeof step.patch === "string"
+					? `"${key}": ${typeof given === "string" ? caller : "the caller"} to the "where" of its patch`
+					: reached.writes
+						? `a find and an ensure before the write that compare its "${key}" with ${caller}`
+						: `an ensure that compares "$${String(step.as ?? "found")}.${key}" with ${caller}`,
 		};
 	}
 	return undefined;

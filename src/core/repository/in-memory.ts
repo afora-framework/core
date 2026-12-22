@@ -219,6 +219,7 @@ function scopeOf(initial: Store, root: boolean, counters: Counters) {
 			keyset: true,
 			versioning: true,
 			atomic: true,
+			patch: true,
 			expiry: true,
 			generatedIds: true,
 			scopes: true,
@@ -350,6 +351,32 @@ function scopeOf(initial: Store, root: boolean, counters: Counters) {
 					const value = stored[key];
 					next[key] = (typeof value === "number" ? value : 0) + delta;
 				}
+				table.set(id, copy(next));
+				return copy(next);
+			}),
+		patch: (context, id, set, options = {}) =>
+			whenIdle(() => {
+				const table = tableOf(context);
+				const stored = table.get(id);
+				const { scope, expiry } = context;
+				const matches =
+					stored !== undefined &&
+					stored.deletedAt == null &&
+					(scope?.value === undefined || stored[scope.key] === scope.value) &&
+					(options.absent ?? []).every((key) => stored[key] == null) &&
+					matchesQuery(
+						stored,
+						{ where: options.where, withDeleted: true, now: options.now },
+						expiry?.key,
+					);
+				if (!matches) return undefined;
+				const next: Record<string, unknown> = { ...stored, ...set };
+				for (const key of options.clear ?? []) delete next[key];
+				if (options.versioned) {
+					next.version =
+						(typeof stored.version === "number" ? stored.version : 1) + 1;
+				}
+				assertUnique(context, next);
 				table.set(id, copy(next));
 				return copy(next);
 			}),

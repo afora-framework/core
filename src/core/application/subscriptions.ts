@@ -112,7 +112,14 @@ const READING_STEPS = [
 	"each",
 ];
 /** The actions of a repository that write: one with none of them raises no event. */
-const WRITING_ACTIONS = ["create", "update", "delete", "restore", "increment"];
+const WRITING_ACTIONS = [
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"increment",
+	"patch",
+];
 /** The steps that cannot stop a use case by a rule of its own. */
 const CERTAIN_STEPS = ["find", "build", "change", "create", "update", "return"];
 

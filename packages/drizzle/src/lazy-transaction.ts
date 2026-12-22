@@ -1,3 +1,4 @@
+import type { ProviderOperation } from "@afora/core";
 import type { IRepositoryProvider } from "@afora/core/adapters";
 import {
 	hasEnded,
@@ -8,6 +9,19 @@ import {
 
 /** `transaction` of a provider. */
 export type Transaction = NonNullable<IRepositoryProvider["transaction"]>;
+
+/**
+ * The provider of a transaction, with every operation a repository calls, so
+ * that one added to `IRepositoryProvider` does not compile until it is here.
+ * `migrate` is not one: it runs in no transaction.
+ */
+type TransactionProvider = IRepositoryProvider &
+	Required<
+		Pick<
+			IRepositoryProvider,
+			Exclude<ProviderOperation, "migrate"> | "transaction"
+		>
+	>;
 
 /** What a transaction gives to the ones nested in it. */
 interface Scope {
@@ -102,7 +116,7 @@ export function lazyTransactions(
 			return operation;
 		};
 
-		const provider: IRepositoryProvider = {
+		const provider: TransactionProvider = {
 			capabilities,
 			findOne: (...args) => operate((tx) => tx.findOne(...args)),
 			findMany: (...args) => operate((tx) => tx.findMany(...args)),
@@ -115,6 +129,10 @@ export function lazyTransactions(
 					(tx.increment as NonNullable<IRepositoryProvider["increment"]>)(
 						...args,
 					),
+				),
+			patch: (...args) =>
+				operate((tx) =>
+					(tx.patch as NonNullable<IRepositoryProvider["patch"]>)(...args),
 				),
 			transaction: async (nested) => {
 				scope.check();

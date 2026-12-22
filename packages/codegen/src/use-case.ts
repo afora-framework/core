@@ -18,6 +18,7 @@ import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
+import { checkPatchStep, PATCH_SHAPE } from "./patch-step";
 import { checkImport, isImportObject } from "./provider";
 import { lockRefusal, locksInArgs } from "./read-lock";
 import {
@@ -57,6 +58,7 @@ const STEP_SHAPES = {
 		required: ["increment", "id", "by"],
 		optional: ["create", "as"],
 	},
+	patch: PATCH_SHAPE,
 	call: { required: ["call", "input"], optional: ["as"] },
 	enqueue: {
 		required: ["enqueue", "input"],
@@ -125,6 +127,7 @@ export const WRITE_ACTIONS: ReadonlySet<string> = new Set([
 	"delete",
 	"restore",
 	"increment",
+	"patch",
 ]);
 /** The names a step cannot bind with `as`: they are roots or escapes of values. */
 const RESERVED_NAMES = ["input", "context", "env", "now", "literal"];
@@ -412,7 +415,7 @@ function exceptionNames(scope: Scope): string[] {
 }
 
 /** The change keys of a record or entity declaration: its own and its plugins'. */
-function changeKeysOf(decl: Decl): string[] {
+export function changeKeysOf(decl: Decl): string[] {
 	const own = Array.isArray(decl.spec.change)
 		? decl.spec.change.filter((key): key is string => typeof key === "string")
 		: [];
@@ -2280,6 +2283,22 @@ function checkList(
 					step,
 					target?.kind === "repository" ? target : undefined,
 					scope,
+					fail,
+					checkValue,
+				);
+				break;
+			}
+			case "patch": {
+				repository(step.patch, kind, kind);
+				const target =
+					typeof step.patch === "string"
+						? ctx.dependencies.get(step.patch)
+						: undefined;
+				checkPatchStep(
+					step,
+					target?.kind === "repository" ? target : undefined,
+					scope,
+					entityKeysOf,
 					fail,
 					checkValue,
 				);

@@ -410,6 +410,7 @@ export {
 	InvalidRepositoryDeclaration,
 	InvalidRepositoryEntity,
 	InvalidRepositoryIncrement,
+	InvalidRepositoryPatch,
 	InvalidRepositoryQuery,
 	InvalidStoredSchemaVersion,
 	RepositoryConcurrencyConflict,
@@ -472,6 +473,8 @@ export type {
 	RepositoryIncrementDeltas,
 	RepositoryIncrementOptions,
 	RepositoryParent,
+	RepositoryPatchOptions,
+	RepositoryPatchSet,
 	RepositoryScope,
 	ScopedRepositoryCreateInput,
 } from "./core/repository/types/repository.interface";

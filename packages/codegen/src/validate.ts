@@ -33,6 +33,7 @@ import {
 	targetOf,
 } from "./model";
 import { checkOutput, checkStageCatalog, stageEntries } from "./output";
+import { checkPatchAction } from "./patch-step";
 import {
 	checkPolicyCatalog,
 	checkPublishers,
@@ -1320,6 +1321,10 @@ function checkRepository(
 						'"restore" needs "deletion": "soft" on the repository.',
 					),
 				);
+				continue;
+			}
+			if (action === "patch") {
+				checkPatchAction(decl, target, here, issues);
 				continue;
 			}
 			if (action !== "increment" && KEYLESS_REPOSITORY_ACTIONS.includes(action))
