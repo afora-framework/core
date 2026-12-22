@@ -142,8 +142,14 @@ export const SYNTHETIC: readonly { name: string; spec: Spec }[] = [
 	{
 		name: "an auth of its own",
 		spec: shop((spec) => {
+			spec.entities.Badge = {
+				fields: {},
+				plugins: ["apiKey"],
+				versioned: true,
+			};
+			spec.repositories.Badges = { entity: "Badge", actions: ["findById"] };
 			spec.outputs.Http.pipe[0].options = {
-				auth: { import: "./auth.ts#auth" },
+				auth: { apiKey: { repository: "Badges" } },
 			};
 		}),
 	},
