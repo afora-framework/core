@@ -102,7 +102,8 @@ const BUDGET = {
 		// Raised from 1_865: `idempotency` among the top-level keys (#371).
 		// Raised from 1_865 with the keys queues and jobs (#486).
 		// Raised from 1_870: the three keys together (#371, #486).
-		"afora://spec/guide": 1_875,
+		// Raised from 1_875 with the plugins emailLink and apiKey (#642).
+		"afora://spec/guide": 1_880,
 	} as Record<string, number>,
 	/** Every tool definition together. */
 	// Raised from 2_680 with afora_docs (#465).

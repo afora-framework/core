@@ -167,6 +167,28 @@ describe("the fix of name_collision", () => {
 		});
 	});
 
+	test("the repository of auth.apiKey follows the rename (#642)", () => {
+		const spec = small({
+			outputs: {
+				Api: {
+					commands: ["Posts"],
+					pipe: [
+						{
+							sink: "http",
+							options: { auth: { apiKey: { repository: "Posts" } } },
+						},
+					],
+				},
+			},
+		});
+		expect(safetyOf(spec)).toBe("review");
+		const fixed = repairSpec(anySpec(spec), asSafe(validateSpec(spec)))
+			.spec as JsonObject;
+		expect(fixed.outputs.Api.pipe[0].options).toEqual({
+			auth: { apiKey: { repository: "PostsRepository" } },
+		});
+	});
+
 	test("an entity keeps its name, and so its table: its repository is renamed (#464)", () => {
 		const spec = {
 			version: 1,
