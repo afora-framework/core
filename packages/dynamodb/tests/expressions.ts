@@ -1,6 +1,6 @@
 /*
  * The part of the expressions of DynamoDB the provider writes, evaluated over
- * plain items: conditions (`AND`, `OR`, `NOT`, parentheses, `=`, `>`,
+ * plain items: conditions (`AND`, `OR`, `NOT`, parentheses, `=`, `>`, `<`,
  * `attribute_exists`, `attribute_not_exists`, `attribute_type` of `NULL`, `begins_with`) and
  * updates (`SET` with `+` and `if_not_exists`, `REMOVE`). Anything else throws.
  */
@@ -24,7 +24,7 @@ const greater = (a: unknown, b: unknown): boolean => {
 };
 
 function readerOf(text: string, { ...input }: Expression) {
-	const tokens = text.match(/[#:]?\w+|[().,=>+]/g) ?? [];
+	const tokens = text.match(/[#:]?\w+|[().,=><+]/g) ?? [];
 	if (tokens.join("") !== text.replace(/\s/g, ""))
 		throw new Error(`Cannot read the expression "${text}".`);
 	let at = 0;
@@ -131,6 +131,7 @@ export function meets(
 		const right = operand();
 		if (operator === "=") return equal(left, right);
 		if (operator === ">") return greater(left, right);
+		if (operator === "<") return greater(right, left);
 		throw new Error(`Unknown operator "${operator}".`);
 	};
 	const both = (): boolean => {

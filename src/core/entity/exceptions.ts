@@ -70,6 +70,18 @@ export const InvalidIdStrategy = exceptionOf({
 });
 
 /**
+ * A sequence is invalid: `sequenceOf` was given something other than
+ * `{ per?: key }`, or the entity holding it has no key `per` to count by, or
+ * lets it change. `source` is `sequenceOf` or the entity name.
+ */
+export const InvalidSequence = exceptionOf({
+	layer: ExceptionLayers.Entity,
+	name: "InvalidSequence",
+	message: ({ reason }: { readonly reason: string }, source) =>
+		`Invalid sequence of "${source}": ${reason}`,
+});
+
+/**
  * The blueprint of an entity holds a file (`fileOf`), at `details.path`: an
  * entity is stored, and a file is not. Store where the file went (a URL, a
  * key of the storage) instead. `source` is the entity name.
