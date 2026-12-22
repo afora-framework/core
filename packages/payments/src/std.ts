@@ -22,6 +22,8 @@ export interface StripePaymentsOptions {
 	/** The process variable (or several, for rotation) with the webhook signing secrets. */
 	readonly webhookSecret?: { readonly env: string | readonly string[] };
 	readonly tolerance?: number;
+	/** Whether webhooks give the events of connected accounts, each with its `account`; `false` by default. */
+	readonly connectedAccounts?: boolean;
 	readonly apiBase?: string;
 }
 
@@ -38,7 +40,10 @@ export function stripePayments(
 	return serviceFactoryOf({
 		name: "stripe",
 		options,
-		create: (_scope, { secretKey, webhookSecret, tolerance, apiBase }) => {
+		create: (
+			_scope,
+			{ secretKey, webhookSecret, tolerance, connectedAccounts, apiBase },
+		) => {
 			const key = variableOf(secretKey.env);
 			if (key === undefined) {
 				throw new InvalidPaymentDeclaration({
@@ -54,6 +59,7 @@ export function stripePayments(
 				secretKey: key,
 				...(secrets.length === 0 ? {} : { webhookSecrets: secrets }),
 				...(tolerance === undefined ? {} : { tolerance }),
+				...(connectedAccounts === undefined ? {} : { connectedAccounts }),
 				...(apiBase === undefined ? {} : { apiBase }),
 			});
 		},
@@ -96,6 +102,7 @@ export const services = [
 					},
 				},
 				tolerance: { type: "integer", minimum: 0 },
+				connectedAccounts: { type: "boolean" },
 				apiBase: { type: "string" },
 			},
 		},
