@@ -9,7 +9,7 @@ code (\`--app\`), write TypeScript, in its style, not a spec, and do not create 
 ## Workflow
 
 1. \`afora_spec_read\`: the current spec.
-2. \`afora_catalog\`: the names you can use, by section; with \`name\`, what one is. Do not guess names.
+2. \`afora_catalog\`: the names you can use, by section; with \`about\`, what one is. Do not guess names.
 3. A new application: \`afora_spec_write\` with the whole spec, once. It also sets top-level keys (\`provider\`,
    \`providers\`, \`services\`, \`log\`, \`publishers\`, \`delivery\`, \`idempotency\`, \`queues\`, \`jobs\`, \`schedules\`).
    A change: \`afora_spec_upsert\`, **one declaration at a time**, each after what it references (a blueprint before the
