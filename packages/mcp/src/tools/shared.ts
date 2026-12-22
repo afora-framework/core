@@ -123,4 +123,4 @@ export function nameOf(value: unknown): string {
 
 /** The `spec` argument of the tools that work on one spec file. */
 export const SPEC_PATH_DESCRIPTION =
-	"The spec to work on: the path, from the project directory, of afora.json (the default) or of a spec it extends, at any depth (e.g. packages/lib/afora.json). A spec it does not extend is refused.";
+	"A spec that afora.json extends, at any depth, by its path from the project directory (packages/lib/afora.json); afora.json by default.";

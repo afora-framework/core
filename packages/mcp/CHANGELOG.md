@@ -3,6 +3,10 @@
 ## Unreleased
 
 - `afora_catalog` takes `about`: one entry of the catalog with the cards that use it, in place of a section (#475).
+- `afora_spec_read` takes `about`: one declaration with what it refers to (#468).
+- `afora_spec_upsert` takes `ops`, a JSON Patch or a merge patch, and `accept` (#468).
+- Every write of a spec answers `guarantees: { lost, added }`; a write with `ops` that loses one is refused unless `accept` lists it (#468).
+- The instructions and the guide point at `about` and `ops` for a change (#468).
 
 ## 27.2.0-beta.2 — 2026-12-21
 

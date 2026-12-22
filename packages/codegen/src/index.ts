@@ -52,6 +52,7 @@ export {
 	InvalidSpecError,
 } from "./generate";
 export { AGENT_INSTRUCTIONS, AGENT_STEPS } from "./instructions";
+export { InvalidPatch, patchSpec } from "./json-patch";
 export {
 	type LoadedSpec,
 	loadSpec,
