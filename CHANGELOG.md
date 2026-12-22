@@ -14,8 +14,9 @@
 ### Sign in with a link sent by email
 
 - **`emailLinkStart`, `emailLinkSend` and `emailLinkFinish`** are standard use cases, experimental, that sign a person in with a link sent to their email and give the tokens and sessions of `login`. The link works once, for 15 minutes by default, and only in the browser that asked for it: asking on a computer and opening it on a phone does not work. The answer of `emailLinkStart` is the same for any email, since a [job](docs/jobs.md) looks for the account and sends the link, so an application needs `delivery` and a mail service. Only digests are stored. See [A link sent by email](docs/auth.md#a-link-sent-by-email) (#560).
-- The record plugin `emailLink` gives an entity the keys of the last link of an email, for the option `links` (#560).
-- An entity that keeps a password, or whose email may change, needs the option `verified`: a link opens an account only when its email was proven (#560).
+- The record plugin `emailLink` gives an entity the keys of the last link of an email, for the option `links`. That entity is `versioned: true` and requires no other key, so that each link is used once and an older one never replaces a newer one (#560).
+- An entity that keeps a password, or whose email may change, needs the option `verified`: a link opens an account only when its email was proven. A `create` or a `register` that takes that key from its input is refused at declaration (#560).
+- The routes of the email link are a `post` with the input in the body, and the `route` option of an output cannot change that (#560).
 - Attempts are not limited yet: the page shows how an application limits them by email and by address until #272 and #276 (#560).
 - `afora.json` declares the three, with `links`, `mail` and `job` by name, and `extractSpec` gives them back (#560).
 

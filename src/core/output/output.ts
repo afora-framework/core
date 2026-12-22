@@ -1,7 +1,7 @@
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
 import { Kind } from "../symbols/kind";
-import { isVersionedUseCase } from "../use-case/plugin";
+import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { respondedWith } from "../use-case/response";
 import { type CheckedTenant, OriginKey, StatusKey } from "../use-case/scope";
 import { withStatus } from "../use-case/status";
@@ -220,6 +220,7 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			...(UseCase.access === undefined ? {} : { access: UseCase.access }),
 			...(UseCase.idempotent ? { idempotent: true } : {}),
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
+			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
 			meta: Object.freeze({}),
 			invoke: guard
 				? async (input: unknown, options?: OperationCallOptions) => {

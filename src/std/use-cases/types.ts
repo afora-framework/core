@@ -1098,7 +1098,7 @@ export type EmailLinkSendMaker = <Repository extends AnyRepository>(
 	repository: Repository & UseCaseTarget<Repository, "findByEmail">,
 	options: Omit<StdUseCaseOptions, "route"> &
 		EmailLinkVerified<Repository> & {
-			/** A repository of an entity with the `emailLink` record plugin, with `findByEmail`, `create` and `update`. */
+			/** A repository of an entity with the `emailLink` record plugin, `versioned: true`, with `findByEmail`, `create` and `update`. */
 			readonly links: AnyRepository;
 			/** The mail service, as `Mail` of `@afora/mail`. */
 			readonly mail: ServiceDeclaration<EmailLinkMailer>;
@@ -1132,7 +1132,7 @@ export type EmailLinkFinishMaker = <
 	const Options extends StdUseCaseOptions &
 		EmailLinkVerified<Repository> & {
 			readonly as?: string;
-			/** A repository of an entity with the `emailLink` record plugin, with `findByDigest` and `increment`. */
+			/** A repository of an entity with the `emailLink` record plugin, `versioned: true`, with `findByDigest` and `update`. */
 			readonly links: AnyRepository;
 			/** The tokens it issues, as `login` does. */
 			readonly token: StdTokenOptions;

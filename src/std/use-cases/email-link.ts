@@ -5,12 +5,16 @@ import { currentTime } from "../../core/clock";
 import {
 	EntitySettings,
 	generatesIds,
+	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
 import { Exception } from "../../core/exception/exception";
 import { isProperty } from "../../core/property/is-property";
 import { propertyOf } from "../../core/property/property";
 import { hasPlugin } from "../../core/record/plugin";
-import { RepositoryUniqueViolation } from "../../core/repository/exceptions";
+import {
+	RepositoryConcurrencyConflict,
+	RepositoryUniqueViolation,
+} from "../../core/repository/exceptions";
 import { isRepository } from "../../core/repository/repository";
 import { inspectRepository } from "../../core/repository/state";
 import type { AnyRepository } from "../../core/repository/types/repository.interface";
@@ -21,6 +25,7 @@ import {
 import { useCasePluginOf } from "../../core/use-case/plugin";
 import { isService } from "../../core/use-case/service";
 import { isPlain } from "../../core/use-case/steps/references";
+import { useCaseTargetOf } from "../../core/use-case/target";
 import type {
 	UseCaseCompilation,
 	UseCaseFieldPlan,
@@ -32,7 +37,6 @@ import { BooleanProperty, StringProperty } from "../properties/primitives";
 import { DateTime } from "../properties/time";
 import {
 	isNotFound,
-	noVerifiedInInput,
 	type RunOptions,
 	recordVerifier,
 	refuseIdempotent,
@@ -56,6 +60,7 @@ import type {
 	EmailLinkSendMaker,
 	EmailLinkStartMaker,
 } from "./types";
+import { noVerifiedInInput } from "./verified";
 
 /**
  * The cookie that ties a link to the browser that asked for it. `__Host-`
@@ -67,7 +72,18 @@ const COOKIE = "__Host-email-link";
 const BROWSER = "browser";
 /** What a repository of links must declare, by the use case that calls it. */
 const SEND_ACTIONS = ["findByEmail", "create", "update"];
-const FINISH_ACTIONS = ["findByDigest", "increment"];
+const FINISH_ACTIONS = ["findByDigest", "update"];
+/** The keys the use cases give a link; the entity cannot require another. */
+const LINK_KEYS = [
+	"email",
+	"digest",
+	"browser",
+	"requestedAt",
+	"expiresAt",
+	"uses",
+];
+/** How many times a link is stored again when another write came first, before the job itself is. */
+const STORE_TRIES = 5;
 /** The life of a link, in seconds: 15 minutes, and an hour at most. */
 const LIFE = 15 * 60;
 const LONGEST_LIFE = 60 * 60;
@@ -126,11 +142,8 @@ interface LinksRepository {
 	findByEmail(email: string): Promise<Link | undefined>;
 	findByDigest(digest: string): Promise<Link | undefined>;
 	create(values: object): Promise<Row>;
+	/** Writes only the version that was read, as the entity is versioned. */
 	update(link: Link): Promise<Row>;
-	increment(
-		id: unknown,
-		deltas: Readonly<Record<string, number>>,
-	): Promise<Row>;
 }
 
 /** The repository of the entity that signs in, as the steps call it. */
@@ -141,6 +154,10 @@ interface AccountsRepository {
 
 const isTaken = (error: unknown): boolean =>
 	error instanceof Exception && error.is(RepositoryUniqueViolation);
+
+/** Whether a write was refused because another one changed the row since it was read. */
+const isConflict = (error: unknown): boolean =>
+	error instanceof Exception && error.is(RepositoryConcurrencyConflict);
 
 /** The property of the field of `plan`, by name. */
 function propertyNameOf(plan: UseCaseFieldPlan): string | undefined {
@@ -197,6 +214,23 @@ function linksOf(
 	if (settings?.expires !== undefined) {
 		return target.unavailable(
 			"the entity of the option links declares expires: the row of an email is used again by its next link, so remove the old ones yourself",
+		);
+	}
+	// Every write of a link is of the version it read: of two at once, one is refused.
+	if (!isVersionedEntityClass(info.entity)) {
+		return target.unavailable(
+			"the entity of the option links must be versioned (versioned: true), so that a link is used once and an older one never takes the place of a newer one",
+		);
+	}
+	const extra = useCaseTargetOf(given as AnyRepository).fields.filter(
+		(plan) =>
+			!plan.optional &&
+			!LINK_KEYS.includes(plan.key) &&
+			(plan.identity ? plan.key === "id" && !generatesIds(info.entity) : true),
+	);
+	if (extra.length > 0) {
+		return target.unavailable(
+			`the entity of the option links requires ${extra.map((plan) => `"${plan.key}"`).join(", ")}, which nothing gives a new link: make it optional`,
 		);
 	}
 	return given as AnyRepository;
@@ -347,12 +381,11 @@ function routeOf(
 		);
 	}
 	if (
-		side === "cookie" &&
-		((Array.isArray(given.query) && given.query.includes("token")) ||
-			String(given.path ?? "").includes("{token}"))
+		(Array.isArray(given.query) && given.query.length > 0) ||
+		String(given.path ?? "").includes("{")
 	) {
 		return target.unavailable(
-			"its route must take the token in the body: a URL is kept in logs and in the history of the browser",
+			"its route must take the input in the body: a URL is kept in logs and in the history of the browser",
 		);
 	}
 	return {
@@ -404,6 +437,7 @@ export const emailLinkStart = useCasePluginOf<
 		const hooks = hooksOf(target, options);
 		return {
 			...metaOf(target, options, "EmailLinkStart"),
+			postOnly: true,
 			route: routeOf(target, options, "setCookie", {
 				name: COOKIE,
 				httpOnly: true,
@@ -617,11 +651,18 @@ export const emailLinkSend = useCasePluginOf<
 				await repository.update(link);
 				return true;
 			};
-			const stored = await store().catch((error: unknown) => {
-				// The first two links of an email, at once: the row is there now.
-				if (isTaken(error)) return store();
-				throw error;
-			});
+			/** Reads again when another link was stored since: it may be a newer one. */
+			const settle = async (tries: number): Promise<boolean> => {
+				try {
+					return await store();
+				} catch (error) {
+					const again =
+						isTaken(error) || isConflict(error) || isNotFound(error);
+					if (!again || tries <= 1) throw error;
+					return settle(tries - 1);
+				}
+			};
+			const stored = await settle(STORE_TRIES);
 			if (!stored) return;
 			try {
 				await (dependencies.mail as MailSender).send({
@@ -725,19 +766,17 @@ export const emailLinkFinish = useCasePluginOf<
 			) {
 				return undefined;
 			}
-			let used: Row;
 			try {
-				// One conditional write of the provider: of two uses, however
-				// close, only one makes it 1.
-				used = await repository.increment(link.id, { uses: 1 });
+				// One conditional write of the provider, of the version just read:
+				// of two uses, however close, one is refused, and so is the use
+				// of a link that a newer one replaced, which stays as it is.
+				await link.change.uses?.(1);
+				await repository.update(link);
 			} catch (error) {
-				if (isNotFound(error)) return undefined;
+				if (isConflict(error) || isNotFound(error)) return undefined;
 				throw error;
 			}
-			// The row may hold a newer link by now.
-			return used.uses === 1 && used.digest === digest
-				? (used.email as string)
-				: undefined;
+			return link.email as string;
 		};
 
 		/** The entity `email` signs in to, made when `create` allows. */
@@ -771,6 +810,7 @@ export const emailLinkFinish = useCasePluginOf<
 
 		const compilation: UseCaseCompilation = {
 			...meta,
+			postOnly: true,
 			route: routeOf(target, options, "cookie", COOKIE),
 			blueprint: fields(() => ({
 				token: Secret,

@@ -638,11 +638,11 @@ const Readers = repositoryOf({
 // One row for each email: its last link.
 class SignInLink extends entityOf(
 	blueprintOf(() => ({})),
-	{ name: "SignInLink", plugins: (ctx) => [ctx.emailLink] },
+	{ name: "SignInLink", versioned: true, plugins: (ctx) => [ctx.emailLink] },
 ) {}
 const Links = repositoryOf({
 	entity: SignInLink,
-	actions: ["findByEmail", "findByDigest", "create", "update", "increment"],
+	actions: ["findByEmail", "findByDigest", "create", "update"],
 });
 
 const SendLink = StdUseCases.context.emailLinkSend(Readers, {
@@ -704,8 +704,8 @@ await fetch("/auth/enter", {
 
 - **The link works only in the browser that asked for it.** Asking on a computer and opening the link on a phone does not work, and neither does an email application that opens links in a browser of its own. Nothing turns this off: without the cookie, someone could ask for a link in the name of another person and have them sign in for them. Say it on the page that asks for the email. A second request in the same browser takes the place of the first, for another email too. The cookie is `__Host-email-link`, `HttpOnly`, `Secure`, `SameSite=Strict`, for the whole host and for the life of the link. `Secure` cookies on `http://localhost` depend on the browser.
 - **The answer does not say who has an account.** `emailLinkStart` reads no account: it makes the cookie and stores a job, for any email, so its status, body and time do not depend on one. That is why the job is required, and why there is no way to send within the call. The job has to run: `app.deliveries.start()`, or `drain()` ([Running them](deliveries.md#running-them)). `emailLinkSend` answers 401 to any caller but the job, so keep it out of your commands: register it in `useCases`.
-- **A GET uses nothing.** The routes are POST, and any other method is refused at declaration, as is a token in the path or the query. A mail scanner that opens the link loads the page, and the token, in the fragment of the URL, reaches no server.
-- **A link is used once, and the last one asked for is the one that works.** The use is one atomic write (`increment`), so of several uses at once one signs in. `emailLinkFinish` answers the same 401 (`UseCaseInvalidCredentials`) to a link that expired, was used, was replaced or was altered, and to one without its cookie, which stays unused.
+- **A GET uses nothing.** The routes of `emailLinkStart` and `emailLinkFinish` are POST, with the input in the body. Any other method is refused at declaration, as is an input in the path or the query, and the `route` option of an output cannot change that (`InvalidOutputStage`). A mail scanner that opens the link loads the page, and the token, in the fragment of the URL, reaches no server.
+- **A link is used once, and the last one asked for is the one that works.** The entity of the links must be [versioned](entities.md#versioned-entities): every write is of the version that was read, in one atomic write of the provider. Of several uses at once one signs in, using an old link leaves the newer one as it is, and an older request that ends late does not take the place of a newer link. `emailLinkFinish` answers the same 401 (`UseCaseInvalidCredentials`) to a link that expired, was used, was replaced or was altered, and to one without its cookie, which stays unused.
 - **The token is stored nowhere.** It is 32 random bytes of Web Crypto, made inside the job. The database has the SHA-256 of the token and of the cookie, and the payload of the job has the email and the digest of the cookie. When the mail service fails, the job fails with `EmailLinkNotSent`, which has the name of the error and its numeric code but not its message, since the message may quote the email: log the details in the mail service, without the text. A mail service that logs what it sends logs the token.
 - **A job that fails tries again** with a new token, until the link would have expired. Then it ends and sends nothing.
 - **`url` is configuration**, a text or the variable that holds it, and never the host of the request: `https`, or `http` for localhost.
@@ -715,7 +715,7 @@ await fetch("/auth/enter", {
 | `job`                     | start           | the job of the application that runs `emailLinkSend`                                                                                        |
 | `expiresIn`               | start           | the life of the link and of the cookie, in seconds: 900 by default, 3600 at most                                                            |
 | `before`                  | start           | runs first, with its `dependencies` and `throws`, as to limit attempts                                                                      |
-| `links`                   | send and finish | a repository of an entity with the plugin `emailLink`                                                                                       |
+| `links`                   | send and finish | a repository of an entity with the plugin `emailLink`, `versioned: true` and no other required key                                                                                       |
 | `verified`                | send and finish | the key that holds the proven email, see below                                                                                              |
 | `mail`, `url`             | send            | the mail service (any service with the `send` of `@afora/mail`) and the page                                                                 |
 | `from`, `subject`, `text` | send            | the message; `text` has `{link}` where the link goes                                                                                        |
@@ -723,7 +723,9 @@ await fetch("/auth/enter", {
 | `token`, `sessions`, `as` | finish          | those of `login`                                                                                                                            |
 | `create`                  | finish          | `true` or `{ values }`: makes the entity of an email that has none, with that email, those values and nothing from the caller               |
 
-**Which accounts a link opens.** The `email` of the entity must be the `email` property, which trims and lowercases it, so an address has one spelling. That an account exists in the name of an email does not say that its owner has it: anyone may `register` with the email of another person and a password of their own, and wait for that person to sign in to it. So for an entity that keeps a password, or whose `email` is in its `change` list, both use cases need `verified`: an optional, `sensitive` key of the `email` property that holds the email its owner proved to have. A link opens the account only when that key equals its `email`. For any other account no email is sent, and the 401 is the same as for any link. The link does not mark the account as proven, nor change its password: your application does the first when it verifies an email.
+**Which accounts a link opens.** The `email` of the entity must be the `email` property, which trims and lowercases it, so an address has one spelling. That an account exists in the name of an email does not say that its owner has it: anyone may `register` with the email of another person and a password of their own, and wait for that person to sign in to it. So for an entity that keeps a password, or whose `email` is in its `change` list, `emailLinkSend` and `emailLinkFinish` need `verified`: an optional, `sensitive` key of the `email` property that holds the email its owner proved to have. A link opens the account only when that key equals its `email`. For any other account no email is sent, and the 401 is the same as for any link. The link does not mark the account as proven, nor change its password: your application does the first when it verifies an email.
+
+afora only sees a password kept by the plugin `authenticatable` or in a key of a password property. If people get in by another credential of your own (a hash in a text key, a PIN, a passkey or an identity of another provider kept in another entity) and an account may be made before its email is proven, give `verified` too: nothing asks you for it.
 
 <!-- docs:code continue -->
 ```ts
@@ -756,7 +758,7 @@ export const Doors = commandOf({
 });
 ```
 
-It holds the email and not a yes or no, so an account that changes its email is no longer proven. A `register` that takes that key from its input is refused at declaration. `create` fills it, and is refused for an entity that keeps a password, which nobody would have chosen: sign up with `register`.
+It holds the email and not a yes or no, so an account that changes its email is no longer proven. A `register` or a `create` of the entity that takes that key from its input is refused at declaration, whichever is declared first: leave it out with `omit`, or give it in `values` or `computed`. `update` never takes it, since it is sensitive. A use case you write yourself is yours to check. The option `create` of `emailLinkFinish` fills the key, and is refused for an entity that keeps a password, which nobody would have chosen: sign up with `register`.
 
 **Limit the attempts yourself, for now.** Nothing here limits how many links are asked for, so without a limit anyone can fill the mailbox of another person and your database with jobs. Until afora has limits of its own (#272, #276), count by email in `before`, which runs the same for any email, and by address where the address is known: a middleware of your server or the proxy before it.
 

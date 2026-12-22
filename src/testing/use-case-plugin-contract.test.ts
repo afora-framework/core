@@ -86,11 +86,11 @@ const readers = () =>
 	}) as unknown as AnyRepository;
 class Link extends entityOf(
 	blueprintOf(() => ({})),
-	{ plugins: (ctx) => [ctx.emailLink] },
+	{ versioned: true, plugins: (ctx) => [ctx.emailLink] },
 ) {}
 const Links = repositoryOf({
 	entity: Link,
-	actions: ["findByEmail", "findByDigest", "create", "update", "increment"],
+	actions: ["findByEmail", "findByDigest", "create", "update"],
 	provider: inMemoryProvider(),
 });
 const Mail = serviceOf<{ send(message: object): Promise<unknown> }>("mail");

@@ -62,7 +62,7 @@ class Member extends entityOf(
 
 class Link extends entityOf(
 	blueprintOf(() => ({})),
-	{ name: "Link", plugins: (ctx) => [ctx.emailLink] },
+	{ name: "Link", versioned: true, plugins: (ctx) => [ctx.emailLink] },
 ) {}
 
 class Device extends entityOf(
@@ -81,7 +81,6 @@ const linkActions = [
 	"findByDigest",
 	"create",
 	"update",
-	"increment",
 	"findMany",
 ] as const;
 
@@ -92,6 +91,7 @@ function build(
 		readonly fail?: () => Error;
 		readonly limit?: number;
 		readonly url?: string | { readonly env: string };
+		readonly links?: ReturnType<typeof inMemoryProvider>;
 	} = {},
 ) {
 	const { create = true } = given;
@@ -102,7 +102,11 @@ function build(
 		entity: Reader,
 		actions: ["findById", "findByEmail", "create", "count"],
 	});
-	const Links = repositoryOf({ entity: Link, actions: linkActions });
+	const Links = repositoryOf({
+		entity: Link,
+		actions: linkActions,
+		...(given.links === undefined ? {} : { provider: given.links }),
+	});
 	const Devices = repositoryOf({
 		entity: Device,
 		actions: ["create", "findById", "increment", "delete", "count"],
@@ -223,6 +227,22 @@ function build(
 			)
 		).flat();
 	return { App, Api, table, call, ask, clock, outbox, logs, deliveries };
+}
+
+/** A provider whose next `update` waits for `first`, as when another process writes in between. */
+function interrupted() {
+	const base = inMemoryProvider();
+	const between: { first?: (() => Promise<unknown>) | undefined } = {};
+	const provider = {
+		...base,
+		update: async (...args: Parameters<typeof base.update>) => {
+			const { first } = between;
+			between.first = undefined;
+			await first?.();
+			return base.update(...args);
+		},
+	} as typeof base;
+	return { provider, between };
 }
 
 const refused = (result: { status: number; json: unknown }) => ({
@@ -487,6 +507,28 @@ describe("emailLink: the job", () => {
 		).toBe(200);
 	});
 
+	test("an older request does not take the place of a newer link stored while it ran (#560)", async () => {
+		const { provider, between } = interrupted();
+		const { ask, call, clock, App, outbox } = build({ links: provider });
+		await ask("ana@x.dev");
+		clock.advance({ seconds: 1 });
+		await call("/link", { email: "ana@x.dev" });
+		between.first = async () => {
+			// What the job of a newer request stores, from another process.
+			const { Links } = App.repositories;
+			const [link] = await Links.findMany({});
+			if (!link) throw new Error("no link");
+			link.change.digest("newer");
+			link.change.requestedAt("2027-01-01T09:00:30.000Z");
+			await Links.update(link);
+		};
+		const sent = outbox.length;
+		expect(await App.deliveries.drain()).toMatchObject({ failed: 0 });
+		const [link] = await App.repositories.Links.findMany({});
+		expect(link?.digest).toBe("newer");
+		expect(outbox).toHaveLength(sent);
+	});
+
 	test("the page may be a variable, read when the link is made and checked (#560)", async () => {
 		const variable = "AFORA_EMAIL_LINK_TEST_PAGE";
 		const built = build({ url: { env: variable } });
@@ -623,29 +665,22 @@ describe("emailLink: accounts", () => {
 		).toBe("UseCaseInvalidCredentials");
 	});
 
-	test("a link replaced while it was being used gives nothing (#560)", async () => {
-		const { ask, App } = build();
-		const link = await ask("ana@x.dev");
-		const [row] = await App.repositories.Links.findMany({});
-		if (!row) throw new Error("no link");
-		const used = (digest: string) =>
-			new App.commands.Access.useCases.finish({
-				token: link.token,
-				browser: link.cookie.split("=")[1] as string,
-			})
-				.execute({
-					links: {
-						findByDigest: async () => row,
-						increment: async () => ({ ...row.toJSON(), digest, uses: 1 }),
-					},
-				} as never)
-				.then(
-					() => "accepted",
-					(error: Error) => error.name,
-				);
-		expect(await used("the digest of a newer link")).toBe(
-			"UseCaseInvalidCredentials",
-		);
+	test("a link replaced while it was being used gives nothing, and the newer one still works (#560)", async () => {
+		const { provider, between } = interrupted();
+		const { ask, call, clock } = build({ links: provider });
+		const old = await ask("ana@x.dev");
+		clock.advance({ seconds: 1 });
+		let newer: Awaited<ReturnType<typeof ask>> | undefined;
+		between.first = async () => {
+			newer = await ask("ana@x.dev");
+		};
+		expect(
+			(await call("/enter", { token: old.token }, old.cookie)).status,
+		).toBe(401);
+		if (newer === undefined) throw new Error("not replaced");
+		expect(
+			(await call("/enter", { token: newer.token }, newer.cookie)).status,
+		).toBe(200);
 	});
 
 	test("create takes nothing from the caller, and without it no one is made (#560)", async () => {
@@ -660,6 +695,109 @@ describe("emailLink: accounts", () => {
 		expect(JSON.stringify(extra.json)).not.toContain("eva@x.dev");
 		const closed = build({ create: false });
 		expect((await closed.ask("ana@x.dev")).message).toBeUndefined();
+	});
+
+	test("a create that takes the key of the proven email is refused, whichever is declared first (#560)", () => {
+		const fresh = () => {
+			class Person extends entityOf(
+				blueprintOf((ctx) => ({
+					name: ctx.string,
+					verifiedEmail: ctx.optional.email,
+				})),
+				{
+					name: "Person",
+					sensitive: ["verifiedEmail"],
+					change: ["name", "verifiedEmail"],
+					plugins: (ctx) => [ctx.authenticatable],
+				},
+			) {}
+			const People = repositoryOf({
+				entity: Person,
+				actions: ["findById", "findByEmail", "create", "update"],
+			});
+			const Links = repositoryOf({ entity: Link, actions: linkActions });
+			const finish = () =>
+				ctx.emailLinkFinish(People, {
+					links: Links,
+					token,
+					verified: "verifiedEmail",
+				});
+			return { People, finish };
+		};
+		for (const make of [ctx.create, ctx.register] as (typeof ctx.create)[]) {
+			const first = fresh();
+			first.finish();
+			expect(() => make(first.People)).toThrow("proven email");
+			const second = fresh();
+			make(second.People);
+			expect(second.finish).toThrow("proven email");
+		}
+		// The ways out: a key the input does not take.
+		const { People, finish } = fresh();
+		finish();
+		ctx.create(People, { omit: ["verifiedEmail"] });
+		ctx.create(People, { values: { verifiedEmail: "a@x.dev" } });
+		ctx.create(People, {
+			computed: ["verifiedEmail"],
+			before: ({ input }) => ({ ...input, verifiedEmail: "a@x.dev" }),
+		});
+		// No other use case takes it: it is sensitive.
+		const Update = ctx.update(People);
+		expect(Object.keys(Update.blueprint.properties)).not.toContain(
+			"verifiedEmail",
+		);
+	});
+
+	test("a create that takes a token version key is still accepted (#560)", () => {
+		class Counted extends entityOf(
+			blueprintOf((ctx) => ({ name: ctx.string, version_: ctx.integer })),
+			{
+				name: "Counted",
+				sensitive: ["version_"],
+				change: ["version_"],
+				plugins: (ctx) => [ctx.authenticatable],
+			},
+		) {}
+		const All = repositoryOf({
+			entity: Counted,
+			actions: ["findById", "findByEmail", "create", "increment"],
+		});
+		ctx.login(All, { token: { ...token, versionFrom: "version_" } });
+		expect(ctx.create(All).useCaseName).toBe("CreateCounted");
+	});
+
+	test("an entity of links that is not versioned, or requires another key, is refused (#560)", () => {
+		const Readers = repositoryOf({ entity: Reader, actions: ["findByEmail"] });
+		class Plain extends entityOf(
+			blueprintOf(() => ({})),
+			{ name: "Plain", plugins: (ctx) => [ctx.emailLink] },
+		) {}
+		class Extra extends entityOf(
+			blueprintOf((ctx) => ({ campaign: ctx.string })),
+			{ name: "Extra", versioned: true, plugins: (ctx) => [ctx.emailLink] },
+		) {}
+		class Noted extends entityOf(
+			blueprintOf((ctx) => ({ note: ctx.optional.string })),
+			{ name: "Noted", versioned: true, plugins: (ctx) => [ctx.emailLink] },
+		) {}
+		const linksOf = (entity: typeof Link) =>
+			repositoryOf({ entity, actions: linkActions });
+		const both = (entity: unknown) => [
+			() =>
+				ctx.emailLinkSend(Readers, {
+					links: linksOf(entity as typeof Link),
+					mail: Mail,
+					url: "https://a.example/",
+				}),
+			() =>
+				ctx.emailLinkFinish(Readers, {
+					links: linksOf(entity as typeof Link),
+					token,
+				}),
+		];
+		for (const declare of both(Plain)) expect(declare).toThrow("versioned");
+		for (const declare of both(Extra)) expect(declare).toThrow('"campaign"');
+		for (const declare of both(Noted)) expect(declare).not.toThrow();
 	});
 
 	test("create asks for no value of a sequence, which the repository assigns (#560)", () => {
@@ -809,4 +947,35 @@ test("OpenAPI has the cookie of each, and no body for it (#560)", () => {
 		"browser",
 	);
 	expect(JSON.stringify(finish.requestBody)).not.toContain("browser");
+});
+
+test("the route of an output cannot make them a get, nor put an input in the path (#560)", () => {
+	const { Api } = build();
+	const output = { name: "Api", statuses: Api.statuses };
+	for (const id of ["Access.start", "Access.finish"]) {
+		const key = id === "Access.start" ? "email" : "token";
+		for (const route of [
+			{ method: "get" },
+			{ method: "delete" },
+			{ method: "put" },
+			{ path: `/in/{${key}}` },
+		] as const) {
+			expect(() =>
+				compileRoutes(
+					Api.operations,
+					{ route: { [id]: route } },
+					{ output },
+					{ source: "test" },
+				),
+			).toThrow("post");
+		}
+		expect(() =>
+			compileRoutes(
+				Api.operations,
+				{ route: { [id]: { path: "/elsewhere" } } },
+				{ output },
+				{ source: "test" },
+			),
+		).not.toThrow();
+	}
 });
