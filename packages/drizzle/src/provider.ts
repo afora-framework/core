@@ -476,21 +476,22 @@ function equality(column: Column, value: unknown): SQL {
 		: eq(column, toColumn(column, value));
 }
 
-/** The bits of the integer types of Postgres, which refuses a query with a number out of their range. */
+/**
+ * The bits of the integer columns of Postgres, which refuses a query with a
+ * number out of their range. By the kind of column: a custom one over an
+ * integer may store another number than the one it is given.
+ */
 const INTEGER_BITS: Readonly<Record<string, number>> = {
-	smallint: 16,
-	smallserial: 16,
-	integer: 32,
-	serial: 32,
+	PgSmallInt: 16,
+	PgSmallSerial: 16,
+	PgInteger: 32,
+	PgSerial: 32,
 };
 
 /** Whether a row can hold `value` in `column`: not a number out of the range of its integer type. */
 function canHold(column: Column, value: unknown): boolean {
-	if (typeof value !== "number" || !column.columnType.startsWith("Pg")) {
-		return true;
-	}
-	const bits = INTEGER_BITS[column.getSQLType()];
-	if (bits === undefined) return true;
+	const bits = INTEGER_BITS[column.columnType];
+	if (bits === undefined || typeof value !== "number") return true;
 	const limit = 2 ** (bits - 1);
 	return value >= -limit && value < limit;
 }

@@ -864,8 +864,32 @@ function recordsIn(properties: IBlueprintCollection): Set<object> {
 	return found;
 }
 
+/**
+ * Throws when an entity has a name another one lists in `previousNames`: a
+ * migration would move the rows of the first to the second.
+ */
+function validatePreviousNames(source: string, registry: Registry): void {
+	const entities = [...registry.entities.values()].map(
+		({ value }) => value as object,
+	);
+	const names = new Set(entities.map((entity) => recordNameOf(entity)));
+	for (const entity of entities) {
+		const { [EntitySettings]: settings } = entity as {
+			readonly [EntitySettings]?: EntityStorageSettings;
+		};
+		const taken = settings?.previousNames.find((name) => names.has(name));
+		if (taken !== undefined) {
+			invalid(
+				source,
+				`"${taken}" is an entity of the application and a previous name of "${recordNameOf(entity)}": app.migrate would move the rows of one to the other. Finish the rename first (app.migrate with destructive: true), then remove the name from previousNames.`,
+			);
+		}
+	}
+}
+
 /** Checks the resolved set as a whole; throws on the first reference left outside it. */
 function validate(source: string, registry: Registry): void {
+	validatePreviousNames(source, registry);
 	const registered = new Set<object>([
 		...[...registry.records.values()].map((entry) => entry.key),
 		...[...registry.entities.values()].map((entry) => entry.key),

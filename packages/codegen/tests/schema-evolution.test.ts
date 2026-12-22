@@ -100,6 +100,16 @@ describe("schema evolution: validation", () => {
 		).toContain("unknown_key@records.Note.schemaVersion");
 	});
 
+	test("a previous name cannot be another entity of the spec (#642)", () => {
+		expect(
+			codes(
+				edit((c) => {
+					c.entities.Post = { fields: { title: "text" } };
+				}),
+			),
+		).toContain("invalid_option@entities.Entry.previousNames.0");
+	});
+
 	test("fill and renamedFrom are checked", () => {
 		expect(
 			codes(

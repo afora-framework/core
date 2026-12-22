@@ -14,6 +14,7 @@ import { manualClock } from "@afora/core/testing";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
 import {
+	customType,
 	integer,
 	jsonb,
 	pgTable,
@@ -262,6 +263,45 @@ test("a number an integer column cannot hold finds no row, and a server that fai
 	expect(found).toEqual([]);
 	await client.close();
 	expect(await read(1)).not.toBe(REFUSED);
+});
+
+test("a column with a mapping of its own is compared by what it stores (#642)", async () => {
+	const seconds = customType<{ data: number; driverData: number }>({
+		dataType: () => "integer",
+		toDriver: (value) => value / 1000,
+		fromDriver: (value) => value * 1000,
+	});
+	class Visit extends entityOf(
+		blueprintOf((ctx) => ({ at: ctx.integer })),
+		{ name: "Visit" },
+	) {}
+	const client = new PGlite();
+	await client.exec(
+		'CREATE TABLE visit (id text PRIMARY KEY, at integer, "createdAt" text, "updatedAt" text, "deletedAt" text)',
+	);
+	const Visits = repositoryOf({
+		entity: Visit,
+		actions: ["create", "findMany"],
+		provider: drizzleProvider({
+			db: drizzlePglite(client) as unknown as DrizzleProviderOptions["db"],
+			tables: {
+				Visit: pgTable("visit", {
+					id: text("id").primaryKey(),
+					at: seconds("at"),
+					createdAt: text("createdAt"),
+					updatedAt: text("updatedAt"),
+					deletedAt: text("deletedAt"),
+				}),
+			},
+		}),
+	});
+	const at = 1_766_444_400_000;
+	await Visits.create({ at });
+	expect(await Visits.findMany({ where: { at } })).toHaveLength(1);
+	expect(await Visits.findMany({ where: { at: { in: [at] } } })).toHaveLength(
+		1,
+	);
+	await client.close();
 });
 
 for (const dialect of ["sqlite", "postgres"] as const) {

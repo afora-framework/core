@@ -1353,7 +1353,9 @@ function createdOf(
 }
 
 /** The key `field` was stored under before (`renamedFrom`), if any. */
-export function renamedFromOf(field: BlueprintField | undefined): string | undefined {
+export function renamedFromOf(
+	field: BlueprintField | undefined,
+): string | undefined {
 	if (field === undefined) return undefined;
 	const property = fieldOf(field);
 	if (!isProperty(property)) return undefined;
