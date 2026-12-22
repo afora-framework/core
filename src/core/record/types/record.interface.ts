@@ -15,6 +15,7 @@ import type { Meta } from "../../symbols/meta";
 import type { AbstractRecord } from "../abstract-record";
 import type {
 	AnyRecordPlugin,
+	RecordDerivedKeys,
 	RecordPluginsOption,
 	RecordSensitiveKeys,
 	RecordUniqueKeys,
@@ -102,6 +103,45 @@ export interface RecordOptions<
 	 */
 	readonly plugins?: RecordPluginsOption<Plugins, Context>;
 }
+
+/**
+ * What fills the key `Key` of a record when its input leaves it out: another
+ * key, or a path through nested objects (`"address.city"`), whose handled
+ * value is copied; or a function of the other keys, already handled. A key a
+ * later function derives is still absent when an earlier one reads it.
+ */
+export type RecordDeriveSource<Properties extends IBlueprintCollection, Key> =
+	| RecordKey<Properties>
+	| `${RecordKey<Properties>}.${string}`
+	| ((
+			value: Readonly<BlueprintValue<Properties>>,
+	  ) => Key extends keyof BlueprintInput<Properties>
+			? BlueprintInput<Properties>[Key] | undefined
+			: never);
+
+/** The `derive` option of a record whose derived keys are `Derived`. */
+export interface RecordDeriveOption<
+	Properties extends IBlueprintCollection,
+	Derived extends string,
+> {
+	/**
+	 * Keys filled when a new record is given none, each from another key,
+	 * `{ slug: "title" }`, or by a function, `{ label: (value) => ... }`. The
+	 * value then goes through the field of its key, as a given one does. A
+	 * change to the source later does not fill it again, and a stored row is
+	 * read as it is. A function is code: `afora.json` cannot hold it.
+	 */
+	readonly derive?: {
+		readonly [Key in Derived]: RecordDeriveSource<Properties, Key>;
+	};
+}
+
+/** `Input`, with the keys of `Derived` optional. */
+export type DerivedInput<Input, Derived extends string> = [Derived] extends [
+	never,
+]
+	? Input
+	: Omit<Input, Derived> & Partial<Pick<Input, Derived & keyof Input>>;
 
 /** The keys holding a property declared `unique`, as `Slug`, optional or not. */
 export type MarkedUniqueKey<Properties extends IBlueprintCollection> = {
@@ -301,9 +341,10 @@ export type RecordConstructor<
 	Members = unknown,
 	Accepts = never,
 	Sensitive extends string = never,
+	Derived extends string = never,
 > = {
 	new (
-		value: BlueprintInput<Properties>,
+		value: DerivedInput<BlueprintInput<Properties>, Derived>,
 	): DeclaredRecordInstance<Properties, Change, Members, Sensitive>;
 	/**
 	 * The Standard Schema of the class: `validate` gives an instance of it, or
@@ -311,7 +352,7 @@ export type RecordConstructor<
 	 * `recordOf` returns, not of a subclass.
 	 */
 	readonly "~standard": StandardSchemaV1.Props<
-		BlueprintInput<Properties>,
+		DerivedInput<BlueprintInput<Properties>, Derived>,
 		DeclaredRecordInstance<Properties, Change, Members, Sensitive>
 	>;
 	/**
@@ -337,6 +378,8 @@ export type RecordConstructor<
 	readonly [RecordUniqueKeys]?: Unique;
 	/** The keys of `options.sensitive`, for the type of a plugin of the class. */
 	readonly [RecordSensitiveKeys]?: Sensitive;
+	/** The keys of `options.derive`, which the input may leave out. */
+	readonly [RecordDerivedKeys]?: Derived;
 	/** More values a field of this class takes, as a sliced record takes the original's records. */
 	readonly [RecordAccepts]?: Accepts;
 };

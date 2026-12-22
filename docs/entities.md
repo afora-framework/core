@@ -239,6 +239,25 @@ A field typed with an entity is stored as its id, and a standard `create` takes 
 ```
 <!-- /card -->
 
+## Derived keys
+
+An entity takes `derive` as a [record](records.md#derived-keys) does: a key filled from another one when a new entity is given none.
+
+```ts
+import { blueprintOf, entityOf } from "@afora/core";
+
+class Post extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.text, slug: ctx.slug })),
+	{ unique: ["slug"], change: ["title"], derive: { slug: "title" } },
+) {}
+
+const post = new Post({ title: "Olá Mundo" });
+post.slug; // "ola-mundo"
+post.change.title("Outro título").slug; // still "ola-mundo"
+```
+
+The identity (`id`, `createdAt`, `updatedAt`, `deletedAt`, and `version` or `expiresAt` when the entity has them) and the numbers of a sequence are neither derived nor a source. Nor can a repository have a derived key as its [`scope`](repositories.md): the tenant is the one of the call, not a value of the input. An entity read from a repository is not derived.
+
 ## Ids
 
 By default the id of an entity is a UUID v7, made when the value has none. The `id` option of `entityOf` gives one entity another strategy, and leaves every other entity as it is:

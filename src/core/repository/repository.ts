@@ -41,6 +41,7 @@ import { resolveLogger, writeLog } from "../logger/logger";
 import type { Issue } from "../parse/types/parse.interface";
 import { isProperty } from "../property/is-property";
 import { recordDataOf, recordFieldDataOf } from "../record/abstract-record";
+import { derivedSourcesOf } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
 import { withApplicationRuntime } from "../runtime-scope";
 import { rawTypeOf } from "../schema/schema";
@@ -2092,6 +2093,12 @@ function scopeOf(
 		invalid(
 			name,
 			`The scope key "${key}" is an identity key; a tenant is held by a key of its own.`,
+		);
+	}
+	if (derivedSourcesOf(entity).has(key)) {
+		invalid(
+			name,
+			`The scope key "${key}" is derived from the other keys of ${recordNameOf(entity)}; a tenant is the one of the context of the call.`,
 		);
 	}
 	const property = fieldOf(declaredField);

@@ -1,4 +1,5 @@
 import { AbstractRecord } from "../record/abstract-record";
+import { derivedSourcesOf } from "../record/derived-keys";
 import { recordNameOf } from "../record/name";
 import { declareRecord } from "../record/record";
 import { blueprintFromProperties } from "./blueprint";
@@ -130,6 +131,7 @@ function slicedRecordOf(
 			sensitive: kept(sensitive),
 			unique: kept(unique),
 			change: kept(change),
+			derive: keptDerive(Original, blueprint.properties),
 		},
 		recordNameOf(Original),
 	);
@@ -142,6 +144,48 @@ function slicedRecordOf(
 		},
 	});
 	return Sliced as unknown as AnyRecordClass;
+}
+
+/**
+ * What a slice of `Original` still derives: the copies whose key and source
+ * are both in it as the record declares them. One whose key or source kept
+ * only some of its keys is left out, since the two no longer match. So is a
+ * function, which reads the whole value, and a slice is not.
+ */
+function keptDerive(
+	Original: AnyRecordClass,
+	properties: IBlueprintCollection,
+): Record<string, string> | undefined {
+	const kept = [...derivedSourcesOf(Original)].filter(
+		(entry): entry is [string, string] =>
+			typeof entry[1] === "string" &&
+			entry.every((path) => {
+				const field = fieldAtPath(properties, path as string);
+				return (
+					field !== undefined &&
+					field === fieldAtPath(Original.blueprint.properties, path as string)
+				);
+			}),
+	);
+	return kept.length === 0 ? undefined : Object.fromEntries(kept);
+}
+
+/** The field at `path`, a key or a path through nested objects, of `properties`. */
+function fieldAtPath(
+	properties: IBlueprintCollection,
+	path: string,
+): BlueprintField | undefined {
+	if (Object.hasOwn(properties, path)) return properties[path];
+	let fields: IBlueprintCollection | undefined = properties;
+	let field: BlueprintField | undefined;
+	for (const segment of path.split(".")) {
+		if (fields === undefined || !Object.hasOwn(fields, segment)) {
+			return undefined;
+		}
+		field = fields[segment];
+		fields = propertiesOfField(field);
+	}
+	return field;
 }
 
 function sliceField(

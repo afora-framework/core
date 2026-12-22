@@ -50,6 +50,7 @@ import {
 	checkTrace,
 	isImportObject,
 } from "./provider";
+import { checkRecordDerive } from "./record-derive";
 import { checkRemotes } from "./remotes";
 import { checkRepositoryScope } from "./repository-scope";
 import { checkRetriesInTransactions } from "./retry";
@@ -784,6 +785,7 @@ function checkFieldsOf(
 					"sensitive",
 					"unique",
 					"change",
+					"derive",
 					"plugins",
 					"events",
 					"id",
@@ -800,6 +802,7 @@ function checkFieldsOf(
 						"sensitive",
 						"unique",
 						"change",
+						"derive",
 						"plugins",
 						"implementation",
 					]
@@ -912,6 +915,7 @@ function checkRecord(
 		checkEntitySchema(decl.name, decl.spec, path, issues);
 		if (fields) checkEntitySequences(decl, fields, path, scope, issues);
 	}
+	if (fields) checkRecordDerive(decl, fields, path, scope, issues);
 
 	if (
 		(owner === "entity" || owner === "record") &&

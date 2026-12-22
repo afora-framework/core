@@ -51,6 +51,11 @@
 - An override of `findBy<Key>` that leaves the options out no longer goes unnoticed: a lock it dropped throws `InvalidRepositoryQuery`. The example of an override in the documentation reads through `this`, which has the transaction of the call (#606).
 - `providerContract` checks, over a provider with `capabilities.locks`, that concurrent transactions which lock one row keep a limit (#606).
 
+### Records and entities
+
+- **`derive`, an option of `recordOf` and `entityOf`, fills a key when a new value leaves it out.** `{ derive: { slug: "title" } }` copies another key, or a path inside an object, and the copy goes through its own field. A function of the other keys works too, in TypeScript. The key becomes optional in the types of the input, in the standard `create` and `register`, in OpenAPI and in the generated client. What a repository reads is never derived. The copies are part of `afora.json` and of `describe()`. See [Derived keys](docs/records.md#derived-keys) (#416).
+- `toOpenAPI(field, { input: true })` gives the schema of what is given: a derived key is not `required` (#416).
+
 ### Limits
 
 - **`login` and `emailLinkStart` limit attempts,** experimental, with `attempts: { max, window, by }`: by email, by a context key that holds the address of the caller, or both. Past `max` in the window the answer is a 429 with `Retry-After`, the new exception `UseCaseLimitReached`, the same whether the email has an account or not, and without checking the password. Attempts made at the same time cannot pass `max`, and a sign-in that succeeds starts the count of its email again. A limit by email alone lets someone lock out another person: [Limiting attempts](docs/auth.md#limiting-attempts) says how to choose (#272, part of #560).

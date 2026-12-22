@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 655 exports.
+Tier: stable. 659 exports.
 
 ### Access
 
@@ -710,6 +710,12 @@ value of a service.
 What `execute` takes to replace dependencies: a function for a use case,
 some of the methods of a repository, the variables of an environment, or
 the value of a service.
+
+### DerivedInput
+
+*type* · tier: stable · `import type { DerivedInput } from "@afora/core"`
+
+`Input`, with the keys of `Derived` optional.
 
 ### DuplicateApplicationDeclaration
 
@@ -1973,6 +1979,12 @@ document, a schema per name, e.g. `{ schemas: { User: {...} } }`.
 
 An OpenAPI 3.1 document.
 
+### OpenAPIFieldOptions
+
+*interface* · tier: stable · `import type { OpenAPIFieldOptions } from "@afora/core"`
+
+What `toOpenAPI` takes after a field: which side of it the schema is of.
+
 ### OpenAPIMethod
 
 *type* · tier: stable · `import type { OpenAPIMethod } from "@afora/core"`
@@ -2360,6 +2372,21 @@ The `change` namespace of a record: `change.<key>(value)` for each key of
 What `recordOf` returns: a class built from the value of the blueprint;
 `Unique` are the keys of `options.unique`, and `Members` what its plugins
 add to its records.
+
+### RecordDeriveOption
+
+*interface* · tier: stable · `import type { RecordDeriveOption } from "@afora/core"`
+
+The `derive` option of a record whose derived keys are `Derived`.
+
+### RecordDeriveSource
+
+*type* · tier: stable · `import type { RecordDeriveSource } from "@afora/core"`
+
+What fills the key `Key` of a record when its input leaves it out: another
+key, or a path through nested objects (`"address.city"`), whose handled
+value is copied; or a function of the other keys, already handled. A key a
+later function derives is still absent when an earlier one reads it.
 
 ### RecordEffect
 
@@ -5245,7 +5272,8 @@ record or entity, every nested record inline. Each `description`,
 `examples`... given with `Property.with` is kept; sensitive keys are
 `writeOnly`, the identity of an entity (`id`, `createdAt`, ...) `readOnly`,
 optional keys left out of `required`, and objects closed with
-`additionalProperties: false`.
+`additionalProperties: false`. With `input: true` it is the schema of what
+is given: a key that a record derives can be left out.
 The `components` of an OpenAPI document for `models`, by name, e.g.
 `toOpenAPI({ User, Post })`: a record named among them is a `$ref` wherever
 another model holds it, as `{ $ref: "#/components/schemas/User" }`.
@@ -8039,7 +8067,9 @@ an entity are left out, so the entity makes them, and each unique key the
 class declares gets a numbered sample on each build (`demo1@example.com`,
 `demo-slug-2`), so that two builds do not collide. That number counts the
 builds of every factory of the class, so two factories of it do not collide
-either; a sequence counts the builds of its own factory.
+either; a sequence counts the builds of its own factory. A key the class
+derives (`options.derive`) is left out too, so the class fills it, and a
+unique one gets its number from the key it is copied from.
 
 **Throws** {
 

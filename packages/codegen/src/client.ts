@@ -18,6 +18,7 @@ import {
 	parseFields,
 	type VariantTarget,
 } from "./model";
+import { deriveOf, holdsDerived } from "./record-derive";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isDeclarationName, isListResponseSpec, isObject } from "./spec/field";
 import type {
@@ -191,6 +192,10 @@ class ClientWriter {
 	readonly issues: SpecIssue[] = [];
 	/** The declarations already written, or being written. */
 	private readonly written = new Set<string>();
+	/** The name of what is given for a declaration whose input differs from its JSON. */
+	private readonly inputs = new Map<string, string>();
+	/** Whether what is being written is the input of a use case. */
+	private asInput = false;
 
 	constructor(private readonly scope: Scope) {}
 
@@ -210,7 +215,7 @@ class ClientWriter {
 		const props: [string, Doc][] = [
 			["name", literal(name)],
 			["route", literal(spec.route as AnyJson)],
-			["blueprint", this.blueprintRef(spec.input)],
+			["blueprint", this.input(spec.input)],
 			["response", response],
 		];
 		const thrown = Array.isArray(spec.errors) ? (spec.errors as string[]) : [];
@@ -240,7 +245,31 @@ class ClientWriter {
 		return true;
 	}
 
-	/** `input`: a blueprint by name, or in place. */
+	/** `input`: as `blueprintRef`, a key a record derives optional. */
+	input(ref: unknown): Doc {
+		this.asInput = true;
+		try {
+			return this.blueprintRef(ref);
+		} finally {
+			this.asInput = false;
+		}
+	}
+
+	/** The name `<Name>Input` a declaration has as an input, free in the spec. */
+	inputName(name: string): string {
+		const known = this.inputs.get(name);
+		if (known !== undefined) return known;
+		const taken = new Set([
+			...this.scope.decls.keys(),
+			...this.inputs.values(),
+		]);
+		let free = `${name}Input`;
+		for (let n = 2; taken.has(free); n++) free = `${name}Input${n}`;
+		this.inputs.set(name, free);
+		return free;
+	}
+
+	/** A blueprint by name, or in place. */
 	blueprintRef(ref: unknown): Doc {
 		if (typeof ref === "string") return this.declaration(ref);
 		const fields = parseFields((ref as Json).fields, [], []) ?? {};
@@ -448,8 +477,12 @@ class ClientWriter {
 	 */
 	declaration(name: string): Doc {
 		checkedName(name);
-		if (this.written.has(name)) return name;
-		this.written.add(name);
+		// A key a record derives is in what is received, and may be left out of
+		// what is given: two blueprints.
+		const input = this.asInput && holdsDerived(name, this.scope);
+		const written = input ? this.inputName(name) : name;
+		if (this.written.has(written)) return written;
+		this.written.add(written);
 		const decl = this.scope.decls.get(name);
 		const fields = isObject(decl?.spec)
 			? (parseFields(decl.spec.fields, [], []) ?? {})
@@ -461,15 +494,15 @@ class ClientWriter {
 		this.declarations.push([
 			record
 				? [
-						`/** The JSON of the ${decl?.kind} ${name}, as a client receives it. */`,
+						`/** The JSON of the ${decl?.kind} ${name}, as a client ${input ? "gives" : "receives"} it. */`,
 						hardline,
 					]
 				: "",
-			`export const ${name} = `,
+			`export const ${written} = `,
 			value,
 			";",
 		]);
-		return name;
+		return written;
 	}
 
 	/** The blueprint of what `toJSON` of a record or an entity gives. */
@@ -509,7 +542,11 @@ class ClientWriter {
 			}
 		}
 		const used = { ctx: props.length > 0 };
-		for (const [key, field] of Object.entries(fields)) {
+		const derived = this.asInput ? deriveOf(spec) : {};
+		for (const [key, declared] of Object.entries(fields)) {
+			const field = Object.hasOwn(derived, key)
+				? { ...declared, optional: true }
+				: declared;
 			if (!sensitive.has(key)) {
 				props.push([key, this.field(field, used)]);
 				continue;

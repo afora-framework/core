@@ -12,6 +12,7 @@ import {
 	RESERVED_RECORD_KEYS,
 	RecordPluginHooks,
 } from "./abstract-record";
+import { DerivedKeys, derivedKeysFrom } from "./derived-keys";
 import {
 	InvalidRecordDeclaration,
 	RecordPluginConflict,
@@ -25,6 +26,7 @@ import { applyPlugins, RecordPlugins } from "./plugin";
 import type {
 	AnyRecordPlugin,
 	IRecordPluginCatalog,
+	PluginDerivedKey,
 	PluginMembers,
 	PluginSensitiveKey,
 	PluginUniqueKey,
@@ -33,6 +35,7 @@ import type {
 } from "./types/plugin.interface";
 import type {
 	RecordConstructor,
+	RecordDeriveOption,
 	RecordKey,
 	RecordOptions,
 	RecordSettings,
@@ -48,6 +51,7 @@ export type RecordBuilder<Context> = <
 	const Unique extends readonly RecordKey<Properties>[] = [],
 	const Plugins extends readonly AnyRecordPlugin[] = [],
 	const Sensitive extends readonly RecordKey<Properties>[] = [],
+	Derived extends RecordKey<Properties> = never,
 >(
 	blueprint: IBlueprint<Properties, boolean>,
 	options?: RecordOptions<
@@ -57,14 +61,16 @@ export type RecordBuilder<Context> = <
 		Plugins,
 		Context,
 		Sensitive
-	>,
+	> &
+		RecordDeriveOption<NoInfer<Properties>, Derived>,
 ) => RecordConstructor<
 	WithPluginProperties<Properties, Plugins>,
 	Change,
 	Unique[number] | PluginUniqueKey<Plugins>,
 	PluginMembers<Plugins>,
 	never,
-	Sensitive[number] | PluginSensitiveKey<Plugins>
+	Sensitive[number] | PluginSensitiveKey<Plugins>,
+	Derived | PluginDerivedKey<Plugins>
 >;
 
 /**
@@ -113,6 +119,7 @@ interface RecordOptionsInput {
 	readonly sensitive?: readonly string[];
 	readonly unique?: readonly string[];
 	readonly change?: readonly string[];
+	readonly derive?: unknown;
 	readonly plugins?:
 		| readonly unknown[]
 		| ((ctx: Readonly<Record<string, AnyRecordPlugin>>) => readonly unknown[]);
@@ -121,7 +128,8 @@ interface RecordOptionsInput {
 /**
  * The class `recordOf` makes, extending `Base` instead of `AbstractRecord`,
  * and named `name`; `reserved` are more names no key can take, the members
- * `Base` adds, and `context` the plugins `options.plugins` can pick from.
+ * `Base` adds, `context` the plugins `options.plugins` can pick from, and
+ * `assigned` the keys `Base` or a repository makes, which `derive` cannot name.
  */
 export function declareRecord(
 	Base: abstract new (value: never) => AbstractRecord<IBlueprintCollection>,
@@ -130,6 +138,7 @@ export function declareRecord(
 	fallback: string,
 	reserved: readonly string[] = [],
 	context: Readonly<Record<string, AnyRecordPlugin>> = {},
+	assigned: readonly string[] = [],
 ): abstract new (
 	value: never,
 ) => AbstractRecord<IBlueprintCollection> {
@@ -236,6 +245,15 @@ export function declareRecord(
 		change: Object.freeze([...change]),
 	});
 
+	const derived = derivedKeysFrom(declaredOptions.derive, {
+		name,
+		properties: blueprint.properties,
+		sensitive: options.sensitive,
+		assigned,
+		added: applied.plugins.flatMap(({ keys }) => keys),
+		plugins: applied.derive,
+	});
+
 	class DeclaredRecord extends Base {
 		static readonly [Kind] = "record" as const;
 		static readonly blueprint = blueprint as IBlueprint<IBlueprintCollection>;
@@ -245,6 +263,9 @@ export function declareRecord(
 		static readonly [RecordPluginHooks] = applied.hooks;
 	}
 
+	if (derived !== undefined) {
+		Object.defineProperty(DeclaredRecord, DerivedKeys, { value: derived });
+	}
 	if (declaredName !== undefined) {
 		declareRecordName(DeclaredRecord, declaredName);
 	}

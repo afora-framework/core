@@ -6,6 +6,7 @@ import {
 	generatesIds,
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
+import { derivedSourcesOf } from "../../core/record/derived-keys";
 import { ShowsCurrent } from "../../core/repository/current";
 import { planQuery } from "../../core/repository/plan";
 import { inspectRepository } from "../../core/repository/state";
@@ -24,6 +25,7 @@ import type {
 	UseCaseDependency,
 } from "../../core/use-case/use-case";
 import { Integer } from "../properties/primitives";
+import { builtFrom } from "./derived";
 import {
 	asOf,
 	capitalize,
@@ -93,11 +95,21 @@ export function createCompilation(
 	const path = String(
 		(options.route as { readonly path?: unknown } | undefined)?.path ?? "",
 	);
+	/**
+	 * Whether the input may leave out the key of `plan` because the entity
+	 * derives it. An entity a key holds is loaded by its id, so it is taken.
+	 */
+	const derivedKeys = derivedSourcesOf(target.entity);
+	const derives = (plan: UseCaseFieldPlan): boolean =>
+		derivedKeys.has(plan.key) &&
+		plan.kind !== "entity" &&
+		plan.kind !== "entity-list";
 	const defaults: Readonly<Record<string, unknown>> = Object.fromEntries(
 		target.fields
 			.filter(
 				(plan) =>
 					inputDefaultOf(plan) !== undefined &&
+					!derives(plan) &&
 					!omitted.includes(plan) &&
 					!computed.includes(plan) &&
 					!Object.hasOwn(constants, plan.key) &&
@@ -240,7 +252,7 @@ export function createCompilation(
 		const unloadable =
 			plan.kind === "entity-list" || (plan.kind === "entity" && plan.optional);
 		if (omitted.includes(plan) || unloadable) {
-			if (!plan.optional) {
+			if (!plan.optional && !derives(plan)) {
 				target.unavailable(
 					unloadable
 						? `"${key}" holds a list of entities, which the input cannot take; give it in values`
@@ -251,7 +263,8 @@ export function createCompilation(
 		}
 		take(
 			plan.input.key,
-			Object.hasOwn(defaults, key)
+			Object.hasOwn(defaults, key) ||
+				(derives(plan) && !path.includes(`{${key}}`))
 				? optionalOf(plan.input.field)
 				: plan.input.field,
 		);
@@ -297,7 +310,16 @@ export function createCompilation(
 			...hooks.before(),
 			...checks(hooks.input),
 			...steps,
-			{ build: target.entity, values, as: "built" },
+			// A derived key the entity refuses is told as the input it comes from.
+			target.fields.some(derives)
+				? {
+						run: "buildEntity",
+						fn: (given: Readonly<Record<string, unknown>>) =>
+							builtFrom(target, given, meta.name),
+						args: [values],
+						as: "built",
+					}
+				: { build: target.entity, values, as: "built" },
 			{ create: "repository", value: "$built", as: "item" },
 			...hooks.after("$item"),
 			{ return: { [asOf(target, options)]: "$item" } },

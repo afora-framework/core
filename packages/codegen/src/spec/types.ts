@@ -165,6 +165,11 @@ export interface RecordSpec {
 	readonly sensitive?: readonly string[];
 	readonly unique?: readonly string[];
 	readonly change?: readonly string[];
+	/**
+	 * Keys filled when a new value leaves them out, each with the key it is
+	 * copied from, or a path inside an object: `{ slug: "title" }`.
+	 */
+	readonly derive?: Readonly<Record<string, string>>;
 	/** Names of the Std record plugins (`authenticatable`...). */
 	readonly plugins?: readonly string[];
 	/** Entities only: the events each lifecycle cycle raises, and those its methods raise (`emits`). */

@@ -167,6 +167,7 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 - A key that holds an entity is taken as `<key>Id`, with the `id` field of that entity: the use case loads it through the repository of the `relations` of the target, which must have `findById`, and throws `notFound` when there is none. A key that holds an entity that may be absent, or a list of entities, is left out of the input (give it in `values`, or change it in a use case written by hand); `update` leaves out every key that holds an entity.
 - A property that declares a `PropertyInput` takes what it accepts and stores what it converts to: a `Password` key takes a plain password, validated by the password rules at the input (`InvalidUseCaseInput` with issues, a 400), and stores its hash (see [Properties](properties.md)).
 - An enum declared with a `default` (`ctx.enumOf(["draft", "published"], { default: "draft" })`) is optional in the input of `create` and `register`, and the entity gets the default when the input leaves it out; `before` and `after` see the input with the default in it. The same holds for an optional enum. An enum inside a nested blueprint or a list is not filled, and a key that the `path` of the use case's `route` takes as a parameter stays required. An enum with no `default` stays required, and the `default` of any other property is only its demo value. To keep the key out of the input, use `values`.
+- A key the entity [derives](records.md#derived-keys) is optional in the input of `create` and `register`, and can be listed in `omit`: the entity fills it when it is built, so `before` sees the input without it. A derived value the entity refuses is an invalid input (400) with an issue at the derived key. A key that the `path` of the `route` takes as a parameter, or that holds an entity, stays required.
 - Every other key takes its own field. `update` takes the keys of `options.change`, each optional, and changes only those the input gives.
 - `update` tells a key that is left out from one that is `null`: a `PATCH` with `{}` keeps `bio`, and one with `{ "bio": null }` clears it, when `bio` is optional in the entity. The cleared key is stored as absent, `onSet` and the events of the entity see the change, and `before` and `after` see the `null` in the input. `null` for a required key is invalid input, with an issue at that key (a 400), and so it is everywhere else: `null` is never a value of a record. An optional key of type `json`, which could store a `null`, is cleared by it too. OpenAPI, the contracts and the generated clients type these keys with `null`, in this input only. A use case of your own takes `null` with [`clearableOf`](blueprints.md#a-key-that-null-clears).
 - `update` never takes a sensitive key, such as the `password` of `authenticatable`, though it is a change key: whoever could call `update` could set another user's password. The password is changed by `changePassword`, which asks for the current one, and `change.password` stays on the entity for code written by hand. An `update` whose change keys are all sensitive throws `UseCaseUnavailable`, and so does `resourceOf` with its `update`: leave it out of `actions`.
@@ -225,8 +226,8 @@ A use case whose repository lacks an action, or whose entity lacks a record plug
 | `route`, `access`                                               | all                                                                           | the [route](use-cases.md#routes) and the [access](auth.md) of the use case, as in `useCaseOf`, checked against the input and the response it ends up with                                                     |
 | `token: { secret: { env }, ... }`                               | `login`, `refresh`; `logout`, `changePassword` for `versionFrom`              | experimental: the response gains a `token` (and a `refreshToken`, with `refresh`); `versionFrom` and `rotate` end sessions; see [Tokens and sessions](auth.md#tokens-and-sessions)                            |
 | `description`, `tags`, `deprecated`                             | all                                                                           | the metadata of the use case                                                                                                                                                                                  |
-| `limits: [{ max, per, window }]` | all | experimental: a 429 past `max` calls in the `window`, see [Limiting calls](auth.md#limiting-calls) |
-| `attempts: { max, window, by }` | `login`, `emailLinkStart` | experimental: a 429 past `max` attempts in the `window`, by email, by a context key or both, see [Limiting attempts](auth.md#limiting-attempts) |
+| `limits: [{ max, per, window }]`                                | all                                                                           | experimental: a 429 past `max` calls in the `window`, see [Limiting calls](auth.md#limiting-calls)                                                                                                            |
+| `attempts: { max, window, by }`                                 | `login`, `emailLinkStart`                                                     | experimental: a 429 past `max` attempts in the `window`, by email, by a context key or both, see [Limiting attempts](auth.md#limiting-attempts)                                                               |
 | `errors: { notFound, conflict, invalid, owner }`                | all                                                                           | exception classes thrown in place of `UseCaseEntityNotFound` (404), `UseCaseEntityConflict` (409, `register`), `UseCaseInvalidCredentials` (401, `login`, `changePassword`); `owner` is `notFound` by default |
 | `as`                                                            | all but `list`                                                                | the response key that holds the entity, typed: `{ as: "post" }` gives `{ post }`                                                                                                                              |
 | `owner: { key?, context }`                                      | all but `login`, `refresh`; `logout` with `token.versionFrom` and `key: "id"` | the caller owns the entity, see below; `key: "id"` for an entity that is the caller (not for `create`, `register`)                                                                                            |
@@ -375,10 +376,7 @@ commandOf({
 		"Post": {
 			"fields": {
 				"status": {
-					"enum": [
-						"draft",
-						"published"
-					]
+					"enum": ["draft", "published"]
 				}
 			}
 		}
@@ -451,9 +449,7 @@ A key the entity lacks, one named twice, one that is optional (the input could l
 			"generic": "list",
 			"repository": "Posts",
 			"options": {
-				"where": [
-					"authorId"
-				],
+				"where": ["authorId"],
 				"orderBy": [
 					{
 						"key": "title"

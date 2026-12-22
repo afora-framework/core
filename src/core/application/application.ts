@@ -79,6 +79,7 @@ import { stageDescriptionOf } from "../output/stage";
 import type { AnyOutput } from "../output/types/output.interface";
 import { isProperty } from "../property/is-property";
 import { type PropertyLineage, propertyLineageOf } from "../property/lineage";
+import { derivedKeysOf } from "../record/derived-keys";
 import { declaredRecordNameOf, recordNameOf } from "../record/name";
 import { pluginsOf } from "../record/plugin";
 import { RepositoryDeleteRestricted } from "../repository/exceptions";
@@ -1325,6 +1326,22 @@ function idDescriptionOf(entity: unknown): Pick<RecordDescription, "id"> {
 	};
 }
 
+/** `{ derive }` of a record declared with some, a function as opaque, else nothing. */
+function deriveDescriptionOf(
+	Record: unknown,
+): Pick<RecordDescription, "derive"> {
+	const own = derivedKeysOf(Record)?.own;
+	if (own === undefined || own.size === 0) return {};
+	return {
+		derive: Object.fromEntries(
+			[...own].map(([key, source]) => [
+				key,
+				typeof source === "string" ? source : { kind: "opaque" as const },
+			]),
+		),
+	};
+}
+
 function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 	const Record = entry.value as {
 		readonly blueprint: AnyBlueprint;
@@ -1382,6 +1399,7 @@ function recordDescriptionOf(entry: Entry, scope: Scope): RecordDescription {
 			change: own(Record.options.change),
 		},
 		plugins,
+		...deriveDescriptionOf(Record),
 		...(Object.keys(events).length > 0 ? { events } : {}),
 		...(expires === undefined ? {} : { expires }),
 		...(entry.collection === "entities" ? idDescriptionOf(Record) : {}),

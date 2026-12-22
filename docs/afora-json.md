@@ -155,6 +155,24 @@ useCaseIdsOf(spec, "CreatePost");
 }
 ```
 
+## Derived keys
+
+A record or an entity takes `derive`: each key with the key its value is copied from when a new one leaves it out, or a path inside an object (`"address.city"`). It is generated as the [`derive`](records.md#derived-keys) option and extracted back from `describe()`:
+
+```json afora:partial
+{
+	"entities": {
+		"Post": {
+			"fields": { "title": "text", "slug": "slug" },
+			"unique": ["slug"],
+			"derive": { "slug": "title" }
+		}
+	}
+}
+```
+
+The standard `create` and `register` then take the key as optional, and so does the generated client in what it sends. What the declaration refuses is an issue here: `unknown_field` for a name that is not a field, and `invalid_derive` for an identity key, a sequence, a cycle, a path through a list or a variant, or a sensitive value copied into a key that is not `sensitive`. A key that holds the tenant of a repository cannot be derived (`invalid_scope`). A key made by a function is written in TypeScript: extraction refuses it with an `ExtractionError` that names the key.
+
 ## Schema evolution
 
 An entity takes `schemaVersion`, `previousNames` and `upgrade` (each step an import of a hand-written function, by the version it reaches), and the object form of a type or enum field takes `fill` and `renamedFrom` (see [Schema evolution](schema-evolution.md)):
@@ -1533,6 +1551,7 @@ What the spec and the round trip do not cover. Each is reported by an issue or a
 - **An opaque provider needs a mapping.** A provider created without `providerOf` is opaque. `drizzleProvider({ db, tables })` is one: `db` and `tables` are not JSON, so it registers no descriptor and extraction needs `--import provider=./db.ts#provider` instead of guessing options. Without it, extraction throws instead of defaulting to memory.
 - **Provider options come back as JSON.** A provider made with `providerOf({ name, options, create })` comes back as `"inMemory"` or `{ use, options }` with the JSON options it was given. A value that was an import reference when generating is not recovered.
 - **Opaque properties.** A property declared with `propertyOf` that is not a Std one, or built on one that is not (custom handlers included), cannot be recreated, so it becomes `{ "opaque": true, "import": ... }`, imported from the key named after the property in `imports` or, when unmapped, from `./opaque` (a default that you must provide or map).
+- **Keys derived by a function.** `derive` holds copies only. A record or an entity that fills a key with a function is not portable, and extraction says so (see [Derived keys](#derived-keys)). The contracts an output serves leave that key out of `derive`, so a client made from them must send it.
 - **Function messages.** An exception whose message is a function comes back without `message`, so generation gives it the default `"<Name>."`.
 - **Standard use cases come from `@afora/core`.** `generic` names a use case of `StdUseCases`; a use case plugin of another catalog cannot be named in a spec yet. A use case made by one in hand-written code is extracted as its steps.
 - **Names are shared.** Every kind of declaration shares one namespace, so a command cannot be called `Users` while a repository already is.

@@ -165,6 +165,11 @@ export function entityBuilderOf<
 			"entity",
 			ENTITY_MEMBERS,
 			context,
+			[
+				...ENTITY_IDENTITY_KEYS,
+				...added,
+				...(sequences === undefined ? [] : Object.keys(sequences)),
+			],
 		);
 		assertOwnSequences(
 			options.name ?? "entity",
