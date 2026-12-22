@@ -12,7 +12,7 @@ import type { Spec, SpecIssue } from "./spec/types";
  * (`authorId`), and a field of the Std property `id`.
  *
  * The work is bounded, however often blueprints name each other: at most
- * 1,000 paths per side, 20,000 fields read per side and 64 types one inside
+ * 1,000 paths per side, 20,000 fields and variants read per side and 64 types one inside
  * another. `truncated` says that a bound was reached and paths are missing.
  */
 export interface UseCaseIds {
@@ -81,6 +81,15 @@ class IdWalk {
 		out[path] = wire;
 	}
 
+	/** Counts one step of the work; false when the side has no more. */
+	private visit(): boolean {
+		if (this.full) return false;
+		this.visits += 1;
+		if (this.visits <= MAX_VISITS) return true;
+		this.cut();
+		return false;
+	}
+
 	private collection(key: string): Json {
 		const value = this.spec[key];
 		return isObject(value) ? value : {};
@@ -127,17 +136,14 @@ class IdWalk {
 		out: Record<string, IdWireType>,
 		seen: ReadonlySet<string> = new Set(),
 	): void {
-		if (this.full) return;
-		this.visits += 1;
-		if (this.visits > MAX_VISITS) {
-			this.cut();
-			return;
-		}
+		if (!this.visit()) return;
 		const path = field.list === undefined ? at : `${at}[]`;
 		if (field.kind === "inline") {
 			this.walk(field.fields, path, out, seen);
 		} else if (field.kind === "variant") {
 			for (const target of Object.values(field.variants)) {
+				// A target is work even when it holds no field.
+				if (!this.visit()) return;
 				if ("type" in target) this.type(target.type, path, out, seen);
 				else this.walk(target.fields, path, out, seen);
 			}

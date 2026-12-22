@@ -152,6 +152,21 @@ describe("useCaseIdsOf: a bound on work and paths", () => {
 		expect(ids).toEqual({ input: {}, response: {}, truncated: true });
 	});
 
+	test("the targets of a variant count as work (#525)", () => {
+		const of: Record<string, unknown> = {};
+		for (let n = 0; n < 400; n++)
+			of[`t${n}`] = n % 2 ? "Empty" : { fields: {} };
+		const spec = doubling(40, {}) as unknown as {
+			blueprints: Record<string, unknown>;
+		};
+		spec.blueprints.Empty = { fields: {} };
+		spec.blueprints.B0 = { fields: { v: { variant: { key: "kind", of } } } };
+		const started = performance.now();
+		const ids = useCaseIdsOf(spec as unknown as Spec, "Deep");
+		expect(ids).toEqual({ input: {}, response: {}, truncated: true } as never);
+		expect(performance.now() - started).toBeLessThan(2_000);
+	});
+
 	test("a chain deeper than 64 types is cut and says so (#525)", () => {
 		const blueprints: Record<string, { fields: Record<string, string> }> = {
 			C0: { fields: { key: "id" } },
