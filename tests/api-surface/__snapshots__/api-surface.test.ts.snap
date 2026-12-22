@@ -8355,14 +8355,14 @@ exports[`afora.json schema 1`] = `
               "type": "string",
             },
             "include": {
-              "description": "Experimental: the children to load with each entity, by repository dependency whose "parents" name the repository read. "limit" is per entity; "count": true gives their number. \`as\` is then { entity, <dependency> } (a list of them for a list).",
+              "description": "Experimental: children per entity, by repository dependency whose "parents" name this one, or their count; \`as\` is { entity, <dependency> }.",
               "minProperties": 1,
               "patternProperties": {
                 "^.*$": {
                   "additionalProperties": false,
                   "properties": {
                     "by": {
-                      "description": "The key holding the parent, when several do.",
+                      "description": "The parent key, if several.",
                       "type": "string",
                     },
                     "count": {
