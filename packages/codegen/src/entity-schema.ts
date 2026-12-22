@@ -1,5 +1,5 @@
 import { checkImport, isImportObject } from "./provider";
-import { issue } from "./scope";
+import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
 
@@ -96,6 +96,46 @@ export function checkEntitySchema(
 					),
 				);
 			}
+		}
+	}
+}
+
+/**
+ * An entity cannot have a name another one lists in `previousNames`: a
+ * migration would move its rows. Told at the list, or at the entity when the
+ * list is in a spec this one extends.
+ */
+export function checkPreviousNames(
+	decl: Decl,
+	path: Path,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const tell = (at: Path, taken: string, holder: string) =>
+		issues.push(
+			issue(
+				at,
+				"invalid_option",
+				`"${taken}" is an entity of the spec and a previous name of "${holder}": app.migrate would move the rows of one to the other. Finish the rename first (app.migrate with destructive: true), then remove the name from "previousNames".`,
+			),
+		);
+	const previousOf = (entity: Decl): readonly unknown[] =>
+		Array.isArray(entity.spec.previousNames) ? entity.spec.previousNames : [];
+	for (const [index, previous] of previousOf(decl).entries()) {
+		if (
+			previous !== decl.name &&
+			scope.decls.get(String(previous))?.kind === "entity"
+		) {
+			tell([...path, "previousNames", index], String(previous), decl.name);
+		}
+	}
+	for (const other of scope.decls.values()) {
+		if (
+			other.kind === "entity" &&
+			other.via !== undefined &&
+			previousOf(other).includes(decl.name)
+		) {
+			tell(path, decl.name, other.name);
 		}
 	}
 }
