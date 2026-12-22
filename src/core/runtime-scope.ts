@@ -1,4 +1,5 @@
 import type { Clock } from "./clock";
+import type { LimitCounter } from "./limits/types/counter.interface";
 
 /** Hashes and checks passwords. `verifySync` is optional. */
 export interface PasswordHasher {
@@ -21,6 +22,23 @@ export interface RuntimeServices {
 	random?: RandomSource;
 	/** The current time in epoch milliseconds; `manualClock()` of `@afora/core/testing` is one. */
 	clock?: Clock;
+	/**
+	 * Where the counts of `attempts` live; in the memory of the process by
+	 * default. Give one that every instance shares when there are several.
+	 *
+	 * @experimental
+	 */
+	counter?: LimitCounter;
+}
+
+/** Key of the runtime of an application that holds its own counter in memory, for when nothing gives one. @internal */
+export const DefaultCounterKey: unique symbol = Symbol(
+	"afora.application.counter",
+);
+
+/** The runtime services an application runs a use case with. @internal */
+export interface ApplicationRuntime extends RuntimeServices {
+	readonly [DefaultCounterKey]?: LimitCounter;
 }
 
 /**
@@ -31,11 +49,12 @@ export interface RuntimeServices {
  */
 export interface RuntimeFrame {
 	readonly scoped: RuntimeServices | undefined;
-	readonly application: RuntimeServices | undefined;
+	readonly application: ApplicationRuntime | undefined;
 	readonly hasher: PasswordHasher | undefined;
 	readonly idGenerator: IdGenerator | undefined;
 	readonly random: RandomSource | undefined;
 	readonly clock: Clock | undefined;
+	readonly counter: LimitCounter | undefined;
 }
 
 /**
@@ -122,6 +141,7 @@ function frameOf(
 		idGenerator: scoped?.idGenerator ?? application?.idGenerator,
 		random: scoped?.random ?? application?.random,
 		clock: scoped?.clock ?? application?.clock,
+		counter: scoped?.counter ?? application?.counter,
 	};
 }
 
@@ -130,11 +150,12 @@ const SERVICES: Readonly<Record<keyof RuntimeServices, string>> = {
 	idGenerator: "function",
 	random: "function",
 	clock: "function",
+	counter: "object",
 };
 
 /**
  * Why `services` is not a set of runtime services, or `undefined` when it
- * is: an object whose keys are among `hasher`, `idGenerator`, `random` and `clock`.
+ * is: an object whose keys are among `hasher`, `idGenerator`, `random`, `clock` and `counter`.
  * @internal
  */
 export function runtimeServicesProblem(services: unknown): string | undefined {
@@ -144,7 +165,7 @@ export function runtimeServicesProblem(services: unknown): string | undefined {
 	for (const key of Reflect.ownKeys(services)) {
 		const value = (services as Record<PropertyKey, unknown>)[key];
 		if (typeof key !== "string" || !Object.hasOwn(SERVICES, key)) {
-			return `Unknown runtime service "${String(key)}"; expected hasher, idGenerator, random or clock.`;
+			return `Unknown runtime service "${String(key)}"; expected hasher, idGenerator, random, clock or counter.`;
 		}
 		if (value === undefined) continue;
 		if (key === "hasher") {
@@ -156,6 +177,17 @@ export function runtimeServicesProblem(services: unknown): string | undefined {
 				typeof hasher.verify !== "function"
 			) {
 				return "Expected hasher to be an object with hash and verify.";
+			}
+		} else if (key === "counter") {
+			const counter = value as Partial<LimitCounter> | null;
+			if (
+				typeof counter !== "object" ||
+				counter === null ||
+				typeof counter.add !== "function" ||
+				typeof counter.undo !== "function" ||
+				typeof counter.reset !== "function"
+			) {
+				return "Expected counter to be an object with add, undo and reset.";
 			}
 		} else if (typeof value !== SERVICES[key as keyof RuntimeServices]) {
 			return `Expected ${key} to be a function.`;
@@ -172,6 +204,7 @@ function given(services: RuntimeServices): RuntimeServices {
 		kept.idGenerator = services.idGenerator;
 	if (services.random !== undefined) kept.random = services.random;
 	if (services.clock !== undefined) kept.clock = services.clock;
+	if (services.counter !== undefined) kept.counter = services.counter;
 	return Object.freeze(kept);
 }
 
@@ -187,7 +220,7 @@ function given(services: RuntimeServices): RuntimeServices {
  * `nodejs_compat`), the services follow `fn` across awaits; elsewhere they
  * cover only its synchronous part, up to its first `await`.
  *
- * @throws {TypeError} when `services` holds something other than a hasher, an id generator, a random source or a clock.
+ * @throws {TypeError} when `services` holds something other than a hasher, an id generator, a random source, a clock or a counter.
  *
  * @example
  * ```ts

@@ -189,7 +189,7 @@ export interface ApplicationSettings<
 	/**
 	 * The runtime services of everything it runs: its use cases, commands and
 	 * outputs, the entities they build, its repositories. Each service given
-	 * (`clock`, `idGenerator`, `random`, `hasher`) replaces the one of `configure` for
+	 * (`clock`, `idGenerator`, `random`, `hasher`, `counter`) replaces the one of `configure` for
 	 * them; one not given falls back to `configure`, then to the default, and
 	 * `withRuntime` comes before all. An application that extends it inherits
 	 * them, its own winning each service (see `docs/runtime.md`).
@@ -1024,6 +1024,7 @@ export interface ApplicationDescription {
 		readonly idGenerator?: { readonly kind: "opaque" };
 		readonly random?: { readonly kind: "opaque" };
 		readonly hasher?: { readonly kind: "opaque" };
+		readonly counter?: { readonly kind: "opaque" };
 	};
 	/** Its publishers (inherited ones included), by key, with the application that declared each; present only when it has some. */
 	readonly publishers?: Readonly<Record<string, { readonly from: string }>>;

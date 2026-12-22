@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The option `attempts` of `login` and `emailLinkStart`, experimental, is validated (`invalid_generic_option`), generated and extracted back (#272).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

@@ -101,6 +101,21 @@ export const UseCaseInvalidCredentials = exceptionOf({
 });
 
 /**
+ * A limit was reached: too many failed attempts to sign in, or too many
+ * requests for a link (`attempts`). A 429 with `Retry-After`. `details.code`
+ * is `"too_many_attempts"`, and `details.retryAfter` the seconds until the
+ * window ends. It never says whether an account exists.
+ */
+export const UseCaseLimitReached = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "UseCaseLimitReached",
+	message: (_details: {
+		readonly code: "too_many_attempts" | "limit_reached";
+		readonly retryAfter: number;
+	}) => "Too many calls: try again later.",
+});
+
+/**
  * The mail service failed to send a sign-in link (`emailLinkSend`), and the
  * job tries again. `details.failure` is the name of its error, and its code
  * when that is a number: the message may quote the email, which has the token

@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 630 exports.
+Tier: stable. 631 exports.
 
 ### Access
 
@@ -3627,6 +3627,15 @@ The input of a use case class, as its constructor takes it: the input of its
 
 What a use case made by a plugin throws for credentials that do not match, unless given another error.
 
+### UseCaseLimitReached
+
+*const* · tier: stable · `import { UseCaseLimitReached } from "@afora/core"`
+
+A limit was reached: too many failed attempts to sign in, or too many
+requests for a link (`attempts`). A 429 with `Retry-After`. `details.code`
+is `"too_many_attempts"`, and `details.retryAfter` the seconds until the
+window ends. It never says whether an account exists.
+
 ### UseCaseMaker
 
 *type* · tier: stable · `import type { UseCaseMaker } from "@afora/core"`
@@ -3965,8 +3974,8 @@ an object of use case classes, or a function of the standard use cases
 
 *function* · tier: stable · `import { configure } from "@afora/core"`
 
-Replaces the password hasher, the id generator, the random source and/or
-the clock of the process; `withRuntime` and the `runtime` of an application come first.
+Replaces the password hasher, the id generator, the random source, the clock
+and/or the counter of the limits of the process; `withRuntime` and the `runtime` of an application come first.
 
 ### consoleLogProvider
 
@@ -5179,7 +5188,7 @@ Where the runtime has `AsyncLocalStorage` (Bun, Node, Deno, Workers with
 `nodejs_compat`), the services follow `fn` across awaits; elsewhere they
 cover only its synchronous part, up to its first `await`.
 
-**Throws** {TypeError} when `services` holds something other than a hasher, an id generator, a random source or a clock.
+**Throws** {TypeError} when `services` holds something other than a hasher, an id generator, a random source, a clock or a counter.
 
 **Example**
 
@@ -6402,7 +6411,8 @@ only reads, coerces and runs:
   that status, when the route declares it (its status or one of its
   `statuses`); any other is an `UndeclaredStatus`, a masked 500.
   Errors are `application/problem+json`, with the status of `statusOf`
-  (the output `statuses` first). `requestId` puts the request id on every
+  (the output `statuses` first), and `Retry-After` when a limit was
+  reached. `requestId` puts the request id on every
   result, `notFound` and `failure` included.
 - `docs.path` serves the `openapi` document of the same operations, and
   `contracts.path` their contracts (`contractsDocumentOf`).
@@ -6567,7 +6577,8 @@ is masked and has no `issues` at any status, even one `statuses` chose,
 unless `debug` is set. `current` is the stored entity, masked, when the
 standard update, delete or restore the operation invokes expected another
 version of it (not one of its dependencies, nor a repository call written
-by hand), unless a transform replaced the `invoke` of `operation`.
+by hand), unless a transform replaced the `invoke` of `operation`. `code`
+and `retryAfter` are those of a `UseCaseLimitReached`.
 
 ### propertyLineageOf
 
@@ -6730,7 +6741,7 @@ name; 400 for invalid input or context (and any exception whose
 `InvalidCommandEnvironment`, a 500); 404 for a missing entity or operation; 409 for
 a unique violation, a concurrency conflict, an entity that already exists
 a delete its children restrict or an idempotency key in use; 401 for
-`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
+`UseCaseInvalidCredentials` and `Unauthenticated`; 403 for `Forbidden`; 429 for `UseCaseLimitReached`; 422 for `IdempotencyKeyReused` and a class in `operation.errors`; 500 for the
 rest, errors that are not exceptions included. Exceptions match by name,
 or by class for `operation.errors`.
 
@@ -6763,7 +6774,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 91 exports.
+Tier: experimental (may change in any release). 98 exports.
 
 ### CommandTransactionInfo
 
@@ -7009,6 +7020,35 @@ A job a use case depends on, made by {@link jobOf}.
 A job of `applicationOf({ jobs })`: a use case, or an operation of a
 command, run outside the request.
 
+### LimitCount
+
+*interface* · tier: experimental · `import type { LimitCount } from "@afora/core/experimental"`
+
+What a {@link LimitCounter} answers after it counted one more.
+
+### LimitCounter
+
+*interface* · tier: experimental · `import type { LimitCounter } from "@afora/core/experimental"`
+
+Where the counts of a limit live. A key is counted in a fixed window: the
+first count opens it, and the next ones do not extend it. The keys hold a
+digest of what is counted, never an email or a token.
+
+It must not write in the transaction of the call it limits: a refused call
+is rolled back, and its count has to stay.
+
+### LimitCounterContractOptions
+
+*interface* · tier: experimental · `import type { LimitCounterContractOptions } from "@afora/core/experimental"`
+
+What {@link limitCounterContract} takes besides the counter.
+
+### MemoryCounterOptions
+
+*interface* · tier: experimental · `import type { MemoryCounterOptions } from "@afora/core/experimental"`
+
+What {@link memoryCounter} takes.
+
 ### OutboxEventsOptions
 
 *interface* · tier: experimental · `import type { OutboxEventsOptions } from "@afora/core/experimental"`
@@ -7194,6 +7234,14 @@ The blueprint of `Properties` that keeps only the keys of `Mask`.
 `Value` with only the keys of `Mask`, in objects, records (by `toJSON`, with
 the keys their blueprint requires) and lists.
 
+### StdAttemptOptions
+
+*interface* · tier: experimental · `import type { StdAttemptOptions } from "@afora/core/experimental"`
+
+The option `attempts` of `login` and `emailLinkStart`: how many a caller
+may make in a window of time, before a 429 (`UseCaseLimitReached`).
+Experimental: it may change in any release.
+
 ### StdTokenOptions
 
 *interface* · tier: experimental · `import type { StdTokenOptions } from "@afora/core/experimental"`
@@ -7331,6 +7379,25 @@ A dependency on the job `name` of the application, which runs `useCase`:
 `receipts.enqueue(input, { delay, at, key })` store the job, in the
 transaction of the call when it has one. `applicationOf` refuses a name
 that is not in its `jobs`, or a job that runs another use case.
+
+### limitCounterContract
+
+*function* · tier: experimental · `import { limitCounterContract } from "@afora/core/experimental"`
+
+Registers the behavior of a `LimitCounter`: that a key counts from 1 in a
+window its first count opens, that no two calls at the same time get the
+same count, and what `undo` and `reset` do. Pass the `describe`, `it` and
+`expect` of your runner and a factory of counters, which may share a store:
+every case counts under keys of its own.
+
+### memoryCounter
+
+*function* · tier: experimental · `import { memoryCounter } from "@afora/core/experimental"`
+
+A counter in the memory of this process: the default one. Several instances
+each count on their own, so give them a shared counter instead.
+
+**Throws** {TypeError} when `maxKeys` is not a whole number above 0.
 
 ### outboxEvents
 

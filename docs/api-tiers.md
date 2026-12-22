@@ -267,6 +267,13 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `idempotencyContract` | value | experimental | `@afora/core/experimental` | Contract kit of idempotent operations over a provider. |
 | `IdempotencyContractOptions` | type | experimental | `@afora/core/experimental` | Options of `idempotencyContract`. |
 | `IdempotencyContractOrder` | value | experimental | `@afora/core/experimental` | The entity the cases of `idempotencyContract` write. |
+| `LimitCounter` | type | experimental | `@afora/core/experimental` | Where the counts of `attempts` live: the `counter` of `configure`. |
+| `LimitCount` | type | experimental | `@afora/core/experimental` | What the `add` of a `LimitCounter` gives. |
+| `memoryCounter` | value | experimental | `@afora/core/experimental` | The default `LimitCounter`, in the memory of the process. |
+| `MemoryCounterOptions` | type | experimental | `@afora/core/experimental` | Options of `memoryCounter`. |
+| `limitCounterContract` | value | experimental | `@afora/core/experimental` | Contract kit of a `LimitCounter`. |
+| `LimitCounterContractOptions` | type | experimental | `@afora/core/experimental` | Options of `limitCounterContract`. |
+| `StdAttemptOptions` | type | experimental | `@afora/core/experimental` | The option `attempts` of `login` and `emailLinkStart`. |
 | `jobOf` | value | experimental | `@afora/core/experimental` | The dependency on a job, whose `enqueue` stores it. |
 | `JobReference` | type | experimental | `@afora/core/experimental` | What `jobOf` gives. |
 | `JobHandle` | type | experimental | `@afora/core/experimental` | The type of `app.jobs.<name>`. |

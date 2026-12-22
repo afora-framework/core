@@ -274,7 +274,8 @@ const SAMPLE_BUDGET = {
 		// Lowered from 6_560: the names by section (#466). The whole of it is `section: "all"`.
 		// Raised from 705: `errors` beside each, and how to get the whole (#466).
 		// Raised from 745 with the names of the email link (#560).
-		afora_catalog: 820,
+		// Raised from 820 with UseCaseLimitReached (#272).
+		afora_catalog: 825,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
 		'afora_catalog {"section":"all"}': 7_130,
