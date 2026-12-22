@@ -1007,10 +1007,12 @@ function providerOver(
 		} catch (error) {
 			const key = violatedKey(error, mapping, context.scope?.key);
 			if (key === undefined) throw error;
-			throw new RepositoryUniqueViolation({
+			const violation = new RepositoryUniqueViolation({
 				source: context.name,
 				details: { key },
 			});
+			refusedByDatabase.add(violation);
+			throw violation;
 		}
 	};
 
@@ -1486,6 +1488,9 @@ function manualConnection(
 	};
 }
 
+/** The unique violations a statement failed with, not those a read found before it. */
+const refusedByDatabase = new WeakSet<Exception>();
+
 /** An open transaction, or savepoint. */
 interface Scope extends Place {
 	readonly outer: Scope | undefined;
@@ -1512,7 +1517,10 @@ async function assertCommits(
 		await exec.execute(sql`SELECT 1`);
 	} catch (aborted) {
 		// The first error of the database is the one that aborted it.
-		throw failures.find((error) => !(error instanceof Exception)) ?? aborted;
+		const first = failures.find(
+			(error) => !(error instanceof Exception) || refusedByDatabase.has(error),
+		);
+		throw first ?? aborted;
 	}
 }
 
@@ -1595,7 +1603,8 @@ function scoped(settings: Settings, scope: Scope): IRepositoryProvider {
 				try {
 					return await work(at.connection.exec);
 				} catch (error) {
-					at.failures.push(error);
+					// One that runs alone has a savepoint of its own, undone by now.
+					if (kind === "share") at.failures.push(error);
 					throw error;
 				}
 			});

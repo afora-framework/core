@@ -1,6 +1,11 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, it } from "bun:test";
-import { blueprintOf, entityOf, repositoryOf } from "@afora/core";
+import {
+	blueprintOf,
+	entityOf,
+	RepositoryUniqueViolation,
+	repositoryOf,
+} from "@afora/core";
 import type { IRepositoryProvider } from "@afora/core/adapters";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzleSqlite } from "drizzle-orm/bun-sqlite";
@@ -22,6 +27,11 @@ class Ticket extends entityOf(
 	{ name: "Ticket", unique: ["title"] },
 ) {}
 
+class Tag extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.string })),
+	{ name: "Tag", unique: ["title"] },
+) {}
+
 const client = new PGlite();
 // Without it the WASM runtime ends the process with a nonzero exit code.
 afterAll(() => client.close());
@@ -29,7 +39,8 @@ afterAll(() => client.close());
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const TABLES = `
-	DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS afora_sequences;
+	DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS afora_sequences;
+	CREATE TABLE tags (id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, title text UNIQUE);
 	CREATE TABLE notes (id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, title text CHECK (title <> 'refused'));
 	CREATE TABLE tickets (id text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, title text UNIQUE, number bigint);
 	CREATE TABLE afora_sequences (counter text PRIMARY KEY, value bigint NOT NULL);
@@ -37,6 +48,7 @@ const TABLES = `
 
 const tablesOf = (dialect: "postgres" | "sqlite") => ({
 	Note: drizzleTableOf(Note, { dialect, name: "notes" }),
+	Tag: drizzleTableOf(Tag, { dialect, name: "tags" }),
 	Ticket: drizzleTableOf(Ticket, { dialect, name: "tickets" }),
 	afora_sequences: drizzleSequencesTable(dialect),
 });
@@ -70,6 +82,8 @@ const notes = (provider: IRepositoryProvider) =>
 	repositoryOf({ entity: Note, provider, actions: ["create", "findMany"] });
 const tickets = (provider: IRepositoryProvider) =>
 	repositoryOf({ entity: Ticket, provider, actions: ["create", "findMany"] });
+const tags = (provider: IRepositoryProvider) =>
+	repositoryOf({ entity: Tag, provider, actions: ["create", "count"] });
 const titles = async (provider: IRepositoryProvider) =>
 	(await notes(provider).findMany()).map(({ title }) => title).sort();
 const within = <Result>(
@@ -229,6 +243,23 @@ describe("a transaction the database aborted", () => {
 			);
 			expect(error).toContain("violates check constraint");
 			expect(await titles(provider)).toEqual([]);
+		});
+
+		it(`rejects with the unique violation that aborted it, with ${transactions}`, async () => {
+			const provider = await postgres(transactions, quiet());
+			// Both read that the title is free before either writes it.
+			const work = within(provider, async (tx) => {
+				const results = await Promise.allSettled([
+					tags(tx).create({ title: "same" }),
+					tags(tx).create({ title: "same" }),
+				]);
+				expect(results.map(({ status }) => status).sort()).toEqual([
+					"fulfilled",
+					"rejected",
+				]);
+			});
+			await expect(work).rejects.toBeInstanceOf(RepositoryUniqueViolation);
+			expect(await tags(provider).count()).toBe(0);
 		});
 
 		it(`commits after a failure that aborts nothing, with ${transactions}`, async () => {
