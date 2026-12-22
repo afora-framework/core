@@ -120,7 +120,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type CheckCases<Step, Chooser, Dependencies, Scope, Response> = { readonly [Field in keyof Step]: Field extends "cases" ? CheckReference<Step[Field], unknown, Scope> : Field extends "of" ? { readonly [Name in keyof Step[Field]]: CheckBranch<Step[Field][Name], Dependencies, Scope, Response>; } : Field extends "present" | "absent" | "default" ? CheckBranch<Step[Field], Dependencies, ScopeIn<Field, Chooser, Scope>, Response> : Step[Field]; };",
   ],
   "(internal) CheckExpression": [
-    "type CheckExpression<Expression, Scope> = { readonly [Operator in keyof Expression]: [ Expression[Operator] ] extends [ readonly unknown[] ] ? CheckOperands<Expression[Operator], Operator extends "lt" | "lte" | "gt" | "gte" ? Ordered : unknown, Scope> : CheckOperand<Expression[Operator], unknown, Scope>; };",
+    "type CheckExpression<Expression, Scope> = { readonly [Operator in keyof Expression]: [ Expression[Operator] ] extends [ readonly unknown[] ] ? CheckOperands<Expression[Operator], Operator extends "lt" | "lte" | "gt" | "gte" | "concat" ? Ordered : unknown, Scope> : CheckOperand<Expression[Operator], unknown, Scope>; };",
   ],
   "(internal) CheckKeys": [
     "type CheckKeys<Value, Expected, Scope> = Value extends unknown ? [ keyof Value & KnownKeys<Expected> ] extends [ never ] ? { readonly [Key in keyof Value]: never; } : { readonly [Key in keyof Value as Key extends KnownKeys<Expected> ? Key : never]: StepValueCheck<Value[Key], ExpectedAt<Expected, Key>, Scope>; } : never;",
@@ -166,6 +166,12 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) CommandTransactionInfo": [
     "export interface CommandTransactionInfo extends CommandEventInfo { readonly deliveries: DeliveryWriter; }",
+  ],
+  "(internal) Computed": [
+    "type Computed<Expression extends object> = { readonly expr: Expression extends readonly unknown[] | { readonly literal: unknown; } ? never : Expression; };",
+  ],
+  "(internal) ComputedType": [
+    "type ComputedType<Expression, Scope> = [ Expression ] extends [ { readonly coalesce: infer Operands extends readonly unknown[]; } ] ? FirstThere<Operands, Scope> : [ Expression ] extends [ { readonly concat: readonly (infer Each)[]; } ] ? [ Each extends unknown ? OperandType<Each, Scope> : never ] extends [ string | number ] ? string : string | undefined : boolean;",
   ],
   "(internal) ContextFields": [
     "type ContextFields<Sources extends readonly BlueprintSource[]> = Omit<BlueprintPluginContext<Sources>, keyof BlueprintFactoryContext<Sources>>;",
@@ -356,6 +362,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) FirstParameter": [
     "type FirstParameter<Value> = [ Value ] extends [ never ] ? unknown : [ Value ] extends [ Fn ] ? Parameters<Value>[0] : unknown;",
+  ],
+  "(internal) FirstThere": [
+    "type FirstThere<Operands extends readonly unknown[], Scope> = Operands extends readonly [ infer First, ...infer Rest ] ? OperandType<First, Scope> extends infer Type ? Rest extends readonly [ ] ? Type : [ Type ] extends [ NonNullable<Type> ] ? Type : NonNullable<Type> | FirstThere<Rest, Scope> : never : unknown;",
   ],
   "(internal) Fn": [
     "type Fn = (...args: any[]) => unknown;",
@@ -549,6 +558,9 @@ exports[`exports of the package and their declarations 1`] = `
   ],
   "(internal) None": [
     "type None = Record<never, never>;",
+  ],
+  "(internal) OperandType": [
+    "type OperandType<Operand, Scope> = [ Operand ] extends [ \`$\${string}\` ] ? StepReferenceType<Scope, Operand> : [ Operand ] extends [ Primitive ] ? Operand : [ Operand ] extends [ { readonly literal: infer Literal; } ] ? Literal : [ Operand ] extends [ readonly unknown[] ] ? { readonly [Index in keyof Operand]: OperandType<Operand[Index], Scope>; } : ComputedType<Operand, Scope>;",
   ],
   "(internal) Operands": [
     "type Operands = readonly [ StepOperand, ...StepOperand[] ];",
@@ -982,7 +994,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type StepCatchDescription = Readonly<Record<string, StepErrorDescription>>;",
   ],
   "(internal) StepExpression": [
-    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; };",
+    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; } | { readonly concat: Operands; };",
   ],
   "(internal) StepInvokeMethod": [
     "type StepInvokeMethod<Record> = Record extends unknown ? { [Key in keyof Record & string]-?: Record[Key] extends Fn ? Key : never; }[Exclude<keyof Record & string, ForbiddenMethod>] : never;",
@@ -2506,7 +2518,7 @@ exports[`exports of the package and their declarations 1`] = `
     "export type StepReference = \`$\${string}\`;",
   ],
   "StepReferenceType": [
-    "export type StepReferenceType<Scope, Reference> = [ Reference ] extends [ \`$\${infer Path}\` ] ? Split<Path> extends [ infer Root extends string, ...infer Rest extends string[] ] ? Root extends "env" ? Rest extends [ string, ...string[] ] ? Walk<Get<Scope, Root>, Rest> : never : Root extends "delivery" ? Walk<Root extends keyof Scope ? Scope[Root] : CurrentDeliveryInfo | undefined, Rest> : Walk<Get<Scope, Root>, Rest> : never : never;",
+    "export type StepReferenceType<Scope, Reference> = [ Reference ] extends [ \`$\${infer Path}\` ] ? Split<Path> extends [ infer Root extends string, ...infer Rest extends string[] ] ? Root extends "env" ? Rest extends [ string, ...string[] ] ? Walk<Get<Scope, Root>, Rest> : never : Root extends "delivery" ? Walk<Root extends keyof Scope ? Scope[Root] : CurrentDeliveryInfo | undefined, Rest> : Root extends "now" ? Rest extends [ ] ? string : never : Walk<Get<Scope, Root>, Rest> : never : never;",
   ],
   "StepReferencesOf": [
     "export type StepReferencesOf<Scope, Expected = unknown> = Scope extends unknown ? { [Root in keyof Scope & string]-?: Root extends "env" ? Below<Scope[Root], \`$\${Root}\`, Expected, [ 0 ]> : PathsFrom<Scope[Root], \`$\${Root}\`, Expected, [ ]>; }[keyof Scope & string] : never;",
@@ -2515,10 +2527,10 @@ exports[`exports of the package and their declarations 1`] = `
     "export type StepRepositoryWith<Dependencies, Action extends string> = { [Key in RepositoryKeys<Dependencies>]: Action extends ActionsOf<Dependencies[Key]> ? Key : never; }[RepositoryKeys<Dependencies>];",
   ],
   "StepValue": [
-    "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly [key: string]: StepValue; };",
+    "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly expr: StepExpression; } | { readonly [key: string]: StepValue; };",
   ],
   "StepValueCheck": [
-    "export type StepValueCheck<Value, Expected, Scope> = [ Value ] extends [ \`$\${string}\` ] ? CheckReference<Value, Expected, Scope> : [ Value ] extends [ Primitive ] ? [ Value ] extends [ Expected ] ? Value : Expected : [ Value ] extends [ { readonly literal: unknown; } ] ? Value : [ Value ] extends [ readonly unknown[] ] ? { readonly [Index in keyof Value]: StepValueCheck<Value[Index], ElementAt<Expected, Index>, Scope>; } : [ Value ] extends [ object ] ? CheckMapping<Value, Expected, Scope> : Value;",
+    "export type StepValueCheck<Value, Expected, Scope> = [ Value ] extends [ \`$\${string}\` ] ? CheckReference<Value, Expected, Scope> : [ Value ] extends [ Primitive ] ? [ Value ] extends [ Expected ] ? Value : Expected : [ Value ] extends [ { readonly literal: unknown; } ] ? Value : [ Value ] extends [ readonly unknown[] ] ? { readonly [Index in keyof Value]: StepValueCheck<Value[Index], ElementAt<Expected, Index>, Scope>; } : [ Value ] extends [ Computed<infer Expression> ] ? [ keyof Value ] extends [ "expr" ] ? [ ComputedType<Expression, Scope> ] extends [ Expected ] ? { readonly expr: CheckExpression<Expression, Scope>; } : Expected : CheckMapping<Value, Expected, Scope> : [ Value ] extends [ object ] ? CheckMapping<Value, Expected, Scope> : Value;",
   ],
   "StepsInitialScope": [
     "export type StepsInitialScope<Input extends IBlueprintCollection, Context extends IBlueprintCollection | undefined, Dependencies> = { readonly input: BlueprintValue<Input>; readonly env: { readonly [Key in keyof Dependencies as Dependencies[Key] extends AnyEnvironment ? Key : never]: Dependencies[Key] extends AnyEnvironment ? EnvironmentValue<Dependencies[Key]> : never; }; } & (Context extends IBlueprintCollection ? { readonly context: BlueprintValue<Context>; } : unknown);",
@@ -4337,7 +4349,7 @@ exports[`adapters entry (contract) 1`] = `
     "export type StepErrorDescription = string | { readonly core: string; };",
   ],
   "(internal) StepExpression": [
-    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; };",
+    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; } | { readonly concat: Operands; };",
   ],
   "(internal) StepOperand": [
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
@@ -4349,7 +4361,7 @@ exports[`adapters entry (contract) 1`] = `
     "export interface StepRetry { readonly times: number; readonly delay?: number; readonly when: readonly string[]; }",
   ],
   "(internal) StepValue": [
-    "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly [key: string]: StepValue; };",
+    "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly expr: StepExpression; } | { readonly [key: string]: StepValue; };",
   ],
   "(internal) StringConstraints": [
     "export interface StringConstraints { readonly min?: number; readonly max?: number; readonly pattern?: string | RegExp; }",
@@ -5568,7 +5580,7 @@ exports[`experimental entry (not contract) 1`] = `
     "export type StepReference = \`$\${string}\`;",
   ],
   "(internal) StepValue": [
-    "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly [key: string]: StepValue; };",
+    "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly expr: StepExpression; } | { readonly [key: string]: StepValue; };",
   ],
   "(internal) StoredField": [
     "export type StoredField<Field> = Field extends { readonly [Callable]: infer Property; } ? Property : Field;",
@@ -5859,10 +5871,10 @@ exports[`experimental entry (not contract) 1`] = `
     "export type StepCatch = Readonly<Record<string, AnyExceptionClass>>;",
   ],
   "StepExpression": [
-    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; };",
+    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; } | { readonly concat: Operands; };",
   ],
   "StepExpressionOperator": [
-    "export type StepExpressionOperator = "eq" | "ne" | "lt" | "lte" | "gt" | "gte" | "in" | "and" | "or" | "not" | "exists" | "coalesce";",
+    "export type StepExpressionOperator = "eq" | "ne" | "lt" | "lte" | "gt" | "gte" | "in" | "and" | "or" | "not" | "exists" | "coalesce" | "concat";",
   ],
   "StepOperand": [
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
@@ -6447,7 +6459,7 @@ exports[`steps entry (not contract) 1`] = `
     "export type StepCompareKind = "equals" | "notEquals" | "lessThan" | "atMost" | "atLeast" | "greaterThan";",
   ],
   "(internal) StepExpression": [
-    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; };",
+    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; } | { readonly concat: Operands; };",
   ],
   "(internal) StepFindTarget": [
     "export type StepFindTarget<Dependencies> = { [Key in RepositoryKeys<Dependencies>]: \`\${Key}.\${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}\`; }[RepositoryKeys<Dependencies>];",
@@ -6468,7 +6480,7 @@ exports[`steps entry (not contract) 1`] = `
     "export interface StepRetry { readonly times: number; readonly delay?: number; readonly when: readonly string[]; }",
   ],
   "(internal) StepValue": [
-    "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly [key: string]: StepValue; };",
+    "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly expr: StepExpression; } | { readonly [key: string]: StepValue; };",
   ],
   "(internal) StringConstraints": [
     "export interface StringConstraints { readonly min?: number; readonly max?: number; readonly pattern?: string | RegExp; }",
@@ -7417,7 +7429,7 @@ exports[`testing entry (contract) 1`] = `
     "export type StepErrorDescription = string | { readonly core: string; };",
   ],
   "(internal) StepExpression": [
-    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; };",
+    "export type StepExpression = { readonly eq: Pair; } | { readonly ne: Pair; } | { readonly lt: Pair; } | { readonly lte: Pair; } | { readonly gt: Pair; } | { readonly gte: Pair; } | { readonly in: Pair; } | { readonly and: Operands; } | { readonly or: Operands; } | { readonly not: StepOperand; } | { readonly exists: StepOperand; } | { readonly coalesce: Operands; } | { readonly concat: Operands; };",
   ],
   "(internal) StepOperand": [
     "export type StepOperand = StepReference | string | number | boolean | null | readonly StepOperand[] | { readonly literal: StepValue; } | StepExpression;",
@@ -7429,7 +7441,7 @@ exports[`testing entry (contract) 1`] = `
     "export interface StepRetry { readonly times: number; readonly delay?: number; readonly when: readonly string[]; }",
   ],
   "(internal) StepValue": [
-    "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly [key: string]: StepValue; };",
+    "export type StepValue = StepReference | string | number | boolean | null | readonly StepValue[] | { readonly expr: StepExpression; } | { readonly [key: string]: StepValue; };",
   ],
   "(internal) StringConstraints": [
     "export interface StringConstraints { readonly min?: number; readonly max?: number; readonly pattern?: string | RegExp; }",
@@ -8071,7 +8083,7 @@ exports[`afora.json schema 1`] = `
               "anyOf": [
                 {
                   "items": {
-                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
                   },
                   "type": "array",
                 },
@@ -8109,7 +8121,7 @@ exports[`afora.json schema 1`] = `
           "additionalProperties": false,
           "properties": {
             "details": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "ensure": {
               "anyOf": [
@@ -8180,10 +8192,10 @@ exports[`afora.json schema 1`] = `
               ],
             },
             "other": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "value": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "when": {
               "$ref": "#/$defs/StepExpression",
@@ -8200,7 +8212,7 @@ exports[`afora.json schema 1`] = `
           "additionalProperties": false,
           "properties": {
             "details": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "ensure": {
               "$ref": "#/$defs/StepExpression",
@@ -8245,7 +8257,7 @@ exports[`afora.json schema 1`] = `
               "type": "string",
             },
             "values": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "when": {
               "$ref": "#/$defs/StepExpression",
@@ -8277,7 +8289,7 @@ exports[`afora.json schema 1`] = `
               "type": "string",
             },
             "value": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "when": {
               "$ref": "#/$defs/StepExpression",
@@ -8297,7 +8309,7 @@ exports[`afora.json schema 1`] = `
               "anyOf": [
                 {
                   "items": {
-                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
                   },
                   "type": "array",
                 },
@@ -8347,7 +8359,7 @@ exports[`afora.json schema 1`] = `
               "$ref": "#/$defs/StepRetry",
             },
             "value": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "when": {
               "$ref": "#/$defs/StepExpression",
@@ -8377,7 +8389,7 @@ exports[`afora.json schema 1`] = `
               "type": "string",
             },
             "value": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "when": {
               "$ref": "#/$defs/StepExpression",
@@ -8407,7 +8419,7 @@ exports[`afora.json schema 1`] = `
               "$ref": "#/$defs/StepRetry",
             },
             "value": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "when": {
               "$ref": "#/$defs/StepExpression",
@@ -8437,7 +8449,7 @@ exports[`afora.json schema 1`] = `
               "$ref": "#/$defs/StepRetry",
             },
             "value": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "when": {
               "$ref": "#/$defs/StepExpression",
@@ -8464,7 +8476,7 @@ exports[`afora.json schema 1`] = `
               "$ref": "#/$defs/StepCatch",
             },
             "input": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "retry": {
               "$ref": "#/$defs/StepRetry",
@@ -8497,7 +8509,7 @@ exports[`afora.json schema 1`] = `
               "type": "string",
             },
             "input": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "key": {
               "description": "Stores it once per key.",
@@ -8519,7 +8531,7 @@ exports[`afora.json schema 1`] = `
               "anyOf": [
                 {
                   "items": {
-                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+                    "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
                   },
                   "type": "array",
                 },
@@ -8601,7 +8613,7 @@ exports[`afora.json schema 1`] = `
           "additionalProperties": false,
           "properties": {
             "return": {
-              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ "literal": "$5" } escapes a string that starts with $) or a mapping of values. No expressions.",
+              "description": "A value: a "$reference" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ "literal": "$5" } for a string that starts with $), { "expr": <expression> } or a mapping of values.",
             },
             "when": {
               "$ref": "#/$defs/StepExpression",
@@ -8760,6 +8772,11 @@ exports[`afora.json schema 1`] = `
           "type": "array",
         },
         "coalesce": {
+          "items": {},
+          "minItems": 1,
+          "type": "array",
+        },
+        "concat": {
           "items": {},
           "minItems": 1,
           "type": "array",
