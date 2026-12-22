@@ -236,8 +236,10 @@ export const warningsOfComplete = (complete: CompleteSpec): SpecIssue[] =>
 	issuesOnRaw(warningsOf(complete.spec, complete.extended), complete);
 
 /**
- * The warnings of `input`, never throwing. Three rules: `tenant_from_header`,
+ * The warnings of `input`, never throwing. The rules: `tenant_from_header`,
  * an operation whose tenant the client chooses by a header;
+ * `login_without_refresh_token`, a `login` whose `token` has no `refresh`
+ * beside a `refresh` of the same entity;
  * `holds_without_caller`, one whose steps ask for a scope of the caller
  * while its access is absent or public; and
  * `read_then_write_without_transaction`: a use case of steps that checks a

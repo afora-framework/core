@@ -1,0 +1,78 @@
+import { runStep, type Step, type StepFrame } from "./actions";
+
+/** What a step gave, in an object: a promise that resolves with a record would call a `then` of it. */
+export interface StepOutput {
+	readonly result: unknown;
+}
+
+/** What the step that binds a name gave; `undefined` until that step ran. */
+export type Bound = (name: string) => StepOutput | undefined;
+
+/**
+ * Where a step is: its index in the list of the use case, then, for a step of
+ * a nested list, the field that holds the list and its index in it, and so on.
+ */
+export type StepPosition = readonly [number, ...(string | number)[]];
+
+/** One call of a use case made of steps, shared by the lists nested in its steps. */
+export interface StepsCall {
+	/** What a step reads: the entry of the use case and the names bound so far. */
+	readonly frame: StepFrame;
+	/** The names bound so far, with what each step gave. */
+	readonly names: Map<string, StepOutput>;
+	/** What the `return` that ended the use case gave; `undefined` while it goes on. */
+	returned: StepOutput | undefined;
+}
+
+/** A new call; `frameOf` makes what a step reads, from what gives the value bound to a name. */
+export function stepsCallOf(frameOf: (bound: Bound) => StepFrame): StepsCall {
+	const names = new Map<string, StepOutput>();
+	return {
+		frame: frameOf((name) => names.get(name)),
+		names,
+		returned: undefined,
+	};
+}
+
+/**
+ * Runs the step at `position` in `call`: every step of every list goes
+ * through here, once per time it runs, whatever walks the list (the loop of
+ * `runSteps` for the interpreter and for a nested list, a node of
+ * `@esteira/core` for the engine). It gives what the step gave, binds its
+ * `as`, and records the `return` that ends the use case, after which no step
+ * of the call runs, in this list or in the ones around it.
+ *
+ * What belongs to a step as a whole goes here, around `runStep`, and not in
+ * what walks the list: a span per step (outermost, so that it sees a step
+ * that was skipped), then what an error of the step becomes and running it
+ * again. What a kind of step does goes in `runStep`.
+ */
+export async function enterStep(
+	step: Step,
+	position: StepPosition,
+	call: StepsCall,
+): Promise<StepOutput> {
+	if (call.returned) return call.returned;
+	if (Object.hasOwn(step, "return")) {
+		call.returned = { result: call.frame.value(step.return) };
+		return call.returned;
+	}
+	const output = await runStep(step, position[0], call.frame);
+	if (typeof step.as === "string") call.names.set(step.as, output);
+	return output;
+}
+
+/**
+ * Runs `steps` in order, each awaited, until one ends the use case. `within`
+ * is where the list is, for one nested in a step.
+ */
+export async function runSteps(
+	steps: readonly Step[],
+	call: StepsCall,
+	within: StepPosition | readonly [] = [],
+): Promise<void> {
+	for (const [index, step] of steps.entries()) {
+		if (call.returned) return;
+		await enterStep(step, [...within, index] as unknown as StepPosition, call);
+	}
+}
