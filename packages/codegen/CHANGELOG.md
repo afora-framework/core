@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `validateSpec` no longer follows lists of steps below the depth it refuses, so a spec nested far too deep is refused sooner, with `invalid_step`.
 - The standard use cases `emailLinkStart`, `emailLinkSend` and `emailLinkFinish`, and the record plugin `emailLink`, all experimental, are validated (`invalid_generic_option`), generated and extracted back. A `create` or a `register` that takes the key of `verified` from its input is told too (#560).
 - `extract` warns on standard error of an application that stores `TracedDelivery`: a spec gives it as `Delivery` (#490).
 - The field `{ "sequence": { "per" } }` of an entity is validated, generated and extracted back (#353). New issue code: `invalid_sequence`. A provider of the catalog names the factory of the table of the counters in `tables.sequences`. The types `SequenceField` and `SequenceOptionsSpec` are exported.

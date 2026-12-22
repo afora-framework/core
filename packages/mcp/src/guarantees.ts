@@ -349,6 +349,91 @@ function ownerLines(name: string, { options }: Json): string[] {
 		: [];
 }
 
+/** What a standard use case of signing in checks: the email it proves, and the sessions it can end. */
+function signInLines(name: string, { generic, options }: Json): string[] {
+	if (typeof generic !== "string" || !isObject(options)) return [];
+	return [
+		...(typeof options.verified === "string"
+			? [`owner: ${name} needs an email proven in ${options.verified}`]
+			: []),
+		...(typeof options.sessions === "string"
+			? [`session: ${name} keeps each in ${options.sessions}`]
+			: []),
+	];
+}
+
+/** How long a token or a link lives when `expiresIn` is absent, in seconds. */
+const DEFAULT_LIFE = 900;
+
+/** How long what a standard use case issues lives, in seconds, by what it is. */
+function livesOf(name: string, { generic, options }: Json): [string, number][] {
+	const given = isObject(options) ? options : {};
+	const life = (what: string, value: unknown): [string, number][] =>
+		typeof value === "number"
+			? [[`session: ${name} gives ${what}`, value]]
+			: [];
+	if (generic === "emailLinkStart") {
+		return life("a link", given.expiresIn ?? DEFAULT_LIFE);
+	}
+	const { token } = given;
+	if (!["login", "refresh", "emailLinkFinish"].includes(String(generic))) {
+		return [];
+	}
+	if (!isObject(token)) return [];
+	return [
+		...life("a token", token.expiresIn ?? DEFAULT_LIFE),
+		...life(
+			"a refresh token",
+			isObject(token.refresh) ? token.refresh.expiresIn : undefined,
+		),
+	];
+}
+
+/** The kinds of step that take a `catch`. */
+const CATCHING = [
+	"find",
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"call",
+	"run",
+] as const;
+
+/** The steps of one kind in a use case, and what each `catch` of them maps. */
+interface Caught {
+	readonly steps: number;
+	readonly errors: readonly { readonly from: string; readonly to: unknown }[];
+}
+
+/** The steps of a use case that may catch an error, by its name and their kind. */
+function caughtIn(name: string, { implementation }: Json): [string, Caught][] {
+	const all: Json[] = [];
+	const visit = (steps: readonly unknown[]): void => {
+		for (const step of steps) {
+			if (!isObject(step)) continue;
+			all.push(step);
+			for (const [, held] of nestedIn(step)) visit(held);
+		}
+	};
+	const steps = isObject(implementation) ? implementation.steps : [];
+	visit(Array.isArray(steps) ? steps : []);
+	return CATCHING.map((kind) => {
+		const some = all.filter((step) => step[kind] !== undefined);
+		return [
+			`${name} ${kind}s`,
+			{
+				steps: some.length,
+				errors: some.flatMap((step) =>
+					Object.entries(isObject(step.catch) ? step.catch : {}).map(
+						([from, to]) => ({ from, to: isObject(to) ? to.core : to }),
+					),
+				),
+			},
+		];
+	});
+}
+
 /** The use cases of a spec by name, those a command makes in place by `Command.operation`. */
 const useCasesOf = (spec: Json): [string, Json][] => [
 	...objects(spec.useCases),
@@ -443,8 +528,25 @@ function conflictLines(spec: Json): {
 	return { lines, names };
 }
 
+/** What a complete spec guarantees. */
+interface Held {
+	readonly lines: readonly string[];
+	/** What is a guarantee as long as it does not grow. */
+	readonly lives: ReadonlyMap<string, number>;
+	readonly caught: ReadonlyMap<string, Caught>;
+	/** The exceptions that answer a 409. */
+	readonly conflicts: ReadonlySet<string>;
+}
+
+const NOTHING: Held = {
+	lines: [],
+	lives: new Map(),
+	caught: new Map(),
+	conflicts: new Set(),
+};
+
 /** Every guarantee of a complete spec. */
-function linesOf({ spec: own, extended }: CheckedGuarantees): string[] {
+function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 	const spec = withInherited(own, extended);
 	const properties = isObject(spec.properties) ? spec.properties : {};
 	const useCases = useCasesOf(spec);
@@ -453,6 +555,7 @@ function linesOf({ spec: own, extended }: CheckedGuarantees): string[] {
 		...useCases.flatMap(([name, useCase]) => [
 			...accessLines(name, useCase.access),
 			...ownerLines(name, useCase),
+			...signInLines(name, useCase),
 			...(useCase.idempotent === true ? [`idempotent: ${name}`] : []),
 		]),
 		...objects(spec.outputs).flatMap(([name, output]) =>
@@ -482,13 +585,22 @@ function linesOf({ spec: own, extended }: CheckedGuarantees): string[] {
 			),
 		),
 	]);
-	// The same check made twice is two lines.
-	return [
-		...declared,
-		...useCases.flatMap(([name, useCase]) =>
-			stepLines(name, useCase, conflicts.names),
+	return {
+		// The same check made twice is two lines.
+		lines: [
+			...declared,
+			...useCases.flatMap(([name, useCase]) =>
+				stepLines(name, useCase, conflicts.names),
+			),
+		],
+		lives: new Map(
+			useCases.flatMap(([name, useCase]) => livesOf(name, useCase)),
 		),
-	];
+		caught: new Map(
+			useCases.flatMap(([name, useCase]) => caughtIn(name, useCase)),
+		),
+		conflicts: conflicts.names,
+	};
 }
 
 /** The lines of `lines` that `others` does not have, or has fewer times. */
@@ -503,25 +615,60 @@ function beyond(lines: readonly string[], others: readonly string[]): string[] {
 }
 
 /** The lines of a spec that was in the file, which may be anything: none for one nested deeper than the stack, so that it can be replaced. */
-function readable(spec: CheckedGuarantees): string[] {
+function readable(spec: CheckedGuarantees): Held {
 	try {
-		return linesOf(spec);
+		return heldBy(spec);
 	} catch (error) {
-		if (error instanceof RangeError) return [];
+		if (error instanceof RangeError) return NOTHING;
 		throw error;
 	}
 }
+
+/** The lives of `held` that `other` does not have, those it has longer or, with `any`, another. */
+const livesBeyond = (held: Held, other: Held, any: boolean): string[] =>
+	[...held.lives].flatMap(([what, life]) => {
+		const theirs = other.lives.get(what);
+		return (theirs === undefined ? any : any ? theirs !== life : theirs > life)
+			? [`${what} of ${life} s at most`]
+			: [];
+	});
+
+/** The 409s that `after` catches as an exception that is not one, in a step that answered them in `before`. */
+const caughtAway = (before: Held, after: Held): string[] =>
+	[...before.conflicts].flatMap((conflict) =>
+		[...before.caught].flatMap(([steps, old]) => {
+			const now = after.caught.get(steps);
+			if (now === undefined) return [];
+			const away = ({ errors }: Caught, { conflicts }: Held) =>
+				errors.filter(
+					({ from, to }) => from === conflict && !conflicts.has(to as string),
+				).length;
+			const [was, is] = [away(old, before), away(now, after)];
+			// One more step that catches it takes nothing from the others.
+			return is > was && now.steps - is < old.steps - was
+				? [`409: ${steps} with ${conflict} not caught as another status`]
+				: [];
+		}),
+	);
 
 /** What `after` no longer guarantees, and what it does that `before` did not; all of it is added with no `before`. */
 export function guaranteesOf(
 	before: CheckedGuarantees | undefined,
 	after: CheckedGuarantees,
 ): Guarantees {
-	const old = before === undefined ? [] : readable(before);
-	const now = linesOf(after);
+	const old = before === undefined ? NOTHING : readable(before);
+	const now = heldBy(after);
 	return {
-		lost: beyond(old, now),
-		added: beyond(now, old),
+		lost: [
+			...beyond(old.lines, now.lines),
+			...livesBeyond(old, now, false),
+			...caughtAway(old, now),
+		],
+		added: [
+			...beyond(now.lines, old.lines),
+			...livesBeyond(now, old, true),
+			...caughtAway(now, old),
+		],
 	};
 }
 

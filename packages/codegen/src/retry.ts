@@ -1,6 +1,6 @@
 import * as core from "@afora/core";
 import { catalog, genericUseCase } from "./catalog";
-import { listsOf } from "./nested-steps";
+import { listsOf, MAX_LISTS } from "./nested-steps";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./retry-bounds";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -212,7 +212,8 @@ export function checkRetriesInTransactions(
 					if (!isObject(step)) continue;
 					const at = [...within, index];
 					if (wrote && step.retry !== undefined) report(useCase, at);
-					const lists = listsOf(step);
+					// Each list adds three keys to the path at most.
+					const lists = at.length > MAX_LISTS * 3 ? [] : listsOf(step);
 					const from = wrote;
 					for (const [list, nested] of lists) {
 						const after = visit(nested, [...at, ...list], from);

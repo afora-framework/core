@@ -40,25 +40,36 @@ export function withLists(
 	return copy;
 }
 
-/** Every step of `implementation`, those of nested lists right after the one that holds them, with where each is in it; none for one in code. */
+/**
+ * How deep lists of steps are followed. The validator refuses fewer, so no
+ * valid spec has steps below.
+ */
+export const MAX_LISTS = 24;
+
+/**
+ * Every step of `implementation`, those of nested lists right after the one
+ * that holds them, with where each is in it; none for one in code, nor below
+ * `MAX_LISTS` lists, which no valid spec has.
+ */
 export function everyStepOf(
 	implementation: unknown,
 ): { readonly step: Json; readonly path: Path }[] {
 	const visit = (
 		steps: readonly unknown[],
 		within: Path,
+		depth: number,
 	): { step: Json; path: Path }[] =>
 		steps.flatMap((step, index) => {
 			if (!isObject(step)) return [];
 			const path = [...within, index];
 			return [
 				{ step, path },
-				...listsOf(step).flatMap(([list, nested]) =>
-					visit(nested, [...path, ...list]),
+				...(depth >= MAX_LISTS ? [] : listsOf(step)).flatMap(([list, nested]) =>
+					visit(nested, [...path, ...list], depth + 1),
 				),
 			];
 		});
 	return isObject(implementation) && Array.isArray(implementation.steps)
-		? visit(implementation.steps, ["steps"])
+		? visit(implementation.steps, ["steps"], 0)
 		: [];
 }
