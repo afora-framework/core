@@ -6,6 +6,6 @@
 		"@esteira/core": "^1.0.1",
 		"ts5": "npm:typescript@5",
 		"ts55": "npm:typescript@5.5.4",
-		"typebox": "^1.4.7"
+		"typebox": "^1.4.9"
 	}
 }

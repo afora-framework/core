@@ -108,7 +108,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type CheckArgs<Args, Parameters extends readonly unknown[], Scope> = [ Args ] extends [ \`$\${string}\` ] ? CheckReference<Args, readonly unknown[], Scope> : { readonly [Index in keyof Args]: StepValueCheck<Args[Index], ParameterAt<Parameters, Index>, Scope>; };",
   ],
   "(internal) CheckKeys": [
-    "type CheckKeys<Value, Expected, Scope> = Value extends unknown ? { readonly [Key in keyof Value as Key extends KnownKeys<Expected> ? Key : never]: StepValueCheck<Value[Key], ExpectedAt<Expected, Key>, Scope>; } : never;",
+    "type CheckKeys<Value, Expected, Scope> = Value extends unknown ? [ keyof Value & KnownKeys<Expected> ] extends [ never ] ? { readonly [Key in keyof Value]: never; } : { readonly [Key in keyof Value as Key extends KnownKeys<Expected> ? Key : never]: StepValueCheck<Value[Key], ExpectedAt<Expected, Key>, Scope>; } : never;",
   ],
   "(internal) CheckMapping": [
     "type CheckMapping<Value, Expected, Scope> = unknown extends Expected ? { readonly [Key in keyof Value]: StepValueCheck<Value[Key], unknown, Scope>; } : [ Exclude<RequiredKeys<Expected>, keyof Value> ] extends [ never ] ? CheckKeys<Value, Expected, Scope> : CheckKeys<Value, Expected, Scope> & { readonly [Key in Exclude<RequiredKeys<Expected>, keyof Value>]: ExpectedAt<Expected, Key>; };",
