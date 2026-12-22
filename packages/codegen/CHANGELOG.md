@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A record and an entity take `derive`: validated (`unknown_field`, `invalid_derive`), generated and extracted back. The generated client may leave a derived key out of what it sends (#416).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

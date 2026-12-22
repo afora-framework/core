@@ -21,6 +21,7 @@ import { describedJobs, jobDependencyOf } from "./jobs";
 import type { Field, VariantTarget } from "./model";
 import { withLists } from "./nested-steps";
 import { canonicalField, compactSpec } from "./normalize";
+import { describedDerive } from "./record-derive";
 import { describedSchedules } from "./schedules";
 import {
 	DEFAULT_OUTPUT_DIR,
@@ -589,7 +590,10 @@ export function extractSpec(
 			extraction.propertyDeclaration(name, property),
 		]),
 	);
-	const record = ([, value]: [string, (typeof description.records)[string]]) =>
+	const record = ([name, value]: [
+		string,
+		(typeof description.records)[string],
+	]) =>
 		[
 			value,
 			{
@@ -603,6 +607,13 @@ export function extractSpec(
 				...(value.options.change.length > 0
 					? { change: [...value.options.change] }
 					: {}),
+				...describedDerive(
+					value.derive,
+					(key) =>
+						new ExtractionError(
+							`"${name}" derives "${key}" with a function, which a spec cannot hold, so it is not portable. Derive it from a key ("derive: { ${key}: "other" }"), or keep this ${Object.hasOwn(description.entities, name) ? "entity" : "record"} in TypeScript.`,
+						),
+				),
 				...(value.plugins.length > 0
 					? { plugins: value.plugins.map((plugin) => plugin.name) }
 					: {}),
@@ -624,7 +635,7 @@ export function extractSpec(
 	const records = entries(description.records, (value, name) => {
 		const mapped = options.imports?.[`records.${name}`];
 		return {
-			...(record(["", value])[1] as Record<string, unknown>),
+			...(record([name, value])[1] as Record<string, unknown>),
 			...(value.implementation === "class" && mapped !== undefined
 				? {
 						implementation: {
@@ -639,7 +650,7 @@ export function extractSpec(
 		};
 	});
 	const entities = entries(description.entities, (value, name) => ({
-		...(record(["", value])[1] as Record<string, unknown>),
+		...(record([name, value])[1] as Record<string, unknown>),
 		...idSpecOf(app.entities[name], name),
 		...(value.versioned === true ? { versioned: true } : {}),
 		...(value.expires === undefined

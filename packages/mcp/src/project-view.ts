@@ -6,6 +6,7 @@ import {
 	type UseCaseIds,
 	useCaseIdsOf,
 } from "@afora/codegen";
+import { deriveViewOf } from "./derive-view";
 import { sequencesViewOf } from "./sequence-view";
 
 type Json = Record<string, unknown>;
@@ -131,6 +132,8 @@ export interface ProjectView {
 		readonly fields: readonly string[];
 		/** The numbers `create` assigns, by key, with the key each is counted by (`null` for none). */
 		readonly sequences?: Readonly<Record<string, string | null>>;
+		/** The keys filled when a new entity leaves them out, with the key each is copied from (`null` for a function). */
+		readonly derive?: Readonly<Record<string, string | null>>;
 		readonly plugins: readonly string[];
 		/** How its id is made (`entities.<Name>.id`), and its type on the wire. */
 		readonly id: EntityIdView;
@@ -496,6 +499,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 			name,
 			fields: Object.keys(isObject(entity.fields) ? entity.fields : {}),
 			...sequencesViewOf(entity.fields),
+			...deriveViewOf(entity.derive),
 			plugins: (Array.isArray(entity.plugins) ? entity.plugins : []).map(
 				(plugin) =>
 					typeof plugin === "string"
@@ -871,6 +875,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 			plugins: value.plugins,
 			id: describedStrategyOf(value),
 			versioned: value.versioned,
+			derive: value.derive,
 		};
 	}
 	const repositories: Record<string, Json> = {};
@@ -967,6 +972,11 @@ export function projectDifferences(
 		file.entities,
 	)) {
 		if (!inApp || !inFile) continue;
+		if (canonical(inApp.derive) !== canonical(inFile.derive)) {
+			differences.push(
+				`The entity "${inApp.name}" derives ${shown(inApp.derive)} in the application and ${shown(inFile.derive)} in afora.json.`,
+			);
+		}
 		if (inApp.id.strategy !== inFile.id.strategy) {
 			differences.push(
 				`The entity "${inApp.name}" makes its id with ${inApp.id.strategy} (${inApp.id.wire} on the wire) in the application and with ${inFile.id.strategy} (${inFile.id.wire}) in afora.json.`,

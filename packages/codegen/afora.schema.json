@@ -879,6 +879,16 @@
 							},
 							"description": "Keys that get a change.<key>(value) method."
 						},
+						"derive": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"description": "Keys filled when a new value leaves them out, each copied from another key or a path inside an object: { \"slug\": \"title\", \"city\": \"address.city\" }."
+						},
 						"plugins": {
 							"type": "array",
 							"items": {
@@ -1341,6 +1351,16 @@
 								"type": "string"
 							},
 							"description": "Keys that get a change.<key>(value) method."
+						},
+						"derive": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"description": "Keys filled when a new value leaves them out, each copied from another key or a path inside an object: { \"slug\": \"title\", \"city\": \"address.city\" }."
 						},
 						"plugins": {
 							"type": "array",

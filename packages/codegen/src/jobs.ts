@@ -195,7 +195,7 @@ export function fieldsOfRef(
 }
 
 /** The path of the first sensitive value `fields` hold, at any depth. */
-function sensitivePathIn(
+export function sensitivePathIn(
 	fields: Readonly<Record<string, Field>>,
 	scope: Scope,
 	seen: ReadonlySet<string> = new Set(),

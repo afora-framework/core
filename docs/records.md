@@ -90,6 +90,49 @@ A `sensitive` key is masked as `********` by `toJSON` at any depth, so a respons
 ```
 <!-- /card -->
 
+## Derived keys
+
+A key whose value usually follows another one, such as the slug of a title, is named in `derive`. When a new record is given no value for it, the record fills it:
+
+```ts
+import { blueprintOf, recordOf } from "@afora/core";
+
+class Page extends recordOf(
+	blueprintOf((ctx) => ({
+		title: ctx.text,
+		slug: ctx.slug,
+		path: ctx.text,
+		address: blueprintOf((ctx) => ({ city: ctx.text })),
+		city: ctx.slug,
+		label: ctx.text,
+	})),
+	{
+		derive: {
+			slug: "title", // copied from another key
+			path: "slug", // which may be a derived one
+			city: "address.city", // or be inside an object
+			label: (value) => `${value.city}: ${value.title}`, // or made by a function
+		},
+	},
+) {}
+
+const page = new Page({ title: "Olá Mundo", address: { city: "São Paulo" } });
+page.slug; // "ola-mundo"
+page.path; // "ola-mundo"
+page.label; // "sao-paulo: Olá Mundo"
+
+new Page({ title: "Olá Mundo", slug: "custom", address: { city: "Rio" } }).slug; // "custom"
+```
+
+- **Only an absent key is filled**, by the constructor, `safeParse` and `~standard.validate`, at any depth: a record inside another, or in a list, fills its own keys. A given value wins, and `null` is a given value. The key is optional in the type of the input, in the input of the standard [`create`](std-use-cases.md#options) and in the OpenAPI schema of an input.
+- **The value goes through its own field.** What is copied is the value of the source once it is handled, and the target handles it again, so a `Slug` is slugified. A value the target rejects is an issue at the derived key, beside every other issue. When the source is invalid or missing, only the source has an issue.
+- **The order of the keys does not matter for a copy.** Copies run in the order they depend on each other. Functions run after them, in the order of the blueprint, only when every other value is valid. A function gets a frozen object of the keys handled so far, without the identity of an entity. What it throws is an issue at its key.
+- **It happens once.** Changing the source later does not fill the key again, and what a repository reads is never derived: a stored row without the key fails as it does without `derive`. To give the key to rows already stored, use an [upgrade](schema-evolution.md).
+- **Checked at declaration.** A key the record does not have throws `UndeclaredRecordProperty`. A key derived from itself, a cycle, a path through a list or a variant, and a key that the entity or its repository makes (`id`, `createdAt`, `version`, a sequence...) throw `InvalidRecordDeclaration`.
+- **A sensitive value stays masked.** Copying a sensitive key, or an object that holds one, into a key that is not `sensitive` throws `InvalidRecordDeclaration`: list the derived key in `sensitive` too. What a function reads is not checked, so mind what it returns.
+
+A copy is data, so it can be written in an [`afora.json`](afora-json.md#derived-keys) and `app.describe()` shows it. A function is code: `describe()` shows it as `{ kind: "opaque" }`, and extracting a spec from the application says that the record is not portable.
+
 ## The blueprint of toJSON
 
 `recordJsonOf(Record)` is the blueprint of what `toJSON` of a record gives, an entity's identity (`id`, `createdAt`, `updatedAt`, `deletedAt`, and `version` or `expiresAt` when it has them) included, so the JSON a use case sends is described without a second declaration:

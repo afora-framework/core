@@ -9,6 +9,7 @@ import { canonicalIdempotency } from "./idempotency";
 import { canonicalJobs } from "./jobs";
 import { type Field, parseField } from "./model";
 import { everyStepOf, withLists } from "./nested-steps";
+import { canonicalDerive } from "./record-derive";
 import { canonicalSchedules } from "./schedules";
 import { type Scope, scopeOf } from "./scope";
 import { canonicalSequence } from "./sequence";
@@ -245,6 +246,7 @@ function canonicalRecord(
 		...(sensitive ? { sensitive } : {}),
 		...(unique ? { unique } : {}),
 		...(change ? { change } : {}),
+		...canonicalDerive(value),
 		...(plugins ? { plugins } : {}),
 		...(Object.keys(events).length > 0 ? { events } : {}),
 		...(entity &&

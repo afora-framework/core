@@ -3,6 +3,7 @@ import { Type } from "typebox";
 import { stdProperty } from "../catalog";
 import { fieldsOfDecl } from "../graph";
 import type { Field } from "../model";
+import { canonicalDerive } from "../record-derive";
 import type { Decl, Scope } from "../scope";
 import type { Step } from "./runtime";
 
@@ -93,6 +94,7 @@ export class DeclarationBuilder {
 						options[key] = [...(spec[key] as string[])];
 					}
 				}
+				options.derive = canonicalDerive(spec).derive;
 				const plugins = spec.plugins;
 				if (Array.isArray(plugins) && plugins.length > 0) {
 					options.plugins = (ctx: Record<string, unknown>) =>
