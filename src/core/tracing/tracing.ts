@@ -147,9 +147,22 @@ export function endSpan(span: ITraceSpan | undefined): void {
 	}
 }
 
+/** The first exception of `error` that is not an unexpected one, else where it started. */
+function raisedIn(error: Exception): Exception {
+	const { origin } = error;
+	if (origin.name !== UNEXPECTED_ERROR) return origin;
+	let raised = origin;
+	for (let one: unknown = error; one instanceof Exception; one = one.cause) {
+		if (one.name !== UNEXPECTED_ERROR) raised = one;
+	}
+	return raised;
+}
+
 /**
  * Ends a span that failed, with the layer and name of the exception where it
  * was first raised (`layer` and `UnexpectedError` for anything else thrown).
+ * A declared exception thrown over an unexpected one, as the `catch` of a step
+ * does, counts as where it was raised.
  * Never its message, details or cause: they can hold values.
  */
 export function failSpan(
@@ -158,7 +171,7 @@ export function failSpan(
 	layer: ExceptionLayers,
 ): void {
 	if (span === undefined) return;
-	const origin = error instanceof Exception ? error.origin : undefined;
+	const origin = error instanceof Exception ? raisedIn(error) : undefined;
 	const name = origin?.name ?? UNEXPECTED_ERROR;
 	try {
 		span.end("error", {

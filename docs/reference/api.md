@@ -1294,8 +1294,9 @@ A span afora started; it ends it once, with the attributes of the outcome.
 
 *interface* · tier: stable · `import type { ITracer } from "@afora/core"`
 
-What traces an application: a span per command operation, use case and
-repository call made through a use case. `@afora/otel` adapts an
+What traces an application: a span per output operation, command operation,
+use case, step of one made of steps, repository or service call made through
+a use case, and event handler. `@afora/otel` adapts an
 OpenTelemetry `Tracer` to it; `memoryTracer()` keeps the spans for tests.
 
 ### IUseCaseCatalog
