@@ -1,9 +1,8 @@
 import { type TSchema, Type } from "typebox";
 import { recordPropertyLineage } from "../property/lineage";
-import { derivePropertyOf } from "../property/refine";
+import { derivePropertyOf, retypePropertyOf } from "../property/refine";
 import type { OptionalProperty } from "../property/types/optional-property.type";
 import type { AnyPropertyConstructor } from "../property/types/property-collection.type";
-import type { IPropertyType } from "../property/types/property-type.interface";
 import { rawTypeOf, schemaOf } from "../schema/schema";
 import { withStandard } from "../standard/standard";
 import { Kind } from "../symbols/kind";
@@ -125,11 +124,10 @@ export function optionalOf(given: BlueprintField): unknown {
 		base.name,
 		Type.Optional(rawTypeOf(base.schema)),
 	);
-	const type: IPropertyType<TSchema> = {
-		...base,
+	const type = retypePropertyOf<TSchema>(base, {
 		schema: new SchemaConstructor(),
 		optional: true,
-	};
+	});
 
 	const Optional = derivePropertyOf(Property, type);
 	recordPropertyLineage(Optional, { kind: "optional", base: Property });

@@ -606,13 +606,15 @@ A _value_ is a reference, a literal or a mapping:
 | `"$input.email"`                  | the parsed input; a path of identifiers and indices follows the root (`$saved.tags.0`); a missing segment is `undefined` |
 | `"$context.userId"`               | the parsed context (only if the use case declares one)                                                                   |
 | `"$env.mail.FROM"`                | a variable of an environment dependency                                                                                  |
+| `"$now"`                          | the time of the call, one ISO text in UTC for all its steps (experimental)                                               |
 | `"$name"`                         | the result of an earlier step bound with `as`                                                                            |
 | `"text"`, `1`, `true`, `null`     | a JSON literal; write `{ literal: "$5" }` for a string that starts with `$`                                              |
 | `{ user: "$saved" }`, `["$a", 2]` | a mapping, resolved recursively                                                                                          |
+| `{ expr: { not: "$paid" } }`      | a value [computed from others](#computed-values) (experimental)                                                          |
 
 The `args` of `find`, `invoke` and `run` are a list of values or one reference to a list, which is spread (`args: "$input.tags"` calls `tag(...tags)`); a reference that does not resolve to a list throws `InvalidUseCaseStep` while the steps run.
 
-A value has no operators or interpolation: anything computed goes through `run`. Only `ensure` and `when` take an [expression](#expressions). The names `input`, `context`, `env` and `literal` are reserved.
+A value has no arithmetic and no text functions: those go through `run`. The [expressions](#expressions) of `ensure` and `when` are conditions, and a value takes one inside `expr` only. The names `input`, `context`, `env`, `now` and `literal` are reserved.
 
 **The args of `run` are not checked at run time unless it declares `params`.** `fn` is any function, so without `params` it gets the resolved values as they are, whatever its parameters say (only [`strictSteps`](#strict-steps) checks them, at compile time, and only in TypeScript). `params` is a blueprint whose keys match the `args` by position: the args are parsed before `fn` is called, `fn` gets the values as the keys handled them (an `email` trimmed and lowercased), and a rejected arg throws `InvalidUseCaseStep` with `code: "invalid_args"`, the key in the message and the issues in `details.issues`; `fn` does not run. The number of args must equal the number of keys (checked at declaration for a list, while the steps run for a reference). Declare it whenever `fn` relies on what it gets. In an `afora.json` it is required: a `run` with `args` and no `params` is the error `run_without_params` of `afora-codegen check`, of `generate` and of the [MCP server](../packages/mcp/README.md)'s validation, since no compile step there knows the parameters of `fn` (a `run` without `args` needs none). In TypeScript `useCaseOf` does not require it: with [`strictSteps`](#strict-steps) the parameters of `fn` are checked at compile time, and that is the check for hand-written code; `params` adds the check at run time on top. A use case written without `params` is still extracted by `extractSpec`, but the spec it gives fails validation until `params` is declared:
 
@@ -705,6 +707,7 @@ Experimental. An expression is a condition or a value computed from others, writ
 | `not`                        | one operand              | whether it is not `true`                                                                     |
 | `exists`                     | one operand              | whether it is neither `undefined` nor `null`                                                 |
 | `coalesce`                   | a list of operands       | the first that is neither `undefined` nor `null`, else the last                              |
+| `concat`                     | a list of operands       | the texts and numbers joined in one text; `undefined` when one is anything else              |
 
 An operand is a reference, a literal, a list of operands, or another expression. An object that is data goes in `{ literal: ... }`, as a string that starts with `$` does.
 
@@ -716,6 +719,26 @@ An operand is a reference, a literal, a list of operands, or another expression.
 - **Bounds.** An expression nests at most 16 levels and has at most 256 nodes, and `eq` compares values down to 64 levels: two that differ only further down are not equal.
 
 An invalid tree, or a reference to what is not in scope, throws `InvalidUseCaseStep` at declaration, with the JSON Pointer from the step in `details.pointer` (`/ensure/and/0/eq/1`). What each operator means is also written as data that another implementation can check itself against ([Conformance](conformance.md#expressions-of-steps)).
+
+### Computed values
+
+Experimental. Where a step takes a value, `{ expr: <expression> }` is what the [expression](#expressions) gives: a default, an id made of others, a boolean. `$now` is the time of the call.
+
+<!-- docs:code skip: some steps of a steps array, shown alone -->
+```ts
+{
+	find: "members.findById",
+	args: [{ expr: { concat: ["$context.workspaceId", ":", "$context.userId"] } }],
+	as: "member",
+},
+{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } },
+{ change: "$task", key: "movedAt", value: "$now" },
+```
+
+- **`$now` is one text for the whole call,** such as `"2026-12-22T10:00:00.000Z"`, also in the steps of an `each`. It is read when the steps start, from the clock of the application or of `withRuntime`, so `manualClock` sets it in a test. A use case that a `call` runs has its own.
+- **`concat` never gives a text with a missing part.** When an operand is not a text or a finite number, the whole is `undefined`. A number is written as in JSON.
+- **Only `{ expr }` is computed.** An object that has other keys, or whose `expr` is a reference, a list or a `{ literal }`, is a mapping. `{ literal: { expr: ... } }` is data as it is.
+- **A reference stays a reference** where a step asks for one: `change`, `invoke`, `each`, `cases`, `collect`, and `args` given as a whole.
 
 #### Conditions and cases
 
@@ -860,7 +883,7 @@ class StrictRegister extends useCaseOf({
 - `invoke.method` must be a public method of the record, and `change.key` one of its change keys;
 - the `return` must fit what the response blueprint takes, keys included (a missing key, a value of another type, or a result that may be `undefined` is an error);
 - the values of `ensure` and `details` are checked as references only, but for the `value` of `holds`, which must be a text;
-- the operands of an expression are checked as references, and those of `lt`, `lte`, `gt` and `gte` must be numbers or texts, absent ones included. `ensure: { exists: "$found" }` removes `undefined` from the name as `ensure: "exists"` does, and so does an `exists` in an `and`;
+- the operands of an expression are checked as references, and those of `lt`, `lte`, `gt` and `gte` must be numbers or texts, absent ones included, as those of `concat`. The value of an `{ expr }` must fit where it is: a `concat` with a part that may be absent is `string | undefined`. `ensure: { exists: "$found" }` removes `undefined` from the name as `ensure: "exists"` does, and so does an `exists` in an `and`;
 - the result of a step with `when` may be `undefined` for the steps after. What its condition says `exists` is there for the step itself, what chose `present` is there in that list, and after `{ when: { not: { exists: "$found" } }, return }` the name is there for good. A list of `cases` is checked as the steps are.
 - `each` must reference a list, which types the `item`; its `as` is the list of what `collect` references, without `undefined`.
 
@@ -881,13 +904,13 @@ So write hand-written steps with `strictSteps: true`. The code generated from `a
 
 Steps are for a rule that is a sequence: read, check, build, change, store, call and return, in order. Each step names declared things (a repository action, a record class, an exception, a dependency) and values that are references or literals, so the whole rule is data that a spec, a reviewer or an agent can govern: `useCaseOf` and the `afora.json` validator check every name and path, `describe()` reports the rule, and [`afora.json`](afora-json.md) generates it and extracts it back unchanged.
 
-The vocabulary is the table above. A step can be skipped, end the use case early or choose between lists ([Conditions and cases](#conditions-and-cases), experimental), and a list of steps can run per item of a list ([A step per item](#a-step-per-item), experimental). There is no other loop (`while`). The [expressions](#expressions) of `when` and `ensure` are conditions, as data; the values of the steps take none, and there is no interpolation. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
+The vocabulary is the table above. A step can be skipped, end the use case early or choose between lists ([Conditions and cases](#conditions-and-cases), experimental), and a list of steps can run per item of a list ([A step per item](#a-step-per-item), experimental). There is no other loop (`while`). The [expressions](#expressions) of `when` and `ensure` are conditions, as data, and a [computed value](#computed-values) is a default, a joined text or a boolean: there is no arithmetic. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
 
 A step that calls something can translate its errors and run again ([Errors and retries](#errors-and-retries), experimental). The experimental forms are outside that compatibility until they are promoted ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). Their meaning (scope, order of evaluation, errors) comes from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
 
 What does not fit leaves the steps in one of two ways, and neither changes the declaration:
 
-- **A value computed from others** (a hash, a total, a slug): keep the steps and add a `run` step with a function. The function is code; the flow stays data.
+- **A value computed from others by more than an [expression](#computed-values)** (a hash, a total, a slug): keep the steps and add a `run` step with a function. The function is code; the flow stays data.
 - **A rule that branches at every turn, runs items at the same time, or reads better as code**: implement the use case in code. In TypeScript, the class drops `steps` and overrides `execute`. In `afora.json`, `implementation` becomes `{ "import": "../handlers/reserve#Reserve" }`: the generator writes `export abstract class ReserveBase extends useCaseOf({...}) {}` with the same declaration (in `reserve.use-case.ts`), and the hand-written `Reserve` extends it and implements `execute`. The input, response, context, dependencies, errors, route and access stay declared, so the response is still validated, the errors are still listed, and every use case that depends on it stays as it is, a steps use case that `call`s it included. [When steps are not enough](afora-json.md#when-steps-are-not-enough) shows the move, before and after.
 
 Bending a rule into steps with flags and `ensure` tricks to avoid code is not the intent: a use case implemented in code is the supported way out, not a failure of the spec.

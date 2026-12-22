@@ -3470,7 +3470,7 @@
 								{
 									"type": "array",
 									"items": {
-										"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+										"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 									}
 								},
 								{
@@ -3550,10 +3550,10 @@
 							"description": "What to check; throws `error` when it fails. `equals`/`notEquals` compare `value` with `other` structurally; `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare two finite numbers or two Dates, and any other operand throws InvalidUseCaseStep (invalid_comparison). `holds`: the caller has the scope `value`, in the tenant of `access.tenant` or everywhere. The comparing kinds require `other`; the others refuse it."
 						},
 						"value": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"other": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"error": {
 							"anyOf": [
@@ -3573,7 +3573,7 @@
 							]
 						},
 						"details": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"when": {
 							"$ref": "#/$defs/StepExpression"
@@ -3606,7 +3606,7 @@
 							]
 						},
 						"details": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"when": {
 							"$ref": "#/$defs/StepExpression"
@@ -3623,7 +3623,7 @@
 							"description": "A declared record or entity."
 						},
 						"values": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"as": {
 							"type": "string"
@@ -3646,7 +3646,7 @@
 							"type": "string"
 						},
 						"value": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"ifPresent": {
 							"type": "boolean",
@@ -3687,7 +3687,7 @@
 							"description": "A $reference to a record."
 						},
 						"from": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"keys": {
 							"type": "array",
@@ -3739,7 +3739,7 @@
 								{
 									"type": "array",
 									"items": {
-										"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+										"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 									}
 								},
 								{
@@ -3768,7 +3768,7 @@
 							"description": "A repository dependency."
 						},
 						"value": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"as": {
 							"type": "string",
@@ -3795,7 +3795,7 @@
 							"description": "A repository dependency."
 						},
 						"value": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"as": {
 							"type": "string",
@@ -3822,7 +3822,7 @@
 							"description": "A repository dependency."
 						},
 						"value": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"as": {
 							"type": "string",
@@ -3849,7 +3849,7 @@
 							"description": "A repository dependency with soft deletion."
 						},
 						"value": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"as": {
 							"type": "string",
@@ -3876,7 +3876,7 @@
 							"description": "A use case dependency."
 						},
 						"input": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"as": {
 							"type": "string",
@@ -3903,7 +3903,7 @@
 							"description": "A key of jobs."
 						},
 						"input": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"delay": {
 							"description": "{ \"minutes\": 5 }. Not with at."
@@ -3949,7 +3949,7 @@
 								{
 									"type": "array",
 									"items": {
-										"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+										"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 									}
 								},
 								{
@@ -4007,7 +4007,7 @@
 					"required": ["return"],
 					"properties": {
 						"return": {
-							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $name.path), a JSON literal ({ \"literal\": \"$5\" } escapes a string that starts with $) or a mapping of values. No expressions."
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
 						},
 						"when": {
 							"$ref": "#/$defs/StepExpression"
@@ -4174,6 +4174,11 @@
 				"not": {},
 				"exists": {},
 				"coalesce": {
+					"type": "array",
+					"items": {},
+					"minItems": 1
+				},
+				"concat": {
 					"type": "array",
 					"items": {},
 					"minItems": 1

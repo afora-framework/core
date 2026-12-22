@@ -11,12 +11,13 @@ import type {
 } from "../../use-case";
 import type { StepExpression } from "./expression.interface";
 
-/** A reference to a value: `$input.email`, `$context.userId`, `$env.mail`, `$saved.tags.0`. */
+/** A reference to a value: `$input.email`, `$context.userId`, `$env.mail`, `$now`, `$saved.tags.0`. */
 export type StepReference = `$${string}`;
 
 /**
  * A value of a step: a reference, a JSON literal (`{ literal: x }` for a
- * string that starts with `$`) or a mapping of values. Checked at execution.
+ * string that starts with `$`), a mapping of values, or one computed from
+ * others (`{ expr: <expression> }`, experimental). Checked at execution.
  */
 export type StepValue =
 	| StepReference
@@ -25,6 +26,7 @@ export type StepValue =
 	| boolean
 	| null
 	| readonly StepValue[]
+	| { readonly expr: StepExpression }
 	| { readonly [key: string]: StepValue };
 
 /**
