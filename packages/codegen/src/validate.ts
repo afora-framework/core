@@ -2,7 +2,6 @@ import {
 	catalog,
 	identityKeysOf,
 	KEYLESS_REPOSITORY_ACTIONS,
-	numericPluginChangeKeys,
 	recordPlugin,
 } from "./catalog";
 import { checkCommand } from "./command";
@@ -22,6 +21,7 @@ import {
 	rootOf,
 } from "./graph";
 import { checkIdempotency } from "./idempotency";
+import { numericChangeKeysOf } from "./increment";
 import { checkJobs } from "./jobs";
 import {
 	checkEnum,
@@ -564,30 +564,6 @@ function keysOf(decl: Decl): string[] {
 }
 
 /** The unique keys of an entity: `id`, `unique`, unique properties and unique keys of plugins. */
-/** The keys of the `change` list of `decl` that hold a number (not a list), which `increment` takes. */
-function numericChangeKeysOf(decl: Decl, scope: Scope): string[] {
-	const fields = fieldsOfDecl(decl) ?? {};
-	const change = Array.isArray(decl.spec.change) ? decl.spec.change : [];
-	const own = change.filter((key): key is string => {
-		if (typeof key !== "string") return false;
-		const field = fields[key];
-		if (field?.kind !== "type" || field.list) return false;
-		const root = rootOf(field.type, scope);
-		return (
-			root?.kind === "std" &&
-			(root.info.schemaType === "number" || root.info.schemaType === "integer")
-		);
-	});
-	// A plugin's numeric change keys count too (the `generation` of `session`).
-	const plugins = Array.isArray(decl.spec.plugins) ? decl.spec.plugins : [];
-	return [
-		...own,
-		...plugins.flatMap((name) =>
-			typeof name === "string" ? numericPluginChangeKeys(name) : [],
-		),
-	];
-}
-
 function uniqueKeysOf(decl: Decl, scope: Scope): Set<string> {
 	const unique = new Set<string>(["id"]);
 	if (Array.isArray(decl.spec.unique)) {

@@ -3868,6 +3868,44 @@
 				},
 				{
 					"type": "object",
+					"required": ["increment", "id", "by"],
+					"properties": {
+						"increment": {
+							"type": "string",
+							"description": "Experimental: adds to a stored entity in one atomic write. A repository dependency."
+						},
+						"id": {
+							"description": "The id, or the entity."
+						},
+						"by": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"minProperties": 1,
+							"description": "Number key of the entity's change -> a number or a $reference."
+						},
+						"create": {
+							"description": "The values to create it with when the id holds none."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
 					"required": ["call", "input"],
 					"properties": {
 						"call": {
