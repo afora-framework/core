@@ -880,7 +880,7 @@ The call is the one a hand-written `execute` makes: the factory of the service g
 - **What is checked.** The declaration checks that the service is a dependency and that the method has a name a service may give (not `constructor`, nor another member of every object). A value has no list of methods to read, so one it lacks is `InvalidUseCaseStep` when the step runs (`invalid_target`). In TypeScript the name of the method is checked, and with [`strictSteps`](#strict-steps) its `args`, how many there are, and what `as` holds.
 - **A service that is a function** has no method to name: call it from a [`run`](#steps) step.
 
-**What a service did is not rolled back.** A file stored or a message sent stays when the command fails after it, and a `try` does not undo it either. Such a command holds a connection from its first query to its end, a slow service included, so call a service before the first query where the rule allows it, or in a [job](jobs.md) that an `enqueue` stores with the rest and that runs after the commit.
+**What a service did is not rolled back.** A file stored or a message sent stays when the command fails after it, and a `try` does not undo it either. When the command has one connection for all its writes, it is held from the first query to the end, a slow service included, so call a service before the first query where the rule allows it, or in a [job](jobs.md) that an `enqueue` stores with the rest and that runs after the commit.
 
 #### Steps after an error
 
