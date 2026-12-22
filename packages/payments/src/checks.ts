@@ -16,25 +16,49 @@ export function hasControlCharacter(value: string): boolean {
 	return false;
 }
 
-/** Whether `value` is an absolute `https:` URL, or an `http:` one of `localhost`, with no username or password. */
-export function isReturnUrl(value: unknown): value is string {
-	// The parser forgives spaces and missing slashes: what is given must have none of it.
+/**
+ * `value` parsed, or `undefined` for one that hides where it goes: a username
+ * or password, a backslash, a control character, or `http:` and `https:`
+ * without their two slashes, all of which the parser forgives.
+ */
+function plainUrlOf(value: unknown): URL | undefined {
 	if (
 		typeof value !== "string" ||
-		!/^https?:\/\/[^\s\\]+$/i.test(value) ||
-		hasControlCharacter(value)
+		value.includes("\\") ||
+		hasControlCharacter(value) ||
+		(/^\s*https?:/i.test(value) && !/^https?:\/\/[^\s/]\S*$/i.test(value))
 	) {
-		return false;
+		return undefined;
 	}
 	try {
 		const url = new URL(value);
-		if (url.username !== "" || url.password !== "") return false;
-		return url.protocol === "https:" || url.hostname === "localhost";
+		return url.username === "" && url.password === "" ? url : undefined;
 	} catch {
-		return false;
+		return undefined;
 	}
+}
+
+const LOOPBACK: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
+
+/** Whether `value` is an absolute `https:` URL, or an `http:` one of this machine, that hides nothing. */
+export function isReturnUrl(value: unknown): value is string {
+	const url = plainUrlOf(value);
+	return (
+		url?.protocol === "https:" ||
+		(url?.protocol === "http:" && LOOPBACK.includes(url.hostname))
+	);
 }
 
 /** What {@link isReturnUrl} asks, to say in a refusal. */
 export const RETURN_URL_RULE =
-	"an absolute https: URL (http://localhost is allowed) with no username or password";
+	"an absolute https: URL (http: is allowed for localhost, 127.0.0.1 and [::1]) with no username or password";
+
+/** Whether `value` is a URL a card charge may return to, the scheme of an app included. */
+export function isCardReturnUrl(value: unknown): value is string {
+	const url = plainUrlOf(value);
+	return (
+		url !== undefined &&
+		url.protocol !== "javascript:" &&
+		url.protocol !== "data:"
+	);
+}

@@ -1,6 +1,6 @@
 import { type AnyParsable, blueprintOf, propertyOf } from "@afora/core";
 import { Type } from "typebox";
-import { isReturnUrl, RETURN_URL_RULE } from "./checks";
+import { isCardReturnUrl } from "./checks";
 import {
 	InvalidPaymentDeclaration,
 	InvalidPaymentRequest,
@@ -85,8 +85,8 @@ const CaptureMode = propertyOf({
 
 /**
  * Card, paid on a page of the gateway: the input names where the payer
- * returns (`returnUrl`, `cancelUrl`, each an absolute `https:` URL, or an
- * `http:` one of `localhost`, with no username or password) and whether the amount is captured at
+ * returns (`returnUrl`, `cancelUrl`: web addresses, or the scheme of an app,
+ * with no username or password) and whether the amount is captured at
  * once (`"automatic"`, by default) or later (`"manual"`); the instructions
  * are the `redirectUrl` to send the payer to.
  */
@@ -106,13 +106,14 @@ export const card = paymentMethodOf({
 				cancelUrl?: unknown;
 			};
 			if (
-				!isReturnUrl(returnUrl) ||
-				(cancelUrl !== undefined && !isReturnUrl(cancelUrl))
+				!isCardReturnUrl(returnUrl) ||
+				(cancelUrl !== undefined && !isCardReturnUrl(cancelUrl))
 			) {
 				throw new InvalidPaymentRequest({
 					source: "card",
 					details: {
-						reason: `The returnUrl and the cancelUrl of a card charge are each ${RETURN_URL_RULE}.`,
+						reason:
+							"The returnUrl and the cancelUrl of a card charge are each an absolute URL with no username, password, backslash or control character, and not javascript: or data:.",
 					},
 				});
 			}

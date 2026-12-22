@@ -184,7 +184,7 @@ export interface CustomerPortalRequest {
 	 * read it from the caller's own record, never from the input.
 	 */
 	readonly customer: string;
-	/** Where the page leads back to: an absolute `https:` URL (`http://localhost` too). */
+	/** Where the page leads back to: an absolute `https:` URL (`http:` too for `localhost`, `127.0.0.1` and `[::1]`). */
 	readonly returnUrl: string;
 }
 

@@ -8,7 +8,7 @@ import {
 	paymentRouterOf,
 } from "@afora/payments";
 import { apiPix, type StripeOptions, stripe } from "@afora/payments/std";
-import { memoryGateway } from "@afora/payments/testing";
+import { type MemoryGateway, memoryGateway } from "@afora/payments/testing";
 import checkoutSession from "./fixtures/stripe/checkout-session.json";
 import invoiceFailed from "./fixtures/stripe/event-invoice-payment-failed.json";
 import refundCreated from "./fixtures/stripe/event-refund-created.json";
@@ -249,49 +249,90 @@ describe("SEC-75: a secret that cannot go in a header", () => {
 
 describe("the return URLs of every page of a gateway", () => {
 	const good = "https://shop.example/return";
-	const refused = [
-		"http://shop.example/",
-		"http://localhost.shop.example/",
+	const hidden = [
 		"http://localhost@shop.example/",
 		"https://shop.example@other.example/",
+		"https://:password@shop.example/",
+		"myapp://user@checkout/done",
 		"https://shop.example\\@other.example",
 		"https:shop.example",
+		"https:/shop.example",
+		"https:///shop.example",
 		"//shop.example",
 		"https://shop.example/\n#",
 		"https://shop.example/\x01",
 		"javascript:alert(1)",
+		"JavaScript://shop.example/%0Aalert(1)",
+		"data:text/html,x",
+	];
+	const onlyCard = [
+		"http://shop.example/",
+		"http://192.168.0.10:3000/",
+		"myapp://checkout/done",
+		"com.example.app:/checkout",
+	];
+	const everywhere = [
+		good,
+		"http://localhost:3000/return",
+		"http://127.0.0.1:3000/return",
+		"http://[::1]:3000/return",
 	];
 	const amount = { amount: 500, currency: "BRL" };
+	const checkout = { plan: "plan_1", reference: "account-1" };
+	const pagesOf = (gateway: MemoryGateway) => ({
+		checkout: (urls: { returnUrl: string; cancelUrl?: string }) =>
+			gateway.subscriptionCheckout({ ...checkout, ...urls }),
+		portal: ({ returnUrl }: { returnUrl: string }) =>
+			gateway.customerPortal({ customer: "customer_1", returnUrl }),
+		card: (urls: { returnUrl: string; cancelUrl?: string }) =>
+			gateway.charge({ method: "card", amount, input: urls }),
+	});
 
-	test("are refused by one rule, before any call (#557)", async () => {
+	test("one that hides where it goes is refused by all, before any call (#557)", async () => {
 		const gateway = memoryGateway({ customers: ["customer_1"] });
-		const checkout = { plan: "plan_1", reference: "account-1" };
-		for (const url of refused) {
-			for (const urls of [
-				{ returnUrl: url },
-				{ returnUrl: good, cancelUrl: url },
+		const { checkout, portal, card } = pagesOf(gateway);
+		for (const url of hidden) {
+			for (const call of [
+				() => checkout({ returnUrl: url }),
+				() => checkout({ returnUrl: good, cancelUrl: url }),
+				() => portal({ returnUrl: url }),
+				() => card({ returnUrl: url }),
+				() => card({ returnUrl: good, cancelUrl: url }),
 			]) {
-				await expect(
-					gateway.subscriptionCheckout({ ...checkout, ...urls }),
-				).rejects.toBeInstanceOf(InvalidPaymentRequest);
-				await expect(
-					gateway.charge({ method: "card", amount, input: urls }),
-				).rejects.toBeInstanceOf(InvalidPaymentRequest);
+				await expect(call()).rejects.toBeInstanceOf(InvalidPaymentRequest);
 			}
-			await expect(
-				gateway.customerPortal({ customer: "customer_1", returnUrl: url }),
-			).rejects.toBeInstanceOf(InvalidPaymentRequest);
 		}
-		expect(gateway.calls()).toEqual([]);
 		// The URL property of the input of card trims the ends before the rule.
-		await expect(
-			gateway.subscriptionCheckout({ ...checkout, returnUrl: `${good}\n` }),
-		).rejects.toBeInstanceOf(InvalidPaymentRequest);
-		const local = "http://localhost:3000/return";
-		const urls = { returnUrl: local, cancelUrl: local };
-		await gateway.subscriptionCheckout({ ...checkout, ...urls });
-		await gateway.charge({ method: "card", amount, input: urls });
-		await gateway.customerPortal({ customer: "customer_1", returnUrl: local });
+		await expect(checkout({ returnUrl: `${good}\n` })).rejects.toBeInstanceOf(
+			InvalidPaymentRequest,
+		);
+		expect(gateway.calls()).toEqual([]);
+	});
+
+	test("http: of this machine is taken by all (#557)", async () => {
+		const { checkout, portal, card } = pagesOf(
+			memoryGateway({ customers: ["customer_1"] }),
+		);
+		for (const url of everywhere) {
+			await checkout({ returnUrl: url, cancelUrl: url });
+			await portal({ returnUrl: url });
+			await card({ returnUrl: url, cancelUrl: url });
+		}
+	});
+
+	test("card still takes other http: addresses and the scheme of an app (#557)", async () => {
+		const { checkout, portal, card } = pagesOf(
+			memoryGateway({ customers: ["customer_1"] }),
+		);
+		for (const url of onlyCard) {
+			await card({ returnUrl: url, cancelUrl: url });
+			await expect(checkout({ returnUrl: url })).rejects.toBeInstanceOf(
+				InvalidPaymentRequest,
+			);
+			await expect(portal({ returnUrl: url })).rejects.toBeInstanceOf(
+				InvalidPaymentRequest,
+			);
+		}
 	});
 });
 
