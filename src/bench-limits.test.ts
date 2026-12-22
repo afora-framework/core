@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { COMPARE_LIMITS, ENTITY_LIMITS } from "../bench/guard.limits";
+import {
+	COMPARE_LIMITS,
+	compareLimitOf,
+	ENTITY_LIMITS,
+} from "../bench/guard.limits";
 
 /** The highest `flat valid` of `Entity.safeParse` against Zod 4 in 289 jobs of CI (AMD EPYC 9V45). */
 const HIGHEST_RATIO = 2.53;
@@ -16,5 +20,12 @@ describe("the limits of bench/ for Entity.safeParse", () => {
 		expect(limit).toBeLessThan(1.3);
 		// Room for noise: a job reached 1.23x once, and 1.15x otherwise.
 		expect(limit).toBeGreaterThanOrEqual(1.2);
+		expect(compareLimitOf("afora Entity.safeParse", "linux")).toBe(limit);
+	});
+
+	test("only Linux holds Entity.safeParse: on macOS one job in ten passed 1.2x by noise (#527)", () => {
+		expect(compareLimitOf("afora Entity.safeParse", "darwin")).toBeUndefined();
+		expect(compareLimitOf("afora blueprint.safeParse", "darwin")).toBe(1.1);
+		expect(compareLimitOf("afora Record.safeParse", "linux")).toBeUndefined();
 	});
 });

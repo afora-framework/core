@@ -44,6 +44,19 @@ export const COMPARE_LIMITS: Record<string, number> = {
 };
 
 /**
+ * The limit that holds the row `name` on `platform` (`process.platform`), or
+ * `undefined` for a row that is only shown. `Entity.safeParse` is held on
+ * Linux alone: in 217 jobs on macOS ARM64, 23 had a row of it over 1.2x.
+ */
+export const compareLimitOf = (
+	name: string,
+	platform: string,
+): number | undefined =>
+	name === "afora Entity.safeParse" && platform !== "linux"
+		? undefined
+		: COMPARE_LIMITS[name];
+
+/**
  * The most a bundle of `entries/` may weigh, gzipped, in bytes (`size.ts`
  * bundles it minified, by itself). A limit is where the bundle is, plus room
  * for small changes; it is raised only for code that is wanted, with the
