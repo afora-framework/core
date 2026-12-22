@@ -74,13 +74,17 @@ const BUDGET = {
 		// sequences enter the schema (#358, #359, #360, #353), then `catch` and
 		// `retry` (#361). Raised for beta 4: computed values (#609), the step
 		// `increment` (#605) and the `limits` of a use case (#276).
-		// Raised from 22_100 with `include` (#355).
-		// Raised from 22_450 with `views` (#354).
-		"afora://spec/schema": 22_950,
+		// Raised from 22_100 with the `change` of several keys, `clear` and
+		// `clearable` (#357, #418).
+		// Raised from 22_500 with the step `patch` (#608).
+		// Raised from 22_700 with `include` (#355).
+		// Raised from 23_050 with `views` (#354).
+		"afora://spec/schema": 23_600,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
-		"afora://catalog": 6_640,
+		// Raised from 6_640 with the action `patch` (#608).
+		"afora://catalog": 6_660,
 		// Raised from 1_650 on purpose: one sentence tells an agent on a project
 		// written in code (`--app`) to write TypeScript and not an afora.json,
 		// which beta 6 had left out and beta 5 said. The guide is the same for
@@ -283,7 +287,8 @@ const SAMPLE_BUDGET = {
 		afora_catalog: 825,
 		// Raised from 6_600 with the kind `sequence` (#353).
 		// Raised from 6_670 with the email link (#560).
-		'afora_catalog {"section":"all"}': 7_130,
+		// Raised from 7_130 with the action `patch` (#608).
+		'afora_catalog {"section":"all"}': 7_150,
 		'afora_catalog {"section":"index"}': 260,
 		'afora_catalog {"section":"providers"}': 65,
 		'afora_catalog {"section":"services"}': 390,
@@ -295,8 +300,10 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_570 with the expression an `ensure` takes (#358).
 		// Raised from 1_800 with catch and retry (#361).
 		// Raised from 1_930 with the step increment (#605), `limits` (#276) and `lock` (#606).
-		// Raised from 2_090 with `include` (#355).
-		'afora_schema {"kind":"useCase"}': 2_125,
+		// Raised from 2_090 with the `change` of several keys (#357).
+		// Raised from 2_215 with the step `patch` (#608).
+		// Raised from 2_300 with `include` (#355).
+		'afora_schema {"kind":"useCase"}': 2_335,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

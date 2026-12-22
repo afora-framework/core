@@ -185,13 +185,18 @@ describe.each(RUNNERS)("increment, on %s", (_, { stepsCase }) => {
 		expect((await Counters.findById(ID as never))?.used).toBe(1);
 	});
 
-	test("it adds to a row a find holds, against a limit (#605, #606)", async () => {
+	test("it adds to a row a find holds and a patch changes, in one transaction (#605, #606, #608)", async () => {
 		const provider = inMemoryProvider();
-		const Counters = countersOf({ provider });
+		const Counters = countersOf({
+			provider,
+			actions: ["findById", "create", "increment", "patch"],
+		});
 		const Case = counting(Counters, {}, [
 			{ find: "counters.findById", args: ["$input.id"], lock: true, as: "row" },
 			{ ensure: "exists", value: "$row", error: NoCounter },
 			{ ensure: "lessThan", value: "$row.used", other: 3, error: NoCounter },
+			{ patch: "counters", id: "$row.id", set: { metric: "seen" }, as: "seen" },
+			{ ensure: "exists", value: "$seen", error: NoCounter },
 		]);
 		const Counting = commandOf({
 			name: "Counting",
@@ -214,7 +219,8 @@ describe.each(RUNNERS)("increment, on %s", (_, { stepsCase }) => {
 		expect(calls.filter(({ status }) => status === "fulfilled")).toHaveLength(
 			2,
 		);
-		expect((await Counters.findById(ID as never))?.used).toBe(3);
+		const stored = await Counters.findById(ID as never);
+		expect([stored?.used, stored?.metric]).toEqual([3, "seen"]);
 		expect(invalidStep(() => counting(Counters, { lock: true })).code).toBe(
 			"invalid_step",
 		);

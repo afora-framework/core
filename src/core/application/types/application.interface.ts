@@ -753,18 +753,26 @@ export interface PropertyDescription {
 /** A registered property by name, or described in full. */
 export type PropertyReference = { readonly ref: string } | PropertyDescription;
 
-/** What a key of a blueprint, record or environment holds. */
+/**
+ * What a key of a blueprint, record or environment holds. `clearable` when it
+ * takes `null` too, as `clearableOf` makes it.
+ */
 export type FieldDescription =
 	| {
 			readonly kind: "property";
 			readonly ref: string;
 			readonly optional: boolean;
+			readonly clearable?: true;
 	  }
-	| ({ readonly kind: "property" } & PropertyDescription)
+	| ({
+			readonly kind: "property";
+			readonly clearable?: true;
+	  } & PropertyDescription)
 	| {
 			readonly kind: "list";
 			readonly item: FieldDescription;
 			readonly optional: boolean;
+			readonly clearable?: true;
 			readonly minItems?: number;
 			readonly maxItems?: number;
 	  }
@@ -772,22 +780,26 @@ export type FieldDescription =
 			readonly kind: "blueprint";
 			readonly ref: string;
 			readonly optional: boolean;
+			readonly clearable?: true;
 	  }
 	| {
 			readonly kind: "blueprint";
 			readonly optional: boolean;
+			readonly clearable?: true;
 			readonly fields: Readonly<Record<string, FieldDescription>>;
 	  }
 	| {
 			readonly kind: "record" | "entity";
 			readonly ref: string;
 			readonly optional: boolean;
+			readonly clearable?: true;
 	  }
 	| {
 			/** One of several blueprints, told apart by the value of `key`, the name of the variant. */
 			readonly kind: "variant";
 			readonly key: string;
 			readonly optional: boolean;
+			readonly clearable?: true;
 			readonly variants: Readonly<Record<string, FieldDescription>>;
 	  };
 

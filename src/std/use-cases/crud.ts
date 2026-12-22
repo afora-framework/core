@@ -1,3 +1,4 @@
+import { clearableOf } from "../../core/blueprint/clearable";
 import { listOf } from "../../core/blueprint/list";
 import { optionalOf } from "../../core/blueprint/optional";
 import type { BlueprintField } from "../../core/blueprint/types/blueprint.interface";
@@ -544,6 +545,12 @@ export const list = useCasePluginOf<"list", ListMaker>("list", {
 	},
 });
 
+/** `convert`, for a key `null` clears: that is no value to convert. */
+const clearing =
+	(convert: (value: unknown) => unknown) =>
+	(value: unknown): unknown =>
+		value === null ? value : convert(value);
+
 /** Changes the keys the input gives, of those the entity lets change. */
 export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 	description:
@@ -591,13 +598,21 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			if (plan.convert) {
 				steps.push({
 					run: `convert${capitalize(plan.key)}`,
-					fn: plan.convert,
+					fn: plan.optional ? clearing(plan.convert) : plan.convert,
 					args: [given],
 					as: `${plan.key}Converted`,
 				});
 				value = `$${plan.key}Converted`;
 			}
-			steps.push({ change: "$item", key: plan.key, value, ifPresent: true });
+			steps.push({
+				change: "$item",
+				key: plan.key,
+				value,
+				ifPresent: true,
+				// `null` clears an optional key; for a required one it is a value
+				// like any other, which its property refuses.
+				...(plan.optional ? { clear: "null" } : {}),
+			});
 		}
 		const meta = metaOf(target, options, "Update");
 		const version = versionOf(target);
@@ -607,7 +622,12 @@ export const update = useCasePluginOf<"update", UpdateMaker>("update", {
 			blueprint: fields(() => ({
 				id: idOf(target),
 				...Object.fromEntries(
-					plans.map((plan) => [plan.input.key, optionalOf(plan.input.field)]),
+					plans.map((plan) => [
+						plan.input.key,
+						plan.optional
+							? clearableOf(plan.input.field)
+							: optionalOf(plan.input.field),
+					]),
 				),
 				...version.input,
 			})),

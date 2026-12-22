@@ -74,6 +74,7 @@ export function canonicalField(field: Field): Json {
 		...evolution,
 		...(field.optional ? { optional: true } : {}),
 		...(field.list ? { list: { ...field.list } } : {}),
+		...(field.clearable ? { clearable: true } : {}),
 	};
 }
 

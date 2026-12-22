@@ -201,7 +201,7 @@ function usesOfUseCase(decl: Decl, scope: Scope): string[] {
 			...includesOfStep(step).map(
 				({ action }) => `repositoryActions.${action}`,
 			),
-			...["create", "update", "delete", "restore", "increment"]
+			...["create", "update", "delete", "restore", "increment", "patch"]
 				.filter((kind) => isStepOf(step, kind))
 				.map((kind) => `repositoryActions.${kind}`),
 			...core(step.error),

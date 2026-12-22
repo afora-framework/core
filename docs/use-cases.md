@@ -709,9 +709,11 @@ class HashOnly extends useCaseOf({
 | `{ ensure, value, other?, error, details? }`           | `ensure` is `exists`, `absent`, `true`, `false`, `equals`, `notEquals` (structural equality as in queries), `lessThan`, `atMost`, `atLeast` or `greaterThan` (order; see below), or `holds` (a [scope of the caller](#a-scope-of-the-caller)); the six comparisons require `other`, the rest refuse it; on failure throws `new error({ source, details })` | none          |
 | `{ ensure: <expression>, error, details? }`            | throws the same way unless the [expression](#expressions) is `true` (experimental)                                                                                                 | none          |
 | `{ build: Class, values, as }`                         | `new Class(values)`, a record or entity                                                                                                                                            | the instance  |
-| `{ change: "$ref", key, value, ifPresent?, as? }`      | `record.change[key](value)`; `key` must be a change key; with `ifPresent: true` the step is skipped when `value` is `undefined` (a partial update)                                 | the record    |
+| `{ change: "$ref", key, value, ifPresent?, as? }`      | `record.change[key](value)`; `key` must be a change key; with `ifPresent: true` the step is skipped when `value` is `undefined` (a partial update); with `clear`, an empty value clears the key ([Changing several keys](#changing-several-keys)) | the record    |
+| `{ change: "$ref", from: "$ref", keys, clear?, trim?, as? }` | changes each key of `keys` that `from` has, with its value there ([Changing several keys](#changing-several-keys)) | the record |
 | `{ invoke: "$ref", method, args?, as? }`               | a public method of a record or entity (`publish`, `verifyPassword`...), awaited                                                                                                    | its result    |
 | `{ create \| update \| delete: "<repo>", value, as? }` | the repository action of that name                                                                                                                                                 | its result    |
+| `{ patch: "<repo>", id, set, where?, as? }` | the `patch` action of a repository, experimental: stores the change keys of `set` in one atomic write when the stored entity matches `where` ([Patch](repositories.md#repositories)). A value that resolves to none is left out of `set`, and `null` clears an optional key; in `where`, a written `null` asks for a key with no value, and a reference that resolves to none matches nothing | the entity as stored, or `undefined` when none matched |
 | `{ restore: "<repo>", value, as? }`                    | the `restore` action of a repository with soft deletion: `value` is the deleted entity or its id                                                                                   | the entity    |
 | `{ increment: "<repo>", id, by, create?, as? }` | adds to number keys of a stored entity in one atomic write ([Counters](#counters), experimental) | the entity as stored |
 | `{ call: "<useCase>", input, as? }`                    | the use case dependency: validated child, inherited context, events moved up                                                                                                       | its response  |
@@ -916,7 +918,7 @@ The items are those the list has when the step starts. There is no concurrency.
 
 #### Errors and retries
 
-Experimental. `find`, `create`, `update`, `delete`, `restore`, `increment`, `call` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
+Experimental. `find`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `call` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
 
 <!-- docs:code skip: steps of a steps array, shown alone -->
 ```ts
@@ -947,6 +949,23 @@ Experimental. `find`, `create`, `update`, `delete`, `restore`, `increment`, `cal
 - **The writes seen are those of the methods of a repository**, called from the steps or from code. One that a method of your own makes in another way, through `provider.insert` or `super.create`, is not seen, and a step with `retry` after it is not refused. Its attempts still have a savepoint each, so the write stays and only what a failed attempt did is undone.
 - **What a `run` changed in memory is not undone**, such as an entity it was given. An event it raised on that entity stays there too, and the next attempt raises another: raise it in a step after the one with `retry`.
 
+### Changing several keys
+
+A `change` with `from` and `keys` applies a partial update in one step: each key of `keys` is read from the object `from` references, and changed when it is there.
+
+<!-- docs:code skip: one step of a steps array, shown alone -->
+```ts
+{ change: "$project", from: "$input", keys: ["name", "tagline"], clear: "empty", trim: true, as: "changed" },
+```
+
+- A key that is absent or `undefined` in `from` keeps what the record has. Any other value goes through the property of the key, as `record.change[key](value)` does.
+- `clear: "null"` clears an optional key given `null`, as an input field made with [`clearableOf`](blueprints.md#a-key-that-null-clears) gives it. `clear: "empty"` clears it for `null` and for `""` too, as a form sends an emptied field. Without `clear`, both go to the property.
+- `trim: true` trims texts before they are compared and changed, so that spaces alone are empty.
+- An empty value that the input gives for a required key is `InvalidUseCaseInput`, a 400 with an issue at the key of the input, and the record does not change. One that comes from elsewhere (a literal, a result, a computed value) is `PropertyRequired`, a 500: the steps are wrong, not the call. A value the property refuses for another reason is a 500 too, so give the input a field with the same rules.
+- `keys` holds change keys of the record, each once. A sensitive key is refused, as in the standard `update`: change it with `key` and `value`. A `clear` that reaches no optional key is refused at declaration when the record is known there, and when the step runs otherwise.
+
+`clear` works in the form with `key` and `value` too, for that key.
+
 ### Strict steps
 
 With `strictSteps: true`, TypeScript checks the steps written inline in `useCaseOf` as it checks a hand-written `execute`. The steps are read in order, each against the values in scope: the input, the context, the environments and the results of the earlier steps, typed (`find` gives what the repository method returns, `build` the instance, `change` the record, `invoke` and `run` what the method or function returns, awaited, `call` the response of the use case). An `ensure: "exists"` on a bound name removes `undefined` from it for the steps after. A `change` with `ifPresent: true` takes a value that may be `undefined`, such as an optional field of the input, since the step is skipped when the value is absent; without `ifPresent`, or with `ifPresent: false`, the value must be defined.
@@ -970,7 +989,7 @@ class StrictRegister extends useCaseOf({
 ```
 
 - every reference must name a value in scope, at any depth (`$input.address.zip`, `$existing.email`, `$env.mail.FROM`); a name bound by a later step is an error;
-- the `args` of `find`, `invoke` and `run` must fit the parameters of the repository method, the record method and the function (for `run`, without the `{ context, dependencies }` the interpreter adds); the `values` of `build` the input of the record class, keys included (a missing key or one it does not declare is an error); the `value` of `change` the change key, and of `create`, `update`, `delete` and `restore` the repository method; the `id`, `by` and `create` of `increment` that method too; the `input` of `call` the input of the use case;
+- the `args` of `find`, `invoke` and `run` must fit the parameters of the repository method, the record method and the function (for `run`, without the `{ context, dependencies }` the interpreter adds); the `values` of `build` the input of the record class, keys included (a missing key or one it does not declare is an error); the `value` of `change` the change key, and of `create`, `update`, `delete` and `restore` the repository method; the `id`, `by` and `create` of `increment`, and the `id`, `set` and `where` of `patch`, that method too; the `input` of `call` the input of the use case;
 - `invoke.method` must be a public method of the record, and `change.key` one of its change keys;
 - the `return` must fit what the response blueprint takes, keys included (a missing key, a value of another type, or a result that may be `undefined` is an error);
 - the values of `ensure` and `details` are checked as references only, but for the `value` of `holds`, which must be a text;

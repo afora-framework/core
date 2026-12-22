@@ -1,4 +1,5 @@
 import type { IdWireType } from "./catalog";
+import { clearableIn } from "./clearable";
 import { type Decl, issue, type Scope } from "./scope";
 import { checkSequence } from "./sequence";
 import {
@@ -22,6 +23,8 @@ export type Field = {
 	readonly optional: boolean;
 	/** Present when the field is a list. */
 	readonly list?: ListBounds;
+	/** Present when an optional field takes `null` too. */
+	readonly clearable?: true;
 } & (
 	| ({
 			readonly kind: "type";
@@ -68,7 +71,7 @@ interface FieldEvolution {
 	readonly renamedFrom?: string;
 }
 
-const MODIFIERS = ["optional", "list"];
+const MODIFIERS = ["optional", "list", "clearable"];
 const EVOLUTION = ["fill", "renamedFrom"];
 
 /** `fill` and `renamedFrom` of a field object, checked; `undefined` when invalid. */
@@ -508,7 +511,9 @@ export function parseField(
 		);
 		return undefined;
 	}
-	const modifiers = (): Pick<Field, "optional" | "list"> | undefined => {
+	const modifiers = ():
+		| Pick<Field, "optional" | "list" | "clearable">
+		| undefined => {
 		if (value.optional !== undefined && typeof value.optional !== "boolean") {
 			issues.push(
 				issue(
@@ -521,8 +526,13 @@ export function parseField(
 		}
 		const before = issues.length;
 		const list = listOf(value.list, [...path, "list"], issues);
+		const clearable = clearableIn(value, path, issues);
 		if (issues.length > before) return undefined;
-		return { optional: value.optional === true, ...(list ? { list } : {}) };
+		return {
+			optional: value.optional === true || clearable,
+			...(list ? { list } : {}),
+			...(clearable ? { clearable } : {}),
+		};
 	};
 	if (forms[0] === "type") {
 		checkKeys(

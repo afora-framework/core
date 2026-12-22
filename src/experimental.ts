@@ -120,9 +120,10 @@ export type {
 	StepExpressionOperator,
 	StepOperand,
 } from "./core/use-case/steps/types/expression.interface";
-// promote when: with the `catch` and `retry` of a step.
+// promote when: with the `catch` and `retry` of a step, and its `clear`.
 export type {
 	StepCatch,
+	StepClear,
 	StepRetry,
 } from "./core/use-case/steps/types/steps.interface";
 // promote when: a use case plugin outside the core needs the target outside
@@ -186,6 +187,7 @@ export type {
 	RepositoryCreate,
 	RepositoryDelete,
 	RepositoryIncrement,
+	RepositoryPatch,
 	RepositoryRestore,
 	RepositoryUpdate,
 } from "./core/repository/types/repository.interface";

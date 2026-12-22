@@ -345,6 +345,14 @@ class Extraction {
 	}
 
 	field(field: FieldDescription): Field {
+		if (field.clearable) {
+			const { clearable, ...cleared } = field;
+			return {
+				...this.field(cleared as FieldDescription),
+				optional: true,
+				clearable,
+			};
+		}
 		switch (field.kind) {
 			case "property": {
 				if ("ref" in field) {
