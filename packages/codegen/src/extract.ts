@@ -763,11 +763,12 @@ export function extractSpec(
 			? {}
 			: { message: value.message }),
 	}));
-	/** The route, the access and the `idempotent` a use case declares. */
+	/** The route, the access, the `idempotent` and the `limits` a use case declares. */
 	const routing = (value: {
 		readonly route?: unknown;
 		readonly access?: unknown;
 		readonly idempotent?: true;
+		readonly limits?: unknown;
 	}) => ({
 		...(value.route === undefined
 			? {}
@@ -776,6 +777,9 @@ export function extractSpec(
 			? {}
 			: { access: structuredClone(value.access) }),
 		...(value.idempotent ? { idempotent: true } : {}),
+		...(value.limits === undefined
+			? {}
+			: { limits: structuredClone(value.limits) }),
 	});
 	const useCases = entries(description.useCases, (value, name) => {
 		// A standard use case is given back as it was asked for, not as its steps.
@@ -793,6 +797,7 @@ export function extractSpec(
 				route: _route,
 				access: _access,
 				idempotent: _idempotent,
+				limits: _limits,
 				...given
 			} = value.generic.options;
 			const generic = structuredClone(given) as Record<string, unknown>;
