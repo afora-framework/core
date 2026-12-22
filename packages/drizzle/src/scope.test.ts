@@ -359,8 +359,7 @@ describe("a scope that is a key of any id, stored as JSON (#643)", () => {
 				ownerId,
 				name,
 			});
-			// Drizzle reads the text "1" of a jsonb column back as the number.
-			const owners = ["one", "ONE", 1, ...(dialect === "sqlite" ? ["1"] : [])];
+			const owners = ["one", "ONE", 1, "1", "true"];
 			for (const owner of owners)
 				await provider.insert(of(owner), row(owner, "n"));
 			for (const owner of owners) {
