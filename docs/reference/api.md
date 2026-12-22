@@ -6760,7 +6760,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 82 exports.
+Tier: experimental (may change in any release). 87 exports.
 
 ### CommandTransactionInfo
 
@@ -7013,6 +7013,30 @@ How `describe` gives a queue of the top level `queues`.
 *interface* · tier: experimental · `import type { QueueSettings } from "@afora/core/experimental"`
 
 A queue: how many of its deliveries run at once in each process.
+
+### RecentRequest
+
+*interface* · tier: experimental · `import type { RecentRequest } from "@afora/core/experimental"`
+
+A request as `recentTracer` keeps it: its first span, with the tree under it.
+
+### RecentSpan
+
+*interface* · tier: experimental · `import type { RecentSpan } from "@afora/core/experimental"`
+
+A span as `recentTracer` keeps it, with those it made.
+
+### RecentTracer
+
+*interface* · tier: experimental · `import type { RecentTracer } from "@afora/core/experimental"`
+
+A tracer that keeps the last requests in memory.
+
+### RecentTracerOptions
+
+*interface* · tier: experimental · `import type { RecentTracerOptions } from "@afora/core/experimental"`
+
+What {@link recentTracer} takes.
 
 ### RepositoryCount
 
@@ -7296,6 +7320,27 @@ the provider of the others. After the commit each event runs its own
 handler, unless `handle: false`; one that fails stops the call with
 `CommandEventFailed`, and the deliveries stay. `execute` applies no policy,
 so it stores nothing.
+
+### recentTracer
+
+*function* · tier: experimental · `import { recentTracer } from "@afora/core/experimental"`
+
+A tracer that keeps the last requests in memory, each as a tree that
+`String(request)` prints: the way to see what a request did with nothing to
+set up. A request is what starts a trace: the call of an output, a command
+run without one, an attempt of a delivery.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { applicationOf } from "@afora/core";
+import { recentTracer } from "@afora/core/experimental";
+
+const tracer = recentTracer({ onRequest: (request) => console.error(`${request}`) });
+const App = applicationOf({ name: "blog", trace: tracer });
+```
 
 ### scheduleProblemOf
 
