@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).
+- `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). The `applied` of a `MigrationJournal` is also given the `context` of the repository; one that takes two arguments works as before. See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).
+
 ### Reading a part of a spec
 
 - `@afora/codegen` reads a spec as a graph: `specGraphOf(spec)` gives each declaration, job, queue, schedule, subscription, service and provider with what it refers to, and `sliceOf(graph, "BuyTicket", { depth })` one of them with what it needs. `BuyTicket` of `examples/agent-built` and what it refers to are 335 tokens, where the spec is 1,098 (#475).

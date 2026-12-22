@@ -36,7 +36,7 @@ import {
 	getTableConfig as sqliteConfigOf,
 } from "drizzle-orm/sqlite-core";
 import { driverFailure, shielded } from "./driver-error";
-import { journalOf, migrateOf, snakeCaseOf } from "./migrate";
+import { evolutionOf, snakeCaseOf } from "./migrate";
 import { scopeOfTable } from "./scope-registry";
 
 /** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
@@ -1274,11 +1274,7 @@ export function drizzleProvider(
 				transaction: nestedTransactions(settings, db),
 			});
 	if (migrations === undefined) return provider as DrizzleProvider;
-	// A file is applied later by drizzle-kit, which keeps its own history.
 	return Object.assign(provider, {
-		migrate: migrateOf(settings, db, migrations, createTables),
-		...(migrations === "apply"
-			? { journal: journalOf(db, createTables ? Object.values(tables) : []) }
-			: {}),
+		...evolutionOf(settings, db, migrations, createTables),
 	}) as DrizzleProvider;
 }

@@ -1,13 +1,6 @@
 import { EntitySettings, InvalidRepositoryDeclaration } from "@afora/core";
 import type { RepositoryContext } from "@afora/core/adapters";
-import {
-	type Column,
-	getTableColumns,
-	getTableName,
-	is,
-	sql,
-	Table,
-} from "drizzle-orm";
+import { type Column, getTableColumns, getTableName, sql } from "drizzle-orm";
 import {
 	createStatementsOf,
 	type DdlDialect,
@@ -31,7 +24,7 @@ import {
  * The part of a `SchemaPlan` of `@afora/core` the provider reads, written out
  * so the package keeps building against versions of the core without it.
  */
-export interface MigrationPlan {
+interface MigrationPlan {
 	readonly entity: string;
 	readonly changes: readonly {
 		readonly key?: string;
@@ -46,7 +39,7 @@ export interface MigrationPlan {
  * not run on the database (written to a file), so the backfill waits for it.
  * Written out like `MigrationPlan`, for versions of the core without it.
  */
-export type MigrationResult = undefined | { readonly deferred: true };
+type MigrationResult = undefined | { readonly deferred: true };
 
 /**
  * A plan `app.migrate` applied, as the journal keeps it: the
@@ -61,7 +54,11 @@ interface MigrationJournalEntry {
 
 /** The journal of a provider with `migrations: "apply"`. */
 export interface MigrationJournal {
-	applied(entity: string, checksum: string): Promise<boolean>;
+	applied(
+		entity: string,
+		checksum: string,
+		context?: RepositoryContext,
+	): Promise<boolean>;
 	record(entry: MigrationJournalEntry): Promise<void>;
 }
 
@@ -351,7 +348,28 @@ const columnsOf = (table: DrizzleTable): Record<string, Column> =>
 const isPostgres = (table: DrizzleTable): boolean =>
 	isPostgresTable(Object.values(columnsOf(table)));
 
-/** Whether the database has `table`. */
+/** The code of a driver error, once `shielded` gave it. */
+const codeOf = (error: unknown): unknown =>
+	(error as { readonly details?: { readonly code?: unknown } }).details?.code;
+
+/**
+ * The other schema a name without one resolves to on Postgres, through the
+ * `search_path`, when the current schema has no such table.
+ */
+async function elsewhereOf(
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	name: string,
+): Promise<string | undefined> {
+	const [found] = rowsOf(
+		await db.execute(
+			sql`SELECT n.nspname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass(${quote(name)}) AND n.nspname IS DISTINCT FROM current_schema()`,
+		),
+	);
+	return found === undefined ? undefined : String(found.name);
+}
+
+/** Whether the database has `table`, in its schema or, without one, in the current one. */
 async function exists(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
@@ -397,10 +415,25 @@ async function lackingOf(
 		if (seen.has(label) || written.has(label)) continue;
 		seen.add(label);
 		if (await exists(db, table)) continue;
+		const elsewhere =
+			postgres && schemaOf(table, postgres) === undefined
+				? await elsewhereOf(db, getTableName(table))
+				: undefined;
+		// An empty table in the current schema would hide the one in use.
+		if (elsewhere !== undefined)
+			invalid(
+				`The table "${label}" is in the schema "${elsewhere}", found through the search_path, and migrate works on the current schema only: make "${elsewhere}" the first of the search_path, or migrate the table with drizzle-kit.`,
+			);
 		tables.push(table);
 		for (const target of referencedTablesOf(table, postgres)) {
 			if (provided.has(target)) queue.push(target);
-			else if (!(await exists(db, target)))
+			else if (
+				!(await exists(db, target)) &&
+				// A foreign key finds a table through the search_path too.
+				(!postgres ||
+					schemaOf(target, postgres) !== undefined ||
+					(await elsewhereOf(db, getTableName(target))) === undefined)
+			)
 				outside.push(
 					`The table "${label}" has a foreign key to "${labelOf(target, postgres)}", which does not exist and is not one of the tables of the provider: create it first, or add it to tables.`,
 				);
@@ -482,14 +515,14 @@ const JOURNAL_COLUMNS = {
  * of its entity (the highest is the last applied). Its shape is fixed, as it
  * cannot migrate itself through the plans it records.
  *
- * With `created`, the tables of a provider with `createTables`, no plan is
- * applied while the database lacks one of them: a plan recorded before the
- * table was dropped must not keep `migrate` from creating it.
+ * `lacks` says whether the database lacks a table `context` reads, with
+ * `createTables`: `migrate` is then to be called for a plan that is recorded,
+ * only to create the table.
  */
-export function journalOf(
+function journalOf(
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
-	created: readonly DrizzleTable[] = [],
+	lacks?: (entity: string, context: RepositoryContext) => Promise<boolean>,
 ): MigrationJournal {
 	const postgres = typeof db.all !== "function";
 	const table = quote(JOURNAL_TABLE);
@@ -507,18 +540,29 @@ export function journalOf(
 		);
 	let ready: Promise<unknown> | undefined;
 	const ensure = () => {
-		ready ??= run(
-			sql.raw(
-				`CREATE TABLE IF NOT EXISTS ${table} (${Object.entries(JOURNAL_COLUMNS)
-					.map(
-						([key, name]) =>
-							`${quote(name)} ${key === "position" ? "integer" : "text"} NOT NULL`,
+		if (ready !== undefined) return ready;
+		const create = () =>
+			run(
+				sql.raw(
+					`CREATE TABLE IF NOT EXISTS ${table} (${Object.entries(
+						JOURNAL_COLUMNS,
 					)
-					.join(
-						", ",
-					)}, PRIMARY KEY (${quote(JOURNAL_COLUMNS.entity)}, ${quote(JOURNAL_COLUMNS.checksum)}))`,
-			),
-		).catch((error: unknown) => {
+						.map(
+							([key, name]) =>
+								`${quote(name)} ${key === "position" ? "integer" : "text"} NOT NULL`,
+						)
+						.join(
+							", ",
+						)}, PRIMARY KEY (${quote(JOURNAL_COLUMNS.entity)}, ${quote(JOURNAL_COLUMNS.checksum)}))`,
+				),
+			);
+		const created = create().catch((error: unknown) => {
+			// Two processes on a new Postgres database: IF NOT EXISTS does not
+			// keep the second from failing, and the table is there by now.
+			if (codeOf(error) !== "23505") throw error;
+			return create();
+		});
+		ready = created.catch((error: unknown) => {
 			ready = undefined;
 			throw error;
 		});
@@ -533,12 +577,13 @@ export function journalOf(
 		return (found[0] as { checksum?: unknown } | undefined)?.checksum;
 	};
 	return Object.freeze({
-		async applied(entity: string, checksum: string) {
+		async applied(
+			entity: string,
+			checksum: string,
+			context?: RepositoryContext,
+		) {
 			if ((await latestOf(entity)) !== checksum) return false;
-			for (const each of created.filter((table) => is(table, Table)))
-				if (!(await shielded(JOURNAL_TABLE, "journal", () => exists(db, each))))
-					return false;
-			return true;
+			return context === undefined || !(await lacks?.(entity, context));
 		},
 		async record(entry: MigrationJournalEntry) {
 			if ((await latestOf(entry.entity)) === entry.checksum) return;
@@ -578,6 +623,37 @@ function tablesRead(
 }
 
 /**
+ * What a provider with `migrations` has: its `migrate` and, with `"apply"`,
+ * its `journal`. A file is applied later by drizzle-kit, which keeps its own
+ * history.
+ */
+export function evolutionOf(
+	settings: Settings,
+	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
+	db: any,
+	migrations: NonNullable<DrizzleProviderOptions["migrations"]>,
+	createTables: boolean,
+): {
+	readonly migrate: ReturnType<typeof migrateOf>;
+	readonly journal?: MigrationJournal;
+} {
+	/** The entities whose recorded plan comes again for a missing table alone. */
+	const recorded = new Set<string>();
+	const migrate = migrateOf(settings, db, migrations, createTables, recorded);
+	if (migrations !== "apply") return { migrate };
+	if (!createTables) return { migrate, journal: journalOf(db) };
+	const lacks = async (entity: string, context: RepositoryContext) => {
+		recorded.delete(entity);
+		const { tables } = await shielded(context.name, "migrate", () =>
+			lackingOf(settings, db, tablesRead(settings, context), new Set()),
+		);
+		if (tables.length > 0) recorded.add(entity);
+		return tables.length > 0;
+	};
+	return { migrate, journal: journalOf(db, lacks) };
+}
+
+/**
  * The `migrate` of a provider with `migrations`: the DDL of the plan, run on
  * `db` (`"apply"`) or written to `file`, which gives `{ deferred: true }` so
  * `app.migrate` leaves the backfill for after the file is applied.
@@ -589,13 +665,16 @@ function tablesRead(
  * With `createTables`, the tables `context` reads that the database lacks are
  * created first, with those their foreign keys point to. A table created has
  * the shape the plan leads to, so nothing of the plan is left to do on it.
+ * Nothing of it is done either on the table of an entity in `recorded`, whose
+ * plan the journal has: it is there for the tables that are missing.
  */
-export function migrateOf(
+function migrateOf(
 	settings: Settings,
 	// biome-ignore lint/suspicious/noExplicitAny: dialect specific database
 	db: any,
 	migrations: NonNullable<DrizzleProviderOptions["migrations"]>,
-	createTables = false,
+	createTables: boolean,
+	recorded: Set<string>,
 ): (
 	context: RepositoryContext,
 	plan: MigrationPlan,
@@ -641,6 +720,7 @@ export function migrateOf(
 			written = false;
 		}
 		run.add(plan.entity);
+		const applied = recorded.delete(plan.entity);
 		const table = tableOf(settings, context);
 		const columns = columnsOf(table);
 		const postgres = isPostgres(table);
@@ -700,11 +780,16 @@ export function migrateOf(
 			}
 		}
 		if (existing.length === 0 && !fresh.has(label)) {
+			const declared = schemaOf(table, postgres);
+			if (declared !== undefined)
+				invalid(
+					`The table "${name}" of ${plan.entity} is declared in the schema "${declared}", and migrate works on the current schema only: migrate it with drizzle-kit, or a migration of your own.`,
+				);
 			invalid(
 				`The table "${name}" of ${plan.entity} does not exist: create it first (drizzle-kit, or a migration of your own), or give the provider createTables: true.`,
 			);
 		}
-		if (!fresh.has(label)) {
+		if (!applied && !fresh.has(label)) {
 			const changes = against(existing);
 			statements.push(...changes.statements);
 			notes.push(...changes.notes);

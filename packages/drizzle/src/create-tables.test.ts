@@ -64,6 +64,9 @@ const tablesOf = (dialect: "sqlite" | "postgres") => ({
 	IdempotencyKey: drizzleTableOf(IdempotencyKey, { dialect }),
 });
 
+// biome-ignore lint/suspicious/noExplicitAny: a database of either dialect
+type Any = any;
+
 type Options = Omit<DrizzleProviderOptions, "db" | "tables">;
 
 const appOf = (provider: ReturnType<typeof drizzleProvider>) =>
@@ -283,6 +286,88 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			await store.run(`DROP TABLE "note"`);
 			await appOf(providerOn(store, APPLY)).migrate({ mode: "apply", lock });
 			expect(await store.catalog()).toEqual(before);
+		});
+
+		it("keeps the journal with a table no entity uses, and runs no recorded plan again (#555)", async () => {
+			const store = await open();
+			const provider = () =>
+				drizzleProvider({
+					db: store.db,
+					tables: {
+						...tables,
+						Unused: drizzleTableOf(User, { dialect, name: "unused" }),
+					},
+					...APPLY,
+				});
+			class Wider extends entityOf(
+				blueprintOf((ctx) => ({
+					tenantId: ctx.string,
+					slug: ctx.string,
+					rank: ctx.optionalOf(ctx.integer),
+					tags: ctx.optionalOf(ctx.listOf(ctx.string)),
+					legacy: ctx.string,
+				})),
+				{ name: "Note", unique: ["slug"], schemaVersion: 2 },
+			) {}
+			const wider = schemaLockOf(
+				applicationOf({ name: "old", entities: { Note: Wider } }).describe(),
+			);
+			const run = () =>
+				appOf(provider()).migrate({
+					mode: "apply",
+					destructive: true,
+					lock: wider,
+				});
+			expect((await run()).entities.Note?.alreadyApplied).toBe(false);
+			await store.run(`ALTER TABLE "note" ADD COLUMN "legacy" text`);
+			expect((await run()).entities.Note?.alreadyApplied).toBe(true);
+			expect(JSON.stringify(await store.catalog())).toContain("legacy");
+			expect(await store.tables()).toEqual(NAMES);
+		});
+
+		it("creates a missing previous table without running a recorded plan again (#555)", async () => {
+			class Old extends entityOf(
+				blueprintOf((ctx) => ({ title: ctx.string, legacy: ctx.string })),
+				{ name: "Entry" },
+			) {}
+			class Entry extends entityOf(
+				blueprintOf((ctx) => ({ title: ctx.string })),
+				{ name: "Entry", previousNames: ["Post"] },
+			) {}
+			const store = await open();
+			const run = () => {
+				const provider = drizzleProvider({
+					db: store.db,
+					tables: {
+						Entry: drizzleTableOf(Entry, { dialect }),
+						Post: drizzleTableOf(Entry, { dialect, name: "post" }),
+					},
+					...APPLY,
+				});
+				return applicationOf({
+					name: "renamed",
+					entities: { Entry },
+					repositories: {
+						Entries: repositoryOf({
+							entity: Entry,
+							provider,
+							actions: ["findMany"],
+						}),
+					},
+				}).migrate({
+					mode: "apply",
+					destructive: true,
+					lock: schemaLockOf(
+						applicationOf({ name: "old", entities: { Entry: Old } }).describe(),
+					),
+				});
+			};
+			await run();
+			await store.run(`ALTER TABLE "entry" ADD COLUMN "legacy" text`);
+			await store.run(`DROP TABLE "post"`);
+			await run();
+			expect(await store.tables()).toEqual(["entry", "post"]);
+			expect(JSON.stringify(await store.catalog())).toContain("legacy");
 		});
 
 		it("writes the same DDL to a file, which gives the same database (#555)", async () => {
@@ -591,6 +676,76 @@ describe("createTables with tables written by hand", () => {
 				library(store, { Book }).migrate({ mode: "apply", entities: ["Book"] }),
 			).rejects.toThrow();
 		expect(await store.tables()).toEqual([]);
+	});
+
+	it("refuses a table found through the search_path in another schema (#555)", async () => {
+		const store = await stores.postgres();
+		const Book = pg.pgTable("book", {
+			id: pg.text("id").primaryKey(),
+			...pgIdentity,
+		});
+		await store.run(
+			`DROP SCHEMA IF EXISTS app CASCADE; CREATE SCHEMA app; CREATE TABLE public.book (id text PRIMARY KEY, "created at" text, updated text, deleted text); SET search_path TO app, public`,
+		);
+		try {
+			await expect(
+				library(store, { Book }).migrate({ mode: "apply", entities: ["Book"] }),
+			).rejects.toMatchObject({
+				details: {
+					reason: expect.stringContaining(
+						'The table "book" is in the schema "public"',
+					),
+				},
+			});
+			// It is not hidden: the name still finds it.
+			await store.run(`DROP TABLE book`);
+			await store.run(`SET search_path TO public`);
+			expect(await store.tables()).toEqual([]);
+		} finally {
+			await store.run(`SET search_path TO public; DROP SCHEMA app CASCADE`);
+		}
+	});
+
+	it("does not advise createTables for a table in a schema of its own (#555)", async () => {
+		const store = await stores.postgres();
+		await store.run(
+			`DROP SCHEMA IF EXISTS other CASCADE; CREATE SCHEMA other; CREATE TABLE other.book (id text)`,
+		);
+		const Book = pg
+			.pgSchema("other")
+			.table("book", { id: pg.text("id").primaryKey(), ...pgIdentity });
+		await expect(
+			library(store, { Book }).migrate({ mode: "apply", entities: ["Book"] }),
+		).rejects.toMatchObject({
+			details: { reason: expect.not.stringContaining("createTables") },
+		});
+		await store.run(`DROP SCHEMA other CASCADE`);
+	});
+
+	it("creates its journal when another process does at the same time (#555)", async () => {
+		const store = await stores.postgres();
+		let refused = 0;
+		const execute = (store.db as Any).execute.bind(store.db);
+		(store.db as Any).execute = async (query: Any) => {
+			const text = JSON.stringify(query.queryChunks);
+			if (refused === 0 && text.includes("CREATE TABLE IF NOT EXISTS")) {
+				refused += 1;
+				throw Object.assign(new Error("duplicate key value"), {
+					name: "PostgresError",
+					code: "23505",
+				});
+			}
+			return execute(query);
+		};
+		const provider = drizzleProvider({
+			db: store.db,
+			tables: tablesOf("postgres"),
+			migrations: "apply",
+			createTables: true,
+		});
+		const report = await appOf(provider).migrate({ mode: "apply", lock });
+		expect(refused).toBe(1);
+		expect(report.entities.Note?.alreadyApplied).toBe(false);
 	});
 
 	it("goes on when another process creates the tables meanwhile (#555)", async () => {
