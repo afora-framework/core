@@ -10,6 +10,8 @@ import type { StepExpression } from "./types/expression.interface";
 /** What a step gave, in an object: a promise that resolves with a record would call a `then` of it. */
 export interface StepOutput {
 	readonly result: unknown;
+	/** Its declaration says that it does nothing this time. */
+	readonly skipped?: true;
 }
 
 /** What the step that binds a name gave; `undefined` until that step ran. */
@@ -59,7 +61,7 @@ export function stepsCallOf(frameOf: (bound: Bound) => StepFrame): StepsCall {
 
 const NOTHING: StepOutput = Object.freeze({ result: undefined });
 /** What a step whose `when` does not hold gives. */
-const SKIPPED: StepOutput = Object.freeze({ result: undefined });
+const SKIPPED: StepOutput = Object.freeze({ result: undefined, skipped: true });
 
 /**
  * The list a `cases` step runs for `value`, and where it is; `undefined` when
@@ -111,17 +113,14 @@ export async function enterStep(
 	call: StepsCall,
 ): Promise<StepOutput> {
 	if (call.returned) return call.returned;
-	const { trace, value } = call.frame;
+	const { trace } = call.frame;
 	if (trace === undefined) return performStep(step, position, call);
 	const [name, attributes] = spanOfStep(step, position, call.frame.useCaseName);
 	return trace(
 		name,
 		attributes,
 		() => performStep(step, position, call),
-		(output) =>
-			output === SKIPPED ||
-			// A `change` whose value is not there leaves the record as it is.
-			(step.ifPresent === true && value(step.value) === undefined),
+		(output) => output.skipped === true,
 	);
 }
 

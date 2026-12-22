@@ -59,7 +59,7 @@ The span of the output is a child of the span active when the request arrives, s
 
 The [deliveries](deliveries.md) of an application make one span per attempt, `delivery <kind> <target>`, with `afora.delivery.kind`, `afora.delivery.target`, `afora.delivery.queue` and `afora.delivery.attempt`, and with `afora.delivery.schedule` when a [schedule](schedules.md) stored it. It has no parent: it runs after the call that stored it.
 
-Each span ends with `afora.outcome`: `"ok"`, `"error"`, or `"skipped"` for a step whose `when` does not hold, or a `change` with `ifPresent` whose value is not there. A skipped span has the status of one that succeeded. A failed span also has:
+Each span ends with `afora.outcome`: `"ok"`, `"error"`, or `"skipped"` for a step whose `when` does not hold, or a `change` with `ifPresent` whose value is not there. A skipped span has the status of one that succeeded. A failed span also has these, of the exception that was first raised; a declared exception thrown over an unexpected error, as the [`catch`](use-cases.md#errors-and-retries) of a step does, counts as the first:
 
 | Attribute                    | Value                                                                                                   |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -71,7 +71,7 @@ With `@afora/otel` its status is `ERROR`, with the exception name as the message
 
 A step after a `return` has no span, as it never ran. The steps of an `each` have theirs once per item, so a long list makes a long trace. A step with a [`retry`](use-cases.md#errors-and-retries) has one span, with the calls of every attempt under it: a failed call under a step that is `ok` is an attempt that was tried again.
 
-With a trace, a use case gets each service as a view that starts these spans and calls the real one, which a method still gets as its `this`. A method reached through another object (`client.users.list()`) has no span, nor has one called after the use case ended. A value that is an instance of a class of the runtime, such as a `Map` or a binding of Workers, is given as it is, without spans.
+With a trace, a use case gets each service as a view that starts these spans and calls the real one, which a method still gets as its `this`. A method that gives a promise has its span until the promise settles, and the use case gets a promise that settles as that one does. Anything else with a `then`, such as a query that a database client runs only once it is awaited, is given as it is, and the span ends when the method returns: calling its `then` could run the query. A method reached through another object (`client.users.list()`) has no span, nor has one called after the use case ended. A value that is an instance of a class of the runtime, such as a `Map` or a binding of Workers, is given as it is, without spans.
 
 The use cases, commands and repositories are the points that [log](logging.md#what-afora-logs), on the same code paths: a repository called directly, outside a use case, makes no span. A span starts before the checks of its call, so an invalid context or environment of a command, or an invalid override of a use case, leaves a failed span. A repository method that calls another through `this` (a method of your own calling `this.create`) has the span of the inner call as a child of its own, even when calls run concurrently.
 

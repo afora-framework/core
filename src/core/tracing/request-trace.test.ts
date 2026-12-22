@@ -373,6 +373,94 @@ describe.each(RUNNERS)("one trace per request, on %s", (_, runner) => {
 			"      step $draft.title (change) ok",
 		]);
 	});
+
+	test("whether a change was skipped is known from the step, and its value is read once (#490)", async () => {
+		const tracer = memoryTracer();
+		let reads = 0;
+		class Draft extends entityOf(
+			blueprintOf((ctx) => ({ title: ctx.string })),
+			{ change: ["title"] },
+		) {
+			get next() {
+				reads += 1;
+				return reads === 1 ? "b" : undefined;
+			}
+		}
+		const app = served(
+			useCaseOf({
+				...settings,
+				dependencies: {},
+				steps: [
+					{ build: Draft, values: { title: "a" }, as: "draft" },
+					{
+						change: "$draft",
+						key: "title",
+						value: "$draft.next",
+						ifPresent: true,
+					},
+					// The record is bound though the change is skipped.
+					{
+						change: "$draft",
+						key: "title",
+						value: "$input.review",
+						ifPresent: true,
+						as: "same",
+					},
+					{
+						ensure: "equals",
+						value: "$same.title",
+						other: "b",
+						error: PostRefused,
+					},
+					{ return: { count: 0 } },
+				],
+			} as never) as never,
+			tracer,
+			{ entities: { Draft } },
+		);
+		expect((await app.post(body)).status).toBe(200);
+		expect(reads).toBe(1);
+		expect(treeOf(tracer.spans).slice(4, 6)).toEqual([
+			"      step $draft.title (change) ok",
+			"      step same (change) skipped",
+		]);
+	});
+
+	test("an error that catch maps to a declared one is not unexpected (#490)", async () => {
+		const tracer = memoryTracer();
+		const app = served(
+			useCaseOf({
+				...settings,
+				dependencies: {},
+				steps: [
+					{
+						run: "refuse",
+						fn: () => {
+							throw new TypeError(SECRET);
+						},
+						catch: { TypeError: PostRefused },
+					},
+					{ return: { count: 0 } },
+				],
+			} as never) as never,
+			tracer,
+		);
+		await app.post(body);
+		const failed = tracer.spans.filter(({ status }) => status === "error");
+		expect(failed.map(({ name }) => name)).toEqual([
+			"output Api POST /posts",
+			"command Posts.publish",
+			"use-case Publish",
+			"step refuse (run)",
+		]);
+		for (const { attributes } of failed) {
+			expect(attributes).toMatchObject({
+				"afora.exception.name": "PostRefused",
+				"afora.exception.layer": "use-case",
+				"afora.exception.unexpected": false,
+			});
+		}
+	});
 });
 
 describe("one trace per request", () => {
@@ -434,6 +522,106 @@ describe("one trace per request", () => {
 			"service ping",
 		]);
 	});
+
+	/** Runs `use` over the client `mail`, in a traced use case. */
+	const using = async (
+		client: object,
+		use: (mail: never) => unknown,
+		tracer: ITracer | undefined,
+	) => {
+		const Client = serviceOf<object>("client");
+		class Uses extends useCaseByHand({
+			...settings,
+			name: "Uses",
+			dependencies: { client: Client },
+		}) {
+			override async execute({ client = this.dependencies.client } = {}) {
+				await use(client as never);
+				return { count: 0 };
+			}
+		}
+		const app = applicationOf({
+			name: "blog",
+			useCases: { Uses },
+			exceptions: { PostRefused },
+			services: { client: () => client },
+			...(tracer === undefined ? {} : { trace: tracer }),
+		} as never) as unknown as {
+			useCases: {
+				Uses: new (input: object) => { execute(): Promise<unknown> };
+			};
+		};
+		await new app.useCases.Uses(body).execute();
+	};
+
+	test("a query that runs once it is awaited is not run by the trace (#490)", async () => {
+		let ran = 0;
+		/** As the queries of some database clients. */
+		class Query extends Promise<string> {
+			// biome-ignore lint/suspicious/noThenProperty: a lazy promise is the subject
+			override then(...given: Parameters<Promise<string>["then"]>) {
+				ran += 1;
+				return Promise.resolve("rows").then(...given) as never;
+			}
+		}
+		const own = Object.assign(Promise.resolve("a"), { cancel: () => "b" });
+		const thenable = {
+			// biome-ignore lint/suspicious/noThenProperty: a lazy thenable is the subject
+			then: () => {
+				ran += 1;
+			},
+		};
+		const client = {
+			query: () => new Query(() => {}),
+			own: () => own,
+			thenable: () => thenable,
+		};
+		const tracer = memoryTracer();
+		await using(
+			client,
+			async (given: typeof client) => {
+				given.query();
+				given.thenable();
+				expect(ran).toBe(0);
+				expect(given.own()).toBe(own);
+				expect(tracer.spans.slice(-3).map(({ status }) => status)).toEqual([
+					"ok",
+					"ok",
+					"ok",
+				]);
+				expect(await given.query()).toBe("rows");
+				expect(ran).toBe(1);
+			},
+			tracer,
+		);
+	});
+
+	test("a rejection nobody handles is reported, with a trace as without one (#490)", async () => {
+		// In a process of its own: the test runner fails on such a rejection.
+		const script = `
+			import { memoryTracer } from "./src/index.ts";
+			import { tracedService } from "./src/core/use-case/service-trace.ts";
+			process.on("unhandledRejection", ({ message }) => console.log(message));
+			const client = { send: async (to) => { throw new Error(to); } };
+			const tracer = process.argv.includes("traced") ? memoryTracer() : undefined;
+			const span = tracer?.startSpan("use-case Uses", {}, undefined);
+			const mail = tracedService(client, "mail", "Uses", () => ({ tracer, span }));
+			mail.send("forgotten");
+			await mail.send("handled").catch(() => {});
+			await Bun.sleep(5);
+			console.log(tracer?.spans.slice(1).map(({ status }) => status).join() ?? "none");
+		`;
+		const outputOf = async (...args: string[]) => {
+			const child = Bun.spawn([process.execPath, "-e", script, ...args], {
+				cwd: new URL("../../..", import.meta.url).pathname,
+				stdout: "pipe",
+				stderr: "inherit",
+			});
+			return (await new Response(child.stdout).text()).trim().split("\n");
+		};
+		expect(await outputOf()).toEqual(["forgotten", "none"]);
+		expect(await outputOf("traced")).toEqual(["forgotten", "error,error"]);
+	}, 30_000);
 
 	test("the handler of an event has a span, which fails with it (#490)", async () => {
 		const tracer = memoryTracer();

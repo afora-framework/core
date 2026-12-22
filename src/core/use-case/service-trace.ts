@@ -42,10 +42,23 @@ function canBeViewed(value: object): boolean {
 }
 
 /**
+ * Whether `value` is a promise and nothing more. Something else with a `then`
+ * may start its work when that is called, as a query of `Bun.SQL` does, or
+ * have members of its own that a promise made from it would lack.
+ */
+function isPlainPromise(value: unknown): value is Promise<unknown> {
+	return (
+		value instanceof Promise &&
+		Object.getPrototypeOf(value) === Promise.prototype &&
+		Object.getOwnPropertyNames(value).length === 0
+	);
+}
+
+/**
  * `value`, the service `service` as a use case reads it, with a span for each
  * call to one of its methods, or to itself when it is a function. The methods
- * run on `value` itself and give what they gave, a promise included. A value
- * that is not an object, or is of a class of the runtime, is given as it is.
+ * run on `value` itself and give what they gave; for a plain promise, one that
+ * settles as it does. A value that is not an object, or is of a class of the runtime, is given as it is.
  */
 export function tracedService(
 	value: unknown,
@@ -73,10 +86,22 @@ export function tracedService(
 			failSpan(span, error, ExceptionLayers.Service);
 		try {
 			const result = runInSpan(tracer, span, run);
-			if (result instanceof Promise) {
-				result.then(() => endSpan(span), failed);
-			} else endSpan(span);
-			return result;
+			if (!isPlainPromise(result)) {
+				endSpan(span);
+				return result;
+			}
+			// The promise given is the one that follows, and not `result`: a
+			// rejection nobody handles is then reported, as without a trace.
+			return result.then(
+				(given) => {
+					endSpan(span);
+					return given;
+				},
+				(error) => {
+					failed(error);
+					throw error;
+				},
+			);
 		} catch (error) {
 			failed(error);
 			throw error;

@@ -140,6 +140,20 @@ export function checkRetry(retry: unknown, { fail }: StepReport): void {
 	}
 }
 
+/** Whether no step after `steps` runs: every way through them reaches a `return` that has no `when`. */
+function alwaysReturns(steps: readonly unknown[]): boolean {
+	return steps.some((step) => {
+		if (!isObject(step) || step.when !== undefined) return false;
+		if (Object.hasOwn(step, "return")) return true;
+		if (!Object.hasOwn(step, "cases")) return false;
+		const whole =
+			step.of === undefined
+				? step.present !== undefined && step.absent !== undefined
+				: step.default !== undefined;
+		return whole && listsOf(step).every(([, list]) => alwaysReturns(list));
+	});
+}
+
 /**
  * Reports each step with `retry` that a command with a transaction may reach
  * after a write, which is refused when it runs. A `call` is followed into a
@@ -186,6 +200,8 @@ export function checkRetriesInTransactions(
 			if (found !== undefined) return found;
 			// One that calls itself adds nothing.
 			known.set(key, before);
+			/** Whether a list that ends the use case wrote: a write for what calls it, and not for its next steps. */
+			let wroteAndReturned = false;
 			const visit = (
 				steps: readonly unknown[],
 				within: Path,
@@ -200,6 +216,10 @@ export function checkRetriesInTransactions(
 					const from = wrote;
 					for (const [list, nested] of lists) {
 						const after = visit(nested, [...at, ...list], from);
+						if (alwaysReturns(nested)) {
+							wroteAndReturned ||= after;
+							continue;
+						}
 						// The next item runs after what the one before it wrote.
 						if (after && !from && Object.hasOwn(step, "each")) {
 							visit(nested, [...at, ...list], true);
@@ -213,7 +233,8 @@ export function checkRetriesInTransactions(
 				}
 				return wrote;
 			};
-			const wrote = visit(implementation.steps, ["steps"], before);
+			const wrote =
+				visit(implementation.steps, ["steps"], before) || wroteAndReturned;
 			known.set(key, wrote);
 			return wrote;
 		};
