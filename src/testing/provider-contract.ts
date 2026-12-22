@@ -48,6 +48,11 @@ export interface ProviderContractOptions {
 	 */
 	readonly keyset?: boolean;
 	/**
+	 * Run the cases of `group`, which a read with `include` gives to `findMany`.
+	 * Defaults to `provider.capabilities?.groups`.
+	 */
+	readonly groups?: boolean;
+	/**
 	 * Run the cases of declared indexes (`context.indexes`, `query.index`).
 	 * Defaults to `provider.capabilities?.indexes`.
 	 */
@@ -126,6 +131,7 @@ export interface ProviderContractOptions {
 }
 
 type GatedCapability =
+	| "groups"
 	| "versioning"
 	| "atomic"
 	| "patch"
@@ -759,6 +765,66 @@ export function providerContract(
 					where: { id: data.id },
 				});
 				expect(stored).toEqual(data);
+			});
+		});
+
+		describe("groups", () => {
+			const groups = gated("groups");
+			const seeded = async () => {
+				const f = await fixture();
+				const [a, b, c, d, e] = [
+					row({ group: 1, n: 1, name: "a" }),
+					row({ group: 1, n: 3, name: "b" }),
+					row({ group: 1, n: 2, name: "c" }),
+					row({ group: 2, n: 5, name: "d" }),
+					row({ group: 3, n: 6, name: "e" }),
+				] as [Row, Row, Row, Row, Row];
+				await f.seed(a, b, c, d, e);
+				const find = (query: ProviderQuery) =>
+					f.provider.findMany(f.context, {
+						where: { group: { in: [1, 2, 9] } },
+						...query,
+					});
+				return { ...f, a, b, c, d, find };
+			};
+
+			groups("gives at most limit rows of each value, in order", async () => {
+				const { find, a, b, c, d } = await seeded();
+				const orderBy = [{ key: "n", direction: "desc" }] as const;
+				const of = async (limit: number) =>
+					ids(await find({ orderBy, group: { key: "group", limit } }));
+				expect(await of(2)).toEqual([d.id, b.id, c.id]);
+				expect(await of(1)).toEqual([d.id, b.id]);
+				expect(await of(9)).toEqual([d.id, b.id, c.id, a.id]);
+				expect(await of(0)).toEqual([]);
+			});
+
+			groups("limits after where and without deleted rows", async () => {
+				const { provider, context, find, a, b, c, d } = await seeded();
+				await provider.update(context, {
+					...b,
+					deletedAt: "2026-01-01T00:00:00.000Z",
+				});
+				const orderBy = [{ key: "n", direction: "desc" }] as const;
+				const group = { key: "group", limit: 1 };
+				expect(ids(await find({ orderBy, group }))).toEqual([d.id, c.id]);
+				expect(ids(await find({ orderBy, group, withDeleted: true }))).toEqual([
+					d.id,
+					b.id,
+				]);
+				const where = { group: { in: [1, 2] }, name: "a" };
+				expect(ids(await find({ orderBy, group, where }))).toEqual([a.id]);
+			});
+
+			groups("counts the rows of each value that has any", async () => {
+				const { find } = await seeded();
+				const counted = await find({ group: { key: "group", count: true } });
+				expect(
+					[...counted].sort((x, y) => Number(x.group) - Number(y.group)),
+				).toEqual([
+					{ group: 1, count: 3 },
+					{ group: 2, count: 1 },
+				]);
 			});
 		});
 

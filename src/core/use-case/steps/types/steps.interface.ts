@@ -4,6 +4,7 @@ import type {
 	AnyRecordClass,
 } from "../../../blueprint/types/blueprint.interface";
 import type { AnyRepository } from "../../../repository/types/repository.interface";
+import type { AnyView } from "../../../view/types/view.interface";
 import type {
 	AnyExceptionClass,
 	AnyUseCaseClass,
@@ -28,6 +29,17 @@ export type StepValue =
 	| readonly StepValue[]
 	| { readonly expr: StepExpression }
 	| { readonly [key: string]: StepValue };
+
+/**
+ * The value of a `return`: a value, or, in its place or in one of its fields,
+ * a view of the value `of` references, or of each item of a list
+ * (`{ view: PostView, of: "$post" }`, experimental).
+ */
+export type StepReturnValue =
+	| StepValue
+	| { readonly view: AnyView; readonly of: StepReference }
+	| readonly StepReturnValue[]
+	| { readonly [key: string]: StepReturnValue };
 
 /**
  * The arguments of a `find`, `invoke` or `run`: a list of values, or one
@@ -66,6 +78,23 @@ type ActionsOf<Repository> = Repository extends {
 export type StepFindTarget<Dependencies> = {
 	[Key in RepositoryKeys<Dependencies>]: `${Key}.${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}`;
 }[RepositoryKeys<Dependencies>];
+
+/**
+ * An include of a `find` step: the children of each entity it gives, or, with
+ * `count`, their number.
+ *
+ * @experimental
+ */
+export interface StepInclude {
+	/** Only the children that match. */
+	readonly where?: StepValue;
+	readonly orderBy?: StepValue;
+	/** At most this many children of each entity. */
+	readonly limit?: StepValue;
+	readonly count?: true;
+	/** The key of the children that holds the id, when their `parents` name the repository read by more than one. */
+	readonly by?: string;
+}
 
 /** The repository dependencies that have the action `Action`. */
 export type StepRepositoryWith<Dependencies, Action extends string> = {
@@ -167,6 +196,10 @@ export type UseCaseStep<
 			/** `"<repository>.<read action>"`. */
 			readonly find: StepFindTarget<Dependencies>;
 			readonly args?: StepArgs;
+			/** What to load with each entity, by the repository dependency that holds it: `as` is then `{ entity, <include> }`. Experimental. */
+			readonly include?: {
+				readonly [Key in RepositoryKeys<Dependencies>]?: StepInclude;
+			};
 			/** Holds the row until the transaction of the call ends; only for `findBy<Key>`. */
 			readonly lock?: true;
 			readonly as?: string;
@@ -340,7 +373,7 @@ export type UseCaseStep<
 			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
-	| { readonly return: StepValue; readonly when?: StepExpression }
+	| { readonly return: StepReturnValue; readonly when?: StepExpression }
 	| {
 			/** A reference to the list whose items `steps` run for, in order, one at a time. Experimental. */
 			readonly each: StepReference;
@@ -398,6 +431,7 @@ export type UseCaseStepDescription =
 	| {
 			readonly find: string;
 			readonly args?: StepArgs;
+			readonly include?: Readonly<Record<string, StepInclude>>;
 			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;

@@ -438,6 +438,11 @@ export type {
 } from "./core/repository/repository";
 export { RepositoryOf, repositoryOf } from "./core/repository/repository";
 export type {
+	RepositoryInclude,
+	RepositoryIncludes,
+	WithIncludes,
+} from "./core/repository/types/include.interface";
+export type {
 	ProviderOption,
 	ProviderOptions,
 	ProviderSettings,
@@ -564,9 +569,11 @@ export type {
 	StepEnsureKind,
 	StepErrorDescription,
 	StepFindTarget,
+	StepInclude,
 	StepReadAction,
 	StepReference,
 	StepRepositoryWith,
+	StepReturnValue,
 	StepValue,
 	UseCaseStep,
 	UseCaseStepDescription,
@@ -631,6 +638,23 @@ export {
 	UseCaseAlreadyExecuted,
 	useCaseOf,
 } from "./core/use-case/use-case";
+export {
+	InvalidViewDeclaration,
+	InvalidViewValue,
+} from "./core/view/exceptions";
+export type {
+	AnyView,
+	ComputedViewField,
+	NestedView,
+	View,
+	ViewField,
+	ViewFields,
+	ViewIncludes,
+	ViewPath,
+	ViewSource,
+	ViewSourceOf,
+} from "./core/view/types/view.interface";
+export { viewOf } from "./core/view/view";
 export { blueprintOf } from "./std/blueprint";
 export { Std } from "./std/blueprint-plugin";
 export { commandOf } from "./std/command";

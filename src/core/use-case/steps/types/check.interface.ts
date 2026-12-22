@@ -26,8 +26,10 @@ import type {
 	AnyEnvironment,
 	EnvironmentValue,
 } from "../../../environment/environment";
+import type { WithIncludes } from "../../../repository/types/include.interface";
 import type { StandardSchemaV1 } from "../../../standard/standard-schema";
 import type { Meta } from "../../../symbols/meta";
+import type { AnyView, ViewSourceOf } from "../../../view/types/view.interface";
 import type {
 	AnyUseCaseClass,
 	UseCaseInput,
@@ -305,9 +307,48 @@ export type StepValueCheck<Value, Expected, Scope> = [Value] extends [
 							? { readonly expr: CheckExpression<Expression, Scope> }
 							: Expected
 						: CheckMapping<Value, Expected, Scope>
-					: [Value] extends [object]
-						? CheckMapping<Value, Expected, Scope>
-						: Value;
+					: [Value] extends [{ readonly view: infer Viewed extends AnyView }]
+						? CheckView<Value, Viewed, Expected, Scope>
+						: [Value] extends [object]
+							? CheckMapping<Value, Expected, Scope>
+							: Value;
+
+/** `{ view, of }`: `of` is a value the view takes, or a list of them, and what it gives is taken. */
+type CheckView<Value, Viewed, Expected, Scope> = Value extends {
+	readonly of: infer Reference;
+}
+	? NonNullable<StepReferenceType<Scope, Reference>> extends readonly unknown[]
+		? [readonly ViewOutput<Viewed>[]] extends [Readonly<Expected>]
+			? CheckViewed<
+					Viewed,
+					Reference,
+					readonly ViewSourceOf<Viewed>[],
+					Extract<Expected, undefined>,
+					Scope
+				>
+			: Expected
+		: [ViewOutput<Viewed>] extends [Expected]
+			? CheckViewed<
+					Viewed,
+					Reference,
+					ViewSourceOf<Viewed>,
+					Extract<Expected, undefined>,
+					Scope
+				>
+			: Expected
+	: { readonly view: Viewed; readonly of: StepReferencesOf<Scope> };
+
+/** `Lacking` is `undefined` where what the view gives may be left out: so may its source. */
+type CheckViewed<Viewed, Reference, Source, Lacking, Scope> = {
+	readonly view: Viewed;
+	readonly of: CheckReference<Reference, Source | Lacking, Scope>;
+};
+
+type ViewOutput<Viewed> = Viewed extends {
+	readonly properties: infer Properties extends IBlueprintCollection;
+}
+	? BlueprintValue<Properties>
+	: never;
 
 /** The parameter `Index` of a function whose parameters are `Parameters`. */
 type ParameterAt<
@@ -397,6 +438,41 @@ type CallStep<Step, Method, Scope> = [
 	},
 	ResultOf<Method>,
 ];
+
+/** The repositories of the includes of a step, as a read in code names them. */
+type IncludesOf<Includes, Dependencies> = {
+	readonly [Name in keyof Includes]: {
+		readonly repository: Name extends keyof Dependencies
+			? Dependencies[Name]
+			: never;
+	} & (Includes[Name] extends { readonly count: true }
+		? { readonly count: true }
+		: unknown);
+};
+
+/** What a read that gives `Result` gives with `Includes`. */
+type IncludedIn<Result, Includes> = Result extends undefined
+	? undefined
+	: Result extends readonly (infer Entity)[]
+		? WithIncludes<Entity, Includes>[]
+		: Result extends { readonly items: readonly (infer Entity)[] }
+			? Omit<Result, "items"> & {
+					readonly items: readonly WithIncludes<Entity, Includes>[];
+				}
+			: WithIncludes<Result, Includes>;
+
+/** A `find` with `include`: `[checked step, result]`. */
+type IncludeStep<Step, Includes, Method, Dependencies, Scope> =
+	CallStep<Step, Method, Scope> extends [infer Checked, infer Result]
+		? [
+				{
+					readonly [Key in keyof Checked]: Key extends "include"
+						? StepValueCheck<Checked[Key], unknown, Scope>
+						: Checked[Key];
+				},
+				IncludedIn<Result, IncludesOf<Includes, Dependencies>>,
+			]
+		: never;
 
 /** A step whose `Field` is checked against `Expected`: `[checked step, result]`. */
 type ValueStep<Step, Field, Expected, Result, Scope> = [
@@ -627,7 +703,15 @@ type CheckKind<Step, Dependencies, Scope, Response> = [Step] extends [
 ]
 	? PatchStep<Step, MemberOf<Dependencies, Repository, "patch">, Scope>
 	: [Step] extends [{ readonly find: infer Target }]
-		? CallStep<Step, FindMethod<Dependencies, Target>, Scope>
+		? [Step] extends [{ readonly include: infer Includes }]
+			? IncludeStep<
+					Step,
+					Includes,
+					FindMethod<Dependencies, Target>,
+					Dependencies,
+					Scope
+				>
+			: CallStep<Step, FindMethod<Dependencies, Target>, Scope>
 		: [Step] extends [{ readonly run: unknown; readonly fn: infer Run }]
 			? CallStep<Step, Run, Scope>
 			: [Step] extends [{ readonly invoke: infer Reference }]

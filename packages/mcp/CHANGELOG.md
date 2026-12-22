@@ -10,6 +10,8 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 - The `guarantees` of a change have the `attempts` of `login` and `emailLinkStart`: taking them out, a larger `max` or a shorter `window` is a loss (#272). So do the `limits` of a use case (#276).
 - The operations of `afora_project` have their `limits` (#276).
 - A tool refused by a limit answers a problem of status 429, with `code` and `retryAfter` (#272).
+- `view` is a kind of declaration of `afora_spec_upsert`, `afora_spec_remove` and `afora_schema`, and `afora_project` lists the `views` with their keys (#354).
+- `guarantees` tells the condition an `include` takes from the caller (#355).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

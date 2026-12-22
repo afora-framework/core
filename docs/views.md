@@ -2,6 +2,8 @@
 
 A frontend that calls an afora application does the same few things for each use case: it makes the call, shows that it is pending, then shows the response or the error. [`@afora/mvc`](../packages/mvc/README.md) does that once, from the use-case contract, and leaves the screen to your view library. A **controller** holds the state of each binding, typed from its contract. A **view host** puts each view on screen with the handle of its binding. The controller never touches a view.
 
+These views are screens. What a response shows of an entity, declared with `viewOf` or in the `views` of `afora.json`, is [a view as the response](use-cases.md#a-view-as-the-response).
+
 The package sits outside `@afora/core` and imports only `@afora/core/client`, so a browser bundle takes the contracts, the client and the controller, and no module only a server runs.
 
 ```bash

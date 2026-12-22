@@ -66,6 +66,7 @@ import {
 	UnsupportedSequence,
 } from "./exceptions";
 import { inMemoryProvider } from "./in-memory";
+import { type IncludeReads, including } from "./include";
 import { markHeld } from "./lock";
 import { patchConditionOf, patchRefusalOf, patchSetOf } from "./patch";
 import { planQuery } from "./plan";
@@ -588,6 +589,18 @@ function planned<Query extends RepositoryQuery>(
 	return plan.index === undefined ? query : { ...query, index: plan.index };
 }
 
+/** `action` for a method that gives entities: it takes `include` in its options. */
+const reading = (
+	method: (self: Internal, ...args: never[]) => Promise<unknown>,
+): Method => action(including(method, INCLUDE_READS));
+
+const INCLUDE_READS: IncludeReads = {
+	queryOf: (child, query) => queryOf(child as Internal, query),
+	planned: (child, method, query) => planned(child as Internal, method, query),
+	matchesNothing,
+	viewOf,
+};
+
 /**
  * What the options of `findBy<Key>` add to its query: `lock`, refused where
  * it would hold nothing (no transaction of a command, or a provider without
@@ -626,7 +639,7 @@ function lockOf(
 }
 
 const findBy = (key: string): Method =>
-	action(async (self, value: unknown, options: unknown) => {
+	reading(async (self, value: unknown, options: unknown) => {
 		const lock = lockOf(self, `findBy${capitalize(key)}`, options);
 		const query = oneValue(self, key, value);
 		if (query === undefined) return undefined;
@@ -645,7 +658,7 @@ const findBy = (key: string): Method =>
 	});
 
 const findManyBy = (key: string): Method =>
-	action(async (self, value: unknown) => {
+	reading(async (self, value: unknown) => {
 		const query = oneValue(self, key, value);
 		if (query === undefined) return [];
 		return self.hydrateMany(
@@ -656,7 +669,7 @@ const findManyBy = (key: string): Method =>
 		);
 	});
 
-const findMany = action(async (self, query: unknown) => {
+const findMany = reading(async (self, query: unknown) => {
 	const prepared = planned(self, "findMany", queryOf(self, query));
 	if (matchesNothing(prepared.where)) return [];
 	return self.hydrateMany(await self.provider.findMany(self.context, prepared));
@@ -698,7 +711,7 @@ const explain = action(
 	},
 );
 
-const findPage = action(async (self, query: unknown) => {
+const findPage = reading(async (self, query: unknown) => {
 	const {
 		orderBy,
 		where,
@@ -832,7 +845,7 @@ async function readCursor(self: Internal, read: CursorRead, after: unknown) {
 	};
 }
 
-const findCursor = action(async (self, query: unknown = {}) =>
+const findCursor = reading(async (self, query: unknown = {}) =>
 	readCursor(
 		self,
 		cursorReadOf(self, query),

@@ -8,6 +8,7 @@
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
 import { LINK_ACTIONS } from "./email-link";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
+import { includesOfStep } from "./include";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { everyStepOf, isStepOf } from "./nested-steps";
 import { isImportObject } from "./provider";
@@ -15,20 +16,19 @@ import { lockOf } from "./read-lock";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
-import {
-	COLLECTIONS,
-	type CodegenOptions,
-	type DeclKind,
-	type DerivedSpec,
-	type DerivedValue,
-	KIND_OF,
-	type ResolvedSpec,
-	type Spec,
-	type SpecIssue,
+import type {
+	CodegenOptions,
+	DeclKind,
+	DerivedSpec,
+	DerivedValue,
+	ResolvedSpec,
+	Spec,
+	SpecIssue,
 } from "./spec/types";
 import { warningsOf } from "./spec-warnings";
 import { runBySubscriptions } from "./subscriptions";
 import { isContractUseCase, isGeneric } from "./use-case";
+import { collectionOfDecl } from "./views";
 
 type Json = Record<string, unknown>;
 type Path = readonly (string | number)[];
@@ -80,8 +80,7 @@ function pathOf(decl: Decl, spec: Json): Path {
 	if (decl.via !== undefined) {
 		return ["extends", stringsOf(spec.extends).indexOf(decl.via)];
 	}
-	const collection = COLLECTIONS.find((key) => KIND_OF[key] === decl.kind);
-	return [collection as string, decl.name];
+	return [collectionOfDecl(decl), decl.name];
 }
 
 const declOf = (
@@ -290,6 +289,9 @@ function usesOfUseCase(useCase: Decl, path: Path, uses: Uses): void {
 					uses.unread.set(name, { useCase: useCase.name, find: step.find });
 				}
 			}
+		}
+		for (const { name, action } of includesOfStep(step)) {
+			uses.add(repositoryOf(name), action, [...here, "include", name]);
 		}
 		for (const kind of WRITE_STEPS) {
 			if (isStepOf(step, kind)) uses.add(repositoryOf(step[kind]), kind, here);

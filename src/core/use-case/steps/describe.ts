@@ -1,10 +1,12 @@
 import type { FieldsDescription } from "../../application/types/application.interface";
+import type { AnyView } from "../../view/types/view.interface";
 import { listsOf } from "./nested";
 import { isPlain } from "./references";
 import type {
 	StepErrorDescription,
 	UseCaseStepDescription,
 } from "./types/steps.interface";
+import { describeViews } from "./views";
 
 /** How a class of a step is named in the descriptor. */
 export interface StepNames {
@@ -12,6 +14,8 @@ export interface StepNames {
 	readonly record: (Class: unknown) => string;
 	/** The registered name of an exception, or `{ core }` for one the package exports. */
 	readonly error: (Class: unknown) => StepErrorDescription;
+	/** The registered name of a view. */
+	readonly view: (view: AnyView) => string;
 	/** The fields of the `params` blueprint of a `run`. */
 	readonly params: (blueprint: unknown) => FieldsDescription;
 }
@@ -37,7 +41,11 @@ export function describeSteps(
 	names: StepNames,
 ): UseCaseStepDescription[] {
 	return steps.map((step) => {
-		const copy = cloneData({ ...step }) as Record<string, unknown>;
+		const { return: returned, ...rest } = step;
+		const copy = cloneData(rest) as Record<string, unknown>;
+		if (returned !== undefined) {
+			copy.return = cloneData(describeViews(returned, names.view));
+		}
 		if (Object.hasOwn(step, "build")) copy.build = names.record(step.build);
 		if (Object.hasOwn(step, "ensure")) copy.error = names.error(step.error);
 		if (isPlain(step.catch)) {

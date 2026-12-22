@@ -17,6 +17,7 @@
 
 ### Steps
 
+- A `find` step takes `include`, by repository dependency: `{ find: "projects.findById", args: ["$input.id"], include: { languages: { limit: 20 }, versions: { count: true } }, as: "project" }`, then `$project.entity.name` and `$project.languages`. Experimental. See [Children with a find](docs/use-cases.md#children-with-a-find) (#355).
 - `$now` is the time of the call: one ISO text in UTC for all its steps, those of an `each` included, from the clock of the application or of `withRuntime`. Experimental. See [Computed values](docs/use-cases.md#computed-values) (#609).
 - A value of a step takes an expression inside `expr`: `{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } }`. `strictSteps` types what it gives. Experimental (#609).
 - The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).
@@ -25,7 +26,15 @@
 
 ### Repositories
 
+- A read takes `include`, which loads with each entity the children of a repository whose `parents` name the one read, or their number: `Projects.findById(id, { include: { languages: { repository: Languages, limit: 20 }, versions: { repository: Versions, count: true } } })` gives `{ entity, languages, versions }`. Each include is one query, whatever the number of parents, and `limit` is per parent. Experimental. See [Include](docs/repositories.md#include) (#355).
+- `ProviderQuery` has `group`, and `ProviderCapabilities` has `groups`: a provider that sets it reads the children of many parents in one query. The in-memory provider and `@afora/drizzle` do. `providerContract` has the cases (#355).
 - `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of its `multipleOf`. It was stored, and the row could no longer be read. The error is `InvalidRepositoryIncrement`, answered with 400 (#605).
+
+### Views
+
+- `viewOf(Source, fields)` declares what a response shows of an entity, a record or a blueprint: each field is a path (`"$.author.name"`), another view of a value or of each item of a list, or what a function gives. The view is a blueprint, so the contract, OpenAPI and the client have its type; `present` makes it, and so does `{ return: { view: PostView, of: "$posts" } }` in steps, checked by `strictSteps`. Sensitive keys stay masked. Its source may be what a read with `include` gives. Experimental. See [A view as the response](docs/use-cases.md#a-view-as-the-response) (#354).
+- `views` in `afora.json` declares the same, and `check` reports a path the source lacks with its place in the view. See [Views](docs/afora-json.md#views) (#354).
+- `recordJsonOf` takes any value for a sensitive key that may hold an object or a list in one property, such as `ctx.json`, whose mask keeps its shape. It was described as text, so the JSON of such a record was refused by its own blueprint (#354).
 
 ### Changing part of an entity
 
