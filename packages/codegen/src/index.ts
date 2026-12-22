@@ -148,6 +148,17 @@ export type {
 	WithOptions,
 } from "./spec/types";
 export { COLLECTIONS as COLLECTION_KEYS } from "./spec/types";
+export {
+	findNode,
+	type Graph,
+	type GraphNode,
+	type GraphSlice,
+	type SpecNode,
+	type SpecNodeKind,
+	sliceOf,
+	specGraphOf,
+	specOfNodes,
+} from "./spec-graph";
 export { type UseCaseIds, useCaseIdsOf } from "./use-case-ids";
 export { validateSpec } from "./validate";
 export {

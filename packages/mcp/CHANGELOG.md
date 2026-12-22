@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `afora_project` gives the `sequences` of an entity that has them, each with the key it is counted `per` (#353).
+- `afora_catalog` takes `about`: one entry of the catalog with the cards that use it, in place of a section (#475).
 
 ## 27.2.0-beta.2 — 2026-12-21
 
