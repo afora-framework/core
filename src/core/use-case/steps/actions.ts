@@ -235,11 +235,22 @@ export async function runStep(
 			const Thrown = step.error as new (init: {
 				source: string;
 				details?: unknown;
+				message?: string;
 			}) => Error;
-			throw new Thrown({
+			const init = {
 				source: useCaseName,
 				...(step.details === undefined ? {} : { details: value(step.details) }),
-			});
+			};
+			let raised: Error;
+			try {
+				raised = new Thrown(init);
+			} catch {
+				// An exception whose message reads keys from `details` (e.g.
+				// `RepositoryEntityNotFound`) still raises itself when `ensure`
+				// gave none, rather than turning into an UnexpectedError 500.
+				raised = new Thrown({ ...init, message: Thrown.name });
+			}
+			throw raised;
 		}
 		return { result: undefined };
 	}
