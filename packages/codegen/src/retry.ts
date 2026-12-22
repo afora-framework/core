@@ -18,6 +18,7 @@ export const CALLING_STEPS: ReadonlySet<string> = new Set([
 	"delete",
 	"restore",
 	"call",
+	"service",
 	"run",
 ]);
 

@@ -12,7 +12,8 @@ type DependencyField =
 	| "update"
 	| "delete"
 	| "restore"
-	| "call";
+	| "call"
+	| "service";
 
 type AnyDependency<Step> = Step extends unknown
 	? {

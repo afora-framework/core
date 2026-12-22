@@ -14,6 +14,7 @@ import { isDeclaredException } from "../../exception/exception";
 import { isRepository } from "../../repository/repository";
 import { Kind } from "../../symbols/kind";
 import { InvalidUseCaseStep } from "../exceptions";
+import { isService } from "../service";
 import type { AccessDeclaration } from "../types/access.interface";
 import type { AnyExceptionClass } from "../use-case";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./attempts";
@@ -47,6 +48,7 @@ const CALLING = new Set<string>([
 	"delete",
 	"restore",
 	"call",
+	"service",
 	"run",
 ]);
 
@@ -68,6 +70,7 @@ const SHAPES = {
 	delete: { required: ["delete", "value"], optional: ["as"] },
 	restore: { required: ["restore", "value"], optional: ["as"] },
 	call: { required: ["call", "input"], optional: ["as"] },
+	service: { required: ["service"], optional: ["args", "as"] },
 	enqueue: {
 		required: ["enqueue", "input"],
 		optional: ["delay", "at", "key", "as"],
@@ -1042,6 +1045,30 @@ export function validateSteps(
 							checkValue(at, record[field], field);
 						}
 					}
+					break;
+				}
+				case "service": {
+					const [key, method, ...rest] =
+						typeof record.service === "string" ? record.service.split(".") : [];
+					if (!key || !method || rest.length > 0) {
+						fail(at, "invalid_step", 'service must be "<service>.<method>".');
+					}
+					if (!isService(useCaseDependency(key))) {
+						fail(
+							at,
+							"unknown_dependency",
+							`"${key}" is not a service dependency.`,
+						);
+					}
+					// What every object has is not what a service offers.
+					if (!isStepName(method) || method in Object.prototype) {
+						fail(
+							at,
+							"invalid_step",
+							`"${method}" cannot be the method of a service.`,
+						);
+					}
+					checkArgs(at, record.args);
 					break;
 				}
 				case "run": {

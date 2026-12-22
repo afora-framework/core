@@ -24,6 +24,7 @@ import { CALLING_STEPS, checkCatch, checkRetry } from "./retry";
 import { checkAccess, checkRoute } from "./route";
 import { type Decl, issue, type Scope } from "./scope";
 import { sequencesGivenBy } from "./sequence";
+import { checkServiceStep } from "./service-step";
 import { isIdentifier, isListResponseSpec, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
 import { suggestionOf } from "./suggest";
@@ -49,6 +50,7 @@ const STEP_SHAPES = {
 	delete: { required: ["delete", "value"], optional: ["as"] },
 	restore: { required: ["restore", "value"], optional: ["as"] },
 	call: { required: ["call", "input"], optional: ["as"] },
+	service: { required: ["service"], optional: ["args", "as"] },
 	enqueue: {
 		required: ["enqueue", "input"],
 		optional: ["delay", "at", "key", "as"],
@@ -1050,7 +1052,7 @@ function checkDependencies(
 		const target = typeof name === "string" ? scope.decls.get(name) : undefined;
 		// The core's `Logger`: nothing to declare, and no step reads it.
 		if (name === "Logger" && target === undefined) continue;
-		// A service of the top-level `services`: no step reads it either.
+		// A service of the top-level `services`, which a `service` step calls.
 		if (
 			typeof name === "string" &&
 			target === undefined &&
@@ -1366,6 +1368,7 @@ export function checkUseCase(
 		contextFields,
 		hasContext: context !== undefined,
 		dependencies,
+		given: spec.dependencies,
 		errors,
 		issues,
 		inline,
@@ -1489,6 +1492,8 @@ interface StepsContext {
 	readonly contextFields: Readonly<Record<string, Field>> | undefined;
 	readonly hasContext: boolean;
 	readonly dependencies: ReadonlyMap<string, Decl>;
+	/** The `dependencies` as the use case writes them: a service is no declaration. */
+	readonly given: unknown;
 	readonly errors: readonly string[];
 	readonly issues: SpecIssue[];
 	readonly inline: InlineChecker;
@@ -2253,6 +2258,10 @@ function checkList(
 				checkValue(step.input, "input");
 				break;
 			}
+			case "service":
+				checkServiceStep(step.service, ctx.given, scope, fail);
+				checkArgs(step.args);
+				break;
 			case "enqueue":
 				checkEnqueue(step, scope, fail, checkValue);
 				break;

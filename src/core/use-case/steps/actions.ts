@@ -290,6 +290,24 @@ export async function runStep(
 			result: await (record[method] as Method).apply(record, list(step.args)),
 		};
 	}
+	if (Object.hasOwn(step, "service")) {
+		const [key, method] = (step.service as string).split(".") as [
+			string,
+			string,
+		];
+		const service = dependencies[key] as Record<string, Method> | undefined;
+		const called = service?.[method];
+		if (
+			typeof called !== "function" ||
+			called ===
+				(Function.prototype as unknown as Record<string, Method>)[method]
+		) {
+			invalid(`The service "${key}" has no "${method}" method.`);
+		}
+		return {
+			result: await (called as Method).call(service, ...list(step.args)),
+		};
+	}
 	if (Object.hasOwn(step, "call")) {
 		const child = dependencies[step.call as string] as Method;
 		return { result: await child(value(step.input)) };

@@ -13,6 +13,7 @@ import { everyStepOf } from "./nested-steps";
 import { isImportObject } from "./provider";
 import { scopeOfRepository } from "./repository-scope";
 import { type Decl, issue, type Scope, scopeOf } from "./scope";
+import { serviceCallOf } from "./service-step";
 import { isObject } from "./spec/field";
 import {
 	COLLECTIONS,
@@ -285,6 +286,31 @@ function usesOfUseCase(useCase: Decl, path: Path, uses: Uses): void {
 		for (const kind of WRITE_STEPS) {
 			if (Object.hasOwn(step, kind))
 				uses.add(repositoryOf(step[kind]), kind, here);
+		}
+	}
+}
+
+/** The service dependencies the steps name: `"search.index"` calls the service `search` unless the use case says what `search` is. */
+function deriveServiceDependencies(draft: Draft): void {
+	const scope = draft.scope();
+	for (const { name, spec } of declsOf(scope, "useCase").filter(isOwn)) {
+		const { dependencies = {} } = spec;
+		if (!isObject(dependencies)) continue;
+		const from = new Map<string, Path[]>();
+		for (const { step, path } of everyStepOf(spec.implementation)) {
+			const [key] = serviceCallOf(step.service) ?? [];
+			if (
+				key === undefined ||
+				Object.hasOwn(dependencies, key) ||
+				!scope.serviceNames.has(key)
+			) {
+				continue;
+			}
+			const at = ["useCases", name, "implementation", ...path];
+			from.set(key, [...(from.get(key) ?? []), at]);
+		}
+		for (const [key, paths] of from) {
+			draft.set(["useCases", name, "dependencies", key], key, paths);
 		}
 	}
 }
@@ -976,6 +1002,7 @@ export function deriveSpec(
 	if (!isObject(spec)) return { spec, derived: [], notes: [] };
 	try {
 		const draft = new Draft(spec as unknown as Json, extended);
+		deriveServiceDependencies(draft);
 		deriveRelations(draft);
 		deriveActions(draft);
 		deriveCommands(draft, extended, options);

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The catalog entry of `smtpMail` states its `methods`, so `check` verifies the `service` steps that call it (#356).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.2. See the [root CHANGELOG](../../CHANGELOG.md).

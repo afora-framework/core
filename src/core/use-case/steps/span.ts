@@ -13,6 +13,7 @@ const KINDS = [
 	"delete",
 	"restore",
 	"call",
+	"service",
 	"enqueue",
 	"run",
 	"cases",
