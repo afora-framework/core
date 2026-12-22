@@ -68,8 +68,8 @@ afterAll(async () => {
 });
 
 /** Generates the application of `steps`, type-checks it and loads it. */
-async function build(steps: readonly unknown[]) {
-	const spec = cms(steps);
+async function build(steps: readonly unknown[], specOf = cms) {
+	const spec = specOf(steps);
 	expect(validateSpec(spec)).toEqual([]);
 	expect(Value.Check(specSchema, spec)).toBe(true);
 	const dir = await makeProject(generate(spec), {});
@@ -402,5 +402,141 @@ describe("each in afora.json", () => {
 				done,
 			]),
 		).toEqual(["read_then_write_without_transaction"]);
+	});
+});
+
+describe("catch and retry in afora.json", () => {
+	const saved = {
+		update: "entries",
+		value: "$entry",
+		as: "saved",
+		catch: {
+			RepositoryEntityNotFound: "NotAllowed",
+			TypeError: { core: "UseCaseEntityConflict" },
+		},
+		retry: { times: 2, delay: 1, when: ["RepositoryConcurrencyConflict"] },
+	};
+	/** `cms` with the errors a catch may map to, its command in a transaction or not. */
+	const over = (steps: readonly unknown[], transaction?: boolean): Spec => {
+		const spec = structuredClone(cms(steps)) as unknown as {
+			useCases: { Publish: { errors: string[] } };
+			commands: { Cms: { transaction?: boolean } };
+		};
+		spec.useCases.Publish.errors.push(
+			"UseCaseEntityConflict",
+			"RepositoryEntityNotFound",
+		);
+		if (transaction) spec.commands.Cms.transaction = true;
+		return spec as unknown as Spec;
+	};
+	const issuesOf = (step: object) =>
+		validateSpec(over([...found, { ...saved, ...step }, done])).map(
+			({ code, path }) => `${code}@${path.slice(5).join("/")}`,
+		);
+
+	test("both are generated, type-checked, run and extracted back (#361)", async () => {
+		const { domain, create, publish } = await build(
+			[...found, saved, { return: { entry: "$saved" } }],
+			over,
+		);
+		const { id } = await create({});
+		expect((await publish({ id })).entry.id).toBe(id);
+		let calls = 0;
+		const fails = (error: Error) => ({
+			context: { userId: "u1" },
+			dependencies: {
+				entries: {
+					update: async () => {
+						calls++;
+						throw error;
+					},
+				},
+			},
+		});
+		const run = (error: Error) =>
+			domain.App.useCases.Publish.run({ id }, fails(error)).catch(
+				(thrown: Error) => thrown,
+			);
+		const conflict = Object.assign(new Error("again"), {
+			name: "RepositoryConcurrencyConflict",
+		});
+		expect((await run(conflict)).message).toBe("again");
+		expect(calls).toBe(3);
+		expect((await run(new TypeError("x"))).name).toBe("UseCaseEntityConflict");
+		expect(calls).toBe(4);
+	}, 120_000);
+
+	test("what is wrong in them is reported where it is (#361)", () => {
+		expect(issuesOf({})).toEqual([]);
+		expect(issuesOf({ catch: { TypeError: "Nope" } })).toEqual([
+			"unknown_exception@catch/TypeError",
+		]);
+		expect(issuesOf({ catch: { TypeError: "UseCaseEntityNotFound" } })).toEqual(
+			["undeclared_error@catch/TypeError"],
+		);
+		// Its message reads the details a catch does not give.
+		expect(
+			issuesOf({ catch: { TypeError: "RepositoryEntityNotFound" } }),
+		).toEqual(["invalid_step@catch/TypeError"]);
+		expect(issuesOf({ catch: {} })).toEqual(["invalid_step@catch"]);
+		const when = ["TypeError"];
+		for (const [retry, at] of [
+			[{ times: 0, when }, "retry/times"],
+			[{ times: 11, when }, "retry/times"],
+			[{ times: 1, delay: 10_001, when }, "retry/delay"],
+			[{ times: 1, when: [] }, "retry/when"],
+			[{ times: 1, when, until: 1 }, "retry/until"],
+			[3, "retry"],
+		] as const) {
+			expect(issuesOf({ retry })).toEqual([`invalid_step@${at}`]);
+			expect(
+				Value.Check(specSchema, over([...found, { ...saved, retry }, done])),
+			).toBe(false);
+		}
+		const [first, ...rest] = found;
+		expect(
+			validateSpec(
+				over([first, { ...rest[0], retry: saved.retry }, saved, done]),
+			).map(({ code, path }) => `${code}@${path.slice(4).join("/")}`),
+		).toEqual(["invalid_step@1/retry"]);
+	});
+
+	test("a retry after a write is refused in a command with a transaction (#361)", () => {
+		const after = (steps: readonly unknown[], transaction = true) =>
+			validateSpec(over(steps, transaction)).map(
+				({ code, path }) => `${code}@${path.slice(4).join("/")}`,
+			);
+		const { retry } = saved;
+		const write = { update: "entries", value: "$entry" };
+		expect(after([...found, saved, done])).toEqual([]);
+		expect(after([...found, write, saved, done], false)).toEqual([]);
+		expect(after([...found, write, saved, done])).toEqual([
+			"retry_after_write@3/retry",
+		]);
+		const each = (steps: readonly unknown[]) => [
+			...found,
+			{ find: "entries.findMany", as: "all" },
+			{ each: "$all", item: "one", steps },
+			done,
+		];
+		expect(after(each([{ ...write, retry }]))).toEqual([
+			"retry_after_write@3/steps/0/retry",
+		]);
+		expect(after(each([{ find: "entries.count", retry }]))).toEqual([]);
+		expect(
+			after([
+				...found,
+				{ cases: "$input.title", present: [write], absent: [saved] },
+				{ find: "entries.count", retry },
+				done,
+			]),
+		).toEqual(["retry_after_write@3/retry"]);
+	});
+
+	test("the exceptions a catch maps to are in the graph of the spec (#361)", () => {
+		const graph = specGraphOf(over([...found, saved, done]));
+		expect(JSON.stringify([...graph.values()])).toContain(
+			"coreExceptions.UseCaseEntityConflict",
+		);
 	});
 });

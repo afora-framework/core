@@ -1,6 +1,7 @@
 import { ExceptionLayers } from "../../exception/enums/exception-layers";
 import { guard } from "../../exception/guard";
-import { invalidStepOf, runStep, type Step, type StepFrame } from "./actions";
+import { invalidStepOf, type Step, type StepFrame } from "./actions";
+import { attemptStep } from "./attempts";
 import { evaluateExpression } from "./expression";
 import { isPlain } from "./references";
 import type { StepExpression } from "./types/expression.interface";
@@ -29,9 +30,7 @@ export interface StepsCall {
 	returned: StepOutput | undefined;
 	/**
 	 * A call for steps that run in a scope of their own: they read the names of
-	 * this one, and what they bind is not seen in it. One per item of an
-	 * `each`; one per attempt of a step that is run again, whose names are
-	 * copied here only when it succeeds.
+	 * this one, and what they bind is not seen in it. One per item of an `each`.
 	 */
 	child(): StepsCall;
 }
@@ -99,7 +98,7 @@ function caseOf(
  * What belongs to a step as a whole goes here, around `runStep`, and not in
  * what walks the list: a span per step (outermost, so that it sees a step
  * that was skipped), then what an error of the step becomes and running it
- * again. What a kind of step does goes in `runStep`. The check of
+ * again (`attemptStep`). What a kind of step does goes in `runStep`. The check of
  * `call.returned` stays ahead of all of it: the engine still visits the steps
  * after a `return`, and nothing may be recorded for a step that never ran.
  */
@@ -128,7 +127,7 @@ export async function enterStep(
 	}
 	const output = Object.hasOwn(step, "each")
 		? await runEach(step, position, call)
-		: await runStep(step, position, call.frame);
+		: await attemptStep(step, position, call.frame);
 	if (typeof step.as === "string") call.names.set(step.as, output);
 	return output;
 }

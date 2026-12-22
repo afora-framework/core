@@ -50,6 +50,7 @@ import {
 } from "./provider";
 import { checkRemotes } from "./remotes";
 import { checkRepositoryScope } from "./repository-scope";
+import { checkRetriesInTransactions } from "./retry";
 import { isRooted } from "./rooted";
 import { checkSchedules } from "./schedules";
 import {
@@ -1756,6 +1757,7 @@ function check(
 	checkJobs(input, scope, issues);
 	checkSchedules(input, scope, issues);
 	checkSubscriptions(input, scope, issues);
+	checkRetriesInTransactions(scope, issues);
 	checkRemotes(
 		input.remotes,
 		(name) => scope.decls.has(name),

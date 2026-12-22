@@ -19,6 +19,7 @@ import {
 	checkTenantAccess,
 	scopeOfRepository,
 } from "./repository-scope";
+import { CALLING_STEPS, checkCatch, checkRetry } from "./retry";
 import { checkAccess, checkRoute } from "./route";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isListResponseSpec, isObject } from "./spec/field";
@@ -27,7 +28,7 @@ import { suggestionOf } from "./suggest";
 
 type Path = readonly (string | number)[];
 
-/** The kind of each step, with the fields it requires and those it may add. Any step may add `when`. */
+/** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING_STEPS` `catch` and `retry`. */
 const STEP_SHAPES = {
 	find: { required: ["find"], optional: ["args", "as"] },
 	ensure: {
@@ -1794,6 +1795,7 @@ function checkList(
 		for (const key of Object.keys(step)) {
 			if (
 				key !== "when" &&
+				!((key === "catch" || key === "retry") && CALLING_STEPS.has(kind)) &&
 				!shape.required.includes(key) &&
 				!shape.optional.includes(key)
 			) {
@@ -1807,6 +1809,13 @@ function checkList(
 			continue;
 		}
 		if (step.when !== undefined) checkCondition(step.when, "when");
+		const report = {
+			errors: ctx.errors,
+			isKnown: (name: string) => isKnownException(name, scope),
+			fail,
+		};
+		if (step.catch !== undefined) checkCatch(step.catch, report);
+		if (step.retry !== undefined) checkRetry(step.retry, report);
 		const as = step.as;
 		if (as === "delivery" && depth > 0) {
 			fail(

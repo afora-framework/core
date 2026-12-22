@@ -456,12 +456,34 @@ export type StepExpressionSpec =
 	| { readonly exists: StepOperandSpec }
 	| { readonly coalesce: readonly StepOperandSpec[] };
 
+/**
+ * What the errors of a step become: the name of an exception, to one the use
+ * case lists in `errors`. The original is its `cause`.
+ *
+ * @experimental
+ */
+export type StepCatchSpec = Readonly<Record<string, string | CoreExceptionRef>>;
+
+/**
+ * Runs a step again, `times` more at most (1 to 10) and `delay` milliseconds
+ * apart (0 to 10,000), for the exceptions named in `when`.
+ *
+ * @experimental
+ */
+export interface StepRetrySpec {
+	readonly times: number;
+	readonly delay?: number;
+	readonly when: readonly string[];
+}
+
 /** One step of the DSL, as JSON: see `docs/plans/T15-design.md`. With `when`, it runs only if the expression is `true`. */
 export type StepSpec =
 	| {
 			readonly find: string;
 			readonly args?: readonly StepValueSpec[] | string;
 			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
@@ -504,30 +526,40 @@ export type StepSpec =
 			readonly create: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly update: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly delete: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly restore: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly call: string;
 			readonly input: StepValueSpec;
 			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
 			readonly when?: StepExpressionSpec;
 	  }
 	| {
@@ -551,6 +583,8 @@ export type StepSpec =
 			/** Checks the `args` when the step runs: each against the field at its position. */
 			readonly params?: BlueprintRefSpec;
 			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
 			readonly when?: StepExpressionSpec;
 	  }
 	| { readonly return: StepValueSpec; readonly when?: StepExpressionSpec }

@@ -12,6 +12,18 @@ export interface StepHost {
 		input: unknown,
 		options: JobEnqueueOptions,
 	) => Promise<DeliveryReceipt>;
+	/**
+	 * Runs `run`, one attempt of a step: in a transaction of its own inside the
+	 * one of the call, when it has one, and when it fails, without the events
+	 * it collected.
+	 */
+	readonly attempt: <Result>(run: () => Promise<Result>) => Promise<Result>;
+	/**
+	 * Why a step cannot run again in the transaction of the call: a write came
+	 * before, or its provider has no transaction inside another. `undefined`
+	 * when it can, and without a transaction.
+	 */
+	readonly retryRefusal: () => string | undefined;
 }
 
 const hosts = new WeakMap<object, StepHost>();

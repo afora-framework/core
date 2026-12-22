@@ -104,6 +104,11 @@ export type {
 	StepExpressionOperator,
 	StepOperand,
 } from "./core/use-case/steps/types/expression.interface";
+// promote when: with the `catch` and `retry` of a step.
+export type {
+	StepCatch,
+	StepRetry,
+} from "./core/use-case/steps/types/steps.interface";
 // promote when: a use case plugin outside the core needs the target outside
 // `compile`, and its second parameter (`source`, a name for the error) has
 // been reviewed.

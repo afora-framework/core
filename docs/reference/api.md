@@ -6661,7 +6661,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 80 exports.
+Tier: experimental (may change in any release). 82 exports.
 
 ### CommandTransactionInfo
 
@@ -7061,6 +7061,14 @@ a token says of the entity. JSON, so it lives in an `afora.json`: the
 secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
 Experimental: it may change in any release.
 
+### StepCatch
+
+*type* · tier: experimental · `import type { StepCatch } from "@afora/core/experimental"`
+
+What the errors of a step become, by the name of the exception: each a
+class made by `exceptionOf`, listed in `errors`, whose message needs no
+`details`. The original is its `cause`.
+
 ### StepExpression
 
 *type* · tier: experimental · `import type { StepExpression } from "@afora/core/experimental"`
@@ -7082,6 +7090,14 @@ The operators of a {@link StepExpression}.
 What an operator takes: a reference, a JSON literal, a list of operands or
 another expression. An object that is data goes in `{ literal: ... }`, as
 does a string that starts with `$`.
+
+### StepRetry
+
+*interface* · tier: experimental · `import type { StepRetry } from "@afora/core/experimental"`
+
+When a step that failed runs again: up to `times` more (1 to 10), `delay`
+milliseconds apart (0 to 10,000; none by default), for the exceptions named
+in `when` only.
 
 ### SubscriptionDescription
 
