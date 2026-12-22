@@ -40,6 +40,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { driverFailure, shielded } from "./driver-error";
 import { countedBy, countOf, firstOfEach, type QueryGroup } from "./group";
+import { type JsonReader, jsonReaderOf, readOf } from "./json-column";
 import { lazyTransactions, type Transaction } from "./lazy-transaction";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
@@ -118,6 +119,8 @@ export interface Settings {
 	readonly tables: DrizzleProviderOptions["tables"];
 	readonly schemaVersionColumn: string;
 	readonly mappings: WeakMap<object, Mapping>;
+	/** How the JSON columns of Postgres are read. */
+	readonly json: JsonReader;
 }
 
 /** The default column of the schema version. */
@@ -229,15 +232,14 @@ interface Mapping {
 const selectionOf = (
 	columns: Readonly<Record<string, Column>>,
 	postgres: boolean,
+	json: JsonReader,
 ): Record<string, Column | SQL> =>
-	postgres
-		? { ...columns }
-		: Object.fromEntries(
-				Object.entries(columns).map(([key, column]) => [
-					key,
-					sql`${sql`${column}`}`.mapWith(column),
-				]),
-			);
+	Object.fromEntries(
+		Object.entries(columns).map(([key, column]) => [
+			key,
+			postgres ? readOf(column, json) : sql`${sql`${column}`}`.mapWith(column),
+		]),
+	);
 
 /**
  * The declared name of an entity (`recordName`, from the `name` option of
@@ -384,7 +386,7 @@ function mappingOfTable(
 		property,
 		schemaKey,
 		postgres,
-		selection: selectionOf(columns, postgres),
+		selection: selectionOf(columns, postgres, settings.json),
 	};
 	settings.mappings.set(table, mapping);
 	return mapping;
@@ -395,6 +397,10 @@ function columnOf(mapping: Mapping, key: string): Column {
 	if (!column) badQuery(`"${key}" is not a column of the table.`);
 	return column;
 }
+
+/** What a read of the column of `key` selects. */
+const selected = (mapping: Mapping, key: string): Column | SQL =>
+	mapping.selection[key] ?? columnOf(mapping, key);
 
 const isMissing = (value: unknown): value is null | undefined =>
 	value === undefined || value === null;
@@ -556,26 +562,23 @@ function whereOf(
  * `column` equals the text `value`, and byte for byte: on Postgres as text in the
  * collation "C" (so `citext` and a nondeterministic collation compare
  * exactly), on SQLite in the binary collation (so `NOCASE` does). A uuid
- * column and any other value are compared as `eq` does. A column of JSON (the
- * key of an id of any strategy) is compared in the form it is stored in.
+ * column, a JSON one of Postgres and any other value are compared as `eq` does.
  */
 function exactly(mapping: Mapping, column: Column, value: unknown): SQL {
 	if (!fits(column, value)) return sql`1 = 0`;
 	// A uuid is equal by value, whatever the case of its text.
-	if (typeof value !== "string" || column.getSQLType() === "uuid")
+	if (
+		typeof value !== "string" ||
+		column.getSQLType() === "uuid" ||
+		(mapping.postgres && column.dataType === "json")
+	)
 		return eq(column, toColumn(column, value));
-	if (column.dataType === "json") {
-		// Two texts of jsonb are equal only byte for byte.
-		return mapping.postgres
-			? eq(column, value)
-			: sql`${column} = ${sql.param(value, column)} COLLATE BINARY`;
-	}
 	// The plain equality first, which an index of the column serves.
 	return and(
 		eq(column, value),
 		mapping.postgres
 			? sql`CAST(${column} AS text) COLLATE "C" = ${value}`
-			: sql`${column} = ${value} COLLATE BINARY`,
+			: sql`${column} = ${sql.param(value, column)} COLLATE BINARY`,
 	) as SQL;
 }
 
@@ -805,7 +808,7 @@ function providerOver(
 		if (query.group?.count) {
 			const by = columnOf(mapping, query.group.key);
 			const counted = (await exec
-				.select(countedBy(by))
+				.select(countedBy(selected(mapping, query.group.key)))
 				.from(mapping.table)
 				.where(matching)
 				.groupBy(by)) as Record<string, unknown>[];
@@ -1055,7 +1058,7 @@ function providerOver(
 		const { value } = scope;
 		return {
 			key: scope.key,
-			column,
+			selected: selected(mapping, scope.key),
 			guard: fits(column, value) ? eq(column, value) : sql`1 = 0`,
 			refuses: (stored: unknown) => stored !== value,
 			mismatch: (id: string | number) =>
@@ -1162,7 +1165,7 @@ function providerOver(
 					expected === undefined ? undefined : versionOf(context, mapping);
 				const tenant = tenantOf(context, mapping);
 				const [existing] = (await exec
-					.select({ id, ...(tenant ? { tenant: tenant.column } : {}) })
+					.select({ id, ...(tenant ? { tenant: tenant.selected } : {}) })
 					.from(mapping.table)
 					.where(eq(id, data.id as string))
 					.limit(1)) as { tenant?: unknown }[];
@@ -1199,7 +1202,7 @@ function providerOver(
 				const [stored] = (await exec
 					.select({
 						...(version ? { version } : {}),
-						...(tenant ? { tenant: tenant.column } : {}),
+						...(tenant ? { tenant: tenant.selected } : {}),
 					})
 					.from(mapping.table)
 					.where(eq(id, data.id as string))
@@ -1235,7 +1238,7 @@ function providerOver(
 				const refusedRow = async () => {
 					if (!tenant) return;
 					const [stored] = (await exec
-						.select({ tenant: tenant.column })
+						.select({ tenant: tenant.selected })
 						.from(mapping.table)
 						.where(eq(idColumn, id))
 						.limit(1)) as { tenant?: unknown }[];
@@ -1351,7 +1354,7 @@ function providerOver(
 					expected === undefined ? undefined : versionOf(context, mapping);
 				if (tenant) {
 					const [before] = (await exec
-						.select({ tenant: tenant.column })
+						.select({ tenant: tenant.selected })
 						.from(mapping.table)
 						.where(eq(column, id))
 						.limit(1)) as { tenant?: unknown }[];
@@ -1379,7 +1382,7 @@ function providerOver(
 					const [stored] = (await exec
 						.select({
 							...(version ? { version } : {}),
-							...(tenant ? { tenant: tenant.column } : {}),
+							...(tenant ? { tenant: tenant.selected } : {}),
 						})
 						.from(mapping.table)
 						.where(eq(column, id))
@@ -1691,6 +1694,7 @@ export function drizzleProvider(
 		tables,
 		schemaVersionColumn: options.schemaVersionColumn ?? SCHEMA_VERSION_COLUMN,
 		mappings: new WeakMap(),
+		json: jsonReaderOf(db),
 	};
 	const eager = transactionsOver(settings, connectionOf(db), undefined);
 	const provider = isSyncSqlite(db)

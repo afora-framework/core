@@ -316,9 +316,7 @@ for (const [name, open] of Object.entries(stores)) {
 	);
 }
 
-// Enabled with the fix of what this driver reads from a JSON column: a text
-// that is JSON itself is read back as its value.
-test.skip("an id that is the text of a number or of true stays a text on pglite (#643)", async () => {
+test("an id that is the text of a number or of true stays a text on pglite (#643)", async () => {
 	const db = (await stores.pglite()) as unknown as DrizzleProviderOptions["db"];
 	const NamedSpaces = repositoryOf({
 		entity: NamedSpace,

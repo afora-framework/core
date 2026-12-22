@@ -10,8 +10,8 @@ export interface QueryGroup {
 }
 
 /** The columns of the rows a `group` with `count` gives. */
-export const countedBy = (column: Column) => ({
-	group: column,
+export const countedBy = (selected: Column | SQL) => ({
+	group: selected,
 	count: sql<number>`count(*)`,
 });
 
