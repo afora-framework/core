@@ -50,6 +50,8 @@ All of it is experimental.
 - `ctx.sequence({ per: "projectId" })` (`sequenceOf`) is a number `create` assigns, counted from 1 inside each value of a key of the entity, and inside each tenant of a repository with a `scope` (#353). No input takes it and it never changes. Concurrent creates get different numbers: consecutive in memory and with `@afora/drizzle`, also when a transaction rolls back; unique and increasing with `@afora/dynamodb`, where a failed create may leave a gap. The number of a removed row is not given again, and the first one follows the highest already stored. See [Sequences](docs/repositories.md#sequences).
 - A provider assigns the numbers with `capabilities.sequences`, and a repository with `create` over one without it is refused with the new `UnsupportedSequence`. `InvalidSequence` is a sequence declared wrong. `sequenceCounterOf` and `sequenceNumberOf` (`@afora/core/adapters`) help a provider of your own, and `providerContract` has the cases (#353).
 - `afora.json` has the field `{ "sequence": { "per" } }`, validated (`invalid_sequence`), generated and extracted back (#353). See [Sequences in afora.json](docs/afora-json.md#sequences).
+- Two repositories that create one entity over one provider with other scopes, and so would count a sequence apart, are refused by `applicationOf` (`InvalidRepositoryDeclaration`) and `validateSpec` (`invalid_sequence`). Counted `per` the key of the scope, they share the numbers (#353).
+- Declaring an entity reads a blueprint it holds in several places once.
 
 ### Payments
 
