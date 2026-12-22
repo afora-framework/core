@@ -198,7 +198,7 @@ export const ListKeys = counted.make(Keys, {
 					implementation: { steps: [{ return: { total: "$input.page" } }] },
 				},
 			},
-		} as Spec;
+		} as unknown as Spec;
 		for (const { contents } of generate(steps)) {
 			expect(contents).not.toContain("checkedUseCase");
 		}
