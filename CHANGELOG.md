@@ -10,6 +10,7 @@
 - **`PaymentGateway` of `@afora/payments` has the members `findSubscription`, `subscriptionCheckout` and `customerPortal`.** An object written by hand as a `PaymentGateway` stops type checking until it has them. Gateways made by `paymentGatewayOf` and `paymentRouterOf` are not affected (#557, #558, #559).
 - **`subscribe` and `cancel` give more keys:** `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference`, when the gateway has them. A use case that returns the subscription as it is, with a response blueprint of exactly `id`, `plan`, `customer` and `status`, is refused: pick the keys, or declare the new ones (#559).
 - **`verifyWebhook` of the Stripe adapter makes a call for a failed invoice of a subscription.** It reads the subscription from Stripe, for 10 seconds at most, and throws `PaymentGatewayFailed` when it cannot, so that Stripe sends the webhook again. Every other event is still read with no call (#559).
+- **The standard `list` refuses a `limit` under 1 and an `offset` under 0 as invalid input.** The answer is a 400, where it was a 500, and OpenAPI gives the `minimum` of both.
 
 ### Code mode
 
