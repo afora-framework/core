@@ -1,4 +1,4 @@
-import { isView } from "../../view/view";
+import { isView } from "../../view/definition";
 import type { StepExpression } from "./types/expression.interface";
 
 /** The names a step cannot bind with `as`: they are roots or escapes of values. */

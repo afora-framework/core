@@ -142,6 +142,7 @@ const COLLECTIONS = [
 	"blueprints",
 	"records",
 	"entities",
+	"views",
 	"environments",
 	"repositories",
 	"exceptions",
@@ -254,11 +255,26 @@ describe("specGraphOf", () => {
 			job: ["SendReceipt", "delivery", "queues.mail"],
 			queue: ["delivery"],
 			schedule: ["jobs.sendReceipt"],
-			subscription: ["Mail", "Order", "delivery"],
+			subscription: ["Mail", "Order", "SendReceipt", "delivery"],
 			delivery: ["provider"],
 			idempotency: ["providers.main"],
 			provider: ["providers.main"],
 		});
+	});
+
+	test("what runs an operation has an edge to the command and to the use case (#475)", () => {
+		const graph = specGraphOf(
+			{
+				...EVERYTHING,
+				jobs: { sendReceipt: { run: "Mail.send", queue: "mail" } },
+			},
+			{},
+			options,
+		);
+		for (const id of ["jobs.sendReceipt", "subscriptions.onPlaced"]) {
+			expect(graph.get(id)?.references).toContain("Mail");
+			expect(graph.get(id)?.references).toContain("SendReceipt");
+		}
 	});
 
 	test("an inherited declaration is a node that says where it comes from (#475)", () => {

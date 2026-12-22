@@ -12,6 +12,7 @@
 			"!!**/.claude",
 			"!examples/agent-built/afora.json",
 			"!examples/agent-built/src/domain",
+			"!examples/rental/src/domain",
 			"!examples/agent-built/runs",
 			"!examples/agent-built/baseline/runs",
 			"!examples/agent-built/eval/RESULTS.md",

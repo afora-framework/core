@@ -27,9 +27,9 @@ import {
 	jobEnqueuerOf,
 } from "../delivery/job";
 import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
-import { isEntity } from "../entity/entity";
 import { type EntityEvent, eventMark, returnEvents } from "../entity/event";
 import { keepEventStates } from "../entity/event-state";
+import { isEntity } from "../entity/is-entity";
 import { attemptRecords, type RecordsAttempt } from "../entity/snapshot";
 import {
 	type AnyEnvironment,

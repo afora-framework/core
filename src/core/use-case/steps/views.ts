@@ -1,5 +1,5 @@
+import { isView } from "../../view/definition";
 import type { AnyView } from "../../view/types/view.interface";
-import { isView } from "../../view/view";
 import type { ExpressionPath } from "./expression";
 import { isPlain } from "./references";
 

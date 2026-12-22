@@ -22,9 +22,9 @@ import {
 } from "../record/json-blueprint";
 import { isMarked } from "../record/marks";
 import { maskAll, maskValueOf, sensitiveKeysOf } from "../record/mask";
+import { type Json, setViewDefinition, viewDefinitionOf } from "./definition";
 import { InvalidViewDeclaration, InvalidViewValue } from "./exceptions";
 import type {
-	AnyView,
 	CheckedViewFields,
 	ComputedViewField,
 	NestedView,
@@ -46,24 +46,6 @@ const Anything = propertyOf({ name: "value", schema: Type.Unknown() });
 
 const PATH = /^\$(?:\.(?:[A-Za-z_][A-Za-z0-9_]*|0|[1-9][0-9]*))*$/;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-type Json = Readonly<Record<string, unknown>>;
-
-/** What a view was declared with, and how it is made from the JSON of its source. */
-export interface ViewDefinition {
-	readonly of: ViewSource;
-	readonly include: ViewIncludes | undefined;
-	readonly fields: ViewFields;
-	readonly fromJson: (json: unknown) => Json;
-}
-
-/** The definition of each view, by its fields, which an optional copy of it shares. */
-const definitions = new WeakMap<object, ViewDefinition>();
-
-/** The definition of a view; `undefined` for anything else. */
-export function viewDefinitionOf(value: unknown): ViewDefinition | undefined {
-	return isBlueprint(value) ? definitions.get(value.properties) : undefined;
-}
 
 /** Where a path of the source ends. */
 interface Place {
@@ -273,7 +255,7 @@ export function viewOf<
 		isRecordClass(source) ? source.blueprint.plugins : source.plugins,
 		Object.fromEntries([...made].map(([key, { field }]) => [key, field])),
 	);
-	definitions.set(
+	setViewDefinition(
 		blueprint.properties,
 		Object.freeze({
 			of: source,
@@ -537,9 +519,4 @@ function holdsSensitive(field: BlueprintField): boolean {
 			holdsSensitive,
 		)
 	);
-}
-
-/** Whether `value` is a view made by `viewOf`. */
-export function isView(value: unknown): value is AnyView {
-	return viewDefinitionOf(value) !== undefined && "present" in Object(value);
 }
