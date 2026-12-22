@@ -341,7 +341,7 @@ describe("the counter (#272)", () => {
 		expect(keys).toHaveLength(2);
 		for (const key of keys) {
 			expect(key).toMatch(
-				/^attempts:LoginUser:(email|context\.address):[0-9a-f]{64}$/,
+				/^attempts:attempts:User\.LoginUser:(email|context\.address):[0-9a-f]{64}$/,
 			);
 		}
 	});
@@ -454,6 +454,127 @@ describe("the counter (#272)", () => {
 		expect(() =>
 			withRuntime({ counter: { add: () => 1 } as never }, () => 1),
 		).toThrow("Expected counter to be an object with add, undo and reset.");
+	});
+});
+
+describe("a counter that applications share", () => {
+	const shared = () => {
+		const counter = memoryCounter();
+		const appOf = (
+			[entityName, name]: readonly [string, string],
+			use: "login" | "emailLinkStart",
+		) => {
+			class Person extends entityOf(
+				blueprintOf(() => ({})),
+				{ name: entityName, plugins: (ctx) => [ctx.authenticatable] },
+			) {}
+			class Send extends useCaseOf({
+				name: "Send",
+				blueprint: blueprintOf((ctx) => ({
+					email: ctx.email,
+					browser: ctx.string,
+					requestedAt: ctx.dateTime,
+					expiresAt: ctx.dateTime,
+				})),
+				response: blueprintOf(() => ({})),
+			}) {
+				override async execute() {
+					return {};
+				}
+			}
+			const People = repositoryOf({
+				entity: Person,
+				actions: ["findByEmail", "create"],
+			});
+			const Deliveries = deliveriesOf();
+			const attempts = {
+				max: 2,
+				window: { minutes: 15 },
+				by: "email",
+			} as const;
+			const App = applicationOf({
+				name,
+				provider: inMemoryProvider(),
+				entities: { [entityName]: Person, Delivery },
+				repositories: { People, Deliveries },
+				useCases: { Send },
+				commands: {
+					Auth: commandOf({
+						name: "Auth",
+						useCases: (ctx) => ({
+							register: ctx.register(People),
+							login: ctx.login(People, { name: "SignIn", attempts }),
+							start: ctx.emailLinkStart(People, {
+								name: "Start",
+								job: "send",
+								attempts,
+							}),
+						}),
+					}),
+				},
+				delivery: { repository: Deliveries },
+				jobs: { send: { run: Send } },
+				runtime: { counter, hasher: countingHasher().hasher },
+			});
+			const email = "ana@example.com";
+			const ended = (call: Promise<unknown>) =>
+				call.then(
+					() => "ok",
+					(error: Error) => error.name,
+				);
+			return {
+				register: () =>
+					ended(App.commands.Auth.run("register", { email, password: RIGHT })),
+				attempt: (password: string = WRONG) =>
+					ended(
+						use === "login"
+							? App.commands.Auth.run("login", { email, password })
+							: App.commands.Auth.run("start", { email }),
+					),
+			};
+		};
+		return appOf;
+	};
+	const REFUSED = "UseCaseLimitReached";
+
+	for (const [what, one, other] of [
+		["name", ["User", "admin"], ["User", "shop"]],
+		["entity", ["User", "shop"], ["Customer", "shop"]],
+	] as const) {
+		test(`SEC-78: logins of another ${what} count apart, and a success in one forgives nothing in the other`, async () => {
+			const appOf = shared();
+			const first = appOf(one, "login");
+			const second = appOf(other, "login");
+			expect([await first.register(), await second.register()]).toEqual([
+				"ok",
+				"ok",
+			]);
+			await first.attempt();
+			await first.attempt();
+			expect(await second.attempt(RIGHT)).toBe("ok");
+			expect(await first.attempt(RIGHT)).toBe(REFUSED);
+		});
+
+		test(`SEC-78: requests for a link of another ${what} count apart`, async () => {
+			const appOf = shared();
+			const first = appOf(one, "emailLinkStart");
+			const second = appOf(other, "emailLinkStart");
+			expect([
+				await first.attempt(),
+				await first.attempt(),
+				await first.attempt(),
+				await second.attempt(),
+			]).toEqual(["ok", "ok", REFUSED, "ok"]);
+		});
+	}
+
+	test("SEC-78: instances of one application share the count", async () => {
+		const appOf = shared();
+		const first = appOf(["User", "shop"], "login");
+		const second = appOf(["User", "shop"], "login");
+		await first.attempt();
+		await second.attempt();
+		expect(await first.attempt()).toBe(REFUSED);
 	});
 });
 

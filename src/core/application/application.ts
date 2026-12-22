@@ -111,6 +111,7 @@ import type { SchemaMigrationOptions } from "../repository/types/schema.interfac
 import {
 	ApplicationRuntimeKey,
 	applicationRuntimeOf,
+	CountingApplicationKey,
 	DefaultCounterKey,
 	type RuntimeServices,
 	runtimeServicesProblem,
@@ -2296,7 +2297,11 @@ export function applicationOf<
 			Object.values((value as AnyCommand).useCases),
 		),
 	].some((UseCase) => reachesCounted(UseCase as AnyUseCaseClass))
-		? Object.freeze({ ...runtime, [DefaultCounterKey]: memoryCounter() })
+		? Object.freeze({
+				...runtime,
+				[DefaultCounterKey]: memoryCounter(),
+				[CountingApplicationKey]: name,
+			})
 		: undefined;
 	const rebinds =
 		bindsProviders ||
