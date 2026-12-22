@@ -58,11 +58,10 @@ describe("examples/rental", () => {
 	}, 180_000);
 
 	test("extraction gives the same spec back (#364)", async () => {
-		const { spec, stages } = await load();
+		const { spec } = await load();
 		const { App } = await import(join(EXAMPLE, "src/domain/index.ts"));
 		const extracted = extractSpec(App, {
 			outputDir: "src/domain",
-			stages,
 			imports: {
 				"services.payments": "../services.ts#payments",
 				"services.notices": "../services.ts#notices",
