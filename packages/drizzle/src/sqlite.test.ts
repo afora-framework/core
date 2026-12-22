@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -1684,6 +1684,67 @@ describe("sequences on SQLite", () => {
 		});
 		const made = await deploysOf(sqlite).create({ projectId: "a", tag: "x" });
 		expect(made.number).toBe(1);
+	});
+
+	it("createTables creates the table of the counters, once (#353)", async () => {
+		class Build extends entityOf(
+			blueprintOf((ctx) => ({ number: ctx.sequence() })),
+			{ name: "Build" },
+		) {}
+		const tables = {
+			Deploy: deploy,
+			Build: drizzleTableOf(Build, { dialect: "sqlite" }),
+		};
+		const migrated = async (
+			sqlite: Database,
+			migrations: "apply" | { file: string },
+		) => {
+			const provider = drizzleProvider({
+				db: drizzle(sqlite),
+				tables,
+				migrations,
+				createTables: true,
+			});
+			const app = applicationOf({
+				name: "app",
+				entities: { Deploy, Build },
+				repositories: {
+					Deploys: repositoryOf({
+						entity: Deploy,
+						actions: ["create"],
+						provider,
+					}),
+					Builds: repositoryOf({
+						entity: Build,
+						actions: ["create"],
+						provider,
+					}),
+				},
+				commands: {},
+			} as never) as unknown as { migrate(options: object): Promise<unknown> };
+			await app.migrate({ mode: "apply" });
+		};
+		const applied = new Database(":memory:");
+		await migrated(applied, "apply");
+		const made = await deploysOf(applied).create({ projectId: "a", tag: "x" });
+		expect(made.number).toBe(1);
+		// Again, with the plans in the journal: a missing table alone is made.
+		applied.run("DROP TABLE afora_sequences");
+		await migrated(applied, "apply");
+		const next = await deploysOf(applied).create({ projectId: "a", tag: "y" });
+		expect(next.number).toBe(2);
+
+		const folder = await mkdtemp(join(tmpdir(), "afora-sequences-"));
+		try {
+			const file = join(folder, "0001.sql");
+			await migrated(new Database(":memory:"), { file });
+			const written = await Bun.file(file).text();
+			expect(written.match(/CREATE TABLE[^(]*afora_sequences/g)).toHaveLength(
+				1,
+			);
+		} finally {
+			await rm(folder, { recursive: true });
+		}
 	});
 
 	it("drizzleSequencesTable refuses another dialect (#353)", () => {

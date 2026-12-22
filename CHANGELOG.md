@@ -27,6 +27,10 @@
 - A provider assigns the numbers with `capabilities.sequences`, and a repository with `create` over one without it is refused with the new `UnsupportedSequence`. `InvalidSequence` is a sequence declared wrong. `sequenceCounterOf` and `sequenceNumberOf` (`@afora/core/adapters`) help a provider of your own, and `providerContract` has the cases (#353).
 - `afora.json` has the field `{ "sequence": { "per" } }`, validated (`invalid_sequence`), generated and extracted back (#353). See [Sequences in afora.json](docs/afora-json.md#sequences).
 
+### Tables of a new database
+
+- `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). The `applied` of a `MigrationJournal` is also given the `context` of the repository; one that takes two arguments works as before. See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The second beta of 27.2. Work can run later: as a job on a queue, on a schedule, or when an event is raised. A client can repeat a call with an idempotency key, and say with `If-Match` which version its change expects. Access can be checked per tenant, an output can refuse any operation that has no `access`, steps can run on the step engine `@esteira/core`, and the HTTP contract of a brief compiles into a draft of `afora.json`. Jobs, schedules, subscriptions, idempotency and the step engine are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 or on beta 1 do not have to change; what behaves differently comes first, starting with the shorter default answers of the MCP tools.

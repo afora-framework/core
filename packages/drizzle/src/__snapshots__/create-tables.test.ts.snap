@@ -1,0 +1,228 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`createTables with tables written by hand creates foreign keys in a cycle, defaults, orders and quoted names on SQLite (#555) 1`] = `
+[
+  {
+    "name": "au"thors",
+    "sql": 
+"CREATE TABLE "au""thors" (
+	"id" text PRIMARY KEY NOT NULL,
+	"name" text DEFAULT 'it''s' NOT NULL,
+	"best book" text,
+	"active" integer DEFAULT 1,
+	"joined" integer DEFAULT 1000000000,
+	"since" text DEFAULT CURRENT_TIMESTAMP,
+	"created at" text,
+	"updated" text,
+	"deleted" text,
+	CONSTRAINT "au""thors_best book_select_id_fk" FOREIGN KEY ("best book") REFERENCES "select" ("id") ON DELETE set null
+)"
+,
+  },
+  {
+    "name": "by "title"",
+    "sql": "CREATE INDEX "by ""title""" ON "select" ("title" DESC)",
+  },
+  {
+    "name": "one_title",
+    "sql": "CREATE UNIQUE INDEX "one_title" ON "select" ("author", "title") WHERE "title" <> 'it''s'",
+  },
+  {
+    "name": "select",
+    "sql": 
+"CREATE TABLE "select" (
+	"id" text PRIMARY KEY NOT NULL,
+	"title" text,
+	"author" text,
+	"created at" text,
+	"updated" text,
+	"deleted" text,
+	CONSTRAINT "select_author_au""thors_id_fk" FOREIGN KEY ("author") REFERENCES "au""thors" ("id") ON DELETE cascade
+)"
+,
+  },
+  {
+    "name": "sqlite_autoindex_au"thors_1",
+    "sql": null,
+  },
+  {
+    "name": "sqlite_autoindex_select_1",
+    "sql": null,
+  },
+]
+`;
+
+exports[`createTables with tables written by hand creates foreign keys in a cycle, defaults, orders and quoted names on Postgres (#555) 1`] = `
+{
+  "columns": [
+    {
+      "column_default": null,
+      "column_name": "id",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "NO",
+      "table_name": "au"thors",
+    },
+    {
+      "column_default": "'it''s'::text",
+      "column_name": "name",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "NO",
+      "table_name": "au"thors",
+    },
+    {
+      "column_default": null,
+      "column_name": "best book",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "au"thors",
+    },
+    {
+      "column_default": "true",
+      "column_name": "active",
+      "data_type": "boolean",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "au"thors",
+    },
+    {
+      "column_default": "'2001-09-09 01:46:40+00'::timestamp with time zone",
+      "column_name": "joined",
+      "data_type": "timestamp with time zone",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "au"thors",
+    },
+    {
+      "column_default": "'{"note": "it''s"}'::jsonb",
+      "column_name": "meta",
+      "data_type": "jsonb",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "au"thors",
+    },
+    {
+      "column_default": null,
+      "column_name": "created at",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "au"thors",
+    },
+    {
+      "column_default": null,
+      "column_name": "updated",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "au"thors",
+    },
+    {
+      "column_default": null,
+      "column_name": "deleted",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "au"thors",
+    },
+    {
+      "column_default": null,
+      "column_name": "id",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "NO",
+      "table_name": "select",
+    },
+    {
+      "column_default": null,
+      "column_name": "title",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "select",
+    },
+    {
+      "column_default": null,
+      "column_name": "author",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "select",
+    },
+    {
+      "column_default": null,
+      "column_name": "created at",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "select",
+    },
+    {
+      "column_default": null,
+      "column_name": "updated",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "select",
+    },
+    {
+      "column_default": null,
+      "column_name": "deleted",
+      "data_type": "text",
+      "identity_generation": null,
+      "is_nullable": "YES",
+      "table_name": "select",
+    },
+  ],
+  "constraints": [
+    {
+      "conname": "au"thors_best book_select_id_fk",
+      "def": "FOREIGN KEY ("best book") REFERENCES "select"(id) ON DELETE SET NULL",
+    },
+    {
+      "conname": "au"thors_id_not_null",
+      "def": "NOT NULL id",
+    },
+    {
+      "conname": "au"thors_name_not_null",
+      "def": "NOT NULL name",
+    },
+    {
+      "conname": "au"thors_pkey",
+      "def": "PRIMARY KEY (id)",
+    },
+    {
+      "conname": "select_author_au"thors_id_fk",
+      "def": "FOREIGN KEY (author) REFERENCES "au""thors"(id) ON DELETE CASCADE",
+    },
+    {
+      "conname": "select_id_not_null",
+      "def": "NOT NULL id",
+    },
+    {
+      "conname": "select_pkey",
+      "def": "PRIMARY KEY (id)",
+    },
+  ],
+  "indexes": [
+    {
+      "indexdef": "CREATE UNIQUE INDEX "au""thors_pkey" ON public."au""thors" USING btree (id)",
+      "indexname": "au"thors_pkey",
+    },
+    {
+      "indexdef": "CREATE INDEX "by ""title""" ON public."select" USING btree (title DESC NULLS LAST)",
+      "indexname": "by "title"",
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX one_title ON public."select" USING btree (author, title) WHERE (title <> 'it''s'::text)",
+      "indexname": "one_title",
+    },
+    {
+      "indexdef": "CREATE UNIQUE INDEX select_pkey ON public."select" USING btree (id)",
+      "indexname": "select_pkey",
+    },
+  ],
+}
+`;
