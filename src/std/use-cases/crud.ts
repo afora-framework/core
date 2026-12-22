@@ -6,7 +6,7 @@ import {
 	generatesIds,
 	isVersionedEntityClass,
 } from "../../core/entity/abstract-entity";
-import { derivedSourcesOf } from "../../core/record/derived-keys";
+import { derivedFrom, derivedSourcesOf } from "../../core/record/derived-keys";
 import { ShowsCurrent } from "../../core/repository/current";
 import { planQuery } from "../../core/repository/plan";
 import { inspectRepository } from "../../core/repository/state";
@@ -65,8 +65,9 @@ import { noVerifiedInInput } from "./verified";
  * their errors: an input of the keys of the entity, the entity built from
  * it and stored. The option `before` runs first, and the steps after it read
  * the input it gives; `checks` read it under `$input` all the same, rooted
- * by the function given. `taken` gets the keys of the entity the input
- * gives, before the compilation is made.
+ * by the function given. `taken` gets the keys of the entity the caller
+ * chooses, before the compilation is made: those the input gives, and those
+ * the entity derives from them.
  */
 export function createCompilation(
 	target: UseCaseTargetInfo,
@@ -285,8 +286,14 @@ export function createCompilation(
 		}
 	}
 	const meta = metaOf(target, options, verb);
-	noVerifiedInInput(target, "input", inputKeys, meta.name);
-	taken?.(inputKeys);
+	// What the use case sets stays as it is, though it may be absent.
+	const fixed = Object.keys(values).filter((key) => !inputKeys.includes(key));
+	const chosen = [
+		...inputKeys,
+		...derivedFrom(target.entity, inputKeys, fixed),
+	];
+	noVerifiedInInput(target, "input", chosen, meta.name);
+	taken?.(chosen);
 
 	return {
 		...meta,
@@ -311,11 +318,11 @@ export function createCompilation(
 			...checks(hooks.input),
 			...steps,
 			// A derived key the entity refuses is told as the input it comes from.
-			target.fields.some(derives)
+			derivedKeys.size > 0
 				? {
 						run: "buildEntity",
 						fn: (given: Readonly<Record<string, unknown>>) =>
-							builtFrom(target, given, meta.name),
+							builtFrom(target, given, meta.name, fixed),
 						args: [values],
 						as: "built",
 					}

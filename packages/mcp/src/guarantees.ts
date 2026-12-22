@@ -2,6 +2,7 @@ import {
 	changedBy,
 	changedKeysOf,
 	ensuredErrorOf,
+	keptFromCaller,
 	outcomeOfTry,
 	type ResolvedSpec,
 	type Spec,
@@ -739,6 +740,9 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 			...(useCase.idempotent === true ? [`idempotent: ${name}`] : []),
 			...lockLines(name, useCase.implementation),
 		]),
+		...[...keptFromCaller(spec)].flatMap(([name, keys]) =>
+			keys.map((key) => `access: ${name} keeps ${key} from its caller`),
+		),
 		...objects(spec.outputs).flatMap(([name, output]) =>
 			authLines(name, output),
 		),

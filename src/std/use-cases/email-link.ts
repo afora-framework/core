@@ -810,6 +810,8 @@ export const emailLinkFinish = useCasePluginOf<
 							...(verified === undefined ? {} : { [verified]: email }),
 						},
 						meta.name,
+						// What the use case sets is never derived from the email.
+						Object.keys(values),
 					),
 				);
 			} catch (error) {
