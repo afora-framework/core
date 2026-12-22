@@ -94,7 +94,7 @@ describe("a use case written by hand is checked against its spec", () => {
 			name: "InvalidApplicationDeclaration",
 			source: "ListKeys",
 			message: expect.stringContaining(
-				'use case "ListKeys" declares another route and access',
+				'use case "ListKeys" does not declare the same route and access',
 			),
 		});
 	});
@@ -108,7 +108,9 @@ describe("a use case written by hand is checked against its spec", () => {
 			),
 		);
 		const error = await load(opened).catch((thrown: unknown) => thrown);
-		expect((error as Error).message).toContain("declares another access than");
+		expect((error as Error).message).toContain(
+			"does not declare the same access as",
+		);
 	});
 
 	test("a class that repeats its spec passes, type-checks, and is extracted as it was (#603)", async () => {
@@ -176,7 +178,9 @@ export const ListKeys = counted.make(Keys, {
 			extra,
 		);
 		const error = await load(other).catch((thrown: unknown) => thrown);
-		expect((error as Error).message).toContain("declares another route than");
+		expect((error as Error).message).toContain(
+			"does not declare the same route as",
+		);
 	});
 
 	test("only application.ts of a spec with such a use case asks for the check (#603)", () => {
