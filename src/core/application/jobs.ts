@@ -26,7 +26,9 @@ import { frozenJson, type JsonValue } from "../json";
 import type { Issue } from "../parse/types/parse.interface";
 import { sensitivePathOf } from "../record/sensitive";
 import { type RuntimeServices, withApplicationRuntime } from "../runtime-scope";
+import type { ITraceSpan } from "../tracing/tracing";
 import {
+	CallerSpanKey,
 	CurrentDeliveryKey,
 	type ExecutionScope,
 	ScopeKey,
@@ -808,6 +810,7 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 		job: Job,
 		payload: JsonValue,
 		delivery: { readonly id: string; readonly attempt: number },
+		span: ITraceSpan | undefined,
 	): Promise<void> => {
 		const reject = (what: string, issues: readonly Issue[]): never => {
 			throw new DeliveryRejected({
@@ -830,12 +833,17 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 				{
 					...(context === undefined ? {} : { context }),
 					[CurrentDeliveryKey]: delivery,
+					[CallerSpanKey]: span,
 				} as never,
 			);
 			return;
 		}
 		const Bound = settings.boundUseCase(job.useCase);
-		const scope: ExecutionScope = { providers: new Map(), delivery };
+		const scope: ExecutionScope = {
+			providers: new Map(),
+			delivery,
+			...(span === undefined ? {} : { span }),
+		};
 		await new Bound(payload, { context, [ScopeKey]: scope }).execute();
 	};
 
@@ -868,8 +876,8 @@ export function jobRunnerOf(settings: JobRunnerSettings): JobRunner {
 				? undefined
 				: {
 						...job.attempts,
-						handle: ({ id, attempt, payload }) =>
-							run(job, payload, Object.freeze({ id, attempt })),
+						handle: ({ id, attempt, payload }, span) =>
+							run(job, payload, Object.freeze({ id, attempt }), span),
 					};
 		},
 	};

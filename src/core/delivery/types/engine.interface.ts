@@ -1,6 +1,6 @@
 import type { JsonValue } from "../../json";
 import type { ILogger } from "../../logger/logger";
-import type { ITracer } from "../../tracing/tracing";
+import type { ITracer, ITraceSpan } from "../../tracing/tracing";
 import type {
 	DeliveryKind,
 	DeliveryMessage,
@@ -27,6 +27,8 @@ export interface DeliveryRow {
 	 */
 	readonly claimedBy?: string | undefined;
 	readonly lastError?: string | undefined;
+	/** The `id` of the span that stored it, when the entity has the key. */
+	readonly trace?: string | undefined;
 	readonly createdAt: string;
 	readonly version: number;
 	readonly change: {
@@ -49,6 +51,7 @@ export interface DeliveryRowInput {
 	readonly payload: JsonValue;
 	readonly key?: string;
 	readonly next?: string;
+	readonly trace?: string;
 }
 
 /** The part of a repository of deliveries the engine and the writer use. */
@@ -77,8 +80,11 @@ export interface DeliveryTarget {
 	readonly lease: number;
 	/** The milliseconds until the next attempt, given the one that failed. */
 	readonly backoff: (attempt: number) => number;
-	/** Resolves: done. Rejects: failed; with `DeliveryRejected`, dead at once. */
-	handle(message: DeliveryMessage): Promise<void>;
+	/**
+	 * Resolves: done. Rejects: failed; with `DeliveryRejected`, dead at once.
+	 * `span` is that of the attempt, the parent of what it runs.
+	 */
+	handle(message: DeliveryMessage, span?: ITraceSpan): Promise<void>;
 }
 
 /** How many deliveries of a queue run at once, in one process. */

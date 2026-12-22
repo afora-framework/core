@@ -57,7 +57,7 @@ The span of the output is a child of the span active when the request arrives, s
 | `event <event>`                 | The command runs the handler of an event (the `"after-commit"` policy). | `afora.event` |
 | `repository <Entity>.<method>`  | A repository method is called by a use case, or by another method through `this`.    | `afora.repository`, `afora.method`, `afora.use_case`  |
 
-The [deliveries](deliveries.md) of an application make one span per attempt, `delivery <kind> <target>`, with `afora.delivery.kind`, `afora.delivery.target`, `afora.delivery.queue` and `afora.delivery.attempt`, and with `afora.delivery.schedule` when a [schedule](schedules.md) stored it. It has no parent: it runs after the call that stored it.
+The [deliveries](deliveries.md) of an application make one span per attempt, `delivery <kind> <target>`, with `afora.delivery.kind`, `afora.delivery.target`, `afora.delivery.queue` and `afora.delivery.attempt`, and with `afora.delivery.schedule` when a [schedule](schedules.md) stored it. It has no parent, as it runs after the call that stored it, and what it runs nests in it: the command of a subscription, the use case of a job. It [links](#across-a-queue) to the span that stored it when the row keeps it.
 
 Each span ends with `afora.outcome`: `"ok"`, `"error"`, or `"skipped"` for a step whose `when` does not hold, or a `change` with `ifPresent` whose value is not there. A skipped span has the status of one that succeeded. A failed span also has:
 
@@ -76,6 +76,30 @@ With a trace, a use case gets each service as a view that starts these spans and
 The use cases, commands and repositories are the points that [log](logging.md#what-afora-logs), on the same code paths: a repository called directly, outside a use case, makes no span. A span starts before the checks of its call, so an invalid context or environment of a command, or an invalid override of a use case, leaves a failed span. A repository method that calls another through `this` (a method of your own calling `this.create`) has the span of the inner call as a child of its own, even when calls run concurrently.
 
 The span of a command run with `run` covers its [event policy](commands.md#event-policies): a handler or a publisher that fails sets it to error, though the use case span stays ok. The span of each handler is a child of it, with or without a context manager. A use case that a handler calls, or that a policy of your own runs, nests in it only when the tracer has a current span, as `@afora/otel` does with a context manager; without one it starts its own trace, since afora cannot hand the span through the handler. `execute`, which applies no policy, ends the span when the use case returns.
+
+## Across a queue
+
+Experimental. A job, or an event stored for later, runs in a trace of its own. That trace links to the span that stored the delivery (the use case or the step that enqueued a job, the use case or the command that stored an event) when the row keeps the identifier of that span. Register `TracedDelivery` in the place of `Delivery`:
+
+```ts
+import { applicationOf, inMemoryProvider, memoryTracer } from "@afora/core";
+import { TracedDelivery, tracedDeliveriesOf } from "@afora/core/experimental";
+
+const Deliveries = tracedDeliveriesOf();
+
+export const App = applicationOf({
+	name: "shop",
+	entities: { Delivery: TracedDelivery },
+	repositories: { Deliveries },
+	provider: inMemoryProvider(),
+	delivery: { repository: Deliveries },
+	trace: memoryTracer(), // or otelTracer()
+});
+```
+
+`TracedDelivery` is `Delivery` with one more optional key, `trace`. A table made for `Delivery` needs the column first: add `trace`, a text column that takes null, then change the entity. An application that keeps `Delivery` works as before, with no link, and rows stored before the column link to nothing. An application written in `afora.json` keeps `Delivery`.
+
+The identifier says nothing of the request: with `@afora/otel` it is the W3C `traceparent` of the span, and the span of the delivery has a link to it. Each attempt links to the same span.
 
 ## No value in any span
 
@@ -107,6 +131,8 @@ output Api POST /posts                error    18ms  PostRefused (use-case)
       └─ step PostRefused (ensure)    error     0ms  PostRefused (use-case)
 ```
 
+The first line of a delivery that keeps its [trace](#across-a-queue) ends with the request that stored it, `from command Shop.place`, while that request is kept too.
+
 `limit` is how many requests it keeps (50 by default, 1,000 at most) and `maxSpans` how many spans of each (500, and 10,000); the text says how many were left out. `onRequest` is called with each request when it ends. A request is also a tree to read: `name`, `attributes`, `status`, `ms` and `children`.
 
 [`afora dev --run "<command>" --trace`](cli.md#afora-dev) prints each request of an application that declares no `trace`.
@@ -136,7 +162,7 @@ tracer.spans.map((span) => [span.name, span.parent?.name, span.status]);
 // [["command Posts.publish", undefined, "ok"], ["use-case Publish", "command Posts.publish", "ok"], ...]
 ```
 
-Your own implements `startSpan(name, attributes, parent)`, which returns an `ITraceSpan` with `end(status, attributes)`; `parent` is the span afora started for the caller, `undefined` for a call that starts a trace. `withSpan(span, run)` is optional: it runs `run` with `span` as the current span of your tracing library. A tracer that throws, in `startSpan`, `end` or `withSpan`, breaks no call: afora goes on without the span, runs the call once, and what the call itself throws goes up unchanged. A `trace` that is not a tracer throws `InvalidTraceDeclaration` when the application is declared.
+Your own implements `startSpan(name, attributes, parent)`, which returns an `ITraceSpan` with `end(status, attributes)`; `parent` is the span afora started for the caller, `undefined` for a call that starts a trace. For deliveries to link [across a queue](#across-a-queue), a span also has an `id`, visible ASCII of at most 256 characters that another process can find it by, and `startSpan` takes the `id` of the span to link to as its fourth argument, `link`; both are optional. `withSpan(span, run)` is optional: it runs `run` with `span` as the current span of your tracing library. A tracer that throws, in `startSpan`, `end` or `withSpan`, breaks no call: afora goes on without the span, runs the call once, and what the call itself throws goes up unchanged. A `trace` that is not a tracer throws `InvalidTraceDeclaration` when the application is declared.
 
 Which tracer traces a call: the one of the application that bound the command or use case (`App.commands.X`, `App.useCases.X`, `app.run`); for a use case class run outside one, the started application's (`app.start()`); none when there is neither, unless `afora dev --trace` runs the process. A use case run by a command, or by another use case, is traced with its caller's.
 
@@ -156,6 +182,7 @@ Issue #65. **Context:** teams running an afora backend in production ask for tra
 
 - `ITracer` in `@afora/core` is `startSpan(name, attributes, parent)` and an optional `withSpan(span, run)`; `ITraceSpan` is `end(status, attributes)`. The core decides the span names and attribute keys, so the guarantee about values lives in one place, and an adapter only maps them.
 - Issue #490 added the spans of outputs, steps, services and event handlers. A step has its span in the function that every step passes through, whatever engine runs the list, so the observers of `@esteira/core` are not used and there is no second trace.
+- The link across a queue is an optional `id` on `ITraceSpan` and an optional fourth argument of `startSpan`, so a tracer written before them is still one. The column is in an entity of its own, `TracedDelivery`: a key added to `Delivery` would ask for a migration of every table that exists.
 - Spans start and end at the three points that already log (command `perform`, the use case `execute` wrapper, the repository methods bound for a use case), reusing the resolution of the logger: the scope of the call, else the bound class, else the started application.
 - The parent is passed explicitly: the command puts its span in the `ExecutionScope`, a use case keeps its span on its execution state for its repository calls and gives its children a scope with it. Nesting holds without a context manager; `withSpan` adds the OpenTelemetry context on top for spans started by other code.
 - Without a tracer, the code takes the existing path: one lookup per use case and command, one property check per repository call, no allocation.

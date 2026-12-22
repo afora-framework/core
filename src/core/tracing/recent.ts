@@ -24,6 +24,8 @@ export interface RecentSpan {
 export interface RecentRequest extends RecentSpan {
 	/** How many spans were left out, past `maxSpans`. */
 	readonly dropped: number;
+	/** The request that stored the delivery this one runs, by the name of its first span, while it is kept here. */
+	readonly from: string | undefined;
 	/** The tree as text: a line per span, with its outcome, its duration and why it failed. */
 	toString(): string;
 }
@@ -54,6 +56,7 @@ interface Kept {
 }
 interface KeptRequest extends Kept {
 	dropped: number;
+	from: string | undefined;
 }
 
 /** A name for a line of a terminal: with no control character. */
@@ -92,6 +95,7 @@ function textOf(request: KeptRequest): string {
 	const text = lines.map(
 		([name, outcome]) => `${name.padEnd(width)}  ${outcome}`,
 	);
+	if (request.from !== undefined) text[0] += `  from ${lineOf(request.from)}`;
 	if (request.dropped > 0) text.push(`(${request.dropped} more spans)`);
 	return text.join("\n");
 }
@@ -142,6 +146,15 @@ export function recentTracer(options: RecentTracerOptions = {}): RecentTracer {
 		{ readonly span: Kept | undefined; readonly request: KeptRequest }
 	>();
 	const sizes = new WeakMap<KeptRequest, number>();
+	/** The id of each request that has one, shared by its spans. */
+	const ids = new WeakMap<KeptRequest, string>();
+	const idOf = (request: KeptRequest): string => {
+		const id = ids.get(request) ?? crypto.randomUUID();
+		ids.set(request, id);
+		return id;
+	};
+	const linkedBy = (link: string): string | undefined =>
+		requests.find((request) => ids.get(request) === link)?.name;
 	const keptOf = (name: string, attributes: TraceAttributes): Kept => ({
 		name,
 		attributes: { ...attributes },
@@ -158,6 +171,7 @@ export function recentTracer(options: RecentTracerOptions = {}): RecentTracer {
 			name: string,
 			attributes: TraceAttributes,
 			parent: ITraceSpan | undefined,
+			link?: string,
 		): ITraceSpan {
 			const within = parent === undefined ? undefined : known.get(parent);
 			let span: Kept | undefined;
@@ -165,6 +179,7 @@ export function recentTracer(options: RecentTracerOptions = {}): RecentTracer {
 			if (within === undefined) {
 				const root: KeptRequest = Object.assign(keptOf(name, attributes), {
 					dropped: 0,
+					from: link === undefined ? undefined : linkedBy(link),
 				});
 				Object.defineProperty(root, "toString", { value: () => textOf(root) });
 				span = root;
@@ -184,6 +199,11 @@ export function recentTracer(options: RecentTracerOptions = {}): RecentTracer {
 			}
 			const started = clock();
 			const handle: ITraceSpan = {
+				// Made only when a delivery is stored: the span is not told apart
+				// from the others of its request.
+				get id() {
+					return idOf(request);
+				},
 				end(status, ended) {
 					if (span === undefined || span.status !== undefined) return;
 					span.status = status;
@@ -220,7 +240,6 @@ export function developmentTracer(): ITracer | undefined {
 			tracer:
 				process?.env?.AFORA_DEV_TRACE === "1"
 					? recentTracer({
-							limit: 1,
 							onRequest: (request) => console.error(`${request}\n`),
 						})
 					: undefined,
