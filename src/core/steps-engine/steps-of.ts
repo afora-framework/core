@@ -14,7 +14,8 @@ type DependencyField =
 	| "restore"
 	| "increment"
 	| "patch"
-	| "call";
+	| "call"
+	| "service";
 
 /** Those of `Step`: the `create` of an `increment` is a value. */
 type NamesDependency<Step> = Step extends { readonly increment: unknown }

@@ -131,7 +131,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   or environment, to `"Logger"` for the logger of the application (an `ILogger`; no step reads it), or to a key of the top-level
   `"services": { "cache": { "import": "../services.ts#cache" } }`: a factory written by hand, `(scope: ServiceScope) => value`, run once per call,
   or `{ "mail": { "use": "smtpMail", "options": {...} } }`: a builder from the `services` of `afora_catalog` (given with `--services`), its options checked
-  against the schema of its entry (no step reads it; a hand-written `execute` gets `this.dependencies.cache`, typed by what the factory returns). `errors` are declared exceptions or exceptions exported by @afora/core (`coreExceptions` of `afora_catalog`).
+  against the schema of its entry (a `service` step calls a method of it; a hand-written `execute` gets `this.dependencies.cache`, typed by what the factory returns). `errors` are declared exceptions or exceptions exported by @afora/core (`coreExceptions` of `afora_catalog`).
 - `implementation` is `{ "steps": [...] }` (generated complete, no hand-written file) or `{ "import": "../handlers/x.ts#Name" }`:
   `afora_generate` writes `abstract class <Name>Base` in `<kebab-name>.use-case.ts` of output.dir (`RegisterUser` -> `register-user.use-case.ts`);
   write `class Name extends <Name>Base` with `execute` at that path, importing the base from that file. Any use case can list an imported one
@@ -160,8 +160,10 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   runs one list. A name bound in a list is in scope after it only when every list that does not return binds it, `default` (or both `present` and `absent`) included.
   `{ "each": "$list", "item": "one", "steps": [steps], "collect": "$saved", "limit": 100, "as": "all" }` runs the steps per item, in order; `collect` and `as`
   go together, and `limit` throws before running. The item and what the steps bind are not in scope after it.
-- Experimental: `find`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `call` and `run` take `"catch": { "<exception name>": "<one of errors>" }` (rethrows, the original as cause)
+- Experimental: `find`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `call`, `service` and `run` take `"catch": { "<exception name>": "<one of errors>" }` (rethrows, the original as cause)
   and `"retry": { "times": 3, "delay": 50, "when": ["<exception name>"] }` (`times` 1 to 10 more, `delay` in ms). In a command with a transaction, no `retry` after a write.
+- Experimental: `{ "service": "search.index", "args": ["$saved"], "as": "indexed" }` calls a method of a service of `services` (its dependency is derived), with `catch` and `retry`.
+  A transaction does not undo it: call it before the first query where you can.
 - Experimental: `{ "try": [steps], "catch": [{ "on": ["<exception name>"], "when": {...}, "as": "error", "steps": [steps] }] }` goes on after an error: the first entry
   whose `on` and `when` match runs (one with neither is for every error, last), `$error.name` is all it gets, and an error no entry is for passes through.
   Prefer `on`: an entry with neither also handles a refusal of access or of the tenant.

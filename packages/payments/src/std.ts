@@ -75,6 +75,21 @@ export const services = [
 		name: "stripe",
 		module: "@afora/payments/std",
 		export: "stripePayments",
+		methods: {
+			supports: 1,
+			has: [1, 2],
+			methodOf: 1,
+			charge: 1,
+			find: 1,
+			capture: [1, 2],
+			refund: [1, 2],
+			subscribe: 2,
+			cancel: 1,
+			findSubscription: 1,
+			subscriptionCheckout: 1,
+			customerPortal: 1,
+			verifyWebhook: 1,
+		},
 		description:
 			"A payment gateway for the card method over the Stripe HTTP API (experimental). The secret key and the webhook secrets are read from the process variables the options name.",
 		options: {

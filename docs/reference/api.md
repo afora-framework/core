@@ -3279,7 +3279,7 @@ email. `StdUseCases.context` is that `ctx`.
 
 *type* · tier: stable · `import type { StepArgs } from "@afora/core"`
 
-The arguments of a `find`, `invoke` or `run`: a list of values, or one
+The arguments of a `find`, `invoke`, `service` or `run`: a list of values, or one
 reference to a list, which is spread (`args: "$input.tags"`).
 
 ### StepCompareKind

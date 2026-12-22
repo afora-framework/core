@@ -1324,6 +1324,19 @@ const stepDefinition = Type.Union(
 		),
 		Type.Object(
 			{
+				service: Type.String({
+					description: "<service dependency>.<method>. Experimental.",
+				}),
+				args: StepArgs,
+				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
 				enqueue: Type.String({ description: "A key of jobs." }),
 				input: StepValue,
 				delay: Type.Optional(
@@ -1443,7 +1456,7 @@ const stepDefinition = Type.Union(
 	],
 	{
 		description:
-			"A step: find, ensure, build, change, invoke, create, update, delete, restore, patch, call, enqueue, run, cases, each, try or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, each its steps per item, and try the steps that follow an error. On a step that calls something, catch maps errors and retry runs it again.",
+			"A step: find, ensure, build, change, invoke, create, update, delete, restore, patch, call, service, enqueue, run, cases, each, try or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, each its steps per item, and try the steps that follow an error. On a step that calls something, catch maps errors and retry runs it again.",
 	},
 );
 

@@ -5,6 +5,7 @@ import type {
 } from "../../../blueprint/types/blueprint.interface";
 import type { AnyRepository } from "../../../repository/types/repository.interface";
 import type { AnyView } from "../../../view/types/view.interface";
+import type { AnyService, ServiceDeclaration } from "../../service";
 import type {
 	AnyExceptionClass,
 	AnyUseCaseClass,
@@ -42,7 +43,7 @@ export type StepReturnValue =
 	| { readonly [key: string]: StepReturnValue };
 
 /**
- * The arguments of a `find`, `invoke` or `run`: a list of values, or one
+ * The arguments of a `find`, `invoke`, `service` or `run`: a list of values, or one
  * reference to a list, which is spread (`args: "$input.tags"`).
  */
 export type StepArgs = readonly StepValue[] | StepReference;
@@ -78,6 +79,26 @@ type ActionsOf<Repository> = Repository extends {
 export type StepFindTarget<Dependencies> = {
 	[Key in RepositoryKeys<Dependencies>]: `${Key}.${Extract<ActionsOf<Dependencies[Key]>, StepReadAction>}`;
 }[RepositoryKeys<Dependencies>];
+
+/** The names of the methods of a service; any name when the type of its value is not known. */
+type MethodsOf<Value> = unknown extends Value
+	? string
+	: {
+			[Key in keyof Value & string]: Value[Key] extends (
+				...args: never[]
+			) => unknown
+				? Key
+				: never;
+		}[keyof Value & string];
+
+/** `"search.index"`: a service dependency and one of its methods. */
+type StepServiceTarget<Dependencies> = {
+	[Key in keyof Dependencies & string]: Dependencies[Key] extends AnyService
+		? Dependencies[Key] extends ServiceDeclaration<infer Value>
+			? `${Key}.${MethodsOf<Value>}`
+			: never
+		: never;
+}[keyof Dependencies & string];
 
 /**
  * An include of a `find` step: the children of each entity it gives, or, with
@@ -345,6 +366,15 @@ export type UseCaseStep<
 			readonly when?: StepExpression;
 	  }
 	| {
+			/** `"<service>.<method>"`. Experimental. */
+			readonly service: StepServiceTarget<Dependencies>;
+			readonly args?: StepArgs;
+			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
 			/** The name of a job of the application: stored, and run later. */
 			readonly enqueue: string;
 			readonly input: StepValue;
@@ -545,6 +575,14 @@ export type UseCaseStepDescription =
 	| {
 			readonly call: string;
 			readonly input: StepValue;
+			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			readonly service: string;
+			readonly args?: StepArgs;
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;
 			readonly retry?: StepRetry;

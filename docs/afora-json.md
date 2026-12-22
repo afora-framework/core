@@ -69,11 +69,12 @@ What the declarations already say does not have to be written again. `check`, `g
 | --- | --- | --- |
 | `relations` of a repository | The entities its entity holds, when each has exactly one repository | `Posts`: `["Authors"]` |
 | `actions` of a repository | The standard use cases and the steps that use it, the repositories that name it in `relations` or `parents`, and the `auth.check` of a sink | `Authors`: `["findById", "create"]`; `Posts`: `["findById"]` |
+| A dependency on a service | The `service` steps that name it, when `dependencies` has no such name | None |
 | `commands` of an output | The use cases of the spec that no command holds, grouped by entity | `AuthorCommands.addAuthor`, `PostCommands.getPost` |
 | `transaction` of a command derived this way | A use case that checks a value it read and then writes, itself or through a `call`, on one provider known to isolate | None needed |
 | An exception in the `statuses` of an output | The `status` (400 to 599) of the exception | `PostNotFound`: 404 |
 
-- **What you write wins.** A value in the file is never changed or completed: a repository with `actions` has those and no others. A spec that was valid in 27.1 derives nothing and generates the same code.
+- **What you write wins.** A value in the file is never changed or completed: a repository with `actions` has those and no others. Only a dependency on a service is added to the `dependencies` you write. A spec that was valid in 27.1 derives nothing and generates the same code.
 - **An output with no `commands` serves every use case of the spec that no command holds,** except one that others call, or that a job runs by its name, and that has no `route`. It serves nothing else: not a command the spec declares, and not a use case of a spec it extends. To choose what is served, list `commands`: such an output serves only those, and nothing is derived for it, so every use case to serve goes in a command it lists (`use_case_not_served` notes one that is in none). So removing a declared command may publish the use cases it held.
 - **Read the notes.** They come beside the warnings, in the command line, in the answers of the MCP tools and in the receipt. `served_without_access` names each use case such an output serves with no `access`, so nothing checks who calls it; `"access": { "public": true }` says it is meant, and silences it. When nothing in the spec speaks of access or auth, there is one note on the output, naming them all. The other notes are mostly about what is not served ([Notes](reference/spec-issue-codes.md#notes)).
 - **Some `actions` have to be written.** Code does not show which methods it calls, so a repository that a use case in code or with a `run` step depends on lists its `actions`, and so does one that nothing uses (`invalid_option` at its `actions`).
@@ -505,7 +506,7 @@ A use case that needs what is not a repository (a cache, a storage, a client of 
 }
 ```
 
-`services.ts` exports the factory, `(scope: ServiceScope) => value`, maybe async. The use case is generated with `cache: serviceOf<Awaited<ReturnType<typeof cache>>>("cache")`, so its hand-written `execute` reads `this.dependencies.cache` typed by what the factory returns (imported with `import type`, so loading the use case never loads `services.ts`), and the application with `services: { cache }`. A spec that extends this one can name `cache` too, typed the same when this spec is extended by a relative path or the factory is imported from a package. A factory relative to a spec reached as a package, or one of a spec that an extended spec extends in turn, is not importable from the child, so the service is typed through the application of the extended spec that gives it: `serviceOf<ServiceOf<typeof LibApp, "cache">>("cache")`, with `import type { App as LibApp } from "@acme/lib"` (the alias `application.ts` gives that application) and `ServiceOf` from `@afora/core` (see [Services](use-cases.md#services)). Either way, `this.dependencies.cache` is what the factory makes. Steps do not read a service. A name of `services` must be an identifier other than `Logger` (`invalid_name`) and cannot be the name of a declaration (`duplicate_name`); a dependency that names neither a declaration nor a service is `unknown_dependency`. Extraction needs `services.<name>` in `imports` for a factory written by hand.
+`services.ts` exports the factory, `(scope: ServiceScope) => value`, maybe async. The use case is generated with `cache: serviceOf<Awaited<ReturnType<typeof cache>>>("cache")`, so its hand-written `execute` reads `this.dependencies.cache` typed by what the factory returns (imported with `import type`, so loading the use case never loads `services.ts`), and the application with `services: { cache }`. A spec that extends this one can name `cache` too, typed the same when this spec is extended by a relative path or the factory is imported from a package. A factory relative to a spec reached as a package, or one of a spec that an extended spec extends in turn, is not importable from the child, so the service is typed through the application of the extended spec that gives it: `serviceOf<ServiceOf<typeof LibApp, "cache">>("cache")`, with `import type { App as LibApp } from "@acme/lib"` (the alias `application.ts` gives that application) and `ServiceOf` from `@afora/core` (see [Services](use-cases.md#services)). Either way, `this.dependencies.cache` is what the factory makes. A step calls a method of it with `{ "service": "cache.get", "args": ["$input.key"], "as": "found" }` (below). A name of `services` must be an identifier other than `Logger` (`invalid_name`) and cannot be the name of a declaration (`duplicate_name`); a dependency that names neither a declaration nor a service is `unknown_dependency`. Extraction needs `services.<name>` in `imports` for a factory written by hand.
 
 A use case with no `implementation` is a contract: what a client calls, generated as `contractOf` ([Contracts](use-cases.md#contracts)). It runs nothing, so it has no `context` or `dependencies`, no command may name it and no use case may depend on it: each is a `contract_only` issue. Its `access` is left out of the generated `contractOf`, since the server enforces it. A standard use case (`generic`) is not a contract. The document an HTTP sink serves with its [`contracts` option](outputs.md#serving-the-contracts) is made of such use cases, which `afora-codegen client` turns into a typed client. A contract is not part of the generated application (`applicationOf` holds only what runs), so `extractSpec` of that application does not give it back: keep it in the spec.
 
@@ -523,6 +524,26 @@ The events come from the lifecycle of the entities and from their methods. An en
 ```
 
 A name alone is an event without a handler, raised to be published; `{ name, handler }` runs a handler written by hand first (with `publishEvents`, unless `handle: false`). They are generated as `export const PostEvents = { created: eventOf("created", Post), ... }`, and the entity gets `onCreate: () => PostEvents.created`; so no declaration may be called `PostEvents` (`name_collision`). The entity gets `emits: () => [PostEvents.published]`, and `describe()` lists them. One name is one event: naming it in two keys (a cycle and `emits`, say) with different handlers is `event_conflict`. The methods that raise the events in `emits` need a class written by hand (see [Entities with methods](#entities-with-methods)), which raises them as `this.emit(BookingEvents.confirmed)`; `emit` still accepts an event that is not declared. Extraction gives them back from `describe()`, and needs `entities.<Name>.events.<event>` in `imports` for each handler.
+
+### Calling a service from a step
+
+A `service` step (experimental) names a service and its method:
+
+```json
+{ "service": "search.index", "args": ["$saved"], "as": "indexed" }
+```
+
+The dependency does not have to be written: a step that names `search`, in a use case whose `dependencies` have no `search`, depends on the service `search`. Write `"dependencies": { "index": "search" }` to call it by another name. A service of the spec, one of a spec it extends and a [remote](#deployed-applications-as-services) are called the same way.
+
+What `check` can verify depends on what the spec knows of the service:
+
+| The service | `check` verifies |
+| --- | --- |
+| Any | That it is one, and that the method has a valid name |
+| `{ "use": ... }`, and its catalog entry has `methods` | Also that the method exists (`unknown_method`) and takes that many `args` (`invalid_args`) |
+| `{ "import": ... }`, a remote, an entry without `methods`, or one inherited through `extends` | No more: a spec does not read code. The TypeScript compiler checks the method, its `args` and their types in the generated file, where the use case has `strictSteps` |
+
+What a transaction does not cover, and when to call a service, is in [A call to a service](use-cases.md#a-call-to-a-service).
 
 ### Services from a catalog
 

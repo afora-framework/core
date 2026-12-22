@@ -30,6 +30,7 @@ import type { WithIncludes } from "../../../repository/types/include.interface";
 import type { StandardSchemaV1 } from "../../../standard/standard-schema";
 import type { Meta } from "../../../symbols/meta";
 import type { AnyView, ViewSourceOf } from "../../../view/types/view.interface";
+import type { ServiceDeclaration } from "../../service";
 import type {
 	AnyUseCaseClass,
 	UseCaseInput,
@@ -401,6 +402,24 @@ type FindMethod<Dependencies, Target> =
 		? MemberOf<Dependencies, Repository, Action>
 		: unknown;
 
+/** The method `"search.index"` names of the service among `Dependencies`. */
+type ServiceMethod<Dependencies, Target> =
+	Target extends `${infer Key}.${infer Method}`
+		? Key extends keyof Dependencies
+			? MemberOf<
+					{
+						readonly value: Dependencies[Key] extends ServiceDeclaration<
+							infer Value
+						>
+							? Value
+							: unknown;
+					},
+					"value",
+					Method
+				>
+			: unknown
+		: unknown;
+
 /** The members of a record no `invoke` may call. */
 type ForbiddenMethod =
 	| "set"
@@ -438,6 +457,27 @@ type CallStep<Step, Method, Scope> = [
 	},
 	ResultOf<Method>,
 ];
+
+/** How many `args` a step gives: `number` for a reference to a list. */
+type CountOfArgs<Step> = [Step] extends [{ readonly args: infer Args }]
+	? Args extends readonly unknown[]
+		? Args["length"]
+		: number
+	: 0;
+
+/**
+ * A call of a method of a service. With another number of `args` than it
+ * takes, it needs its parameters: no blueprint checks the call when it runs.
+ */
+type ServiceStep<Step, Method, Scope> =
+	number extends CountOfArgs<Step>
+		? CallStep<Step, Method, Scope>
+		: [CountOfArgs<Step>] extends [ParametersOf<Method>["length"]]
+			? CallStep<Step, Method, Scope>
+			: [
+					Omit<Step, "args"> & { readonly args: ParametersOf<Method> },
+					ResultOf<Method>,
+				];
 
 /** The repositories of the includes of a step, as a read in code names them. */
 type IncludesOf<Includes, Dependencies> = {
@@ -714,143 +754,147 @@ type CheckKind<Step, Dependencies, Scope, Response> = [Step] extends [
 			: CallStep<Step, FindMethod<Dependencies, Target>, Scope>
 		: [Step] extends [{ readonly run: unknown; readonly fn: infer Run }]
 			? CallStep<Step, Run, Scope>
-			: [Step] extends [{ readonly invoke: infer Reference }]
-				? InvokeStep<
-						Step,
-						NonNullable<StepReferenceType<Scope, Reference>>,
-						Scope
-					>
-				: [Step] extends [{ readonly change: infer Reference }]
-					? ChangeStep<
+			: [Step] extends [{ readonly service: infer Target }]
+				? ServiceStep<Step, ServiceMethod<Dependencies, Target>, Scope>
+				: [Step] extends [{ readonly invoke: infer Reference }]
+					? InvokeStep<
 							Step,
 							NonNullable<StepReferenceType<Scope, Reference>>,
 							Scope
 						>
-					: [Step] extends [
-								{
-									readonly build: abstract new (
-										value: infer Input,
-									) => infer Built;
-								},
-							]
-						? ValueStep<Step, "values", Input, Built, Scope>
-						: [Step] extends [{ readonly call: infer Name }]
-							? ValueStep<
-									Step,
-									"input",
-									UseCaseInput<UseCaseOf<Dependencies, Name>>,
-									UseCaseResponse<UseCaseOf<Dependencies, Name>>,
-									Scope
-								>
-							: [Step] extends [{ readonly increment: infer Repository }]
-								? // Before create, which it holds too.
-									IncrementStep<
+					: [Step] extends [{ readonly change: infer Reference }]
+						? ChangeStep<
+								Step,
+								NonNullable<StepReferenceType<Scope, Reference>>,
+								Scope
+							>
+						: [Step] extends [
+									{
+										readonly build: abstract new (
+											value: infer Input,
+										) => infer Built;
+									},
+								]
+							? ValueStep<Step, "values", Input, Built, Scope>
+							: [Step] extends [{ readonly call: infer Name }]
+								? ValueStep<
 										Step,
-										MemberOf<Dependencies, Repository, "increment">,
+										"input",
+										UseCaseInput<UseCaseOf<Dependencies, Name>>,
+										UseCaseResponse<UseCaseOf<Dependencies, Name>>,
 										Scope
 									>
-								: [Step] extends [{ readonly create: infer Repository }]
-									? WriteStep<
+								: [Step] extends [{ readonly increment: infer Repository }]
+									? // Before create, which it holds too.
+										IncrementStep<
 											Step,
-											MemberOf<Dependencies, Repository, "create">,
+											MemberOf<Dependencies, Repository, "increment">,
 											Scope
 										>
-									: [Step] extends [{ readonly update: infer Repository }]
+									: [Step] extends [{ readonly create: infer Repository }]
 										? WriteStep<
 												Step,
-												MemberOf<Dependencies, Repository, "update">,
+												MemberOf<Dependencies, Repository, "create">,
 												Scope
 											>
-										: [Step] extends [{ readonly delete: infer Repository }]
+										: [Step] extends [{ readonly update: infer Repository }]
 											? WriteStep<
 													Step,
-													MemberOf<Dependencies, Repository, "delete">,
+													MemberOf<Dependencies, Repository, "update">,
 													Scope
 												>
-											: [Step] extends [{ readonly restore: infer Repository }]
+											: [Step] extends [{ readonly delete: infer Repository }]
 												? WriteStep<
 														Step,
-														MemberOf<Dependencies, Repository, "restore">,
+														MemberOf<Dependencies, Repository, "delete">,
 														Scope
 													>
-												: [Step] extends [{ readonly return: unknown }]
-													? ValueStep<
+												: [Step] extends [
+															{ readonly restore: infer Repository },
+														]
+													? WriteStep<
 															Step,
-															"return",
-															ResponseInput<Response>,
-															unknown,
+															MemberOf<Dependencies, Repository, "restore">,
 															Scope
 														>
-													: [Step] extends [{ readonly enqueue: unknown }]
+													: [Step] extends [{ readonly return: unknown }]
 														? ValueStep<
 																Step,
-																"input" | "delay" | "at" | "key",
+																"return",
+																ResponseInput<Response>,
 																unknown,
-																DeliveryReceipt,
 																Scope
 															>
-														: [Step] extends [{ readonly ensure: "holds" }]
-															? HoldsStep<Step, Scope>
-															: [Step] extends [{ readonly ensure: object }]
-																? ExpressionStep<Step, "ensure", Scope>
-																: [Step] extends [
-																			{ readonly cases: infer Chooser },
-																		]
-																	? [
-																			CheckCases<
-																				Step,
-																				Chooser,
-																				Dependencies,
-																				Scope,
-																				Response
-																			>,
-																			unknown,
-																		]
+														: [Step] extends [{ readonly enqueue: unknown }]
+															? ValueStep<
+																	Step,
+																	"input" | "delay" | "at" | "key",
+																	unknown,
+																	DeliveryReceipt,
+																	Scope
+																>
+															: [Step] extends [{ readonly ensure: "holds" }]
+																? HoldsStep<Step, Scope>
+																: [Step] extends [{ readonly ensure: object }]
+																	? ExpressionStep<Step, "ensure", Scope>
 																	: [Step] extends [
-																				{
-																					readonly each: infer List;
-																					readonly item: infer Item extends
-																						string;
-																					readonly steps: infer Steps;
-																				},
+																				{ readonly cases: infer Chooser },
 																			]
-																		? EachStep<
-																				Step,
-																				Steps,
-																				Dependencies,
-																				Scope,
-																				Scope & {
-																					readonly [Name in Item]: ItemOf<
-																						StepReferenceType<Scope, List>
-																					>;
-																				},
-																				Response
-																			>
+																		? [
+																				CheckCases<
+																					Step,
+																					Chooser,
+																					Dependencies,
+																					Scope,
+																					Response
+																				>,
+																				unknown,
+																			]
 																		: [Step] extends [
 																					{
-																						readonly try: infer Tried;
-																						readonly catch: infer Handlers;
+																						readonly each: infer List;
+																						readonly item: infer Item extends
+																							string;
+																						readonly steps: infer Steps;
 																					},
 																				]
-																			? [
-																					CheckTry<
-																						Step,
-																						Tried,
-																						Handlers,
-																						Dependencies,
-																						Scope,
-																						Response
-																					>,
-																					unknown,
-																				]
-																			: // ensure: references only
-																				ValueStep<
+																			? EachStep<
 																					Step,
-																					"value" | "other" | "details",
-																					unknown,
-																					unknown,
-																					Scope
-																				>;
+																					Steps,
+																					Dependencies,
+																					Scope,
+																					Scope & {
+																						readonly [Name in Item]: ItemOf<
+																							StepReferenceType<Scope, List>
+																						>;
+																					},
+																					Response
+																				>
+																			: [Step] extends [
+																						{
+																							readonly try: infer Tried;
+																							readonly catch: infer Handlers;
+																						},
+																					]
+																				? [
+																						CheckTry<
+																							Step,
+																							Tried,
+																							Handlers,
+																							Dependencies,
+																							Scope,
+																							Response
+																						>,
+																						unknown,
+																					]
+																				: // ensure: references only
+																					ValueStep<
+																						Step,
+																						"value" | "other" | "details",
+																						unknown,
+																						unknown,
+																						Scope
+																					>;
 
 /** What the response `Response` takes (the fields of a blueprint, or a list), or anything when it is not known. */
 type ResponseInput<Response> = [Response] extends [IBlueprintCollection]

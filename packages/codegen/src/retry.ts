@@ -20,6 +20,7 @@ export const CALLING_STEPS: ReadonlySet<string> = new Set([
 	"increment",
 	"patch",
 	"call",
+	"service",
 	"run",
 ]);
 

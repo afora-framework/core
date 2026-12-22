@@ -375,6 +375,14 @@ export interface ServiceCatalogEntry {
 	 * spec against. Without it, any JSON object is taken.
 	 */
 	readonly options?: Readonly<Record<string, unknown>>;
+	/**
+	 * The methods of its value a `service` step may call, each with how many
+	 * arguments it takes, or the fewest and the most: `{ "put": [2, 3] }`.
+	 * Without it, `check` does not know them. Experimental.
+	 */
+	readonly methods?: Readonly<
+		Record<string, number | readonly [fewest: number, most: number]>
+	>;
 }
 
 /** What codegen needs besides the spec. */
@@ -667,6 +675,15 @@ export type StepSpec =
 	| {
 			readonly call: string;
 			readonly input: StepValueSpec;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** `"<service>.<method>"`. Experimental. */
+			readonly service: string;
+			readonly args?: readonly StepValueSpec[] | string;
 			readonly as?: string;
 			readonly catch?: StepCatchSpec;
 			readonly retry?: StepRetrySpec;
