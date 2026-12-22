@@ -601,14 +601,33 @@ type CheckKind<Step, Dependencies, Scope, Response> = [Step] extends [
 																	>,
 																	unknown,
 																]
-															: // ensure: references only
-																ValueStep<
-																	Step,
-																	"value" | "other" | "details",
-																	unknown,
-																	unknown,
-																	Scope
-																>;
+															: [Step] extends [
+																		{
+																			readonly each: infer List;
+																			readonly item: infer Item extends string;
+																			readonly steps: infer Steps;
+																		},
+																	]
+																? EachStep<
+																		Step,
+																		Steps,
+																		Dependencies,
+																		Scope,
+																		Scope & {
+																			readonly [Name in Item]: ItemOf<
+																				StepReferenceType<Scope, List>
+																			>;
+																		},
+																		Response
+																	>
+																: // ensure: references only
+																	ValueStep<
+																		Step,
+																		"value" | "other" | "details",
+																		unknown,
+																		unknown,
+																		Scope
+																	>;
 
 /** What the response `Response` takes (the fields of a blueprint, or a list), or anything when it is not known. */
 type ResponseInput<Response> = [Response] extends [IBlueprintCollection]
@@ -778,6 +797,33 @@ type ScopeAfterCases<Ends, Scope> = [Ends] extends [never]
 	: Scope & {
 			readonly [Name in Exclude<keyof Ends, keyof Scope>]: Ends[Name];
 		};
+
+// ---------------------------------------------------------------------- each
+
+type ItemOf<List> = List extends readonly (infer Item)[] ? Item : unknown;
+
+/** An `each`, its steps and `collect` read against `Inner`, the scope with the item; it gives the list of what they collect. */
+type EachStep<Step, Steps, Dependencies, Scope, Inner, Response> = [
+	{
+		readonly [Field in keyof Step]: Field extends "each"
+			? CheckReference<Step[Field], readonly unknown[], Scope>
+			: Field extends "steps"
+				? CheckBranch<Steps, Dependencies, Inner, Response>
+				: Field extends "collect"
+					? CheckReference<
+							Step[Field],
+							unknown,
+							EndOf<Steps, Dependencies, Inner, Response>
+						>
+					: Step[Field];
+	},
+	[Step] extends [{ readonly collect: infer Collect }]
+		? Exclude<
+				StepReferenceType<EndOf<Steps, Dependencies, Inner, Response>, Collect>,
+				undefined
+			>[]
+		: unknown,
+];
 
 /** The steps folded in order, each checked against the scope the earlier ones built. */
 type CheckSteps<

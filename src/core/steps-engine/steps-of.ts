@@ -19,7 +19,9 @@ type AnyDependency<Step> = Step extends unknown
 					? readonly AnyStep[] | undefined
 					: Field extends "of"
 						? { readonly [value: string]: readonly AnyStep[] } | undefined
-						: Step[Field];
+						: Field extends "steps"
+							? readonly AnyStep[]
+							: Step[Field];
 		}
 	: never;
 

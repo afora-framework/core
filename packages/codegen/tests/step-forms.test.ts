@@ -321,3 +321,104 @@ describe("when, return and cases in afora.json", () => {
 		).toEqual([]);
 	});
 });
+
+describe("each in afora.json", () => {
+	const all = { find: "entries.findMany", as: "all" };
+	const retitle = {
+		each: "$all",
+		item: "one",
+		steps: [
+			{
+				when: { eq: ["$one.status", "draft"] },
+				change: "$one",
+				key: "title",
+				value: "$input.title",
+				ifPresent: true,
+			},
+			{ update: "entries", value: "$one", as: "saved" },
+		],
+		collect: "$saved",
+		limit: 2,
+		as: "changed",
+	};
+
+	test("it is generated, type-checked, run and extracted back (#360)", async () => {
+		const { create, publish, domain } = await build([
+			all,
+			retitle,
+			{ find: "entries.findById", args: ["$input.id"], as: "entry" },
+			{ ensure: "exists", value: "$entry", error: "NotAllowed" },
+			done,
+		]);
+		const { id } = await create({});
+		await create({ status: "published" });
+		expect((await publish({ id, title: "All" })).entry.title).toBe("All");
+		const titles = (await domain.App.repositories.Entries.findMany()).map(
+			({ title }: { title: string }) => title,
+		);
+		expect(titles.sort()).toEqual(["All", "Hello"]);
+		await create({});
+		const error = await publish({ id, title: "x" }).catch(
+			(thrown: { details: object }) => thrown,
+		);
+		expect(error.details).toMatchObject({ index: 1, code: "limit_exceeded" });
+	}, 120_000);
+
+	test("what is wrong in it is reported where it is, and the item has its own scope (#360)", () => {
+		const over = (more: object) =>
+			issues([...found, all, { ...retitle, ...more }, done]);
+		expect(over({})).toEqual([]);
+		expect(over({ collect: "$savd" })).toEqual(["unbound_reference@3/collect"]);
+		expect(over({ item: "entry" })).toEqual(
+			expect.arrayContaining(["invalid_step_name@3/item"]),
+		);
+		expect(over({ limit: 0 })).toEqual(["invalid_step@3/limit"]);
+		expect(over({ as: undefined })).toEqual(["invalid_step@3"]);
+		expect(over({ steps: [] })).toEqual(["invalid_step@3/steps"]);
+		expect(
+			over({ steps: [{ delete: "entries", value: "$one", as: "saved" }] }),
+		).toEqual(["unknown_action@3/steps/0/delete"]);
+		expect(
+			issues([...found, all, retitle, { return: { entry: "$one" } }]),
+		).toEqual(["unbound_reference@4/return"]);
+	});
+
+	test("a check at the end of the steps is before the writes of the next item (#360)", () => {
+		const over = (steps: unknown[]) =>
+			warnings([...found, { each: "$input.ids", item: "one", steps }, done]);
+		const save = { update: "entries", value: "$entry" };
+		const count = { find: "entries.count", as: "total" };
+		const guard = {
+			ensure: "lessThan",
+			value: "$total",
+			other: 3,
+			error: "NotAllowed",
+		};
+		const unsafe = ["read_then_write_without_transaction"];
+		expect(over([save, count, guard])).toEqual(unsafe);
+		expect(over([count, guard, save])).toEqual(unsafe);
+		expect(over([save, count])).toEqual([]);
+		expect(over([count, guard])).toEqual([]);
+	});
+
+	test("an item of a list that was read is a value read (#360)", () => {
+		expect(
+			warnings([
+				...found,
+				all,
+				{
+					each: "$all",
+					item: "one",
+					steps: [
+						{
+							when: { ne: ["$one.status", "draft"] },
+							update: "entries",
+							value: "$one",
+						},
+					],
+				},
+				done,
+			]),
+		).toEqual(["read_then_write_without_transaction"]);
+	});
+});

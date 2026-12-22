@@ -251,7 +251,7 @@ function idKeysOf(entity: Json | undefined): string[] {
 		: keys;
 }
 
-/** The steps of a use case, those of its cases too; none when it is not written in them. */
+/** The steps of a use case, those of nested lists too; none when it is not written in them. */
 const stepsOf = (useCase: unknown): readonly Json[] => {
 	const visit = (steps: unknown): Json[] =>
 		Array.isArray(steps)
@@ -259,6 +259,7 @@ const stepsOf = (useCase: unknown): readonly Json[] => {
 					.filter(isObject)
 					.flatMap((step) => [
 						step,
+						...(Object.hasOwn(step, "each") ? visit(step.steps) : []),
 						...(Object.hasOwn(step, "cases")
 							? [
 									step.present,

@@ -3890,6 +3890,44 @@
 				},
 				{
 					"type": "object",
+					"required": ["each", "item", "steps"],
+					"properties": {
+						"each": {
+							"type": "string",
+							"pattern": "^\\$",
+							"description": "A $reference to a list: `steps` run once per item, in order."
+						},
+						"item": {
+							"type": "string"
+						},
+						"steps": {
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/Step"
+							},
+							"minItems": 1
+						},
+						"collect": {
+							"type": "string",
+							"pattern": "^\\$",
+							"description": "What each run gives to the list of `as`."
+						},
+						"limit": {
+							"type": "integer",
+							"minimum": 1
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
 					"required": ["cases"],
 					"properties": {
 						"cases": {
@@ -3949,7 +3987,7 @@
 					"additionalProperties": false
 				}
 			],
-			"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses."
+			"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item."
 		},
 		"StepExpression": {
 			"type": "object",

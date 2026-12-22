@@ -116,18 +116,12 @@ export interface StepFrame {
 	readonly holds: (scope: unknown) => boolean;
 }
 
-/**
- * Runs `step`, at `position`, and gives what its `as` binds, in an
- * object: a promise that resolves with a record would call a `then` of it.
- * Every step but `return` and `cases`, which say what runs next and belong to
- * `enterStep`.
- */
-export async function runStep(
-	step: Step,
+/** What throws that the step at `position` of `useCaseName` cannot run, while it runs. */
+export function invalidStepOf(
+	useCaseName: string,
 	[index, ...path]: StepPosition,
-	{ useCaseName, context, dependencies, value, enqueue, holds }: StepFrame,
-): Promise<{ readonly result: unknown }> {
-	const invalid = (
+): (reason: string, code?: string, issues?: readonly Issue[]) => never {
+	return (
 		reason: string,
 		code = "invalid_target",
 		issues?: readonly Issue[],
@@ -143,6 +137,20 @@ export async function runStep(
 			},
 		});
 	};
+}
+
+/**
+ * Runs `step`, at `position`, and gives what its `as` binds, in an
+ * object: a promise that resolves with a record would call a `then` of it.
+ * Every step but `return`, `cases` and `each`, which say what runs next and belong to
+ * `enterStep`.
+ */
+export async function runStep(
+	step: Step,
+	position: StepPosition,
+	{ useCaseName, context, dependencies, value, enqueue, holds }: StepFrame,
+): Promise<{ readonly result: unknown }> {
+	const invalid = invalidStepOf(useCaseName, position);
 	const list = (raw: unknown): unknown[] => {
 		if (raw === undefined) return [];
 		const resolved = value(raw);

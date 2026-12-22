@@ -581,6 +581,19 @@ export type StepSpec =
 	  }
 	| { readonly return: StepValueSpec; readonly when?: StepExpressionSpec }
 	| {
+			/** A `$reference` to a list: `steps` run once per item, in order. */
+			readonly each: string;
+			/** The name of the item, in `steps` only. */
+			readonly item: string;
+			readonly steps: readonly StepSpec[];
+			/** A `$reference`: what each run gives to the list of `as`. */
+			readonly collect?: string;
+			/** The most items: with more, the step throws before it runs any. */
+			readonly limit?: number;
+			readonly as?: string;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
 			/** A `$reference`: `present` runs when it is neither missing nor `null`, else `absent`. */
 			readonly cases: string;
 			readonly present?: readonly StepSpec[];

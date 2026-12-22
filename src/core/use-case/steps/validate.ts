@@ -63,6 +63,10 @@ const SHAPES = {
 		required: ["cases"],
 		optional: ["of", "default", "present", "absent"],
 	},
+	each: {
+		required: ["each", "item", "steps"],
+		optional: ["collect", "limit", "as"],
+	},
 	return: { required: ["return"], optional: [] },
 } as const;
 
@@ -72,7 +76,7 @@ const ENSURE_EXPRESSION = {
 	optional: ["details"],
 } as const;
 
-/** How long the position of a step with lists may be: `cases` nest at most about eight deep. */
+/** How long the position of a step with lists may be: `cases` and `each` nest at most about eight deep. */
 const MAX_NESTING = 24;
 
 type StepKind = keyof typeof SHAPES;
@@ -460,7 +464,7 @@ export function validateSteps(
 			fail(at, "invalid_step", '"__proto__" cannot be a case.', ["of"]);
 		}
 		if (at.length > MAX_NESTING) {
-			fail(at, "invalid_step", "The lists of cases are nested too deep.");
+			fail(at, "invalid_step", "The lists of steps are nested too deep.");
 		}
 		for (const field of ["default", "present", "absent"]) {
 			if (record[field] !== undefined && !Array.isArray(record[field])) {
@@ -491,6 +495,57 @@ export function validateSteps(
 			bound.set(as, { record: same ? known : undefined });
 		}
 		return ends.length === 0;
+	};
+
+	/** Checks the steps of an `each`, in a scope of their own with the item. */
+	const checkEach = (
+		at: StepPosition,
+		record: Readonly<Record<string, unknown>>,
+	): void => {
+		checkTarget(at, record.each, "each");
+		const { item, collect, limit } = record;
+		if (
+			!isStepName(item) ||
+			RESERVED_NAMES.includes(item) ||
+			item === "delivery" ||
+			bound.has(item) ||
+			item === record.as
+		) {
+			fail(
+				at,
+				"invalid_step_name",
+				`"${String(item)}" must be an identifier, not reserved, bound once.`,
+				["item"],
+			);
+		}
+		if (!Array.isArray(record.steps) || record.steps.length === 0) {
+			fail(at, "invalid_step", "each.steps must be a list of steps.", [
+				"steps",
+			]);
+		}
+		if (
+			limit !== undefined &&
+			!(Number.isSafeInteger(limit) && (limit as number) > 0)
+		) {
+			fail(at, "invalid_step", "each.limit must be a positive integer.", [
+				"limit",
+			]);
+		}
+		if ((collect === undefined) !== (record.as === undefined)) {
+			fail(
+				at,
+				"invalid_step",
+				"each takes collect and as together: what each run gives, and the name of the list of them.",
+			);
+		}
+		if (at.length > MAX_NESTING) {
+			fail(at, "invalid_step", "The lists of steps are nested too deep.");
+		}
+		const around = bound;
+		bound = new Map(around).set(item as string, { record: undefined });
+		checkList(record.steps as readonly unknown[], [...at, "steps"]);
+		if (collect !== undefined) checkTarget(at, collect, "collect");
+		bound = around;
 	};
 
 	/** Checks a list of steps, and gives whether it always returns. */
@@ -547,7 +602,11 @@ export function validateSteps(
 			}
 			if (as === "delivery" && within.length > 0) {
 				// After the list, the name is the delivery again.
-				fail(at, "invalid_step_name", '"delivery" cannot be bound in a case.');
+				fail(
+					at,
+					"invalid_step_name",
+					'"delivery" cannot be bound in a nested list.',
+				);
 			}
 			if (record.when !== undefined) checkCondition(at, record.when, "when");
 			let knownRecord: object | undefined;
@@ -781,6 +840,10 @@ export function validateSteps(
 							"return must be the last step, exactly once, unless it has a when.",
 						);
 					}
+					break;
+				}
+				case "each": {
+					checkEach(at, record);
 					break;
 				}
 				case "cases": {

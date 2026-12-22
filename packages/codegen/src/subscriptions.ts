@@ -30,7 +30,15 @@ type Path = readonly (string | number)[];
 
 const KEYS = ["on", "run", "input", "context", "queue"];
 /** The steps that raise no event: a `call` is read in the use case it calls. */
-const READING_STEPS = ["find", "ensure", "return", "call", "enqueue", "cases"];
+const READING_STEPS = [
+	"find",
+	"ensure",
+	"return",
+	"call",
+	"enqueue",
+	"cases",
+	"each",
+];
 /** The standard use cases whose steps only read. */
 const READING_USE_CASES = ["get", "list"];
 /** The identity keys an entity may lack: only a change, or a delete, sets them. */
@@ -764,7 +772,7 @@ function entitiesRaisedBy(command: Decl, scope: Scope): ReadonlySet<string> {
 	return found;
 }
 
-/** The events, as `on` names them, that every call of `useCase` raises: only of one made of steps that all run (no `when`, no `cases`) and no rule of which can stop it. */
+/** The events, as `on` names them, that every call of `useCase` raises: only of one made of steps that all run (no `when`, no `cases`, no `each`) and no rule of which can stop it. */
 function certainEventsOf(useCase: Decl, scope: Scope): ReadonlySet<string> {
 	const found = new Set<string>();
 	const steps = stepsOf(useCase);

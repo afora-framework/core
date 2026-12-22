@@ -228,6 +228,19 @@ export type UseCaseStep<
 	  }
 	| { readonly return: StepValue; readonly when?: StepExpression }
 	| {
+			/** A reference to the list whose items `steps` run for, in order, one at a time. Experimental. */
+			readonly each: StepReference;
+			/** The name each item is bound to, in `steps` only. */
+			readonly item: string;
+			readonly steps: readonly UseCaseStep<Dependencies>[];
+			/** What each run gives to the list of `as`; an `undefined` is left out. */
+			readonly collect?: StepReference;
+			/** The most items: with more, the step throws before it runs any. */
+			readonly limit?: number;
+			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
+	| {
 			/** A reference to the value that chooses: `present` when it is neither `undefined` nor `null`, else `absent`. Experimental. */
 			readonly cases: StepReference;
 			readonly present?: readonly UseCaseStep<Dependencies>[];
@@ -344,6 +357,19 @@ export type UseCaseStepDescription =
 			readonly when?: StepExpression;
 	  }
 	| { readonly return: StepValue; readonly when?: StepExpression }
+	| {
+			/** A reference to the list whose items `steps` run for, in order, one at a time. Experimental. */
+			readonly each: StepReference;
+			/** The name each item is bound to, in `steps` only. */
+			readonly item: string;
+			readonly steps: readonly UseCaseStepDescription[];
+			/** What each run gives to the list of `as`; an `undefined` is left out. */
+			readonly collect?: StepReference;
+			/** The most items: with more, the step throws before it runs any. */
+			readonly limit?: number;
+			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
 	| {
 			/** A reference to the value that chooses: `present` when it is neither `undefined` nor `null`, else `absent`. Experimental. */
 			readonly cases: StepReference;

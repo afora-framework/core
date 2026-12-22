@@ -654,6 +654,7 @@ class HashOnly extends useCaseOf({
 | `{ run: "<name>", fn, args?, params?, as? }`           | `await fn(...args, { context, dependencies })`, the dependencies as the call resolved them (overrides included); `name` is unique in the use case; see `params` below              | its result    |
 | `{ return: value }` | the response, validated by the response blueprint; last, once, unless it has a [`when`](#conditions-and-cases) | none |
 | `{ cases, present?, absent? }` or `{ cases, of, default? }` | runs the list of steps the value of the reference `cases` chooses ([Conditions and cases](#conditions-and-cases), experimental) | none |
+| `{ each, item, steps, collect?, limit?, as? }` | runs `steps` once per item of the list `each` references ([A step per item](#a-step-per-item), experimental) | the list of what `collect` gives |
 
 Any step may add `when`, an [expression](#expressions): the step runs only if it is `true` ([Conditions and cases](#conditions-and-cases), experimental).
 
@@ -752,7 +753,34 @@ Experimental. A step with `when` runs only if the expression is `true`. When it 
 - **Names.** A list reads what is bound before it, and cannot bind a name of it again. After the `cases`, a name is in scope only when every way through it binds the name: every list that does not return, with a `default` (or both `present` and `absent`) and no `when` on the step itself. A name only some lists bind can be bound again later.
 - **Position.** The errors of a step in a list have the `index` of the outer step, and the JSON Pointer from it in `details.pointer`: `/present/0`, `/of/paid/0`.
 
-Lists nest about eight deep. Both forms run the same way on the [step engine](#running-on-the-step-engine).
+Lists nest about eight deep. These forms run the same way on the [step engine](#running-on-the-step-engine).
+
+#### A step per item
+
+Experimental. `each` takes a reference to a list and runs its `steps` once per item, in order and one at a time:
+
+<!-- docs:code skip: one step of a steps array, shown alone -->
+```ts
+{
+	each: "$others",
+	item: "other",
+	steps: [
+		{ change: "$other", key: "isCurrent", value: false },
+		{ update: "versions", value: "$other", as: "saved" },
+	],
+	collect: "$saved",
+	limit: 100,
+	as: "unset",
+},
+```
+
+- **`item`** is the name of the item inside `steps`. It and the names the steps bind are not in scope after the step.
+- **`collect` and `as`** go together: `as` binds the list of what `collect` references at the end of each run. An `undefined` is left out, so an item whose step a `when` skipped adds nothing. An `each` that its own `when` skips binds `as` to `undefined`, not to an empty list.
+- **`limit`** is the most items the list may have. Above it, or on a value that is not a list, the step throws `InvalidUseCaseStep` before it runs any (`limit_exceeded`, `invalid_target`). For a list that comes in the input, a `maxItems` in the blueprint answers the caller with a validation issue instead.
+- **An error stops it.** The items after it do not run, and what the items before it did stays, unless the transaction of the command rolls it back. The error keeps its class and its `details`, and its `trace` has a frame with the step and the item, both counted from 0: `UnsetOthers (step 1, item 3)`.
+- **A `return` in `steps`** ends the use case, as anywhere.
+
+The items are those the list has when the step starts. There is no concurrency.
 
 ### Strict steps
 
@@ -783,6 +811,7 @@ class StrictRegister extends useCaseOf({
 - the values of `ensure` and `details` are checked as references only, but for the `value` of `holds`, which must be a text;
 - the operands of an expression are checked as references, and those of `lt`, `lte`, `gt` and `gte` must be numbers or texts, absent ones included. `ensure: { exists: "$found" }` removes `undefined` from the name as `ensure: "exists"` does, and so does an `exists` in an `and`;
 - the result of a step with `when` may be `undefined` for the steps after. What its condition says `exists` is there for the step itself, what chose `present` is there in that list, and after `{ when: { not: { exists: "$found" } }, return }` the name is there for good. A list of `cases` is checked as the steps are.
+- `each` must reference a list, which types the `item`; its `as` is the list of what `collect` references, without `undefined`.
 
 A reference that does not fit is reported with the references that would (`'"$input.emial"' is not assignable to type '"$input.name" | "$input.email" | ...'`), and the editor offers them inside a `"$"` string. When no reference in scope fits, the error names the type that is taken (`Type 'string' is not assignable to type 'number'`); when a reference only fails because it may be `undefined` (the result of a `find` before an `ensure: "exists"`), the references offered include the hint `"$found.email may be undefined: ensure it exists first"`. A path through a value that may be `undefined` (the result of `findByEmail`, an optional key) resolves to a possibly `undefined` value, as `followPath` reads it. A list index is typed as the item. Paths are offered three keys deep below their root.
 
@@ -801,14 +830,14 @@ So write hand-written steps with `strictSteps: true`. The code generated from `a
 
 Steps are for a rule that is a sequence: read, check, build, change, store, call and return, in order. Each step names declared things (a repository action, a record class, an exception, a dependency) and values that are references or literals, so the whole rule is data that a spec, a reviewer or an agent can govern: `useCaseOf` and the `afora.json` validator check every name and path, `describe()` reports the rule, and [`afora.json`](afora-json.md) generates it and extracts it back unchanged.
 
-The vocabulary is the table above. A step can be skipped, end the use case early or choose between lists ([Conditions and cases](#conditions-and-cases), experimental), and there are no loops (`forEach`, `while`). The [expressions](#expressions) of `when` and `ensure` are conditions, as data; the values of the steps take none, and there is no interpolation. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
+The vocabulary is the table above. A step can be skipped, end the use case early or choose between lists ([Conditions and cases](#conditions-and-cases), experimental), and a list of steps can run per item of a list ([A step per item](#a-step-per-item), experimental). There is no other loop (`while`). The [expressions](#expressions) of `when` and `ensure` are conditions, as data; the values of the steps take none, and there is no interpolation. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
 
-Forms for lists and retries are planned. They are not part of the vocabulary yet, and will start as experimental, as expressions and cases do ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). Their meaning (scope, order of evaluation, errors) will come from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
+A form for retries is planned. It is not part of the vocabulary yet, and will start as experimental, as expressions, cases and `each` do ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). The meaning of these forms (scope, order of evaluation, errors) will come from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
 
 What does not fit leaves the steps in one of two ways, and neither changes the declaration:
 
 - **A value computed from others** (a hash, a total, a slug): keep the steps and add a `run` step with a function. The function is code; the flow stays data.
-- **A rule that loops over a list with effects, branches at every turn, or reads better as code**: implement the use case in code. In TypeScript, the class drops `steps` and overrides `execute`. In `afora.json`, `implementation` becomes `{ "import": "../handlers/reserve#Reserve" }`: the generator writes `export abstract class ReserveBase extends useCaseOf({...}) {}` with the same declaration (in `reserve.use-case.ts`), and the hand-written `Reserve` extends it and implements `execute`. The input, response, context, dependencies, errors, route and access stay declared, so the response is still validated, the errors are still listed, and every use case that depends on it stays as it is, a steps use case that `call`s it included. [When steps are not enough](afora-json.md#when-steps-are-not-enough) shows the move, before and after.
+- **A rule that branches at every turn, runs items at the same time, or reads better as code**: implement the use case in code. In TypeScript, the class drops `steps` and overrides `execute`. In `afora.json`, `implementation` becomes `{ "import": "../handlers/reserve#Reserve" }`: the generator writes `export abstract class ReserveBase extends useCaseOf({...}) {}` with the same declaration (in `reserve.use-case.ts`), and the hand-written `Reserve` extends it and implements `execute`. The input, response, context, dependencies, errors, route and access stay declared, so the response is still validated, the errors are still listed, and every use case that depends on it stays as it is, a steps use case that `call`s it included. [When steps are not enough](afora-json.md#when-steps-are-not-enough) shows the move, before and after.
 
 Bending a rule into steps with flags and `ensure` tricks to avoid code is not the intent: a use case implemented in code is the supported way out, not a failure of the spec.
 
