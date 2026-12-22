@@ -8,6 +8,7 @@ import { flagOf } from "./graph";
 import { canonicalIdempotency } from "./idempotency";
 import { canonicalJobs } from "./jobs";
 import { type Field, parseField } from "./model";
+import { everyStepOf, withLists } from "./nested-steps";
 import { canonicalSchedules } from "./schedules";
 import { type Scope, scopeOf } from "./scope";
 import { canonicalSequence } from "./sequence";
@@ -338,7 +339,9 @@ function cloneJson<Value>(value: Value): Value {
 /** A core exception is `{ core }` in a step; a declared one is its name. */
 function canonicalStep(step: unknown): unknown {
 	if (!isObject(step)) return step;
-	const copy = cloneJson(step) as Json;
+	const copy = withLists(cloneJson(step) as Json, (steps) =>
+		steps.map(canonicalStep),
+	) as Json;
 	if (Object.hasOwn(copy, "ensure")) {
 		const name = errorNameOf(copy.error);
 		if (name !== undefined && catalog().coreExceptions.includes(name)) {
@@ -801,11 +804,9 @@ export function compactSpec(normalized: Spec): Spec {
 				} else if (isObject(ref)) ref.fields = compactFields(ref.fields);
 			}
 			const implementation = value.implementation;
-			if (isObject(implementation) && Array.isArray(implementation.steps)) {
-				for (const step of implementation.steps) {
-					if (isObject(step) && isObject(step.params)) {
-						step.params.fields = compactFields(step.params.fields);
-					}
+			for (const { step } of everyStepOf(implementation)) {
+				if (isObject(step.params)) {
+					step.params.fields = compactFields(step.params.fields);
 				}
 			}
 		}

@@ -7,6 +7,7 @@ import {
 	normalizeSpec,
 	type Spec,
 	type StepSpec,
+	specGraphOf,
 	specSchema,
 	specWarnings,
 	validateSpec,
@@ -167,5 +168,156 @@ describe("expressions in afora.json", () => {
 		// Who calls is not a value a concurrent call changes, nor is existing.
 		expect(over({ eq: ["$entry.ownerId", "$context.userId"] })).toEqual([]);
 		expect(over({ exists: "$entry" })).toEqual([]);
+	});
+});
+
+describe("when, return and cases in afora.json", () => {
+	const early = {
+		when: { eq: ["$entry.status", "published"] },
+		return: { entry: "$entry" },
+	};
+	const upsert = [
+		{ find: "entries.findById", args: ["$input.id"], as: "entry" },
+		{
+			cases: "$entry",
+			present: [
+				{
+					cases: "$entry.status",
+					of: {
+						published: [{ return: { entry: "$entry" } }],
+						draft: [
+							{
+								when: { exists: "$input.title" },
+								change: "$entry",
+								key: "title",
+								value: "$input.title",
+							},
+							{ change: "$entry", key: "status", value: "published" },
+							{ update: "entries", value: "$entry", as: "saved" },
+						],
+					},
+					default: [{ update: "entries", value: "$entry", as: "saved" }],
+				},
+			],
+			absent: [
+				{
+					build: "Entry",
+					values: { title: "New", status: "draft", ownerId: "$context.userId" },
+					as: "built",
+				},
+				{
+					ensure: { eq: ["$context.userId", "u1"] },
+					error: "NotAllowed",
+				},
+				{ create: "entries", value: "$built", as: "saved" },
+			],
+		},
+		{ return: { entry: "$saved" } },
+	];
+
+	test("they are generated, type-checked, run and extracted back (#359)", async () => {
+		const { create, publish } = await build(upsert);
+		const created = (
+			await publish({ id: "00000000-0000-7000-8000-000000000000" })
+		).entry;
+		expect([created.title, created.status]).toEqual(["New", "draft"]);
+		const { id } = await create({});
+		const saved = (await publish({ id, title: "Changed" })).entry;
+		expect([saved.title, saved.status]).toEqual(["Changed", "published"]);
+		// Published already, so it answers before the change.
+		expect((await publish({ id, title: "Again" })).entry.title).toBe("Changed");
+	}, 120_000);
+
+	test("an early return is generated, type-checked and run (#359)", async () => {
+		const { create, publish } = await build([
+			...found,
+			early,
+			{ change: "$entry", key: "title", value: "Reached" },
+			done,
+		]);
+		const { id } = await create({ status: "published" });
+		expect((await publish({ id })).entry.title).toBe("Hello");
+		const draft = await create({});
+		expect((await publish({ id: draft.id })).entry.title).toBe("Reached");
+	}, 120_000);
+
+	test("the graph of the spec has what the steps of a case use (#359)", () => {
+		const graph = JSON.stringify([...specGraphOf(cms(upsert)).values()]);
+		expect(graph).toContain("repositoryActions.create");
+		expect(graph).toContain("repositoryActions.update");
+	});
+
+	test("what is wrong inside a case is reported where it is (#359)", () => {
+		expect(
+			issues([
+				...found,
+				{
+					cases: "$entry.status",
+					of: {
+						draft: [
+							{ update: "entries", value: "$entri" },
+							{ delete: "entries", value: "$entry" },
+						],
+					},
+					default: [{ when: { exists: "$nope" }, return: {} }],
+				},
+				done,
+			]),
+		).toEqual([
+			"unbound_reference@2/default/0/when/exists",
+			"unbound_reference@2/of/draft/0/value",
+			"unknown_action@2/of/draft/1/delete",
+		]);
+	});
+
+	test("a name bound in some cases only is not in scope after them (#359)", () => {
+		const bind = (list: unknown[]) => [
+			...found,
+			{ cases: "$input.title", present: [list[0]], absent: list.slice(1) },
+			{ return: { entry: "$saved" } },
+		];
+		const save = { update: "entries", value: "$entry", as: "saved" };
+		expect(issues(bind([save]))).toEqual(["unbound_reference@3/return"]);
+		expect(issues(bind([save, save]))).toEqual([]);
+		expect(issues(bind([save, done]))).toEqual([]);
+	});
+
+	test("a malformed cases, or a list that does not return, is an issue (#359)", () => {
+		const cases = (more: object) =>
+			issues([...found, { cases: "$input.title", ...more }, done]);
+		expect(cases({})).toEqual(["invalid_step@2"]);
+		expect(cases({ of: {} })).toEqual(["invalid_step@2/of"]);
+		expect(cases({ present: [], default: [] })).toEqual(["invalid_step@2"]);
+		expect(cases({ present: {} })).toEqual(["invalid_step@2/present"]);
+		expect(cases({ present: [done], absent: [done] })).toEqual([
+			"misplaced_return@2",
+		]);
+		expect(cases({ present: [done, found[0]] })).toEqual([
+			"misplaced_return@2/present/0",
+			"invalid_step_name@2/present/1/as",
+		]);
+		expect(issues([...found, early])).toEqual(["missing_return@3"]);
+		expect(Value.Check(specSchema, cms([{ cases: "input.id" }]))).toBe(false);
+	});
+
+	test("a condition on what was read, before a write, asks for a transaction (#359)", () => {
+		const save = { update: "entries", value: "$entry" };
+		const unsafe = ["read_then_write_without_transaction"];
+		expect(warnings([...found, early, save, done])).toEqual(unsafe);
+		expect(
+			warnings([
+				...found,
+				{ cases: "$entry.status", of: { draft: [save] } },
+				done,
+			]),
+		).toEqual(unsafe);
+		// What one case checked says nothing of what another writes.
+		expect(
+			warnings([
+				...found,
+				{ cases: "$input.title", present: [early], absent: [save] },
+				done,
+			]),
+		).toEqual([]);
 	});
 });

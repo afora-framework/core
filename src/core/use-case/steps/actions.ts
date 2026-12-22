@@ -4,8 +4,9 @@ import type { JobEnqueueOptions } from "../../delivery/job";
 import type { Issue } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
-import { evaluateExpression } from "./expression";
+import { evaluateExpression, pointerOf } from "./expression";
 import type { StepHost } from "./host";
+import type { StepPosition } from "./list";
 import type { StepExpression } from "./types/expression.interface";
 
 /** A step as `useCaseOf` checked it. */
@@ -116,13 +117,14 @@ export interface StepFrame {
 }
 
 /**
- * Runs `step`, at `index` of its list, and gives what its `as` binds, in an
+ * Runs `step`, at `position`, and gives what its `as` binds, in an
  * object: a promise that resolves with a record would call a `then` of it.
- * Every step but `return`, which ends the list and belongs to what runs it.
+ * Every step but `return` and `cases`, which say what runs next and belong to
+ * `enterStep`.
  */
 export async function runStep(
 	step: Step,
-	index: number,
+	[index, ...path]: StepPosition,
 	{ useCaseName, context, dependencies, value, enqueue, holds }: StepFrame,
 ): Promise<{ readonly result: unknown }> {
 	const invalid = (
@@ -132,7 +134,13 @@ export async function runStep(
 	): never => {
 		throw new InvalidUseCaseStep({
 			source: useCaseName,
-			details: { index, reason, code, ...(issues ? { issues } : {}) },
+			details: {
+				index,
+				reason: path.length > 0 ? `${reason} At ${pointerOf(path)}.` : reason,
+				code,
+				...(issues ? { issues } : {}),
+				...(path.length > 0 ? { pointer: pointerOf(path) } : {}),
+			},
 		});
 	};
 	const list = (raw: unknown): unknown[] => {

@@ -3,10 +3,12 @@
  * does not do what its author meant. They never make a spec invalid:
  * `validateSpec` and its exit codes ignore them.
  */
+
 import { genericUseCase } from "./catalog";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { comparedReadOf } from "./expression";
 import { loginsWithoutRefresh } from "./generic-token";
+import { everyStepOf, listsOf } from "./nested-steps";
 import { unreadableTokenChecks } from "./output";
 import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
@@ -146,55 +148,81 @@ function effectsOfSteps(
 		first ??= write;
 		if (check !== undefined) race ??= { ensure: check, write };
 	};
-	for (const step of steps) {
-		if (!isObject(step)) continue;
-		if (typeof step.find === "string") {
-			if (typeof step.as === "string") read.add(step.as);
-			continue;
-		}
-		if (typeof step.ensure === "string") {
-			const roots = rootsOf([step.value, step.other]);
-			if (
-				check === undefined &&
-				CHECK_KINDS.has(step.ensure) &&
-				// A check against the caller (an owner) is not one a concurrent call changes.
-				!(OWNER_KINDS.has(step.ensure) && roots.has("context")) &&
-				[...roots].some((root) => read.has(root))
-			) {
-				check = step.ensure;
+	const isRead = (reference: string) =>
+		[...rootsOf(reference)].some((root) => read.has(root));
+	/** Reads a list in order, and gives whether it always returns. */
+	const visit = (list: readonly unknown[]): boolean => {
+		for (const step of list) {
+			if (!isObject(step)) continue;
+			// What a condition compares decides the steps after it, as an ensure does.
+			if (step.when !== undefined) check ??= comparedReadOf(step.when, isRead);
+			if (Object.hasOwn(step, "return") && step.when === undefined) return true;
+			if (Object.hasOwn(step, "cases")) {
+				if (
+					isObject(step.of) &&
+					typeof step.cases === "string" &&
+					isRead(step.cases)
+				) {
+					check ??= "cases";
+				}
+				// Only one of the lists runs: what one checked says nothing of another.
+				const before = check;
+				const after: (string | undefined)[] = [];
+				for (const [, nested] of listsOf(step)) {
+					check = before;
+					if (!visit(nested)) after.push(check);
+				}
+				check = before ?? after.find((found) => found !== undefined);
+				continue;
 			}
-			continue;
-		}
-		if (isObject(step.ensure)) {
-			check ??= comparedReadOf(step.ensure, (reference) =>
-				[...rootsOf(reference)].some((root) => read.has(root)),
-			);
-			continue;
-		}
-		const write = WRITE_STEPS.find((kind) => Object.hasOwn(step, kind));
-		if (write !== undefined) {
-			wrote(write);
-			continue;
-		}
-		const called =
-			typeof step.call === "string" ? callOf(step.call) : undefined;
-		if (called !== undefined) {
-			const through = (what: string) =>
-				what.includes(" in ") ? what : `${what} in "${called.name}"`;
-			if (called.race !== undefined) {
-				race ??= { ...called.race, write: through(called.race.write) };
+			if (typeof step.find === "string") {
+				if (typeof step.as === "string") read.add(step.as);
+				continue;
 			}
-			if (called.write !== undefined) wrote(through(called.write));
-			if (called.reads && typeof step.as === "string") read.add(step.as);
-		}
-		// A value made from what was read is still what was read.
-		if (typeof step.as === "string") {
-			const { as: _as, ...rest } = step;
-			if ([...rootsOf(rest)].some((root) => read.has(root))) {
-				read.add(step.as);
+			if (typeof step.ensure === "string") {
+				const roots = rootsOf([step.value, step.other]);
+				if (
+					check === undefined &&
+					CHECK_KINDS.has(step.ensure) &&
+					// A check against the caller (an owner) is not one a concurrent call changes.
+					!(OWNER_KINDS.has(step.ensure) && roots.has("context")) &&
+					[...roots].some((root) => read.has(root))
+				) {
+					check = step.ensure;
+				}
+				continue;
+			}
+			if (isObject(step.ensure)) {
+				check ??= comparedReadOf(step.ensure, isRead);
+				continue;
+			}
+			const write = WRITE_STEPS.find((kind) => Object.hasOwn(step, kind));
+			if (write !== undefined) {
+				wrote(write);
+				continue;
+			}
+			const called =
+				typeof step.call === "string" ? callOf(step.call) : undefined;
+			if (called !== undefined) {
+				const through = (what: string) =>
+					what.includes(" in ") ? what : `${what} in "${called.name}"`;
+				if (called.race !== undefined) {
+					race ??= { ...called.race, write: through(called.race.write) };
+				}
+				if (called.write !== undefined) wrote(through(called.write));
+				if (called.reads && typeof step.as === "string") read.add(step.as);
+			}
+			// A value made from what was read is still what was read.
+			if (typeof step.as === "string") {
+				const { as: _as, ...rest } = step;
+				if ([...rootsOf(rest)].some((root) => read.has(root))) {
+					read.add(step.as);
+				}
 			}
 		}
-	}
+		return false;
+	};
+	visit(steps);
 	return {
 		reads: read.size > 0,
 		...(first === undefined ? {} : { write: first }),
@@ -291,10 +319,10 @@ function holdsWithoutCaller(
 				if (useCase?.kind !== "useCase") continue;
 				const { access, implementation } = useCase.spec;
 				if (isObject(access) && access.public !== true) continue;
-				const steps = isObject(implementation) ? implementation.steps : [];
 				if (
-					!Array.isArray(steps) ||
-					!steps.some((step) => isObject(step) && step.ensure === "holds")
+					!everyStepOf(implementation).some(
+						({ step }) => step.ensure === "holds",
+					)
 				) {
 					continue;
 				}

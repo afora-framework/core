@@ -3,9 +3,11 @@
  * and the context key that gives it. Not the scope of `./scope`, which holds
  * the names of the declarations.
  */
+
 import { identityKeysOf, recordPlugin, scalarPluginKeys } from "./catalog";
 import { fieldsOfDecl, rootOf } from "./graph";
 import type { Field } from "./model";
+import { everyStepOf } from "./nested-steps";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
 import type { RepositoryScopeSpec, SpecIssue } from "./spec/types";
@@ -283,14 +285,8 @@ function cascadeContextOf(repository: Decl, scope: Scope): Map<string, string> {
 
 /** The repositories the steps of a use case delete from, by the name of the dependency. */
 function deletedIn(decl: Decl): string[] {
-	const { implementation } = decl.spec;
-	if (!isObject(implementation) || !Array.isArray(implementation.steps)) {
-		return [];
-	}
 	return stringsIn(
-		implementation.steps.map((step) =>
-			isObject(step) ? step.delete : undefined,
-		),
+		everyStepOf(decl.spec.implementation).map(({ step }) => step.delete),
 	);
 }
 

@@ -482,12 +482,13 @@ export type StepExpressionSpec =
 	| { readonly exists: StepOperandSpec }
 	| { readonly coalesce: readonly StepOperandSpec[] };
 
-/** One step of the DSL, as JSON: see `docs/plans/T15-design.md`. */
+/** One step of the DSL, as JSON: see `docs/plans/T15-design.md`. With `when`, it runs only if the expression is `true`. */
 export type StepSpec =
 	| {
 			readonly find: string;
 			readonly args?: readonly StepValueSpec[] | string;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly ensure: string;
@@ -495,17 +496,20 @@ export type StepSpec =
 			readonly other?: StepValueSpec;
 			readonly error: string | CoreExceptionRef;
 			readonly details?: StepValueSpec;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			/** Passes when the expression is `true`. */
 			readonly ensure: StepExpressionSpec;
 			readonly error: string | CoreExceptionRef;
 			readonly details?: StepValueSpec;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly build: string;
 			readonly values: StepValueSpec;
 			readonly as: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly change: string;
@@ -513,37 +517,44 @@ export type StepSpec =
 			readonly value: StepValueSpec;
 			readonly ifPresent?: boolean;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly invoke: string;
 			readonly method: string;
 			readonly args?: readonly StepValueSpec[] | string;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly create: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly update: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly delete: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly restore: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly call: string;
 			readonly input: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			/** A key of `jobs`. */
@@ -556,6 +567,7 @@ export type StepSpec =
 			/** Not stored again while a job of the same key is. */
 			readonly key?: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly run: string;
@@ -565,8 +577,23 @@ export type StepSpec =
 			/** Checks the `args` when the step runs: each against the field at its position. */
 			readonly params?: BlueprintRefSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
-	| { readonly return: StepValueSpec };
+	| { readonly return: StepValueSpec; readonly when?: StepExpressionSpec }
+	| {
+			/** A `$reference`: `present` runs when it is neither missing nor `null`, else `absent`. */
+			readonly cases: string;
+			readonly present?: readonly StepSpec[];
+			readonly absent?: readonly StepSpec[];
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** A `$reference`: the list of `of` with the name of its value runs, else `default`. */
+			readonly cases: string;
+			readonly of: Readonly<Record<string, readonly StepSpec[]>>;
+			readonly default?: readonly StepSpec[];
+			readonly when?: StepExpressionSpec;
+	  };
 
 /** How a use case is implemented: the steps DSL, or a hand-written class. */
 export type UseCaseImplementationSpec =

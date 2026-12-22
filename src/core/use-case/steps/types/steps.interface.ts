@@ -104,7 +104,9 @@ export type StepEnsureKind =
  * One step of `useCaseOf({ steps })`: plain data, the same in TypeScript and
  * in JSON but for the classes of `build` and `ensure.error` and the function
  * of `run`. TypeScript checks the names of dependencies and actions; the
- * values are checked by the blueprints at execution.
+ * values are checked by the blueprints at execution. With `when`
+ * (experimental), a step runs only if the expression is `true`; else its `as`
+ * is `undefined`.
  */
 export type UseCaseStep<
 	Dependencies extends UseCaseCollection = UseCaseCollection,
@@ -114,6 +116,7 @@ export type UseCaseStep<
 			readonly find: StepFindTarget<Dependencies>;
 			readonly args?: StepArgs;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly ensure: "exists" | "absent" | "true" | "false" | "holds";
@@ -121,6 +124,7 @@ export type UseCaseStep<
 			readonly other?: undefined;
 			readonly error: AnyExceptionClass;
 			readonly details?: StepValue;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly ensure: StepCompareKind;
@@ -128,6 +132,7 @@ export type UseCaseStep<
 			readonly other: StepValue;
 			readonly error: AnyExceptionClass;
 			readonly details?: StepValue;
+			readonly when?: StepExpression;
 	  }
 	| {
 			/** Passes when the expression is `true`. Experimental. */
@@ -136,12 +141,14 @@ export type UseCaseStep<
 			readonly other?: undefined;
 			readonly error: AnyExceptionClass;
 			readonly details?: StepValue;
+			readonly when?: StepExpression;
 	  }
 	| {
 			/** A record or entity class. */
 			readonly build: AnyRecordClass;
 			readonly values: StepValue;
 			readonly as: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			/** A reference to a record or entity. */
@@ -151,6 +158,7 @@ export type UseCaseStep<
 			/** Skips the step when `value` resolves to `undefined`: a partial update. */
 			readonly ifPresent?: boolean;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			/** A reference to a record or entity. */
@@ -158,32 +166,38 @@ export type UseCaseStep<
 			readonly method: string;
 			readonly args?: StepArgs;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly create: StepRepositoryWith<Dependencies, "create">;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly update: StepRepositoryWith<Dependencies, "update">;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly delete: StepRepositoryWith<Dependencies, "delete">;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			/** A soft-deleted entity or its id; the repository gives it back alive. */
 			readonly restore: StepRepositoryWith<Dependencies, "restore">;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly call: UseCaseKeys<Dependencies>;
 			readonly input: StepValue;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			/** The name of a job of the application: stored, and run later. */
@@ -197,6 +211,7 @@ export type UseCaseStep<
 			readonly key?: StepValue;
 			/** Binds `{ id, stored }`. */
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly run: string;
@@ -209,8 +224,29 @@ export type UseCaseStep<
 			 */
 			readonly params?: AnyBlueprint;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
-	| { readonly return: StepValue };
+	| { readonly return: StepValue; readonly when?: StepExpression }
+	| {
+			/** A reference to the value that chooses: `present` when it is neither `undefined` nor `null`, else `absent`. Experimental. */
+			readonly cases: StepReference;
+			readonly present?: readonly UseCaseStep<Dependencies>[];
+			readonly absent?: readonly UseCaseStep<Dependencies>[];
+			readonly of?: undefined;
+			readonly default?: undefined;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** A reference to the value that chooses the list of `of` with its name, else `default`. Experimental. */
+			readonly cases: StepReference;
+			readonly of: {
+				readonly [value: string]: readonly UseCaseStep<Dependencies>[];
+			};
+			readonly default?: readonly UseCaseStep<Dependencies>[];
+			readonly present?: undefined;
+			readonly absent?: undefined;
+			readonly when?: StepExpression;
+	  };
 
 /** A core exception or one registered in the application, by name. */
 export type StepErrorDescription = string | { readonly core: string };
@@ -221,6 +257,7 @@ export type UseCaseStepDescription =
 			readonly find: string;
 			readonly args?: StepArgs;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly ensure: StepEnsureKind;
@@ -228,6 +265,7 @@ export type UseCaseStepDescription =
 			readonly other?: StepValue;
 			readonly error: StepErrorDescription;
 			readonly details?: StepValue;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly ensure: StepExpression;
@@ -235,11 +273,13 @@ export type UseCaseStepDescription =
 			readonly other?: undefined;
 			readonly error: StepErrorDescription;
 			readonly details?: StepValue;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly build: string;
 			readonly values: StepValue;
 			readonly as: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly change: string;
@@ -247,34 +287,45 @@ export type UseCaseStepDescription =
 			readonly value: StepValue;
 			readonly ifPresent?: boolean;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly invoke: string;
 			readonly method: string;
 			readonly args?: StepArgs;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly create: string;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly update: string;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly delete: string;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly restore: string;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
-	| { readonly call: string; readonly input: StepValue; readonly as?: string }
+	| {
+			readonly call: string;
+			readonly input: StepValue;
+			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
 	| {
 			readonly enqueue: string;
 			readonly input: StepValue;
@@ -282,6 +333,7 @@ export type UseCaseStepDescription =
 			readonly at?: StepValue;
 			readonly key?: StepValue;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
 	| {
 			readonly run: string;
@@ -289,5 +341,26 @@ export type UseCaseStepDescription =
 			readonly args?: StepArgs;
 			readonly params?: FieldsDescription;
 			readonly as?: string;
+			readonly when?: StepExpression;
 	  }
-	| { readonly return: StepValue };
+	| { readonly return: StepValue; readonly when?: StepExpression }
+	| {
+			/** A reference to the value that chooses: `present` when it is neither `undefined` nor `null`, else `absent`. Experimental. */
+			readonly cases: StepReference;
+			readonly present?: readonly UseCaseStepDescription[];
+			readonly absent?: readonly UseCaseStepDescription[];
+			readonly of?: undefined;
+			readonly default?: undefined;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** A reference to the value that chooses the list of `of` with its name, else `default`. Experimental. */
+			readonly cases: StepReference;
+			readonly of: {
+				readonly [value: string]: readonly UseCaseStepDescription[];
+			};
+			readonly default?: readonly UseCaseStepDescription[];
+			readonly present?: undefined;
+			readonly absent?: undefined;
+			readonly when?: StepExpression;
+	  };

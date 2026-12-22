@@ -277,7 +277,7 @@ The server does not need an `afora.json`. Started with `--app src/app.ts#App`, i
 
 - `afora_project` imports the module in a Bun subprocess and reads `app.describe()`, so it sees hand-written use cases, `@Route` and `@Access`, and needs no mapping of what a spec cannot express.
 - The server instructions and the guide (`afora://spec/guide`) tell the agent to add to such a project in TypeScript, in the style it finds, and not to create an `afora.json`. The `agent-guide` page of `afora_docs` (A project written in code) shows a use case with its route and access, and says to call `afora_project` again to see it listed.
-- The guide also says when a use case is steps and when it is code: steps for a rule that is a sequence, a `run` step for one computed value, and an `import` use case as soon as the rule branches or loops.
+- The guide also says when a use case is steps and when it is code: steps for a rule that is a sequence, a `run` step for one computed value, and an `import` use case as soon as the rule loops, or branches past a few `cases`.
 
 ## Safety
 
