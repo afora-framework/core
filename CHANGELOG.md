@@ -31,6 +31,7 @@
 
 - `viewOf(Source, fields)` declares what a response shows of an entity, a record or a blueprint: each field is a path (`"$.author.name"`), another view of a value or of each item of a list, or what a function gives. The view is a blueprint, so the contract, OpenAPI and the client have its type; `present` makes it, and so does `{ return: { view: PostView, of: "$posts" } }` in steps, checked by `strictSteps`. Sensitive keys stay masked. Its source may be what a read with `include` gives. Experimental. See [A view as the response](docs/use-cases.md#a-view-as-the-response) (#354).
 - `views` in `afora.json` declares the same, and `check` reports a path the source lacks with its place in the view. See [Views](docs/afora-json.md#views) (#354).
+- `recordJsonOf` takes any value for a sensitive key that may hold an object or a list in one property, such as `ctx.json`, whose mask keeps its shape. It was described as text, so the JSON of such a record was refused by its own blueprint (#354).
 
 ### Steps
 

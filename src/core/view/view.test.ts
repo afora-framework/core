@@ -194,6 +194,28 @@ describe("viewOf", () => {
 		expect(View.safeParse(view).issues).toBeUndefined();
 	});
 
+	test("a masked json is valid for its own response, alone and in the whole (#354)", () => {
+		class Client extends entityOf(
+			blueprintOf((ctx) => ({ meta: ctx.json })),
+			{
+				sensitive: ["meta"],
+			},
+		) {}
+		const ClientView = viewOf(Client, {
+			all: "$",
+			meta: "$.meta",
+			inside: "$.meta.a",
+			deeper: "$.meta.a.b",
+		});
+		const shown = ClientView.present(
+			new Client({ meta: { a: { b: "s3cret" } } }),
+		);
+		expect(JSON.stringify(shown)).not.toContain("s3cret");
+		const parsed = ClientView.safeParse(shown);
+		expect(parsed.issues).toBeUndefined();
+		expect(shown.meta).toEqual({ a: { b: "********" } } as never);
+	});
+
 	test("a function is never given something sensitive (#354)", () => {
 		const { text } = blueprintOf((ctx) => ({ text: ctx.string })).properties;
 		for (const arg of ["$.author.email", "$.author", "$"] as const) {

@@ -35,17 +35,23 @@ type IsOptional<Field> = Field extends {
 		: false;
 
 /**
- * The field of a masked value of `Field`: text for a property, any value for
- * an object or a list, whose every leaf is masked.
+ * The field of a masked value of `Field`: text for a property that holds one
+ * scalar, any value for the rest, whose every leaf is masked.
  */
 type MaskedField<Field> = PropertyClass<
 	IsOptional<Field> extends true
-		? TOptional<Field extends { readonly type: unknown } ? TString : TUnknown>
-		: Field extends { readonly type: unknown }
-			? TString
-			: TUnknown,
+		? TOptional<MaskedSchema<Field>>
+		: MaskedSchema<Field>,
 	Masked<DataOf<Field>>
 >;
+
+type MaskedSchema<Field> = Field extends {
+	readonly type: IPropertyType<TSchema, infer Value>;
+}
+	? [Value] extends [string | number | boolean | bigint | undefined]
+		? TString
+		: TUnknown
+	: TUnknown;
 
 /** The keys `Class` declares `sensitive`. */
 type SensitiveKeysOf<Class> = Class extends {

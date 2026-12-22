@@ -4878,7 +4878,7 @@ identity (`id`, `createdAt`, `updatedAt`, `deletedAt`...) included: the
 value a use case responding with the record sends, as a client reads it.
 Each key keeps its property, except a key the record declares `sensitive`
 and a property declared `sensitive` (a `Password`), which are their mask
-(text, or any value for an object or a list); a nested record is the
+(text, or any value for what may be an object or a list); a nested record is the
 blueprint of its own `toJSON`, at any depth of blueprints, lists and
 variants. Its value is a plain frozen object, not an instance, so it fits
 the `response` of a contract a client imports. One class always gives the
@@ -5936,7 +5936,7 @@ identity (`id`, `createdAt`, `updatedAt`, `deletedAt`...) included: the
 value a use case responding with the record sends, as a client reads it.
 Each key keeps its property, except a key the record declares `sensitive`
 and a property declared `sensitive` (a `Password`), which are their mask
-(text, or any value for an object or a list); a nested record is the
+(text, or any value for what may be an object or a list); a nested record is the
 blueprint of its own `toJSON`, at any depth of blueprints, lists and
 variants. Its value is a plain frozen object, not an instance, so it fits
 the `response` of a contract a client imports. One class always gives the

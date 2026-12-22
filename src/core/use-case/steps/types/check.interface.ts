@@ -319,16 +319,29 @@ type CheckView<Value, Viewed, Expected, Scope> = Value extends {
 }
 	? NonNullable<StepReferenceType<Scope, Reference>> extends readonly unknown[]
 		? [readonly ViewOutput<Viewed>[]] extends [Readonly<Expected>]
-			? CheckViewed<Viewed, Reference, readonly ViewSourceOf<Viewed>[], Scope>
+			? CheckViewed<
+					Viewed,
+					Reference,
+					readonly ViewSourceOf<Viewed>[],
+					Extract<Expected, undefined>,
+					Scope
+				>
 			: Expected
 		: [ViewOutput<Viewed>] extends [Expected]
-			? CheckViewed<Viewed, Reference, ViewSourceOf<Viewed>, Scope>
+			? CheckViewed<
+					Viewed,
+					Reference,
+					ViewSourceOf<Viewed>,
+					Extract<Expected, undefined>,
+					Scope
+				>
 			: Expected
 	: { readonly view: Viewed; readonly of: StepReferencesOf<Scope> };
 
-type CheckViewed<Viewed, Reference, Source, Scope> = {
+/** `Lacking` is `undefined` where what the view gives may be left out: so may its source. */
+type CheckViewed<Viewed, Reference, Source, Lacking, Scope> = {
 	readonly view: Viewed;
-	readonly of: CheckReference<Reference, Source, Scope>;
+	readonly of: CheckReference<Reference, Source | Lacking, Scope>;
 };
 
 type ViewOutput<Viewed> = Viewed extends {

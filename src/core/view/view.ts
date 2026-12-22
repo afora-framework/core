@@ -14,15 +14,14 @@ import type {
 import { isBlueprintVariant } from "../blueprint/variant";
 import { isProperty } from "../property/is-property";
 import { propertyOf } from "../property/property";
-import type { AnyPropertyConstructor } from "../property/types/property-collection.type";
 import {
+	isScalarProperty,
 	jsonFieldOf,
 	maskedFieldOf,
 	sensitiveKeysOfRecord,
 } from "../record/json-blueprint";
 import { isMarked } from "../record/marks";
 import { maskAll, maskValueOf, sensitiveKeysOf } from "../record/mask";
-import { rawTypeOf } from "../schema/schema";
 import { InvalidViewDeclaration, InvalidViewValue } from "./exceptions";
 import type {
 	AnyView,
@@ -47,7 +46,6 @@ const Anything = propertyOf({ name: "value", schema: Type.Unknown() });
 
 const PATH = /^\$(?:\.(?:[A-Za-z_][A-Za-z0-9_]*|0|[1-9][0-9]*))*$/;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const SCALARS = new Set(["string", "number", "integer", "boolean", "null"]);
 
 type Json = Readonly<Record<string, unknown>>;
 
@@ -74,27 +72,6 @@ interface Place {
 	readonly lacks: boolean;
 	/** Whether a key on the path is sensitive. */
 	readonly masked: boolean;
-}
-
-/** Whether nothing is below the values of `field`, a property. */
-function isScalar(field: AnyPropertyConstructor): boolean {
-	const {
-		type,
-		anyOf,
-		const: only,
-	} = rawTypeOf(field.type.schema) as {
-		readonly type?: unknown;
-		readonly anyOf?: readonly Json[];
-		readonly const?: unknown;
-	};
-	return (
-		only !== undefined ||
-		SCALARS.has(type as string) ||
-		(anyOf?.every(
-			(form) => form.const !== undefined || SCALARS.has(form.type as string),
-		) ??
-			false)
-	);
 }
 
 /** The place of `key` below `place`, or the keys that are there. */
@@ -132,7 +109,7 @@ function below(place: Place, key: string): Place | readonly string[] {
 			? { ...place, field: field.item, lacks: true }
 			: [];
 	}
-	return isProperty(field) && !isScalar(field)
+	return isProperty(field) && !isScalarProperty(field)
 		? { ...place, field: Anything, lacks: true }
 		: [];
 }
@@ -207,7 +184,7 @@ function sourceFieldOf(
 	}
 	const children: IBlueprintCollection = { entity: of };
 	for (const [name, child] of Object.entries(include)) {
-		if (name === "entity" || !NAME.test(name)) {
+		if (name === "entity" || name === "__proto__" || !NAME.test(name)) {
 			fail(`"${name}" cannot be the name of an include.`);
 		}
 		if (isRecordClass(child)) children[name] = listOf(child);

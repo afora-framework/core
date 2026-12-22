@@ -161,6 +161,43 @@ describe("a view in return", () => {
 		expect(JSON.stringify(found)).toContain("nothing");
 	});
 
+	test("a source that may be missing fits an optional field of the response (#354)", async () => {
+		class Maybe extends strictUseCaseOf({
+			name: "Maybe",
+			strictSteps: true,
+			blueprint: Input,
+			response: blueprintOf((ctx) => ({ entry: ctx.optionalOf(EntryView) })),
+			dependencies,
+			steps: [
+				{
+					find: "entries.findById",
+					args: ["$input.id"],
+					as: "entry",
+				},
+				{ return: { entry: { view: EntryView, of: "$entry" } } },
+			],
+		}) {}
+		const entries = { findById: async () => undefined };
+		const { id } = new Author({ name: "x" });
+		expect({ ...(await new Maybe({ id }).execute({ entries })) }).toEqual({});
+		strictUseCaseOf({
+			name: "Needed",
+			strictSteps: true,
+			blueprint: Input,
+			response: blueprintOf(() => ({ entry: EntryView })),
+			dependencies,
+			steps: [
+				{
+					find: "entries.findById",
+					args: ["$input.id"],
+					as: "entry",
+				},
+				// @ts-expect-error the response needs it
+				{ return: { entry: { view: EntryView, of: "$entry" } } },
+			],
+		});
+	});
+
 	test("a mapping with a key view stays a mapping (#354)", async () => {
 		class Plain extends strictUseCaseOf({
 			name: "Plain",

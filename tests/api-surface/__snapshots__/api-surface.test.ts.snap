@@ -159,10 +159,10 @@ exports[`exports of the package and their declarations 1`] = `
     "type CheckSteps<Steps extends readonly unknown[], Dependencies, Scope, Response, Checked extends readonly unknown[] = [ ]> = [ Steps ] extends [ readonly [ infer Step, ...infer Rest ] ] ? CheckStep<Step, Dependencies, Scope, Response> extends [ infer Current, infer Result ] ? CheckSteps<Rest, Dependencies, ScopeAfter<Step, Result, Dependencies, Scope, Response>, Response, [ ...Checked, Current ]> : never : readonly [ ...Checked ];",
   ],
   "(internal) CheckView": [
-    "type CheckView<Value, Viewed, Expected, Scope> = Value extends { readonly of: infer Reference; } ? NonNullable<StepReferenceType<Scope, Reference>> extends readonly unknown[] ? [ readonly ViewOutput<Viewed>[] ] extends [ Readonly<Expected> ] ? CheckViewed<Viewed, Reference, readonly ViewSourceOf<Viewed>[], Scope> : Expected : [ ViewOutput<Viewed> ] extends [ Expected ] ? CheckViewed<Viewed, Reference, ViewSourceOf<Viewed>, Scope> : Expected : { readonly view: Viewed; readonly of: StepReferencesOf<Scope>; };",
+    "type CheckView<Value, Viewed, Expected, Scope> = Value extends { readonly of: infer Reference; } ? NonNullable<StepReferenceType<Scope, Reference>> extends readonly unknown[] ? [ readonly ViewOutput<Viewed>[] ] extends [ Readonly<Expected> ] ? CheckViewed<Viewed, Reference, readonly ViewSourceOf<Viewed>[], Extract<Expected, undefined>, Scope> : Expected : [ ViewOutput<Viewed> ] extends [ Expected ] ? CheckViewed<Viewed, Reference, ViewSourceOf<Viewed>, Extract<Expected, undefined>, Scope> : Expected : { readonly view: Viewed; readonly of: StepReferencesOf<Scope>; };",
   ],
   "(internal) CheckViewed": [
-    "type CheckViewed<Viewed, Reference, Source, Scope> = { readonly view: Viewed; readonly of: CheckReference<Reference, Source, Scope>; };",
+    "type CheckViewed<Viewed, Reference, Source, Lacking, Scope> = { readonly view: Viewed; readonly of: CheckReference<Reference, Source | Lacking, Scope>; };",
   ],
   "(internal) CheckedIncludes": [
     "type CheckedIncludes<Includes> = { readonly [Name in keyof Includes]: Includes[Name] extends { readonly repository: infer Repository extends AnyRepository; } ? RepositoryInclude<Repository> & UnknownKeys<Includes[Name], Repository> : Includes[Name]; };",
@@ -588,7 +588,10 @@ exports[`exports of the package and their declarations 1`] = `
     "METHODS: readonly [ "get", "post", "put", "patch", "delete" ]",
   ],
   "(internal) MaskedField": [
-    "type MaskedField<Field> = PropertyClass<IsOptional<Field> extends true ? TOptional<Field extends { readonly type: unknown; } ? TString : TUnknown> : Field extends { readonly type: unknown; } ? TString : TUnknown, Masked<DataOf<Field>>>;",
+    "type MaskedField<Field> = PropertyClass<IsOptional<Field> extends true ? TOptional<MaskedSchema<Field>> : MaskedSchema<Field>, Masked<DataOf<Field>>>;",
+  ],
+  "(internal) MaskedSchema": [
+    "type MaskedSchema<Field> = Field extends { readonly type: IPropertyType<TSchema, infer Value>; } ? [ Value ] extends [ string | number | boolean | bigint | undefined ] ? TString : TUnknown : TUnknown;",
   ],
   "(internal) MayLack": [
     "type MayLack<Field> = Field extends { readonly optional: true; } ? true : Field extends { readonly item: unknown; } ? true : false;",
@@ -3482,7 +3485,10 @@ exports[`client entry (contract) 1`] = `
     "export type Masked<Value> = Value extends null | undefined ? Value : Value extends readonly (infer Item)[] ? Masked<Item>[] : Value extends object ? { readonly [Key in keyof Value]: Masked<Value[Key]>; } : string;",
   ],
   "(internal) MaskedField": [
-    "type MaskedField<Field> = PropertyClass<IsOptional<Field> extends true ? TOptional<Field extends { readonly type: unknown; } ? TString : TUnknown> : Field extends { readonly type: unknown; } ? TString : TUnknown, Masked<DataOf<Field>>>;",
+    "type MaskedField<Field> = PropertyClass<IsOptional<Field> extends true ? TOptional<MaskedSchema<Field>> : MaskedSchema<Field>, Masked<DataOf<Field>>>;",
+  ],
+  "(internal) MaskedSchema": [
+    "type MaskedSchema<Field> = Field extends { readonly type: IPropertyType<TSchema, infer Value>; } ? [ Value ] extends [ string | number | boolean | bigint | undefined ] ? TString : TUnknown : TUnknown;",
   ],
   "(internal) MoneyOptions": [
     "export interface MoneyOptions<Currencies extends string | readonly string[] = string | readonly string[]> { readonly currency?: Currencies; readonly min?: number; readonly max?: number; readonly nonNegative?: boolean; readonly name?: string; }",
