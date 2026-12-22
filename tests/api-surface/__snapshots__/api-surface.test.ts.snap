@@ -539,7 +539,10 @@ exports[`exports of the package and their declarations 1`] = `
     "type Optional<Field> = Field extends AnyPropertyConstructor ? OptionalProperty<Field> : Field extends AnyBlueprintList ? OptionalBlueprintList<Field> : Field extends AnyBlueprint ? OptionalBlueprint<Field> : Field extends AnyRecordClass ? OptionalRecord<Field> : never;",
   ],
   "(internal) OptionalKeys": [
-    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TOptional<TSchema> ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) OptionalMark": [
+    "type OptionalMark = { readonly "~optional": true; };",
   ],
   "(internal) OptionalProperties": [
     "export type OptionalProperties<Properties> = { readonly [Key in keyof Properties]: Properties[Key] extends AnyPropertyConstructor ? OptionalProperty<Properties[Key]> : Properties[Key] extends AnyBlueprint ? OptionalBlueprint<Properties[Key]> : Properties[Key] extends AnyBlueprintList ? OptionalBlueprintList<Properties[Key]> : Properties[Key] extends AnyRecordClass ? OptionalRecord<Properties[Key]> : Properties[Key] extends AnyOptionalRecord ? Properties[Key] : Properties[Key] extends { readonly key: infer Name extends string; readonly variants: infer Variants extends BlueprintVariants; } ? IBlueprintVariant<Name, Variants, true> : never; };",
@@ -690,10 +693,13 @@ exports[`exports of the package and their declarations 1`] = `
     "export interface QueueSettings { readonly concurrency?: number; }",
   ],
   "(internal) ReadonlyKeys": [
-    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) ReadonlyMark": [
+    "type ReadonlyMark = { readonly "~readonly": true; };",
   ],
   "(internal) ReadonlyOptionalKeys": [
-    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
+    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
   ],
   "(internal) RecordAccepts": [
     "RecordAccepts: unique symbol",
@@ -3288,7 +3294,10 @@ exports[`client entry (contract) 1`] = `
     "export type OptionalBlueprintVariant<Variant extends AnyBlueprintVariant> = Variant extends IBlueprintVariant<infer Key, infer Variants, boolean> ? IBlueprintVariant<Key, Variants, true> : never;",
   ],
   "(internal) OptionalKeys": [
-    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TOptional<TSchema> ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) OptionalMark": [
+    "type OptionalMark = { readonly "~optional": true; };",
   ],
   "(internal) OptionalProperties": [
     "export type OptionalProperties<Properties> = { readonly [Key in keyof Properties]: Properties[Key] extends AnyPropertyConstructor ? OptionalProperty<Properties[Key]> : Properties[Key] extends AnyBlueprint ? OptionalBlueprint<Properties[Key]> : Properties[Key] extends AnyBlueprintList ? OptionalBlueprintList<Properties[Key]> : Properties[Key] extends AnyRecordClass ? OptionalRecord<Properties[Key]> : Properties[Key] extends AnyOptionalRecord ? Properties[Key] : Properties[Key] extends { readonly key: infer Name extends string; readonly variants: infer Variants extends BlueprintVariants; } ? IBlueprintVariant<Name, Variants, true> : never; };",
@@ -3342,10 +3351,13 @@ exports[`client entry (contract) 1`] = `
     "interface Props<Input = unknown, Output = Input> { readonly version: 1; readonly vendor: string; readonly validate: (value: unknown) => Result<Output> | Promise<Result<Output>>; readonly types?: Types<Input, Output> | undefined; }",
   ],
   "(internal) ReadonlyKeys": [
-    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) ReadonlyMark": [
+    "type ReadonlyMark = { readonly "~readonly": true; };",
   ],
   "(internal) ReadonlyOptionalKeys": [
-    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
+    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
   ],
   "(internal) RecordAccepts": [
     "RecordAccepts: unique symbol",
@@ -4049,7 +4061,10 @@ exports[`adapters entry (contract) 1`] = `
     "export interface OperationCallOptions { readonly context?: unknown; readonly principal?: Principal | null; readonly native?: unknown; readonly idempotencyKey?: string; }",
   ],
   "(internal) OptionalKeys": [
-    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TOptional<TSchema> ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) OptionalMark": [
+    "type OptionalMark = { readonly "~optional": true; };",
   ],
   "(internal) OptionalRecord": [
     "export interface OptionalRecord<Record extends AnyRecordClass> { readonly [Kind]: "record"; readonly record: Record; readonly optional: true; readonly "~standard": StandardSchemaV1.Props<StandardSchemaV1.InferInput<Record> | undefined, InstanceType<Record> | undefined>; }",
@@ -4118,10 +4133,13 @@ exports[`adapters entry (contract) 1`] = `
     "export interface QueueSettings { readonly concurrency?: number; }",
   ],
   "(internal) ReadonlyKeys": [
-    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) ReadonlyMark": [
+    "type ReadonlyMark = { readonly "~readonly": true; };",
   ],
   "(internal) ReadonlyOptionalKeys": [
-    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
+    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
   ],
   "(internal) RecordAccepts": [
     "RecordAccepts: unique symbol",
@@ -5229,7 +5247,10 @@ exports[`experimental entry (not contract) 1`] = `
     "type Operands = readonly [ StepOperand, ...StepOperand[] ];",
   ],
   "(internal) OptionalKeys": [
-    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TOptional<TSchema> ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) OptionalMark": [
+    "type OptionalMark = { readonly "~optional": true; };",
   ],
   "(internal) OptionalRecord": [
     "export interface OptionalRecord<Record extends AnyRecordClass> { readonly [Kind]: "record"; readonly record: Record; readonly optional: true; readonly "~standard": StandardSchemaV1.Props<StandardSchemaV1.InferInput<Record> | undefined, InstanceType<Record> | undefined>; }",
@@ -5307,10 +5328,13 @@ exports[`experimental entry (not contract) 1`] = `
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
   ],
   "(internal) ReadonlyKeys": [
-    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) ReadonlyMark": [
+    "type ReadonlyMark = { readonly "~readonly": true; };",
   ],
   "(internal) ReadonlyOptionalKeys": [
-    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
+    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
   ],
   "(internal) RecordAccepts": [
     "RecordAccepts: unique symbol",
@@ -6168,7 +6192,10 @@ exports[`steps entry (not contract) 1`] = `
     "type Operands = readonly [ StepOperand, ...StepOperand[] ];",
   ],
   "(internal) OptionalKeys": [
-    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TOptional<TSchema> ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) OptionalMark": [
+    "type OptionalMark = { readonly "~optional": true; };",
   ],
   "(internal) OptionalRecord": [
     "export interface OptionalRecord<Record extends AnyRecordClass> { readonly [Kind]: "record"; readonly record: Record; readonly optional: true; readonly "~standard": StandardSchemaV1.Props<StandardSchemaV1.InferInput<Record> | undefined, InstanceType<Record> | undefined>; }",
@@ -6234,10 +6261,13 @@ exports[`steps entry (not contract) 1`] = `
     "export type QueryValueOf<Value> = Value extends readonly (infer Item)[] ? Item extends AbstractEntity<any> ? readonly (Item | InstanceIdOf<Item>)[] : Value : Value extends AbstractEntity<any> ? Value | InstanceIdOf<Value> : Value;",
   ],
   "(internal) ReadonlyKeys": [
-    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) ReadonlyMark": [
+    "type ReadonlyMark = { readonly "~readonly": true; };",
   ],
   "(internal) ReadonlyOptionalKeys": [
-    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
+    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
   ],
   "(internal) RecordAccepts": [
     "RecordAccepts: unique symbol",
@@ -6976,7 +7006,10 @@ exports[`testing entry (contract) 1`] = `
     "export interface OperationDescriptor { readonly kind: "operation"; readonly version: 1; readonly id: string; readonly command: string; readonly name: string; readonly useCase: string; readonly description?: string; readonly tags: readonly string[]; readonly deprecated: boolean; readonly input: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly context?: AnyBlueprint; readonly errors: readonly AnyExceptionClass[]; readonly route?: RouteDeclaration; readonly access?: AccessDeclaration; readonly idempotent?: true; readonly versioned?: true; readonly meta: Readonly<Record<string, unknown>>; invoke(input: unknown, options?: OperationCallOptions): Promise<unknown>; }",
   ],
   "(internal) OptionalKeys": [
-    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TOptional<TSchema> ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type OptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends OptionalMark ? Schemas[Key] extends TReadonly<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) OptionalMark": [
+    "type OptionalMark = { readonly "~optional": true; };",
   ],
   "(internal) OptionalRecord": [
     "export interface OptionalRecord<Record extends AnyRecordClass> { readonly [Kind]: "record"; readonly record: Record; readonly optional: true; readonly "~standard": StandardSchemaV1.Props<StandardSchemaV1.InferInput<Record> | undefined, InstanceType<Record> | undefined>; }",
@@ -7096,10 +7129,13 @@ exports[`testing entry (contract) 1`] = `
     "export type RandomSource = (bytes: Uint8Array) => void;",
   ],
   "(internal) ReadonlyKeys": [
-    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+    "type ReadonlyKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? never : Key : never; }[keyof Schemas];",
+  ],
+  "(internal) ReadonlyMark": [
+    "type ReadonlyMark = { readonly "~readonly": true; };",
   ],
   "(internal) ReadonlyOptionalKeys": [
-    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends TReadonly<TSchema> ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
+    "type ReadonlyOptionalKeys<Schemas> = { [Key in keyof Schemas]: Schemas[Key] extends ReadonlyMark ? Schemas[Key] extends TOptional<Schemas[Key]> ? Key : never : never; }[keyof Schemas];",
   ],
   "(internal) RecordAccepts": [
     "RecordAccepts: unique symbol",
