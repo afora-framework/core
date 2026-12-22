@@ -8,6 +8,7 @@ import type {
 	BlueprintField,
 } from "../blueprint/types/blueprint.interface";
 import { isBlueprintVariant } from "../blueprint/variant";
+import { windowMsOf } from "../limits/limit";
 import { parsingDefinitionOf } from "../property/abstract-property";
 import { checkOnlyOf } from "../property/define-property";
 import { isProperty } from "../property/is-property";
@@ -16,6 +17,7 @@ import type { AnyPropertyConstructor } from "../property/types/property-collecti
 import { isMarked } from "../record/marks";
 import { sensitiveKeysOf } from "../record/mask";
 import { rawTypeOf } from "../schema/schema";
+import { limitPathsOf, useCaseLimitsOf } from "../use-case/limits";
 import type { AccessDeclaration } from "../use-case/types/access.interface";
 import type { RouteDeclaration } from "../use-case/types/route.interface";
 import { type AnyUseCaseClass, isUseCaseClass } from "../use-case/use-case";
@@ -157,14 +159,72 @@ function checksOf(schema: unknown): unknown {
 	return checks;
 }
 
-/** The property whose code handles the value of `Property`: under each `.with()` and `optionalOf`. */
-function handlerOf(Property: AnyPropertyConstructor): AnyPropertyConstructor {
-	let current = Property;
+/**
+ * The options of `with` that `sameHandling` leaves out: those the schema
+ * shows, which are compared there, those that document a value, and those a
+ * repository reads. Any other, as the `hosts` of `Url`, is code of the
+ * property, so one that is added later is compared until it is listed here.
+ */
+const SHOWN: ReadonlySet<string> = new Set([
+	...ANNOTATIONS,
+	"min",
+	"max",
+	"exclusiveMin",
+	"exclusiveMax",
+	"multipleOf",
+	"pattern",
+	"fill",
+	"renamedFrom",
+]);
+
+/** The keys every class with nothing in its body has. */
+const OF_ANY_CLASS: ReadonlySet<PropertyKey> = new Set([
+	"length",
+	"name",
+	"prototype",
+]);
+
+/** The class a declared one extends, when it adds nothing: `class Site extends Url.with(...) {}`. */
+function extendedBy(
+	Property: AnyPropertyConstructor,
+): AnyPropertyConstructor | undefined {
+	const Extended = Object.getPrototypeOf(Property);
+	return isProperty(Extended) &&
+		Reflect.ownKeys(Property).every((key) => OF_ANY_CLASS.has(key)) &&
+		Reflect.ownKeys(Property.prototype).length === 1 &&
+		// A constructor or a field is told only by the text of the class.
+		/^class\b[\s\S]*\{\s*\}$/.test(Function.prototype.toString.call(Property))
+		? Extended
+		: undefined;
+}
+
+/**
+ * The property whose code handles the value of `Property`, under each
+ * `.with()`, `optionalOf` and class that only names it, and the text of what
+ * those `.with()` ask for that no schema shows.
+ */
+function handlerOf(Property: AnyPropertyConstructor): {
+	readonly handler: AnyPropertyConstructor;
+	readonly asked: string;
+} {
+	const asked: Record<string, unknown> = {};
+	// Each blueprint has its own callable of the same property.
+	let handler = fieldOf(Property) as AnyPropertyConstructor;
 	for (;;) {
-		const lineage = propertyLineageOf(current);
-		if (lineage === undefined || lineage.kind === "factory") return current;
-		current = lineage.base;
+		const lineage = propertyLineageOf(handler);
+		if (lineage?.kind === "factory") break;
+		if (lineage?.kind === "refined") {
+			for (const [option, value] of Object.entries(lineage.options)) {
+				// The last `with` comes first.
+				if (SHOWN.has(option) || Object.hasOwn(asked, option)) continue;
+				asked[option] = Array.isArray(value) ? setOf(value) : value;
+			}
+		}
+		const base = lineage === undefined ? extendedBy(handler) : lineage.base;
+		if (base === undefined) break;
+		handler = fieldOf(base) as AnyPropertyConstructor;
 	}
+	return { handler, asked: textOf(asked) };
 }
 
 /** What a factory was asked for that its schema may not show, such as the currency of `moneyOf`. */
@@ -195,8 +255,9 @@ function sameHandling(
 	left: AnyPropertyConstructor,
 	right: AnyPropertyConstructor,
 ): boolean {
-	const a = handlerOf(left);
-	const b = handlerOf(right);
+	const { handler: a, asked } = handlerOf(left);
+	const { handler: b, asked: other } = handlerOf(right);
+	if (asked !== other) return false;
 	if (a === b) return true;
 	const made = factoryTextOf(a);
 	if (made !== undefined && made === factoryTextOf(b)) return true;
@@ -306,6 +367,18 @@ function sameField(
 	);
 }
 
+/** `limits` with each window in milliseconds; the order of the limits, and of a `per`, says nothing. */
+const limitsTextOf = (UseCase: object): string =>
+	textOf(
+		setOf(
+			useCaseLimitsOf(UseCase)?.map(({ max, per, window }) => ({
+				max,
+				per: setOf(limitPathsOf(per)),
+				window: windowMsOf(window),
+			})),
+		),
+	);
+
 /** What a use case declares that the class written for it must keep. */
 type Declared = Pick<
 	AnyUseCaseClass,
@@ -316,19 +389,32 @@ type Declared = Pick<
 	| "response"
 	| "context"
 	| "errors"
+	| "idempotent"
 >;
 
-/** The keys compared, as a spec names them, each with whether two declarations agree on it. */
-const COMPARED: readonly (readonly [
+/**
+ * The options of `useCaseOf` compared, as a spec names them, each with
+ * whether two declarations agree on it: those that promise something to who
+ * calls, or to who runs the application. An option is here or in
+ * `NOT_COMPARED`. @internal
+ */
+export const COMPARED: readonly (readonly [
 	name: string,
-	key: keyof Declared,
+	option: string,
 	same: (left: Declared, right: Declared) => boolean,
 ])[] = [
-	["route", "route", (a, b) => routeTextOf(a.route) === routeTextOf(b.route)],
+	[
+		"route",
+		"route",
+		(a, b) =>
+			a.route === b.route || routeTextOf(a.route) === routeTextOf(b.route),
+	],
 	[
 		"access",
 		"access",
-		(a, b) => accessTextOf(a.access) === accessTextOf(b.access),
+		(a, b) =>
+			a.access === b.access ||
+			accessTextOf(a.access) === accessTextOf(b.access),
 	],
 	["input", "blueprint", (a, b) => sameField(a.blueprint, b.blueprint)],
 	["response", "response", (a, b) => sameField(a.response, b.response)],
@@ -337,23 +423,47 @@ const COMPARED: readonly (readonly [
 		"errors",
 		"errors",
 		(a, b) =>
-			a.errors.length === b.errors.length &&
-			a.errors.every((error) => b.errors.includes(error)),
+			a.errors === b.errors ||
+			(a.errors.length === b.errors.length &&
+				a.errors.every((error) => b.errors.includes(error))),
 	],
+	["idempotent", "idempotent", (a, b) => a.idempotent === b.idempotent],
+	[
+		"limits",
+		"limits",
+		(a, b) =>
+			useCaseLimitsOf(a) === useCaseLimitsOf(b) ||
+			limitsTextOf(a) === limitsTextOf(b),
+	],
+];
+
+/**
+ * The options of `useCaseOf` left out on purpose, listed in
+ * `docs/afora-json.md`: names and documentation, and how the class does its
+ * work. @internal
+ */
+export const NOT_COMPARED: readonly string[] = [
+	"name",
+	"description",
+	"tags",
+	"deprecated",
+	"dependencies",
+	"steps",
+	"strictSteps",
 ];
 
 /**
  * `UseCase`, a class written by hand, once it is known to declare what
  * `declaration` does: the same `route`, `access`, `input`, `response`,
- * `context` and `errors`. The application `@afora/codegen` generates calls it
+ * `context`, `errors`, `idempotent` and `limits`. The application `@afora/codegen` generates calls it
  * for each use case whose `implementation` is an `import`, with the
  * `<Name>Base` of the spec.
  *
  * A class that extends the base and overrides none of them passes with no
  * work. Any other is compared by what it means, not by reference, so a class
  * made by a plugin of a package passes when it matches: documentation, the
- * names of properties, the order of keys, scopes and errors, and a default
- * that is written out make no difference. A record or an entity must be the
+ * names of properties, the order of keys, scopes, errors and limits, and a
+ * default that is written out make no difference. A record or an entity must be the
  * same class.
  *
  * Throws {@link InvalidApplicationDeclaration}, naming the use case and the
@@ -366,8 +476,7 @@ export function checkedUseCase<UseCase extends Declared>(
 	// Not a use case at all: `applicationOf` says so.
 	if (!isUseCaseClass(UseCase)) return UseCase;
 	const differ = COMPARED.filter(
-		([, key, same]) =>
-			UseCase[key] !== declaration[key] && !same(UseCase, declaration),
+		([, , same]) => !same(UseCase, declaration),
 	).map(([name]) => name);
 	if (differ.length === 0) return UseCase;
 	const keys =
@@ -378,7 +487,7 @@ export function checkedUseCase<UseCase extends Declared>(
 	throw new InvalidApplicationDeclaration({
 		source: name,
 		details: {
-			reason: `The class of use case "${name}" declares another ${keys} than its spec. Make the two the same, or extend the generated ${name}Base and leave ${differ.length === 1 ? "it" : "them"} out of the class.`,
+			reason: `The class of use case "${name}" does not declare the same ${keys} as its spec. Make the two the same, or extend the generated ${name}Base and leave ${differ.length === 1 ? "it" : "them"} out of the class.`,
 			useCase: name,
 			keys: differ,
 		} as { reason: string },

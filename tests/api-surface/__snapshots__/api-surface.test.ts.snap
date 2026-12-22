@@ -5358,7 +5358,7 @@ exports[`experimental entry (not contract) 1`] = `
     "type Declaration = { readonly blueprint: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly dependencies: UseCaseCollection; };",
   ],
   "(internal) Declared": [
-    "type Declared = Pick<AnyUseCaseClass, "useCaseName" | "route" | "access" | "blueprint" | "response" | "context" | "errors">;",
+    "type Declared = Pick<AnyUseCaseClass, "useCaseName" | "route" | "access" | "blueprint" | "response" | "context" | "errors" | "idempotent">;",
   ],
   "(internal) DeclaredEntityInstance": [
     "export type DeclaredEntityInstance<Identity extends IEntityIdentity, Properties extends IBlueprintCollection, Change extends readonly string[], Members = unknown, Sensitive extends string = never> = AbstractEntity<EntityProperties<Identity, Properties>, Sensitive> & Readonly<BlueprintValue<EntityProperties<Identity, Properties>>> & RecordChanges<Properties, Change> & Members;",

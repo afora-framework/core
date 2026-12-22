@@ -1219,10 +1219,10 @@ The generated `use-cases.ts` imports `Reserve` from `../handlers/reserve` for it
 
 A class usually extends the generated `<Name>Base`, and then it declares what the spec does. A class that does not, such as one a plugin of a package makes (`plugin.make(...)`), repeats the declaration by hand. The generated `application.ts` compares the two as it loads, before `applicationOf`, so an application whose code serves another thing than its spec says does not start:
 
-- **What is compared:** `route`, `access`, `input`, `response`, `context` and `errors`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
+- **What is compared:** `route`, `access`, `input`, `response`, `context`, `errors`, `idempotent` and `limits`. A difference throws `InvalidApplicationDeclaration`, which names the use case and the keys that differ. `afora-codegen check` and `generate` read the spec alone, so they do not tell it.
 - **A class that extends its base passes** with no work, unless it overrides one of those keys, with a static member or with `@Route` or `@Access`. Declare the key in the spec instead.
-- **Any other class is compared by what it means.** The order of keys, scopes and errors, a default that is written out, the name of a property and its documentation make no difference. The constraints of a property do, and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
-- **What is not compared:** the `description`, the `tags`, `deprecated`, `idempotent` and the dependencies of the class.
+- **Any other class is compared by what it means.** The order of keys, scopes, errors and limits, the unit of a window, a default that is written out, the name of a property and its documentation make no difference. The constraints and the options of a property do (`"hosts": "public"`), and so do whether it is optional, sensitive or unique and the code that handles its value. A record, an entity and an exception must be the same class.
+- **What is not compared:** the `name` of the class and what documents it (`description`, `tags`, `deprecated`), and how it does its work (`dependencies`, `steps`, `strictSteps`). A `select` by `tags` in an output reads the tags of the class, so keep them the same where one chooses what is served.
 
 ## Entities with methods
 
