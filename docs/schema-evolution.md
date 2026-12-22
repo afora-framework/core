@@ -19,6 +19,8 @@ Some changes need nothing, some need a declaration, and none deletes data unless
 | New unique key                                                               | Checked                                   | `app.migrate({ mode: "check" })` before it is enforced                                       |
 | Entity renamed (`name`)                                                      | Declared                                  | `previousNames: ["Old"]`; `app.migrate` moves the rows; without it `start({ lock })` fails   |
 
+The [API keys](auth.md#api-keys) of an entity that is renamed this way still work, and their callers have a new subject, `apiKey:<Entity>:<id>`.
+
 Nested blueprints, records and the items of lists follow the same rules, key by key.
 
 ## fill and renamedFrom

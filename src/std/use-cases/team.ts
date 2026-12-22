@@ -102,7 +102,7 @@ function rulesOf(team: AnyTeam, source: string) {
 
 	/**
 	 * The id of who calls, as the accounts store it. What cannot be one, such
-	 * as the `apiKey:<id>` of a key where ids are numbers, is no account.
+	 * as the `apiKey:<Entity>:<id>` of a key where ids are numbers, is no account.
 	 */
 	const accountOf = (subject: unknown): Id => {
 		const id = accountId.properties.id as BlueprintField;

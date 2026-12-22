@@ -22,7 +22,7 @@ import {
 import { isMarked } from "./marks";
 import { markSensitiveKeys } from "./mask";
 import { declareRecordName, isRecordName } from "./name";
-import { applyPlugins, RecordPlugins } from "./plugin";
+import { applyPlugins, keepsPluginKeys, RecordPlugins } from "./plugin";
 import type {
 	AnyRecordPlugin,
 	IRecordPluginCatalog,
@@ -171,6 +171,18 @@ export function declareRecord(
 			throw new UndeclaredRecordProperty({
 				source: name,
 				details: { key },
+			});
+		}
+	}
+
+	for (const plugin of applied.plugins) {
+		const changed = keepsPluginKeys(plugin)
+			? plugin.keys.find((key) => declaredChange.includes(key))
+			: undefined;
+		if (changed !== undefined) {
+			throw new InvalidRecordDeclaration({
+				source: name,
+				details: `"${changed}" cannot be in the change list: only the methods of the plugin "${plugin.name}" change it, and no input may give it.`,
 			});
 		}
 	}

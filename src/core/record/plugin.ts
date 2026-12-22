@@ -171,6 +171,23 @@ function membersOf(Record: AnyRecordClass, name: string): PluginInternals {
 	return { descriptors: Object.freeze(descriptors), hooks };
 }
 
+const keeping = new WeakSet<object>();
+
+/**
+ * Says that only the methods of `plugin` change its keys: an entity that lists
+ * one in `change` is refused, since an input would then take it. @internal
+ */
+export function keepPluginKeys<Plugin extends AnyRecordPlugin>(
+	plugin: Plugin,
+): Plugin {
+	keeping.add(plugin);
+	return plugin;
+}
+
+/** Whether only the methods of `plugin` change its keys. @internal */
+export const keepsPluginKeys = (plugin: AnyRecordPlugin): boolean =>
+	keeping.has(plugin);
+
 /**
  * A plugin of the record class `Record`, named `name`: the records and
  * entities that declare it in `options.plugins` get the keys of its

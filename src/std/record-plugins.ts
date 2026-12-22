@@ -1,5 +1,5 @@
 import { currentTime } from "../core/clock";
-import { recordPluginOf } from "../core/record/plugin";
+import { keepPluginKeys, recordPluginOf } from "../core/record/plugin";
 import { recordPluginCatalogOf } from "../core/record/plugin-catalog";
 import { recordOf } from "../core/record/record";
 import { membershipOf } from "../core/team/registry";
@@ -271,10 +271,12 @@ export class ApiKeyRecord extends recordOf(
 }
 
 /** An API key, stored as a digest, with `revoke` and `isRevoked`. */
-const ApiKey = recordPluginOf("apiKey", ApiKeyRecord, {
-	description:
-		"An API key, stored as a digest: its visible prefix, scopes, who made it, and when it expires or was revoked, with revoke and isRevoked.",
-});
+const ApiKey = keepPluginKeys(
+	recordPluginOf("apiKey", ApiKeyRecord, {
+		description:
+			"An API key, stored as a digest: its visible prefix, scopes, who made it, and when it expires or was revoked, with revoke and isRevoked.",
+	}),
+);
 
 /**
  * The standard plugins, by name, for `options.plugins` to pick from, as

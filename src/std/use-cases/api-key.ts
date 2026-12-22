@@ -14,7 +14,12 @@ import { isVersionedEntityClass } from "../../core/entity/abstract-entity";
 import { Exception } from "../../core/exception/exception";
 import { Forbidden, Unauthenticated } from "../../core/output/exceptions";
 import type { Issue } from "../../core/parse/types/parse.interface";
-import { RepositoryConcurrencyConflict } from "../../core/repository/exceptions";
+import {
+	InvalidRepositoryDeclaration,
+	InvalidRepositoryQuery,
+	RepositoryConcurrencyConflict,
+} from "../../core/repository/exceptions";
+import type { AnyRepositoryEntity } from "../../core/repository/types/repository.interface";
 import { holdsScope } from "../../core/use-case/access";
 import { type CallerOptions, readsCaller } from "../../core/use-case/caller";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
@@ -46,17 +51,17 @@ const KEYS = [
 ];
 /** The longest `maxLife`, 100 years: a date past the year 9999 cannot be stored. */
 const MAX_LIFE = 36_500 * 86_400_000;
-/** How many times a key is revoked again when another write came first. */
-const REVOKE_TRIES = 5;
+/** How many times a key is revoked again when another write came first and its row cannot be held. */
+const REVOKE_TRIES = 50;
+/** The longest wait before one of them, in milliseconds: at random, so that it falls out of step with the writers. */
+const REVOKE_WAIT = 10;
 
 /** What both use cases need of the entity. */
 function checkEntity(target: UseCaseTargetInfo): void {
-	const changed = target.changeKeys.find(
-		(key) => KEYS.includes(key) || key === target.scope?.key,
-	);
-	if (changed !== undefined) {
+	const { scope } = target;
+	if (scope && target.changeKeys.includes(scope.key)) {
 		target.unavailable(
-			`"${changed}" cannot be in the change list of its entity: an update would change what a key may do`,
+			`"${scope.key}" cannot be in the change list of its entity: an update would change what a key may do`,
 		);
 	}
 	// A write of the whole entity, read before the key was revoked, would
@@ -226,7 +231,11 @@ export const apiKeyCreate = useCasePluginOf<"apiKeyCreate", ApiKeyCreateMaker>(
 					}
 					const expiresAt = endOf(input.expiresAt);
 					return {
-						...(await newApiKey(target.entity, prefix, scope?.key)),
+						...(await newApiKey(
+							target.entity as unknown as AnyRepositoryEntity,
+							prefix,
+							scope && { key: scope.key, value: tenant?.value },
+						)),
 						scopes: asked,
 						createdBy: principal.subject,
 						expiresAt,
@@ -280,7 +289,10 @@ interface Key {
 }
 
 interface KeysRepository {
-	findById(id: unknown): Promise<Key | undefined>;
+	findById(
+		id: unknown,
+		options?: { readonly lock?: boolean },
+	): Promise<Key | undefined>;
 	/** Writes only the version that was read, as the entity is versioned. */
 	update(key: Key): Promise<Key>;
 }
@@ -307,6 +319,34 @@ export const apiKeyRevoke = useCasePluginOf<"apiKeyRevoke", ApiKeyRevokeMaker>(
 				{ dependencies }: Omit<CallerOptions, "principal">,
 			): Promise<Key> => {
 				const repository = dependencies.repository as KeysRepository;
+				let holds = true;
+				/**
+				 * The key as it is now, its row held where the command has a
+				 * transaction and its provider locks: no other write comes first
+				 * again. Elsewhere, a plain read after a wait.
+				 */
+				const readAgain = async (): Promise<Key | undefined> => {
+					if (holds) {
+						try {
+							return await repository.findById(found.id, { lock: true });
+						} catch (error) {
+							if (
+								!(error instanceof Exception) ||
+								!(
+									error.is(InvalidRepositoryQuery) ||
+									error.is(InvalidRepositoryDeclaration)
+								)
+							) {
+								throw error;
+							}
+							holds = false;
+						}
+					}
+					await new Promise<void>((resolve) =>
+						setTimeout(resolve, Math.random() * REVOKE_WAIT),
+					);
+					return repository.findById(found.id);
+				};
 				/** Another write came first: a revocation is of the key as it is now. */
 				const settle = async (key: Key, tries: number): Promise<Key> => {
 					if (key.isRevoked) return key;
@@ -321,7 +361,7 @@ export const apiKeyRevoke = useCasePluginOf<"apiKeyRevoke", ApiKeyRevokeMaker>(
 						) {
 							throw error;
 						}
-						const again = await repository.findById(found.id);
+						const again = await readAgain();
 						if (!again) throw new notFound({ source: name });
 						return settle(again, tries - 1);
 					}

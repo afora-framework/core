@@ -1052,7 +1052,9 @@ export const Program = applicationOf({
 - **A key cannot make a key,** whatever its scopes: that is a 403. The new one would outlive the key that made it, revoked or expired. `createdBy` is the subject of the person who asked.
 - **`maxLife`** is the longest a key may live. The input takes `expiresAt`: a date in the past or after `maxLife` is a 400, and without one the key gets the whole `maxLife`. `maxLife` is 100 years at most, and without it a key with no `expiresAt` has no end.
 - **`apiKeyRevoke`** takes `{ id }`, and the key stops on the next request. Revoking twice keeps the first date. `owner` works as in the other use cases.
-- **The entity is yours**, and may have other keys, which `apiKeyCreate` takes in its input. It must be [versioned](entities.md#versioned-entities), so that a write that read the key before it was revoked is refused, and the keys of the plugin cannot be in its `change` list. The standard `create` refuses it.
+- **Declare the revocation in a command with `transaction: true`** when something else writes the row of a key often, such as a `lastUsedAt`. Over a provider with [`capabilities.locks`](repositories.md#lock-a-row) (Postgres, synchronous SQLite, memory) a revocation that another write came before then holds the row and reads it again, and the other writers wait for it. With no transaction, or on a provider with no locks (DynamoDB, asynchronous SQLite), it reads again and tries up to 50 times, with a short random wait. That is enough for a key used by a few programs at once, and not a promise: under many writes at every moment it may answer the conflict (`RepositoryConcurrencyConflict`), and the key is not revoked. Call it again, and write the row of a key seldom.
+- **A deleted key stops too,** also when the entity is deleted [softly](repositories.md) and the repository of `auth.apiKey` does not say so. One that is restored works again: revoke a key that must not come back.
+- **The entity is yours**, and may have other keys, which `apiKeyCreate` takes in its input. It must be [versioned](entities.md#versioned-entities), so that a write that read the key before it was revoked is refused, and the keys of the plugin cannot be in its `change` list, which `entityOf` refuses (`InvalidRecordDeclaration`). `create`, `register` and `teamCreate` refuse it: only `apiKeyCreate` makes one.
 
 <!-- card: api-keys | keywords: api key, api keys, apiKey, apiKeyCreate, apiKeyRevoke, x-api-key, program, script, machine, integration, service account, revoke, scopes, access key | names: ProgramKey=entity, ProgramKeys=repository, CreateProgramKey=useCase, RevokeProgramKey=useCase, Api=output -->
 Experimental. `apiKeyCreate` answers `{ item, key }`, the key only once; a caller gives it only scopes they hold. `apiKeyRevoke` ends it. For the keys of a tenant, `auth.apiKey` names a repository without a `scope`, and `tenant`, the scope key.
@@ -1111,7 +1113,7 @@ Experimental. `apiKeyCreate` answers `{ item, key }`, the key only once; a calle
 
 ### What a request with a key may do
 
-- **The caller is the key.** Its subject is `apiKey:<id>`, never the id alone, so no one is taken for a user whose id is the same. Its `scopes` are those of the key: it does not follow what the person who made it gains or loses later. Revoke the keys of someone who leaves (`createdBy`).
+- **The caller is the key.** Its subject is `apiKey:<Entity>:<id>`, with the name of the entity of the key, never the id alone, so no one is taken for a user, or for a key of another entity, whose id is the same. Its `scopes` are those of the key: it does not follow what the person who made it gains or loses later. Revoke the keys of someone who leaves (`createdBy`).
 - **One 401** answers a key that is unknown, revoked or expired. It does not say which.
 - **A key and a token are told apart by their form,** never by trying one and then the other. With `header`, as `"header": "x-api-key"`, keys come in a header of their own. A token whose subject starts with `apiKey:` is refused when the sink takes keys.
 - **An `authenticator` given in the hooks of the sink replaces `auth.apiKey` too,** as it does `auth.jwt`. To take keys there, use [`apiKeysOf`](#keys-in-other-outputs).
@@ -1120,6 +1122,8 @@ Experimental. `apiKeyCreate` answers `{ item, key }`, the key only once; a calle
 - **[`limits`](#limiting-calls) per `subject`** count each key apart.
 - **`access: {}` lets a key in**, as any caller. Name a scope where only people should enter, and do not list it in `scopes`.
 - **The digest is a SHA-256.** A slow hash protects what a person chose, which can be guessed. The secret of a key is 256 random bits, which cannot, and it is read on every request.
+- **A key outlives a new name.** When the entity is renamed with [`previousNames`](schema-evolution.md), or the key of the tenant with `renamedFrom`, the keys made before still work. The subject has the new name, so what was stored by subject (an owner, a limit, an idempotent answer) is that of another caller: move the owners in the same migration. Remove the old name from the declaration, and the keys made under it stop.
+- **A WebSocket reads a key when it opens.** One whose `principal` is fixed then keeps its caller until it closes, also after the key is revoked: close the connections of a key you revoke.
 - **When a key was last used is not stored,** since that is a write per request. To keep it, give the entity a `lastUsedAt` in its `change` list, and [`patch`](repositories.md) it from the use cases that matter to you, once an hour at most.
 
 ### The keys of a tenant
@@ -1135,7 +1139,7 @@ When a scoped repository makes the keys, each one belongs to a tenant. Name the 
 }
 ```
 
-The scopes of the key then count in its tenant only: the caller is `{ subject, scopes: [], tenants: { [tenant]: scopes }, claims: { teamId } }`, so [`access.tenant`](#access-per-tenant) refuses it in another, and `access.context` can fill the tenant of the call with `"claims.teamId"`. A key made in a scoped repository says so in its digest, so a reader without `tenant` refuses it with a 401, in any program over the same store: its scopes never count everywhere. An application that also holds the scoped repository is told sooner, since its output is refused when it is built. `AllKeys` needs `findById` alone, and nothing should be served over it.
+The scopes of the key then count in its tenant only: the caller is `{ subject, scopes: [], tenants: { [tenant]: scopes }, claims: { teamId } }`, so [`access.tenant`](#access-per-tenant) refuses it in another, and `access.context` can fill the tenant of the call with `"claims.teamId"`. A key made in a scoped repository has its tenant in its digest. So a reader without `tenant` refuses it with a 401, in any program over the same store, and its scopes never count everywhere; and a key whose row is moved to another tenant stops. `tenant` cannot be in the `change` list of the entity: a key made in a repository with no scope counts in the tenant its row names. An application that also holds the scoped repository is told sooner, since its output is refused when it is built. `AllKeys` needs `findById` alone, and nothing should be served over it.
 
 ### Keys in other outputs
 

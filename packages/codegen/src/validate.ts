@@ -1,3 +1,4 @@
+import { isFixedByApiKey } from "./api-key";
 import {
 	catalog,
 	identityKeysOf,
@@ -1014,6 +1015,14 @@ function checkRecord(
 						here,
 						"change_identity",
 						`"${key}" is part of the identity of an entity and cannot be changed (no change.${key}).`,
+					),
+				);
+			} else if (option === "change" && isFixedByApiKey(key, seenPlugins)) {
+				issues.push(
+					issue(
+						here,
+						"plugin_conflict",
+						`"${key}" is a key of the plugin "apiKey", which only "apiKeyCreate" and "apiKeyRevoke" write: it cannot be in the "change" of "${decl.name}".`,
 					),
 				);
 			} else if (
