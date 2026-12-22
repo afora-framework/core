@@ -347,8 +347,10 @@ const stores = [
 
 // DynamoDB Local runs the whole contract in src/dynamodb.test.ts.
 describe("DynamoDB provider contract, in memory", () => {
-	providerContract({ describe, it: test, expect }, () =>
-		dynamoDbProvider({ table: "t", client: miniDynamo().client }),
+	providerContract(
+		{ describe, it: test, expect },
+		() => dynamoDbProvider({ table: "t", client: miniDynamo().client }),
+		{ patchUniqueKeys: false },
 	);
 });
 

@@ -299,6 +299,8 @@ export interface ProviderCapabilities {
 	readonly versioning?: boolean;
 	/** Whether the provider has an atomic `increment` (#34). */
 	readonly atomic?: boolean;
+	/** Whether the provider has an atomic, conditional `patch` (#608). */
+	readonly patch?: boolean;
 	/** Whether reads leave out expired records (entities with `expires`, #35). */
 	readonly expiry?: boolean;
 	/**

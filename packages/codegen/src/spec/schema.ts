@@ -26,6 +26,11 @@ const Modifiers = {
 				"A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }.",
 		}),
 	),
+	clearable: Type.Optional(
+		Type.Boolean({
+			description: "Optional, and null clears it. Only in an input.",
+		}),
+	),
 };
 
 const EnumValues = Type.Array(Type.Union([Type.String(), Type.Number()]), {
@@ -813,7 +818,7 @@ const RepositoryDeclaration = Type.Object(
 		actions: Type.Optional(
 			Type.Array(Type.String(), {
 				description:
-					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count.",
+					"Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), count.",
 			}),
 		),
 		provider: Type.Optional(ProviderOrKey),
@@ -947,6 +952,13 @@ const StepArgs = Type.Optional(
 	}),
 );
 const StepAs = Type.Optional(Type.String({ description: "Binds the result." }));
+const StepClear = Type.Optional(
+	Type.Union([Type.Literal("null"), Type.Literal("empty")], {
+		description:
+			'What clears an optional key: null, or "empty" for null and "".',
+	}),
+);
+const StepTrim = Type.Optional(Type.Boolean());
 const StepErrorRef = Type.Union([
 	Type.String(),
 	Type.Object({ core: Type.String() }, { additionalProperties: false }),
@@ -1111,6 +1123,24 @@ const stepDefinition = Type.Union(
 							"Skips the step when the value is absent: a partial update.",
 					}),
 				),
+				clear: StepClear,
+				trim: StepTrim,
+				as: StepAs,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				change: Type.String({ description: "A $reference to a record." }),
+				from: StepValue,
+				keys: Type.Array(Type.String(), {
+					minItems: 1,
+					description:
+						'The change keys that "from" gives; an absent one is kept.',
+				}),
+				clear: StepClear,
+				trim: StepTrim,
 				as: StepAs,
 				when: StepWhen,
 			},
@@ -1187,6 +1217,31 @@ const stepDefinition = Type.Union(
 				create: Type.Optional(
 					Type.Unknown({
 						description: "The values to create it with when the id holds none.",
+					}),
+				),
+				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				patch: Type.String({
+					description:
+						"Experimental: stores keys of an entity in one atomic write, without reading it. A repository dependency.",
+				}),
+				id: Type.Unknown({ description: "The id, or the entity." }),
+				set: Type.Record(Type.String(), Type.Unknown(), {
+					minProperties: 1,
+					description:
+						"Change key -> value; null clears an optional one, an absent value keeps it.",
+				}),
+				where: Type.Optional(
+					Type.Record(Type.String(), Type.Unknown(), {
+						description:
+							"What the stored entity must hold: a value, { in } or null (none). No match: nothing written, as is undefined.",
 					}),
 				),
 				as: StepAs,
@@ -1293,7 +1348,7 @@ const stepDefinition = Type.Union(
 	],
 	{
 		description:
-			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again.",
+			"A step: find, ensure, build, change, invoke, create, update, delete, restore, patch, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again.",
 	},
 );
 

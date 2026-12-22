@@ -120,6 +120,15 @@ export type StepEnsureKind =
 	| StepCompareKind;
 
 /**
+ * The value a `change` step reads as none, which clears an optional key: a
+ * `null`, or with `empty` (what a form sends for a field left blank) an empty
+ * text too. A required key refuses it, as any value it does not take.
+ *
+ * @experimental
+ */
+export type StepClear = "null" | "empty";
+
+/**
  * What the errors of a step become, by the name of the exception: each a
  * class made by `exceptionOf`, listed in `errors`, whose message needs no
  * `details`. The original is its `cause`.
@@ -206,6 +215,24 @@ export type UseCaseStep<
 			readonly value: StepValue;
 			/** Skips the step when `value` resolves to `undefined`: a partial update. */
 			readonly ifPresent?: boolean;
+			/** The value that clears an optional key. Experimental. */
+			readonly clear?: StepClear;
+			/** Trims a text before it is read. Experimental. */
+			readonly trim?: boolean;
+			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** A reference to a record or entity. */
+			readonly change: StepReference;
+			/** An object, or a reference to one, with a value for some of `keys`; the others stay as they are. Experimental. */
+			readonly from: StepValue;
+			/** The change keys taken from `from`. */
+			readonly keys: readonly string[];
+			/** The value that clears an optional key. */
+			readonly clear?: StepClear;
+			/** Trims each text before it is read. */
+			readonly trim?: boolean;
 			readonly as?: string;
 			readonly when?: StepExpression;
 	  }
@@ -259,6 +286,20 @@ export type UseCaseStep<
 			readonly by: { readonly [key: string]: StepValue };
 			/** The entity to create when the id holds none; without it, that is `RepositoryEntityNotFound`. */
 			readonly create?: StepValue;
+			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Stores keys of an entity in one atomic write that does not read it first. Experimental. */
+			readonly patch: StepRepositoryWith<Dependencies, "patch">;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValue;
+			/** The value of each change key it stores: an absent one is left as it is, and `null` clears an optional key. */
+			readonly set: { readonly [key: string]: StepValue };
+			/** What the stored entity must hold, as in `findMany`, and `null` for a key with no value; when it does not match, nothing is written and `as` is `undefined`. */
+			readonly where?: { readonly [key: string]: StepValue };
 			readonly as?: string;
 			readonly catch?: StepCatch;
 			readonly retry?: StepRetry;
@@ -381,6 +422,17 @@ export type UseCaseStepDescription =
 			readonly key: string;
 			readonly value: StepValue;
 			readonly ifPresent?: boolean;
+			readonly clear?: StepClear;
+			readonly trim?: boolean;
+			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
+	| {
+			readonly change: string;
+			readonly from: StepValue;
+			readonly keys: readonly string[];
+			readonly clear?: StepClear;
+			readonly trim?: boolean;
 			readonly as?: string;
 			readonly when?: StepExpression;
 	  }
@@ -428,6 +480,20 @@ export type UseCaseStepDescription =
 			readonly id: StepValue;
 			readonly by: { readonly [key: string]: StepValue };
 			readonly create?: StepValue;
+			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Stores keys of an entity in one atomic write that does not read it first. Experimental. */
+			readonly patch: string;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValue;
+			/** The value of each change key it stores: an absent one is left as it is, and `null` clears an optional key. */
+			readonly set: { readonly [key: string]: StepValue };
+			/** What the stored entity must hold, as in `findMany`, and `null` for a key with no value; when it does not match, nothing is written and `as` is `undefined`. */
+			readonly where?: { readonly [key: string]: StepValue };
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;
 			readonly retry?: StepRetry;

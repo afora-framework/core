@@ -59,6 +59,10 @@ function leavesOf(value: unknown, path = ""): [path: string, leaf: unknown][] {
 		: [[path, value]];
 }
 
+/** What a use case does with the kind `verb` of a step: `finds`, `patches`. */
+const plural = (verb: string): string =>
+	verb.endsWith("ch") ? `${verb}es` : `${verb}s`;
+
 /** The keys of a step that hold values, not steps. */
 const VALUES: ReadonlySet<string> = new Set([
 	"args",
@@ -70,15 +74,19 @@ const VALUES: ReadonlySet<string> = new Set([
 	"details",
 	"each",
 	"ensure",
+	"from",
 	"id",
 	"input",
+	"keys",
 	"other",
 	"params",
 	"retry",
 	"return",
+	"set",
 	"value",
 	"values",
 	"when",
+	"where",
 ]);
 
 /** A line of a step, and the conditions it runs under, the outer ones first. */
@@ -162,6 +170,21 @@ function linesOfCases(
 					};
 		});
 	});
+}
+
+/** The keys a `change` step sets, each with its value, whichever form the step has. */
+function changedBy(step: Json): [key: string, value: unknown][] {
+	if (step.change === undefined) return [];
+	const { from, keys } = step;
+	if (!Array.isArray(keys)) return [[String(step.key), step.value]];
+	return keys.map((key) => [
+		String(key),
+		typeof from === "string"
+			? `${from}.${key}`
+			: isObject(from) && !Object.hasOwn(from, "expr")
+				? from[key]
+				: from,
+	]);
 }
 
 /** What gives a step its name (`as`): the values it reads, and how it is told. */
@@ -267,20 +290,22 @@ function stepLines(
 				["run", step.args],
 				["build", step.values],
 				["increment", { id: step.id, by: step.by, create: step.create }],
+				["patch", { id: step.id, set: step.set, where: step.where }],
 			] as const) {
 				if (step[verb] === undefined) continue;
 				for (const [path, leaf] of caller(value)) {
 					tell(
-						`owner: ${name} ${verb}s ${step[verb]} with ${path === "" ? "" : `${path} = `}${text(leaf)}`,
+						`owner: ${name} ${plural(verb)} ${step[verb]} with ${path === "" ? "" : `${path} = `}${text(leaf)}`,
 					);
 				}
 			}
 			for (const [path, leaf] of caller(step.include)) {
 				tell(`owner: ${name} ${step.find} includes ${path} = ${text(leaf)}`);
 			}
-			if (step.change !== undefined && readsCaller(step.value)) {
+			for (const [key, value] of changedBy(step)) {
+				if (!readsCaller(value)) continue;
 				tell(
-					`owner: ${name} sets ${text(step.change)}.${step.key} = ${text(step.value)}`,
+					`owner: ${name} sets ${text(step.change)}.${key} = ${text(value)}`,
 				);
 			}
 			if (step.each !== undefined) {
@@ -461,6 +486,7 @@ const CATCHING = [
 	"delete",
 	"restore",
 	"increment",
+	"patch",
 	"call",
 	"run",
 ] as const;
@@ -488,7 +514,7 @@ function caughtIn(name: string, { implementation }: Json): [string, Caught][] {
 			(step) => (kind === "create" ? createIn(step) : step[kind]) !== undefined,
 		);
 		return [
-			`${name} ${kind}s`,
+			`${name} ${plural(kind)}`,
 			{
 				steps: some.length,
 				errors: some.flatMap((step) =>

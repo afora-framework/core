@@ -83,6 +83,7 @@ function slotOf(
 		for (const method of METHODS) slot[method] = unbound;
 		slot.transaction = unbound;
 		slot.increment = unbound;
+		slot.patch = unbound;
 		Object.defineProperty(slot, "capabilities", {
 			get: () => undefined,
 			enumerable: true,

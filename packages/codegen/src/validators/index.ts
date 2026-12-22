@@ -83,7 +83,11 @@ export function generateValidators(
 		[],
 	);
 	const builder = new DeclarationBuilder(scope);
-	const context = { steps: builder.steps, opaque: builder.opaque };
+	const context = {
+		steps: builder.steps,
+		opaque: builder.opaque,
+		clearable: builder.clearable,
+	};
 
 	const targets: Target[] = [];
 	for (const decl of scope.decls.values()) {
