@@ -314,7 +314,7 @@ reference, and the rule round-trips as data. Use steps when the rule reads as "f
 - A rule that **branches** once or twice (if the stock is short, back-order, else reserve) fits `when` and `cases`, and one that **loops** over a list with effects fits `each`. One that branches at every turn, needs several `run` steps
   in a row, or reads better as five lines of code than as fifteen steps: write it in code,
   `"implementation": { "import": "../handlers/reserve#Reserve" }`. The spec still declares its input, response, context, dependencies,
-  errors, route and access; only `execute` is hand-written.
+  errors, route and access; only `execute` is hand-written. A class that declares another of these than the spec is refused when the application loads.
 
 - A rule that **reads and then writes** on what it read (a count against a limit, stock against an order): steps or code, the command that
   holds it sets `transaction: true`, and on Postgres or MySQL a unique key or code holds the limit (see `commands` above).

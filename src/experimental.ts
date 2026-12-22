@@ -6,6 +6,9 @@
  * `docs/api-tiers.md`.
  */
 
+// promote when: what it compares has not changed for one minor release; then it
+// goes to `@afora/core/adapters`, as only generated code calls it.
+export { checkedUseCase } from "./core/application/checked";
 // promote when: with `jobOf`, what a tool checks an `every` or a `cron` by.
 export { scheduleProblemOf } from "./core/application/schedules";
 // promote when: with `outboxEvents`, the `delivery` of an application and how

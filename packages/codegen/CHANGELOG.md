@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- The generated `application.ts` refuses a use case class, named by `implementation.import`, that declares another `route`, `access`, `input`, `response`, `context` or `errors` than the spec. The code of a spec without one does not change (#603).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
