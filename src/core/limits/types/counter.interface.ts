@@ -21,8 +21,12 @@ export interface LimitCounter {
 	 * same count. When it fails, the call it limits is refused.
 	 */
 	add(key: string, windowMs: number): LimitCount | Promise<LimitCount>;
-	/** Takes 1 back from the open window of `key`, never below 0. Nothing without one. */
-	undo(key: string): unknown;
+	/**
+	 * Takes back a count of `key` whose `add` gave `resetsAt`, never below 0.
+	 * Nothing when that window ended: the one open now, which ends at least a
+	 * second later, did not count it.
+	 */
+	undo(key: string, resetsAt: number): unknown;
 	/** Forgets `key`: its next count is 1. */
 	reset(key: string): unknown;
 }

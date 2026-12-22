@@ -361,16 +361,45 @@ describe("the counter (#272)", () => {
 		expect(calls.verified).toBe(0);
 	});
 
-	test("a count that is not a number refuses the attempt (#272)", async () => {
-		const { login } = build({
+	test.each([[undefined], [null], [""], ["1"], [false], [[]], [Number.NaN]])(
+		"a count that is %p, not a number, refuses the attempt (#272)",
+		async (count) => {
+			const { login } = build({
+				counter: {
+					add: () => ({ count }) as never,
+					undo: () => undefined,
+					reset: () => undefined,
+				},
+			});
+			const answer = await login("ana@example.com");
+			expect([answer.status, answer.json.retryAfter]).toEqual([429, 900]);
+		},
+	);
+
+	test("a sign-in that ends in the next window takes nothing back from it (#272)", async () => {
+		const memory = memoryCounter();
+		let late = false;
+		const built = build({
+			by: "context.address",
 			counter: {
-				add: () => ({}) as never,
-				undo: () => undefined,
-				reset: () => undefined,
+				...memory,
+				undo: (key, resetsAt) => {
+					if (late) {
+						// The window ended while the password was checked, and someone
+						// else opened the next one.
+						built.clock.advance({ minutes: 16 });
+						memory.add(key, 15 * 60_000);
+					}
+					return memory.undo(key, resetsAt);
+				},
 			},
 		});
-		const answer = await login("ana@example.com");
-		expect([answer.status, answer.json.retryAfter]).toEqual([429, 900]);
+		await built.register("ana@example.com");
+		late = true;
+		expect((await built.login("ana@example.com", RIGHT)).status).toBe(200);
+		expect(await statuses(3, () => built.login("ana@example.com"))).toEqual([
+			401, 401, 429,
+		]);
 	});
 
 	test("a counter that fails after the right password does not refuse it, and is logged (#272)", async () => {

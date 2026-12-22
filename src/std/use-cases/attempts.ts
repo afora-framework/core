@@ -25,7 +25,8 @@ const CONTEXT = /^context\.([A-Za-z_][A-Za-z0-9_]*)$/;
 interface Taken {
 	readonly counter: LimitCounter;
 	readonly email: string | undefined;
-	readonly others: readonly string[];
+	/** Each key, and when the window that counted it ends. */
+	readonly others: readonly (readonly [key: string, resetsAt: number])[];
 }
 
 /** What the option `attempts` adds to a use case that signs in. */
@@ -113,16 +114,16 @@ export function attemptsOf(
 		const given = (context ?? {}) as Readonly<Record<string, unknown>>;
 		const count = async (path: string, values: readonly unknown[]) => {
 			const key = await limitKeyOf("attempts", name, path, values);
-			await countWithin(
+			const resetsAt = await countWithin(
 				counter,
 				key,
 				{ max, windowMs },
 				{ source: name, code: "too_many_attempts" },
 			);
-			return key;
+			return [key, resetsAt] as const;
 		};
 		// Who calls first: a blocked address spends no attempt of an email.
-		const others: string[] = [];
+		const others: (readonly [string, number])[] = [];
 		for (const key of keys) {
 			others.push(await count(`context.${key}`, [given[key]]));
 		}
@@ -131,10 +132,12 @@ export function attemptsOf(
 			others,
 			// The same email in two tenants is two accounts.
 			email: byEmail
-				? await count("email", [
-						String(email).trim().toLowerCase(),
-						...(tenant === undefined ? [] : [given[tenant]]),
-					])
+				? (
+						await count("email", [
+							String(email).trim().toLowerCase(),
+							...(tenant === undefined ? [] : [given[tenant]]),
+						])
+					)[0]
 				: undefined,
 		};
 	};
@@ -147,7 +150,9 @@ export function attemptsOf(
 		try {
 			// Not a reset of the others: whoever has an account would sign in to
 			// it between two guesses, and never be limited.
-			for (const key of others) await counter.undo(key);
+			for (const [key, resetsAt] of others) {
+				await counter.undo(key, resetsAt);
+			}
 			if (email !== undefined) await counter.reset(email);
 		} catch (error) {
 			// The password was right: the count stays until its window ends.

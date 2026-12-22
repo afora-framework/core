@@ -70,13 +70,24 @@ export function limitCounterContract(
 		it("takes one back with undo, never below 0", async () => {
 			const counter = await makeCounter();
 			const key = keyOf("undo");
-			await counter.undo(key);
-			expect((await counter.add(key, LONG)).count).toBe(1);
+			await counter.undo(key, Date.now() + LONG);
+			const { count, resetsAt } = await counter.add(key, LONG);
+			expect(count).toBe(1);
 			await counter.add(key, LONG);
-			await counter.undo(key);
+			await counter.undo(key, resetsAt);
 			expect((await counter.add(key, LONG)).count).toBe(2);
-			for (let times = 0; times < 4; times++) await counter.undo(key);
+			for (let times = 0; times < 4; times++) await counter.undo(key, resetsAt);
 			expect((await counter.add(key, LONG)).count).toBe(1);
+		});
+
+		it("takes nothing back from the window after the one that counted", async () => {
+			const counter = await makeCounter();
+			const key = keyOf("late undo");
+			const { resetsAt } = await counter.add(key, SHORT);
+			await wait(SHORT * 1.2);
+			expect((await counter.add(key, LONG)).count).toBe(1);
+			await counter.undo(key, resetsAt);
+			expect((await counter.add(key, LONG)).count).toBe(2);
 		});
 
 		it("forgets a key with reset, and only that one", async () => {
