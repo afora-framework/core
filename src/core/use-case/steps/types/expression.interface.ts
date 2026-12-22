@@ -13,7 +13,8 @@ export type StepExpressionOperator =
 	| "or"
 	| "not"
 	| "exists"
-	| "coalesce";
+	| "coalesce"
+	| "concat";
 
 /**
  * What an operator takes: a reference, a JSON literal, a list of operands or
@@ -61,4 +62,6 @@ export type StepExpression =
 	/** Whether it is neither `undefined` nor `null`. */
 	| { readonly exists: StepOperand }
 	/** The first that is neither `undefined` nor `null`, else the last. */
-	| { readonly coalesce: Operands };
+	| { readonly coalesce: Operands }
+	/** The texts and numbers joined in one text; `undefined` when one is anything else. */
+	| { readonly concat: Operands };
