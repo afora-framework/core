@@ -132,7 +132,7 @@ import {
 	type ServiceFactory,
 } from "../use-case/service";
 import { describeSteps } from "../use-case/steps/describe";
-import { everyStep } from "../use-case/steps/nested";
+import { everyStep, exceptionsOf } from "../use-case/steps/nested";
 import { interpretedStepsOf } from "../use-case/steps/run";
 import {
 	type AnyUseCaseClass,
@@ -792,12 +792,12 @@ function resolve(
 					from: entry.from,
 				});
 			}
-			// The exceptions it declares (`errors`, `throws` of its hooks and the
-			// error of a step) are registered with it; the core's own need none.
+			// The exceptions it declares (`errors`, `throws` of its hooks and those
+			// of a step) are registered with it; the core's own need none.
 			const thrown = [
 				...UseCase.errors,
-				...everyStep(interpretedStepsOf(UseCase) ?? []).map(
-					([, step]) => step.error,
+				...everyStep(interpretedStepsOf(UseCase) ?? []).flatMap(([, step]) =>
+					exceptionsOf(step),
 				),
 			];
 			for (const Thrown of thrown as (
@@ -1063,14 +1063,10 @@ function validateUseCases(
 					},
 				});
 			}
-			const Thrown = step.error as
-				| AnyUseCaseClass["errors"][number]
-				| undefined;
-			if (
-				Thrown !== undefined &&
-				!exceptions.has(Thrown) &&
-				!isExportedException(Thrown)
-			) {
+			for (const Thrown of exceptionsOf(
+				step,
+			) as readonly AnyUseCaseClass["errors"][number][]) {
+				if (exceptions.has(Thrown) || isExportedException(Thrown)) continue;
 				throw new UnregisteredApplicationReference({
 					source,
 					details: { holder, reference: `exception "${Thrown.name}"` },

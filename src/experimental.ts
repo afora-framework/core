@@ -104,6 +104,11 @@ export type {
 	StepExpressionOperator,
 	StepOperand,
 } from "./core/use-case/steps/types/expression.interface";
+// promote when: with the `catch` and `retry` of a step.
+export type {
+	StepCatch,
+	StepRetry,
+} from "./core/use-case/steps/types/steps.interface";
 // promote when: a use case plugin outside the core needs the target outside
 // `compile`, and its second parameter (`source`, a name for the error) has
 // been reviewed.
@@ -157,6 +162,14 @@ export type {
 	RepositoryRestore,
 	RepositoryUpdate,
 } from "./core/repository/types/repository.interface";
+// promote when: its text and its limits went one minor release without a change.
+export {
+	type RecentRequest,
+	type RecentSpan,
+	type RecentTracer,
+	type RecentTracerOptions,
+	recentTracer,
+} from "./core/tracing/recent";
 // promote when: the outbox, jobs and schedules run on it, and a test with two
 // instances on a Postgres server has run in CI for one minor release without
 // a change to the stored shape.

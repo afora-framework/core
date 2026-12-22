@@ -2,6 +2,7 @@ import { type StdPropertyInfo, stdProperty } from "./catalog";
 import { declaredBy } from "./jobs";
 import { type Field, parseField, parseFields } from "./model";
 import { everyStepOf } from "./nested-steps";
+import { caughtAs } from "./retry";
 import type { Decl, Scope } from "./scope";
 import { isListResponseSpec } from "./spec/field";
 import type { EnumValue, SpecIssue } from "./spec/types";
@@ -129,7 +130,7 @@ export function useCaseNamesOf(decl: Decl): string[] {
 	}
 	names.push(...stringsOf(spec.errors));
 	for (const { step } of everyStepOf(spec.implementation)) {
-		names.push(...stringsOf([step.build, step.error]));
+		names.push(...stringsOf([step.build, step.error]), ...caughtAs(step));
 	}
 	return names;
 }

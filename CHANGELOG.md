@@ -10,6 +10,7 @@
 - **`PaymentGateway` of `@afora/payments` has the members `findSubscription`, `subscriptionCheckout` and `customerPortal`.** An object written by hand as a `PaymentGateway` stops type checking until it has them. Gateways made by `paymentGatewayOf` and `paymentRouterOf` are not affected (#557, #558, #559).
 - **`subscribe` and `cancel` give more keys:** `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference`, when the gateway has them. A use case that returns the subscription as it is, with a response blueprint of exactly `id`, `plan`, `customer` and `status`, is refused: pick the keys, or declare the new ones (#559).
 - **`verifyWebhook` of the Stripe adapter makes a call for a failed invoice of a subscription.** It reads the subscription from Stripe, for 10 seconds at most, and throws `PaymentGatewayFailed` when it cannot, so that Stripe sends the webhook again. Every other event is still read with no call (#559).
+- **The standard `list` refuses a `limit` under 1 and an `offset` under 0 as invalid input.** The answer is a 400, where it was a 500, and OpenAPI gives the `minimum` of both.
 
 ### Code mode
 
@@ -26,6 +27,13 @@
 - `afora_spec_upsert` takes `ops`: a JSON Patch (RFC 6902) or a JSON Merge Patch (RFC 7396) of `afora.json`. The whole spec is validated and nothing of it is sent back. A path or a key that names a prototype is refused, and the operations, the patch and the spec it gives have limits. In code, it is `patchSpec(spec, patch)` of `@afora/codegen` (#468).
 - Every write of a spec answers `guarantees: { lost, added }`: the access, the owner and the idempotency of each operation, how an output reads callers, the tenant of a repository, the transactions, the 409s and the masked fields that the spec no longer declares, or that it now does. With `ops`, a change that loses one is not written until `accept` lists it; the other writes report it and go through, as before (#468).
 
+### One trace per request
+
+- With a `trace`, a request is followed through every layer (#490): new spans for the operation of an output (`output Api POST /posts`, or `output Live Chat.echo` for a sink that is not HTTP), each step of a use case made of steps (`step post (create)`), each call to a service (`service mail.send`) and each event handler (`event post.created`). A failed step is named, one that did not run ends as `skipped`, and one after a `return` has no span. The steps are traced the same on the interpreter and on `@esteira/core`. No span has a value, and an application without a `trace` runs as before. See [Tracing](docs/tracing.md).
+- **The span of a command that an output runs is now a child of the span of the output**, and a repository or service call made by a step is a child of the step. The spans that existed keep their names and attributes, and `@afora/otel` gives the new ones with no change.
+- With a trace, a use case gets each service as a view that starts the spans and calls the real one.
+- `recentTracer()` of `@afora/core/experimental` keeps the last requests in memory, up to a limit, and gives each as text: the tree, with the outcome, the duration and why it failed. `afora dev --run "<command>" --trace` prints each request of an application that has no `trace`. See [The last requests, as text](docs/tracing.md#the-last-requests-as-text).
+
 ### Steps that decide
 
 All of it is experimental.
@@ -34,6 +42,7 @@ All of it is experimental.
 - Any step takes `when`, an expression: the step runs only if it is `true`, and a skipped one binds its `as` to `undefined` (#359). `{ when, return }` ends the use case early: the response is validated and the transaction is committed.
 - `cases` runs one of its lists of steps, chosen by a value: `{ cases: "$existing", present: [...], absent: [...] }` or `{ cases: "$order.status", of: { paid: [...] }, default: [...] }` (#359). A name bound in a list is in scope after it only when every list that does not return binds it. Both forms run on the interpreter and on the step engine, are checked by `strictSteps` and listed by `describe()`, and are validated, generated and extracted back in `afora.json`. An `InvalidUseCaseStep` inside a list has the `index` of the outer step and where it is in `details.pointer`. See [Conditions and cases](docs/use-cases.md#conditions-and-cases).
 - `each` runs steps once per item of a list, in order and one at a time: `{ each: "$others", item: "other", steps: [...], collect: "$saved", limit: 100, as: "unset" }` (#360). `collect` and `as` give the list of what each run made, `limit` refuses a longer list before anything runs, and an error stops it with the index of the item in its `trace`. It runs on both engines, `strictSteps` types the item and the list, and `afora.json` holds it. There is no concurrency. See [A step per item](docs/use-cases.md#a-step-per-item).
+- A step that calls something takes `catch` and `retry` (#361): `{ run, fn, catch: { GitHubDirectoryError: GitHubUnavailable } }` throws a declared exception with the original as its `cause`, and `retry: { times: 4, delay: 50, when: ["RepositoryUniqueViolation"] }` runs the step again for the exceptions it names, up to 10 times and 10 seconds apart. A failed attempt binds no name and leaves no event. In a transaction each attempt has a savepoint, and a `retry` after a write is refused (`retry_unavailable`; `retry_after_write` when an `afora.json` is validated). Both run on both engines, and are described, generated and extracted back. See [Errors and retries](docs/use-cases.md#errors-and-retries).
 - The meaning of each operator is written as test vectors in JSON, in `tests/conformance/expressions/` (#358). See [Conformance](docs/conformance.md#expressions-of-steps).
 
 ### Specs
@@ -61,6 +70,10 @@ All of it is experimental.
 ### Tables of a new database
 
 - `@afora/drizzle`: `createTables: true`, beside `migrations`, creates the tables a new database lacks when `app.migrate` runs, with their unique keys, foreign keys and indexes, on SQLite and Postgres, or writes the same DDL to the file. A project generated from `afora.json` sets it in the options of its provider. A table that exists is never dropped or recreated (#555). The `applied` of a `MigrationJournal` is also given the `context` of the repository; one that takes two arguments works as before. See [The first run of a project](packages/drizzle/README.md#the-first-run-of-a-project).
+
+### Types
+
+- The types of a blueprint cost the editor less: each edit takes 5% to 9% fewer type instantiations than with the types before, in every measured case. No type changes what it gives.
 
 ## 27.2.0-beta.2 — 2026-12-21
 

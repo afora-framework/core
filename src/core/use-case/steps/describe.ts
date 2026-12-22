@@ -29,7 +29,7 @@ function cloneData<Value>(value: Value): Value {
 
 /**
  * The steps as `describe()` gives them: the same data, with the classes of
- * `build` and `ensure.error` by name, the function of `run` as `opaque` and
+ * `build`, `ensure.error` and `catch` by name, the function of `run` as `opaque` and
  * its `params` by their fields.
  */
 export function describeSteps(
@@ -40,6 +40,14 @@ export function describeSteps(
 		const copy = cloneData({ ...step }) as Record<string, unknown>;
 		if (Object.hasOwn(step, "build")) copy.build = names.record(step.build);
 		if (Object.hasOwn(step, "ensure")) copy.error = names.error(step.error);
+		if (step.catch !== undefined) {
+			copy.catch = Object.fromEntries(
+				Object.entries(step.catch as object).map(([name, Target]) => [
+					name,
+					names.error(Target),
+				]),
+			);
+		}
 		if (Object.hasOwn(step, "run")) {
 			copy.fn = { kind: "opaque" };
 			if (step.params !== undefined) copy.params = names.params(step.params);
