@@ -65,7 +65,8 @@ const BUDGET = {
 		// schedules, subscriptions, idempotency and tenant access enter the schema.
 		// Agents read the outline of a spec and not the schema since #466.
 		// Raised from 21_000 for beta 3: expressions, `when`, `cases`, `each` and
-		// sequences enter the schema (#358, #359, #360, #353).
+		// sequences enter the schema (#358, #359, #360, #353), then `catch` and
+		// `retry` (#361).
 		"afora://spec/schema": 21_400,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
@@ -262,7 +263,8 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_520 with the step enqueue (#486).
 		// Raised from 1_540 with `versioned` on a contract (#371).
 		// Raised from 1_570 with the expression an `ensure` takes (#358).
-		'afora_schema {"kind":"useCase"}': 1_800,
+		// Raised from 1_800 with catch and retry (#361).
+		'afora_schema {"kind":"useCase"}': 1_930,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

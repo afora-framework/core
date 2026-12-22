@@ -156,6 +156,41 @@ describe("afora dev (#328)", () => {
 		expect(alive(second)).toBe(false);
 	}, 30_000);
 
+	test("--trace prints the requests of an application that has no trace, and needs --run (#490)", async () => {
+		const dir = await temp();
+		await writeFile(join(dir, "afora.json"), spec({ title: "text" }));
+		const core = join(import.meta.dir, "../../../src/index.ts");
+		await writeFile(
+			join(dir, "child.mjs"),
+			`import { applicationOf, blueprintOf, commandOf, memoryTracer, useCaseOf } from ${JSON.stringify(core)};
+const Empty = blueprintOf(() => ({}));
+class Ping extends useCaseOf({ name: "Ping", blueprint: Empty, response: Empty }) {
+	async execute() { return {}; }
+}
+const Pings = commandOf({ name: "Pings", useCases: { ping: Ping } });
+const settings = { name: "pings", useCases: { Ping }, commands: { Pings } };
+await applicationOf(settings).commands.Pings.run("ping", {});
+await applicationOf({ ...settings, trace: memoryTracer() }).commands.Pings.run("ping", {});
+`,
+		);
+		for (const [flags, printed] of [
+			["--trace", 1],
+			["", 0],
+		] as const) {
+			const { io, stop } = await start(dir, [
+				"--run",
+				`"${process.execPath}" child.mjs 2> trace.txt`,
+				...(flags ? [flags] : []),
+			]);
+			await until(() => io.stderr.includes("exited code 0"));
+			await stop();
+			const text = await readFile(join(dir, "trace.txt"), "utf8");
+			expect(count(text, "command Pings.ping")).toBe(printed);
+			expect(count(text, "└─ use-case Ping")).toBe(printed);
+		}
+		expect(await dev(sessionOf(memoryIo(dir)), ["dev", "--trace"])).toBe(2);
+	}, 30_000);
+
 	test("nothing changed on disk: no restart (#328)", async () => {
 		const dir = await temp();
 		await writeFile(join(dir, "afora.json"), spec({ title: "text" }));

@@ -141,7 +141,7 @@ function tree(spans: readonly ReadableSpan[]): string[] {
 }
 
 describe("otelTracer", () => {
-	test("one request to a Hono output is one trace: command, use cases, repository calls", async () => {
+	test("one request to a Hono output is one trace: output, command, use cases, repository calls", async () => {
 		const { exporter, register } = traced();
 		const response = await register(ana);
 		expect(response.status).toBe(200);
@@ -151,7 +151,8 @@ describe("otelTracer", () => {
 		);
 		expect(tree(spans).sort()).toEqual(
 			[
-				"command Accounts.register",
+				"output Api POST /accounts/register",
+				"command Accounts.register < output Api POST /accounts/register",
 				"use-case Register < command Accounts.register",
 				"repository User.findByEmail < use-case Register",
 				"use-case HashPassword < use-case Register",
@@ -185,7 +186,8 @@ describe("otelTracer", () => {
 			.filter((span) => span.status.code === SpanStatusCode.ERROR);
 		expect(tree(failed).sort()).toEqual(
 			[
-				"command Accounts.register",
+				"output Api POST /accounts/register",
+				"command Accounts.register < output Api POST /accounts/register",
 				"use-case Register < command Accounts.register",
 			].sort(),
 		);

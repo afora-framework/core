@@ -1014,6 +1014,12 @@ function stepDoc(
 ): Doc {
 	const listDoc = (steps: unknown) =>
 		stepsDoc(steps as Record<string, unknown>[], e, scope, providers);
+	const exceptionDoc = (error: unknown): Doc => {
+		const name = errorNameOf(error) as string;
+		return scope.decls.get(name)?.kind === "exception"
+			? e.ref(name)
+			: e.use(name);
+	};
 	const nested = new Set(listsOf(step).map(([[field]]) => field));
 	const props = Object.entries(step).map(([key, value]): [string, Doc] => {
 		if (nested.has(key)) {
@@ -1030,10 +1036,16 @@ function stepDoc(
 		}
 		if (key === "build") return [key, e.ref(value as string)];
 		if (key === "error" && Object.hasOwn(step, "ensure")) {
-			const name = errorNameOf(value) as string;
+			return [key, exceptionDoc(value)];
+		}
+		if (key === "catch") {
 			return [
 				key,
-				scope.decls.get(name)?.kind === "exception" ? e.ref(name) : e.use(name),
+				objectDoc(
+					Object.entries(value as Record<string, unknown>).map(
+						([name, target]) => [name, exceptionDoc(target)] as const,
+					),
+				),
 			];
 		}
 		if (key === "fn" && Object.hasOwn(step, "run")) {

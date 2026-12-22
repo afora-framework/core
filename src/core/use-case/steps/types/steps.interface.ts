@@ -101,6 +101,28 @@ export type StepEnsureKind =
 	| StepCompareKind;
 
 /**
+ * What the errors of a step become, by the name of the exception: each a
+ * class made by `exceptionOf`, listed in `errors`, whose message needs no
+ * `details`. The original is its `cause`.
+ *
+ * @experimental
+ */
+export type StepCatch = Readonly<Record<string, AnyExceptionClass>>;
+
+/**
+ * When a step that failed runs again: up to `times` more (1 to 10), `delay`
+ * milliseconds apart (0 to 10,000; none by default), for the exceptions named
+ * in `when` only.
+ *
+ * @experimental
+ */
+export interface StepRetry {
+	readonly times: number;
+	readonly delay?: number;
+	readonly when: readonly string[];
+}
+
+/**
  * One step of `useCaseOf({ steps })`: plain data, the same in TypeScript and
  * in JSON but for the classes of `build` and `ensure.error` and the function
  * of `run`. TypeScript checks the names of dependencies and actions; the
@@ -116,6 +138,8 @@ export type UseCaseStep<
 			readonly find: StepFindTarget<Dependencies>;
 			readonly args?: StepArgs;
 			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
@@ -172,18 +196,24 @@ export type UseCaseStep<
 			readonly create: StepRepositoryWith<Dependencies, "create">;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
 			readonly update: StepRepositoryWith<Dependencies, "update">;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
 			readonly delete: StepRepositoryWith<Dependencies, "delete">;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
@@ -191,12 +221,16 @@ export type UseCaseStep<
 			readonly restore: StepRepositoryWith<Dependencies, "restore">;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
 			readonly call: UseCaseKeys<Dependencies>;
 			readonly input: StepValue;
 			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
@@ -224,6 +258,8 @@ export type UseCaseStep<
 			 */
 			readonly params?: AnyBlueprint;
 			readonly as?: string;
+			readonly catch?: StepCatch;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| { readonly return: StepValue; readonly when?: StepExpression }
@@ -264,12 +300,19 @@ export type UseCaseStep<
 /** A core exception or one registered in the application, by name. */
 export type StepErrorDescription = string | { readonly core: string };
 
+/** The `catch` of a step as `describe()` gives it: the exceptions by name. */
+type StepCatchDescription = Readonly<
+	Record<string, StepErrorDescription>
+>;
+
 /** A `UseCaseStep` as `describe()` gives it: classes by name, functions as `opaque`. */
 export type UseCaseStepDescription =
 	| {
 			readonly find: string;
 			readonly args?: StepArgs;
 			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
@@ -313,30 +356,40 @@ export type UseCaseStepDescription =
 			readonly create: string;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
 			readonly update: string;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
 			readonly delete: string;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
 			readonly restore: string;
 			readonly value: StepValue;
 			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
 			readonly call: string;
 			readonly input: StepValue;
 			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| {
@@ -354,6 +407,8 @@ export type UseCaseStepDescription =
 			readonly args?: StepArgs;
 			readonly params?: FieldsDescription;
 			readonly as?: string;
+			readonly catch?: StepCatchDescription;
+			readonly retry?: StepRetry;
 			readonly when?: StepExpression;
 	  }
 	| { readonly return: StepValue; readonly when?: StepExpression }
