@@ -116,6 +116,17 @@ export {
 	IdempotencyKeyReused,
 	InvalidIdempotencyKey,
 } from "./core/output/exceptions";
+// promote when: the use cases of a team are promoted, once a second application
+// has run on them (#643).
+export { InvalidTeamDeclaration, TeamNeedsOwner } from "./core/team/exceptions";
+// promote when: with `TeamNeedsOwner`, once the invitations take the same team.
+export { teamOf } from "./core/team/team";
+// promote when: with `teamOf`, the types it takes and gives.
+export type {
+	Team,
+	TeamRoles,
+	TeamSettings,
+} from "./core/team/types/team.interface";
 // promote when: with `emailLinkSend`, what its job fails with.
 export { EmailLinkNotSent } from "./core/use-case/exceptions";
 // promote when: a package (codegen, mcp) reads the origin of a use case class

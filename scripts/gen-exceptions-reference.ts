@@ -196,6 +196,9 @@ const HANDLING: Record<string, string> = {
 		"An output answers 409. Pass your own error in the use case's options to name it in your domain.",
 	EmailLinkNotSent:
 		"The job tries again until the link would have expired. `details.failure` has the name and the code of the error of the mail service, and not its message, which may quote the email.",
+	InvalidTeamDeclaration: `${DECLARATION} The message says which setting, and what it needs.`,
+	TeamNeedsOwner:
+		"An output answers 409. Give the role that owns to another member with `teamRole`, then repeat the call.",
 	UseCaseEntityNotFound:
 		"An output answers 404. Pass your own error in the use case's options to name it in your domain.",
 	UseCaseInvalidCredentials:

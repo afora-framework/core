@@ -1,4 +1,5 @@
 import { describe, expect, it, test } from "bun:test";
+import { teamOf } from "../core/team/team";
 import {
 	type AnyRepository,
 	type AnyUseCasePlugin,
@@ -114,6 +115,40 @@ const plains = () =>
 		provider: inMemoryProvider(),
 	}) as unknown as AnyRepository;
 
+class Space extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
+class SpaceMember extends entityOf(
+	blueprintOf(() => ({})),
+	{ versioned: true, plugins: (ctx) => [ctx.teamMember] },
+) {}
+const Spaces = repositoryOf({
+	entity: Space,
+	actions: ["create", "findById"],
+	provider: inMemoryProvider(),
+});
+const spaces = () => Spaces as unknown as AnyRepository;
+/** The options of the use cases of a team: the team, and who calls. */
+const inTeam = {
+	team: teamOf({
+		name: "SpaceTeam",
+		teams: Spaces,
+		members: repositoryOf({
+			entity: SpaceMember,
+			actions: ["findMany", "count", "create", "update", "delete"],
+			provider: inMemoryProvider(),
+		}),
+		accounts: repositoryOf({
+			entity: Reader,
+			actions: ["findById"],
+			provider: inMemoryProvider(),
+		}),
+		context: "spaceId",
+		roles: { boss: ["members:manage"] },
+		owner: "boss",
+		manage: "members:manage",
+	}),
+	access: { context: { userId: "subject" } },
+};
+
 /** What each plugin of `StdUseCases` is run on. */
 const settings: Record<
 	string,
@@ -160,6 +195,18 @@ const settings: Record<
 		missing: plains,
 	},
 	apiKeyRevoke: { target: keys, missing: plains },
+	teamCreate: { target: spaces, options: [inTeam] },
+	teamRole: { target: spaces, options: [inTeam] },
+	teamRemove: { target: spaces, options: [inTeam] },
+};
+
+/** A use case of a team is made for the one repository its team names. */
+const forOneRepository: ContractRunner = {
+	...runner,
+	it: (name, body) => {
+		if (!name.startsWith("make gives one class per repository"))
+			runner.it(name, body as () => void);
+	},
 };
 
 /**
@@ -184,7 +231,11 @@ describe("useCasePluginContract: every plugin of StdUseCases passes (#323)", () 
 		const given = settings[plugin.name];
 		if (!given) continue;
 		useCasePluginContract(
-			plugin.name === "emailLinkStart" ? withoutRegistration : runner,
+			plugin.name === "emailLinkStart"
+				? withoutRegistration
+				: plugin.name.startsWith("team")
+					? forOneRepository
+					: runner,
 			plugin,
 			given,
 		);

@@ -28,7 +28,7 @@ function exportsWithComments(): { line: string; comment: string[] }[] {
 describe("@afora/core/experimental", () => {
 	test("every export has a promote when: comment right above it (#305)", () => {
 		const exports = exportsWithComments();
-		expect(exports.length).toBe(39);
+		expect(exports.length).toBe(42);
 		const missing = exports
 			.filter(
 				({ comment }) =>
@@ -92,6 +92,8 @@ describe("@afora/core/experimental", () => {
 			"IdempotencyKeyReused",
 			"InvalidDeliveryRequest",
 			"InvalidIdempotencyKey",
+			"InvalidTeamDeclaration",
+			"TeamNeedsOwner",
 			"TracedDelivery",
 			"apiKeysOf",
 			"checkedUseCase",
@@ -108,6 +110,7 @@ describe("@afora/core/experimental", () => {
 			"scheduleProblemOf",
 			"sliceOf",
 			"sliceValue",
+			"teamOf",
 			"tracedDeliveriesOf",
 			"useCaseOriginOf",
 			"useCaseTargetOf",

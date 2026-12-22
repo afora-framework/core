@@ -1,0 +1,49 @@
+import type { AnyRepository } from "../../repository/types/repository.interface";
+import type { Kind } from "../../symbols/kind";
+
+/** The roles of a team: the scopes each one holds, by the name the application gives it. */
+export type TeamRoles = Readonly<Record<string, readonly string[]>>;
+
+/** What `teamOf` takes. */
+export interface TeamSettings<
+	Teams extends AnyRepository = AnyRepository,
+	Members extends AnyRepository = AnyRepository,
+	Accounts extends AnyRepository = AnyRepository,
+	Roles extends TeamRoles = TeamRoles,
+	Context extends string = string,
+> {
+	readonly name: string;
+	/** The repository of the tenant, whose row each change of a team holds: with `findById`. */
+	readonly teams: Teams;
+	/**
+	 * The repository of an entity with the `teamMember` record plugin,
+	 * `versioned: true`, with `findMany`, `count`, `create`, `update` and
+	 * `delete`, and no `scope`: the use cases name the team themselves.
+	 */
+	readonly members: Members;
+	/** The repository of who signs in, with `findById` and no `scope`. */
+	readonly accounts: Accounts;
+	/** The context key that says the team of a call, as the `scope` of a repository names it. */
+	readonly context: Context;
+	/** The scopes of each role. The one of `owner` lists `manage` and every scope of the others. */
+	readonly roles: Roles;
+	/** The role that owns: a team always has a member with it, and only they change another. */
+	readonly owner: keyof Roles & string;
+	/** The scope a member needs to change the role of others or remove them. */
+	readonly manage: string;
+}
+
+/** A team declared by `teamOf`: its repositories, its roles and who owns. */
+export interface Team<
+	Teams extends AnyRepository = AnyRepository,
+	Members extends AnyRepository = AnyRepository,
+	Accounts extends AnyRepository = AnyRepository,
+	Roles extends TeamRoles = TeamRoles,
+	Context extends string = string,
+> extends Readonly<TeamSettings<Teams, Members, Accounts, Roles, Context>> {
+	readonly [Kind]: "team";
+}
+
+/** Any team. */
+// biome-ignore lint/suspicious/noExplicitAny: a team of any repositories and roles
+export type AnyTeam = Team<any, any, any, any, any>;

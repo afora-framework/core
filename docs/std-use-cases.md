@@ -150,8 +150,13 @@ useCases: (ctx) => ({
 | `emailLinkStart`       | `findByEmail`                                                  |                   | `{ email }`                                                                                 | `{ browser }`, sent as a cookie   |
 | `emailLinkSend`        | `findByEmail`; `links` too                                     |                   | the input of its job                                                                        | `{ done }`                        |
 | `emailLinkFinish`      | `findByEmail`; `create` too with `create`; `links` too         |                   | `{ token }`, and the cookie                                                                 | `{ <as>: entity }` and its tokens |
+| `teamCreate`           | `create`, `findById`                                           |                   | as `create`                                                                                 | `{ <as>: entity }`                |
+| `teamRole`             | `findById`                                                     |                   | `{ memberId, role }`                                                                        | `{ <as>: member }`                |
+| `teamRemove`           | `findById`                                                     |                   | `{ memberId }`                                                                              | `{ <as>: member }`, removed       |
 | `apiKeyCreate`         | `create`                                                       | `apiKey`          | as `create`, `scopes` and `expiresAt?`                       | `{ <as>: entity, key }`           |
 | `apiKeyRevoke`         | `findById`, `update`                                           | `apiKey`          | `{ id }`                                                     | `{ <as>: entity }`                |
+
+The three of a team are experimental, and need the option `team`: see [Teams](teams.md).
 
 The two of the API keys are experimental, take no hooks, and have options of their own, in [API keys](auth.md#api-keys): `scopes`, `prefix` and `maxLife`.
 

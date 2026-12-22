@@ -73,6 +73,12 @@
 - `UseCaseLimitReached` is a new export of `@afora/core`, so a declaration of an `afora.json` or of a contract can no longer have that name (#272).
 - `ctx.<property>(options)` now goes through the property's own `with`, so what a property takes beyond the common options applies there too: `ctx.url({ protocols })` was ignored before. In TypeScript, write `ctx.url.with({ hosts: "public" })`, since the type of the call does not list the options of `Url` (#275).
 
+### Teams
+
+- **`teamOf` declares who is in a tenant, and with which role,** experimental: the repositories, the scopes of each role, the one that owns and the scope that manages. `teamCreate` makes a tenant and its first owner, `teamRole` gives a member another role, and `teamRemove` removes one or lets the caller leave. See [Teams](docs/teams.md) (#643).
+- A team always has an owner (`TeamNeedsOwner`, a 409), also when two leave at once, and nobody gives, changes or takes a role with a scope they lack. The role of the caller is read from the store in each call, while the row of the tenant is held, so the command needs `transaction: true` and a provider with `capabilities.locks`.
+- The record plugin `teamMember` gives an entity the keys of a member.
+
 ### API keys
 
 - **`apiKeyCreate` and `apiKeyRevoke`** are standard use cases, experimental, over an entity with the record plugin `apiKey`. The first answers `{ item, key }` once and stores a digest: a caller gives a key only scopes they hold, in the tenant of the call when the repository has a `scope`. `prefix`, `scopes` and `maxLife` are its options. See [API keys](docs/auth.md#api-keys) (#642).
@@ -88,6 +94,7 @@
 
 ### Fixed
 
+- `@afora/drizzle`: a repository with a `scope` over a key of any id, such as the `ownerId` of `ownable`, found no row of its tenant, since that key is stored as JSON. It now reads and writes them (#643).
 - A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).
 - Under `strictSteps`, `{ and: [{ exists: "$found" }, { eq: [...] }] }` says that `$found` is there, as an `and` of only `exists` did. So do `ensure: "exists"` for a path (`"$input.nick"`), an `exists` of an item of a list (`"$found.0"`) and a `cases` whose `absent` returns, for the steps after (#295).
 

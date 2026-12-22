@@ -101,6 +101,7 @@ One page per concept, the spec of its behavior. Reading them in this order works
 | [Outputs](outputs.md)                                | Stages, the `select` and `openapi` ones, `statusOf` and `problemOf`, catalogs of stages.                   |
 | [HTTP providers](providers.md)                       | Hono, Fastify, Express, Elysia: the same options and hooks, one behavior; writing a provider.              |
 | [Access](auth.md)                                    | `access` and `@Access`: scopes, owner, context from the caller; `Unauthenticated` and `Forbidden`.         |
+| [Teams](teams.md) | The people of a tenant, experimental: `teamOf`, roles and their scopes, and the use cases that keep an owner. |
 | [Applications](applications.md)                      | The manifest of declarations, composition, bound providers, `describe()`.                                  |
 | [Environments](environments.md)                      | Validated environment variables.                                                                           |
 | [Exceptions](exceptions.md)                          | Layers, `trace`, `guard`.                                                                                  |
