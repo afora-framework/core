@@ -101,7 +101,15 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const KEYS = ["on", "run", "input", "context", "queue"];
 const DEFAULT_QUEUE = "default";
 /** The steps that raise no event: a `call` is read in the use case it calls. */
-const READING_STEPS = ["find", "ensure", "return", "call", "enqueue", "cases"];
+const READING_STEPS = [
+	"find",
+	"ensure",
+	"return",
+	"call",
+	"enqueue",
+	"cases",
+	"each",
+];
 /** The actions of a repository that write: one with none of them raises no event. */
 const WRITING_ACTIONS = ["create", "update", "delete", "restore", "increment"];
 /** The steps that cannot stop a use case by a rule of its own. */
@@ -533,7 +541,7 @@ function subscriptionOf(
  * The events, as `on` writes them without the entity, that every call of
  * `UseCase` raises, by entity: of one made of steps, with no step that could
  * stop it by a rule (`ensure`, `run`, `invoke`, `call`) or that runs only in
- * some calls (`when`, `cases`). None for any other.
+ * some calls (`when`, `cases`, `each`). None for any other.
  */
 function certainEventsOf(
 	UseCase: AnyUseCaseClass,

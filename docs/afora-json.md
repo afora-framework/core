@@ -766,14 +766,34 @@ The operators and what they give are in [Expressions](use-cases.md#expressions).
 A step can also have a condition, and a list can be chosen by a value (experimental): `when` skips the step unless its expression is `true`, a `return` with `when` ends the use case early, and `cases` runs one of its lists:
 
 ```json
-{ "when": { "eq": ["$post.status", "published"] }, "return": { "post": "$post" } },
-{
-	"cases": "$input.title",
-	"present": [{ "change": "$post", "key": "title", "value": "$input.title" }]
-}
+[
+	{ "when": { "eq": ["$post.status", "published"] }, "return": { "post": "$post" } },
+	{
+		"cases": "$input.title",
+		"present": [{ "change": "$post", "key": "title", "value": "$input.title" }]
+	}
+]
 ```
 
 `cases` takes `present` and `absent`, or `of` with a list per value and an optional `default`. What each does, and which names are in scope after it, is in [Conditions and cases](use-cases.md#conditions-and-cases). An issue inside a list is at its place (`useCases.Edit.implementation.steps.2.of.draft.0.value`).
+
+`each` (experimental) runs steps once per item of a list, in order:
+
+```json
+{
+	"each": "$others",
+	"item": "other",
+	"steps": [
+		{ "change": "$other", "key": "isCurrent", "value": false },
+		{ "update": "versions", "value": "$other", "as": "saved" }
+	],
+	"collect": "$saved",
+	"limit": 100,
+	"as": "unset"
+}
+```
+
+`collect` with `as`, and `limit`, are optional ([A step per item](use-cases.md#a-step-per-item)).
 
 `check`, `generate` and the MCP tools warn when a guard has no transaction: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`, expressions, `when` and `cases` with `of` included) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. A `call` is followed into a use case of steps or a standard one; code and a `run` function are not read. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
 
@@ -862,7 +882,7 @@ A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transact
 
 ## When steps are not enough
 
-Steps are a sequence, with [conditions and cases](use-cases.md#conditions-and-cases) and no loops (see [what steps have, and when to write code](use-cases.md#what-steps-have-and-when-to-write-code)). When a rule needs more, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change.
+Steps are a sequence, with [conditions and cases](use-cases.md#conditions-and-cases) and [a step per item](use-cases.md#a-step-per-item) of a list (see [what steps have, and when to write code](use-cases.md#what-steps-have-and-when-to-write-code)). When a rule needs more, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change.
 
 `Reserve` takes stock away from an item, and fits in steps:
 

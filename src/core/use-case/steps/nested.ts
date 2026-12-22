@@ -9,6 +9,9 @@ type ListPath = readonly string[];
 export function listsOf(
 	step: Step,
 ): readonly (readonly [path: ListPath, steps: readonly Step[]])[] {
+	if (Object.hasOwn(step, "each")) {
+		return [[["steps"], step.steps as readonly Step[]]];
+	}
 	if (!Object.hasOwn(step, "cases")) return [];
 	const lists: [ListPath, readonly Step[]][] = [];
 	for (const [field, held] of Object.entries(step)) {

@@ -1,4 +1,6 @@
-import { runStep, type Step, type StepFrame } from "./actions";
+import { ExceptionLayers } from "../../exception/enums/exception-layers";
+import { guard } from "../../exception/guard";
+import { invalidStepOf, runStep, type Step, type StepFrame } from "./actions";
 import { evaluateExpression } from "./expression";
 import { isPlain } from "./references";
 import type { StepExpression } from "./types/expression.interface";
@@ -73,7 +75,8 @@ function caseOf(
  * `@esteira/core` for the engine). It gives what the step gave, binds its
  * `as`, and records the `return` that ends the use case, after which no step
  * of the call runs, in this list or in the ones around it. A step whose `when`
- * does not hold binds `undefined`; one with lists runs the one it chooses.
+ * does not hold binds `undefined`; one with lists runs the one it chooses, or
+ * runs it once per item, and then each run of a nested step passes here too.
  *
  * What belongs to a step as a whole goes here, around `runStep`, and not in
  * what walks the list: a span per step (outermost, so that it sees a step
@@ -103,9 +106,55 @@ export async function enterStep(
 		if (path && steps) await runSteps(steps, call, [...position, ...path]);
 		return NOTHING;
 	}
-	const output = await runStep(step, position, call.frame);
+	const output = Object.hasOwn(step, "each")
+		? await runEach(step, position, call)
+		: await runStep(step, position, call.frame);
 	if (typeof step.as === "string") call.names.set(step.as, output);
 	return output;
+}
+
+/**
+ * Runs the steps of an `each` once per item, one at a time and in order, over
+ * the items the list has when it starts, and gives what `collect` found in
+ * each run, without the `undefined` ones. A `return` in it ends the use case,
+ * and an error the runs after it: what the items before did stays done, unless
+ * a transaction undoes it. The error keeps its class and its details, with a
+ * frame in its trace that has the step and the item.
+ */
+async function runEach(
+	step: Step,
+	position: StepPosition,
+	call: StepsCall,
+): Promise<StepOutput> {
+	const { value, useCaseName } = call.frame;
+	const list = value(step.each);
+	const invalid = invalidStepOf(useCaseName, position);
+	if (!Array.isArray(list)) invalid("each must reference a list.");
+	const items = [...(list as unknown[])];
+	const limit = step.limit as number | undefined;
+	if (limit !== undefined && items.length > limit) {
+		invalid(
+			`each has ${items.length} items, and its limit is ${limit}.`,
+			"limit_exceeded",
+		);
+	}
+	const collected: unknown[] = [];
+	for (const [index, item] of items.entries()) {
+		// An iteration binds every name it reads before reading it, so none is left from the one before.
+		call.names.set(step.item as string, { result: item });
+		await guard(
+			{
+				layer: ExceptionLayers.UseCase,
+				source: `${useCaseName} (step ${position.join("/")}, item ${index})`,
+			},
+			() =>
+				runSteps(step.steps as readonly Step[], call, [...position, "steps"]),
+		);
+		if (call.returned) return NOTHING;
+		const found = step.collect === undefined ? undefined : value(step.collect);
+		if (found !== undefined) collected.push(found);
+	}
+	return { result: collected };
 }
 
 /**

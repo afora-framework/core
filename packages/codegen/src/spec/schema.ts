@@ -1129,6 +1129,27 @@ const stepDefinition = Type.Union(
 		),
 		Type.Object(
 			{
+				each: Type.String({
+					pattern: "^\\$",
+					description:
+						"A $reference to a list: `steps` run once per item, in order.",
+				}),
+				item: Type.String(),
+				steps: Type.Array(StepRef, { minItems: 1 }),
+				collect: Type.Optional(
+					Type.String({
+						pattern: "^\\$",
+						description: "What each run gives to the list of `as`.",
+					}),
+				),
+				limit: Type.Optional(Type.Integer({ minimum: 1 })),
+				as: StepAs,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
 				cases: Type.String({
 					pattern: "^\\$",
 					description:
@@ -1157,7 +1178,7 @@ const stepDefinition = Type.Union(
 	],
 	{
 		description:
-			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses.",
+			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item.",
 	},
 );
 

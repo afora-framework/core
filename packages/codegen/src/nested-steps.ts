@@ -7,6 +7,9 @@ type Path = readonly (string | number)[];
 export function listsOf(
 	step: Json,
 ): (readonly [path: readonly string[], steps: readonly unknown[]])[] {
+	if (Object.hasOwn(step, "each")) {
+		return Array.isArray(step.steps) ? [[["steps"], step.steps]] : [];
+	}
 	if (!Object.hasOwn(step, "cases")) return [];
 	const lists: [readonly string[], unknown][] = Object.entries(step).flatMap(
 		([field, held]): [readonly string[], unknown][] =>

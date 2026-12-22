@@ -3682,7 +3682,9 @@ documentation of the operation (`description`, `tags`, `deprecated`,
 One step of `useCaseOf({ steps })`: plain data, the same in TypeScript and
 in JSON but for the classes of `build` and `ensure.error` and the function
 of `run`. TypeScript checks the names of dependencies and actions; the
-values are checked by the blueprints at execution.
+values are checked by the blueprints at execution. With `when`
+(experimental), a step runs only if the expression is `true`; else its `as`
+is `undefined`.
 
 ### UseCaseStepDescription
 

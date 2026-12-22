@@ -53,6 +53,10 @@ const STEP_SHAPES = {
 		required: ["cases"],
 		optional: ["of", "default", "present", "absent"],
 	},
+	each: {
+		required: ["each", "item", "steps"],
+		optional: ["collect", "limit", "as"],
+	},
 	return: { required: ["return"], optional: [] },
 } as const;
 
@@ -62,7 +66,7 @@ const ENSURE_EXPRESSION = {
 	optional: ["details"],
 } as const;
 
-/** How long the path of a step with lists may be, from the steps: `cases` nest at most about eight deep, as in the core. */
+/** How long the path of a step with lists may be, from the steps: `cases` and `each` nest at most about eight deep, as in the core. */
 const MAX_NESTING = 24;
 
 type StepKind = keyof typeof STEP_SHAPES;
@@ -1478,7 +1482,11 @@ function checkList(
 				issue: (code, message, path) => fail(code, message, [field, ...path]),
 			});
 
-		const checkReference = (text: string, key: string | Path): void => {
+		const checkReference = (
+			text: string,
+			key: string | Path,
+			names: ReadonlyMap<string, unknown> = bound,
+		): void => {
 			const reference = parseReference(text);
 			if (!reference) {
 				fail("invalid_reference", `"${text}" is not a valid reference.`, key);
@@ -1530,7 +1538,7 @@ function checkList(
 				return;
 			}
 			// The delivery the call runs for, unless an earlier step binds the name.
-			if (root === "delivery" && !bound.has(root)) {
+			if (root === "delivery" && !names.has(root)) {
 				if (path.length !== 1 || (first !== "id" && first !== "attempt")) {
 					fail(
 						"unknown_key",
@@ -1544,13 +1552,13 @@ function checkList(
 				fail("invalid_reference", `"${root}" is reserved.`, key);
 				return;
 			}
-			if (!bound.has(root)) {
+			if (!names.has(root)) {
 				fail(
 					"unbound_reference",
 					`"${text}" uses "${root}", which no earlier step binds.`,
 					key,
 					referenceMeant(text, "$", root, [
-						...bound.keys(),
+						...names.keys(),
 						"input",
 						...(ctx.hasContext ? ["context"] : []),
 						"env",
@@ -1587,12 +1595,16 @@ function checkList(
 			}
 			checkValue(args, "args");
 		};
-		const checkTarget = (target: unknown, key: string): void => {
+		const checkTarget = (
+			target: unknown,
+			key: string,
+			names: ReadonlyMap<string, unknown> = bound,
+		): void => {
 			if (typeof target !== "string" || !target.startsWith("$")) {
 				fail("invalid_reference", `${key} must be a reference.`, key);
 				return;
 			}
-			checkReference(target, key);
+			checkReference(target, key, names);
 		};
 		const repository = (key: unknown, action: string, field: string): void => {
 			const dependency =
@@ -1656,7 +1668,7 @@ function checkList(
 				return undefined;
 			}
 			if (depth + 1 > MAX_NESTING) {
-				fail("invalid_step", "The lists of cases are nested too deep.");
+				fail("invalid_step", "The lists of steps are nested too deep.");
 				return undefined;
 			}
 			const named: [Path, unknown][] = [
@@ -1694,6 +1706,50 @@ function checkList(
 				bound.set(name, { record: same ? record : undefined });
 			}
 			return malformed ? undefined : ends.length === 0;
+		};
+
+		/** Checks the steps of an `each`, in a scope of their own with the item. */
+		const checkEach = (step: Readonly<Record<string, unknown>>): void => {
+			const { item, collect, limit } = step;
+			if (
+				!isStepName(item) ||
+				RESERVED_NAMES.includes(item) ||
+				item === "delivery" ||
+				bound.has(item) ||
+				item === step.as
+			) {
+				fail(
+					"invalid_step_name",
+					`"${String(item)}" must be an identifier, not reserved, bound once.`,
+					"item",
+				);
+			}
+			if (
+				limit !== undefined &&
+				!(Number.isSafeInteger(limit) && (limit as number) > 0)
+			) {
+				fail("invalid_step", "each.limit must be a positive integer.", "limit");
+			}
+			if ((collect === undefined) !== (step.as === undefined)) {
+				fail(
+					"invalid_step",
+					'each takes "collect" and "as" together: what each run gives, and the name of the list of them.',
+				);
+			}
+			if (!Array.isArray(step.steps) || step.steps.length === 0) {
+				fail("invalid_step", "each.steps must be a list of steps.", "steps");
+				return;
+			}
+			if (depth + 1 > MAX_NESTING) {
+				fail("invalid_step", "The lists of steps are nested too deep.");
+				return;
+			}
+			const names: BoundNames = new Map(bound);
+			if (typeof item === "string") names.set(item, { record: undefined });
+			const path = [...here, "steps"];
+			checkList(step.steps, path, names, runs, depth + 2, ctx);
+			// Read where the steps end, not where they start.
+			if (collect !== undefined) checkTarget(collect, "collect", names);
 		};
 
 		if (!isObject(step)) {
@@ -1751,7 +1807,11 @@ function checkList(
 		if (step.when !== undefined) checkCondition(step.when, "when");
 		const as = step.as;
 		if (as === "delivery" && depth > 0) {
-			fail("invalid_step_name", '"delivery" cannot be bound in a case.', "as");
+			fail(
+				"invalid_step_name",
+				'"delivery" cannot be bound in a nested list.',
+				"as",
+			);
 		}
 		if (as !== undefined) {
 			if (!isStepName(as) || RESERVED_NAMES.includes(as) || bound.has(as)) {
@@ -2008,6 +2068,11 @@ function checkList(
 						"return must be the last step, exactly once, unless it has a when.",
 					);
 				}
+				break;
+			}
+			case "each": {
+				checkTarget(step.each, "each");
+				checkEach(step);
 				break;
 			}
 			case "cases": {
