@@ -20,6 +20,13 @@
 - `@afora/codegen` reads a spec as a graph: `specGraphOf(spec)` gives each declaration, job, queue, schedule, subscription, service and provider with what it refers to, and `sliceOf(graph, "BuyTicket", { depth })` one of them with what it needs. `BuyTicket` of `examples/agent-built` and what it refers to are 335 tokens, where the spec is 1,098 (#475).
 - `afora_catalog` takes `about`: one entry and the cards that use it, in place of a section (#475).
 
+### Steps that decide
+
+All of it is experimental.
+
+- `ensure` takes an expression in place of a kind: `{ ensure: { and: [{ eq: ["$entry.status", "published"] }, { not: "$canPublish" }] }, error }` (#358). An expression is a JSON tree with the operators `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `and`, `or`, `not`, `exists` and `coalesce`. It never throws over data, a missing path is `undefined`, and its depth and size are bounded. An invalid one, or a reference to what is not in scope, is refused at declaration with a JSON Pointer in `details.pointer`. `strictSteps` types the operands. In `afora.json` it is validated, generated and extracted back, with the new issue code `invalid_expression`. The types are `StepExpression`, `StepExpressionOperator` and `StepOperand`, in `@afora/core/experimental`. The values of the other steps take no expression. See [Expressions](docs/use-cases.md#expressions).
+- The meaning of each operator is written as test vectors in JSON, in `tests/conformance/expressions/` (#358). See [Conformance](docs/conformance.md#expressions-of-steps).
+
 ### Specs
 
 - A standard `refresh` whose `token` has no `refresh` is refused when the spec is validated, with `invalid_generic_option` at `useCases.<Name>.options.token`. Before, only the type check of the generated code told it. A `login` whose `token` has no `refresh`, beside a `refresh` of the same entity, gets the new warning `login_without_refresh_token` (#553).
