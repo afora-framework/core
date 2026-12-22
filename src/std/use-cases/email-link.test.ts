@@ -9,6 +9,7 @@ import {
 	entityOf,
 	exceptionOf,
 	inMemoryProvider,
+	memoryTracer,
 	outputOf,
 	repositoryOf,
 	StdUseCases,
@@ -98,6 +99,7 @@ function build(
 	const clock = manualClock("2027-01-01T09:00:00Z");
 	const outbox: Message[] = [];
 	const logs: unknown[] = [];
+	const tracer = memoryTracer();
 	const Readers = repositoryOf({
 		entity: Reader,
 		actions: ["findById", "findByEmail", "create", "count"],
@@ -176,6 +178,7 @@ function build(
 		jobs: { sendLink: { run: Send } },
 		runtime: { clock },
 		log: { level: "debug", providers: [{ write }] },
+		trace: tracer,
 	});
 	const Api = App.outputs.Api;
 	const table = compileRoutes(
@@ -226,7 +229,18 @@ function build(
 				),
 			)
 		).flat();
-	return { App, Api, table, call, ask, clock, outbox, logs, deliveries };
+	return {
+		App,
+		Api,
+		table,
+		call,
+		ask,
+		clock,
+		outbox,
+		logs,
+		deliveries,
+		tracer,
+	};
 }
 
 /** A provider whose next `update` waits for `first`, as when another process writes in between. */
@@ -438,6 +452,39 @@ describe("emailLink: where the token is not", () => {
 		for (const secret of [link.token, browser]) {
 			expect(JSON.stringify(raw)).not.toContain(secret);
 			expect(Bun.inspect(logs, { depth: 12 })).not.toContain(secret);
+		}
+	});
+
+	test("no span of the three use cases holds the token, the cookie nor the email (#560)", async () => {
+		const built = build();
+		const link = await built.ask("ana@x.dev");
+		const cookie = link.cookie.split("=")[1] as string;
+		const enter = () =>
+			built.call("/enter", { token: link.token }, link.cookie);
+		expect((await enter()).status).toBe(200);
+		expect((await enter()).status).toBe(401);
+		// A mail service that quotes the message in what it throws.
+		const failing = build({
+			fail: () => new Error(failing.outbox.at(-1)?.text),
+		});
+		const lost = await failing.ask("ana@x.dev");
+
+		const spans = [...built.tracer.spans, ...failing.tracer.spans];
+		const names = spans.map(({ name }) => name).join("\n");
+		for (const name of ["useLink", "sendLink", "newBrowser", "mail"]) {
+			expect(names).toContain(name);
+		}
+		expect(spans.some(({ status }) => status === "error")).toBe(true);
+		const text = Bun.inspect(spans, { depth: 20 });
+		for (const secret of [
+			link.token,
+			cookie,
+			lost.token,
+			lost.cookie.split("=")[1] as string,
+			"ana@x.dev",
+		]) {
+			expect(secret.length).toBeGreaterThan(8);
+			expect(text).not.toContain(secret);
 		}
 	});
 

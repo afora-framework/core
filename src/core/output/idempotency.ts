@@ -14,13 +14,19 @@ import { MAX_VALUE_DEPTH, TOO_DEEP_MESSAGE } from "../parse/depth";
 import { RepositoryUniqueViolation } from "../repository/exceptions";
 import { runtimeOfRepository } from "../repository/state";
 import { withApplicationRuntime } from "../runtime-scope";
+import type { ITraceSpan } from "../tracing/tracing";
 import {
 	type AnyUseCaseResponse,
 	respondedWith,
 	responseJsonOf,
 	servedValueOf,
 } from "../use-case/response";
-import { type CallOrigin, OriginKey, SettleKey } from "../use-case/scope";
+import {
+	CallerSpanKey,
+	type CallOrigin,
+	OriginKey,
+	SettleKey,
+} from "../use-case/scope";
 import { withStatus } from "../use-case/status";
 import { invalidUseCaseValue } from "../use-case/use-case";
 import {
@@ -169,6 +175,7 @@ export type KeyedRunOptions =
 			readonly context?: unknown;
 			readonly idempotencyKey?: string;
 			readonly [OriginKey]?: CallOrigin;
+			readonly [CallerSpanKey]?: ITraceSpan;
 	  }
 	| undefined;
 

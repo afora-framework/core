@@ -1,9 +1,21 @@
 import { isCommand } from "../command/command";
 import type { AnyCommand } from "../command/types/command.interface";
+import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Kind } from "../symbols/kind";
+import {
+	type ITracer,
+	type ITraceSpan,
+	resolveTracer,
+	traced,
+} from "../tracing/tracing";
 import { isVersionedUseCase, useCaseOriginOf } from "../use-case/plugin";
 import { respondedWith } from "../use-case/response";
-import { type CheckedTenant, OriginKey, StatusKey } from "../use-case/scope";
+import {
+	CallerSpanKey,
+	type CheckedTenant,
+	OriginKey,
+	StatusKey,
+} from "../use-case/scope";
 import { withStatus } from "../use-case/status";
 import { scopeContextKeysOf } from "../use-case/tenant";
 import type { AnyUseCaseClass } from "../use-case/use-case";
@@ -144,8 +156,60 @@ function withOrigin(
 	};
 }
 
-/** The operations of one command, in declaration order. */
-function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
+/** `run` with the span the command is a child of, when there is one. */
+function withSpanOf(
+	run: KeyedRunOptions,
+	span: ITraceSpan | undefined,
+): KeyedRunOptions {
+	return span === undefined ? run : { ...run, [CallerSpanKey]: span };
+}
+
+/** The options of a call as an output that traces it gives them. */
+type TracedCallOptions = OperationCallOptions & {
+	readonly [CallerSpanKey]?: ITraceSpan;
+};
+
+/**
+ * `invoke` in the span of its output, the parent of the span of the command:
+ * the one `compileRoutes` started for the request, else one of its own.
+ */
+function tracedInvoke(
+	output: string,
+	id: string,
+	operation: string,
+	UseCase: AnyUseCaseClass,
+	invoke: (
+		input: unknown,
+		options: OperationCallOptions | undefined,
+		span: ITraceSpan | undefined,
+	) => Promise<unknown>,
+): OperationDescriptor["invoke"] {
+	return (input, options?: TracedCallOptions) => {
+		const given = options?.[CallerSpanKey];
+		const tracer =
+			given === undefined ? resolveTracer(undefined, UseCase) : undefined;
+		return tracer === undefined
+			? invoke(input, options, given)
+			: traced(
+					tracer,
+					`output ${output} ${id}`,
+					{
+						"afora.output": output,
+						"afora.command": id,
+						"afora.operation": operation,
+					},
+					undefined,
+					ExceptionLayers.Output,
+					(span) => invoke(input, options, span),
+				);
+	};
+}
+
+/** The operations of one command, in declaration order, for the output named `output`. */
+function operationsOfCommand(
+	command: AnyCommand,
+	output: string,
+): OperationDescriptor[] {
 	return (command.operations as readonly string[]).map((name) => {
 		const UseCase = command.useCases[name] as AnyUseCaseClass;
 		const context = command.context ?? UseCase.context;
@@ -222,25 +286,37 @@ function operationsOfCommand(command: AnyCommand): OperationDescriptor[] {
 			...(isVersionedUseCase(UseCase) ? { versioned: true } : {}),
 			...(useCaseOriginOf(UseCase)?.postOnly ? { postOnly: true } : {}),
 			meta: Object.freeze({}),
-			invoke: guard
-				? async (input: unknown, options?: OperationCallOptions) => {
-						const call = guard(input, options);
-						return run(
-							name,
-							input,
-							withOrigin(call.options, options, call.tenant),
-						);
-					}
-				: // Only what an operation call carries reaches the command: never
-					// what a caller could add to it, such as a `replace`.
-					(input: unknown, options?: OperationCallOptions) =>
-						run(
-							name,
-							input,
-							options === undefined
-								? undefined
-								: withOrigin({ context: options.context }, options),
-						),
+			invoke: tracedInvoke(
+				output,
+				id,
+				name,
+				UseCase,
+				guard
+					? async (input, options, span) => {
+							const call = guard(input, options);
+							return run(
+								name,
+								input,
+								withSpanOf(
+									withOrigin(call.options, options, call.tenant),
+									span,
+								),
+							);
+						}
+					: // Only what an operation call carries reaches the command: never
+						// what a caller could add to it, such as a `replace`.
+						(input, options, span) =>
+							run(
+								name,
+								input,
+								withSpanOf(
+									options === undefined
+										? undefined
+										: withOrigin({ context: options.context }, options),
+									span,
+								),
+							),
+			),
 		});
 	});
 }
@@ -389,6 +465,26 @@ function requiredAccessOf(name: string, given: unknown): RequiredAccess {
 	return required ? { required: true } : undefined;
 }
 
+/** What gives the tracer of an operation, by the `output` of the context its sink gets. */
+const tracers = new WeakMap<
+	StageContext["output"],
+	(operation: OperationDescriptor) => ITracer | undefined
+>();
+
+/**
+ * The tracer of the calls of `operation` in `output`: the one of the
+ * application that bound its command, else the started application's. @internal
+ */
+export function tracerOfOperation(
+	output: StageContext["output"],
+	operation: OperationDescriptor,
+): ITracer | undefined {
+	const tracerOf = tracers.get(output);
+	return tracerOf === undefined
+		? resolveTracer(undefined, undefined)
+		: tracerOf(operation);
+}
+
 function make(
 	name: string,
 	commands: readonly AnyCommand[],
@@ -402,6 +498,12 @@ function make(
 	const context: StageContext = Object.freeze({
 		output: Object.freeze({ name, statuses }),
 		...(repositories === undefined ? {} : { repositories }),
+	});
+	tracers.set(context.output, (operation) => {
+		const command = commands.find(
+			({ commandName }) => commandName === operation.command,
+		);
+		return resolveTracer(undefined, command?.useCases[operation.name]);
 	});
 	let built: { readonly value: unknown } | undefined;
 	const output = {
@@ -486,7 +588,7 @@ export function outputOf<const Pipe extends readonly Stage[] = readonly []>(
 	];
 	const statuses = statusesOf(name, settings.statuses);
 	const stages = checkPipe(name, settings.pipe ?? []);
-	const all = flat.flatMap(operationsOfCommand);
+	const all = flat.flatMap((command) => operationsOfCommand(command, name));
 	const ids = new Set<string>();
 	for (const { id } of all) {
 		if (ids.has(id))

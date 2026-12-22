@@ -202,6 +202,7 @@ function usesOfUseCase(decl: Decl, scope: Scope): string[] {
 				.filter((kind) => Object.hasOwn(step, kind))
 				.map((kind) => `repositoryActions.${kind}`),
 			...core(step.error),
+			...Object.values(isObject(step.catch) ? step.catch : {}).flatMap(core),
 			...usesOfFields(fieldsInPlace(step.params)),
 		]),
 	];

@@ -1294,8 +1294,9 @@ A span afora started; it ends it once, with the attributes of the outcome.
 
 *interface* · tier: stable · `import type { ITracer } from "@afora/core"`
 
-What traces an application: a span per command operation, use case and
-repository call made through a use case. `@afora/otel` adapts an
+What traces an application: a span per output operation, command operation,
+use case, step of one made of steps, repository or service call made through
+a use case, and event handler. `@afora/otel` adapts an
 OpenTelemetry `Tracer` to it; `memoryTracer()` keeps the spans for tests.
 
 ### IUseCaseCatalog
@@ -6761,7 +6762,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 82 exports.
+Tier: experimental (may change in any release). 89 exports.
 
 ### CommandTransactionInfo
 
@@ -7031,6 +7032,30 @@ How `describe` gives a queue of the top level `queues`.
 
 A queue: how many of its deliveries run at once in each process.
 
+### RecentRequest
+
+*interface* · tier: experimental · `import type { RecentRequest } from "@afora/core/experimental"`
+
+A request as `recentTracer` keeps it: its first span, with the tree under it.
+
+### RecentSpan
+
+*interface* · tier: experimental · `import type { RecentSpan } from "@afora/core/experimental"`
+
+A span as `recentTracer` keeps it, with those it made.
+
+### RecentTracer
+
+*interface* · tier: experimental · `import type { RecentTracer } from "@afora/core/experimental"`
+
+A tracer that keeps the last requests in memory.
+
+### RecentTracerOptions
+
+*interface* · tier: experimental · `import type { RecentTracerOptions } from "@afora/core/experimental"`
+
+What {@link recentTracer} takes.
+
 ### RepositoryCount
 
 *interface* · tier: experimental · `import type { RepositoryCount } from "@afora/core/experimental"`
@@ -7177,6 +7202,14 @@ a token says of the entity. JSON, so it lives in an `afora.json`: the
 secret is named by its environment variable (`{ env: "JWT_SECRET" }`).
 Experimental: it may change in any release.
 
+### StepCatch
+
+*type* · tier: experimental · `import type { StepCatch } from "@afora/core/experimental"`
+
+What the errors of a step become, by the name of the exception: each a
+class made by `exceptionOf`, listed in `errors`, whose message needs no
+`details`. The original is its `cause`.
+
 ### StepExpression
 
 *type* · tier: experimental · `import type { StepExpression } from "@afora/core/experimental"`
@@ -7198,6 +7231,14 @@ The operators of a {@link StepExpression}.
 What an operator takes: a reference, a JSON literal, a list of operands or
 another expression. An object that is data goes in `{ literal: ... }`, as
 does a string that starts with `$`.
+
+### StepRetry
+
+*interface* · tier: experimental · `import type { StepRetry } from "@afora/core/experimental"`
+
+When a step that failed runs again: up to `times` more (1 to 10), `delay`
+milliseconds apart (0 to 10,000; none by default), for the exceptions named
+in `when` only.
 
 ### SubscriptionDescription
 
@@ -7297,6 +7338,27 @@ the provider of the others. After the commit each event runs its own
 handler, unless `handle: false`; one that fails stops the call with
 `CommandEventFailed`, and the deliveries stay. `execute` applies no policy,
 so it stores nothing.
+
+### recentTracer
+
+*function* · tier: experimental · `import { recentTracer } from "@afora/core/experimental"`
+
+A tracer that keeps the last requests in memory, each as a tree that
+`String(request)` prints: the way to see what a request did with nothing to
+set up. A request is what starts a trace: the call of an output, a command
+run without one, an attempt of a delivery.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { applicationOf } from "@afora/core";
+import { recentTracer } from "@afora/core/experimental";
+
+const tracer = recentTracer({ onRequest: (request) => console.error(`${request}`) });
+const App = applicationOf({ name: "blog", trace: tracer });
+```
 
 ### scheduleProblemOf
 

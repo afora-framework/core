@@ -4,12 +4,22 @@ import {
 	jwtOptionsIssue,
 	VERSION_CLAIM,
 } from "../auth/jwt";
+import { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception } from "../exception/exception";
 import { stripUndeclared } from "../parse/strip";
 import { inspectRepository } from "../repository/state";
+import {
+	endSpan,
+	failSpan,
+	type ITraceSpan,
+	refuseSpan,
+	runInSpan,
+	startSpan,
+} from "../tracing/tracing";
 import { IDEMPOTENCY_HEADER } from "../use-case/idempotent";
 import { respondedWith, responseJsonOf } from "../use-case/response";
 import { HEADER_NAME } from "../use-case/route";
+import { CallerSpanKey } from "../use-case/scope";
 import { takeStatus } from "../use-case/status";
 import type { Principal } from "../use-case/types/access.interface";
 import type { RouteCookie } from "../use-case/types/route.interface";
@@ -42,6 +52,7 @@ import {
 	requestIdHeaderOf,
 	routeOptionsIssue,
 } from "./openapi-sink";
+import { tracerOfOperation } from "./output";
 import { outputValueOf, PROBLEM_MEDIA_TYPE, problemOf } from "./problem";
 import { statusOf } from "./status";
 import type {
@@ -402,6 +413,15 @@ function tokenCheckOf(
 	};
 }
 
+/** The span of a request, and why the request failed once it did. */
+interface RequestTrace {
+	readonly span: ITraceSpan;
+	/** What was thrown. */
+	error?: { readonly thrown: unknown };
+	/** The title of the problem that answered it, when nothing was thrown. */
+	refused?: string;
+}
+
 /**
  * The routes of `operations`, compiled once, for a sink that serves HTTP on
  * any server: the sink routes each `method` and `path` to `handle` and sends
@@ -595,7 +615,18 @@ export function compileRoutes(
 			? webhooks[operation.id]
 			: undefined;
 
-		const handle = async (request: HttpRequest): Promise<HttpResult> => {
+		const respond = async (
+			request: HttpRequest,
+			tracing: RequestTrace | undefined,
+		): Promise<HttpResult> => {
+			const failed: typeof fail = (error, ...rest) => {
+				if (tracing) tracing.error = { thrown: error };
+				return fail(error, ...rest);
+			};
+			const refused: typeof problem = (body, ...rest) => {
+				if (tracing) tracing.refused = String((body as Obj).title);
+				return problem(body, ...rest);
+			};
 			try {
 				// A webhook: the signature over the bytes as sent, before
 				// anything else reads the request. Its text replaces `text()`.
@@ -606,7 +637,7 @@ export function compileRoutes(
 					).call(request);
 					const secrets = secretsOf(webhook, settings.bindings?.(request));
 					if (secrets.length === 0) {
-						return fail(
+						return failed(
 							new WebhookSecretMissing({
 								source,
 								details: { variables: [webhook.secret.env].flat() },
@@ -621,7 +652,7 @@ export function compileRoutes(
 					});
 					if (reason) {
 						// A 401, unless the output `statuses` say otherwise.
-						return fail(
+						return failed(
 							new InvalidWebhookSignature({
 								source,
 								details: { scheme: webhook.scheme, reason },
@@ -667,7 +698,7 @@ export function compileRoutes(
 					isMultipart(request.header("content-type"))
 				) {
 					if (request.form === undefined) {
-						return problem(
+						return refused(
 							{
 								type: "urn:afora:exception:UnsupportedMediaType",
 								title: "UnsupportedMediaType",
@@ -686,9 +717,9 @@ export function compileRoutes(
 						// already read, say): its own error, a 500 unless the
 						// output maps it.
 						if (error instanceof Exception) {
-							return fail(error, operation, request, 500);
+							return failed(error, operation, request, 500);
 						}
-						return problem(
+						return refused(
 							{
 								type: "urn:afora:exception:InvalidRequestBody",
 								title: "InvalidRequestBody",
@@ -704,7 +735,7 @@ export function compileRoutes(
 						parts = formInputOf(operation.input, form, maxParts);
 					} catch (error) {
 						if (!(error instanceof TooManyParts)) throw error;
-						return problem(
+						return refused(
 							{
 								type: "urn:afora:exception:TooManyParts",
 								title: "TooManyParts",
@@ -716,7 +747,7 @@ export function compileRoutes(
 						);
 					}
 					const mismatch = await contentMismatchOf(parts);
-					if (mismatch) return problem(mismatch, 400, request);
+					if (mismatch) return refused(mismatch, 400, request);
 					input = parts;
 				} else if (body) {
 					// A body is read only as JSON: a type a form can send without a
@@ -724,16 +755,16 @@ export function compileRoutes(
 					// the operation. No content-type is no body: an empty one is {}.
 					const type = request.header("content-type");
 					if (type !== undefined && !isJson(type)) {
-						return problem(unsupportedBody, 415, request);
+						return refused(unsupportedBody, 415, request);
 					}
 					const text = signed ?? (await request.text());
 					if (text.trim() !== "" && type === undefined) {
-						return problem(unsupportedBody, 415, request);
+						return refused(unsupportedBody, 415, request);
 					}
 					try {
 						input = text.trim() === "" ? {} : JSON.parse(text);
 					} catch {
-						return problem(
+						return refused(
 							{
 								type: "urn:afora:exception:InvalidRequestBody",
 								title: "InvalidRequestBody",
@@ -778,7 +809,7 @@ export function compileRoutes(
 						version === null ||
 						(version !== undefined && given !== undefined && given !== version)
 					) {
-						return problem(
+						return refused(
 							{
 								type: "urn:afora:exception:InvalidIfMatch",
 								title: "InvalidIfMatch",
@@ -821,6 +852,10 @@ export function compileRoutes(
 				if (operation.idempotent) {
 					const idempotencyKey = request.header(IDEMPOTENCY_HEADER);
 					if (idempotencyKey !== undefined) call = { ...call, idempotencyKey };
+				}
+
+				if (tracing) {
+					call = { ...call, [CallerSpanKey]: tracing.span } as typeof call;
 				}
 
 				// The status the use case chose: the route status or one it lists.
@@ -879,8 +914,36 @@ export function compileRoutes(
 					body: sent === 204 ? null : (JSON.stringify(value) ?? "null"),
 				};
 			} catch (error) {
-				return fail(error, operation, request);
+				return failed(error, operation, request);
 			}
+		};
+		const spanName = `output ${output.name} ${method.toUpperCase()} ${path}`;
+		const handle = async (request: HttpRequest): Promise<HttpResult> => {
+			const tracer = tracerOfOperation(output, operation);
+			if (tracer === undefined) return respond(request, undefined);
+			const span = startSpan(
+				tracer,
+				spanName,
+				{
+					"afora.output": output.name,
+					"afora.command": operation.id,
+					"afora.operation": operation.name,
+					"http.request.method": method.toUpperCase(),
+					"http.route": path,
+				},
+				undefined,
+			);
+			if (span === undefined) return respond(request, undefined);
+			const tracing: RequestTrace = { span };
+			const result = await runInSpan(tracer, span, () =>
+				respond(request, tracing),
+			);
+			if (tracing.error) {
+				failSpan(span, tracing.error.thrown, ExceptionLayers.Output);
+			} else if (tracing.refused !== undefined) {
+				refuseSpan(span, tracing.refused);
+			} else endSpan(span);
+			return result;
 		};
 		return Object.freeze({ operation, method, path, parameters, handle });
 	});

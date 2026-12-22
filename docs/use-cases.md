@@ -656,7 +656,7 @@ class HashOnly extends useCaseOf({
 | `{ cases, present?, absent? }` or `{ cases, of, default? }` | runs the list of steps the value of the reference `cases` chooses ([Conditions and cases](#conditions-and-cases), experimental) | none |
 | `{ each, item, steps, collect?, limit?, as? }` | runs `steps` once per item of the list `each` references ([A step per item](#a-step-per-item), experimental) | the list of what `collect` gives |
 
-Any step may add `when`, an [expression](#expressions): the step runs only if it is `true` ([Conditions and cases](#conditions-and-cases), experimental).
+Any step may add `when`, an [expression](#expressions): the step runs only if it is `true` ([Conditions and cases](#conditions-and-cases), experimental). A step that calls something may add `catch` and `retry` ([Errors and retries](#errors-and-retries), experimental).
 
 **Ordering checks.** `lessThan` (<), `atMost` (<=), `atLeast` (>=) and `greaterThan` (>) compare `value` with `other` when both are finite numbers or both are `Date`s (by time). Any other pair (a string, `undefined`, `NaN`, a number and a `Date`) throws `InvalidUseCaseStep` with `code: "invalid_comparison"` and the `index` while the steps run, not the error of the step. A guard on capacity is a `count` and a `lessThan`, which keeps refusing once the count has passed the limit, where `notEquals` would not:
 
@@ -670,7 +670,7 @@ The check alone does not stop two concurrent calls from reading the same count; 
 
 **The delivery.** In a use case run by a [job](jobs.md), `$delivery.id` and `$delivery.attempt` are those of the delivery. They are `undefined` when the use case was called in another way, so ensure one `exists` before a step that requires it. An earlier step that binds `as: "delivery"` takes the name.
 
-`useCaseOf` validates the steps at declaration and throws `InvalidUseCaseStep` (`UseCase` layer, `details: { index, reason, code, pointer? }`) for an unknown or malformed step, a bad or repeated `as`, a reference to an unbound name, a `$context` without a declared context, a path of `$input` or `$context` the blueprint lacks at any depth (`$input.address.zipp`, `$input.tags.first`, `$input.name.length` below a string; a list has its indices and its `length`, a number, as in `$input.tags.length`; below a key of a record that its blueprint lacks but its class has, such as a getter, the path is not followed), an unknown repository, action, use case or environment, a `find` of a write action, a `build` that is not a record class, an `ensure.error` missing from `errors`, a `change.key` that is not a change key of the class `build` made, and a missing, repeated or misplaced `return`. For a step inside a list of `cases`, or a part of an expression, `pointer` says where it is from the step at `index`. A `change` or `invoke` on something that is not a record, or on a member it lacks, throws `InvalidUseCaseStep` with the `index` while the steps run. In an application, the classes of `build` and `ensure.error` must be registered (`UnregisteredApplicationReference`); `describe()` gives `implementation: { kind: "steps", steps }` with them by name (`"User"`, `"UserAlreadyExists"`, or `{ core: "RepositoryUniqueViolation" }` for an exported exception) and `run.fn` as `{ kind: "opaque" }` (its `params` by their fields, as the `input` of a use case). A subclass that overrides `execute` is hand-written, so it is `{ kind: "opaque" }`.
+`useCaseOf` validates the steps at declaration and throws `InvalidUseCaseStep` (`UseCase` layer, `details: { index, reason, code, pointer? }`) for an unknown or malformed step, a bad or repeated `as`, a reference to an unbound name, a `$context` without a declared context, a path of `$input` or `$context` the blueprint lacks at any depth (`$input.address.zipp`, `$input.tags.first`, `$input.name.length` below a string; a list has its indices and its `length`, a number, as in `$input.tags.length`; below a key of a record that its blueprint lacks but its class has, such as a getter, the path is not followed), an unknown repository, action, use case or environment, a `find` of a write action, a `build` that is not a record class, an `ensure.error` or a class of a `catch` missing from `errors`, a `retry` out of its bounds, a `change.key` that is not a change key of the class `build` made, and a missing, repeated or misplaced `return`. For a step inside a list of `cases`, or a part of an expression, `pointer` says where it is from the step at `index`. A `change` or `invoke` on something that is not a record, or on a member it lacks, throws `InvalidUseCaseStep` with the `index` while the steps run. In an application, the classes of `build`, `ensure.error` and `catch` must be registered (`UnregisteredApplicationReference`); `describe()` gives `implementation: { kind: "steps", steps }` with them by name (`"User"`, `"UserAlreadyExists"`, or `{ core: "RepositoryUniqueViolation" }` for an exported exception) and `run.fn` as `{ kind: "opaque" }` (its `params` by their fields, as the `input` of a use case). A subclass that overrides `execute` is hand-written, so it is `{ kind: "opaque" }`.
 
 #### A scope of the caller
 
@@ -782,6 +782,39 @@ Experimental. `each` takes a reference to a list and runs its `steps` once per i
 
 The items are those the list has when the step starts. There is no concurrency.
 
+#### Errors and retries
+
+Experimental. `find`, `create`, `update`, `delete`, `restore`, `call` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
+
+<!-- docs:code skip: steps of a steps array, shown alone -->
+```ts
+{
+	run: "listRepositories",
+	fn: listRepositories,
+	as: "repos",
+	catch: { GitHubDirectoryError: GitHubUnavailable },
+},
+{
+	create: "deploys",
+	value: { site: "$input.site" },
+	as: "deploy",
+	retry: { times: 4, delay: 50, when: ["RepositoryUniqueViolation"] },
+},
+```
+
+**Names.** Both name an error by the `name` of the exception, as it reaches the step. An error that is not an afora exception has its own name (`TypeError`), even when a layer in between wrapped it, and `UnexpectedError` as well. What neither names passes through unchanged.
+
+**`catch`** throws the exception it maps to, with the original as its `cause`, so the `trace` starts where the error did. The class must be in `errors`, and its message must need no `details`, as there are none to give it. The use case still fails: `catch` gives no value and no other steps to run.
+
+**`retry`** runs that step again, `times` more at most (1 to 10), waiting `delay` milliseconds before each (0 to 10,000; none by default), while it fails with what `when` names. The steps before it do not run again, so a value they made is the same in every attempt. After the last attempt, or on another error, the error goes to `catch`, if there is one.
+
+- **A failed attempt leaves nothing in the call.** It binds no name, and the events it collected are dropped. The events an entity already had before the attempt go back to it, to be collected by the next one.
+- **Outside a transaction, what an attempt wrote stays written.** This is about a `call` or a `run` with more than one write: retry it only when running it twice is safe.
+- **In a transaction** (a command with `transaction: true`), each attempt has a transaction of its own inside it, a savepoint in SQL, so that what a failed one wrote is undone. On Postgres it is also what lets the next one run: there, a statement that fails aborts the transaction it is in. A `delay` keeps the transaction open.
+- **In a transaction, not after a write.** Once the call has written, a step with `retry` throws `InvalidUseCaseStep` (`retry_unavailable`) before it runs, whether or not it would have needed another attempt. A second item of an `each` comes after the writes of the first. Put the step before the writes, or run the use case in a command without a transaction. The validation of an `afora.json` reports it (`retry_after_write`), for the writes that the steps show.
+- **The writes seen are those of the methods of a repository**, called from the steps or from code. One that a method of your own makes in another way, through `provider.insert` or `super.create`, is not seen, and a step with `retry` after it is not refused. Its attempts still have a savepoint each, so the write stays and only what a failed attempt did is undone.
+- **What a `run` changed in memory is not undone**, such as an entity it was given. An event it raised on that entity stays there too, and the next attempt raises another: raise it in a step after the one with `retry`.
+
 ### Strict steps
 
 With `strictSteps: true`, TypeScript checks the steps written inline in `useCaseOf` as it checks a hand-written `execute`. The steps are read in order, each against the values in scope: the input, the context, the environments and the results of the earlier steps, typed (`find` gives what the repository method returns, `build` the instance, `change` the record, `invoke` and `run` what the method or function returns, awaited, `call` the response of the use case). An `ensure: "exists"` on a bound name removes `undefined` from it for the steps after. A `change` with `ifPresent: true` takes a value that may be `undefined`, such as an optional field of the input, since the step is skipped when the value is absent; without `ifPresent`, or with `ifPresent: false`, the value must be defined.
@@ -832,7 +865,7 @@ Steps are for a rule that is a sequence: read, check, build, change, store, call
 
 The vocabulary is the table above. A step can be skipped, end the use case early or choose between lists ([Conditions and cases](#conditions-and-cases), experimental), and a list of steps can run per item of a list ([A step per item](#a-step-per-item), experimental). There is no other loop (`while`). The [expressions](#expressions) of `when` and `ensure` are conditions, as data; the values of the steps take none, and there is no interpolation. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
 
-A form for retries is planned. It is not part of the vocabulary yet, and will start as experimental, as expressions, cases and `each` do ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). The meaning of these forms (scope, order of evaluation, errors) will come from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
+A step that calls something can translate its errors and run again ([Errors and retries](#errors-and-retries), experimental). These forms, as expressions, cases and `each`, are experimental ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). The meaning of these forms (scope, order of evaluation, errors) will come from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
 
 What does not fit leaves the steps in one of two ways, and neither changes the declaration:
 

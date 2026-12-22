@@ -52,6 +52,9 @@ export async function executeSteps(
 			dependencies,
 			value: (raw) => resolveValue(raw, lookup),
 			enqueue: host?.enqueue,
+			attempt: host?.attempt,
+			retryRefusal: host?.retryRefusal,
+			trace: host?.trace,
 			holds: (scope) => callerHolds(this, scope),
 		};
 	};

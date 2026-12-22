@@ -1,5 +1,6 @@
 import { type TSchema, Type } from "typebox";
 import { EXPRESSION_OPERATORS } from "../expression-operators";
+import { MAX_RETRIES, MAX_RETRY_DELAY } from "../retry-bounds";
 
 const NAME = "^[A-Z][A-Za-z0-9]*$";
 const IMPORT = "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$";
@@ -980,6 +981,31 @@ const StepWhen = Type.Optional(StepExpression);
 const StepRef = Type.Ref("#/$defs/Step");
 const StepList = Type.Optional(Type.Array(StepRef));
 
+/** The definitions of what a step makes of its errors, `$defs.StepCatch` and `$defs.StepRetry`. */
+const stepCatchDefinition = Type.Record(Type.String(), StepErrorRef, {
+	minProperties: 1,
+	description: "Exception name -> one of `errors`.",
+});
+const stepRetryDefinition = Type.Object(
+	{
+		times: Type.Integer({ minimum: 1, maximum: MAX_RETRIES }),
+		delay: Type.Optional(
+			Type.Integer({
+				minimum: 0,
+				maximum: MAX_RETRY_DELAY,
+				description: "Milliseconds.",
+			}),
+		),
+		when: Type.Array(Type.String({ minLength: 1 }), {
+			minItems: 1,
+			description: "Exception names.",
+		}),
+	},
+	{ additionalProperties: false },
+);
+const StepCatch = Type.Optional(Type.Ref("#/$defs/StepCatch"));
+const StepRetry = Type.Optional(Type.Ref("#/$defs/StepRetry"));
+
 /** The definition of a step, `$defs.Step`: its lists hold steps. */
 const stepDefinition = Type.Union(
 	[
@@ -991,6 +1017,8 @@ const stepDefinition = Type.Union(
 				}),
 				args: StepArgs,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
 				when: StepWhen,
 			},
 			{ additionalProperties: false },
@@ -1073,6 +1101,8 @@ const stepDefinition = Type.Union(
 				create: Type.String({ description: "A repository dependency." }),
 				value: StepValue,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
 				when: StepWhen,
 			},
 			{ additionalProperties: false },
@@ -1082,6 +1112,8 @@ const stepDefinition = Type.Union(
 				update: Type.String({ description: "A repository dependency." }),
 				value: StepValue,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
 				when: StepWhen,
 			},
 			{ additionalProperties: false },
@@ -1091,6 +1123,8 @@ const stepDefinition = Type.Union(
 				delete: Type.String({ description: "A repository dependency." }),
 				value: StepValue,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
 				when: StepWhen,
 			},
 			{ additionalProperties: false },
@@ -1102,6 +1136,8 @@ const stepDefinition = Type.Union(
 				}),
 				value: StepValue,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
 				when: StepWhen,
 			},
 			{ additionalProperties: false },
@@ -1111,6 +1147,8 @@ const stepDefinition = Type.Union(
 				call: Type.String({ description: "A use case dependency." }),
 				input: StepValue,
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
 				when: StepWhen,
 			},
 			{ additionalProperties: false },
@@ -1140,6 +1178,8 @@ const stepDefinition = Type.Union(
 				args: StepArgs,
 				params: Type.Optional(BlueprintRef),
 				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
 				when: StepWhen,
 			},
 			{ additionalProperties: false },
@@ -1199,7 +1239,7 @@ const stepDefinition = Type.Union(
 	],
 	{
 		description:
-			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item.",
+			"A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again.",
 	},
 );
 
@@ -1678,6 +1718,8 @@ export const specSchema = Type.Object(
 			Field: fieldDefinition,
 			Step: stepDefinition,
 			StepExpression: stepExpressionDefinition,
+			StepCatch: stepCatchDefinition,
+			StepRetry: stepRetryDefinition,
 		},
 	},
 );
