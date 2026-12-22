@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The [root CHANGELOG](../../CHANGELOG.md) has the details.
+
+- Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
 - The option `attempts` of `login` and `emailLinkStart`, experimental, is validated (`invalid_generic_option`), generated and extracted back (#272).
 
 ## 27.2.0-beta.3 — 2026-12-22

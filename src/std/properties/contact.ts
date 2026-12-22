@@ -1,7 +1,11 @@
 import { type TSchema, Type } from "typebox";
 import { recordPropertyLineage } from "../../core/property/lineage";
 import { propertyOf } from "../../core/property/property";
-import { derivePropertyOf, refinePropertyOf } from "../../core/property/refine";
+import {
+	derivePropertyOf,
+	refinePropertyOf,
+	retypePropertyOf,
+} from "../../core/property/refine";
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
 import type { PropertyOptions } from "../../core/property/types/property-options.interface";
 import { rawTypeOf, schemaOf } from "../../core/schema/schema";
@@ -113,10 +117,10 @@ function urlWith<Base extends AnyPropertyConstructor>(
 	) as TSchema & { pattern?: string };
 	schema.pattern = allowedPattern(protocols, base.name);
 	const SchemaConstructor = schemaOf(base.name, schema);
-	const Widened = derivePropertyOf(Base, {
-		...base,
-		schema: new SchemaConstructor(),
-	}) as Base;
+	const Widened = derivePropertyOf(
+		Base,
+		retypePropertyOf(base, { schema: new SchemaConstructor() }),
+	) as Base;
 	recordPropertyLineage(Widened, {
 		kind: "refined",
 		base: Base,

@@ -71,8 +71,9 @@ const BUDGET = {
 		// Agents read the outline of a spec and not the schema since #466.
 		// Raised from 21_000 for beta 3: expressions, `when`, `cases`, `each` and
 		// sequences enter the schema (#358, #359, #360, #353), then `catch` and
-		// `retry` (#361).
-		"afora://spec/schema": 21_400,
+		// `retry` (#361). Raised for beta 4: computed values (#609) and the step
+		// `increment` (#605).
+		"afora://spec/schema": 21_700,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
