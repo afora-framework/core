@@ -1054,6 +1054,61 @@ export const Program = applicationOf({
 - **`apiKeyRevoke`** takes `{ id }`, and the key stops on the next request. Revoking twice keeps the first date. `owner` works as in the other use cases.
 - **The entity is yours**, and may have other keys, which `apiKeyCreate` takes in its input. It must be [versioned](entities.md#versioned-entities), so that a write that read the key before it was revoked is refused, and the keys of the plugin cannot be in its `change` list. The standard `create` refuses it.
 
+<!-- card: api-keys | keywords: api key, api keys, apiKey, apiKeyCreate, apiKeyRevoke, x-api-key, program, script, machine, integration, service account, revoke, scopes, access key | names: ProgramKey=entity, ProgramKeys=repository, CreateProgramKey=useCase, RevokeProgramKey=useCase, Api=output -->
+An API key for programs, experimental: `apiKeyCreate` answers `{ item, key }`, the key only once, and `apiKeyRevoke` ends it. A caller gives a key only scopes it holds. The sink reads keys with `auth.apiKey`, alone or beside `auth.jwt`. When the keys belong to a tenant, `auth.apiKey` names a repository without a `scope`, and `tenant`, the key of the entity that holds it.
+
+```json afora:partial
+{
+	"entities": {
+		"ProgramKey": {
+			"fields": { "name": "text" },
+			"plugins": ["apiKey"],
+			"versioned": true
+		}
+	},
+	"repositories": {
+		"ProgramKeys": {
+			"entity": "ProgramKey"
+		}
+	},
+	"useCases": {
+		"CreateProgramKey": {
+			"generic": "apiKeyCreate",
+			"repository": "ProgramKeys",
+			"options": {
+				"scopes": ["posts:read"],
+				"prefix": "acme",
+				"maxLife": { "days": 365 }
+			},
+			"access": { "scopes": ["keys:manage"] },
+			"route": { "method": "post", "path": "/keys", "status": 201 }
+		},
+		"RevokeProgramKey": {
+			"generic": "apiKeyRevoke",
+			"repository": "ProgramKeys",
+			"access": { "scopes": ["keys:manage"] },
+			"route": { "method": "post", "path": "/keys/{id}/revoke" }
+		}
+	},
+	"outputs": {
+		"Api": {
+			"pipe": [
+				{
+					"sink": "hono",
+					"options": {
+						"auth": {
+							"jwt": { "secret": { "env": "JWT_SECRET" } },
+							"apiKey": { "repository": "ProgramKeys" }
+						}
+					}
+				}
+			]
+		}
+	}
+}
+```
+<!-- /card -->
+
 ### What a request with a key may do
 
 - **The caller is the key.** Its subject is `apiKey:<id>`, never the id alone, so no one is taken for a user whose id is the same. Its `scopes` are those of the key: it does not follow what the person who made it gains or loses later. Revoke the keys of someone who leaves (`createdBy`).

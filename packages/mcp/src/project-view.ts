@@ -184,7 +184,7 @@ export interface ProjectView {
 		readonly sink?: string;
 		readonly basePath?: string;
 		readonly docs?: string;
-		/** `auth.jwt` when the sink options hold it; hooks are code, which this view cannot see into. */
+		/** `auth.jwt`, `auth.apiKey` or both, when the sink options hold them; hooks are code, which this view cannot see into. */
 		readonly authentication: string;
 		/** The sink was given hooks in code (an authenticator, middlewares): read from an application only. */
 		readonly hooks?: true;
@@ -234,6 +234,13 @@ function trimDashes(text: string): string {
 	while (end > start && text.charCodeAt(end - 1) === 45) end--;
 	return text.slice(start, end);
 }
+
+/** What the `auth` of a sink reads the caller from: a token, an API key or either. */
+const readersOf = (auth: unknown): string =>
+	["jwt", "apiKey"]
+		.filter((reader) => isObject(auth) && auth[reader] !== undefined)
+		.map((reader) => `auth.${reader}`)
+		.join(" or ") || "auth";
 
 /** `changePassword` -> `change-password`, as the sinks do. */
 export function kebab(text: string): string {
@@ -485,7 +492,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				? { docs: options.docs.path }
 				: {}),
 			authentication: hasAuth
-				? "auth.jwt"
+				? readersOf(options.auth)
 				: sink?.hooks
 					? "not in the sink options; the sink is given hooks in code, which may hold an authenticator"
 					: "not in the sink options (an authenticator hook is code)",

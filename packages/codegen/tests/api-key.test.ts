@@ -26,6 +26,55 @@ const stages = [
 	{ name: "hono", module: "@afora/hono", export: "hono", kind: "sink" },
 ] as const;
 
+const STAGE = `import {
+	compileRoutes,
+	type HttpOptions,
+	sinkOf,
+} from "@afora/core/adapters";
+
+type Answer = { status: number; body: any };
+
+export const hono = sinkOf({
+	name: "hono",
+	build: (operations, options: HttpOptions, context) => {
+		const { routes } = compileRoutes(operations, options, context, {
+			source: "hono",
+		});
+		return {
+			post: async (path: string, credential: string, body: object) => {
+				const at = path.split("/");
+				for (const route of routes) {
+					const parts = route.path.split("/");
+					const params: Record<string, string> = {};
+					const matches =
+						parts.length === at.length &&
+						parts.every((part, index) => {
+							if (!part.startsWith("{")) return part === at[index];
+							params[part.slice(1, -1)] = at[index] as string;
+							return true;
+						});
+					if (!matches) continue;
+					const sent = await route.handle({
+						native: undefined,
+						param: (name) => params[name],
+						query: () => ({}),
+						header: (name) =>
+							({
+								authorization: "Bearer " + credential,
+								"content-type": "application/json",
+							})[name.toLowerCase()],
+						text: async () => JSON.stringify(body),
+						variable: () => undefined,
+					});
+					return { status: sent.status, body: JSON.parse(String(sent.body)) } as Answer;
+				}
+				throw new Error("no route");
+			},
+		};
+	},
+});
+`;
+
 const access = {
 	scopes: ["keys:manage"],
 	tenant: { context: "teamId" },
@@ -260,7 +309,13 @@ describe("API keys in afora.json (#642)", () => {
 	});
 
 	test("generates, runs, and extracts back unchanged (#642)", async () => {
-		const dir = await makeProject(generate(spec, {}, { stages }));
+		// A sink in the project: what a published one does, without its build.
+		const local = [
+			{ name: "hono", module: "../stage", export: "hono", kind: "sink" },
+		] as const;
+		const dir = await makeProject(generate(spec, {}, { stages: local }), {
+			"src/stage.ts": STAGE,
+		});
 		projects.push(dir);
 		const { App } = await import(join(dir, "src/domain/index.ts"));
 		const { jwtOf } = await import("@afora/core/adapters");
@@ -271,27 +326,16 @@ describe("API keys in afora.json (#642)", () => {
 			claims: { teamId: "a", teams: { a: ["keys:manage", "posts:read"] } },
 		});
 		const api = App.outputs.Api.build();
-		const post = async (path: string, credential: string, body: object) => {
-			const response = await api.request(path, {
-				method: "POST",
-				headers: {
-					authorization: `Bearer ${credential}`,
-					"content-type": "application/json",
-				},
-				body: JSON.stringify(body),
-			});
-			return { status: response.status, body: await response.json() };
-		};
 		const asked = { name: "ci", scopes: ["posts:read"] };
-		const made = await post("/keys", token, asked);
+		const made = await api.post("/keys", token, asked);
 		expect(made.status).toBe(201);
 		expect(made.body.key).toStartWith("acme_live_");
 		expect(made.body.item.teamId).toBe("a");
 		// A key that lacks the scope is a 403, and a revoked one a 401.
-		expect((await post("/keys", made.body.key, asked)).status).toBe(403);
+		expect((await api.post("/keys", made.body.key, asked)).status).toBe(403);
 		const path = `/keys/${made.body.item.id}/revoke`;
-		expect((await post(path, token, {})).status).toBe(200);
-		expect((await post("/keys", made.body.key, asked)).status).toBe(401);
+		expect((await api.post(path, token, {})).status).toBe(200);
+		expect((await api.post("/keys", made.body.key, asked)).status).toBe(401);
 
 		const tsc = await run(dir, "bunx", "tsc", "--noEmit", "-p", dir);
 		expect(tsc.output).toBe("");
