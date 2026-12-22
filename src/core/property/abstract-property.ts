@@ -6,6 +6,7 @@ import { Demo } from "../symbols/demo";
 import { State } from "../symbols/state";
 import type { AbstractDefineProperty } from "./define-property";
 import type { PropertyStates } from "./enums/property-states";
+import { InvalidPropertyValue } from "./exceptions";
 import { refinePropertyOf } from "./refine";
 import type { IProperty } from "./types/property.interface";
 import type { AnyPropertyConstructor } from "./types/property-collection.type";
@@ -40,6 +41,30 @@ export function parsingDefinitionOf(Class: {
 	return definition;
 }
 
+/**
+ * The demo value of `definition`, made as any other value; a rejected one
+ * says what to do about it.
+ */
+function makeDemo<SchemaType extends TSchema, Value>(
+	definition: AbstractDefineProperty<SchemaType, Value>,
+): Value {
+	try {
+		return definition.make(definition.type[Demo] as Value);
+	} catch (error) {
+		if (!(error instanceof InvalidPropertyValue)) throw error;
+		throw new InvalidPropertyValue({
+			source: definition.type.name,
+			details: {
+				errors: [
+					...error.details.errors,
+					"the demo value is rejected: give a `default` it accepts",
+				],
+			},
+			cause: error,
+		});
+	}
+}
+
 /** A property instance; `Value` is the value of its schema, as in `ISchema`. */
 export abstract class AbstractProperty<
 	SchemaType extends TSchema,
@@ -54,8 +79,10 @@ export abstract class AbstractProperty<
 
 	constructor(value: PropertyValue<SchemaType, Value>) {
 		this.definition = this.createDefinition();
-		this.value = this.definition.make(
-			value === Demo ? (this.definition.type[Demo] as Value) : (value as Value),
+		this.value = (
+			value === Demo
+				? makeDemo(this.definition)
+				: this.definition.make(value as Value)
 		) as PropertyValue<SchemaType, Value>;
 	}
 

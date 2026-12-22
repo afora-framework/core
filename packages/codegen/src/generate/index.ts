@@ -2289,7 +2289,15 @@ export function generate(
 					) as { module: string; name: string };
 					const taken = new Set(providers.taken);
 					taken.delete(name);
-					return [name, app.bind(module, exported, taken)];
+					const written = app.bind(module, exported, taken);
+					// Refused here when it declares another thing than the spec.
+					return [
+						name,
+						call(app.bind(EXPERIMENTAL, "checkedUseCase", providers.taken), [
+							written,
+							app.generated(useCaseOwnFiles.get(name) as string, `${name}Base`),
+						]),
+					];
 				}
 				return [name, app.ref(name)];
 			});

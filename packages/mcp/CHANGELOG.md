@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `afora_project` and `afora_spec_validate` give the note `owner_not_declared`, for an operation that may lack an owner. The receipt gives it too, unless it already says that the operation has no `owner` beside others that do (#271).
 - The `guarantees` of a change to a spec have the rows a use case holds (`"lock": true` of a `find` step), so removing one is told as lost (#606).
 
 ## 27.2.0-beta.3 — 2026-12-22
