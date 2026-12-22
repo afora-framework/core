@@ -1,4 +1,5 @@
 import { fieldOf } from "../blueprint/callable";
+import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { recordFieldOf } from "../blueprint/record-field";
@@ -409,6 +410,16 @@ class ContractsWriter {
 
 	/** A field of a blueprint, a record or a list, as the spec writes it. */
 	field(field: unknown): JsonValue {
+		const cleared = clearedFieldOf(field);
+		if (cleared !== undefined) {
+			const described = this.field(cleared);
+			return {
+				...(typeof described === "string"
+					? expanded(described)
+					: (described as Json)),
+				clearable: true,
+			};
+		}
 		if (isProperty(field)) return compact(propertyField(fieldOf(field)));
 		if (isBlueprintList(field)) {
 			const bounds = {
@@ -482,6 +493,16 @@ class ContractsWriter {
 		}
 		return Thrown.name;
 	}
+}
+
+/** The object form of the shorthand `compact` gives. */
+function expanded(field: string): Json {
+	const [, type, list, optional] = /^(.*?)(\[\])?(\?)?$/.exec(field) ?? [];
+	return {
+		type: type as string,
+		...(list ? { list: true } : {}),
+		...(optional ? { optional: true } : {}),
+	};
 }
 
 /** `field` without `optional`: a response is never absent. */

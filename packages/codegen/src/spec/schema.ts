@@ -26,6 +26,11 @@ const Modifiers = {
 				"A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }.",
 		}),
 	),
+	clearable: Type.Optional(
+		Type.Boolean({
+			description: "Optional, and null clears it. Only in an input.",
+		}),
+	),
 };
 
 const EnumValues = Type.Array(Type.Union([Type.String(), Type.Number()]), {
@@ -947,6 +952,13 @@ const StepArgs = Type.Optional(
 	}),
 );
 const StepAs = Type.Optional(Type.String({ description: "Binds the result." }));
+const StepClear = Type.Optional(
+	Type.Union([Type.Literal("null"), Type.Literal("empty")], {
+		description:
+			'What clears an optional key: null, or "empty" for null and "".',
+	}),
+);
+const StepTrim = Type.Optional(Type.Boolean());
 const StepErrorRef = Type.Union([
 	Type.String(),
 	Type.Object({ core: Type.String() }, { additionalProperties: false }),
@@ -1087,6 +1099,24 @@ const stepDefinition = Type.Union(
 							"Skips the step when the value is absent: a partial update.",
 					}),
 				),
+				clear: StepClear,
+				trim: StepTrim,
+				as: StepAs,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				change: Type.String({ description: "A $reference to a record." }),
+				from: StepValue,
+				keys: Type.Array(Type.String(), {
+					minItems: 1,
+					description:
+						'The change keys that "from" gives; an absent one is kept.',
+				}),
+				clear: StepClear,
+				trim: StepTrim,
 				as: StepAs,
 				when: StepWhen,
 			},

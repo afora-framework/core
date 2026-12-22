@@ -28,6 +28,14 @@ function isFileSchema(schema: OpenAPISchema | undefined): boolean {
 	return schema?.format === "binary";
 }
 
+/** What `schema` takes besides `null`, when it is one of the two (a key that can be cleared). */
+function presentOf(schema: OpenAPISchema): OpenAPISchema {
+	const { anyOf } = schema as { readonly anyOf?: readonly OpenAPISchema[] };
+	return anyOf?.length === 2 && anyOf[1]?.type === "null"
+		? (anyOf[0] as OpenAPISchema)
+		: schema;
+}
+
 function kindOf(schema: OpenAPISchema): FieldKind {
 	const types = [schema.type ?? []].flat();
 	if (isFileSchema(schema)) return { kind: "one", types: ["string"] };
@@ -54,7 +62,8 @@ function shapeOf(blueprint: AnyBlueprint): FormShape {
 		const schema = toOpenAPI(blueprint) as OpenAPISchema;
 		const files: string[] = [];
 		const fields: Record<string, FieldKind> = {};
-		for (const [key, property] of Object.entries(schema.properties ?? {})) {
+		for (const [key, given] of Object.entries(schema.properties ?? {})) {
+			const property = presentOf(given);
 			if (isFileSchema(property) || isFileSchema(property.items)) {
 				files.push(key);
 			}

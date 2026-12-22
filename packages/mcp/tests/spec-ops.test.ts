@@ -469,6 +469,16 @@ describe("guarantees", () => {
 		],
 		...(
 			[
+				["a mapping", { ownerId: "$context.userId" }, { ownerId: "$input.id" }],
+				["an object", "$context", "$input"],
+			] as const
+		).map(([what, from, other]): (typeof WEAKER)[number] => [
+			`no longer sets the owner in a change of the keys of ${what}`,
+			[POST, { change: "$post", from, keys: ["ownerId"] }],
+			[POST, { change: "$post", from: other, keys: ["ownerId"] }],
+		]),
+		...(
+			[
 				["that is gone", [CHECKED]],
 				["of nothing", [CHECKED, { ensure: "true", value: true, error: "No" }]],
 				["that runs less", [CHECKED, { ...ALLOWED, when: "$input.strict" }]],

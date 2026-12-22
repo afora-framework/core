@@ -5,6 +5,8 @@
 ### What behaves differently from beta 3
 
 - **A use case written by hand that differs from its spec is refused when the application is declared.** For each use case whose `implementation` is an `import`, the generated `application.ts` compares the class with the spec: `route`, `access`, `input`, `response`, `context` and `errors`. A difference throws `InvalidApplicationDeclaration`, naming the use case and the keys; before, the class was served as it was and nothing said so. A class that extends its `<Name>Base` and overrides none of them passes. Any other passes when it means the same. The generated `application.ts` of these specs changes: run `afora-codegen generate` again. The code of every other spec stays as it was (#603). See [A class is checked against its spec](docs/afora-json.md#a-class-is-checked-against-its-spec).
+- **`null` clears an optional key in the standard `update`.** `PATCH { "bio": null }` was a 400 and now stores the entity without `bio`; a key left out keeps its value, and `null` for a required key is still a 400 with an issue at that key. An optional key of type `json` that stored the `null` is now cleared by it. `before` and `after` see the `null` in the input, so the type of an optional key there gains `| null`: code that reads one may need a check. `resourceOf` does the same (#418).
+- **OpenAPI, the contracts and the generated clients type those keys with `null`,** in the input of `update` only. The field of a contract has `clearable: true`, which an older `@afora/codegen` does not read: update it with the server (#418).
 - **A transaction of `@afora/drizzle` takes its connection at its first query,** no longer before the use case runs, on every asynchronous driver. A command with `transaction: true` that validates or calls a service first holds no connection meanwhile, and one that runs no query sends no `BEGIN`. The connection is still held from the first query to the end. A database that cannot be reached is now an error at the first query, and none for a call without one. `drizzleProvider({ transactions: "eager" })` keeps the behavior of before (#604).
 - **A nested transaction of `@afora/drizzle` that nobody waited for rolls back,** and rejects with "The transaction has ended", when the transaction around it ends. Wait for every nested transaction. Synchronous SQLite does not change (#604).
 - **`now` is a reserved name in steps.** A step that binds it, with `as: "now"` or `item: "now"`, is refused when the use case is declared and by `validateSpec`, with `invalid_step_name`: `$now` is the time of the call. Bind another name (#609).
@@ -23,6 +25,11 @@
 
 - `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of its `multipleOf`. It was stored, and the row could no longer be read. The error is `InvalidRepositoryIncrement`, answered with 400 (#605).
 
+### Changing part of an entity
+
+- A `change` step takes several keys from one object: `{ change: "$project", from: "$input", keys: ["name", "tagline"], clear: "empty", trim: true, as: "changed" }`. A key left out keeps its value. `clear: "null"` or `"empty"` clears an optional key, in the form with `key` and `value` too, and is refused when it reaches only required keys. An input that empties a required key is a 400 at that key. It runs on the interpreter and on the step engine, `strictSteps` checks the keys, and `afora.json` validates it, generates it and extracts it back (#357).
+- `clearableOf(field)` is an optional field of an input that takes `null` too, `{ "type": "text", "clearable": true }` in `afora.json`. A record or an entity refuses it (#418).
+
 ### A row held until the transaction ends
 
 - `findById` and `findBy<Key>` take `{ lock: true }`, and so does a `find` step: the row is held until the transaction of the command ends, and other calls that lock it wait. A use case that counts and then writes keeps a limit on Postgres by locking the row the limit belongs to, with no unique key and no code. `@afora/drizzle` reads `FOR UPDATE` on Postgres; in memory and on synchronous SQLite, where transactions run one at a time, it is the plain read. It needs `transaction: true`, and a provider with the new `capabilities.locks`: DynamoDB and asynchronous SQLite drivers refuse it. See [Lock a row](docs/repositories.md#lock-a-row) (#606).
@@ -40,8 +47,8 @@
 
 ### Also new
 
-- **A note for an access that may lack an owner.** `owner_not_declared` names a standard use case, or one of steps, that any authenticated caller can use on an entity with an owner, when nothing in the spec compares the two. `afora_project`, `afora_spec_validate`, the receipt and the command line give it; the spec stays valid. The `owner` option of a standard use case, a step that compares the owner with the caller, or `scopes` in the `access` silences it (#271).
 - `checkedUseCase` in `@afora/core/experimental`: the comparison that generated code calls (#603).
+- **A note for an access that may lack an owner.** `owner_not_declared` names a standard use case, or one of steps, that any authenticated caller can use on an entity with an owner, when nothing in the spec compares the two. `afora_project`, `afora_spec_validate`, the receipt and the command line give it; the spec stays valid. The `owner` option of a standard use case, a step that compares the owner with the caller, or `scopes` in the `access` silences it (#271).
 
 ### Fixed
 

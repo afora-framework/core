@@ -4,6 +4,8 @@ import type { JobEnqueueOptions } from "../../delivery/job";
 import type { Issue } from "../../parse/types/parse.interface";
 import { sameValue } from "../../repository/query";
 import { InvalidUseCaseStep } from "../exceptions";
+import { invalidUseCaseValue } from "../use-case";
+import { runChange } from "./change";
 import { evaluateExpression, pointerOf } from "./expression";
 import type { StepHost } from "./host";
 import { isStepOf } from "./kind";
@@ -262,21 +264,10 @@ export async function runStep(
 	}
 	if (Object.hasOwn(step, "change")) {
 		const record = target("change");
-		const namespace = record.change as Record<string, Method> | undefined;
-		const key = step.key as string;
-		if (
-			typeof namespace !== "object" ||
-			namespace === null ||
-			typeof namespace[key] !== "function"
-		) {
-			invalid(`"${key}" is not a change key of the record.`);
-		}
-		const changed = value(step.value);
-		if (step.ifPresent === true && changed === undefined) {
-			return { result: record, skipped: true };
-		}
-		await (namespace as Record<string, Method>)[key]?.(changed);
-		return { result: record };
+		const changed = await runChange(step, record, value, invalid, (issues) =>
+			invalidUseCaseValue(issues, useCaseName, "input"),
+		);
+		return changed ? { result: record } : { result: record, skipped: true };
 	}
 	if (Object.hasOwn(step, "invoke")) {
 		const record = target("invoke");

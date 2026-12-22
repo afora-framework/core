@@ -164,6 +164,21 @@ function linesOfCases(
 	});
 }
 
+/** The keys a `change` step sets, each with its value, whichever form the step has. */
+function changedBy(step: Json): [key: string, value: unknown][] {
+	if (step.change === undefined) return [];
+	const { from, keys } = step;
+	if (!Array.isArray(keys)) return [[String(step.key), step.value]];
+	return keys.map((key) => [
+		String(key),
+		typeof from === "string"
+			? `${from}.${key}`
+			: isObject(from) && !Object.hasOwn(from, "expr")
+				? from[key]
+				: from,
+	]);
+}
+
 /** What gives a step its name (`as`): the values it reads, and how it is told. */
 function loadedBy(step: Json): { read: unknown; told: string } | undefined {
 	const call = (what: string, args: unknown) => ({
@@ -275,9 +290,10 @@ function stepLines(
 					);
 				}
 			}
-			if (step.change !== undefined && readsCaller(step.value)) {
+			for (const [key, value] of changedBy(step)) {
+				if (!readsCaller(value)) continue;
 				tell(
-					`owner: ${name} sets ${text(step.change)}.${step.key} = ${text(step.value)}`,
+					`owner: ${name} sets ${text(step.change)}.${key} = ${text(value)}`,
 				);
 			}
 			if (step.each !== undefined) {

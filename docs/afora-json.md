@@ -280,7 +280,7 @@ The `response` of a use case written in the spec is a blueprint (its name, or `{
 `"ArticleSummary[]"` is the same list without bounds, `"string[]"` a list of a property, and `{ "fields": {...}, "list": true }` a list of objects declared in place. It is generated as `listOf(ArticleSummary, { maxItems: 50 })` and extracted back from `describe()`, whose use case has `responseList` (and `response: {}`) for it. The response must be a list, not optional, and not of variants (`invalid_blueprint`); a type it names must be declared (`unknown_type`). A list has no keys, so a `route.setCookie` with it is `invalid_route`.
 
 <!-- card: optional-list-fields | keywords: optional, list, array, nullable, optional field, tags, text?, [], omit, maybe missing, many | names: Profile=entity -->
-`"text?"` is an optional field and `"text[]"` a list. A standard `create` takes an optional key as optional.
+`"text?"` is an optional field and `"text[]"` a list. A standard `create` takes an optional key as optional. In the input of a use case, `{ "type": "text", "clearable": true }` is an optional field that takes `null` too.
 
 ```json afora:partial
 {
@@ -822,6 +822,19 @@ A step can also have a condition, and a list can be chosen by a value (experimen
 		"present": [{ "change": "$post", "key": "title", "value": "$input.title" }]
 	}
 ]
+```
+
+A `change` takes several keys from one object, and may clear them ([Changing several keys](use-cases.md#changing-several-keys)):
+
+```json
+{
+	"change": "$project",
+	"from": "$input",
+	"keys": ["name", "tagline"],
+	"clear": "empty",
+	"trim": true,
+	"as": "changed"
+}
 ```
 
 `cases` takes `present` and `absent`, or `of` with a list per value and an optional `default`. What each does, and which names are in scope after it, is in [Conditions and cases](use-cases.md#conditions-and-cases). An issue inside a list is at its place (`useCases.Edit.implementation.steps.2.of.draft.0.value`).

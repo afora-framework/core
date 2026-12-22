@@ -103,6 +103,15 @@ export type StepEnsureKind =
 	| StepCompareKind;
 
 /**
+ * The value a `change` step reads as none, which clears an optional key: a
+ * `null`, or with `empty` (what a form sends for a field left blank) an empty
+ * text too. A required key refuses it, as any value it does not take.
+ *
+ * @experimental
+ */
+export type StepClear = "null" | "empty";
+
+/**
  * What the errors of a step become, by the name of the exception: each a
  * class made by `exceptionOf`, listed in `errors`, whose message needs no
  * `details`. The original is its `cause`.
@@ -185,6 +194,24 @@ export type UseCaseStep<
 			readonly value: StepValue;
 			/** Skips the step when `value` resolves to `undefined`: a partial update. */
 			readonly ifPresent?: boolean;
+			/** The value that clears an optional key. Experimental. */
+			readonly clear?: StepClear;
+			/** Trims a text before it is read. Experimental. */
+			readonly trim?: boolean;
+			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** A reference to a record or entity. */
+			readonly change: StepReference;
+			/** An object, or a reference to one, with a value for some of `keys`; the others stay as they are. Experimental. */
+			readonly from: StepValue;
+			/** The change keys taken from `from`. */
+			readonly keys: readonly string[];
+			/** The value that clears an optional key. */
+			readonly clear?: StepClear;
+			/** Trims each text before it is read. */
+			readonly trim?: boolean;
 			readonly as?: string;
 			readonly when?: StepExpression;
 	  }
@@ -359,6 +386,17 @@ export type UseCaseStepDescription =
 			readonly key: string;
 			readonly value: StepValue;
 			readonly ifPresent?: boolean;
+			readonly clear?: StepClear;
+			readonly trim?: boolean;
+			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
+	| {
+			readonly change: string;
+			readonly from: StepValue;
+			readonly keys: readonly string[];
+			readonly clear?: StepClear;
+			readonly trim?: boolean;
 			readonly as?: string;
 			readonly when?: StepExpression;
 	  }
