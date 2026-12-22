@@ -7,11 +7,32 @@ import type { SpecIssue } from "./spec/types";
 export function lockRefusal(
 	lock: unknown,
 	action: string | undefined,
+	args: unknown,
 ): string | undefined {
 	if (lock !== true) return "find.lock must be true.";
-	return action !== undefined && !/^findBy.+/.test(action)
-		? `"${action}" cannot lock: only a find of one row, by findBy<Key>, holds it.`
-		: undefined;
+	if (action === undefined) return undefined;
+	if (!/^findBy.+/.test(action)) {
+		return `"${action}" cannot lock: only a find of one row, by findBy<Key>, holds it.`;
+	}
+	return Array.isArray(args) && args.length === 1
+		? undefined
+		: `"${action}" with lock takes one value in args, that of its key.`;
+}
+
+/** Whether the `args` of a `find` that calls `action` give `lock` as options, which only its own key declares. */
+export function locksInArgs(
+	action: string | undefined,
+	args: unknown,
+): boolean {
+	return (
+		/^findBy.+/.test(action ?? "") &&
+		Array.isArray(args) &&
+		args.slice(1).some((arg) => {
+			const given =
+				isObject(arg) && Object.hasOwn(arg, "literal") ? arg.literal : arg;
+			return isObject(given) && Object.hasOwn(given, "lock");
+		})
+	);
 }
 
 /** A `find` step with `lock`, and the use case that declares it. */

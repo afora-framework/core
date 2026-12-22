@@ -19,7 +19,7 @@ import type { AnyExceptionClass } from "../use-case";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./attempts";
 import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
 import type { StepPosition } from "./list";
-import { lockRefusal } from "./locks";
+import { lockRefusal, locksInArgs } from "./locks";
 import { listsOf } from "./nested";
 import {
 	isComputedValue,
@@ -764,6 +764,12 @@ export function validateSteps(
 							declaration.dependencies[repository as string],
 						);
 						if (refused) fail(at, "invalid_lock", refused);
+					} else if (locksInArgs(record)) {
+						fail(
+							at,
+							"invalid_lock",
+							'Write "lock": true beside args, not in it.',
+						);
 					}
 					break;
 				}

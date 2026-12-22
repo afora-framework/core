@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 631 exports.
+Tier: stable. 632 exports.
 
 ### Access
 
@@ -2493,6 +2493,14 @@ A page read by position: its items and, when there are more, the cursor of the n
 The query of `findCursor`: as `RepositoryQuery`, with the `next` of the
 previous page as `after` in place of `offset`. `where`, `orderBy`,
 `withDeleted` and `withExpired` must stay the same from one page to the next.
+
+### RepositoryDeadlock
+
+*const* · tier: stable · `import { RepositoryDeadlock } from "@afora/core"`
+
+The database ended this call because it and another waited for rows the
+other held. Nothing of its transaction is stored: run it again. `source`
+is the repository name, or that of the provider when a transaction ended.
 
 ### RepositoryDeleteRestricted
 

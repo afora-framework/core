@@ -12,6 +12,7 @@ import {
 	InvalidRepositoryQuery,
 	inMemoryProvider,
 	providerFrom,
+	RepositoryOf,
 	repositoryOf,
 	useCaseOf,
 } from "../../../index";
@@ -142,6 +143,18 @@ describe.each(RUNNERS)("lock, on %s", (_, { stepsCase }) => {
 		]) {
 			expect(invalidStep(declare(step)).code).toBe("invalid_lock");
 		}
+		for (const step of [
+			{ find: "owners.findByEmail", lock: true },
+			{ find: "owners.findByEmail", args: "$input", lock: true },
+			{ find: "owners.findByEmail", args: [args[0], {}], lock: true },
+			{ find: "owners.findByEmail", args: [args[0], { lock: true }] },
+			{
+				find: "owners.findByEmail",
+				args: [args[0], { literal: { lock: true } }],
+			},
+		]) {
+			expect(invalidStep(declare(step)).code).toBe("invalid_lock");
+		}
 		const locked = { find: "owners.findByEmail", args, lock: true };
 		expect(declare(locked)).not.toThrow();
 		expect(invalidStep(declare(locked, unlocked())).code).toBe("invalid_lock");
@@ -211,6 +224,98 @@ describe.each(RUNNERS)("lock, on %s", (_, { stepsCase }) => {
 		const refused = made(unlocked()).start();
 		await expect(refused).rejects.toThrow(InvalidApplicationDeclaration);
 		await expect(refused).rejects.toThrow("capabilities.locks");
+	});
+});
+
+describe("lock through an override of findBy<Key>", () => {
+	const provider = inMemoryProvider();
+	const { Owners } = setup(provider);
+	const Base = RepositoryOf(Owners);
+	type Args = Parameters<typeof Owners.findByEmail>;
+	class Dropping extends Base {
+		override findByEmail = async function (this: Dropping, ...[email]: Args) {
+			return Base.prototype.findByEmail.call(this, email.trim());
+		};
+	}
+	class Handing extends Base {
+		override findByEmail = async function (
+			this: Handing,
+			...[email, options]: Args
+		) {
+			return Base.prototype.findByEmail.call(this, email.trim(), options);
+		};
+	}
+	const input = { email: "a@example.com" };
+	const inSteps = (owners: typeof Owners) =>
+		useCaseOf({
+			name: "Hold",
+			blueprint: blueprintOf((ctx) => ({ email: ctx.string })),
+			response: blueprintOf(() => ({})),
+			dependencies: { owners },
+			steps: [
+				{ find: "owners.findByEmail", args: ["$input.email"], lock: true },
+				{ return: {} },
+			],
+		});
+	const inCode = (owners: typeof Owners) =>
+		class Hold extends useCaseOf({
+			name: "Hold",
+			blueprint: blueprintOf((ctx) => ({ email: ctx.string })),
+			response: blueprintOf(() => ({})),
+			dependencies: { owners },
+		}) {
+			override async execute({ owners = this.dependencies.owners } = {}) {
+				await owners.findByEmail(this.input.email, { lock: true });
+				return {};
+			}
+		};
+
+	test("one that leaves the options out fails, in steps and in code (#606)", async () => {
+		await Owners.create({ tenantId: "a", ...input });
+		for (const useCase of [inSteps, inCode]) {
+			const call = (owners: object) =>
+				commandOf({
+					name: "Holding",
+					transaction: true,
+					useCases: { hold: useCase(owners as typeof Owners) },
+				}).run("hold", input);
+			const dropped = call(new Dropping());
+			await expect(dropped).rejects.toThrow(InvalidRepositoryQuery);
+			await expect(dropped).rejects.toThrow("not held");
+			await expect(call(new Handing())).resolves.toEqual({});
+		}
+	});
+
+	test("one that reads outside the transaction does not pass for a lock (#606)", async () => {
+		const other = inMemoryProvider();
+		const Outside = repositoryOf({
+			entity: Owner,
+			actions: ["findByEmail", "create"],
+			// Its reads do not wait for the transaction, as with a pool of connections.
+			provider: { ...other, transaction: (run) => run({ ...other }) },
+		});
+		await Outside.create({ tenantId: "a", ...input });
+		class Reading extends RepositoryOf(Outside) {
+			override findByEmail = async (
+				...args: Parameters<typeof Outside.findByEmail>
+			) => super.findByEmail(args[0]);
+		}
+		const call = commandOf({
+			name: "Holding",
+			transaction: true,
+			useCases: { hold: inSteps(new Reading() as unknown as typeof Owners) },
+		}).run("hold", input);
+		await expect(call).rejects.toThrow("not held");
+	});
+
+	test("what a test gives execute, with no transaction, is taken as it is (#606)", async () => {
+		const owner = new Owner({ tenantId: "a", ...input });
+		const Hold = inCode(Owners);
+		await expect(
+			new Hold(input).execute({
+				owners: { findByEmail: async () => owner } as never,
+			}),
+		).resolves.toEqual({});
 	});
 });
 

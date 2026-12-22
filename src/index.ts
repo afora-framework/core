@@ -412,6 +412,7 @@ export {
 	InvalidRepositoryQuery,
 	InvalidStoredSchemaVersion,
 	RepositoryConcurrencyConflict,
+	RepositoryDeadlock,
 	RepositoryDeleteRestricted,
 	RepositoryEntityNotFound,
 	RepositoryIsFrozen,

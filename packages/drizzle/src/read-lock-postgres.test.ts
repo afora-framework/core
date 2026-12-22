@@ -5,6 +5,7 @@ import {
 	ExceptionLayers,
 	entityOf,
 	exceptionOf,
+	RepositoryDeadlock,
 	repositoryOf,
 	useCaseOf,
 } from "@afora/core";
@@ -208,4 +209,68 @@ describe.skipIf(url === undefined)("lock on a Postgres server", () => {
 		await done;
 		expect(await read(id, "a")).toEqual({ name: "Ana" });
 	});
+
+	it("two calls that lock two rows in opposite orders: one ends with RepositoryDeadlock, which retry can name (#606)", async () => {
+		const Owners = ownersOver(provider);
+		const made = await Promise.all(
+			["one", "two"].map((name) => Owners.create({ tenantId: "a", name })),
+		);
+		const [one, two] = made.map(({ id }) => id) as [string, string];
+		const lockBoth = (retry: boolean) => {
+			/** Both calls hold their first row before either asks for its second. */
+			const both = Promise.withResolvers<void>();
+			let waiting = 0;
+			const meet = async () => {
+				if (++waiting === 2) both.resolve();
+				await both.promise;
+			};
+			class LockBoth extends useCaseOf({
+				name: "LockBoth",
+				blueprint: blueprintOf((ctx) => ({ a: ctx.string, b: ctx.string })),
+				response: blueprintOf(() => ({})),
+				dependencies: { owners: Owners },
+				steps: [
+					{ find: "owners.findById", args: ["$input.a"], lock: true },
+					{ run: "meet", fn: meet },
+					{ find: "owners.findById", args: ["$input.b"], lock: true },
+					{ return: {} },
+				],
+			}) {}
+			class TryAgain extends useCaseOf({
+				name: "TryAgain",
+				blueprint: blueprintOf((ctx) => ({ a: ctx.string, b: ctx.string })),
+				response: blueprintOf(() => ({})),
+				dependencies: { both: LockBoth },
+				steps: [
+					{
+						call: "both",
+						input: { a: "$input.a", b: "$input.b" },
+						retry: { times: 3, delay: 10, when: ["RepositoryDeadlock"] },
+					},
+					{ return: {} },
+				],
+			}) {}
+			const Locking = commandOf({
+				name: "Locking",
+				transaction: true,
+				useCases: { both: retry ? TryAgain : LockBoth },
+			});
+			return Promise.allSettled([
+				Locking.run("both", { a: one, b: two }),
+				Locking.run("both", { a: two, b: one }),
+			]);
+		};
+		const calls = await lockBoth(false);
+		expect(calls.map(({ status }) => status).sort()).toEqual([
+			"fulfilled",
+			"rejected",
+		]);
+		const refused = calls.find((call) => call.status === "rejected");
+		expect(refused?.reason).toBeInstanceOf(RepositoryDeadlock);
+		// The locks of the use case tried again are released first.
+		expect((await lockBoth(true)).map(({ status }) => status)).toEqual([
+			"fulfilled",
+			"fulfilled",
+		]);
+	}, 20_000);
 });

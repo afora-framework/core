@@ -180,9 +180,8 @@ export async function runStep(
 		return {
 			result: await (methods[action] as Method).call(
 				methods,
-				...(step.lock === true
-					? [list(step.args)[0], { lock: true }]
-					: list(step.args)),
+				...list(step.args),
+				...(step.lock === true ? [{ lock: true }] : []),
 			),
 		};
 	}

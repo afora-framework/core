@@ -69,6 +69,7 @@ import {
 	UnsupportedSequence,
 } from "./exceptions";
 import { inMemoryProvider } from "./in-memory";
+import { markHeld } from "./lock";
 import { planQuery } from "./plan";
 import { isMembership, isMissingValue, prepareQuery } from "./query";
 import {
@@ -642,7 +643,7 @@ function lockOf(
 		);
 	if (!executionScopeOf(self)?.providers.has(stateOf(self).provider))
 		return refuse(
-			"with lock needs a transaction: run the use case in a command with transaction: true.",
+			"with lock needs a transaction: run the use case in a command with transaction: true. An override that calls super from an arrow function reads outside it (docs/repositories.md#lock-a-row).",
 		);
 	return { lock: true };
 }
@@ -656,7 +657,14 @@ const findBy = (key: string): Method =>
 			...query,
 			...lock,
 		});
-		return data === undefined ? undefined : await self.hydrate(data);
+		if (data === undefined) return undefined;
+		const entity = await self.hydrate(data);
+		if (lock.lock)
+			markHeld(
+				entity,
+				scopedProvider(executionScopeOf(self), stateOf(self).provider),
+			);
+		return entity;
 	});
 
 const findManyBy = (key: string): Method =>

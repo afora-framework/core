@@ -15,11 +15,13 @@
 - The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).
 
 - **`findById` and `findBy<Key>` have a second parameter,** so TypeScript refuses `ids.map(users.findById)`: write `ids.map((id) => users.findById(id))`. At run time the index is ignored, as before (#606).
+- **A deadlock on Postgres is a `RepositoryDeadlock`,** where it was an `UnexpectedError`: `catch` and `retry` of a step name it. One that named `UnexpectedError` for it names the new exception instead (#606).
 
 ### A row held until the transaction ends
 
 - `findById` and `findBy<Key>` take `{ lock: true }`, and so does a `find` step: the row is held until the transaction of the command ends, and other calls that lock it wait. A use case that counts and then writes keeps a limit on Postgres by locking the row the limit belongs to, with no unique key and no code. `@afora/drizzle` reads `FOR UPDATE` on Postgres; in memory and on synchronous SQLite, where transactions run one at a time, it is the plain read. It needs `transaction: true`, and a provider with the new `capabilities.locks`: DynamoDB and asynchronous SQLite drivers refuse it. See [Lock a row](docs/repositories.md#lock-a-row) (#606).
 - `afora.json` takes `"lock": true` on a `find` step. The new issues are `invalid_lock` and `lock_without_transaction`, a derived command that holds a lock gets `"transaction": true`, and `read_then_write_without_transaction` names the lock (#606).
+- An override of `findBy<Key>` that leaves the options out no longer goes unnoticed: a lock it dropped throws `InvalidRepositoryQuery`. The example of an override in the documentation reads through `this`, which has the transaction of the call (#606).
 - `providerContract` checks, over a provider with `capabilities.locks`, that concurrent transactions which lock one row keep a limit (#606).
 
 ## 27.2.0-beta.3 — 2026-12-22

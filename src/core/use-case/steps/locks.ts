@@ -3,6 +3,7 @@ import { Kind } from "../../symbols/kind";
 import { type AnyUseCaseClass, isUseCaseClass } from "../use-case";
 import type { Step } from "./actions";
 import { everyStep } from "./nested";
+import { isLiteralEscape, isPlain } from "./references";
 import { interpretedStepsOf } from "./run";
 
 /** A `find` step with `lock`. */
@@ -52,10 +53,25 @@ export function lockRefusal(
 	if (!/\.findBy.+$/.test(find)) {
 		return `"${find}" cannot lock: only a find of one row, by findBy<Key>, holds it.`;
 	}
+	if (!Array.isArray(step.args) || step.args.length !== 1) {
+		return `"${find}" with lock takes one value in args, that of its key.`;
+	}
 	const state = findState(repository);
 	return state !== undefined && cannotLock(state)
 		? `"${find}" cannot lock: the provider of ${state.name} does not hold a row until the transaction ends (capabilities.locks).`
 		: undefined;
+}
+
+/** Whether the `args` of a `find` give `lock` as options, which only its own key declares. */
+export function locksInArgs({ find, args }: Step): boolean {
+	return (
+		/\.findBy.+$/.test(find as string) &&
+		Array.isArray(args) &&
+		args.slice(1).some((arg) => {
+			const given = isLiteralEscape(arg) ? arg.literal : arg;
+			return isPlain(given) && Object.hasOwn(given, "lock");
+		})
+	);
 }
 
 /**

@@ -2220,6 +2220,9 @@ exports[`exports of the package and their declarations 1`] = `
   "RepositoryCursorQuery": [
     "export interface RepositoryCursorQuery<Entity = unknown> extends Omit<RepositoryQuery<Entity>, "offset" | "limit"> { readonly limit?: number; readonly after?: string; }",
   ],
+  "RepositoryDeadlock": [
+    "RepositoryDeadlock: import("../../index.js").DeclaredExceptionClass<{ readonly operation: string; }>",
+  ],
   "RepositoryDeleteRestricted": [
     "RepositoryDeleteRestricted: import("../../index.js").DeclaredExceptionClass<{ readonly id: IdValue; readonly child: string; readonly key: string; }>",
   ],

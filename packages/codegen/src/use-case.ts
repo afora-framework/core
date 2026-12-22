@@ -14,7 +14,7 @@ import { checkIdempotent } from "./idempotency";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
-import { lockRefusal } from "./read-lock";
+import { lockRefusal, locksInArgs } from "./read-lock";
 import {
 	checkGenericScope,
 	checkScopeContext,
@@ -1929,8 +1929,14 @@ function checkList(
 				} else repository(repo, action, "find");
 				checkArgs(step.args);
 				if (step.lock !== undefined) {
-					const refused = lockRefusal(step.lock, action);
+					const refused = lockRefusal(step.lock, action, step.args);
 					if (refused) fail("invalid_lock", refused, "lock");
+				} else if (locksInArgs(action, step.args)) {
+					fail(
+						"invalid_lock",
+						'Write "lock": true beside args, not in it.',
+						"args",
+					);
 				}
 				const queryOptions =
 					parts.length === 2 && action

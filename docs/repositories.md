@@ -360,13 +360,20 @@ await app.repositories.Users.findById(user.id); // through the provider of the a
 await Users.findById(user.id); // throws RepositoryUsedOutsideApplication
 ```
 
-**Extending.** `RepositoryOf(repository)` is the class of a repository, to extend. Its instances share the entity, actions, provider and environment of the repository, and can use the protected `provider`, `context`, `env`, `dataOf(entity)`, and the async `hydrate(data)` and `hydrateMany(list)`, which also load the entities a stored value holds. `create`, `update`, `delete` and `count` are overridden as methods. `findBy<Key>` and `findManyBy<Key>` are named after the entity's keys, so TypeScript types them as properties: override them with a field, which can still call `super`.
+**Extending.** `RepositoryOf(repository)` is the class of a repository, to extend. Its instances share the entity, actions, provider and environment of the repository, and can use the protected `provider`, `context`, `env`, `dataOf(entity)`, and the async `hydrate(data)` and `hydrateMany(list)`, which also load the entities a stored value holds. `create`, `update`, `delete` and `count` are overridden as methods. `findBy<Key>` and `findManyBy<Key>` are named after the entity's keys, so TypeScript types them as properties: override them with a field that holds a `function`. Read through its `this`, and hand on every argument: in a use case `this` has the transaction and the tenant of the call, which an arrow function that calls `super` does not get.
 
 <!-- docs:code continue -->
 ```ts
-class UsersRepository extends RepositoryOf(Users) {
-	override findByEmail = async (email: string) =>
-		super.findByEmail(email.trim().toLowerCase());
+const UsersBase = RepositoryOf(Users);
+
+class UsersRepository extends UsersBase {
+	override findByEmail = async function (
+		this: UsersRepository,
+		...[email, options]: Parameters<typeof Users.findByEmail>
+	) {
+		const { findByEmail } = UsersBase.prototype;
+		return findByEmail.call(this, email.trim().toLowerCase(), options);
+	};
 
 	override async create(...args: Parameters<typeof Users.create>) {
 		const user = await super.create(...args);
@@ -493,9 +500,10 @@ In [steps](use-cases.md) it is `{ find: "events.findById", args: ["$input.eventI
 - **Every use case that changes what the limit counts must lock the same row.** The lock stops other locks and writes of that row, not a plain read of it, nor the insert of a ticket by code that never locks the event.
 - **It needs a command with `transaction: true`.** `commandOf` refuses one without it when a use case of steps locks, and so does a [job](jobs.md) that runs such a use case with no command. In code the read itself throws `InvalidRepositoryQuery` when it runs outside one.
 - **The provider must have `capabilities.locks`.** `@afora/drizzle` reads `FOR UPDATE` on Postgres. In memory and on synchronous SQLite transactions run one at a time, so it is the plain read. DynamoDB and asynchronous SQLite drivers (libsql) have no locks: a use case of steps is refused when it is declared, when an application binds the provider, or on `app.start()` for one made on start, and code throws `InvalidRepositoryDeclaration` when it reads.
-- **Only one row.** `findManyBy<Key>`, `findMany` and the others take no `lock`. A row that does not exist gives `undefined`, and nothing is held.
+- **An [override](#repositories) of `findBy<Key>` hands the options on** and reads through its `this`, as in the example of **Extending**. A use case whose read gives an entity that was not locked throws `InvalidRepositoryQuery`, so a lock an override left out is never ignored.
+- **Only one row.** `findManyBy<Key>`, `findMany` and the others take no `lock`. A row that does not exist gives `undefined`, and nothing is held. The rows of its [relations](#repositories) are read, not locked: lock each one you decide on through its own repository.
 - **In a [scoped repository](#tenants)** the read matches the tenant as any other, so the row of another tenant is neither given nor held.
-- **Two calls that lock two rows in opposite orders** wait for each other, and Postgres ends one with an error. Lock rows in one order.
+- **Two calls that lock two rows in opposite orders** wait for each other, and Postgres ends one with `RepositoryDeadlock`. Lock rows in one order, or run the call again. A `retry` of the step that failed keeps the locks of the steps before it, so it waits in the same way: put the locks in a use case of their own, and give the `call` of it `retry: { times: 2, when: ["RepositoryDeadlock"] }`, which releases them first ([Errors and retries](use-cases.md#errors-and-retries)).
 - The second parameter makes `ids.map(users.findById)` a type error: write `ids.map((id) => users.findById(id))`.
 
 ## Parents

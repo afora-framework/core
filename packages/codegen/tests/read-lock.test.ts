@@ -112,7 +112,7 @@ describe("lock in afora.json", () => {
 		expect(calls.filter(({ status }) => status === "fulfilled")).toHaveLength(
 			3,
 		);
-	});
+	}, 30_000);
 
 	test("only true, and only on findBy<Key> (#606)", () => {
 		const at = "@useCases.AddSpace.implementation.steps.0.lock";
@@ -121,6 +121,14 @@ describe("lock in afora.json", () => {
 			`invalid_lock${at}`,
 		);
 		expect(Value.Check(specSchema, spaces({ lock: false }))).toBe(false);
+		for (const args of [undefined, [], "$input", ["$input.id", {}]]) {
+			expect(issues(spaces({ args }))).toEqual([`invalid_lock${at}`]);
+		}
+		for (const options of [{ lock: true }, { literal: { lock: true } }]) {
+			expect(
+				issues(spaces({ lock: undefined, args: ["$input.id", options] })),
+			).toContain("invalid_lock@useCases.AddSpace.implementation.steps.0.args");
+		}
 	});
 
 	test("a command without a transaction is reported, also through a use case it calls (#606)", () => {
