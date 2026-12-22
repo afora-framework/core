@@ -115,7 +115,7 @@ An entity takes `"id"`, how its ids are made: `"uuid7"` (the default, as when it
 
 The spec therefore says the type of an id on the wire: a string for `"uuid7"`, `"uuid"` and `"key"`, and an integer (a JSON number) for `"serial"`. A client built from the spec types the `id` of an entity from it, as `string` or `number`, and need not accept any JSON. `catalog().idStrategies` lists the values with their `wire` type, and `idWireTypeOf(entity)` reads it from a declaration (`"string"` when `id` is left out). `toOpenAPI` and `jsonSchemaOf` give the generated entity the same type (`type: "string"` or `type: "integer"`), which the tests of `@afora/codegen` compare.
 
-Each use case says where its ids are. `useCaseIdsOf(spec, name)` gives the paths of its input and its response that hold an id, dotted with `[]` for the item of a list, each with the wire type of its entity: an entity is given whole (its `id`, and the ids of the entities it holds), a standard use case takes the entity of a key by its id (`authorId`), and a field of type `id` is a string. For a spec whose `serial` `Post` holds a `uuid7` `Author` (`"author": "Author"`), served by the standard `get` and `create`:
+Each use case says where its ids are. `useCaseIdsOf(spec, name)` gives the paths of its input and its response that hold an id, dotted with `[]` for the item of a list, each with the wire type of its entity: an entity is given whole (its `id`, and the ids of the entities it holds), a standard use case takes the entity of a key by its id (`authorId`), and a field of type `id` is a string. The answer is bounded: at most 1,000 paths per side, 20,000 fields and variants read per side and 64 types one inside another, far above what a domain needs; past a bound it has `truncated: true` and paths are missing. For a spec whose `serial` `Post` holds a `uuid7` `Author` (`"author": "Author"`), served by the standard `get` and `create`:
 
 ```ts
 import { type Spec, useCaseIdsOf } from "@afora/codegen";
@@ -235,6 +235,29 @@ A field that holds an amount of money ([`ctx.money`](std-properties.md#money)) i
 	}
 }
 ```
+
+## Sequences
+
+A number that `create` assigns, counted from 1 inside a parent ([Sequences](repositories.md#sequences)), is `{ "sequence": { "per": "projectId" } }` in the fields of an entity:
+
+```json
+{
+	"entities": {
+		"Deploy": {
+			"fields": {
+				"projectId": "string",
+				"number": { "sequence": { "per": "projectId" } }
+			}
+		}
+	}
+}
+```
+
+`{ "sequence": {} }` counts in the whole repository, and a repository with a [`scope`](#tenants) counts in each tenant either way. It takes no `optional`, `list`, `with`, `fill` nor `renamedFrom`. No input takes the key: the standard use cases leave it out, and naming it in `values`, `computed` or `owner` is `invalid_generic_option`.
+
+`invalid_sequence` is a `per` that is not a required field of the entity holding a text, a number or an entity, or one that is sensitive or in `change`; a sequence in `change`; one in `unique` whose `per` is not the key of the scope of its repository; and one declared outside of an entity or inside another field. A provider that does not assign numbers (`capabilities.sequences`) is refused when the application is declared. When codegen writes the tables of the provider, it adds the one of the counters.
+
+It is generated as `ctx.sequence({ per })` and extracted back from `describe()`.
 
 ## A list as the response
 
@@ -757,7 +780,47 @@ An `ensure` compares two values in order with `lessThan` (<), `atMost` (<=), `at
 
 `lessThan` keeps refusing once the count has passed the limit (5 sold of 3), where `notEquals` would let the sale through. Both sides must be finite numbers or both `Date`s (compared by time); anything else throws `InvalidUseCaseStep` with `code: "invalid_comparison"` while the steps run. The guard reads and then writes, so two concurrent calls can both read 2 of 3: the command that holds it sets `transaction: true`, and on Postgres, MySQL or libsql a unique key or code holds the limit (see [Commands](commands.md)).
 
-`check`, `generate` and the MCP tools warn when it is not so: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. A `call` is followed into a use case of steps or a standard one; code and a `run` function are not read. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
+`ensure` also takes an expression (experimental), for a condition made of several, a list or a default:
+
+```json
+{ "ensure": { "or": [{ "eq": ["$post.ownerId", "$context.userId"] }, { "in": ["$context.role", ["admin", "editor"]] }] }, "error": "NotAllowed" }
+```
+
+The operators and what they give are in [Expressions](use-cases.md#expressions). `check` reports a wrong operator (`invalid_expression`) and a reference to what is not there at their place in the tree (`useCases.Edit.implementation.steps.2.ensure.or.0.eq.1`).
+
+A step can also have a condition, and a list can be chosen by a value (experimental): `when` skips the step unless its expression is `true`, a `return` with `when` ends the use case early, and `cases` runs one of its lists:
+
+```json
+[
+	{ "when": { "eq": ["$post.status", "published"] }, "return": { "post": "$post" } },
+	{
+		"cases": "$input.title",
+		"present": [{ "change": "$post", "key": "title", "value": "$input.title" }]
+	}
+]
+```
+
+`cases` takes `present` and `absent`, or `of` with a list per value and an optional `default`. What each does, and which names are in scope after it, is in [Conditions and cases](use-cases.md#conditions-and-cases). An issue inside a list is at its place (`useCases.Edit.implementation.steps.2.of.draft.0.value`).
+
+`each` (experimental) runs steps once per item of a list, in order:
+
+```json
+{
+	"each": "$others",
+	"item": "other",
+	"steps": [
+		{ "change": "$other", "key": "isCurrent", "value": false },
+		{ "update": "versions", "value": "$other", "as": "saved" }
+	],
+	"collect": "$saved",
+	"limit": 100,
+	"as": "unset"
+}
+```
+
+`collect` with `as`, and `limit`, are optional ([A step per item](use-cases.md#a-step-per-item)).
+
+`check`, `generate` and the MCP tools warn when a guard has no transaction: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`, expressions, `when` and `cases` with `of` included) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. A `call` is followed into a use case of steps or a standard one; code and a `run` function are not read. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
 
 <!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum, oversell, transaction | names: Events=repository, Ticket=entity, Tickets=repository, BuyTicket=useCase, EventNotFound=exception, EventSoldOut=exception -->
 A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transaction: a derived command gets it where the provider isolates, and one you write sets `transaction: true`. Give both errors a `status`, or they are 422.
@@ -844,7 +907,7 @@ A limit is `find <repo>.count` and `ensure lessThan` the capacity, in a transact
 
 ## When steps are not enough
 
-Steps are a sequence with no branching, no loops and no expressions (see [what steps have, and when to write code](use-cases.md#what-steps-have-and-when-to-write-code)). When a rule needs one, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change. Ordering checks are not expressions: `ensure` compares two values.
+Steps are a sequence, with [conditions and cases](use-cases.md#conditions-and-cases) and [a step per item](use-cases.md#a-step-per-item) of a list (see [what steps have, and when to write code](use-cases.md#what-steps-have-and-when-to-write-code)). When a rule needs more, the use case moves to `import`: the same declaration, with a hand-written `execute` in place of its steps. Its input, response, context, dependencies, errors, route and access stay in the spec, so the operation, its validation and the use cases that call it do not change.
 
 `Reserve` takes stock away from an item, and fits in steps:
 

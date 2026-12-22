@@ -3,8 +3,9 @@ import {
 	RepositoryUniqueViolation,
 } from "@afora/core";
 import type { RepositoryContext } from "@afora/core/adapters";
-import { QueryCommand } from "@aws-sdk/lib-dynamodb";
-import { entityPk } from "./encoding";
+import { PutCommand, QueryCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
+import { counterPrefix, entityPk } from "./encoding";
+import { writeFailureOf } from "./errors";
 import {
 	type DynamoDbLegacyLayout,
 	type DynamoDbProviderOptions,
@@ -22,7 +23,8 @@ export interface MigrateTableOptions {
 	/**
 	 * The repositories to copy: `{ entity, name, unique, indexes }`, as
 	 * `repositoryOf` gives them to providers (`name` is the repository name,
-	 * `EntryRepository` by default for `Entry`).
+	 * `EntryRepository` by default for `Entry`), with `sequences` for an
+	 * entity that has them, whose counters are then copied too.
 	 */
 	readonly contexts: readonly RepositoryContext[];
 	/** The layout of `from`; without it, only its items in the current layout are copied. */
@@ -83,7 +85,47 @@ export async function migrateTable(
 		...(options.indexes === undefined ? {} : { indexes: options.indexes }),
 	});
 	const repositories: Record<string, MigrateTableEntry> = {};
-	for (const context of contexts) {
+	/** Copies the counters of the sequences of `context`; one that is higher in `to` is kept. */
+	const copyCounters = async (context: RepositoryContext): Promise<void> => {
+		const prefix = counterPrefix(context.name);
+		let ExclusiveStartKey: Record<string, unknown> | undefined;
+		do {
+			const page = await db.send(
+				new ScanCommand({
+					TableName: from,
+					FilterExpression: "begins_with(pk, :prefix)",
+					ExpressionAttributeValues: { ":prefix": prefix },
+					ConsistentRead: true,
+					ExclusiveStartKey,
+				}),
+			);
+			for (const item of page.Items ?? []) {
+				if (!String(item.pk).startsWith(prefix)) continue;
+				try {
+					await db.send(
+						new PutCommand({
+							TableName: to,
+							Item: item,
+							...(item.n === undefined
+								? {}
+								: {
+										ConditionExpression: "attribute_not_exists(pk) OR #n < :n",
+										ExpressionAttributeNames: { "#n": "n" },
+										ExpressionAttributeValues: { ":n": item.n },
+									}),
+						}),
+					);
+				} catch (error) {
+					if (writeFailureOf(error)?.kind !== "condition") throw error;
+				}
+			}
+			ExclusiveStartKey = page.LastEvaluatedKey;
+		} while (ExclusiveStartKey);
+	};
+	for (const given of contexts) {
+		if (given.sequences !== undefined) await copyCounters(given);
+		// A row is copied as it is, without a number when it has none.
+		const { sequences: _, ...context } = given;
 		let copied = 0;
 		let existing = 0;
 		// The current layout first: an id in both layouts keeps the current item.

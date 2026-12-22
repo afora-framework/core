@@ -59,3 +59,35 @@ test.each(WALKERS)(
 		expect(call.returned).toEqual({ result: 2 });
 	},
 );
+
+test.each(WALKERS)(
+	"what an item of an each binds is seen in that item only, on %s (#360)",
+	async (_, walk) => {
+		const call = callOf();
+		const seen: unknown[] = [];
+		const see = (...values: unknown[]) => {
+			seen.push(values.slice(0, 3));
+		};
+		await walk(
+			[
+				{ run: "outer", fn: () => "out", as: "outer" },
+				{ run: "list", fn: () => [1, 2], as: "list" },
+				{
+					each: "$list",
+					item: "one",
+					steps: [
+						// Not what a declaration accepts: it reads a name bound later.
+						{ run: "see", fn: see, args: ["$outer", "$one", "$late"] },
+						{ run: "late", fn: () => "late", as: "late" },
+					],
+				},
+			],
+			call,
+		);
+		expect(seen).toEqual([
+			["out", 1, undefined],
+			["out", 2, undefined],
+		]);
+		expect([...call.names.keys()]).toEqual(["outer", "list"]);
+	},
+);

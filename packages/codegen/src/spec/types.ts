@@ -70,6 +70,24 @@ export interface MoneyField extends FieldModifiers {
 	readonly money: MoneyOptionsSpec;
 }
 
+/** What a sequence is counted by (`sequenceOf`): a key of the entity, or nothing. */
+export interface SequenceOptionsSpec {
+	/**
+	 * The key whose values each have their own numbers, as `projectId`.
+	 * Without it, the whole repository counts, or each tenant of one with a
+	 * `scope`.
+	 */
+	readonly per?: string;
+}
+
+/**
+ * A key of an entity holding a number `create` assigns, counted from 1
+ * (`ctx.sequence`): no input takes it, and it never changes.
+ */
+export interface SequenceField {
+	readonly sequence: SequenceOptionsSpec;
+}
+
 /** A nested object, declared in place. */
 export interface InlineField extends FieldModifiers {
 	readonly fields: Readonly<Record<string, FieldSpec>>;
@@ -100,6 +118,7 @@ export type FieldSpec =
 	| EnumField
 	| FileField
 	| MoneyField
+	| SequenceField
 	| InlineField
 	| VariantField;
 
@@ -296,6 +315,13 @@ export interface ProviderTablesEntry {
 	readonly module?: string;
 	/** The SQL dialect of the tables, or several (`["sqlite", "postgres"]`). */
 	readonly dialect: string | readonly string[];
+	/**
+	 * The factory of the table that counts the sequences,
+	 * `<sequences>("sqlite")`, which the provider takes among its tables as
+	 * `afora_sequences`: generated when an entity stored through the provider
+	 * has a `sequence`.
+	 */
+	readonly sequences?: string;
 }
 
 /** A stage factory of the catalog supplied to codegen: where it comes from. */
@@ -430,12 +456,39 @@ export interface CoreExceptionRef {
 	readonly core: string;
 }
 
-/** One step of the DSL, as JSON: see `docs/plans/T15-design.md`. */
+/**
+ * What an operator of an expression takes: a `$reference`, a JSON literal
+ * (`{ "literal": x }` for an object), a list of operands or an expression.
+ */
+export type StepOperandSpec = unknown;
+
+/**
+ * A condition or a value computed from others, one operator per object:
+ * `{ "and": [{ "eq": ["$entry.status", "published"] }, { "not": "$canPublish" }] }`.
+ *
+ * @experimental
+ */
+export type StepExpressionSpec =
+	| { readonly eq: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly ne: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly lt: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly lte: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly gt: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly gte: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly in: readonly [StepOperandSpec, StepOperandSpec] }
+	| { readonly and: readonly StepOperandSpec[] }
+	| { readonly or: readonly StepOperandSpec[] }
+	| { readonly not: StepOperandSpec }
+	| { readonly exists: StepOperandSpec }
+	| { readonly coalesce: readonly StepOperandSpec[] };
+
+/** One step of the DSL, as JSON: see `docs/plans/T15-design.md`. With `when`, it runs only if the expression is `true`. */
 export type StepSpec =
 	| {
 			readonly find: string;
 			readonly args?: readonly StepValueSpec[] | string;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly ensure: string;
@@ -443,11 +496,20 @@ export type StepSpec =
 			readonly other?: StepValueSpec;
 			readonly error: string | CoreExceptionRef;
 			readonly details?: StepValueSpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** Passes when the expression is `true`. */
+			readonly ensure: StepExpressionSpec;
+			readonly error: string | CoreExceptionRef;
+			readonly details?: StepValueSpec;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly build: string;
 			readonly values: StepValueSpec;
 			readonly as: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly change: string;
@@ -455,37 +517,44 @@ export type StepSpec =
 			readonly value: StepValueSpec;
 			readonly ifPresent?: boolean;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly invoke: string;
 			readonly method: string;
 			readonly args?: readonly StepValueSpec[] | string;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly create: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly update: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly delete: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly restore: string;
 			readonly value: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly call: string;
 			readonly input: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			/** A key of `jobs`. */
@@ -498,6 +567,7 @@ export type StepSpec =
 			/** Not stored again while a job of the same key is. */
 			readonly key?: StepValueSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
 	| {
 			readonly run: string;
@@ -507,8 +577,36 @@ export type StepSpec =
 			/** Checks the `args` when the step runs: each against the field at its position. */
 			readonly params?: BlueprintRefSpec;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
 	  }
-	| { readonly return: StepValueSpec };
+	| { readonly return: StepValueSpec; readonly when?: StepExpressionSpec }
+	| {
+			/** A `$reference` to a list: `steps` run once per item, in order. */
+			readonly each: string;
+			/** The name of the item, in `steps` only. */
+			readonly item: string;
+			readonly steps: readonly StepSpec[];
+			/** A `$reference`: what each run gives to the list of `as`. */
+			readonly collect?: string;
+			/** The most items: with more, the step throws before it runs any. */
+			readonly limit?: number;
+			readonly as?: string;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** A `$reference`: `present` runs when it is neither missing nor `null`, else `absent`. */
+			readonly cases: string;
+			readonly present?: readonly StepSpec[];
+			readonly absent?: readonly StepSpec[];
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** A `$reference`: the list of `of` with the name of its value runs, else `default`. */
+			readonly cases: string;
+			readonly of: Readonly<Record<string, readonly StepSpec[]>>;
+			readonly default?: readonly StepSpec[];
+			readonly when?: StepExpressionSpec;
+	  };
 
 /** How a use case is implemented: the steps DSL, or a hand-written class. */
 export type UseCaseImplementationSpec =

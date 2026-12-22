@@ -61,6 +61,7 @@ One table, with two string keys, `pk` (partition) and `sk` (sort), holds every r
 | ------ | --------------------------- | ------------------ | --------------------------------------------------------------------------- |
 | Entity | `E#<repository name>`       | the id             | `data` (the stored value), `m`, `gsiNpk` and `gsiNsk` ([Indexes](#indexes)) |
 | Marker | `U#<repository name>#<key>` | the value, encoded | `id` (of the entity holding the value)                                      |
+| Counter | `S#<JSON of the repository name and the counter>` | `n` | `n`, the last number ([Sequences](#sequences)) |
 
 The markers of a repository with a `scope` have another `pk`, with the tenant in it: see [Tenants](#tenants).
 
@@ -86,6 +87,7 @@ A read through a declared index queries its GSI instead of the partition (see [I
 - `atomic`: `increment` is one `UpdateItem` (`SET data.views = if_not_exists(data.views, 0) + :d`), conditioned on the item existing, not soft-deleted and not expired. With `create`, a missing id is inserted (a concurrent insert of the same id gets the deltas added instead), an expired item is replaced, and a soft-deleted one is `RepositoryUniqueViolation` on `id`. An increment cannot change a unique key (`InvalidRepositoryQuery`).
 - `expiry`: reads leave out records whose date is at or before `query.now`, unless `withExpired`. Expired items stay in the table and keep their unique values; the `UpdateItem` of `increment` compares the dates as strings, so keep them in UTC ISO 8601 (`toISOString()`, as the entity writes them).
 - `scopes`: a repository can declare a `scope`, which keeps its tenants apart. See [Tenants](#tenants).
+- `sequences`: `create` assigns the numbers of a `ctx.sequence`. See [Sequences](#sequences).
 - `transactions` is **not** a capability: DynamoDB writes up to 100 items at once, without reads in between, so `commandOf({ transaction: true })` cannot run on it.
 - `generatedIds` is **not** a capability: DynamoDB has no auto-increment, so an entity declared with `Serial` ids cannot be created through it (`repositoryOf` with `create` throws `UnsupportedIdentity`). Use UUIDs (the default), `Uuid` or a natural `Key`.
 
@@ -129,6 +131,15 @@ Changing the key of the scope of a repository with data needs the same steps, si
 To switch to a new table instead, give `migrateTable` ([below](#adopting-a-table-written-by-hand)) the contexts with their scope, `{ entity, name, unique, scope: { key: "projectId" }, env: {} }`: it writes every row with the markers of its tenant, and leaves the old table as it was. The rows must have the key of the scope first.
 
 With the option [`legacy`](#adopting-a-table-written-by-hand), a legacy marker has no tenant, so it holds its value in every one until its entity is moved. `app.migrate` moves both at once.
+
+## Sequences
+
+An entity with a [`ctx.sequence`](../../docs/repositories.md#sequences) keeps the last number of each parent (and tenant) in an item of the same table, in a partition of its own, so nothing has to be created. `create` adds 1 to it with one `UpdateItem`, then writes the entity.
+
+- **Unique and increasing, not always consecutive.** The number is taken before the entity is written. A `create` that fails after that (a unique value already held, a lost connection, a request the SDK sends twice) leaves a gap, and never repeats a number.
+- **The first `create`** of a repository reads its partition once, to start each counter after the highest number stored, and leaves an item that says so. Later ones, from any process, read nothing: a new parent starts at 1. Until that item is there, a version of the application that computes its own numbers must no longer be writing them.
+- **A counter is one item**, so creates under one parent are bound by what DynamoDB writes to one item, about 1,000 a second. The values it is counted by make its partition key: past 2048 bytes, `create` throws `DynamoDbLimitExceeded`.
+- `migrateTable` copies the counters of a context that has `sequences`, with a `Scan` of the table it reads.
 
 ## Indexes
 
