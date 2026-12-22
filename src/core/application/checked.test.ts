@@ -96,7 +96,7 @@ describe("checkedUseCase", () => {
 			access: { context: { workspaceId: "claims.workspaceId" } },
 		});
 		expect(() => checkedUseCase(ListKeys, ListKeysBase)).toThrow(
-			'The class of use case "ListKeys" declares another route and access than its spec.',
+			'The class of use case "ListKeys" does not declare the same route and access as its spec.',
 		);
 		expect(refused(ListKeys)).toEqual(["route", "access"]);
 	});
