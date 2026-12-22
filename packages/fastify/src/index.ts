@@ -38,7 +38,7 @@ export interface FastifyHooks {
 	 */
 	readonly authenticator?: Authenticator;
 	/**
-	 * Repositories by name, for `auth.check` to read the one it names;
+	 * Repositories by name, for `auth.check` and `auth.apiKey` to read the one each names;
 	 * they come before the repositories of the application that serves the
 	 * output (an output served outside an application needs them).
 	 */
@@ -146,7 +146,7 @@ function fastifyPath(path: string): string {
  * The routes live in a plugin of their own, where the body is read as text
  * (the table parses it, so an invalid one is a problem like the others), so
  * the content type parsers of the instance are not touched. `hooks` (the
- * second argument) holds what is not JSON: `authenticator`, `repositories` (for `auth.check`), `middlewares`
+ * second argument) holds what is not JSON: `authenticator`, `repositories` (for `auth.check` and `auth.apiKey`), `middlewares`
  * (`onRequest` hooks) and an `app` to add the routes to.
  */
 export const fastify = sinkOf<FastifyInstance, FastifyOptions, FastifyHooks>({

@@ -1268,6 +1268,69 @@ export type EmailLinkFinishMaker = <
 	{ readonly repository: Repository }
 >;
 
+/** The keys of the entity `apiKeyCreate` gives itself. */
+type ApiKeyKey =
+	| "digest"
+	| "prefix"
+	| "scopes"
+	| "createdBy"
+	| "expiresAt"
+	| "revokedAt";
+
+/** What `apiKeyCreate` takes besides the options of `create`. Experimental. */
+export interface StdApiKeyOptions {
+	/** Who may make a key: an access that asks for a caller, whose scopes a key cannot pass. */
+	readonly access: Exclude<AccessDeclaration, { readonly public: true }>;
+	/** The scopes that may be asked for; the caller must hold each one asked. */
+	readonly scopes: readonly string[];
+	/**
+	 * What every key starts with, before `_` and its secret: letters, digits
+	 * and `_`, 32 characters at most, as `"acme_live"`.
+	 *
+	 * @default "key"
+	 */
+	readonly prefix?: string;
+	/** The longest a key may live: one that asks for no `expiresAt` gets this one. Without it, a key may have no end. */
+	readonly maxLife?: EntityDuration;
+	readonly idempotent?: false;
+}
+
+/**
+ * `apiKeyCreate`: makes an API key with some of the scopes of the caller, and
+ * answers it once, beside its entity. Experimental.
+ */
+export type ApiKeyCreateMaker = <
+	Repository extends AnyRepository,
+	const Options extends Omit<
+		StdCreateOptions<Repository>,
+		"access" | "idempotent"
+	> &
+		StdApiKeyOptions &
+		StdNoHookOptions,
+>(
+	repository: Repository & UseCaseTarget<Repository, "create">,
+	options: Options,
+) => StepsUseCaseConstructor<
+	Omit<CreateInput<Repository, Options>, ApiKeyKey> & {
+		readonly scopes: IBlueprintList<typeof StringProperty>;
+		readonly expiresAt: OptionalProperty<typeof DateTime>;
+	},
+	EntityResponse<Repository, Options> & {
+		readonly key: typeof StringProperty;
+	},
+	{ readonly repository: Repository },
+	OwnerContext<Repository, Options>
+>;
+
+/** `apiKeyRevoke`: ends an API key, by id; the first date stays. Experimental. */
+export type ApiKeyRevokeMaker = <
+	Repository extends AnyRepository,
+	const Options extends StdEntityOptions<Repository> & StdNoHookOptions = None,
+>(
+	repository: Repository & UseCaseTarget<Repository, "findById" | "update">,
+	options?: Options,
+) => EntityUseCase<Repository, Options, ById<Repository>>;
+
 /**
  * The standard use cases, by name: what the `useCases` of `commandOf` gets
  * to pick from, each called with a repository and its options.
@@ -1293,6 +1356,8 @@ export interface StdUseCaseContext {
 	readonly emailLinkStart: EmailLinkStartMaker;
 	readonly emailLinkSend: EmailLinkSendMaker;
 	readonly emailLinkFinish: EmailLinkFinishMaker;
+	readonly apiKeyCreate: ApiKeyCreateMaker;
+	readonly apiKeyRevoke: ApiKeyRevokeMaker;
 }
 
 /** The plugins of `StdUseCases`, by name. */
