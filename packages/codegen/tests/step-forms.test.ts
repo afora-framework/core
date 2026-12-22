@@ -242,7 +242,7 @@ describe("when, return and cases in afora.json", () => {
 	}, 120_000);
 
 	test("the graph of the spec has what the steps of a case use (#359)", () => {
-		const graph = JSON.stringify(specGraphOf(cms(upsert)));
+		const graph = JSON.stringify([...specGraphOf(cms(upsert)).values()]);
 		expect(graph).toContain("repositoryActions.create");
 		expect(graph).toContain("repositoryActions.update");
 	});
