@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Code mode takes the authoring server's tools** (experimental). `codeModeTool` of `@afora/mcp/experimental` takes any `{ tools, call }`, and `authoringTools(options)` gives the tools of `createServer` in that shape. In the code, a failure of a tool that the agent can act on is a `ToolError` of status 400 with its text, up to 4,000 characters; any other failure stays a 500 with no detail. Without `allowAnonymous`, a source runs code only for a call with `extra.principal`. The MCP server answers a client as before (#450, #451).
 ### Reading a part of a spec
 
 - `@afora/codegen` reads a spec as a graph: `specGraphOf(spec)` gives each declaration, job, queue, schedule, subscription, service and provider with what it refers to, and `sliceOf(graph, "BuyTicket", { depth })` one of them with what it needs. `BuyTicket` of `examples/agent-built` and what it refers to are 335 tokens, where the spec is 1,098 (#475).
@@ -9,6 +10,12 @@
 ### Specs
 
 - A standard `refresh` whose `token` has no `refresh` is refused when the spec is validated, with `invalid_generic_option` at `useCases.<Name>.options.token`. Before, only the type check of the generated code told it. A `login` whose `token` has no `refresh`, beside a `refresh` of the same entity, gets the new warning `login_without_refresh_token` (#553).
+
+### Sequences
+
+- `ctx.sequence({ per: "projectId" })` (`sequenceOf`) is a number `create` assigns, counted from 1 inside each value of a key of the entity, and inside each tenant of a repository with a `scope` (#353). No input takes it and it never changes. Concurrent creates get different numbers: consecutive in memory and with `@afora/drizzle`, also when a transaction rolls back; unique and increasing with `@afora/dynamodb`, where a failed create may leave a gap. The number of a removed row is not given again, and the first one follows the highest already stored. See [Sequences](docs/repositories.md#sequences).
+- A provider assigns the numbers with `capabilities.sequences`, and a repository with `create` over one without it is refused with the new `UnsupportedSequence`. `InvalidSequence` is a sequence declared wrong. `sequenceCounterOf` and `sequenceNumberOf` (`@afora/core/adapters`) help a provider of your own, and `providerContract` has the cases (#353).
+- `afora.json` has the field `{ "sequence": { "per" } }`, validated (`invalid_sequence`), generated and extracted back (#353). See [Sequences in afora.json](docs/afora-json.md#sequences).
 
 ## 27.2.0-beta.2 — 2026-12-21
 
