@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Postgres: a text in a JSON column that is JSON by itself (`"7"`, `"1e3"`, `"true"`), such as an `OwnerId` or a `ctx.json`, is read as that text. It came back as the number, the boolean or nothing, except on Bun SQL.
+- A repository whose `scope` key is a JSON column (an `OwnerId`) finds the rows of its tenant, on Postgres and SQLite.
 - Operations of a transaction wait for a transaction nested in it to end, and so do the others nested there, so a rollback undoes only what the nested one wrote. What the work of the nested one asks of the scope around it runs in the nested one.
 - Synchronous SQLite: `BEGIN` waits for the operations running outside of the transaction, which so stay out of it.
 - Synchronous SQLite: when a transaction ends, a nested one still open is rejected and rolled back, and the operations nobody waited for end first, as on the other drivers.
