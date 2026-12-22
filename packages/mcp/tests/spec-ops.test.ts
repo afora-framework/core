@@ -296,6 +296,37 @@ describe("guarantees", () => {
 		]);
 	});
 
+	test("an increment tells what it takes of the caller, and is no create (#605)", () => {
+		const { added } = guaranteesOf(undefined, {
+			spec: {
+				version: 1,
+				exceptions: { Full: { layer: "use-case", status: 409 } },
+				useCases: {
+					Buy: {
+						implementation: {
+							steps: [
+								{
+									increment: "seats",
+									id: "$context.userId",
+									by: { used: 1 },
+									create: { tags: ["$context.team"] },
+									catch: { RepositoryUniqueViolation: "Full" },
+								},
+							],
+						},
+					},
+				},
+			} as unknown as Spec,
+			extended: {},
+		});
+		expect(added).toEqual([
+			"409: Full",
+			"409: Buy catches RepositoryUniqueViolation, Full",
+			"owner: Buy increments seats with id = $context.userId",
+			"owner: Buy increments seats with create.tags.0 = $context.team",
+		]);
+	});
+
 	/** What a spec of one use case loses when `before` becomes `after`. */
 	const lost = (before: object, after: object, more: object = {}) => {
 		const of = (useCase: object) => ({
@@ -617,6 +648,43 @@ describe("guarantees", () => {
 			[],
 		);
 		expect(lost(link({}), link({ expiresIn: 900 }))).toEqual([]);
+	});
+
+	for (const generic of ["login", "emailLinkStart"]) {
+		test(`the attempts of ${generic} are a guarantee, and looser ones a loss (#272)`, () => {
+			const limited = (max: number, minutes: number, by: unknown = "email") =>
+				standard(generic, { attempts: { max, window: { minutes }, by } });
+			const both = ["email", "context.address"];
+			const line = ["limit: Edit by email, 5 in 900 s"];
+			expect(lost(limited(5, 15), standard(generic, {}))).toEqual(line);
+			expect(lost(limited(5, 15), limited(6, 15))).toEqual(line);
+			expect(lost(limited(5, 15), limited(5, 14))).toEqual(line);
+			expect(lost(limited(5, 15), limited(4, 20, both))).toEqual([]);
+			expect(lost(limited(5, 15, both), limited(5, 15))).toEqual([
+				"limit: Edit by context.address, 5 in 900 s",
+			]);
+		});
+	}
+
+	test("the limits of a use case are a guarantee, and looser ones a loss (#276)", () => {
+		const limited = (...limits: object[]) => ({
+			generic: "create",
+			repository: "Users",
+			limits,
+		});
+		const minute = { max: 5, per: "subject", window: { minutes: 1 } };
+		const day = { max: 50, per: "subject", window: { days: 1 } };
+		const pair = { ...day, per: ["subject", "input.name"] };
+		expect(lost(limited(minute), limited())).toEqual([
+			"limit: Edit per subject, 5 in 60 s",
+		]);
+		expect(lost(limited(minute, day), limited(minute))).toEqual([
+			"limit: Edit per subject (2), 50 in 86400 s",
+		]);
+		expect(lost(limited(pair), limited({ ...pair, max: 51 }))).toEqual([
+			"limit: Edit per input.name and subject, 50 in 86400 s",
+		]);
+		expect(lost(limited(pair), limited({ ...pair, max: 49 }))).toEqual([]);
 	});
 
 	for (const generic of ["login", "refresh", "emailLinkFinish"]) {

@@ -1016,6 +1016,12 @@ const stepDefinition = Type.Union(
 						'"<repository>.<read action>", e.g. "users.findByEmail".',
 				}),
 				args: StepArgs,
+				lock: Type.Optional(
+					Type.Literal(true, {
+						description:
+							"findBy<Key> only: holds the row until the transaction ends.",
+					}),
+				),
 				as: StepAs,
 				catch: StepCatch,
 				retry: StepRetry,
@@ -1135,6 +1141,30 @@ const stepDefinition = Type.Union(
 					description: "A repository dependency with soft deletion.",
 				}),
 				value: StepValue,
+				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				increment: Type.String({
+					description:
+						"Experimental: adds to a stored entity in one atomic write. A repository dependency.",
+				}),
+				id: Type.Unknown({ description: "The id, or the entity." }),
+				by: Type.Record(Type.String(), Type.Unknown(), {
+					minProperties: 1,
+					description:
+						"Number key of the entity's change -> a number or a $reference.",
+				}),
+				create: Type.Optional(
+					Type.Unknown({
+						description: "The values to create it with when the id holds none.",
+					}),
+				),
 				as: StepAs,
 				catch: StepCatch,
 				retry: StepRetry,
@@ -1425,6 +1455,21 @@ const UseCaseIdempotent = Type.Boolean({
 		"A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency.",
 });
 
+const UseCaseLimits = Type.Array(
+	Type.Object(
+		{
+			max: Type.Integer({ minimum: 1 }),
+			per: Type.Union([Type.String(), Type.Array(Type.String())], {
+				description:
+					'"subject", "claims.<name>", "context.<key>" or "input.<key>"; a list counts the values together.',
+			}),
+			window: Duration("1 second to 366 days."),
+		},
+		{ additionalProperties: false },
+	),
+	{ minItems: 1, description: "Calls past max in the window get a 429." },
+);
+
 const GenericUseCaseDeclaration = Type.Object(
 	{
 		generic: Type.String({
@@ -1439,7 +1484,7 @@ const GenericUseCaseDeclaration = Type.Object(
 		options: Type.Optional(
 			Type.Record(Type.String({ pattern: KEY }), Type.Unknown(), {
 				description:
-					'"errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); those of emailLink* are in docs/auth.md; those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
+					'"errors" ({ "notFound" | "conflict" | "invalid" | "owner": an exception name }) and those of each in afora_catalog useCases: "as" (the response key), "owner" ({ "key"?, "context" }; "key": "id" for an entity that is the caller, not for create and register), and per use case "omit", "values", "relations" (create and register: { <key>: { "shared": true } } lets the input name an entity of another owner), "takesTokenKeys" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), "set", "computed" (create: a list of keys of the entity that the input does not take and that "before", which it needs, gives back; they may be required keys of the entity), "where" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), "orderBy", "maxLimit" (list: the largest limit, 100 by default), and "token" for login and refresh ({ "secret": { "env": "NAME" }, "issuer"?, "audience"?, "expiresIn"?, "algorithm"?, "refresh"?: { "expiresIn" }, "scopes"?, "scopesFrom"?, "claims"?, "versionFrom"?, "rotate"? }: login then answers a token; "versionFrom" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; "rotate": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { "versionFrom" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs "owner": { "key": "id", "context" }), "sessions" for login, refresh and logout (the name of a repository of an entity with the plugin "session", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); "attempts" for login and emailLinkStart ({ "max": 5, "window": { "minutes": 15 }, "by": ["email", "context.address"] }; then a 429); those of emailLink* are in docs/auth.md; those that write also take "before" and "after" ({ "import": "./file.ts#function" }, run before and after the write), "dependencies" (key -> name of a use case, repository or environment, for them) and "throws" (the exceptions they throw, as in "errors").',
 			}),
 		),
 		description: Type.Optional(Type.String()),
@@ -1448,6 +1493,7 @@ const GenericUseCaseDeclaration = Type.Object(
 		route: Type.Optional(UseCaseRoute),
 		access: Type.Optional(UseCaseAccess),
 		idempotent: Type.Optional(UseCaseIdempotent),
+		limits: Type.Optional(UseCaseLimits),
 	},
 	{
 		additionalProperties: false,
@@ -1464,6 +1510,7 @@ const WrittenUseCaseDeclaration = Type.Object(
 		route: Type.Optional(UseCaseRoute),
 		access: Type.Optional(UseCaseAccess),
 		idempotent: Type.Optional(UseCaseIdempotent),
+		limits: Type.Optional(UseCaseLimits),
 		versioned: Type.Optional(
 			Type.Boolean({
 				default: false,
@@ -1529,7 +1576,7 @@ const CommandDeclaration = Type.Object(
 			Type.Boolean({
 				default: false,
 				description:
-					"Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it). Set it on a command whose use cases read and then write on what they read: in memory and synchronous SQLite run the calls one at a time; Postgres and MySQL use their default isolation (hold a limit with a unique key there); DynamoDB refuses it.",
+					"Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it). Set it on a command whose use cases read and then write on what they read: in memory and synchronous SQLite run the calls one at a time; Postgres and MySQL use their default isolation (hold a limit there with a lock or a unique key); DynamoDB refuses it.",
 			}),
 		),
 		environments: Type.Optional(

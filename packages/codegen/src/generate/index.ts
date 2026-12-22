@@ -1154,6 +1154,7 @@ function genericUseCaseDoc(
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
+	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
 	return [
 		"export const ",
 		decl.name,
@@ -1215,6 +1216,7 @@ function useCaseDoc(
 	if (spec.route !== undefined) props.push(["route", literal(spec.route)]);
 	if (spec.access !== undefined) props.push(["access", literal(spec.access)]);
 	if (spec.idempotent === true) props.push(["idempotent", "true"]);
+	if (spec.limits !== undefined) props.push(["limits", literal(spec.limits)]);
 	const implementation = spec.implementation as {
 		steps?: Record<string, unknown>[];
 	};
@@ -2289,7 +2291,15 @@ export function generate(
 					) as { module: string; name: string };
 					const taken = new Set(providers.taken);
 					taken.delete(name);
-					return [name, app.bind(module, exported, taken)];
+					const written = app.bind(module, exported, taken);
+					// Refused here when it declares another thing than the spec.
+					return [
+						name,
+						call(app.bind(EXPERIMENTAL, "checkedUseCase", providers.taken), [
+							written,
+							app.generated(useCaseOwnFiles.get(name) as string, `${name}Base`),
+						]),
+					];
 				}
 				return [name, app.ref(name)];
 			});

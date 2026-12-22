@@ -1,5 +1,7 @@
 import type { ResolvedSpec, Spec } from "@afora/codegen";
+import { lockLines } from "./held-rows";
 import { isObject, keysWith, objects, strings, withInherited } from "./receipt";
+import { createIn } from "./step-kind";
 
 /**
  * What a spec holds that a change can take away without making it invalid:
@@ -60,12 +62,15 @@ function leavesOf(value: unknown, path = ""): [path: string, leaf: unknown][] {
 /** The keys of a step that hold values, not steps. */
 const VALUES: ReadonlySet<string> = new Set([
 	"args",
+	"by",
 	"cases",
 	"catch",
 	"collect",
+	"create",
 	"details",
 	"each",
 	"ensure",
+	"id",
 	"input",
 	"other",
 	"params",
@@ -261,6 +266,7 @@ function stepLines(
 				["enqueue", step.input],
 				["run", step.args],
 				["build", step.values],
+				["increment", { id: step.id, by: step.by, create: step.create }],
 			] as const) {
 				if (step[verb] === undefined) continue;
 				for (const [path, leaf] of caller(value)) {
@@ -389,6 +395,61 @@ function livesOf(name: string, { generic, options }: Json): [string, number][] {
 	];
 }
 
+/** How many calls a window of `seconds` takes. */
+interface Limit {
+	readonly max: number;
+	readonly seconds: number;
+}
+
+const SECONDS: Readonly<Record<string, number>> = {
+	days: 86_400,
+	hours: 3_600,
+	minutes: 60,
+	seconds: 1,
+};
+
+const secondsOf = (window: unknown): number =>
+	Object.entries(isObject(window) ? window : {}).reduce(
+		(sum, [unit, amount]) => sum + Number(amount) * (SECONDS[unit] ?? 0),
+		0,
+	);
+
+/** What the option `attempts` of a standard use case and the `limits` of any limit, by what they count. */
+function limitsOf(
+	name: string,
+	{ generic, options, limits }: Json,
+): [string, Limit][] {
+	const attempts = isObject(options) ? options.attempts : undefined;
+	const limitOf = ({ max, window }: Json): Limit => ({
+		max: Number(max),
+		seconds: secondsOf(window),
+	});
+	const counts = Array.isArray(limits) ? limits.filter(isObject) : [];
+	const perOf = ({ per }: Json) =>
+		(Array.isArray(per) ? [...per].sort() : [per]).join(" and ");
+	return [
+		...(typeof generic === "string" && isObject(attempts)
+			? (Array.isArray(attempts.by) ? attempts.by : [attempts.by]).map(
+					(path): [string, Limit] => [
+						`limit: ${name} by ${path}`,
+						limitOf(attempts),
+					],
+				)
+			: []),
+		// Several of one key, as a minute and a day, are told apart by their order.
+		...counts.map((limit, index): [string, Limit] => {
+			const per = perOf(limit);
+			const same = counts
+				.slice(0, index)
+				.filter((other) => perOf(other) === per).length;
+			return [
+				`limit: ${name} per ${per}${same === 0 ? "" : ` (${same + 1})`}`,
+				limitOf(limit),
+			];
+		}),
+	];
+}
+
 /** The kinds of step that take a `catch`. */
 const CATCHING = [
 	"find",
@@ -396,6 +457,7 @@ const CATCHING = [
 	"update",
 	"delete",
 	"restore",
+	"increment",
 	"call",
 	"run",
 ] as const;
@@ -419,7 +481,9 @@ function caughtIn(name: string, { implementation }: Json): [string, Caught][] {
 	const steps = isObject(implementation) ? implementation.steps : [];
 	visit(Array.isArray(steps) ? steps : []);
 	return CATCHING.map((kind) => {
-		const some = all.filter((step) => step[kind] !== undefined);
+		const some = all.filter(
+			(step) => (kind === "create" ? createIn(step) : step[kind]) !== undefined,
+		);
 		return [
 			`${name} ${kind}s`,
 			{
@@ -533,6 +597,8 @@ interface Held {
 	readonly lines: readonly string[];
 	/** What is a guarantee as long as it does not grow. */
 	readonly lives: ReadonlyMap<string, number>;
+	/** What is a guarantee as long as it does not get looser. */
+	readonly limits: ReadonlyMap<string, Limit>;
 	readonly caught: ReadonlyMap<string, Caught>;
 	/** The exceptions that answer a 409. */
 	readonly conflicts: ReadonlySet<string>;
@@ -541,6 +607,7 @@ interface Held {
 const NOTHING: Held = {
 	lines: [],
 	lives: new Map(),
+	limits: new Map(),
 	caught: new Map(),
 	conflicts: new Set(),
 };
@@ -557,6 +624,7 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 			...ownerLines(name, useCase),
 			...signInLines(name, useCase),
 			...(useCase.idempotent === true ? [`idempotent: ${name}`] : []),
+			...lockLines(name, useCase.implementation),
 		]),
 		...objects(spec.outputs).flatMap(([name, output]) =>
 			authLines(name, output),
@@ -596,6 +664,9 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 		lives: new Map(
 			useCases.flatMap(([name, useCase]) => livesOf(name, useCase)),
 		),
+		limits: new Map(
+			useCases.flatMap(([name, useCase]) => limitsOf(name, useCase)),
+		),
 		caught: new Map(
 			useCases.flatMap(([name, useCase]) => caughtIn(name, useCase)),
 		),
@@ -633,6 +704,18 @@ const livesBeyond = (held: Held, other: Held, any: boolean): string[] =>
 			: [];
 	});
 
+/** The limits of `held` that `other` does not have, or has looser; with `any`, or other than these. */
+const limitsBeyond = (held: Held, other: Held, any: boolean): string[] =>
+	[...held.limits].flatMap(([what, { max, seconds }]) => {
+		const theirs = other.limits.get(what);
+		const differs =
+			theirs === undefined ||
+			(any
+				? theirs.max !== max || theirs.seconds !== seconds
+				: theirs.max > max || theirs.seconds < seconds);
+		return differs ? [`${what}, ${max} in ${seconds} s`] : [];
+	});
+
 /** The 409s that `after` catches as an exception that is not one, in a step that answered them in `before`. */
 const caughtAway = (before: Held, after: Held): string[] =>
 	[...before.conflicts].flatMap((conflict) =>
@@ -662,11 +745,13 @@ export function guaranteesOf(
 		lost: [
 			...beyond(old.lines, now.lines),
 			...livesBeyond(old, now, false),
+			...limitsBeyond(old, now, false),
 			...caughtAway(old, now),
 		],
 		added: [
 			...beyond(now.lines, old.lines),
 			...livesBeyond(now, old, true),
+			...limitsBeyond(now, old, true),
 			...caughtAway(now, old),
 		],
 	};

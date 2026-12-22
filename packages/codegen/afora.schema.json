@@ -2330,6 +2330,48 @@
 									"default": false,
 									"description": "A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency."
 								},
+								"limits": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"required": ["max", "per", "window"],
+										"properties": {
+											"max": {
+												"type": "integer",
+												"minimum": 1
+											},
+											"per": {
+												"anyOf": [
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"type": "string"
+														}
+													}
+												],
+												"description": "\"subject\", \"claims.<name>\", \"context.<key>\" or \"input.<key>\"; a list counts the values together."
+											},
+											"window": {
+												"type": "object",
+												"patternProperties": {
+													"^(days|hours|minutes|seconds)$": {
+														"type": "number",
+														"exclusiveMinimum": 0
+													}
+												},
+												"additionalProperties": false,
+												"minProperties": 1,
+												"description": "1 second to 366 days."
+											}
+										},
+										"additionalProperties": false
+									},
+									"minItems": 1,
+									"description": "Calls past max in the window get a 429."
+								},
 								"versioned": {
 									"type": "boolean",
 									"default": false,
@@ -2492,7 +2534,7 @@
 									"patternProperties": {
 										"^[A-Za-z_$][A-Za-z0-9_$]*$": {}
 									},
-									"description": "\"errors\" ({ \"notFound\" | \"conflict\" | \"invalid\" | \"owner\": an exception name }) and those of each in afora_catalog useCases: \"as\" (the response key), \"owner\" ({ \"key\"?, \"context\" }; \"key\": \"id\" for an entity that is the caller, not for create and register), and per use case \"omit\", \"values\", \"relations\" (create and register: { <key>: { \"shared\": true } } lets the input name an entity of another owner), \"takesTokenKeys\" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), \"set\", \"computed\" (create: a list of keys of the entity that the input does not take and that \"before\", which it needs, gives back; they may be required keys of the entity), \"where\" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), \"orderBy\", \"maxLimit\" (list: the largest limit, 100 by default), and \"token\" for login and refresh ({ \"secret\": { \"env\": \"NAME\" }, \"issuer\"?, \"audience\"?, \"expiresIn\"?, \"algorithm\"?, \"refresh\"?: { \"expiresIn\" }, \"scopes\"?, \"scopesFrom\"?, \"claims\"?, \"versionFrom\"?, \"rotate\"? }: login then answers a token; \"versionFrom\" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; \"rotate\": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { \"versionFrom\" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs \"owner\": { \"key\": \"id\", \"context\" }), \"sessions\" for login, refresh and logout (the name of a repository of an entity with the plugin \"session\", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); those of emailLink* are in docs/auth.md; those that write also take \"before\" and \"after\" ({ \"import\": \"./file.ts#function\" }, run before and after the write), \"dependencies\" (key -> name of a use case, repository or environment, for them) and \"throws\" (the exceptions they throw, as in \"errors\")."
+									"description": "\"errors\" ({ \"notFound\" | \"conflict\" | \"invalid\" | \"owner\": an exception name }) and those of each in afora_catalog useCases: \"as\" (the response key), \"owner\" ({ \"key\"?, \"context\" }; \"key\": \"id\" for an entity that is the caller, not for create and register), and per use case \"omit\", \"values\", \"relations\" (create and register: { <key>: { \"shared\": true } } lets the input name an entity of another owner), \"takesTokenKeys\" (register: true lets it take the keys a token is made from, which a public register refuses; only with an access that asks for scopes, and never the token version key), \"set\", \"computed\" (create: a list of keys of the entity that the input does not take and that \"before\", which it needs, gives back; they may be required keys of the entity), \"where\" (list: a list of keys of the entity, each a required key of the input matched by equality, e.g. the parent of the children it lists), \"orderBy\", \"maxLimit\" (list: the largest limit, 100 by default), and \"token\" for login and refresh ({ \"secret\": { \"env\": \"NAME\" }, \"issuer\"?, \"audience\"?, \"expiresIn\"?, \"algorithm\"?, \"refresh\"?: { \"expiresIn\" }, \"scopes\"?, \"scopesFrom\"?, \"claims\"?, \"versionFrom\"?, \"rotate\"? }: login then answers a token; \"versionFrom\" names a required, integer, sensitive key listed in change, the token version that each refresh token carries and refresh compares with the stored one; \"rotate\": true makes refresh add 1 to it, so a refresh token is used once), and for logout and changePassword (the same object, or { \"versionFrom\" }: they add 1 to the token version, ending the refresh tokens issued before; logout then needs \"owner\": { \"key\": \"id\", \"context\" }), \"sessions\" for login, refresh and logout (the name of a repository of an entity with the plugin \"session\", with create, findById, increment and delete: a session per device, each refresh token used once, a reuse ends the session; logout then takes the refreshToken and ends that session only; needs token.refresh, not with rotate); \"attempts\" for login and emailLinkStart ({ \"max\": 5, \"window\": { \"minutes\": 15 }, \"by\": [\"email\", \"context.address\"] }; then a 429); those of emailLink* are in docs/auth.md; those that write also take \"before\" and \"after\" ({ \"import\": \"./file.ts#function\" }, run before and after the write), \"dependencies\" (key -> name of a use case, repository or environment, for them) and \"throws\" (the exceptions they throw, as in \"errors\")."
 								},
 								"description": {
 									"type": "string"
@@ -2770,6 +2812,48 @@
 									"type": "boolean",
 									"default": false,
 									"description": "A call repeated with its Idempotency-Key is answered once; needs the top-level idempotency."
+								},
+								"limits": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"required": ["max", "per", "window"],
+										"properties": {
+											"max": {
+												"type": "integer",
+												"minimum": 1
+											},
+											"per": {
+												"anyOf": [
+													{
+														"type": "string"
+													},
+													{
+														"type": "array",
+														"items": {
+															"type": "string"
+														}
+													}
+												],
+												"description": "\"subject\", \"claims.<name>\", \"context.<key>\" or \"input.<key>\"; a list counts the values together."
+											},
+											"window": {
+												"type": "object",
+												"patternProperties": {
+													"^(days|hours|minutes|seconds)$": {
+														"type": "number",
+														"exclusiveMinimum": 0
+													}
+												},
+												"additionalProperties": false,
+												"minProperties": 1,
+												"description": "1 second to 366 days."
+											}
+										},
+										"additionalProperties": false
+									},
+									"minItems": 1,
+									"description": "Calls past max in the window get a 429."
 								}
 							},
 							"additionalProperties": false,
@@ -2839,7 +2923,7 @@
 						"transaction": {
 							"type": "boolean",
 							"default": false,
-							"description": "Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it). Set it on a command whose use cases read and then write on what they read: in memory and synchronous SQLite run the calls one at a time; Postgres and MySQL use their default isolation (hold a limit with a unique key there); DynamoDB refuses it."
+							"description": "Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it). Set it on a command whose use cases read and then write on what they read: in memory and synchronous SQLite run the calls one at a time; Postgres and MySQL use their default isolation (hold a limit there with a lock or a unique key); DynamoDB refuses it."
 						},
 						"environments": {
 							"type": "array",
@@ -3456,6 +3540,11 @@
 							],
 							"description": "The arguments: a list of values, or one \"$reference\" to a list, which is spread."
 						},
+						"lock": {
+							"type": "boolean",
+							"const": true,
+							"description": "findBy<Key> only: holds the row until the transaction ends."
+						},
 						"as": {
 							"type": "string",
 							"description": "Binds the result."
@@ -3765,6 +3854,44 @@
 						},
 						"value": {
 							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["increment", "id", "by"],
+					"properties": {
+						"increment": {
+							"type": "string",
+							"description": "Experimental: adds to a stored entity in one atomic write. A repository dependency."
+						},
+						"id": {
+							"description": "The id, or the entity."
+						},
+						"by": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"minProperties": 1,
+							"description": "Number key of the entity's change -> a number or a $reference."
+						},
+						"create": {
+							"description": "The values to create it with when the id holds none."
 						},
 						"as": {
 							"type": "string",

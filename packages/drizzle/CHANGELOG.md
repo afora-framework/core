@@ -5,6 +5,8 @@
 - A transaction takes its connection at its first query on asynchronous drivers, and one without a query sends no `BEGIN`. A nested one makes its savepoint at its own first query. `transactions: "eager"` begins before anything runs, as before. Synchronous SQLite does not change (#604).
 - An operation that the work of a transaction started and did not wait for now ends before the commit or the rollback. Once the connection of a transaction is lost, its next operations fail with the same error and send nothing (#604).
 - A nested transaction that is still open when the one around it ends is rejected with "The transaction has ended", and rolls back before the commit or the rollback of that one, on asynchronous drivers (#604).
+- `capabilities.locks` is `true` on Postgres, where a read with `lock: true` is `FOR UPDATE`, and on synchronous SQLite, where it is the plain read. It is `false` on asynchronous SQLite drivers (#606).
+- A deadlock on Postgres is thrown as `RepositoryDeadlock` of `@afora/core` (#606).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

@@ -412,6 +412,7 @@ export {
 	InvalidRepositoryQuery,
 	InvalidStoredSchemaVersion,
 	RepositoryConcurrencyConflict,
+	RepositoryDeadlock,
 	RepositoryDeleteRestricted,
 	RepositoryEntityNotFound,
 	RepositoryIsFrozen,
@@ -465,6 +466,7 @@ export type {
 	RepositoryAction,
 	RepositoryCreateInput,
 	RepositoryFindBy,
+	RepositoryFindByOptions,
 	RepositoryFindManyBy,
 	RepositoryIncrementDeltas,
 	RepositoryIncrementOptions,
@@ -515,6 +517,7 @@ export {
 	UseCaseEntityConflict,
 	UseCaseEntityNotFound,
 	UseCaseInvalidCredentials,
+	UseCaseLimitReached,
 	UseCaseUnavailable,
 } from "./core/use-case/exceptions";
 export { isUseCasePlugin, useCasePluginOf } from "./core/use-case/plugin";

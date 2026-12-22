@@ -245,6 +245,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `DeliveryIndexes` | value | experimental | `@afora/core/experimental` | The index the engine reads `Delivery` by, for `drizzleTableOf`. |
 | `deliveriesOf` | value | experimental | `@afora/core/experimental` | The repository of `Delivery`. |
 | `DeliveryRejected` | value | experimental | `@afora/core/experimental` | What a publisher throws when an event can never be published. |
+| `checkedUseCase` | value | experimental | `@afora/core/experimental` | Refuses a use case class that differs from its spec; called by the `application.ts` of `@afora/codegen`. |
 | `CurrentDelivery` | value | experimental | `@afora/core/experimental` | The dependency that tells a use case which delivery it runs for. |
 | `CurrentDeliveryInfo` | type | experimental | `@afora/core/experimental` | What `CurrentDelivery` gives: the id and the attempt. |
 | `CurrentDeliveryDeclaration` | type | experimental | `@afora/core/experimental` | The type of `CurrentDelivery`. |
@@ -267,6 +268,15 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `idempotencyContract` | value | experimental | `@afora/core/experimental` | Contract kit of idempotent operations over a provider. |
 | `IdempotencyContractOptions` | type | experimental | `@afora/core/experimental` | Options of `idempotencyContract`. |
 | `IdempotencyContractOrder` | value | experimental | `@afora/core/experimental` | The entity the cases of `idempotencyContract` write. |
+| `LimitCounter` | type | experimental | `@afora/core/experimental` | Where the counts of `limits` and `attempts` live: the `counter` of `configure`. |
+| `LimitCount` | type | experimental | `@afora/core/experimental` | What the `add` of a `LimitCounter` gives. |
+| `memoryCounter` | value | experimental | `@afora/core/experimental` | The default `LimitCounter`, in the memory of the process. |
+| `MemoryCounterOptions` | type | experimental | `@afora/core/experimental` | Options of `memoryCounter`. |
+| `limitCounterContract` | value | experimental | `@afora/core/experimental` | Contract kit of a `LimitCounter`. |
+| `LimitCounterContractOptions` | type | experimental | `@afora/core/experimental` | Options of `limitCounterContract`. |
+| `UseCaseLimit` | type | experimental | `@afora/core/experimental` | One of the `limits` of a use case. |
+| `UseCaseLimitKey` | type | experimental | `@afora/core/experimental` | What a `UseCaseLimit` counts per. |
+| `StdAttemptOptions` | type | experimental | `@afora/core/experimental` | The option `attempts` of `login` and `emailLinkStart`. |
 | `jobOf` | value | experimental | `@afora/core/experimental` | The dependency on a job, whose `enqueue` stores it. |
 | `JobReference` | type | experimental | `@afora/core/experimental` | What `jobOf` gives. |
 | `JobHandle` | type | experimental | `@afora/core/experimental` | The type of `app.jobs.<name>`. |
@@ -475,6 +485,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `InvalidRepositoryIncrement`       | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `InvalidRepositoryQuery`           | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryConcurrencyConflict`    | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
+| `RepositoryDeadlock`               | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryEntityNotFound`         | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryUniqueViolation`        | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryUsedOutsideApplication` | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
@@ -820,6 +831,7 @@ Every export of the entry (#305), with the condition its `// promote when:` comm
 | `RepositoryIncrement`      | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `RepositoryRestore`        | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
 | `RepositoryUpdate`         | type  | Moved before 27.0: name the repository with `RepositoryOf` ([why](#moved-before-270)).                                | A stable signature or the docs name it.                                                                                           |
+| `checkedUseCase` | value | Compares a use case written by hand with the declaration of its spec, for generated code. | What it compares has not changed for one minor release; then to `@afora/core/adapters`, as only generated code calls it. |
 
 ## `@afora/core/steps`
 

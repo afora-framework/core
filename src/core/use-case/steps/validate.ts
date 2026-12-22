@@ -11,17 +11,25 @@ import {
 } from "../../blueprint/variant";
 import { isEnvironment } from "../../environment/environment";
 import { isDeclaredException } from "../../exception/exception";
-import { isRepository } from "../../repository/repository";
+import {
+	deltaIssueOf,
+	incrementSchemaOf,
+	isRepository,
+} from "../../repository/repository";
+import type { AnyRepository } from "../../repository/types/repository.interface";
 import { Kind } from "../../symbols/kind";
 import { InvalidUseCaseStep } from "../exceptions";
 import type { AccessDeclaration } from "../types/access.interface";
 import type { AnyExceptionClass } from "../use-case";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./attempts";
 import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
+import { isStepOf } from "./kind";
 import type { StepPosition } from "./list";
+import { lockRefusal, locksInArgs } from "./locks";
 import { listsOf } from "./nested";
 import {
 	isComputedValue,
+	isLiteralEscape,
 	isPlain,
 	isStepName,
 	parseReference,
@@ -46,13 +54,14 @@ const CALLING = new Set<string>([
 	"update",
 	"delete",
 	"restore",
+	"increment",
 	"call",
 	"run",
 ]);
 
 /** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING` `catch` and `retry`. */
 const SHAPES = {
-	find: { required: ["find"], optional: ["args", "as"] },
+	find: { required: ["find"], optional: ["args", "lock", "as"] },
 	ensure: {
 		required: ["ensure", "value", "error"],
 		optional: ["other", "details"],
@@ -67,6 +76,10 @@ const SHAPES = {
 	update: { required: ["update", "value"], optional: ["as"] },
 	delete: { required: ["delete", "value"], optional: ["as"] },
 	restore: { required: ["restore", "value"], optional: ["as"] },
+	increment: {
+		required: ["increment", "id", "by"],
+		optional: ["create", "as"],
+	},
 	call: { required: ["call", "input"], optional: ["as"] },
 	enqueue: {
 		required: ["enqueue", "input"],
@@ -425,8 +438,9 @@ export function validateSteps(
 	const checkHeld = (at: StepPosition, value: unknown): void => {
 		const scope =
 			isPlain(value) && Object.hasOwn(value, "literal") ? value.literal : value;
+		// What a literal holds is data, even in the shape of a computed value.
 		if (
-			!isComputedValue(scope) &&
+			!isComputedValue(value) &&
 			(typeof scope !== "string" || scope === "")
 		) {
 			fail(
@@ -456,7 +470,7 @@ export function validateSteps(
 		at: StepPosition,
 		key: unknown,
 		action: string,
-	): { actions: readonly string[] } => {
+	): AnyRepository => {
 		const dependency = useCaseDependency(key);
 		if (!isRepository(dependency)) {
 			return fail(
@@ -465,7 +479,9 @@ export function validateSteps(
 				`"${String(key)}" is not a repository dependency.`,
 			);
 		}
-		const actions = (dependency as { actions: readonly string[] }).actions;
+		const { actions } = dependency as unknown as {
+			readonly actions: readonly string[];
+		};
 		if (!actions.includes(action)) {
 			fail(
 				at,
@@ -473,7 +489,55 @@ export function validateSteps(
 				`The repository "${String(key)}" has no "${action}" action.`,
 			);
 		}
-		return { actions };
+		return dependency as AnyRepository;
+	};
+
+	/** Checks what an `increment` adds: a number, or what gives one, for number keys of the entity. */
+	const checkBy = (
+		at: StepPosition,
+		by: unknown,
+		{ entity }: AnyRepository,
+	): void => {
+		if (!isPlain(by) || isComputedValue(by) || Object.keys(by).length === 0) {
+			fail(at, "invalid_step", "increment.by must map keys to numbers.", [
+				"by",
+			]);
+		}
+		for (const [key, delta] of Object.entries(by as object)) {
+			const schema = incrementSchemaOf(entity, key);
+			if (schema === undefined) {
+				fail(
+					at,
+					"invalid_change_key",
+					`"${key}" is not a number in the change list of ${(entity as { readonly name: string }).name}.`,
+					["by", key],
+				);
+				return;
+			}
+			if (
+				!Number.isFinite(delta) &&
+				!isComputedValue(delta) &&
+				!(typeof delta === "string" && delta.startsWith("$"))
+			) {
+				fail(
+					at,
+					"invalid_step",
+					"increment.by takes a number, or a reference to one, for each key.",
+					["by", key],
+				);
+			}
+			const reason =
+				typeof delta === "number" ? deltaIssueOf(schema, delta) : undefined;
+			if (reason !== undefined) {
+				fail(
+					at,
+					"invalid_step",
+					`increment.by cannot add ${delta} to "${key}": ${reason}`,
+					["by", key],
+				);
+			}
+		}
+		checkValue(at, by, "by");
 	};
 
 	/** Checks a `catch`: exception names, each to a class of `errors` that can be made with no details. */
@@ -685,7 +749,7 @@ export function validateSteps(
 				fail(at, "unknown_step", "A step must be an object.");
 			}
 			const record = step as Record<string, unknown>;
-			const kinds = KINDS.filter((kind) => Object.hasOwn(record, kind));
+			const kinds = KINDS.filter((kind) => isStepOf(record, kind));
 			if (kinds.length !== 1) {
 				fail(
 					at,
@@ -757,6 +821,19 @@ export function validateSteps(
 					}
 					repositoryOf(at, repository, action as string);
 					checkArgs(at, record.args);
+					if (record.lock !== undefined) {
+						const refused = lockRefusal(
+							record,
+							declaration.dependencies[repository as string],
+						);
+						if (refused) fail(at, "invalid_lock", refused);
+					} else if (locksInArgs(record)) {
+						fail(
+							at,
+							"invalid_lock",
+							'Write "lock": true beside args, not in it.',
+						);
+					}
 					break;
 				}
 				case "ensure": {
@@ -866,6 +943,28 @@ export function validateSteps(
 				case "restore": {
 					repositoryOf(at, record[kind], kind);
 					checkValue(at, record.value, "value");
+					break;
+				}
+				case "increment": {
+					const repository = repositoryOf(at, record.increment, kind);
+					checkValue(at, record.id, "id");
+					checkBy(at, record.by, repository);
+					const { create } = record;
+					if (create === undefined) break;
+					if (
+						!(typeof create === "string" && create.startsWith("$")) &&
+						(!isPlain(create) ||
+							isComputedValue(create) ||
+							(isLiteralEscape(create) && !isPlain(create.literal)))
+					) {
+						fail(
+							at,
+							"invalid_step",
+							"increment.create must be a mapping or a reference.",
+							["create"],
+						);
+					}
+					checkValue(at, create, "create");
 					break;
 				}
 				case "call": {

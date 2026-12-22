@@ -153,6 +153,7 @@ type KeysetQuery = RepositoryQuery & {
 	readonly index?: string;
 	readonly now?: string;
 	readonly withExpired?: boolean;
+	readonly lock?: true;
 };
 
 /** The key holding the expiry of the entities of `context`, on any version of `@afora/core`. */
@@ -162,7 +163,8 @@ const expiryKeyOf = (context: RepositoryContext): string | undefined =>
 /**
  * The provider of `drizzleProvider`: it runs transactions, reads by cursor,
  * honors expected versions, increments atomically, leaves expired records
- * out, gives the ids the database assigns (`Serial`) and numbers sequences.
+ * out, gives the ids the database assigns (`Serial`), numbers sequences and
+ * holds a row for a read with `lock`.
  */
 export type DrizzleProvider = IRepositoryProvider & {
 	readonly capabilities: {
@@ -174,19 +176,25 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly generatedIds: true;
 		readonly scopes: true;
 		readonly sequences: true;
+		/** Not on an asynchronous SQLite driver (libsql). */
+		readonly locks: boolean;
 	};
 };
 
-const CAPABILITIES: DrizzleProvider["capabilities"] = Object.freeze({
-	transactions: true,
-	keyset: true,
-	versioning: true,
-	atomic: true,
-	expiry: true,
-	generatedIds: true,
-	scopes: true,
-	sequences: true,
-});
+const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
+	Object.freeze({
+		transactions: true,
+		keyset: true,
+		versioning: true,
+		atomic: true,
+		expiry: true,
+		generatedIds: true,
+		scopes: true,
+		sequences: true,
+		// FOR UPDATE on Postgres; on a synchronous SQLite driver transactions run
+		// one at a time, which an asynchronous one does not say it does.
+		locks: db.resultKind !== "async",
+	});
 
 interface Mapping {
 	readonly table: DrizzleTable;
@@ -774,6 +782,8 @@ function providerOver(
 		if (limit !== undefined || query.offset)
 			builder = builder.limit(limit ?? NO_LIMIT);
 		if (query.offset) builder = builder.offset(query.offset);
+		// The rest of the providers here run their transactions one at a time.
+		if (query.lock && mapping.postgres) builder = builder.for("update");
 		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 
@@ -1036,7 +1046,7 @@ function providerOver(
 	};
 
 	return {
-		capabilities: CAPABILITIES,
+		capabilities: capabilitiesOf(exec),
 		findOne: (context, query = {}) =>
 			guarded(
 				context,
@@ -1618,7 +1628,7 @@ export function drizzleProvider(
 				transaction:
 					transactions === "eager"
 						? eager
-						: lazyTransactions(async () => eager, CAPABILITIES),
+						: lazyTransactions(async () => eager, capabilitiesOf(db)),
 			});
 	if (migrations === undefined) return provider as DrizzleProvider;
 	return Object.assign(provider, {
