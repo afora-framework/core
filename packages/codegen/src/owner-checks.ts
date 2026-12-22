@@ -11,6 +11,7 @@ type Json = Record<string, unknown>;
  */
 const NOT_READ: ReadonlySet<string> = new Set([
 	"steps",
+	"try",
 	"of",
 	"present",
 	"absent",

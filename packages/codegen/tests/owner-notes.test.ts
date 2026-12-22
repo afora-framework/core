@@ -318,6 +318,22 @@ describe("owner_not_declared", () => {
 		}
 	});
 
+	test("the steps of a try are read as the others (#607)", () => {
+		const trying = (checks: unknown[]) => {
+			const useCase = finding(checks);
+			useCase.implementation.steps = [
+				{
+					try: useCase.implementation.steps,
+					catch: [{ on: ["NotFound"], steps: [{ return: { title: "none" } }] }],
+				},
+			];
+			return acting(useCase);
+		};
+		expect(paths(trying([]))).toEqual(["useCases.Act"]);
+		const owned = { eq: ["$doc.ownerId", "$context.userId"] };
+		expect(paths(trying([{ ensure: owned, error: "NotFound" }]))).toEqual([]);
+	});
+
 	test("what is decided in code cannot be read, so it has none (#271)", () => {
 		const { implementation: _steps, ...declared } = finding();
 		expect(
