@@ -219,11 +219,11 @@ Prints the `afora.json` of an application written in TypeScript.
 - **`--output-dir dir`.** Sets `output.dir` in the printed spec.
 - **`--import key=./file.ts#name`.** Repeatable. Maps something a spec cannot describe to the export it is imported from: a provider made without `providerOf` (`provider`, `repositories.<Name>.provider`, `providers.<key>`), a hand-written use case (`useCases.<Name>`), the `run` function of a steps use case (`useCases.<Name>.run.<name>`), a command handler (`commands.<Name>.events`, `commands.<Name>.onEventError`), a publisher (`publishers.<key>`), a service factory made without `serviceFactoryOf` (`services.<name>`), a stage written by hand (`outputs.<Name>.pipe.<index>`) or an upgrade step (`entities.<Name>.upgrade.<n>`). A value that is not `key=value` is an error.
 - **Output.** The spec as JSON on standard output (tab indented), so redirect it: `> afora.json`.
-- **Runtime.** It imports your file: run it with Bun, or Node >= 22.18 (type stripping on by default) for TypeScript files.
+- **Runtime.** It imports your file: run it with Bun, or Node >= 22.18 (type stripping on by default) for TypeScript files. `bunx` alone runs the command on Node, hence `bunx --bun`; Node also asks for the extension in each relative import, which the generated code does not write.
 
 ```bash
-bunx afora extract src/app.ts#App > afora.json
-bunx afora extract src/app.ts#App --import provider=./db.ts#provider > afora.json
+bunx --bun afora extract src/app.ts#App > afora.json
+bunx --bun afora extract src/app.ts#App --import provider=./db.ts#provider > afora.json
 ```
 
 ### afora validators
@@ -265,9 +265,11 @@ bunx afora client --from afora.json
 Writes and checks the [schema lock](schema-evolution.md#the-lock), `afora.lock.json`, which records the shape of each entity of an application.
 
 ```bash
-bunx afora schema lock src/app.ts#App            # write afora.lock.json; commit it
-bunx afora schema check src/app.ts#App           # in CI
+bunx --bun afora schema lock src/app.ts#App            # write afora.lock.json; commit it
+bunx --bun afora schema check src/app.ts#App           # in CI
 ```
+
+Both import your file, as [`extract`](#afora-extract) does. `bunx` alone runs them on Node, which does not resolve the relative imports of the generated code, hence `--bun`.
 
 **`schema lock <file.ts>#App`**
 
