@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Specs
+
+- A standard `refresh` whose `token` has no `refresh` is refused when the spec is validated, with `invalid_generic_option` at `useCases.<Name>.options.token`. Before, only the type check of the generated code told it. A `login` whose `token` has no `refresh`, beside a `refresh` of the same entity, gets the new warning `login_without_refresh_token` (#553).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 The second beta of 27.2. Work can run later: as a job on a queue, on a schedule, or when an event is raised. A client can repeat a call with an idempotency key, and say with `If-Match` which version its change expects. Access can be checked per tenant, an output can refuse any operation that has no `access`, steps can run on the step engine `@esteira/core`, and the HTTP contract of a brief compiles into a draft of `afora.json`. Jobs, schedules, subscriptions, idempotency and the step engine are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). The code and the `afora.json` of a project on 27.1 or on beta 1 do not have to change; what behaves differently comes first, starting with the shorter default answers of the MCP tools.
