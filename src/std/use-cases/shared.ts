@@ -67,12 +67,13 @@ const COMMON = [
 	"route",
 	"access",
 	"idempotent",
+	"limits",
 ];
 
 /** The options of the use cases that write: `before`, `after`, `dependencies`, `throws`. */
 export const HOOKS = ["before", "after", "dependencies", "throws"] as const;
 
-/** The name, description, tags, `deprecated`, route, access and `idempotent` of the use case. */
+/** The name, description, tags, `deprecated`, route, access, `idempotent` and `limits` of the use case. */
 export function metaOf(
 	target: UseCaseTargetInfo,
 	options: Options,
@@ -86,9 +87,18 @@ export function metaOf(
 	| "route"
 	| "access"
 	| "idempotent"
+	| "limits"
 > {
-	const { name, description, tags, deprecated, route, access, idempotent } =
-		options;
+	const {
+		name,
+		description,
+		tags,
+		deprecated,
+		route,
+		access,
+		idempotent,
+		limits,
+	} = options;
 	if (name !== undefined && (typeof name !== "string" || name === "")) {
 		target.unavailable("the option name must be a non-empty string");
 	}
@@ -107,6 +117,9 @@ export function metaOf(
 			? {}
 			: { access: access as UseCaseCompilation["access"] }),
 		...(idempotent === undefined ? {} : { idempotent: idempotent as boolean }),
+		...(limits === undefined
+			? {}
+			: { limits: limits as UseCaseCompilation["limits"] }),
 	};
 }
 

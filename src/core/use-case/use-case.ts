@@ -108,6 +108,7 @@ import {
 	UnusedUseCaseReplacement,
 } from "./exceptions";
 import { idempotentDeclarationOf } from "./idempotent-input";
+import { limitsDeclarationOf, setUseCaseLimits } from "./limits";
 import {
 	type AnyUseCaseResponse,
 	isUseCaseResponse,
@@ -149,6 +150,7 @@ import type { UseCaseStep } from "./steps/types/steps.interface";
 import { validateSteps } from "./steps/validate";
 import { missingScopeContext, tenantAccessIssue } from "./tenant";
 import type { AccessDeclaration } from "./types/access.interface";
+import type { UseCaseLimit } from "./types/limits.interface";
 import type { RouteDeclaration, RouteSettings } from "./types/route.interface";
 
 /** A concrete UseCase declaration, usable as a dependency. */
@@ -424,6 +426,17 @@ export interface UseCaseSettings<
 	 * @experimental
 	 */
 	readonly idempotent?: boolean;
+	/**
+	 * How many times the use case may be called in a window of time, by who
+	 * calls or by a value of the call (see `UseCaseLimit`):
+	 * `[{ max: 4, per: ["subject", "input.eventId"], window: { days: 1 } }]`.
+	 * Enforced by every output after `access` and before the use case runs,
+	 * with a 429 (`UseCaseLimitReached`); a call made in process is not
+	 * counted. The counts live in the `counter` of the runtime.
+	 *
+	 * @experimental
+	 */
+	readonly limits?: readonly UseCaseLimit[];
 }
 
 /** `UseCaseSettings` with the `steps` that are its `execute`. */
@@ -500,6 +513,12 @@ export interface UseCaseImplementation<
 	readonly context?: IBlueprint<Exclude<Context, undefined>>;
 	/** Who may call the use case through an output, as the `access` setting of `useCaseOf`. */
 	readonly access?: AccessDeclaration;
+	/**
+	 * How many times it may be called, as the `limits` setting of `useCaseOf`.
+	 *
+	 * @experimental
+	 */
+	readonly limits?: readonly UseCaseLimit[];
 	/** What the use case does, as data, as the `steps` setting of `useCaseOf`. */
 	readonly steps?: [Strict] extends [true]
 		? CheckedSteps<
@@ -2042,7 +2061,7 @@ function settingsOfContract(
 		Array.isArray(implementation)
 	) {
 		fail(
-			"Expected the settings that implement the contract: { dependencies?, context?, access?, steps? }.",
+			"Expected the settings that implement the contract: { dependencies?, context?, access?, limits?, steps? }.",
 		);
 	}
 	for (const key of Object.keys(implementation as object)) {
@@ -2158,6 +2177,11 @@ function declareUseCase(
 		const tenant = tenantAccessIssue(access, dependencies);
 		if (tenant !== undefined) invalidSetting(tenant);
 	}
+	let limits: readonly UseCaseLimit[] | undefined;
+	if (settings.limits !== undefined) {
+		const declared = limitsDeclarationOf(settings.limits, blueprint, access);
+		limits = typeof declared === "string" ? invalidSetting(declared) : declared;
+	}
 	const declaredIdempotent = idempotentDeclarationOf(settings.idempotent, {
 		blueprint,
 		context,
@@ -2203,6 +2227,7 @@ function declareUseCase(
 		}
 	}
 	Object.defineProperty(DeclaredUseCase, "name", { value: name });
+	if (limits !== undefined) setUseCaseLimits(DeclaredUseCase, limits);
 	if (settings.steps !== undefined) {
 		const steps = freezeData(settings.steps) as readonly Step[];
 		Object.defineProperty(DeclaredUseCase, "steps", { value: steps });

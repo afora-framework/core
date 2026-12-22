@@ -15,6 +15,7 @@
 ### Fixed
 
 - A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).
+
 ### What behaves differently from beta 3
 
 - **A transaction of `@afora/drizzle` takes its connection at its first query,** no longer before the use case runs, on every asynchronous driver. A command with `transaction: true` that validates or calls a service first holds no connection meanwhile, and one that runs no query sends no `BEGIN`. The connection is still held from the first query to the end. A database that cannot be reached is now an error at the first query, and none for a call without one. `drizzleProvider({ transactions: "eager" })` keeps the behavior of before (#604).
@@ -27,6 +28,14 @@
 - A value of a step takes an expression inside `expr`: `{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } }`. `strictSteps` types what it gives. Experimental (#609).
 - The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).
 - `try` holds a list of steps, and its `catch` the steps that follow an error: `{ try: [...], catch: [{ on: ["AddressRefused"], when, as: "error", steps: [...] }] }`. The first entry that is for the error runs, by its name, by a condition or by both, and any other error passes through. In a transaction, what the failed list wrote is undone with its events and its jobs before the `catch` runs, also after an earlier write; without one, it stays. `as` gives the name of the error and not its message. Its span has the name in `afora.step.handled`. Experimental. See [Steps after an error](docs/use-cases.md#steps-after-an-error) (#607).
+
+### Limits
+
+- **`login` and `emailLinkStart` limit attempts,** experimental, with `attempts: { max, window, by }`: by email, by a context key that holds the address of the caller, or both. Past `max` in the window the answer is a 429 with `Retry-After`, the new exception `UseCaseLimitReached`, the same whether the email has an account or not, and without checking the password. Attempts made at the same time cannot pass `max`, and a sign-in that succeeds starts the count of its email again. A limit by email alone lets someone lock out another person: [Limiting attempts](docs/auth.md#limiting-attempts) says how to choose (#272, part of #560).
+- **A use case says how many times it may be called,** experimental, with `limits: [{ max, per, window }]` beside `access`: per the subject, a claim, a key of the context, a key of the input, or several of them together. Every output checks them after the `access` and before the use case runs, with the same 429. A key that may have no value is refused at declaration, so that callers never share a count silently. See [Limiting calls](docs/auth.md#limiting-calls) (#276).
+- **The counts live behind `LimitCounter`,** experimental: in the memory of each application by default (`memoryCounter`), or where `configure({ counter })`, the `runtime` of an application or `withRuntime` says, for instances that share a store. `limitCounterContract` checks one. When the counter fails, the attempt is refused (#272).
+- **A 429 of afora has `code` and `retryAfter` in its problem,** in HTTP, MCP tools and WebSocket. The OpenAPI document lists the answer and its header, and `clientOf` gives both in the `details` of the exception (#272).
+- `UseCaseLimitReached` is a new export of `@afora/core`, so a declaration of an `afora.json` or of a contract can no longer have that name (#272).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

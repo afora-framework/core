@@ -34,6 +34,7 @@ import type { AnyExceptionClass } from "../../core/use-case/use-case";
 import { idKeyOf } from "../properties/identity";
 import { StringProperty } from "../properties/primitives";
 import { currentHasher, type PasswordHasher, uuidv7 } from "../runtime";
+import { attemptsContextOf, attemptsOf } from "./attempts";
 import { createCompilation } from "./crud";
 import {
 	asOf,
@@ -859,10 +860,10 @@ export function signedInOf(
 /** Gives the authenticatable entity of an email, when the password matches. */
 export const login = useCasePluginOf<"login", LoginMaker>("login", {
 	description:
-		"Gives the authenticatable entity of an email when the password matches, with a token (and a refresh token) for it when the option token is given; with the option sessions, it stores a session for the device, which the refresh token names.",
+		"Gives the authenticatable entity of an email when the password matches, with a token (and a refresh token) for it when the option token is given; with the option sessions, it stores a session for the device, which the refresh token names; with attempts, it refuses the attempts past a limit.",
 	...authenticatable(["findByEmail"]),
 	compile: (target, options) => {
-		checkOptions(target, options, ["as", "token", "sessions"]);
+		checkOptions(target, options, ["as", "token", "sessions", "attempts"]);
 		refuseIdempotent(target, options);
 		const sessions = sessionsOf(target, options);
 		const tokens = tokensOf(target, options, "Login", sessions);
@@ -873,9 +874,12 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 			UseCaseInvalidCredentials,
 		);
 		const signedIn = signedInOf(target, options, tokens, sessions);
+		const meta = metaOf(target, options, "Login");
+		const attempts = attemptsOf(target, options, meta.name as string);
 		if (tokens) recordVerifier(sessions, target, tokens.verifyRefresh);
 		return {
-			...metaOf(target, options, "Login"),
+			...meta,
+			...attemptsContextOf(attempts),
 			blueprint: fields(() => ({
 				email: target.field("email").field,
 				password: StringProperty,
@@ -884,9 +888,11 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 			dependencies: {
 				repository: target.repository,
 				...(sessions ? { sessions } : {}),
+				...attempts.dependencies,
 			},
-			errors: [invalid],
+			errors: distinct(invalid, ...attempts.errors),
 			steps: [
+				...attempts.take,
 				{ find: "repository.findByEmail", args: ["$input.email"], as: "item" },
 				{
 					run: "verifyNobody",
@@ -901,6 +907,7 @@ export const login = useCasePluginOf<"login", LoginMaker>("login", {
 					as: "matches",
 				},
 				{ ensure: "true", value: "$matches", error: invalid },
+				...attempts.settle,
 				...signedIn.steps,
 			],
 		};
