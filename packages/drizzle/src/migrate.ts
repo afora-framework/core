@@ -1,5 +1,8 @@
 import { EntitySettings, InvalidRepositoryDeclaration } from "@afora/core";
-import type { RepositoryContext } from "@afora/core/adapters";
+import {
+	ENTITY_IDENTITY_KEYS,
+	type RepositoryContext,
+} from "@afora/core/adapters";
 import {
 	type Column,
 	getTableColumns,
@@ -105,6 +108,8 @@ interface MigrationInput {
 	readonly taken: ReadonlySet<string>;
 	/** The unique keys of the entity. */
 	readonly unique: readonly string[];
+	/** The keys of its blueprint, those the lock records. */
+	readonly fields?: ReadonlySet<string>;
 	/** The SQL names of the columns the table has in the database. */
 	readonly existing: readonly string[];
 	readonly plan: MigrationPlan;
@@ -495,12 +500,29 @@ function migrationOf(input: MigrationInput): Migration {
 		add(version.column);
 	}
 	const has = new Set([...existing].map((name) => foldOf(name, postgres)));
-	const lacking = [...names.values()].filter(
-		(name) => !has.has(foldOf(name, postgres)),
+	const lacking = [...names].filter(
+		([, name]) => !has.has(foldOf(name, postgres)),
 	);
+	const named = (missing: typeof lacking) =>
+		missing.map(([, name]) => `"${name}"`).join(", ");
+	// The lock has the keys of the blueprint alone, so no plan adds the others.
+	const locked = lacking.filter(([key]) => input.fields?.has(key) ?? true);
+	const unlocked = lacking.filter((each) => !locked.includes(each));
 	if (lacking.length > 0)
 		invalid(
-			`The table "${input.table}" of ${plan.entity} has no column ${lacking.map((name) => `"${name}"`).join(", ")}, and no change of the plan adds ${lacking.length === 1 ? "it" : "them"}: give app.migrate({ lock }) the lock of the shape the table has, which "afora schema lock" writes before the entity changes, or add ${lacking.length === 1 ? "it" : "them"} with a migration of your own.`,
+			[
+				`The table "${input.table}" of ${plan.entity} has no column ${named(lacking)}, and no change of the plan adds ${lacking.length === 1 ? "it" : "them"}.`,
+				...(locked.length === 0
+					? []
+					: [
+							`For ${named(locked)}, give app.migrate({ lock }) the lock of the shape the table has, which "afora schema lock" writes before the entity changes, or use a migration of your own.`,
+						]),
+				...(unlocked.length === 0
+					? []
+					: [
+							`For ${named(unlocked)}, use a migration of your own: the lock does not record ${unlocked.length === 1 ? "it" : "them"}, as ${unlocked.length === 1 ? "it is no key" : "they are no keys"} of the blueprint (the version or the expiry of the entity, for instance).`,
+						]),
+			].join(" "),
 		);
 	return { statements, notes, undone, created: uniques.created };
 }
@@ -529,8 +551,12 @@ async function existingColumns(
 		);
 		return rowsOf(result).map((row) => String(row.column_name));
 	}
-	const result = await db.all(sql.raw(`PRAGMA table_info(${quote(table)})`));
-	return rowsOf(result).map((row) => String(row.name));
+	// `table_info` leaves out the generated columns, which `hidden` has as 2 and
+	// 3; 1 is a hidden column of a virtual table.
+	const result = await db.all(sql.raw(`PRAGMA table_xinfo(${quote(table)})`));
+	return rowsOf(result)
+		.filter((row) => Number(row.hidden) !== 1)
+		.map((row) => String(row.name));
 }
 
 /** The names the tables and the indexes of the current schema have. */
@@ -879,6 +905,27 @@ function journalOf(
 	});
 }
 
+/**
+ * The keys of `entity` the lock records: those of its blueprint, without the
+ * ones `entityOf` adds (its identity, `versioned`, `expires: { after }`).
+ */
+function lockedKeysOf(entity: object): ReadonlySet<string> | undefined {
+	const { blueprint, [EntitySettings]: settings } = entity as {
+		readonly blueprint?: { readonly properties?: object };
+		readonly [EntitySettings]?: {
+			readonly versioned?: boolean;
+			readonly expires?: object;
+		};
+	};
+	if (blueprint?.properties === undefined) return undefined;
+	const keys = new Set(Object.keys(blueprint.properties));
+	for (const key of ENTITY_IDENTITY_KEYS) keys.delete(key);
+	if (settings?.versioned === true) keys.delete("version");
+	if (settings?.expires !== undefined && "after" in settings.expires)
+		keys.delete("expiresAt");
+	return keys;
+}
+
 /** drizzle-kit splits the statements of a migration file at this text. */
 const SEPARATOR = "--> statement-breakpoint";
 const BREAKPOINT = `\n${SEPARATOR}\n`;
@@ -1072,6 +1119,7 @@ function migrateOf(
 		let existing = await read();
 		const schema = (context as { readonly schema?: unknown }).schema;
 		const dialect = db.dialect as DdlDialect;
+		const fields = lockedKeysOf(context.entity);
 		const against = (
 			has: readonly string[],
 			indexes: readonly TableIndex[],
@@ -1084,6 +1132,7 @@ function migrateOf(
 				indexes,
 				taken: new Set([...taken, ...indexed]),
 				unique: context.unique,
+				...(fields === undefined ? {} : { fields }),
 				file: migrations !== "apply",
 				columns,
 				existing: has,

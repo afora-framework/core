@@ -681,6 +681,57 @@ for (const dialect of ["sqlite", "postgres"] as const) {
 			expect(await store.columns("note")).toContain("mood");
 		});
 
+		it("is left to a migration of your own when the lock does not record it", async () => {
+			const Timed = class extends entityOf(
+				blueprintOf((ctx) => ({ body: ctx.string })),
+				{
+					name: "Note",
+					versioned: true,
+					expires: { after: { hours: 1 } },
+				} as Any,
+			) {} as Any;
+			const error = await migrate(
+				await stored(),
+				{ Note: Timed },
+				{ from: { Note: V1 } },
+			).catch((thrown: Error) => thrown);
+			expect(error.message).toMatch(/"version"/);
+			expect(error.message).toMatch(/"expiresAt"/);
+			expect(error.message).toContain("a migration of your own");
+			expect(error.message).not.toContain("afora schema lock");
+		});
+
+		it("is not one the database generates, virtual or stored", async () => {
+			const generated = (each: "virtual" | "stored") =>
+				dialect === "sqlite"
+					? (text as Any)(each).generatedAlwaysAs(sql`upper("body")`, {
+							mode: each,
+						})
+					: (text as Any)(each).generatedAlwaysAs(sql`upper("body")`);
+			const table = make("note", {
+				...identity(),
+				body: (text as Any)("body"),
+				virtual: generated("virtual"),
+				stored: generated("stored"),
+			});
+			const run = { tables: { Note: table } };
+			const store = await open[dialect]();
+			await migrate(store, { Note: V1 }, run);
+			await migrate(store, { Note: V1 }, run);
+
+			const existing = await open[dialect]();
+			const kind = dialect === "sqlite" ? "VIRTUAL" : "STORED";
+			await existing.run(
+				`CREATE TABLE "note" ("id" text PRIMARY KEY, "createdAt" text, "updatedAt" text, "deletedAt" text, "body" text, "virtual" text GENERATED ALWAYS AS (upper("body")) ${kind}, "stored" text GENERATED ALWAYS AS (upper("body")) STORED)`,
+			);
+			await migrate(existing, { Note: V1 }, run);
+			await migrate(existing, { Note: V1 }, run);
+			await insert(existing, "note", { id: "1", body: "hi" });
+			expect(
+				await existing.rows(`SELECT "virtual", "stored" FROM "note"`),
+			).toEqual([{ virtual: "HI", stored: "HI" }]);
+		});
+
 		it("is an error in a read, also with no migrate, and never a value", async () => {
 			const store = await stored();
 			const app = appOf(
