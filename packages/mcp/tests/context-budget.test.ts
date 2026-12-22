@@ -291,7 +291,7 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_540 with `versioned` on a contract (#371).
 		// Raised from 1_570 with the expression an `ensure` takes (#358).
 		// Raised from 1_800 with catch and retry (#361).
-		// Raised from 1_930 with the step increment (#605) and `limits` (#276).
+		// Raised from 1_930 with the step increment (#605), `limits` (#276) and `lock` (#606).
 		// Raised from 2_090 with `include` (#355).
 		'afora_schema {"kind":"useCase"}': 2_125,
 		'afora_docs {"search":"owner"}': 685,

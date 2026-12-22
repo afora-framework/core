@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	applicationOf,
 	blueprintOf,
+	commandOf,
 	entityOf,
 	inMemoryProvider,
 	providerFrom,
@@ -9,6 +10,7 @@ import {
 	repositoryOf,
 	useCaseOf,
 } from "../../../index";
+import { spyProvider } from "../../../testing";
 import { InvalidCredentials, invalidStep, RUNNERS } from "./steps.fixtures";
 
 class Project extends entityOf(blueprintOf((ctx) => ({ name: ctx.string }))) {}
@@ -87,6 +89,54 @@ describe.each(RUNNERS)("find with include, on %s", (_, { useCaseOf }) => {
 		const shown = await new Show({ id, most: 2 }).execute();
 		expect(shown.name).toBe("site");
 		expect(shown.languages.map(({ code }) => code)).toEqual(["en", "fr"]);
+	});
+
+	test("holds the parent with lock, beside its children (#355)", async () => {
+		const spy = spyProvider(inMemoryProvider());
+		const found = repositories(spy as never);
+		const project = await seed(found);
+		class Held extends useCaseOf({
+			name: "Held",
+			blueprint: Input,
+			response: Response,
+			dependencies: found,
+			errors: [InvalidCredentials],
+			strictSteps: true,
+			steps: [
+				{
+					find: "projects.findById",
+					args: ["$input.id"],
+					include: { languages: { orderBy: [{ key: "code" }] } },
+					lock: true,
+					as: "project",
+				},
+				{ ensure: "exists", value: "$project", error: InvalidCredentials },
+				{
+					return: {
+						name: "$project.entity.name",
+						languages: "$project.languages",
+					},
+				},
+			],
+		}) {}
+		const input = { id: project.id, most: 1 };
+		const App = commandOf({
+			name: "App",
+			transaction: true,
+			useCases: { held: Held },
+		});
+		const { name, languages } = await App.run("held", input);
+		expect([name, languages.map(({ code }) => code)]).toEqual([
+			"site",
+			["en", "fr", "pt"],
+		]);
+		expect(spy.calls("Project", "findOne")[0]?.args[0]).toMatchObject({
+			lock: true,
+		});
+		// Without a transaction nothing would be held.
+		await expect(new Held(input).execute()).rejects.toMatchObject({
+			name: "InvalidRepositoryQuery",
+		});
 	});
 
 	test("counts, for each item of a list (#355)", async () => {

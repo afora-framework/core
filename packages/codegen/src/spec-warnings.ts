@@ -423,7 +423,7 @@ export function warningsOf(
 				warnings.push({
 					path: ["commands", command, "useCases", operation],
 					code: "read_then_write_without_transaction",
-					message: `"${name}" checks a value it read (ensure ${found.ensure}) and then writes (${found.write}), and the command "${command}" does not set "transaction": true, so two concurrent calls can both pass the check. Set "transaction": true on "${command}": in memory and on a synchronous SQLite driver its calls then run one at a time. On Postgres and MySQL a limit needs a unique key, or a use case written in code. An output that lists commands serves only those: if you write "${command}" for this, put every other use case it serves in a command it lists too.`,
+					message: `"${name}" checks a value it read (ensure ${found.ensure}) and then writes (${found.write}), and the command "${command}" does not set "transaction": true, so two concurrent calls can both pass the check. Set "transaction": true on "${command}": in memory and on a synchronous SQLite driver its calls then run one at a time. On Postgres also hold the row the check depends on (the parent of what is counted) with "lock": true on its find, by findBy<Key>; without it, and on MySQL, a limit needs a unique key. An output that lists commands serves only those: if you write "${command}" for this, put every other use case it serves in a command it lists too.`,
 				});
 			}
 		}

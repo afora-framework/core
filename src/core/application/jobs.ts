@@ -33,6 +33,7 @@ import {
 	type ExecutionScope,
 	ScopeKey,
 } from "../use-case/scope";
+import { locksOf } from "../use-case/steps/locks";
 import { everyStep } from "../use-case/steps/nested";
 import {
 	followPath,
@@ -278,6 +279,13 @@ export function jobsOf(given: JobsSource): ApplicationJobs {
 		if (secret !== undefined) {
 			invalid(
 				`${at} runs "${target.ref}", whose input has the sensitive key "${secret}": the input of a job is stored in clear. Give it the id of what holds the value.`,
+			);
+		}
+		const [lock] =
+			target.operation === undefined ? locksOf([target.useCase]) : [];
+		if (lock !== undefined) {
+			invalid(
+				`${at} runs "${target.ref}" with no transaction, and the lock of "${lock.find}" in ${lock.useCase} needs one: run an operation of a command with transaction: true, as "<Command>.<operation>".`,
 			);
 		}
 		const context = contextOf(at, target, job.context);

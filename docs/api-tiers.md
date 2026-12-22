@@ -485,6 +485,7 @@ Each export of `src/index.ts` at 0.0.8, in the order of the file.
 | `InvalidRepositoryIncrement`       | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `InvalidRepositoryQuery`           | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryConcurrencyConflict`    | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
+| `RepositoryDeadlock`               | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryEntityNotFound`         | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryUniqueViolation`        | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |
 | `RepositoryUsedOutsideApplication` | value | stable       | `@afora/core`              | Exception users catch ([Repositories](repositories.md)).                                                               |

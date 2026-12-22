@@ -19,6 +19,7 @@ import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
 import { isStepOf } from "./nested-steps";
 import { checkImport, isImportObject } from "./provider";
+import { lockRefusal, locksInArgs } from "./read-lock";
 import {
 	checkGenericScope,
 	checkScopeContext,
@@ -37,7 +38,7 @@ type Path = readonly (string | number)[];
 
 /** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING_STEPS` `catch` and `retry`. */
 const STEP_SHAPES = {
-	find: { required: ["find"], optional: ["args", "include", "as"] },
+	find: { required: ["find"], optional: ["args", "include", "lock", "as"] },
 	ensure: {
 		required: ["ensure", "value", "error"],
 		optional: ["other", "details"],
@@ -1968,6 +1969,16 @@ function checkList(
 						fail,
 					});
 					checkValue(step.include, "include");
+				}
+				if (step.lock !== undefined) {
+					const refused = lockRefusal(step.lock, action, step.args);
+					if (refused) fail("invalid_lock", refused, "lock");
+				} else if (locksInArgs(action, step.args)) {
+					fail(
+						"invalid_lock",
+						'Write "lock": true beside args, not in it.',
+						"args",
+					);
 				}
 				const queryOptions =
 					parts.length === 2 && action

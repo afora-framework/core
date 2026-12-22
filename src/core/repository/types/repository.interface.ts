@@ -204,6 +204,17 @@ export interface RepositoryCount<Entity = unknown> {
 	count(query?: RepositoryQuery<Entity>): Promise<number>;
 }
 
+/** The options of `findBy<Key>`. */
+export interface RepositoryFindByOptions {
+	/**
+	 * Holds the row until the transaction of the call ends, so that no other
+	 * call that locks or writes it goes on meanwhile; the entity is read once
+	 * the row is held. Only in a command with `transaction: true`, over a
+	 * provider with `capabilities.locks`.
+	 */
+	readonly lock?: boolean;
+}
+
 /** The `findBy<Key>` of `Actions`, one for each unique key: the entity, or `undefined`. */
 export type RepositoryFindBy<Entity, Actions extends string = string> = {
 	readonly [Key in EntityUniqueKeyOf<Entity> as `findBy${Capitalize<Key>}` extends Actions
@@ -211,10 +222,11 @@ export type RepositoryFindBy<Entity, Actions extends string = string> = {
 		: never]: {
 		<const Includes extends RepositoryIncludes>(
 			value: QueryValueOf<NonNullable<ValueAt<Entity, Key>>>,
-			options: RepositoryIncludeOptions<Includes>,
+			options: RepositoryIncludeOptions<Includes> & RepositoryFindByOptions,
 		): Promise<ReadWithIncludes<Entity, Includes> | undefined>;
 		(
 			value: QueryValueOf<NonNullable<ValueAt<Entity, Key>>>,
+			options?: RepositoryFindByOptions,
 		): Promise<EntityInstanceOf<Entity> | undefined>;
 	};
 };
