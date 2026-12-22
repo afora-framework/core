@@ -1,4 +1,6 @@
 import {
+	changedBy,
+	changedKeysOf,
 	ensuredErrorOf,
 	outcomeOfTry,
 	type ResolvedSpec,
@@ -54,6 +56,14 @@ function namesIn(value: unknown): string[] {
 		? Object.values(value).flatMap(namesIn)
 		: [];
 }
+
+/** The keys of a name `value` refers to: `$event.organizerId`. */
+const pathsIn = (value: unknown): string[] =>
+	typeof value === "string"
+		? (value.match(/\$[A-Za-z_]\w*(?:\.\w+)+/g) ?? [])
+		: typeof value === "object" && value !== null
+			? Object.values(value).flatMap(pathsIn)
+			: [];
 
 /** Each value inside `value`, with its path: `where.organizer`. */
 function leavesOf(value: unknown, path = ""): [path: string, leaf: unknown][] {
@@ -135,6 +145,7 @@ const linesOfTry = (
  */
 function nestedIn(
 	step: Json,
+	told: (value: unknown) => string = text,
 ): [when: string, steps: readonly unknown[], value?: string][] {
 	if (step.try !== undefined) {
 		const handlers = Array.isArray(step.catch) ? step.catch : [];
@@ -147,7 +158,7 @@ function nestedIn(
 						`after ${strings(handler.on).join(" or ") || "an error"} in a try`,
 						...(handler.when === undefined
 							? []
-							: [`when ${text(handler.when)}`]),
+							: [`when ${told(handler.when)}`]),
 					].join(" "),
 					Array.isArray(handler.steps) ? handler.steps : [],
 				]),
@@ -157,7 +168,7 @@ function nestedIn(
 		step.each !== undefined
 			? `each of ${text(step.each)}`
 			: step.cases !== undefined
-				? `case of ${text(step.cases)}`
+				? `case of ${told(step.cases)}`
 				: "inside a step";
 	return Object.entries(step).flatMap(
 		([key, held]): [string, readonly unknown[], string?][] => {
@@ -223,21 +234,6 @@ function linesOfCases(
 	});
 }
 
-/** The keys a `change` step sets, each with its value, whichever form the step has. */
-function changedBy(step: Json): [key: string, value: unknown][] {
-	if (step.change === undefined) return [];
-	const { from, keys } = step;
-	if (!Array.isArray(keys)) return [[String(step.key), step.value]];
-	return keys.map((key) => [
-		String(key),
-		typeof from === "string"
-			? `${from}.${key}`
-			: isObject(from) && !Object.hasOwn(from, "expr")
-				? from[key]
-				: from,
-	]);
-}
-
 /** What gives a step its name (`as`): the values it reads, and how it is told. */
 function loadedBy(step: Json): { read: unknown; told: string } | undefined {
 	const call = (what: string, args: unknown) => ({
@@ -273,10 +269,26 @@ function loadedBy(step: Json): { read: unknown; told: string } | undefined {
  */
 function stepLines(
 	name: string,
-	{ implementation }: Json,
+	{ implementation, dependencies }: Json,
 	conflicts: ReadonlySet<string>,
+	repositories: unknown,
 ): string[] {
 	const lines: Line[] = [];
+	const changed = changedKeysOf(implementation, (dependency) => {
+		const named = isObject(dependencies) ? dependencies[dependency] : undefined;
+		const repository = isObject(repositories)
+			? repositories[String(named)]
+			: undefined;
+		return isObject(repository) ? repository.entity : named;
+	});
+	/** The keys in `value` that a step before `step` set, and to what: comparing them no longer says what the row held. */
+	const setBefore = (step: Json, value: unknown): string => {
+		const keys = pathsIn(value).flatMap((path) => changed(step, path));
+		const told = keys.map(({ key, value: given, under }) =>
+			[`${key} = ${text(given)}`, ...under].join(" "),
+		);
+		return told.length === 0 ? "" : `, after ${[...new Set(told)].join(", ")}`;
+	};
 	let callers = new Set(["context"]);
 	/** What each name was loaded by, after what loaded the names it was given. */
 	let loaded = new Map<string, readonly string[]>();
@@ -293,10 +305,12 @@ function stepLines(
 	const visit = (steps: unknown, within: readonly string[]): void => {
 		for (const step of Array.isArray(steps) ? steps : []) {
 			if (!isObject(step)) continue;
+			const said = (value: unknown) =>
+				`${text(value)}${setBefore(step, value)}`;
 			const runs =
 				step.when === undefined
 					? within
-					: [...within, `when ${text(step.when)}`];
+					: [...within, `when ${said(step.when)}`];
 			const under = [...runs, ...ended];
 			let thrown = ensuredErrorOf(step);
 			/** `compared` has the values whose sources the line tells. */
@@ -318,7 +332,7 @@ function stepLines(
 				const check = `ensures ${[
 					...(typeof step.ensure === "string" ? [step.ensure] : []),
 					compared.map(text).join(", "),
-				].join(" ")}`;
+				].join(" ")}${setBefore(step, compared)}`;
 				const error = isObject(step.error) ? step.error.core : step.error;
 				if (step.ensure === "holds") tell(`access: ${name} ${check}`);
 				else if (readsCaller(compared)) {
@@ -369,15 +383,15 @@ function stepLines(
 				const item = typeof step.item === "string" ? step.item : "item";
 				if (readsCaller(step.each)) callers.add(item);
 				else callers.delete(item);
-				load(item, step.each, `each of ${text(step.each)}`);
+				load(item, step.each, `each of ${said(step.each)}`);
 			}
-			visitNested(step, runs);
+			visitNested(step, runs, said);
 			if (typeof step.as === "string") {
 				const by = loadedBy(step);
 				if (by !== undefined && readsCaller(by.read)) callers.add(step.as);
 				else callers.delete(step.as);
 				if (by === undefined) loaded.delete(step.as);
-				else load(step.as, by.read, by.told);
+				else load(step.as, by.read, `${by.told}${setBefore(step, by.read)}`);
 			}
 			if (step.return !== undefined && runs.length > 0) {
 				ended = [...ended, `unless it returned ${runs.join("; ")}`];
@@ -388,11 +402,15 @@ function stepLines(
 	 * The lists of steps `step` holds. One of them runs, so what one names or
 	 * returns says nothing of the others.
 	 */
-	const visitNested = (step: Json, runs: readonly string[]): void => {
+	const visitNested = (
+		step: Json,
+		runs: readonly string[],
+		said: (value: unknown) => string,
+	): void => {
 		const before = { callers, loaded, ended };
 		const start = lines.length;
 		const returned: string[] = [];
-		const lists = nestedIn(step).map(([when, held, value]) => {
+		const lists = nestedIn(step, said).map(([when, held, value]) => {
 			callers = new Set(before.callers);
 			loaded = new Map(before.loaded);
 			ended = before.ended;
@@ -753,7 +771,7 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 		lines: [
 			...declared,
 			...useCases.flatMap(([name, useCase]) =>
-				stepLines(name, useCase, conflicts.names),
+				stepLines(name, useCase, conflicts.names, spec.repositories),
 			),
 		],
 		lives: new Map(
