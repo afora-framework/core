@@ -342,11 +342,20 @@ function canonicalStep(step: unknown): unknown {
 	const copy = withLists(cloneJson(step) as Json, (steps) =>
 		steps.map(canonicalStep),
 	) as Json;
-	if (Object.hasOwn(copy, "ensure")) {
-		const name = errorNameOf(copy.error);
-		if (name !== undefined && catalog().coreExceptions.includes(name)) {
-			copy.error = { core: name };
-		}
+	const canonicalError = (error: unknown): unknown => {
+		const name = errorNameOf(error);
+		return name !== undefined && catalog().coreExceptions.includes(name)
+			? { core: name }
+			: error;
+	};
+	if (Object.hasOwn(copy, "ensure")) copy.error = canonicalError(copy.error);
+	if (isObject(copy.catch)) {
+		copy.catch = Object.fromEntries(
+			Object.entries(copy.catch).map(([name, target]) => [
+				name,
+				canonicalError(target),
+			]),
+		);
 	}
 	if (Object.hasOwn(copy, "run") && copy.params !== undefined) {
 		copy.params = canonicalBlueprintRef(copy.params) as Json;

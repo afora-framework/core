@@ -1,13 +1,17 @@
 import { ExceptionLayers } from "../../exception/enums/exception-layers";
 import { guard } from "../../exception/guard";
-import { invalidStepOf, runStep, type Step, type StepFrame } from "./actions";
+import { invalidStepOf, type Step, type StepFrame } from "./actions";
+import { attemptStep } from "./attempts";
 import { evaluateExpression } from "./expression";
 import { isPlain } from "./references";
+import { spanOfStep } from "./span";
 import type { StepExpression } from "./types/expression.interface";
 
 /** What a step gave, in an object: a promise that resolves with a record would call a `then` of it. */
 export interface StepOutput {
 	readonly result: unknown;
+	/** Its declaration says that it does nothing this time. */
+	readonly skipped?: true;
 }
 
 /** What the step that binds a name gave; `undefined` until that step ran. */
@@ -29,9 +33,7 @@ export interface StepsCall {
 	returned: StepOutput | undefined;
 	/**
 	 * A call for steps that run in a scope of their own: they read the names of
-	 * this one, and what they bind is not seen in it. One per item of an
-	 * `each`; one per attempt of a step that is run again, whose names are
-	 * copied here only when it succeeds.
+	 * this one, and what they bind is not seen in it. One per item of an `each`.
 	 */
 	child(): StepsCall;
 }
@@ -58,6 +60,8 @@ export function stepsCallOf(frameOf: (bound: Bound) => StepFrame): StepsCall {
 }
 
 const NOTHING: StepOutput = Object.freeze({ result: undefined });
+/** What a step whose `when` does not hold gives. */
+const SKIPPED: StepOutput = Object.freeze({ result: undefined, skipped: true });
 
 /**
  * The list a `cases` step runs for `value`, and where it is; `undefined` when
@@ -99,7 +103,7 @@ function caseOf(
  * What belongs to a step as a whole goes here, around `runStep`, and not in
  * what walks the list: a span per step (outermost, so that it sees a step
  * that was skipped), then what an error of the step becomes and running it
- * again. What a kind of step does goes in `runStep`. The check of
+ * again (`attemptStep`). What a kind of step does goes in `runStep`. The check of
  * `call.returned` stays ahead of all of it: the engine still visits the steps
  * after a `return`, and nothing may be recorded for a step that never ran.
  */
@@ -109,13 +113,30 @@ export async function enterStep(
 	call: StepsCall,
 ): Promise<StepOutput> {
 	if (call.returned) return call.returned;
+	const { trace } = call.frame;
+	if (trace === undefined) return performStep(step, position, call);
+	const [name, attributes] = spanOfStep(step, position, call.frame.useCaseName);
+	return trace(
+		name,
+		attributes,
+		() => performStep(step, position, call),
+		(output) => output.skipped === true,
+	);
+}
+
+/** What `enterStep` does, inside the span of the step. */
+async function performStep(
+	step: Step,
+	position: StepPosition,
+	call: StepsCall,
+): Promise<StepOutput> {
 	const { value } = call.frame;
 	if (
 		step.when !== undefined &&
 		evaluateExpression(step.when as StepExpression, value) !== true
 	) {
-		if (typeof step.as === "string") call.names.set(step.as, NOTHING);
-		return NOTHING;
+		if (typeof step.as === "string") call.names.set(step.as, SKIPPED);
+		return SKIPPED;
 	}
 	if (Object.hasOwn(step, "return")) {
 		call.returned = { result: value(step.return) };
@@ -128,7 +149,7 @@ export async function enterStep(
 	}
 	const output = Object.hasOwn(step, "each")
 		? await runEach(step, position, call)
-		: await runStep(step, position, call.frame);
+		: await attemptStep(step, position, call.frame);
 	if (typeof step.as === "string") call.names.set(step.as, output);
 	return output;
 }

@@ -28,7 +28,7 @@ import {
 } from "../delivery/job";
 import type { DeliveryReceipt } from "../delivery/types/delivery.interface";
 import { isEntity } from "../entity/entity";
-import type { EntityEvent } from "../entity/event";
+import { type EntityEvent, eventMark, returnEvents } from "../entity/event";
 import { keepEventStates } from "../entity/event-state";
 import {
 	type AnyEnvironment,
@@ -95,7 +95,10 @@ import {
 	type ITraceSpan,
 	resolveTracer,
 	runInSpan,
+	skipSpan,
 	startSpan,
+	type TraceAttributes,
+	traced,
 } from "../tracing/tracing";
 import { accessDeclarationOf } from "./access";
 import { assertTenantOfCall, rememberCaller } from "./caller";
@@ -130,6 +133,7 @@ import {
 	type ServiceScope,
 	serviceFactoriesOf,
 } from "./service";
+import { tracedService } from "./service-trace";
 import { takeStatus } from "./status";
 import type { Step } from "./steps/actions";
 import {
@@ -587,6 +591,77 @@ function loggerOfCall(state: ExecutionState): ILogger | undefined {
 }
 const states = new WeakMap<object, ExecutionState>();
 
+/** The repository methods that write. */
+const WRITES = new Set(["create", "update", "delete", "restore", "increment"]);
+
+/**
+ * The transactions a call wrote in, by the providers it gives the call, which
+ * every use case the call runs shares.
+ */
+const written = new WeakSet<ExecutionScope["providers"]>();
+
+/** Says that the call writes in its transaction, if it has one. */
+function markWritten(state: ExecutionState): void {
+	const providers = state.scope?.providers;
+	if (providers !== undefined && providers.size > 0) written.add(providers);
+}
+
+/** Why no step of the call may run again, if so (see `StepHost.retryRefusal`). */
+function retryRefusalOf(state: ExecutionState): string | undefined {
+	const providers = state.scope?.providers;
+	const [provider] = providers?.values() ?? [];
+	if (providers === undefined || provider === undefined) return undefined;
+	if (written.has(providers)) {
+		return "a step with retry cannot run in a transaction after a write: put it before the writes, or run the use case in a command without a transaction.";
+	}
+	return typeof provider.transaction === "function"
+		? undefined
+		: "retry in a transaction needs a provider that runs a transaction inside another.";
+}
+
+/**
+ * Runs one attempt of a step (see `StepHost.attempt`). In a transaction it has
+ * one of its own, a savepoint in SQL: a statement that fails on Postgres
+ * aborts the transaction it is in, and the next attempt would fail with it.
+ * The events queued before the attempt go back to their entities.
+ */
+async function attemptIn<Result>(
+	state: ExecutionState,
+	run: () => Promise<Result>,
+): Promise<Result> {
+	const { scope, childScope } = state;
+	const collected = state.events.length;
+	const mark = eventMark();
+	const [held] = scope?.providers ?? [];
+	try {
+		const [declared, provider] = held ?? [];
+		if (
+			scope === undefined ||
+			declared === undefined ||
+			provider?.transaction === undefined
+		) {
+			return await run();
+		}
+		const providers = new Map(scope.providers);
+		const result = await provider.transaction(async (nested) => {
+			providers.set(declared, nested);
+			state.scope = { ...scope, providers };
+			if (childScope) state.childScope = { ...childScope, providers };
+			try {
+				return await run();
+			} finally {
+				state.scope = scope;
+				state.childScope = childScope;
+			}
+		});
+		if (written.has(providers)) written.add(scope.providers);
+		return result;
+	} catch (error) {
+		returnEvents(state.events.splice(collected), mark);
+		throw error;
+	}
+}
+
 /** Stores a job of the application that bound the use case, in the scope of the call. */
 async function enqueueJob(
 	state: ExecutionState,
@@ -595,6 +670,7 @@ async function enqueueJob(
 	input: unknown,
 	options: JobEnqueueOptions | undefined,
 ): Promise<DeliveryReceipt> {
+	markWritten(state);
 	return jobEnqueuerOf(state.owner, source)(job, input, options, state.scope);
 }
 
@@ -835,36 +911,37 @@ function untrace(state: ExecutionState): void {
 }
 
 /**
- * A repository call in a span of its own, child of the span of its use case,
- * or of the repository call that made it through `this`. `run` gets the span.
+ * Runs a step in a span of its own, a child of the span of its use case or of
+ * the step it is nested in, and the parent of what it calls meanwhile: the
+ * steps of a call run one at a time. `skipped` says whether what it gave means
+ * that it did nothing.
  */
-async function tracedRepositoryCall(
-	tracer: ITracer,
-	parent: ITraceSpan,
-	repository: string,
-	method: string,
-	useCase: string,
-	run: (span: ITraceSpan | undefined) => unknown,
-): Promise<unknown> {
-	const span = startSpan(
-		tracer,
-		`repository ${repository}.${method}`,
-		{
-			"afora.repository": repository,
-			"afora.method": method,
-			"afora.use_case": useCase,
-		},
-		parent,
-	);
+async function tracedStep<Result>(
+	state: ExecutionState,
+	name: string,
+	attributes: TraceAttributes,
+	run: () => Promise<Result>,
+	skipped: (result: Result) => boolean,
+): Promise<Result> {
+	const { tracer, span: parent, childScope } = state;
+	const span =
+		tracer === undefined
+			? undefined
+			: startSpan(tracer, name, attributes, parent);
+	if (tracer === undefined || span === undefined) return run();
+	state.span = span;
+	if (childScope) state.childScope = { ...childScope, span };
 	try {
-		const result = await (span === undefined
-			? run(undefined)
-			: runInSpan(tracer, span, () => run(span)));
-		endSpan(span);
+		const result = await runInSpan(tracer, span, run);
+		if (skipped(result)) skipSpan(span);
+		else endSpan(span);
 		return result;
 	} catch (error) {
-		failSpan(span, error, ExceptionLayers.Repository);
+		failSpan(span, error, ExceptionLayers.UseCase);
 		throw error;
+	} finally {
+		state.span = parent;
+		state.childScope = childScope;
 	}
 }
 
@@ -973,18 +1050,23 @@ function bindRepository(
 		] as (...args: unknown[]) => unknown;
 		const call: Call = async (args, parent) => {
 			if (!state.active) throw new InvalidUseCaseDependencies({ source });
+			if (WRITES.has(name)) markWritten(state);
 			const started = clock();
 			// Traced only when the use case is: its span, or the span of the
 			// repository call that made this one, is the parent.
 			const result =
 				parent === undefined
 					? await method.apply(receiver, args)
-					: await tracedRepositoryCall(
+					: await traced(
 							state.tracer as ITracer,
+							`repository ${repositoryName}.${name}`,
+							{
+								"afora.repository": repositoryName,
+								"afora.method": name,
+								"afora.use_case": source,
+							},
 							parent,
-							repositoryName,
-							name,
-							source,
+							ExceptionLayers.Repository,
 							(span) =>
 								method.apply(
 									span !== undefined && receiver === view
@@ -1586,7 +1668,16 @@ export abstract class AbstractUseCase<
 			// The values of the services, then the implementation.
 			const perform = async () => {
 				for (const [key, value] of services) {
-					(resolved as Record<string, unknown>)[key] = await value;
+					const made = await value;
+					(resolved as Record<string, unknown>)[key] =
+						span === undefined
+							? made
+							: tracedService(
+									made,
+									(declaration.dependencies[key] as AnyService).name,
+									source,
+									() => (state.active ? state : undefined),
+								);
 				}
 				state.resolved = Object.freeze(resolved);
 				if (declaration.steps !== undefined) {
@@ -1594,6 +1685,12 @@ export abstract class AbstractUseCase<
 						delivery: state.scope?.delivery,
 						enqueue: (name, value, options) =>
 							enqueueJob(state, source, name, value, options),
+						attempt: (run) => attemptIn(state, run),
+						retryRefusal: () => retryRefusalOf(state),
+						trace:
+							span === undefined
+								? undefined
+								: (...step) => tracedStep(state, ...step),
 					});
 				}
 				return implementation.call(

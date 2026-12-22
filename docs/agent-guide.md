@@ -152,6 +152,8 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   runs one list. A name bound in a list is in scope after it only when every list that does not return binds it, `default` (or both `present` and `absent`) included.
   `{ "each": "$list", "item": "one", "steps": [steps], "collect": "$saved", "limit": 100, "as": "all" }` runs the steps per item, in order; `collect` and `as`
   go together, and `limit` throws before running. The item and what the steps bind are not in scope after it.
+- Experimental: `find`, `create`, `update`, `delete`, `restore`, `call` and `run` take `"catch": { "<exception name>": "<one of errors>" }` (rethrows, the original as cause)
+  and `"retry": { "times": 3, "delay": 50, "when": ["<exception name>"] }` (`times` 1 to 10 more, `delay` in ms). In a command with a transaction, no `retry` after a write.
 - Values: `"$input.key"`, `"$context.key"`, `"$env.<dependency>.VAR"`, `"$name.path.0"` (a bound result); a literal; `{ "literal": "$5" }` for a string that
   starts with $; or an object/array of values. No expressions in a value: compute with `run`.
 - A standard use case needs none of that: `{ "generic": "create", "repository": "Posts", "options": {...} }` is a use case made for a

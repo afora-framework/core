@@ -61,6 +61,7 @@ function leavesOf(value: unknown, path = ""): [path: string, leaf: unknown][] {
 const VALUES: ReadonlySet<string> = new Set([
 	"args",
 	"cases",
+	"catch",
 	"collect",
 	"details",
 	"each",
@@ -68,6 +69,7 @@ const VALUES: ReadonlySet<string> = new Set([
 	"input",
 	"other",
 	"params",
+	"retry",
 	"return",
 	"value",
 	"values",
@@ -242,6 +244,14 @@ function stepLines(
 				}
 				if (typeof error === "string" && conflicts.has(error)) {
 					tell(`409: ${name} ${check}, ${error}`, compared);
+				}
+			}
+			for (const [caught, to] of Object.entries(
+				isObject(step.catch) ? step.catch : {},
+			)) {
+				const error = isObject(to) ? to.core : to;
+				if (typeof error === "string" && conflicts.has(error)) {
+					tell(`409: ${name} catches ${caught}, ${error}`);
 				}
 			}
 			for (const [verb, value] of [

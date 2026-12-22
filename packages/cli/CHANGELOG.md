@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `afora mcp --probe` adds the tool `afora_probe` (#468).
+- `afora dev --run "<command>" --trace` prints each request the command handles as a tree, when the application has no `trace` of its own (#490).
 
 ## 27.2.0-beta.2 — 2026-12-21
 

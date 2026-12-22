@@ -539,6 +539,15 @@ describe("guarantees", () => {
 		...more,
 	});
 	const RETURN = { return: { post: "$post" } };
+	test("an error a step catches as a 409 is a guarantee (#468)", () => {
+		const caught = { UseCaseServiceFailed: { core: "UseCaseEntityConflict" } };
+		expect(
+			lost(steps({ ...POST, catch: caught }), steps({ ...POST, retry: {} })),
+		).toEqual([
+			"409: Edit catches UseCaseServiceFailed, UseCaseEntityConflict",
+		]);
+	});
+
 	const HARMLESS: [what: string, before: unknown[], after: unknown[]][] = [
 		[
 			"cases in another order",

@@ -3460,6 +3460,12 @@
 							"type": "string",
 							"description": "Binds the result."
 						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
+						},
 						"when": {
 							"$ref": "#/$defs/StepExpression"
 						}
@@ -3683,6 +3689,12 @@
 							"type": "string",
 							"description": "Binds the result."
 						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
+						},
 						"when": {
 							"$ref": "#/$defs/StepExpression"
 						}
@@ -3703,6 +3715,12 @@
 						"as": {
 							"type": "string",
 							"description": "Binds the result."
+						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
 						},
 						"when": {
 							"$ref": "#/$defs/StepExpression"
@@ -3725,6 +3743,12 @@
 							"type": "string",
 							"description": "Binds the result."
 						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
+						},
 						"when": {
 							"$ref": "#/$defs/StepExpression"
 						}
@@ -3746,6 +3770,12 @@
 							"type": "string",
 							"description": "Binds the result."
 						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
+						},
 						"when": {
 							"$ref": "#/$defs/StepExpression"
 						}
@@ -3766,6 +3796,12 @@
 						"as": {
 							"type": "string",
 							"description": "Binds the result."
+						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
 						},
 						"when": {
 							"$ref": "#/$defs/StepExpression"
@@ -3868,6 +3904,12 @@
 						"as": {
 							"type": "string",
 							"description": "Binds the result."
+						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
 						},
 						"when": {
 							"$ref": "#/$defs/StepExpression"
@@ -3987,7 +4029,7 @@
 					"additionalProperties": false
 				}
 			],
-			"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item."
+			"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again."
 		},
 		"StepExpression": {
 			"type": "object",
@@ -4056,6 +4098,57 @@
 			"minProperties": 1,
 			"maxProperties": 1,
 			"description": "Experimental: one operator. An operand is a \"$reference\", a literal, a list, { \"literal\": <object> } or an expression. Only true holds."
+		},
+		"StepCatch": {
+			"type": "object",
+			"patternProperties": {
+				"^.*$": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "object",
+							"required": ["core"],
+							"properties": {
+								"core": {
+									"type": "string"
+								}
+							},
+							"additionalProperties": false
+						}
+					]
+				}
+			},
+			"minProperties": 1,
+			"description": "Exception name -> one of `errors`."
+		},
+		"StepRetry": {
+			"type": "object",
+			"required": ["times", "when"],
+			"properties": {
+				"times": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 10
+				},
+				"delay": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 10000,
+					"description": "Milliseconds."
+				},
+				"when": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1
+					},
+					"minItems": 1,
+					"description": "Exception names."
+				}
+			},
+			"additionalProperties": false
 		}
 	}
 }

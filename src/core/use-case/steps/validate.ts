@@ -15,6 +15,8 @@ import { isRepository } from "../../repository/repository";
 import { Kind } from "../../symbols/kind";
 import { InvalidUseCaseStep } from "../exceptions";
 import type { AccessDeclaration } from "../types/access.interface";
+import type { AnyExceptionClass } from "../use-case";
+import { MAX_RETRIES, MAX_RETRY_DELAY } from "./attempts";
 import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
 import type { StepPosition } from "./list";
 import { listsOf } from "./nested";
@@ -36,7 +38,18 @@ export interface StepsDeclaration {
 	readonly access?: AccessDeclaration | undefined;
 }
 
-/** The kind of each step, with the fields it requires and those it may add. Any step may add `when`. */
+/** The kinds of the steps that call something, which may add `catch` and `retry`. */
+const CALLING = new Set<string>([
+	"find",
+	"create",
+	"update",
+	"delete",
+	"restore",
+	"call",
+	"run",
+]);
+
+/** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING` `catch` and `retry`. */
 const SHAPES = {
 	find: { required: ["find"], optional: ["args", "as"] },
 	ensure: {
@@ -194,6 +207,11 @@ function missingSegment(
 	}
 	return undefined;
 }
+
+const isWithin = (value: unknown, least: number, most: number): boolean =>
+	Number.isInteger(value) &&
+	(value as number) >= least &&
+	(value as number) <= most;
 
 /** What is known of a name bound by a step: the class `build` made, if known. */
 interface Bound {
@@ -435,6 +453,95 @@ export function validateSteps(
 		return { actions };
 	};
 
+	/** Checks a `catch`: exception names, each to a class of `errors` that can be made with no details. */
+	const checkCatch = (at: StepPosition, targets: unknown): void => {
+		const entries = isPlain(targets) ? Object.entries(targets) : [];
+		if (entries.length === 0) {
+			fail(
+				at,
+				"invalid_step",
+				"catch must map the names of exceptions to exceptions.",
+				["catch"],
+			);
+		}
+		for (const [known, Target] of entries) {
+			if (known === "__proto__" || known === "") {
+				fail(
+					at,
+					"invalid_step",
+					`"${known}" is not the name of an exception.`,
+					["catch"],
+				);
+			}
+			if (
+				!isDeclaredException(Target) ||
+				!declaration.errors.includes(Target)
+			) {
+				fail(
+					at,
+					"undeclared_error",
+					"catch must map to a class made by exceptionOf, listed in errors.",
+					["catch", known],
+				);
+			}
+			try {
+				new (Target as AnyExceptionClass)({ source: name });
+			} catch {
+				fail(
+					at,
+					"invalid_step",
+					`The message of ${(Target as AnyExceptionClass).name} reads its details, which a catch does not give.`,
+					["catch", known],
+				);
+			}
+		}
+	};
+
+	/** Checks a `retry`: how many times more, how far apart and for which exceptions. */
+	const checkRetry = (at: StepPosition, retry: unknown): void => {
+		if (!isPlain(retry)) {
+			fail(at, "invalid_step", "retry must be { times, delay?, when }.", [
+				"retry",
+			]);
+		}
+		const { times, delay, when, ...others } = retry as Record<string, unknown>;
+		const [unknown] = Object.keys(others);
+		if (unknown !== undefined) {
+			fail(at, "invalid_step", `retry has no "${unknown}".`, [
+				"retry",
+				unknown,
+			]);
+		}
+		if (!isWithin(times, 1, MAX_RETRIES)) {
+			fail(
+				at,
+				"invalid_step",
+				`retry.times must be an integer from 1 to ${MAX_RETRIES}.`,
+				["retry", "times"],
+			);
+		}
+		if (delay !== undefined && !isWithin(delay, 0, MAX_RETRY_DELAY)) {
+			fail(
+				at,
+				"invalid_step",
+				`retry.delay must be a whole number of milliseconds from 0 to ${MAX_RETRY_DELAY}.`,
+				["retry", "delay"],
+			);
+		}
+		if (
+			!Array.isArray(when) ||
+			when.length === 0 ||
+			when.some((known) => typeof known !== "string" || known === "")
+		) {
+			fail(
+				at,
+				"invalid_step",
+				"retry.when must list the names of the exceptions to retry.",
+				["retry", "when"],
+			);
+		}
+	};
+
 	/** Checks the lists of a `cases` step, each in a scope of its own, and gives whether every way through it returns. */
 	const checkCases = (
 		at: StepPosition,
@@ -584,6 +691,7 @@ export function validateSteps(
 			for (const key of Object.keys(record)) {
 				if (
 					key !== "when" &&
+					!((key === "catch" || key === "retry") && CALLING.has(kind)) &&
 					!shape.required.includes(key) &&
 					!shape.optional.includes(key)
 				) {
@@ -609,6 +717,8 @@ export function validateSteps(
 				);
 			}
 			if (record.when !== undefined) checkCondition(at, record.when, "when");
+			if (record.catch !== undefined) checkCatch(at, record.catch);
+			if (record.retry !== undefined) checkRetry(at, record.retry);
 			let knownRecord: object | undefined;
 			switch (kind) {
 				case "find": {
