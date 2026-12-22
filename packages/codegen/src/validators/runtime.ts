@@ -231,37 +231,20 @@ export const FORMATS: {
 // What `Url.with({ hosts: "public" })` of @afora/core checks, copied from it
 // (src/std/properties/public-host.ts).
 
-/** The IPv4 ranges that are not public, as the first address and the bits of the prefix. */
-const IPV4_RANGES: readonly (readonly [string, number])[] = [
-	["0.0.0.0", 8], // "this network"
-	["10.0.0.0", 8], // private
-	["100.64.0.0", 10], // shared by carrier-grade NAT
-	["127.0.0.0", 8], // loopback
-	["169.254.0.0", 16], // link-local, where clouds serve metadata
-	["172.16.0.0", 12], // private
-	["192.0.0.0", 24], // protocol assignments
-	["192.0.2.0", 24], // documentation
-	["192.88.99.0", 24], // 6to4 relays
-	["192.168.0.0", 16], // private
-	["198.18.0.0", 15], // benchmarking
-	["198.51.100.0", 24], // documentation
-	["203.0.113.0", 24], // documentation
-	["224.0.0.0", 4], // multicast
-	["240.0.0.0", 4], // reserved and broadcast
-];
+/**
+ * The IPv4 addresses that are not public, dotted: "this network" (0/8), private
+ * (10/8, 172.16/12, 192.168/16), loopback (127/8), multicast and reserved
+ * (224/4, 240/4), carrier-grade NAT (100.64/10), link-local, where clouds serve
+ * metadata (169.254/16), protocol assignments (192.0.0/24), 6to4 relays
+ * (192.88.99/24), benchmarking (198.18/15) and documentation (192.0.2/24,
+ * 198.51.100/24, 203.0.113/24).
+ */
+const PRIVATE_IPV4 =
+	/^((0|10|127|22[4-9]|2[34]\d|25[0-5])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.(0\.[02]\.|88\.99\.|168\.)|198\.(1[89]|51\.100)\.|203\.0\.113\.)/;
 
-const DOTTED = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/;
-
-/** The 32 bits of a dotted IPv4 address. */
-const numberOf = (address: string): number =>
-	address.split(".").reduce((all, part) => all * 256 + Number(part), 0);
-
-function isPublicIpv4(address: number): boolean {
-	return !IPV4_RANGES.some(([first, bits]) => {
-		const size = 2 ** (32 - bits);
-		return Math.floor(address / size) === Math.floor(numberOf(first) / size);
-	});
-}
+/** Whether the 32 bits of an IPv4 address are those of a public one. */
+const isPublicIpv4 = (high: number, low: number): boolean =>
+	!PRIVATE_IPV4.test(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
 
 /** The eight groups of an IPv6 address as the URL parser writes it, without brackets. */
 function groupsOf(address: string): number[] {
@@ -283,21 +266,20 @@ function groupsOf(address: string): number[] {
  */
 function isPublicIpv6(groups: readonly number[]): boolean {
 	const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0] = groups;
-	const embedded = g * 0x10000 + h;
 	if (a === 0 && b === 0 && c === 0 && d === 0) {
 		// ::ffff:a.b.c.d (mapped) and ::ffff:0:a.b.c.d (translated).
 		const mapped = (e === 0 && f === 0xffff) || (e === 0xffff && f === 0);
-		return mapped && isPublicIpv4(embedded);
+		return mapped && isPublicIpv4(g, h);
 	}
 	// NAT64, with its well-known prefix 64:ff9b::/96.
 	if (a === 0x64 && b === 0xff9b && c === 0 && d === 0 && e === 0 && f === 0) {
-		return isPublicIpv4(embedded);
+		return isPublicIpv4(g, h);
 	}
 	if (a < 0x2000 || a > 0x3fff) return false;
 	if (a === 0x2001 && (b < 0x200 || b === 0xdb8)) return false;
 	if (a === 0x3fff && b < 0x1000) return false;
-	if (a === 0x2002) return isPublicIpv4(b * 0x10000 + c);
-	if ((e === 0 || e === 0x200) && f === 0x5efe) return isPublicIpv4(embedded);
+	if (a === 0x2002) return isPublicIpv4(b, c);
+	if ((e === 0 || e === 0x200) && f === 0x5efe) return isPublicIpv4(g, h);
 	return true;
 }
 
@@ -326,7 +308,7 @@ export function isPublicHost(url: string): boolean {
 	}
 	if (host.startsWith("[")) return isPublicIpv6(groupsOf(host.slice(1, -1)));
 	host = host.replace(/\.+$/, "");
-	if (DOTTED.test(host)) return isPublicIpv4(numberOf(host));
+	if (/^[\d.]+$/.test(host)) return !PRIVATE_IPV4.test(host);
 	return host !== "" && host !== "localhost" && !host.endsWith(".localhost");
 }
 
