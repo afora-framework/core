@@ -254,8 +254,12 @@ const OWNERLESS = new Set([
  * A note per entity some of whose standard operations declare an `owner`
  * while others, that only ask for an authenticated caller, declare none. An
  * operation that asks for scopes says who may call it, and is left out.
+ * `operations` are those the notes ask an owner of.
  */
-function ownerNotes(spec: Json, routes: readonly ReceiptRoute[]): string[] {
+function ownerNotes(
+	spec: Json,
+	routes: readonly ReceiptRoute[],
+): { readonly notes: string[]; readonly operations: string[] } {
 	const repositories = isObject(spec.repositories) ? spec.repositories : {};
 	const byEntity = new Map<
 		string,
@@ -275,12 +279,16 @@ function ownerNotes(spec: Json, routes: readonly ReceiptRoute[]): string[] {
 		if (owner !== undefined) entity.owned.add(operation);
 		else if (access === "authenticated") entity.without.add(operation);
 	}
-	return [...byEntity]
-		.filter(([, { owned, without }]) => owned.size > 0 && without.size > 0)
-		.map(
+	const mixed = [...byEntity].filter(
+		([, { owned, without }]) => owned.size > 0 && without.size > 0,
+	);
+	return {
+		notes: mixed.map(
 			([entity, { owned, without }]) =>
 				`${entity}: ${[...without].join(", ")} declare(s) no "owner", and ${[...owned].join(", ")} do(es).`,
-		);
+		),
+		operations: mixed.flatMap(([, { without }]) => [...without]),
+	};
 }
 
 /** The notes on derived commands that leave nothing to decide: they say what is not served. */
@@ -356,8 +364,15 @@ export function receiptOf(outcome: WriteOutcome): Receipt {
 		} as unknown as Spec);
 	const view = viewWith(commands);
 	const routes = routesOf(spec, view);
-	const owners = ownerNotes(spec, routes);
-	const derived = outcome.generated.notes ?? [];
+	const { notes: owners, operations } = ownerNotes(spec, routes);
+	const asked = new Set(operations.map((id) => useCaseOf(spec, id)));
+	const useCases = isObject(spec.useCases) ? spec.useCases : {};
+	// An operation `owners` names is not told again.
+	const derived = (outcome.generated.notes ?? []).filter(
+		({ code, path }) =>
+			code !== "owner_not_declared" ||
+			!asked.has(useCases[String(path[1])] as Json),
+	);
 	// `served_without_access` already says it of the outputs it covers.
 	const covered = derived.some(({ code }) => code === "served_without_access");
 	const unlessCovered = (held: readonly string[]) =>

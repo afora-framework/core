@@ -4968,6 +4968,9 @@ exports[`experimental entry (not contract) 1`] = `
   "(internal) Declaration": [
     "type Declaration = { readonly blueprint: AnyBlueprint; readonly response: AnyUseCaseResponse; readonly dependencies: UseCaseCollection; };",
   ],
+  "(internal) Declared": [
+    "type Declared = Pick<AnyUseCaseClass, "useCaseName" | "route" | "access" | "blueprint" | "response" | "context" | "errors">;",
+  ],
   "(internal) DeclaredEntityInstance": [
     "export type DeclaredEntityInstance<Identity extends IEntityIdentity, Properties extends IBlueprintCollection, Change extends readonly string[], Members = unknown, Sensitive extends string = never> = AbstractEntity<EntityProperties<Identity, Properties>, Sensitive> & Readonly<BlueprintValue<EntityProperties<Identity, Properties>>> & RecordChanges<Properties, Change> & Members;",
   ],
@@ -5950,6 +5953,9 @@ exports[`experimental entry (not contract) 1`] = `
   ],
   "ValueMask": [
     "export interface ValueMask { readonly [key: string]: true | ValueMask | undefined; }",
+  ],
+  "checkedUseCase": [
+    "export declare function checkedUseCase<UseCase extends Declared>(UseCase: UseCase, declaration: Declared): UseCase;",
   ],
   "deliveriesOf": [
     "export declare function deliveriesOf(settings?: { readonly provider?: IRepositoryProvider; }): import("../core/repository/types/repository.interface.js").RepositoryOf<typeof Delivery, readonly [ "findById", "findByKey", "findMany", "count", "explain", "create", "update", "delete" ], Readonly<Record<never, never>>>;",
