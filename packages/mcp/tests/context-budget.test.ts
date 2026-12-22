@@ -74,7 +74,8 @@ const BUDGET = {
 		// `retry` (#361).
 		// Raised from 21_400 with the `change` of several keys, `clear` and
 		// `clearable` (#357, #418).
-		"afora://spec/schema": 21_800,
+		// Raised from 21_800 with the step `patch` (#608).
+		"afora://spec/schema": 22_000,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -291,7 +292,8 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_570 with the expression an `ensure` takes (#358).
 		// Raised from 1_800 with catch and retry (#361).
 		// Raised from 1_930 with the `change` of several keys (#357).
-		'afora_schema {"kind":"useCase"}': 2_060,
+		// Raised from 2_060 with the step `patch` (#608).
+		'afora_schema {"kind":"useCase"}': 2_150,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
