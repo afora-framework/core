@@ -130,6 +130,8 @@ jobs:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
       - run: bun run test:api
+      # what the smallest entries weigh in a browser bundle, over the dist/ test:api built
+      - run: bun test ./tests/bundle-size
 
   packages:
     # The rulesets of main, dev and release/** require this check by this exact

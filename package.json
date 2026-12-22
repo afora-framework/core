@@ -101,6 +101,7 @@
 		"test:type-perf": "bun run build && bun test ./tests/type-perf",
 		"test:conformance": "bun test ./tests/conformance",
 		"test:api": "bun run build && bun test ./tests/api-surface",
+		"test:bundle": "bun run build && bun test ./tests/bundle-size",
 		"docs:links": "bun scripts/check-doc-links.ts",
 		"docs:coverage": "bun scripts/check-doc-coverage.ts",
 		"docs:code": "bun scripts/check-doc-code.ts",

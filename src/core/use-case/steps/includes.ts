@@ -1,4 +1,4 @@
-import { isEntity } from "../../entity/entity";
+import { isEntity } from "../../entity/is-entity";
 import {
 	cannotInclude,
 	INCLUDED_ENTITY,
