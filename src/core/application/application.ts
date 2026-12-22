@@ -1,5 +1,6 @@
 import type { TSchema } from "typebox";
 import { fieldOf } from "../blueprint/callable";
+import { clearedFieldOf } from "../blueprint/cleared";
 import { isBlueprint } from "../blueprint/is-blueprint";
 import { isBlueprintList } from "../blueprint/list";
 import { isRecordClass, recordFieldOf } from "../blueprint/record-field";
@@ -1181,6 +1182,10 @@ function propertyDescriptionOf(
 }
 
 function fieldDescriptionOf(field: unknown, scope: Scope): FieldDescription {
+	const cleared = clearedFieldOf(field);
+	if (cleared !== undefined) {
+		return { ...fieldDescriptionOf(cleared, scope), clearable: true };
+	}
 	if (isProperty(field)) {
 		const real = fieldOf(field);
 		const ref = scope.properties.get(real as object);

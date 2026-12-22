@@ -40,11 +40,7 @@ import { guard } from "../exception/guard";
 import { resolveLogger, writeLog } from "../logger/logger";
 import type { Issue } from "../parse/types/parse.interface";
 import { isProperty } from "../property/is-property";
-import {
-	type RecordDataOptions,
-	recordDataOf,
-	recordFieldDataOf,
-} from "../record/abstract-record";
+import { recordDataOf, recordFieldDataOf } from "../record/abstract-record";
 import { recordNameOf } from "../record/name";
 import { withApplicationRuntime } from "../runtime-scope";
 import { rawTypeOf } from "../schema/schema";
@@ -71,11 +67,13 @@ import {
 } from "./exceptions";
 import { inMemoryProvider } from "./in-memory";
 import { markHeld } from "./lock";
+import { patchConditionOf, patchRefusalOf, patchSetOf } from "./patch";
 import { planQuery } from "./plan";
 import { isMembership, isMissingValue, prepareQuery } from "./query";
 import {
 	assertReferences,
 	parseEntity,
+	REFERENCES,
 	relationsOf,
 	resolveReferences,
 } from "./references";
@@ -223,28 +221,6 @@ type DeclaredRepositoryOf<
 	: Keyset extends true
 		? RepositoryType<Entity, Actions, Environment>
 		: RepositoryType<Entity, Actions, Environment, false>;
-
-/**
- * Stores each entity a record holds as its id; throws `UnstoredEntity` for
- * one whose id the database is still to assign.
- */
-const REFERENCES: RecordDataOptions = {
-	reference: (record) => {
-		if (!isEntity(record)) return undefined;
-		const { id } = record as unknown as { readonly id?: IdValue };
-		if (id === undefined) {
-			const name = recordNameOf(record.constructor);
-			throw new UnstoredEntity({
-				source: name,
-				details: {
-					entity: name,
-					reason: `A ${name} held by another entity has no id yet: create it first, so the database assigns the id it is stored by.`,
-				},
-			});
-		}
-		return id;
-	},
-};
 
 /**
  * The id of `data`, the value of an entity given to `action`; throws
@@ -1371,24 +1347,24 @@ function renamedFromOf(field: BlueprintField | undefined): string | undefined {
 }
 
 /**
- * Before the provider adds `deltas` to the row `id`: when a key of `deltas`
- * was renamed (`renamedFrom`) and the stored row still holds the old key,
- * writes the row brought up first, so the delta adds to the value it had,
- * not to 0 (the provider increments the stored keys, and the read that
- * follows would leave the old one out). A row written in between (a
+ * Before the provider writes `keys` of the row `id`: when one of them was
+ * renamed (`renamedFrom`) and the stored row still holds the old key,
+ * writes the row brought up first, so a delta adds to the value it had,
+ * not to 0, and a condition reads it (the provider uses the stored keys, and
+ * the read that follows would leave the old one out). A row written in between (a
  * versioned conflict) is already in the current shape.
  */
 async function bringUpRenamed(
 	self: Internal,
 	id: IdValue,
-	deltas: Readonly<Record<string, number>>,
+	keys: readonly string[],
 ): Promise<void> {
 	const { context } = self;
 	const properties = context.entity.blueprint.properties as Readonly<
 		Record<string, BlueprintField | undefined>
 	>;
 	const renamed: [string, string][] = [];
-	for (const key of Object.keys(deltas)) {
+	for (const key of keys) {
 		const from = renamedFromOf(properties[key]);
 		if (from !== undefined) renamed.push([key, from]);
 	}
@@ -1466,7 +1442,7 @@ const increment = writeAction(
 				: createdOf(context, id, withTenant(self, create), checked);
 		if (created !== undefined)
 			await referencesExist(self, ownDataOf(self, created));
-		await bringUpRenamed(self, id, checked);
+		await bringUpRenamed(self, id, Object.keys(checked));
 		const stored = await (
 			self.provider.increment as NonNullable<IRepositoryProvider["increment"]>
 		)(context, id, versioned ? { ...checked, version: 1 } : checked, {
@@ -1479,6 +1455,61 @@ const increment = writeAction(
 		});
 		// An increment always sets `updatedAt`: a row without it is the one created.
 		if (created !== undefined && stored.updatedAt === undefined) return created;
+		const entity = await self.hydrate(stored);
+		enqueueLifecycle(entity, "onUpdate");
+		return entity;
+	},
+);
+
+/** Throws `InvalidRepositoryDeclaration` when the provider has no atomic `patch`, which may only be known once an application starts. */
+function assertPatching(name: string, provider: IRepositoryProvider): void {
+	if (
+		provider.capabilities?.patch === true &&
+		typeof provider.patch === "function"
+	) {
+		return;
+	}
+	invalid(
+		name,
+		'"patch" needs a provider with an atomic patch (capabilities.patch).',
+	);
+}
+
+const patch = writeAction(
+	async (self, target: unknown, given: unknown, options: unknown) => {
+		const { context } = self;
+		const id = isIdValue(target)
+			? target
+			: storedIdOf(self, ownDataOf(self, target), "patch");
+		const { set, clear } = patchSetOf(context, given);
+		const { where, absent } = patchConditionOf(context, options);
+		assertPatching(context.name, self.provider);
+		const versioned = isVersionedEntityClass(context.entity);
+		if (versioned) assertVersioning(self);
+		await referencesExist(self, set);
+		await bringUpRenamed(self, id, [
+			...Object.keys(set),
+			...clear,
+			...Object.keys(where ?? {}),
+			...absent,
+		]);
+		const stored = await (
+			self.provider.patch as NonNullable<IRepositoryProvider["patch"]>
+		)(
+			context,
+			id,
+			{ ...set, updatedAt: nowOf(context) },
+			{
+				...(where === undefined ? {} : { where }),
+				...(absent.length === 0 ? {} : { absent }),
+				...(clear.length === 0 ? {} : { clear }),
+				...(versioned ? { versioned } : {}),
+				...(context.expiry === undefined
+					? {}
+					: { now: expiryOf(self, false).now }),
+			},
+		);
+		if (stored === undefined) return undefined;
 		const entity = await self.hydrate(stored);
 		enqueueLifecycle(entity, "onUpdate");
 		return entity;
@@ -1752,6 +1783,7 @@ const NEEDS: Readonly<Record<string, readonly (keyof IRepositoryProvider)[]>> =
 		findCursor: ["findMany"],
 		explain: [],
 		increment: ["increment"],
+		patch: ["patch"],
 		forEachPage: ["findMany"],
 	};
 
@@ -2073,7 +2105,7 @@ function scopeOf(
  * A repository of `entity` with the methods of `actions`: `findBy<Key>` for a
  * unique key (`id`, `options.unique`, a `unique` property), giving the entity
  * or `undefined`; `findManyBy<Key>` for any other key, giving a list;
- * `create`, `update`, `delete`, `restore` (soft deletion only), `increment`, `count`, and the queries `findMany`,
+ * `create`, `update`, `delete`, `restore` (soft deletion only), `increment`, `patch`, `count`, and the queries `findMany`,
  * `exists`, `findPage` and `findCursor`, and `forEachPage`, which walks the
  * pages of a cursor query, resumably. Every method is async and reads and writes through `provider`
  * (a new {@link inMemoryProvider} by default), which gets the variables of
@@ -2208,6 +2240,7 @@ export function repositoryOf<
 	methods.set("findCursor", ["findCursor", findCursor]);
 	methods.set("explain", ["explain", explain]);
 	methods.set("increment", ["increment", increment]);
+	methods.set("patch", ["patch", patch]);
 	methods.set("forEachPage", ["forEachPage", forEachPage]);
 
 	class DeclaredRepository extends AbstractRepository<
@@ -2247,6 +2280,16 @@ export function repositoryOf<
 				name,
 				'"findCursor" needs a provider that reads by cursor (capabilities.keyset).',
 			);
+		}
+		if (kind === "patch") {
+			const refusal = patchRefusalOf(entity);
+			if (refusal !== undefined) invalid(name, refusal);
+			if (
+				settings.provider !== undefined &&
+				(provider as { readonly [Kind]?: unknown })[Kind] !== "provider-slot"
+			) {
+				assertPatching(name, provider);
+			}
 		}
 		const needs =
 			deletion === "soft" && kind === "delete"

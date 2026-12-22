@@ -18,6 +18,7 @@ export const CALLING_STEPS: ReadonlySet<string> = new Set([
 	"delete",
 	"restore",
 	"increment",
+	"patch",
 	"call",
 	"run",
 ]);
@@ -28,6 +29,7 @@ const WRITE_STEPS = [
 	"delete",
 	"restore",
 	"increment",
+	"patch",
 	"enqueue",
 ];
 

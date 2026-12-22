@@ -267,6 +267,34 @@ describe("owner_not_declared", () => {
 		expect(told("$context.userId")).toEqual([]);
 	});
 
+	test("a patch by an id of the input has a note, unless its where asks for the caller (#608)", () => {
+		const told = (where: Draft, id = "$input.id") =>
+			notes(
+				acting(
+					{
+						...finding(),
+						implementation: {
+							steps: [
+								{ patch: "docs", id, set: { title: "new" }, where, as: "doc" },
+								{ ensure: "exists", value: "$doc", error: "NotFound" },
+								{ return: { title: "$doc.title" } },
+							],
+						},
+					},
+					(spec) => {
+						spec.repositories.Docs.actions.push("patch");
+					},
+				),
+			).map(({ message }) => message);
+		expect(told({ title: "old" })).toEqual([
+			expect.stringContaining(
+				'Add "ownerId": the caller to the "where" of its patch',
+			),
+		]);
+		expect(told({ ownerId: "$context.userId" })).toEqual([]);
+		expect(told({ title: "old" }, "$context.userId")).toEqual([]);
+	});
+
 	test("a public operation, one with no access and one that no output serves have none (#271)", () => {
 		expect(paths(acting(generic("get", { access: { public: true } })))).toEqual(
 			[],

@@ -552,7 +552,14 @@ describe.each(RUNNERS)("try, on %s", (_, runner) => {
 			const Docs = repositoryOf({
 				entity: Doc,
 				provider: inMemoryProvider(),
-				actions: ["create", "findById", "findMany", "update", "delete"],
+				actions: [
+					"create",
+					"findById",
+					"findMany",
+					"update",
+					"patch",
+					"delete",
+				],
 			});
 			const Edit = stepsCase({
 				blueprint: blueprintOf((ctx) => ({ id: ctx.string })),
@@ -613,6 +620,21 @@ describe.each(RUNNERS)("try, on %s", (_, runner) => {
 				},
 			]);
 			expect(result).toEqual({ title: "before", version: v(2), events: 1 });
+		});
+
+		test("is as its row once a patch and a change of several keys are undone (#607, #608, #357)", async () => {
+			const result = await editing([
+				{
+					try: [
+						{ patch: "docs", id: "$doc.id", set: { title: "patched" } },
+						{ change: "$doc", keys: ["title"], from: { title: "tried" } },
+						fail,
+					],
+					catch: [{ steps: [] }],
+				},
+				update,
+			]);
+			expect(result).toEqual({ title: "stored", version: v(2), events: 0 });
 		});
 
 		test("is not deleted once the list is undone (#607)", async () => {

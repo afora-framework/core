@@ -13,6 +13,7 @@ type DependencyField =
 	| "delete"
 	| "restore"
 	| "increment"
+	| "patch"
 	| "call";
 
 /** Those of `Step`: the `create` of an `increment` is a value. */

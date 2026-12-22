@@ -85,11 +85,25 @@ To see what was derived, call `afora_spec_read` with `derived: true`: it answers
 
 Over the specs recorded in the [agent-built evaluation](../examples/agent-built/README.md), leaving these out takes about 16.7% of the tokens of a spec, and 6.6% when its commands are written.
 
-## Versioned entities and increment
+## Versioned entities, increment and patch
 
 An entity takes `"versioned": true`, generated as `entityOf(..., { versioned: true })` and extracted back from `describe()`: it gets a `version` identity key, so its fields cannot declare `version` (`identity_key`) nor its `change` name it (`change_identity`), and `update` throws `RepositoryConcurrencyConflict` (409) on a stale write (see [Repositories](repositories.md)). A record does not take it (`unknown_key`).
 
 A repository lists `"increment"` among its actions for atomic counters; the entity needs a number key (a Std `integer` or `number` property, not a list) in its `change` (`increment_needs_number` otherwise). The step [`increment`](use-cases.md#counters) calls it, and so does code written by hand; a `find` step cannot (`write_in_find`).
+
+A repository lists `"patch"` for writes of some keys in one atomic step that does not read the entity ([Patch](repositories.md#repositories)), or leaves `actions` out and gets it from the step that uses it. The entity needs a change key other than the one of the scope, and no `upgrade` (`patch_unavailable` otherwise). The step is experimental:
+
+```json
+{
+	"patch": "keys",
+	"id": "$context.keyId",
+	"set": { "lastUsedAt": "$now", "status": "running" },
+	"where": { "status": "queued", "revokedAt": null },
+	"as": "patched"
+}
+```
+
+`set` must be written as a mapping, so the keys a call can change are in the spec: one that is not a change key is `invalid_change_key`. A value that resolves to none is left out, and `null` clears an optional key. In `where`, a written `null` asks for a key with no value, and a reference that resolves to none matches no entity. `patched` is the entity as stored, or `undefined` when none matched: follow it with `ensure: "exists"` or `cases`.
 
 ```json
 {
@@ -280,7 +294,7 @@ The `response` of a use case written in the spec is a blueprint (its name, or `{
 `"ArticleSummary[]"` is the same list without bounds, `"string[]"` a list of a property, and `{ "fields": {...}, "list": true }` a list of objects declared in place. It is generated as `listOf(ArticleSummary, { maxItems: 50 })` and extracted back from `describe()`, whose use case has `responseList` (and `response: {}`) for it. The response must be a list, not optional, and not of variants (`invalid_blueprint`); a type it names must be declared (`unknown_type`). A list has no keys, so a `route.setCookie` with it is `invalid_route`.
 
 <!-- card: optional-list-fields | keywords: optional, list, array, nullable, optional field, tags, text?, [], omit, maybe missing, many | names: Profile=entity -->
-`"text?"` is an optional field and `"text[]"` a list. A standard `create` takes an optional key as optional.
+`"text?"` is an optional field and `"text[]"` a list. A standard `create` takes an optional key as optional. In the input of a use case, `{ "type": "text", "clearable": true }` is an optional field that takes `null` too.
 
 ```json afora:partial
 {
@@ -822,6 +836,19 @@ A step can also have a condition, and a list can be chosen by a value (experimen
 		"present": [{ "change": "$post", "key": "title", "value": "$input.title" }]
 	}
 ]
+```
+
+A `change` takes several keys from one object, and may clear them ([Changing several keys](use-cases.md#changing-several-keys)):
+
+```json
+{
+	"change": "$project",
+	"from": "$input",
+	"keys": ["name", "tagline"],
+	"clear": "empty",
+	"trim": true,
+	"as": "changed"
+}
 ```
 
 `cases` takes `present` and `absent`, or `of` with a list per value and an optional `default`. What each does, and which names are in scope after it, is in [Conditions and cases](use-cases.md#conditions-and-cases). An issue inside a list is at its place (`useCases.Edit.implementation.steps.2.of.draft.0.value`).

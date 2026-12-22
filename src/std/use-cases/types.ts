@@ -5,6 +5,7 @@ import type {
 	AnyRecordClass,
 	BlueprintField,
 	BlueprintValue,
+	ClearableField,
 	IBlueprint,
 	IBlueprintCollection,
 	IBlueprintList,
@@ -21,7 +22,10 @@ import type { IdStrategy } from "../../core/entity/types/id.interface";
 import type { EntityVersion } from "../../core/entity/version";
 import type { OptionalProperty } from "../../core/property/types/optional-property.type";
 import type { AnyPropertyConstructor } from "../../core/property/types/property-collection.type";
-import type { SequenceMark } from "../../core/property/types/property-type.interface";
+import type {
+	IPropertyType,
+	SequenceMark,
+} from "../../core/property/types/property-type.interface";
 import type { RecordSensitiveKeys } from "../../core/record/types/plugin.interface";
 import type {
 	AnyRepository,
@@ -587,7 +591,23 @@ type SensitiveKey<Repository> =
 				: never;
 	  }[KeyOf<Repository>];
 
-/** The input of `update`: the id, and each change key that is not sensitive, optional. */
+/** Whether an entity may have no value for `Field`. */
+type MayBeAbsent<Field> = Field extends { readonly optional: true }
+	? true
+	: Field extends {
+				// biome-ignore lint/suspicious/noExplicitAny: only the schema is read
+				readonly type: IPropertyType<infer Schema, any>;
+			}
+		? Schema extends { readonly "~optional": true }
+			? true
+			: false
+		: false;
+
+/** `Field` as `update` takes it: absent to stay as it is, and `null` to clear an optional one. */
+type Changed<Field extends BlueprintField> =
+	MayBeAbsent<Field> extends true ? ClearableField<Field> : Optional<Field>;
+
+/** The input of `update`: the id, and each change key that is not sensitive, optional; `null` clears one the entity may lack. */
 type UpdateInput<Repository> = {
 	readonly [Key in
 		| "id"
@@ -600,7 +620,7 @@ type UpdateInput<Repository> = {
 			? never
 			: Key]: Key extends "id"
 		? IdField<Repository>
-		: Optional<Props<Repository>[Key]>;
+		: Changed<Props<Repository>[Key]>;
 };
 
 /**

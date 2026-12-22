@@ -15,6 +15,8 @@ interface FieldModifiers {
 	readonly optional?: boolean;
 	/** A list of the type; `true` is an unbounded list. */
 	readonly list?: boolean | ListBounds;
+	/** The key also takes `null`, which clears it: only in the input of a use case, or a blueprint. */
+	readonly clearable?: boolean;
 }
 
 /** A field naming a type: a Std property (`email`) or a declaration (`Age`, `Address`, `User`). */
@@ -558,6 +560,17 @@ export type StepSpec =
 			readonly key: string;
 			readonly value: StepValueSpec;
 			readonly ifPresent?: boolean;
+			readonly clear?: "null" | "empty";
+			readonly trim?: boolean;
+			readonly as?: string;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			readonly change: string;
+			readonly from: StepValueSpec;
+			readonly keys: readonly string[];
+			readonly clear?: "null" | "empty";
+			readonly trim?: boolean;
 			readonly as?: string;
 			readonly when?: StepExpressionSpec;
 	  }
@@ -609,6 +622,20 @@ export type StepSpec =
 			readonly by: { readonly [key: string]: StepValueSpec };
 			/** The entity to create when the id holds none. */
 			readonly create?: StepValueSpec;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** Stores keys of an entity in one atomic write that does not read it first. Experimental. */
+			readonly patch: string;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValueSpec;
+			/** The value of each change key it stores; `null` clears an optional one. */
+			readonly set: { readonly [key: string]: StepValueSpec };
+			/** What the stored entity must hold, and `null` for a key with no value. */
+			readonly where?: { readonly [key: string]: StepValueSpec };
 			readonly as?: string;
 			readonly catch?: StepCatchSpec;
 			readonly retry?: StepRetrySpec;

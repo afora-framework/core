@@ -198,7 +198,7 @@ function usesOfUseCase(decl: Decl, scope: Scope): string[] {
 						`repositoryActions.${actionEntry(step.find.slice(step.find.indexOf(".") + 1))}`,
 					]
 				: []),
-			...["create", "update", "delete", "restore", "increment"]
+			...["create", "update", "delete", "restore", "increment", "patch"]
 				.filter((kind) => isStepOf(step, kind))
 				.map((kind) => `repositoryActions.${kind}`),
 			...core(step.error),

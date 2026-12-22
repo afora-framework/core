@@ -1821,7 +1821,7 @@
 							"items": {
 								"type": "string"
 							},
-							"description": "Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), count."
+							"description": "Omitted: those the use cases use. findById, findBy<Key> (unique keys), findManyBy<Key> (other keys), findMany, exists, findPage, findCursor, explain (how a query would be read, without reading), forEachPage (walks the pages of a cursor query; not a step), create, update, delete, restore (soft deletion only), increment (number keys in change, atomic), patch (change keys, atomic, without reading), count."
 						},
 						"provider": {
 							"anyOf": [
@@ -3158,6 +3158,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false
@@ -3228,6 +3232,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false
@@ -3287,6 +3295,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false
@@ -3363,6 +3375,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false
@@ -3426,6 +3442,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false,
@@ -3507,6 +3527,10 @@
 								}
 							],
 							"description": "A list of the type (the options in `with` apply to each item). `true` or { minItems, maxItems }."
+						},
+						"clearable": {
+							"type": "boolean",
+							"description": "Optional, and null clears it. Only in an input."
 						}
 					},
 					"additionalProperties": false,
@@ -3717,6 +3741,67 @@
 							"type": "boolean",
 							"description": "Skips the step when the value is absent: a partial update."
 						},
+						"clear": {
+							"anyOf": [
+								{
+									"type": "string",
+									"const": "null"
+								},
+								{
+									"type": "string",
+									"const": "empty"
+								}
+							],
+							"description": "What clears an optional key: null, or \"empty\" for null and \"\"."
+						},
+						"trim": {
+							"type": "boolean"
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["change", "from", "keys"],
+					"properties": {
+						"change": {
+							"type": "string",
+							"description": "A $reference to a record."
+						},
+						"from": {
+							"description": "A value: a \"$reference\" ($input.key, $context.key, $env.dep.VAR, $now, $name.path), a JSON literal ({ \"literal\": \"$5\" } for a string that starts with $), { \"expr\": <expression> } or a mapping of values."
+						},
+						"keys": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							},
+							"minItems": 1,
+							"description": "The change keys that \"from\" gives; an absent one is kept."
+						},
+						"clear": {
+							"anyOf": [
+								{
+									"type": "string",
+									"const": "null"
+								},
+								{
+									"type": "string",
+									"const": "empty"
+								}
+							],
+							"description": "What clears an optional key: null, or \"empty\" for null and \"\"."
+						},
+						"trim": {
+							"type": "boolean"
+						},
 						"as": {
 							"type": "string",
 							"description": "Binds the result."
@@ -3892,6 +3977,48 @@
 						},
 						"create": {
 							"description": "The values to create it with when the id holds none."
+						},
+						"as": {
+							"type": "string",
+							"description": "Binds the result."
+						},
+						"catch": {
+							"$ref": "#/$defs/StepCatch"
+						},
+						"retry": {
+							"$ref": "#/$defs/StepRetry"
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"required": ["patch", "id", "set"],
+					"properties": {
+						"patch": {
+							"type": "string",
+							"description": "Experimental: stores keys of an entity in one atomic write, without reading it. A repository dependency."
+						},
+						"id": {
+							"description": "The id, or the entity."
+						},
+						"set": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"minProperties": 1,
+							"description": "Change key -> value; null clears an optional one, an absent value keeps it."
+						},
+						"where": {
+							"type": "object",
+							"patternProperties": {
+								"^.*$": {}
+							},
+							"description": "What the stored entity must hold: a value, { in } or null (none). No match: nothing written, as is undefined."
 						},
 						"as": {
 							"type": "string",
@@ -4208,7 +4335,7 @@
 					"additionalProperties": false
 				}
 			],
-			"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each, try or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, each its steps per item, and try the steps that follow an error. On a step that calls something, catch maps errors and retry runs it again."
+			"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, patch, call, enqueue, run, cases, each, try or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, each its steps per item, and try the steps that follow an error. On a step that calls something, catch maps errors and retry runs it again."
 		},
 		"StepExpression": {
 			"type": "object",
