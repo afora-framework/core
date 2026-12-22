@@ -298,8 +298,9 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_800 with catch and retry (#361).
 		// Raised from 1_930 with the step increment (#605), `limits` (#276) and `lock` (#606).
 		// Raised from 2_090 with the `change` of several keys (#357).
-		// Raised from 2_215 with the step `patch` (#608), then with the step try (#607).
-		'afora_schema {"kind":"useCase"}': 2_340,
+		// Raised from 2_215 with the step `patch` (#608), then with the steps try (#607) and
+		// service (#356).
+		'afora_schema {"kind":"useCase"}': 2_380,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */
