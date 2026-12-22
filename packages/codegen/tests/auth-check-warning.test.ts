@@ -85,4 +85,32 @@ describe("auth.check of a sink", () => {
 			check(specOf("Members", ["create", "findByEmail", "findById"])),
 		).toEqual([]);
 	});
+
+	test("a repository of an extended spec with no actions names that spec, where they go (#526)", () => {
+		const { commands, outputs, ...base } = specOf("Members");
+		const spec = {
+			version: 1,
+			name: "site",
+			output: { dir: "src/domain" },
+			provider: "inMemory",
+			extends: ["./accounts.json"],
+			commands,
+			outputs,
+		} as Spec;
+		const { warnings } = checkSpec(
+			spec,
+			{ "./accounts.json": { spec: { ...base, name: "accounts" } as Spec } },
+			{ stages },
+		);
+		const [warning, ...others] = warnings;
+		expect(others).toEqual([]);
+		expect(warning?.code).toBe("auth_check_without_find_by_id");
+		expect(warning?.path.join(".")).toBe(PATH);
+		expect(warning?.message).toContain(
+			'the extended spec "accounts" (./accounts.json)',
+		);
+		expect(warning?.message).toContain(
+			'write repositories.Members.actions there, with "findById"',
+		);
+	});
 });
