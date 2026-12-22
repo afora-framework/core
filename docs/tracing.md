@@ -83,6 +83,34 @@ A span holds names and outcomes, never a value: no input, argument, context, res
 
 The tests of the core (with a `sensitive` field) and of `@afora/otel` check it: a request to a Hono output that registers a user with a password (a sensitive field) and fails a second time leaves neither the password, nor its hash, nor any input or id in any span.
 
+## The last requests, as text
+
+Experimental. `recentTracer()` of `@afora/core/experimental` keeps the last requests in memory, with nothing to set up:
+
+```ts
+import { applicationOf } from "@afora/core";
+import { recentTracer } from "@afora/core/experimental";
+
+const tracer = recentTracer({ limit: 20 });
+const App = applicationOf({ name: "blog", trace: tracer });
+// ... after some requests
+console.log(String(tracer.requests.at(-1)));
+```
+
+```text
+output Api POST /posts                error    18ms  PostRefused (use-case)
+└─ command Posts.publish              error    16ms  PostRefused (use-case)
+   └─ use-case Publish                error    15ms  PostRefused (use-case)
+      ├─ step author (find)           ok        3ms
+      │  └─ repository User.findById  ok        3ms
+      ├─ step review (find)           skipped
+      └─ step PostRefused (ensure)    error     0ms  PostRefused (use-case)
+```
+
+`limit` is how many requests it keeps (50 by default, 1,000 at most) and `maxSpans` how many spans of each (500, and 10,000); the text says how many were left out. `onRequest` is called with each request when it ends. A request is also a tree to read: `name`, `attributes`, `status`, `ms` and `children`.
+
+[`afora dev --run "<command>" --trace`](cli.md#afora-dev) prints each request of an application that declares no `trace`.
+
 ## A tracer of your own
 
 `ITracer` is two methods; `memoryTracer()` is one, for tests:
@@ -110,7 +138,7 @@ tracer.spans.map((span) => [span.name, span.parent?.name, span.status]);
 
 Your own implements `startSpan(name, attributes, parent)`, which returns an `ITraceSpan` with `end(status, attributes)`; `parent` is the span afora started for the caller, `undefined` for a call that starts a trace. `withSpan(span, run)` is optional: it runs `run` with `span` as the current span of your tracing library. A tracer that throws, in `startSpan`, `end` or `withSpan`, breaks no call: afora goes on without the span, runs the call once, and what the call itself throws goes up unchanged. A `trace` that is not a tracer throws `InvalidTraceDeclaration` when the application is declared.
 
-Which tracer traces a call: the one of the application that bound the command or use case (`App.commands.X`, `App.useCases.X`, `app.run`); for a use case class run outside one, the started application's (`app.start()`); none when there is neither. A use case run by a command, or by another use case, is traced with its caller's.
+Which tracer traces a call: the one of the application that bound the command or use case (`App.commands.X`, `App.useCases.X`, `app.run`); for a use case class run outside one, the started application's (`app.start()`); none when there is neither, unless `afora dev --trace` runs the process. A use case run by a command, or by another use case, is traced with its caller's.
 
 ## Cost
 

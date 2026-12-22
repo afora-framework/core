@@ -25,6 +25,7 @@
 - With a `trace`, a request is followed through every layer (#490): new spans for the operation of an output (`output Api POST /posts`, or `output Live Chat.echo` for a sink that is not HTTP), each step of a use case made of steps (`step post (create)`), each call to a service (`service mail.send`) and each event handler (`event post.created`). A failed step is named, one that did not run ends as `skipped`, and one after a `return` has no span. The steps are traced the same on the interpreter and on `@esteira/core`. No span has a value, and an application without a `trace` runs as before. See [Tracing](docs/tracing.md).
 - **The span of a command that an output runs is now a child of the span of the output**, and a repository or service call made by a step is a child of the step. The spans that existed keep their names and attributes, and `@afora/otel` gives the new ones with no change.
 - With a trace, a use case gets each service as a view that starts the spans and calls the real one.
+- `recentTracer()` of `@afora/core/experimental` keeps the last requests in memory, up to a limit, and gives each as text: the tree, with the outcome, the duration and why it failed. `afora dev --run "<command>" --trace` prints each request of an application that has no `trace`. See [The last requests, as text](docs/tracing.md#the-last-requests-as-text).
 
 ### Steps that decide
 

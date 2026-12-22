@@ -2,6 +2,7 @@ import { startedApplication } from "../application/registry";
 import type { ExceptionLayers } from "../exception/enums/exception-layers";
 import { Exception, UNEXPECTED_ERROR } from "../exception/exception";
 import { InvalidTraceDeclaration } from "./exceptions";
+import { developmentTracer } from "./recent";
 
 /**
  * What a span carries: names and outcomes only, never an input, an argument,
@@ -76,7 +77,8 @@ type TracerHolder = { readonly [ApplicationTracerKey]?: ITracer } | undefined;
 
 /**
  * The tracer of a call: the one its scope carries, else the one of the
- * application its class was bound by, else the started application's.
+ * application its class was bound by, else the started application's, else
+ * that of `afora dev --trace`.
  */
 export function resolveTracer(
 	scoped: ITracer | undefined,
@@ -85,7 +87,8 @@ export function resolveTracer(
 	return (
 		scoped ??
 		(owner as TracerHolder)?.[ApplicationTracerKey] ??
-		(startedApplication() as TracerHolder)?.[ApplicationTracerKey]
+		(startedApplication() as TracerHolder)?.[ApplicationTracerKey] ??
+		developmentTracer()
 	);
 }
 

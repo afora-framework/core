@@ -162,6 +162,14 @@ export type {
 	RepositoryRestore,
 	RepositoryUpdate,
 } from "./core/repository/types/repository.interface";
+// promote when: its text and its limits went one minor release without a change.
+export {
+	type RecentRequest,
+	type RecentSpan,
+	type RecentTracer,
+	type RecentTracerOptions,
+	recentTracer,
+} from "./core/tracing/recent";
 // promote when: the outbox, jobs and schedules run on it, and a test with two
 // instances on a Postgres server has run in CI for one minor release without
 // a change to the stored shape.
