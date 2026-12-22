@@ -531,7 +531,14 @@ type CreateInput<Repository, Options, Filled = Defaulted> = {
 					: Key]: Props<Repository>[Key] extends AnyRepositoryEntity
 		? FieldAt<PropertiesOf<Props<Repository>[Key]>, "id">
 		: Props<Repository>[Key] extends Filled
-			? Optional<Props<Repository>[Key]>
+			? // A parameter of the path of the route is always given.
+				Options extends {
+					readonly route: {
+						readonly path: `${string}{${Key}}${string}`;
+					};
+				}
+				? Props<Repository>[Key]
+				: Optional<Props<Repository>[Key]>
 			: Props<Repository>[Key];
 };
 

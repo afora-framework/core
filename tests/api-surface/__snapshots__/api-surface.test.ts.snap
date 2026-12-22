@@ -153,7 +153,7 @@ exports[`exports of the package and their declarations 1`] = `
     "type CookieKeysOf<Contract extends AnyContract> = Contract["route"] extends { readonly setCookie: infer Cookies; } ? keyof Cookies : never;",
   ],
   "(internal) CreateInput": [
-    "type CreateInput<Repository, Options, Filled = Defaulted> = { readonly [Key in KeyOf<Repository> as Key extends "id" ? NaturalIdKey<Repository> : Key extends LeftOut<Options> | VersionKey<Repository> ? never : Props<Repository>[Key] extends AnyRepositoryEntity ? \`\${Key}Id\` : HoldsEntity<Props<Repository>[Key]> extends true ? never : Key]: Props<Repository>[Key] extends AnyRepositoryEntity ? FieldAt<PropertiesOf<Props<Repository>[Key]>, "id"> : Props<Repository>[Key] extends Filled ? Optional<Props<Repository>[Key]> : Props<Repository>[Key]; };",
+    "type CreateInput<Repository, Options, Filled = Defaulted> = { readonly [Key in KeyOf<Repository> as Key extends "id" ? NaturalIdKey<Repository> : Key extends LeftOut<Options> | VersionKey<Repository> ? never : Props<Repository>[Key] extends AnyRepositoryEntity ? \`\${Key}Id\` : HoldsEntity<Props<Repository>[Key]> extends true ? never : Key]: Props<Repository>[Key] extends AnyRepositoryEntity ? FieldAt<PropertiesOf<Props<Repository>[Key]>, "id"> : Props<Repository>[Key] extends Filled ? Options extends { readonly route: { readonly path: \`\${string}{\${Key}}\${string}\`; }; } ? Props<Repository>[Key] : Optional<Props<Repository>[Key]> : Props<Repository>[Key]; };",
   ],
   "(internal) CreatedAt_base": [
     "CreatedAt_base: DateTimeClass<false>",

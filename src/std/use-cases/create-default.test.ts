@@ -11,6 +11,7 @@ import {
 	optionalOf,
 	outputOf,
 	repositoryOf,
+	StdUseCases,
 } from "../../index";
 
 class Diagnosis extends enumOf(["CKD", "AKI", "other"], {
@@ -209,5 +210,57 @@ describe("create and register with an enum that declares a default", () => {
 		expect(
 			Object.keys(input).filter((key) => input[key]?.optional === true),
 		).toEqual(["diagnosis", "stage", "ward"]);
+	});
+
+	test("a key that is a parameter of the path of the route stays required (#554)", async () => {
+		const { Patients } = domain();
+		const Wards = commandOf({
+			name: "Wards",
+			useCases: (ctx) => ({
+				admit: ctx.create(Patients, {
+					route: { method: "post", path: "/diagnoses/{diagnosis}/patients" },
+				}),
+			}),
+		});
+		expectTypeOf<Parameters<typeof Wards.run<"admit">>[1]>().toEqualTypeOf<{
+			readonly name: string;
+			readonly diagnosis: "CKD" | "AKI" | "other";
+			readonly stage?: 1 | 2 | 3 | undefined;
+			readonly ward?: "north" | "south" | undefined;
+			readonly status: "active" | "discharged";
+			readonly notes: string;
+		}>();
+		await expect(Wards.run("admit", given as never)).rejects.toThrow(
+			'"diagnosis" is required',
+		);
+	});
+
+	test("the refusal of a token key says omit only for an optional key (#554)", () => {
+		const Staff = blueprintOf((ctx) => ({
+			role: ctx.enumOf(["user", "admin"], { default: "user" }),
+			unit: ctx.optional.string,
+		}));
+		const messageFor = (key: "role" | "unit"): string => {
+			class Someone extends entityOf(Staff, {
+				plugins: (ctx) => [ctx.authenticatable],
+			}) {}
+			const People = repositoryOf({
+				entity: Someone,
+				provider: inMemoryProvider(),
+				actions: ["create", "findByEmail"],
+			});
+			const std = StdUseCases.context;
+			std.login(People, {
+				token: { secret: { env: "JWT_SECRET" }, claims: { claim: key } },
+			});
+			try {
+				std.register(People);
+			} catch (error) {
+				return (error as Error).message;
+			}
+			return "";
+		};
+		expect(messageFor("role")).toContain("from its input: set it in values");
+		expect(messageFor("unit")).toContain("omit it or set it in values");
 	});
 });

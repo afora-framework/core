@@ -88,7 +88,7 @@ const Post = blueprintOf((ctx) => ({
 }));
 ```
 
-The `default` given to `enumOf` is also a value for the entity: the standard [`create` and `register`](std-use-cases.md#the-use-cases) take such a key as optional, and the entity gets the default when the input leaves it out. Nothing else fills it: the constructor of an entity or a record, `update` and the input of a use case written by hand ask for the key as before. The `default` of any other property, and the one given to `.with()`, an enum's included, is only its demo value.
+The `default` given to `enumOf` is also a value for the entity: the standard [`create` and `register`](std-use-cases.md#the-use-cases) take such a key as optional, and the entity gets the default when the input leaves it out. Only a key of the entity itself is filled, not an enum inside a nested blueprint or a list, and nothing else fills it: the constructor of an entity or a record, `update` and the input of a use case written by hand ask for the key as before. The `default` of any other property, and the one given to `.with()`, an enum's included, is only its demo value.
 
 ## Unions
 

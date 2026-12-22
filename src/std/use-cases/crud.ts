@@ -88,6 +88,9 @@ export function createCompilation(
 	const omitted = keysOf(target, options, "omit");
 	const computed = keysOf(target, options, "computed");
 	const constants = valuesOf(target, options, "values");
+	const path = String(
+		(options.route as { readonly path?: unknown } | undefined)?.path ?? "",
+	);
 	const defaults: Readonly<Record<string, unknown>> = Object.fromEntries(
 		target.fields
 			.filter(
@@ -97,7 +100,9 @@ export function createCompilation(
 					!computed.includes(plan) &&
 					!Object.hasOwn(constants, plan.key) &&
 					plan.key !== owner?.plan.key &&
-					plan.key !== target.scope?.key,
+					plan.key !== target.scope?.key &&
+					// A parameter of the path of the route is always given.
+					!path.includes(`{${plan.key}}`),
 			)
 			.map((plan) => [plan.key, inputDefaultOf(plan)]),
 	);
