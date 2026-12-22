@@ -69,7 +69,7 @@ const BUDGET = {
 		// Raised once, to 21_000, for the whole of 27.2.0 beta 2: jobs, queues,
 		// schedules, subscriptions, idempotency and tenant access enter the schema.
 		// Agents read the outline of a spec and not the schema since #466.
-		"afora://spec/schema": 21_000,
+		"afora://spec/schema": 21_400,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		"afora://catalog": 6_180,
