@@ -7,6 +7,7 @@ import {
 	extractSpec,
 	generate,
 	normalizeSpec,
+	repairSpec,
 	type Spec,
 	specGraphOf,
 	specSchema,
@@ -294,6 +295,18 @@ describe("teams: validation", () => {
 			"invalid_team@teams.Crew.members",
 		]);
 	});
+});
+
+test("a repository renamed by a repair is renamed in its team (#643)", () => {
+	const spec = edit((c) => {
+		c.repositories.Member = c.repositories.Members;
+		delete c.repositories.Members;
+		c.teams.Crew.members = "Member";
+	});
+	const issues = validateSpec(spec);
+	const repaired = repairSpec(spec, issues).spec as Any;
+	expect(repaired.teams.Crew.members).toBe("MemberRepository");
+	expect(codes(repaired)).toEqual([]);
 });
 
 test("the actions a team needs are derived, and the graph has the team (#643)", () => {

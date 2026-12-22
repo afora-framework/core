@@ -462,6 +462,28 @@ When an output leaves `commands` out, a use case that a job runs by its name is 
 
 `input` is the same for every run, and has to hold what the use case of the job requires (`missing_schedule_input`). Its keys are checked here, and its values only when the application is declared: `{ "days": "x" }` for an integer passes `validateSpec`, and `applicationOf` refuses it. `every` goes from one minute to 365 days, and an expression that never happens is refused (`invalid_schedule`). A schedule may name a job of a spec this one extends. Nothing ticks unless the [deliveries run](schedules.md#running).
 
+## Teams
+
+`teams` (experimental) says who is in a tenant and with which role, for the standard use cases `teamCreate`, `teamRole` and `teamRemove`, which name one in the option `team` ([Teams](teams.md#in-an-aforajson)). A team names its three repositories, the context key that says the team of a call, the scopes of each role, the one that owns and the scope that manages the members:
+
+```json
+{
+	"teams": {
+		"Crew": {
+			"teams": "Workspaces",
+			"members": "Members",
+			"accounts": "Users",
+			"context": "workspaceId",
+			"roles": { "owner": ["entries:read", "members:manage"], "reader": ["entries:read"] },
+			"owner": "owner",
+			"manage": "members:manage"
+		}
+	}
+}
+```
+
+A name is PascalCase and shared with every declaration. A team the core would refuse is `invalid_team`, and an entity of members has one team.
+
 ## Subscriptions
 
 `subscriptions` (experimental) runs an operation when an event is raised, through the deliveries of the application ([Subscriptions](subscriptions.md)). It needs the top-level `delivery`, and `"transaction": true` on each command that may raise the event:

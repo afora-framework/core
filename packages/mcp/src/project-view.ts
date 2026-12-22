@@ -55,7 +55,10 @@ function idViewOf(strategy: IdStrategy): EntityIdView {
 
 /** The declarations of a project the view is made of. */
 interface ProjectFacts {
-	readonly jobViews: Pick<ProjectView, "queues" | "jobs" | "schedules">;
+	readonly namedViews: Pick<
+		ProjectView,
+		"queues" | "jobs" | "schedules" | "teams"
+	>;
 	readonly name?: string;
 	readonly entities: Readonly<Record<string, Json>>;
 	/** The views, as the spec writes them. */
@@ -160,6 +163,8 @@ export interface ProjectView {
 	readonly jobs?: readonly NamedView[];
 	/** What enqueues its jobs by itself, and when; left out when it declares none. */
 	readonly schedules?: readonly NamedView[];
+	/** Who is in a tenant and with which role; left out when it declares none. */
+	readonly teams?: readonly NamedView[];
 	readonly operations: readonly {
 		readonly id: string;
 		readonly command: string;
@@ -258,8 +263,8 @@ function accessText(access: Json | undefined): string {
 	return parts.join("; ");
 }
 
-/** The `queues`, `jobs` and `schedules` of a spec or a description, when there are any. */
-function jobViewsOf(source: Json): ProjectFacts["jobViews"] {
+/** The `queues`, `jobs`, `schedules` and `teams` of a spec or a description, when there are any. */
+function namedViewsOf(source: Json): ProjectFacts["namedViews"] {
 	const views = (declared: unknown): NamedView[] =>
 		Object.entries(isObject(declared) ? declared : {}).map(
 			([name, settings]) => {
@@ -271,10 +276,12 @@ function jobViewsOf(source: Json): ProjectFacts["jobViews"] {
 	const queues = views(source.queues);
 	const jobs = views(source.jobs);
 	const schedules = views(source.schedules);
+	const teams = views(source.teams);
 	return {
 		...(queues.length > 0 ? { queues } : {}),
 		...(jobs.length > 0 ? { jobs } : {}),
 		...(schedules.length > 0 ? { schedules } : {}),
+		...(teams.length > 0 ? { teams } : {}),
 	};
 }
 
@@ -532,7 +539,7 @@ function viewOf(facts: ProjectFacts): ProjectView {
 				...scopeViewOf(repository.scope),
 			}),
 		),
-		...facts.jobViews,
+		...facts.namedViews,
 		operations,
 		outputs,
 		...(facts.subscriptions.length > 0
@@ -697,7 +704,7 @@ export function projectViewOfSpec(
 		commands,
 		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
-		jobViews: jobViewsOf(source),
+		namedViews: namedViewsOf(source),
 	});
 }
 
@@ -936,7 +943,7 @@ export function projectViewOfDescription(description: unknown): ProjectView {
 		commands,
 		subscriptions: subscriptionViewsOf(source.subscriptions),
 		outputs,
-		jobViews: jobViewsOf(source),
+		namedViews: namedViewsOf(source),
 	});
 }
 
@@ -1044,6 +1051,7 @@ export function projectDifferences(
 		["queue", "queues"],
 		["job", "jobs"],
 		["schedule", "schedules"],
+		["team", "teams"],
 		["subscription", "subscriptions"],
 	] as const) {
 		for (const [inApp, inFile] of names<{ readonly name: string }>(

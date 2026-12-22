@@ -9,6 +9,7 @@ A team is a tenant with people in it: a workspace, a project, a clinic. Each per
 - [Who may do what](#who-may-do-what)
 - [What holds when calls run at once](#what-holds-when-calls-run-at-once)
 - [Reading the members](#reading-the-members)
+- [In an afora.json](#in-an-aforajson)
 - [What is refused](#what-is-refused)
 - [What stays with the application](#what-stays-with-the-application)
 
@@ -194,6 +195,69 @@ const People = commandOf({
 For the teams of the caller, use `list` over a repository without a scope, with `owner: { key: "memberId", context: "userId" }`. `update` works in the same two ways, for the keys of your own.
 
 With `@afora/drizzle` both repositories use one table, derived with `scope: "teamId"`.
+
+## In an afora.json
+
+`teams` declares each team by a PascalCase name, with the settings of `teamOf` and its repositories by name. The option `team` of a use case names one, of this spec or of one it extends:
+
+<!-- card: team-members | keywords: team, teams, member, members, membership, role, roles, owner, manage, workspace, organization, collaborators, leave, remove member, teamCreate, teamRole, teamRemove, last owner | names: Workspace=entity, Workspaces=repository, Member=entity, Members=repository, Users=repository, CreateWorkspace=useCase, GiveRole=useCase, RemoveMember=useCase -->
+A team always has an owner, and nobody gives a role with a scope they lack. `memberId` is the id of the account; `access.context` says who calls, and the sink gives `workspaceId`.
+
+```json afora:partial
+{
+	"teams": {
+		"Crew": {
+			"teams": "Workspaces",
+			"members": "Members",
+			"accounts": "Users",
+			"context": "workspaceId",
+			"roles": {
+				"owner": ["entries:read", "members:manage"],
+				"reader": ["entries:read"]
+			},
+			"owner": "owner",
+			"manage": "members:manage"
+		}
+	},
+	"entities": {
+		"Workspace": { "fields": { "title": "text" } },
+		"Member": {
+			"fields": {},
+			"plugins": ["teamMember"],
+			"versioned": true
+		}
+	},
+	"repositories": {
+		"Workspaces": { "entity": "Workspace" },
+		"Members": { "entity": "Member" }
+	},
+	"useCases": {
+		"CreateWorkspace": {
+			"generic": "teamCreate",
+			"repository": "Workspaces",
+			"options": { "team": "Crew" },
+			"access": { "context": { "userId": "subject" } }
+		},
+		"GiveRole": {
+			"generic": "teamRole",
+			"repository": "Workspaces",
+			"options": { "team": "Crew" },
+			"access": { "context": { "userId": "subject" } }
+		},
+		"RemoveMember": {
+			"generic": "teamRemove",
+			"repository": "Workspaces",
+			"options": { "team": "Crew" },
+			"access": { "context": { "userId": "subject" } }
+		}
+	}
+}
+```
+<!-- /card -->
+
+The actions of the three repositories and the `transaction` of the command are [derived](afora-json.md#what-you-can-leave-out). What `teamOf` refuses is `invalid_team`, and a use case that names no team, or the team of another repository, is `invalid_generic_option`. The team is generated into `teams.ts`.
+
+`app.describe()` gives the teams that a use case of the application names, under `teams`, and so does `extractSpec`: a team nothing uses is in neither. Two teams of one application cannot have the same name.
 
 ## What is refused
 

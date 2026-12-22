@@ -15,7 +15,7 @@ An issue whose fix is known also has `fix`: `{ safety, ops }`, where `ops` is a 
 
 When the spec is still invalid once repaired, nothing is written, and the issues are told with the names and paths of the spec as it was sent: those the repair fixes, then those that are left. A fix marked `"safe"` can be left for the next write to apply.
 
-`name_collision` has a fix when one of the declarations is a repository of the spec: the repository `Posts` becomes `PostsRepository`, in `repositories` and in every reference to it (`relations`, `parents`, the `repository` and `sessions` of a standard use case, `dependencies`, and the `auth.check` of an output). The repository is the one renamed because its name stays inside the generated code: its rows are stored by its entity, and a use case calls it by the key of its `dependencies`, which is kept. The name of a command is in its default route, the ids of its operations and the keys of `route`, and the name of an entity is in its table, so neither is ever renamed. The fix is to review when:
+`name_collision` has a fix when one of the declarations is a repository of the spec: the repository `Posts` becomes `PostsRepository`, in `repositories` and in every reference to it (`relations`, `parents`, the repositories of a team, the `repository` and `sessions` of a standard use case, `dependencies`, and the `auth.check` of an output). The repository is the one renamed because its name stays inside the generated code: its rows are stored by its entity, and a use case calls it by the key of its `dependencies`, which is kept. The name of a command is in its default route, the ids of its operations and the keys of `route`, and the name of an entity is in its table, so neither is ever renamed. The fix is to review when:
 
 - a dependency could mean the other declaration (a use case or an environment has the name too);
 - the name is in options the generator passes on without reading, as a value or a key, such as those of a stage or a provider;
@@ -208,6 +208,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | `invalid_queue` | `queues` is not settings by name, or a `concurrency` is not a whole number of at least 1. |
 | `invalid_schedule` | A schedule is not `{ job, input? }` with either `every` or `cron`, its `every` is not from one minute to 365 days in whole seconds, or its `cron` cannot be read or never happens. |
 | `invalid_subscription` | A subscription is not `{ on, run, input?, context?, queue? }`, its `input` or `context` lacks a required key, or it takes from the event a sensitive value, or one it may lack for a required key. |
+| `invalid_team` | A team is not `{ teams, members, accounts, context, roles, owner, manage }`, a repository or the entity of its members cannot keep its rules, the role that owns lacks a scope, or the entity has two teams. |
 | `job_conflict` | Two jobs have one name, across the spec and those it extends. |
 | `invalid_use_cases`                   | `useCases` is missing or is not a non-empty object of operation name to use case name.                                    |
 | `job_conflict` | Two jobs have one name, across the spec and those it extends. |

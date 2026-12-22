@@ -1113,6 +1113,41 @@ describe("guarantees", () => {
 		expect(all).toEqual(['access: Api reads callers with jwt.issuer = "a"']);
 	});
 
+	test("what a team keeps from each role is a guarantee (#643)", () => {
+		const crew = (change: object) => ({
+			spec: {
+				version: 1,
+				teams: {
+					Crew: {
+						teams: "Spaces",
+						members: "Members",
+						accounts: "People",
+						context: "spaceId",
+						roles: { boss: ["write", "manage"], reader: [] },
+						owner: "boss",
+						manage: "manage",
+						...change,
+					},
+				},
+			} as unknown as Spec,
+			extended: {},
+		});
+		const { added } = guaranteesOf(undefined, crew({}));
+		expect(added).toEqual([
+			"team: Crew always has a member with the role boss",
+			"team: Crew is managed with manage",
+			"team: Crew keeps write from the role reader",
+			"team: Crew keeps manage from the role reader",
+		]);
+		const wider = crew({
+			roles: { boss: ["write", "manage"], reader: ["manage"] },
+		});
+		expect(guaranteesOf(crew({}), wider).lost).toEqual([
+			"team: Crew keeps manage from the role reader",
+		]);
+		expect(guaranteesOf(wider, crew({})).lost).toEqual([]);
+	});
+
 	test("the tenant, the versions and the parents a repository keeps are guarantees (#468)", () => {
 		const { added } = guaranteesOf(undefined, {
 			spec: {
