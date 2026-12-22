@@ -56,6 +56,7 @@ import { type Context, isContext } from "./context.ts";
 import { type LoopToolResult, toolLoop } from "./loop.ts";
 import { connectMcp, type McpSession, type RecordedCall } from "./mcp.ts";
 import { agentInstructions, contractInstructions } from "./prompts.ts";
+import { copyStart } from "./start.ts";
 import { briefText, type Db, isDb, writeDbModule } from "./storage.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -268,6 +269,7 @@ export async function buildAgentRun(
 		`${JSON.stringify({ extends: "../../tsconfig.json", include: ["src"] }, null, "\t")}\n`,
 	);
 	const brief = userPrompt(await briefText(version, db), context);
+	await copyStart(version, "afora", dir);
 	const startedAt = new Date().toISOString();
 	await writeRunJson(dir, {
 		brief: version,

@@ -8,6 +8,7 @@ import {
 	measureContext,
 	SAMPLE_PROJECT,
 } from "../scripts/context-budget";
+import { toolsOf } from "../src/tools";
 
 /**
  * The most each item may cost, in estimated tokens (characters / 4), as
@@ -145,6 +146,20 @@ const limitOf = (item: ContextItem): number | undefined =>
 		: item.kind === "resource"
 			? BUDGET.resources[item.name]
 			: BUDGET.instructions;
+
+test("afora_probe costs a client nothing until the server is started with it (#468)", () => {
+	const tools = toolsOf();
+	const toolsWithProbe = toolsOf({ probe: true });
+	const listed = (all: readonly { readonly name: string }[]) =>
+		all.map(({ name }) => name);
+	expect(listed(tools)).not.toContain("afora_probe");
+	expect(listed(toolsWithProbe)).toEqual([...listed(tools), "afora_probe"]);
+	const { name, description, inputSchema } = toolsWithProbe.at(
+		-1,
+	) as (typeof tools)[number];
+	const text = JSON.stringify({ name, description, inputSchema });
+	expect(Math.ceil(text.length / 4)).toBeLessThanOrEqual(90);
+});
 
 describe("the context the server costs an agent", async () => {
 	const measure: ContextMeasure = await measureContext();
