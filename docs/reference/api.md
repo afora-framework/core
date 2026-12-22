@@ -6760,7 +6760,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 87 exports.
+Tier: experimental (may change in any release). 89 exports.
 
 ### CommandTransactionInfo
 
@@ -7234,6 +7234,16 @@ How `describe` gives one of the `subscriptions` of an application.
 
 One of the `subscriptions` of an application.
 
+### TracedDelivery
+
+*class* · tier: experimental · `import { TracedDelivery } from "@afora/core/experimental"`
+
+`Delivery` with one more key, `trace`: the span that stored it, which the
+span of each attempt then links to. A table made for `Delivery` gets the
+column from a migration; until then, keep `Delivery`. Register it in the
+place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
+`entities: { Delivery: TracedDelivery }`.
+
 ### UseCaseOriginInfo
 
 *interface* · tier: experimental · `import type { UseCaseOriginInfo } from "@afora/core/experimental"`
@@ -7370,6 +7380,12 @@ lists, without validating it. A record instance is read by its `toJSON`, so
 what is sensitive stays masked; a plain object is copied as it is. A key
 missing from `value` is left out. `selector` is a mask or a blueprint or
 record class, as for `sliceOf`.
+
+### tracedDeliveriesOf
+
+*function* · tier: experimental · `import { tracedDeliveriesOf } from "@afora/core/experimental"`
+
+The repository of `TracedDelivery`, used as the one `deliveriesOf` makes.
 
 ### useCaseOriginOf
 
