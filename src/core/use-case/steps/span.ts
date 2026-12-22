@@ -30,7 +30,7 @@ function targetOf(step: Step, kind: string): string {
 		case "build":
 			return (target as { readonly name: string }).name;
 		case "change":
-			return `${String(target)}.${String(step.key)}`;
+			return `${String(target)}.${Array.isArray(step.keys) ? step.keys.join(",") : String(step.key)}`;
 		case "invoke":
 			return `${String(target)}.${String(step.method)}`;
 		default:
