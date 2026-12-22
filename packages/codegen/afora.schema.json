@@ -3970,6 +3970,58 @@
 				},
 				{
 					"type": "object",
+					"required": ["try", "catch"],
+					"properties": {
+						"try": {
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/Step"
+							},
+							"minItems": 1,
+							"description": "Steps that may fail; in a transaction, what they did is undone when they do."
+						},
+						"catch": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"required": ["steps"],
+								"properties": {
+									"on": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1
+										},
+										"minItems": 1,
+										"description": "Exception names; without it, any."
+									},
+									"when": {
+										"$ref": "#/$defs/StepExpression"
+									},
+									"as": {
+										"type": "string",
+										"description": "Binds { name }, of the error, in `steps`."
+									},
+									"steps": {
+										"type": "array",
+										"items": {
+											"$ref": "#/$defs/Step"
+										}
+									}
+								},
+								"additionalProperties": false
+							},
+							"minItems": 1,
+							"description": "The first entry whose on and when match runs."
+						},
+						"when": {
+							"$ref": "#/$defs/StepExpression"
+						}
+					},
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
 					"required": ["cases"],
 					"properties": {
 						"cases": {
@@ -4029,7 +4081,7 @@
 					"additionalProperties": false
 				}
 			],
-			"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, and each its steps per item. On a step that calls something, catch maps errors and retry runs it again."
+			"description": "A step: find, ensure, build, change, invoke, create, update, delete, restore, call, enqueue, run, cases, each, try or return (last). Experimental: when skips the step unless it is true, and a return with it ends early; cases runs the list its value chooses, each its steps per item, and try the steps that follow an error. On a step that calls something, catch maps errors and retry runs it again."
 		},
 		"StepExpression": {
 			"type": "object",

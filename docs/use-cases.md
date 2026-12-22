@@ -531,7 +531,7 @@ The types are `RemoteService<Contracts>` (the declaration, its `contracts` and i
 
 ## Steps
 
-Instead of writing `execute`, a use case can declare `steps`: plain data that the use case interprets. The class is concrete, so it needs no body, and `describe()` reports the steps (a hand-written `execute` is `{ kind: "opaque" }`). Steps are a sequence, with [conditions and cases](#conditions-and-cases) and [a step per item](#a-step-per-item) of a list (experimental); a rule that needs more is written in code (see [What steps have, and when to write code](#what-steps-have-and-when-to-write-code)).
+Instead of writing `execute`, a use case can declare `steps`: plain data that the use case interprets. The class is concrete, so it needs no body, and `describe()` reports the steps (a hand-written `execute` is `{ kind: "opaque" }`). Steps are a sequence, with [conditions and cases](#conditions-and-cases) [a step per item](#a-step-per-item) of a list and [steps that follow an error](#steps-after-an-error) (experimental); a rule that needs more is written in code (see [What steps have, and when to write code](#what-steps-have-and-when-to-write-code)).
 
 ```ts
 import {
@@ -657,6 +657,7 @@ class HashOnly extends useCaseOf({
 | `{ return: value }` | the response, validated by the response blueprint; last, once, unless it has a [`when`](#conditions-and-cases) | none |
 | `{ cases, present?, absent? }` or `{ cases, of, default? }` | runs the list of steps the value of the reference `cases` chooses ([Conditions and cases](#conditions-and-cases), experimental) | none |
 | `{ each, item, steps, collect?, limit?, as? }` | runs `steps` once per item of the list `each` references ([A step per item](#a-step-per-item), experimental) | the list of what `collect` gives |
+| `{ try, catch }` | runs the steps of `try` and, when one fails, those of the first entry of `catch` that is for the error ([Steps after an error](#steps-after-an-error), experimental) | |
 
 Any step may add `when`, an [expression](#expressions): the step runs only if it is `true` ([Conditions and cases](#conditions-and-cases), experimental). A step that calls something may add `catch` and `retry` ([Errors and retries](#errors-and-retries), experimental).
 
@@ -827,7 +828,7 @@ Experimental. `find`, `create`, `update`, `delete`, `restore`, `call` and `run` 
 
 **Names.** Both name an error by the `name` of the exception, as it reaches the step. An error that is not an afora exception has its own name (`TypeError`), even when a layer in between wrapped it, and `UnexpectedError` as well. What neither names passes through unchanged.
 
-**`catch`** throws the exception it maps to, with the original as its `cause`, so the `trace` starts where the error did. The class must be in `errors`, and its message must need no `details`, as there are none to give it. The use case still fails: `catch` gives no value and no other steps to run.
+**`catch`** throws the exception it maps to, with the original as its `cause`, so the `trace` starts where the error did. The class must be in `errors`, and its message must need no `details`, as there are none to give it. The use case still fails: to go on after an error, use [`try`](#steps-after-an-error).
 
 **`retry`** runs that step again, `times` more at most (1 to 10), waiting `delay` milliseconds before each (0 to 10,000; none by default), while it fails with what `when` names. The steps before it do not run again, so a value they made is the same in every attempt. After the last attempt, or on another error, the error goes to `catch`, if there is one.
 
@@ -837,6 +838,54 @@ Experimental. `find`, `create`, `update`, `delete`, `restore`, `call` and `run` 
 - **In a transaction, not after a write.** Once the call has written, a step with `retry` throws `InvalidUseCaseStep` (`retry_unavailable`) before it runs, whether or not it would have needed another attempt. A second item of an `each` comes after the writes of the first. Put the step before the writes, or run the use case in a command without a transaction. The validation of an `afora.json` reports it (`retry_after_write`), for the writes that the steps show.
 - **The writes seen are those of the methods of a repository**, called from the steps or from code. One that a method of your own makes in another way, through `provider.insert` or `super.create`, is not seen, and a step with `retry` after it is not refused. Its attempts still have a savepoint each, so the write stays and only what a failed attempt did is undone.
 - **What a `run` changed in memory is not undone**, such as an entity it was given. An event it raised on that entity stays there too, and the next attempt raises another: raise it in a step after the one with `retry`.
+
+#### Steps after an error
+
+Experimental. `try` holds a list of steps, and its `catch` says what follows when one of them fails:
+
+<!-- docs:code skip: a step of a steps array, shown alone -->
+```ts
+{
+	try: [
+		{ run: "capture", fn: capture, args: ["$input.url"], as: "captured" },
+		{ call: "store", input: { captured: "$captured" } },
+	],
+	catch: [
+		{
+			on: ["AddressRefused"],
+			steps: [
+				{ call: "block", input: { id: "$input.id" } },
+				{ return: { status: "blocked" } },
+			],
+		},
+		{
+			when: { gte: ["$delivery.attempt", 5] },
+			as: "error",
+			steps: [
+				{ call: "fail", input: { id: "$input.id", reason: "$error.name" } },
+				{ return: { status: "failed" } },
+			],
+		},
+	],
+},
+```
+
+The first entry whose `on` and `when` match runs its `steps`, and the use case goes on after the step. An entry with neither is for every error, and must be the last. An empty list of `steps` goes on without doing anything.
+
+- **`on`** has names of errors, as [`catch` and `retry`](#errors-and-retries) know them. **`when`** is an [expression](#expressions) over the names in scope at the step.
+- **`as`** binds `{ name }`, the name of the error, in the `steps` of its entry. The message and the details are not there, as they may hold what the answer must not show.
+- **An error that no entry is for passes through unchanged,** and so does one of the `steps` of an entry: only a `try` around it can catch it. `InvalidUseCaseStep` always passes through, as it says that a step cannot run as it is written (`args` that are not a list, an argument its `params` refuse).
+- **Names** follow the rule of `cases`: one that a list binds is in scope after the step only when every list that does not return binds it. What the list of `try` bound is not in scope in `catch`.
+- **A `return`** in any of the lists ends the use case, and keeps what was written.
+
+What the failed list did depends on the command:
+
+- **In a transaction** (a command with `transaction: true`), the list has a savepoint of its own. When it fails, what it wrote, the events it collected and the jobs it stored are undone before the `catch` runs, and what came before the step stays. It may come after a write. On Postgres it is also what lets the next steps run, since a statement that fails there aborts what it is in.
+- **Without a transaction nothing is undone.** What the list wrote before it failed stays, with its events and its jobs, so the steps of the `catch` find it there.
+- **What is not in the database is never undone**: a message sent, a call to another system, an entity the list changed in memory.
+- A provider with no savepoints refuses the step, before the list runs: `InvalidUseCaseStep`, with the code `try_unavailable`. It is told then and not at declaration, as only what is open knows. The providers of afora that have transactions have savepoints.
+
+A `retry` in the list runs its attempts first, and the `catch` gets the last error. It is refused there too after a write.
 
 ### Strict steps
 
@@ -868,6 +917,7 @@ class StrictRegister extends useCaseOf({
 - the operands of an expression are checked as references, and those of `lt`, `lte`, `gt` and `gte` must be numbers or texts, absent ones included, as those of `concat`. The value of an `{ expr }` must fit where it is: a `concat` with a part that may be absent is `string | undefined`. `ensure: { exists: "$found" }` removes `undefined` from the name as `ensure: "exists"` does, and so does an `exists` in an `and`;
 - the result of a step with `when` may be `undefined` for the steps after. What its condition says `exists` is there for the step itself, what chose `present` is there in that list, and after `{ when: { not: { exists: "$found" } }, return }` the name is there for good. A list of `cases` is checked as the steps are.
 - `each` must reference a list, which types the `item`; its `as` is the list of what `collect` references, without `undefined`.
+- the lists of a `try` are checked as those of `cases`, and the `as` of an entry of its `catch` is `{ name: string }`.
 
 A reference that does not fit is reported with the references that would (`'"$input.emial"' is not assignable to type '"$input.name" | "$input.email" | ...'`), and the editor offers them inside a `"$"` string. When no reference in scope fits, the error names the type that is taken (`Type 'string' is not assignable to type 'number'`); when a reference only fails because it may be `undefined` (the result of a `find` before an `ensure: "exists"`), the references offered include the hint `"$found.email may be undefined: ensure it exists first"`. A path through a value that may be `undefined` (the result of `findByEmail`, an optional key) resolves to a possibly `undefined` value, as `followPath` reads it. A list index is typed as the item. Paths are offered three keys deep below their root.
 
@@ -886,7 +936,7 @@ So write hand-written steps with `strictSteps: true`. The code generated from `a
 
 Steps are for a rule that is a sequence: read, check, build, change, store, call and return, in order. Each step names declared things (a repository action, a record class, an exception, a dependency) and values that are references or literals, so the whole rule is data that a spec, a reviewer or an agent can govern: `useCaseOf` and the `afora.json` validator check every name and path, `describe()` reports the rule, and [`afora.json`](afora-json.md) generates it and extracts it back unchanged.
 
-The vocabulary is the table above. A step can be skipped, end the use case early or choose between lists ([Conditions and cases](#conditions-and-cases), experimental), and a list of steps can run per item of a list ([A step per item](#a-step-per-item), experimental). There is no other loop (`while`). The [expressions](#expressions) of `when` and `ensure` are conditions, as data, and a [computed value](#computed-values) is a default, a joined text or a boolean: there is no arithmetic. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
+The vocabulary is the table above. A step can be skipped, end the use case early or choose between lists ([Conditions and cases](#conditions-and-cases), experimental), a list of steps can run per item of a list ([A step per item](#a-step-per-item), experimental), and another can follow an error ([Steps after an error](#steps-after-an-error), experimental). There is no other loop (`while`). The [expressions](#expressions) of `when` and `ensure` are conditions, as data, and a [computed value](#computed-values) is a default, a joined text or a boolean: there is no arithmetic. From 27.0 on the vocabulary is bound by compatibility: a step added once stays in every later version.
 
 A step that calls something can translate its errors and run again ([Errors and retries](#errors-and-retries), experimental). The experimental forms are outside that compatibility until they are promoted ([VERSIONING.md](../VERSIONING.md#what-is-not-the-contract)). Their meaning (scope, order of evaluation, errors) comes from a specification that exists, the one of [`@esteira/core`](https://www.npmjs.com/package/@esteira/core), and not from a small language invented here. afora keeps its own vocabulary and translates it, so a change of the engine does not change a spec.
 

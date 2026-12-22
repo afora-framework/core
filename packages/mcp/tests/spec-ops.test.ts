@@ -548,6 +548,24 @@ describe("guarantees", () => {
 		]);
 	});
 
+	test("a check in a try, or in the steps of its catch, is told with where it is (#607)", () => {
+		const attempt = (tried: readonly object[], after: readonly object[]) =>
+			steps(POST, {
+				try: [{ find: "posts.count" }, ...tried],
+				catch: [{ on: ["TypeError", "NotFound"], steps: after }],
+			});
+		const none = attempt([], []);
+		expect(lost(attempt([OWNED], []), none)).toEqual([
+			expect.stringMatching(/^owner: Edit ensures .*\(in a try\)$/),
+		]);
+		expect(lost(attempt([], [OWNED]), none)).toEqual([
+			expect.stringMatching(
+				/^owner: Edit ensures .*\(after TypeError or NotFound in a try\)$/,
+			),
+		]);
+		expect(lost(attempt([], [away]), attempt([], [away]))).toEqual([]);
+	});
+
 	const CREATE = { create: "posts", value: "$input", as: "post" };
 	const away = { ...CREATE, catch: { RepositoryUniqueViolation: "NotFound" } };
 

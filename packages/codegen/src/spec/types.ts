@@ -507,6 +507,19 @@ export interface StepRetrySpec {
 	readonly when: readonly string[];
 }
 
+/**
+ * What follows an error of the list of a `try`: the first entry whose `on`
+ * and `when` match runs its `steps`, with `{ name }` of the error in `as`.
+ *
+ * @experimental
+ */
+export interface StepHandlerSpec {
+	readonly on?: readonly string[];
+	readonly when?: StepExpressionSpec;
+	readonly as?: string;
+	readonly steps: readonly StepSpec[];
+}
+
 /** One step of the DSL, as JSON: see `docs/plans/T15-design.md`. With `when`, it runs only if the expression is `true`. */
 export type StepSpec =
 	| {
@@ -630,6 +643,12 @@ export type StepSpec =
 			/** The most items: with more, the step throws before it runs any. */
 			readonly limit?: number;
 			readonly as?: string;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** Steps that may fail; in a transaction, what they did is undone when they do. */
+			readonly try: readonly StepSpec[];
+			readonly catch: readonly StepHandlerSpec[];
 			readonly when?: StepExpressionSpec;
 	  }
 	| {

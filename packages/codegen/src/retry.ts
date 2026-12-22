@@ -145,6 +145,10 @@ function alwaysReturns(steps: readonly unknown[]): boolean {
 	return steps.some((step) => {
 		if (!isObject(step) || step.when !== undefined) return false;
 		if (Object.hasOwn(step, "return")) return true;
+		if (Object.hasOwn(step, "try")) {
+			// An error that no entry is for ends the use case too.
+			return listsOf(step).every(([, list]) => alwaysReturns(list));
+		}
 		if (!Object.hasOwn(step, "cases")) return false;
 		const whole =
 			step.of === undefined
@@ -243,7 +247,7 @@ export function checkRetriesInTransactions(
 	}
 }
 
-/** The names of the exceptions the `catch` of a step maps to. */
+/** The names of the exceptions the `catch` of a step maps to; that of a `try` is a list, and maps to none. */
 export function caughtAs(step: Json): string[] {
 	return Object.values(isObject(step.catch) ? step.catch : {})
 		.map(errorNameOf)

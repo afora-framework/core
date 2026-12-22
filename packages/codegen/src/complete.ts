@@ -242,7 +242,8 @@ export const warningsOfComplete = (complete: CompleteSpec): SpecIssue[] =>
  * beside a `refresh` of the same entity; `auth_check_without_find_by_id`, an
  * `auth.check` whose repository has no `findById` or is not declared;
  * `holds_without_caller`, one whose steps ask for a scope of the caller
- * while its access is absent or public; and
+ * while its access is absent or public; `unknown_handled_exception`, a name
+ * in the `on` of the `catch` of a `try` that no known exception has; and
  * `read_then_write_without_transaction`: a use case of steps that checks a
  * value a `find` read (with an `ensure` other than `exists` or `absent`,
  * and not an `equals` or `notEquals` against `$context`, an owner check)

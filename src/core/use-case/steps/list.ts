@@ -1,17 +1,17 @@
 import { ExceptionLayers } from "../../exception/enums/exception-layers";
 import { guard } from "../../exception/guard";
+import { InvalidUseCaseStep } from "../exceptions";
 import { invalidStepOf, type Step, type StepFrame } from "./actions";
-import { attemptStep } from "./attempts";
+import { attemptStep, namesOf } from "./attempts";
 import { evaluateExpression } from "./expression";
+import type { StepEnding } from "./host";
 import { isPlain } from "./references";
 import { spanOfStep } from "./span";
 import type { StepExpression } from "./types/expression.interface";
 
 /** What a step gave, in an object: a promise that resolves with a record would call a `then` of it. */
-export interface StepOutput {
+export interface StepOutput extends StepEnding {
 	readonly result: unknown;
-	/** Its declaration says that it does nothing this time. */
-	readonly skipped?: true;
 }
 
 /** What the step that binds a name gave; `undefined` until that step ran. */
@@ -120,7 +120,7 @@ export async function enterStep(
 		name,
 		attributes,
 		() => performStep(step, position, call),
-		(output) => output.skipped === true,
+		(output) => output,
 	);
 }
 
@@ -147,11 +147,66 @@ async function performStep(
 		if (path && steps) await runSteps(steps, call, [...position, ...path]);
 		return NOTHING;
 	}
+	if (Object.hasOwn(step, "try")) return runTry(step, position, call);
 	const output = Object.hasOwn(step, "each")
 		? await runEach(step, position, call)
 		: await attemptStep(step, position, call.frame);
 	if (typeof step.as === "string") call.names.set(step.as, output);
 	return output;
+}
+
+/** One entry of the `catch` of a `try`: what it is for, and the steps that follow. */
+interface TryCatch {
+	readonly on?: readonly string[];
+	readonly when?: StepExpression;
+	readonly as?: string;
+	readonly steps: readonly Step[];
+}
+
+/**
+ * Runs the list of a `try` and, when it fails, the steps of the first entry of
+ * its `catch` that is for the error. In a transaction what the list did is
+ * undone first. An error no entry is for goes up unchanged, as do one of the
+ * steps that follow and what says that a step cannot run, which is a mistake
+ * of the declaration and not an outcome.
+ */
+async function runTry(
+	step: Step,
+	position: StepPosition,
+	call: StepsCall,
+): Promise<StepOutput> {
+	const { useCaseName, value, guarded, tryRefusal } = call.frame;
+	const refused = tryRefusal?.();
+	if (refused !== undefined) {
+		invalidStepOf(useCaseName, position)(refused, "try_unavailable");
+	}
+	const run = () =>
+		runSteps(step.try as readonly Step[], call, [...position, "try"]);
+	try {
+		await (guarded === undefined ? run() : guarded(run));
+		return NOTHING;
+	} catch (error) {
+		// The list may have returned before what it wrote failed to be kept.
+		call.returned = undefined;
+		if (error instanceof InvalidUseCaseStep) throw error;
+		const known = namesOf(error);
+		const entries = step.catch as readonly TryCatch[];
+		const index = entries.findIndex(
+			({ on, when }) =>
+				(on === undefined || known.some((name) => on.includes(name))) &&
+				(when === undefined || evaluateExpression(when, value) === true),
+		);
+		const entry = entries[index];
+		if (entry === undefined) throw error;
+		const handled = known[0] as string;
+		// The name only: a message may hold what the caller must not see.
+		if (entry.as !== undefined) {
+			call.names.set(entry.as, { result: Object.freeze({ name: handled }) });
+		}
+		await runSteps(entry.steps, call, [...position, "catch", index, "steps"]);
+		if (entry.as !== undefined) call.names.delete(entry.as);
+		return { result: undefined, handled };
+	}
 }
 
 /**

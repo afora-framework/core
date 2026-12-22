@@ -89,6 +89,23 @@ interface Line {
 function nestedIn(
 	step: Json,
 ): [when: string, steps: readonly unknown[], value?: string][] {
+	if (step.try !== undefined) {
+		const handlers = Array.isArray(step.catch) ? step.catch : [];
+		return [
+			["in a try", Array.isArray(step.try) ? step.try : []],
+			...handlers
+				.filter(isObject)
+				.map((handler): [string, readonly unknown[]] => [
+					[
+						`after ${strings(handler.on).join(" or ") || "an error"} in a try`,
+						...(handler.when === undefined
+							? []
+							: [`when ${text(handler.when)}`]),
+					].join(" "),
+					Array.isArray(handler.steps) ? handler.steps : [],
+				]),
+		];
+	}
 	const base =
 		step.each !== undefined
 			? `each of ${text(step.each)}`

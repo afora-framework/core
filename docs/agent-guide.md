@@ -137,7 +137,7 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   write `class Name extends <Name>Base` with `execute` at that path, importing the base from that file. Any use case can list an imported one
   as a dependency; two hand-written classes in one module that depend on each other are an `import_cycle` (give each a module), and an import of
   a file the generator writes in output.dir (`./greet.use-case`, `./use-cases`) is a `generated_file` (keep handlers outside, e.g. ../handlers).
-- Steps run in order and `return` is last, exactly once (but for `when`, `cases` and `each`, below): `find` ("<repo>.<read action>"), `ensure` (exists | absent | true | false | holds |
+- Steps run in order and `return` is last, exactly once (but for `when`, `cases`, `each` and `try`, below): `find` ("<repo>.<read action>"), `ensure` (exists | absent | true | false | holds |
   equals | notEquals | lessThan | atMost | atLeast | greaterThan; `other` for the comparisons, required by them and refused by the rest;
   lessThan (<), atMost (<=), atLeast (>=) and greaterThan (>) take two finite numbers or two Dates, else InvalidUseCaseStep `invalid_comparison`;
   a count guard is `find <repo>.count` + `ensure lessThan` the capacity, which keeps refusing past it where notEquals would not;
@@ -154,6 +154,9 @@ The reference an agent reads while it writes an `afora.json` through the [MCP se
   go together, and `limit` throws before running. The item and what the steps bind are not in scope after it.
 - Experimental: `find`, `create`, `update`, `delete`, `restore`, `call` and `run` take `"catch": { "<exception name>": "<one of errors>" }` (rethrows, the original as cause)
   and `"retry": { "times": 3, "delay": 50, "when": ["<exception name>"] }` (`times` 1 to 10 more, `delay` in ms). In a command with a transaction, no `retry` after a write.
+- Experimental: `{ "try": [steps], "catch": [{ "on": ["<exception name>"], "when": {...}, "as": "error", "steps": [steps] }] }` goes on after an error: the first entry
+  whose `on` and `when` match runs (one with neither is for every error, last), `$error.name` is all it gets, and an error no entry is for passes through.
+  With `"transaction": true` what the `try` wrote is undone first; without it, it stays.
 - Values: `"$input.key"`, `"$context.key"`, `"$env.<dependency>.VAR"`, `"$name.path.0"` (a bound result); `"$now"` (the time of the call, ISO in UTC); a literal;
   `{ "literal": "$5" }` for a string that starts with $; an object/array of values; or, experimental, `{ "expr": <condition as above> }`:
   a default `{ "expr": { "coalesce": ["$input.status", "open"] } }`, an id `{ "expr": { "concat": ["$a.id", ":", "$b.id"] } }`
@@ -313,7 +316,7 @@ reference, and the rule round-trips as data. Use steps when the rule reads as "f
   The function is code; the flow stays data. A `run` with `"args"` must declare `"params"` (fields matching the args by position, or a blueprint
   by name), or validation fails with `run_without_params`: the args are checked before the function runs, and a wrong one is an
   `InvalidUseCaseStep` naming the field, instead of the function running on a value of the wrong type. A `run` without `"args"` needs none.
-- A rule that **branches** once or twice (if the stock is short, back-order, else reserve) fits `when` and `cases`, and one that **loops** over a list with effects fits `each`. One that branches at every turn, needs several `run` steps
+- A rule that **branches** once or twice (if the stock is short, back-order, else reserve) fits `when` and `cases`, one that **loops** over a list with effects fits `each`, and one that **goes on after an error** fits `try`. One that branches at every turn, needs several `run` steps
   in a row, or reads better as five lines of code than as fifteen steps: write it in code,
   `"implementation": { "import": "../handlers/reserve#Reserve" }`. The spec still declares its input, response, context, dependencies,
   errors, route and access; only `execute` is hand-written.

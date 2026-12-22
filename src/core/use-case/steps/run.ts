@@ -67,6 +67,8 @@ export async function executeSteps(
 			enqueue: host?.enqueue,
 			attempt: host?.attempt,
 			retryRefusal: host?.retryRefusal,
+			guarded: host?.guarded,
+			tryRefusal: host?.tryRefusal,
 			trace: host?.trace,
 			holds: (scope) => callerHolds(this, scope),
 		};

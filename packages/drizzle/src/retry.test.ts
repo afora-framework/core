@@ -112,3 +112,60 @@ test("a create that hit a unique key in a transaction runs again (#361)", async 
 	expect(await Ordering.run("place", { title: "new" })).toEqual({ total: 2 });
 	expect((await Orders.findMany()).map(({ id }) => id).sort()).toEqual([1, 2]);
 });
+
+test("on Postgres, the steps of a catch run after a statement that failed, and what the try wrote is undone (#607)", async () => {
+	const { Orders } = await takenFirstId();
+	const title = blueprintOf((ctx) => ({ title: ctx.string }));
+	class Place extends useCaseOf({
+		name: "Place",
+		blueprint: title,
+		response: title,
+		dependencies: { orders: Orders },
+		strictSteps: true,
+		steps: [
+			{ find: "orders.count" },
+			{
+				try: [
+					// The first id is taken, the second is not, and then one is again.
+					{
+						try: [{ create: "orders", value: { title: "refused" } }],
+						catch: [
+							{
+								on: ["RepositoryUniqueViolation"],
+								steps: [{ create: "orders", value: { title: "undone" } }],
+							},
+						],
+					},
+					{
+						run: "fail",
+						fn: (): void => {
+							throw new RangeError("after the write");
+						},
+					},
+				],
+				catch: [
+					{
+						on: ["RangeError"],
+						as: "error",
+						steps: [{ create: "orders", value: { title: "$error.name" } }],
+					},
+				],
+			},
+			{ create: "orders", value: { title: "$input.title" } },
+			{ return: { title: "$input.title" } },
+		],
+	}) {}
+	const Placing = commandOf({
+		name: "Placing",
+		transaction: true,
+		useCases: { place: Place },
+	});
+	expect(await Placing.run("place", { title: "after" })).toEqual({
+		title: "after",
+	});
+	expect((await Orders.findMany()).map(({ title }) => title).sort()).toEqual([
+		"RangeError",
+		"after",
+		"imported",
+	]);
+});

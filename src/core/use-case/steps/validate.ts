@@ -81,6 +81,7 @@ const SHAPES = {
 		required: ["each", "item", "steps"],
 		optional: ["collect", "limit", "as"],
 	},
+	try: { required: ["try", "catch"], optional: [] },
 	return: { required: ["return"], optional: [] },
 } as const;
 
@@ -90,7 +91,7 @@ const ENSURE_EXPRESSION = {
 	optional: ["details"],
 } as const;
 
-/** How long the position of a step with lists may be: `cases` and `each` nest at most about eight deep. */
+/** How long the position of a step with lists may be: they nest at most about eight deep. */
 const MAX_NESTING = 24;
 
 type StepKind = keyof typeof SHAPES;
@@ -136,6 +137,9 @@ const WRITE_ACTIONS = new Set([
 	"restore",
 	"increment",
 ]);
+
+/** The keys of an entry of the `catch` of a `try`. */
+const HANDLER_KEYS = new Set(["on", "when", "as", "steps"]);
 
 const INDEX = /^(?:0|[1-9][0-9]*)$/;
 /** What `missingSegment` reaches through the `length` of a list, which `followPath` reads. */
@@ -225,6 +229,20 @@ interface Bound {
 	readonly record: object | undefined;
 }
 
+type Names = Map<string, Bound>;
+
+/** The names after a step with lists: those `around` it, and those bound at each of its `ends`. */
+function namesAfter(around: Names, ends: readonly Names[]): Names {
+	const after = new Map(around);
+	const [first, ...others] = ends;
+	for (const [as, { record: known }] of first ?? []) {
+		if (around.has(as) || !others.every((end) => end.has(as))) continue;
+		const same = others.every((end) => end.get(as)?.record === known);
+		after.set(as, { record: same ? known : undefined });
+	}
+	return after;
+}
+
 /**
  * Checks `steps` against the declaration of a use case and throws
  * `InvalidUseCaseStep` (`details: { index, reason, code, pointer? }`) on the first
@@ -261,7 +279,7 @@ export function validateSteps(
 		);
 	}
 	/** The names in scope: those of the lists around, and those bound so far in this one. */
-	let bound = new Map<string, Bound>();
+	let bound: Names = new Map();
 	const runs = new Set<string>();
 
 	const useCaseDependency = (key: unknown): unknown =>
@@ -602,7 +620,7 @@ export function validateSteps(
 			}
 		}
 		const around = bound;
-		const ends: Map<string, Bound>[] = [];
+		const ends: Names[] = [];
 		for (const [path, nested] of listsOf(record)) {
 			bound = new Map(around);
 			const position: StepPosition = [...at, ...path];
@@ -617,14 +635,121 @@ export function validateSteps(
 			? record.default !== undefined
 			: record.present !== undefined && record.absent !== undefined;
 		if (!total || record.when !== undefined) ends.push(around);
-		bound = new Map(around);
-		const [first, ...others] = ends;
-		for (const [as, { record: known }] of first ?? []) {
-			if (around.has(as) || !others.every((end) => end.has(as))) continue;
-			const same = others.every((end) => end.get(as)?.record === known);
-			bound.set(as, { record: same ? known : undefined });
-		}
+		bound = namesAfter(around, ends);
 		return ends.length === 0;
+	};
+
+	/** Checks the lists of a `try` step, each in a scope of its own, and gives whether every way through it returns. */
+	const checkTry = (
+		at: StepPosition,
+		record: Readonly<Record<string, unknown>>,
+	): boolean => {
+		const { try: tried, catch: handlers } = record;
+		if (!Array.isArray(tried) || tried.length === 0) {
+			fail(at, "invalid_step", "try must be a list of steps.", ["try"]);
+		}
+		if (!Array.isArray(handlers) || handlers.length === 0) {
+			fail(
+				at,
+				"invalid_step",
+				"The catch of a try must be a list of { on?, when?, as?, steps }.",
+				["catch"],
+			);
+		}
+		if (at.length > MAX_NESTING) {
+			fail(at, "invalid_step", "The lists of steps are nested too deep.");
+		}
+		const around = bound;
+		const ends: Names[] = record.when === undefined ? [] : [around];
+		bound = new Map(around);
+		if (!checkList(tried as readonly unknown[], [...at, "try"])) {
+			ends.push(bound);
+		}
+		for (const [index, handler] of (handlers as unknown[]).entries()) {
+			const here = ["catch", index];
+			bound = new Map(around);
+			if (!isPlain(handler)) {
+				fail(
+					at,
+					"invalid_step",
+					"An entry of catch must be { on?, when?, as?, steps }.",
+					here,
+				);
+			}
+			const { on, when, as, steps } = handler as Record<string, unknown>;
+			for (const key of Object.keys(handler as object)) {
+				if (HANDLER_KEYS.has(key)) continue;
+				fail(at, "invalid_step", `An entry of catch has no "${key}".`, [
+					...here,
+					key,
+				]);
+			}
+			if (on !== undefined) checkCaught(at, on, [...here, "on"]);
+			if (when !== undefined) checkCondition(at, when, [...here, "when"]);
+			if (
+				on === undefined &&
+				when === undefined &&
+				index < (handlers as unknown[]).length - 1
+			) {
+				fail(
+					at,
+					"invalid_step",
+					"An entry of catch with no on and no when is for every error, so it must be the last.",
+					here,
+				);
+			}
+			if (as !== undefined) {
+				if (
+					!isStepName(as) ||
+					RESERVED_NAMES.includes(as) ||
+					as === "delivery" ||
+					bound.has(as)
+				) {
+					fail(at, "invalid_step_name", nameReason(as), [...here, "as"]);
+				}
+				bound.set(as as string, { record: undefined });
+			}
+			if (!Array.isArray(steps)) {
+				fail(at, "invalid_step", "An entry of catch needs a list of steps.", [
+					...here,
+					"steps",
+				]);
+			}
+			if (!checkList(steps as readonly unknown[], [...at, ...here, "steps"])) {
+				bound.delete(as as string);
+				ends.push(bound);
+			}
+		}
+		bound = namesAfter(around, ends);
+		return ends.length === 0;
+	};
+
+	/** Checks the names an entry of `catch` is for. */
+	const checkCaught = (
+		at: StepPosition,
+		on: unknown,
+		path: ExpressionPath,
+	): void => {
+		if (
+			!Array.isArray(on) ||
+			on.length === 0 ||
+			on.some((known) => typeof known !== "string" || known === "")
+		) {
+			fail(
+				at,
+				"invalid_step",
+				"on must list the names of the exceptions it is for.",
+				path,
+			);
+		}
+		if ((on as string[]).includes(InvalidUseCaseStep.name)) {
+			fail(
+				at,
+				"invalid_step",
+				"InvalidUseCaseStep says that a step is declared wrong, and no catch is for it.",
+				path,
+			);
+		}
 	};
 
 	/** Checks the steps of an `each`, in a scope of their own with the item. */
@@ -731,7 +856,9 @@ export function validateSteps(
 				);
 			}
 			if (record.when !== undefined) checkCondition(at, record.when, ["when"]);
-			if (record.catch !== undefined) checkCatch(at, record.catch);
+			if (record.catch !== undefined && kind !== "try") {
+				checkCatch(at, record.catch);
+			}
 			if (record.retry !== undefined) checkRetry(at, record.retry);
 			let knownRecord: object | undefined;
 			switch (kind) {
@@ -971,13 +1098,17 @@ export function validateSteps(
 					checkEach(at, record);
 					break;
 				}
-				case "cases": {
-					returned = checkCases(at, record);
+				case "cases":
+				case "try": {
+					returned =
+						kind === "try" ? checkTry(at, record) : checkCases(at, record);
 					if (returned && index !== list.length - 1) {
 						fail(
 							at,
 							"misplaced_return",
-							"Every case returns, so no step after them runs.",
+							kind === "try"
+								? "The try and each catch return, so no step after them runs."
+								: "Every case returns, so no step after them runs.",
 						);
 					}
 					break;

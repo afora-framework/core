@@ -140,6 +140,7 @@ export type {
 	StageCatalogEntry,
 	StepCatchSpec,
 	StepExpressionSpec,
+	StepHandlerSpec,
 	StepOperandSpec,
 	StepRetrySpec,
 	StepSpec,

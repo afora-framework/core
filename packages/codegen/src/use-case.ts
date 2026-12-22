@@ -27,6 +27,7 @@ import { sequencesGivenBy } from "./sequence";
 import { isIdentifier, isListResponseSpec, isObject } from "./spec/field";
 import type { SpecIssue } from "./spec/types";
 import { suggestionOf } from "./suggest";
+import { bindCommon, checkTry } from "./try";
 
 type Path = readonly (string | number)[];
 
@@ -61,6 +62,7 @@ const STEP_SHAPES = {
 		required: ["each", "item", "steps"],
 		optional: ["collect", "limit", "as"],
 	},
+	try: { required: ["try", "catch"], optional: [] },
 	return: { required: ["return"], optional: [] },
 } as const;
 
@@ -70,7 +72,7 @@ const ENSURE_EXPRESSION = {
 	optional: ["details"],
 } as const;
 
-/** How long the path of a step with lists may be, from the steps: `cases` and `each` nest at most about eight deep, as in the core. */
+/** How long the path of a step with lists may be, from the steps: they nest at most about eight deep, as in the core. */
 const MAX_NESTING = 24;
 
 type StepKind = keyof typeof STEP_SHAPES;
@@ -1784,12 +1786,7 @@ function checkList(
 				? step.default !== undefined
 				: step.present !== undefined && step.absent !== undefined;
 			if (!total || step.when !== undefined) ends.push(new Map(bound));
-			const [first, ...others] = ends;
-			for (const [name, { record }] of [...(first ?? [])]) {
-				if (bound.has(name) || !others.every((end) => end.has(name))) continue;
-				const same = others.every((end) => end.get(name)?.record === record);
-				bound.set(name, { record: same ? record : undefined });
-			}
+			bindCommon(bound, ends);
 			return malformed ? undefined : ends.length === 0;
 		};
 
@@ -1883,7 +1880,9 @@ function checkList(
 		}
 		if (!shapeOk) {
 			// Said once: not also that the list has no return.
-			if (kind === "return" || kind === "cases") returned = true;
+			if (kind === "return" || kind === "cases" || kind === "try") {
+				returned = true;
+			}
 			continue;
 		}
 		if (step.when !== undefined) checkCondition(step.when, ["when"]);
@@ -1892,7 +1891,9 @@ function checkList(
 			isKnown: (name: string) => isKnownException(name, scope),
 			fail,
 		};
-		if (step.catch !== undefined) checkCatch(step.catch, report);
+		if (step.catch !== undefined && kind !== "try") {
+			checkCatch(step.catch, report);
+		}
 		if (step.retry !== undefined) checkRetry(step.retry, report);
 		const as = step.as;
 		if (as === "delivery" && depth > 0) {
@@ -2343,6 +2344,43 @@ function checkList(
 					fail(
 						"misplaced_return",
 						"Every case returns, so no step after them runs.",
+					);
+				}
+				break;
+			}
+			case "try": {
+				if (depth + 1 > MAX_NESTING) {
+					fail("invalid_step", "The lists of steps are nested too deep.");
+					returned = true;
+					break;
+				}
+				const ends = checkTry(step, {
+					fail,
+					bound,
+					checkCondition,
+					refusedName: (name) =>
+						!isStepName(name) ||
+						RESERVED_NAMES.includes(name) ||
+						name === "delivery" ||
+						bound.has(name)
+							? nameReason(name)
+							: undefined,
+					checkList: (list, path, names) =>
+						checkList(
+							list,
+							[...here, ...path],
+							names,
+							runs,
+							depth + 1 + path.length,
+							ctx,
+						),
+				});
+				// As for cases.
+				returned = ends !== false;
+				if (ends === true && index !== steps.length - 1) {
+					fail(
+						"misplaced_return",
+						"The try and each catch return, so no step after them runs.",
 					);
 				}
 				break;

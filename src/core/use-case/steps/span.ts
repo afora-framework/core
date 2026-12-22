@@ -17,6 +17,7 @@ const KINDS = [
 	"run",
 	"cases",
 	"each",
+	"try",
 	"return",
 ];
 
@@ -47,7 +48,7 @@ export function spanOfStep(
 	const label =
 		typeof step.as === "string"
 			? step.as
-			: kind === "return"
+			: kind === "return" || kind === "try"
 				? undefined
 				: targetOf(step, kind);
 	return [

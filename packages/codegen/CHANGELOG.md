@@ -5,6 +5,7 @@
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
+- Steps take `try` with its `catch`, experimental: validated, generated and extracted back (#607). `specWarnings` has the new warning `unknown_handled_exception`, for a name in `on` that no known exception has.
 
 ## 27.2.0-beta.3 — 2026-12-22
 

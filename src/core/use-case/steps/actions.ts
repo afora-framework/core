@@ -116,6 +116,10 @@ export interface StepFrame {
 	readonly attempt?: StepHost["attempt"] | undefined;
 	/** Why no step may run again now, if so (see `stepHostOf`). */
 	readonly retryRefusal?: StepHost["retryRefusal"] | undefined;
+	/** Runs the list of a `try` (see `stepHostOf`). */
+	readonly guarded?: StepHost["guarded"] | undefined;
+	/** Why no list of a `try` can be undone now, if so (see `stepHostOf`). */
+	readonly tryRefusal?: StepHost["tryRefusal"] | undefined;
 	/** Runs a step in a span, when the call is traced (see `stepHostOf`). */
 	readonly trace?: StepHost["trace"];
 	/** Whether the caller holds a scope, in the tenant of `access.tenant` when the use case declares it. */
@@ -148,8 +152,8 @@ export function invalidStepOf(
 /**
  * Runs `step`, at `position`, and gives what its `as` binds, in an
  * object: a promise that resolves with a record would call a `then` of it.
- * Every step but `return`, `cases` and `each`, which say what runs next and belong to
- * `enterStep`.
+ * Every step but `return`, `cases`, `each` and `try`, which say what runs next
+ * and belong to `enterStep`.
  */
 export async function runStep(
 	step: Step,

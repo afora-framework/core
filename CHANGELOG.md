@@ -13,6 +13,7 @@
 - `$now` is the time of the call: one ISO text in UTC for all its steps, those of an `each` included, from the clock of the application or of `withRuntime`. Experimental. See [Computed values](docs/use-cases.md#computed-values) (#609).
 - A value of a step takes an expression inside `expr`: `{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } }`. `strictSteps` types what it gives. Experimental (#609).
 - The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).
+- `try` holds a list of steps, and its `catch` the steps that follow an error: `{ try: [...], catch: [{ on: ["AddressRefused"], when, as: "error", steps: [...] }] }`. The first entry that is for the error runs, by its name, by a condition or by both, and any other error passes through. In a transaction, what the failed list wrote is undone with its events and its jobs before the `catch` runs, also after an earlier write; without one, it stays. `as` gives the name of the error and not its message. Its span has the name in `afora.step.handled`. Experimental. See [Steps after an error](docs/use-cases.md#steps-after-an-error) (#607).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

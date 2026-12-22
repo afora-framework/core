@@ -845,6 +845,27 @@ A step that calls something takes `catch` and `retry` (experimental):
 
 `catch` maps the name of an exception to one of the `errors` of the use case, by name or as `{ "core": "UseCaseEntityConflict" }`. A `retry` that a command with `"transaction": true` reaches after a write is the issue `retry_after_write` ([Errors and retries](use-cases.md#errors-and-retries)).
 
+`try` (experimental) holds steps that may fail, and its `catch`, a list, the steps that follow:
+
+```json
+{
+	"try": [{ "call": "charge", "input": { "order": "$input.id" }, "as": "charged" }],
+	"catch": [
+		{ "on": ["CardRefused"], "steps": [{ "return": { "status": "refused" } }] },
+		{
+			"when": { "gte": ["$delivery.attempt", 5] },
+			"as": "error",
+			"steps": [
+				{ "call": "fail", "input": { "id": "$input.id", "reason": "$error.name" } },
+				{ "return": { "status": "failed" } }
+			]
+		}
+	]
+}
+```
+
+The first entry whose `on` and `when` match runs, and an error that none is for passes through. In a command with `"transaction": true`, what the list wrote is undone first; without it, it stays ([Steps after an error](use-cases.md#steps-after-an-error)). A name in `on` that is not an exception of the spec, of the core or of a package of afora gives the warning `unknown_handled_exception`.
+
 `check`, `generate` and the MCP tools warn when a guard has no transaction: a use case of steps that checks a value a `find` read (an `ensure` other than `exists` or `absent`, expressions, `when` and `cases` with `of` included) and then writes, held by a command without `"transaction": true`, gives a warning `read_then_write_without_transaction` at `commands.<Name>.useCases.<operation>`. An `equals` or `notEquals` against `$context` checks who calls (an owner) and is not counted; an ordering check against a limit from `$context` (`ensure lessThan $used $context.quota`) is. A `call` is followed into a use case of steps or a standard one; code and a `run` function are not read. The spec stays valid and the exit code `0`; `specWarnings` of `@afora/codegen` gives the same list from code. `ensure absent` before a `create` (a unique key holds it) and `ensure exists` before an `update` are not warned about.
 
 <!-- card: count-guard | keywords: count, guard, capacity, limit, sold out, seats, tickets, quota, lessThan, ensure, at most, too many, count(, maximum, oversell, transaction | names: Events=repository, Ticket=entity, Tickets=repository, BuyTicket=useCase, EventNotFound=exception, EventSoldOut=exception -->

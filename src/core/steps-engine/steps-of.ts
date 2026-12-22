@@ -1,5 +1,8 @@
 import { StepsEngineKey } from "../use-case/steps/engine";
-import type { UseCaseStep } from "../use-case/steps/types/steps.interface";
+import type {
+	StepHandler,
+	UseCaseStep,
+} from "../use-case/steps/types/steps.interface";
 import { compileSteps } from "./steps-engine";
 
 /** The fields of a step that name a dependency, or an action of one. */
@@ -19,11 +22,20 @@ type AnyDependency<Step> = Step extends unknown
 					? readonly AnyStep[] | undefined
 					: Field extends "of"
 						? { readonly [value: string]: readonly AnyStep[] } | undefined
-						: Field extends "steps"
+						: Field extends "steps" | "try"
 							? readonly AnyStep[]
-							: Step[Field];
+							: Field extends "catch"
+								? AnyCatch<Step[Field]>
+								: Step[Field];
 		}
 	: never;
+
+/** The `catch` of a step: that of a `try` holds steps. */
+type AnyCatch<Catch> = Catch extends readonly StepHandler[]
+	? readonly (Omit<StepHandler, "steps"> & {
+			readonly steps: readonly AnyStep[];
+		})[]
+	: Catch;
 
 /**
  * A step of any use case: its dependencies are not known here, so `useCaseOf`

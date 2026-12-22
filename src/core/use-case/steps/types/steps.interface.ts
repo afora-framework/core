@@ -125,6 +125,25 @@ export interface StepRetry {
 }
 
 /**
+ * One entry of the `catch` of a `try`: the steps that follow an error it is
+ * for. The first entry whose `on` and `when` match runs, and an entry with
+ * neither is for every error.
+ *
+ * @experimental
+ */
+export interface StepHandler<
+	Dependencies extends UseCaseCollection = UseCaseCollection,
+> {
+	/** The names of the errors it is for, as `catch` and `retry.when` know them. */
+	readonly on?: readonly string[];
+	/** Read in the scope around the `try`: what its list bound is not there. */
+	readonly when?: StepExpression;
+	/** Binds `{ name }`, the name of the error, in `steps` only. */
+	readonly as?: string;
+	readonly steps: readonly UseCaseStep<Dependencies>[];
+}
+
+/**
  * One step of `useCaseOf({ steps })`: plain data, the same in TypeScript and
  * in JSON but for the classes of `build` and `ensure.error` and the function
  * of `run`. TypeScript checks the names of dependencies and actions; the
@@ -279,6 +298,13 @@ export type UseCaseStep<
 			readonly when?: StepExpression;
 	  }
 	| {
+			/** Steps that may fail. In a transaction, what they did is undone when they do. Experimental. */
+			readonly try: readonly UseCaseStep<Dependencies>[];
+			/** What follows a failure: the first entry that is for the error. */
+			readonly catch: readonly StepHandler<Dependencies>[];
+			readonly when?: StepExpression;
+	  }
+	| {
 			/** A reference to the value that chooses: `present` when it is neither `undefined` nor `null`, else `absent`. Experimental. */
 			readonly cases: StepReference;
 			readonly present?: readonly UseCaseStep<Dependencies>[];
@@ -304,6 +330,11 @@ export type StepErrorDescription = string | { readonly core: string };
 
 /** The `catch` of a step as `describe()` gives it: the exceptions by name. */
 type StepCatchDescription = Readonly<Record<string, StepErrorDescription>>;
+
+/** A `StepHandler` as `describe()` gives it. */
+type StepHandlerDescription = Omit<StepHandler, "steps"> & {
+	readonly steps: readonly UseCaseStepDescription[];
+};
 
 /** A `UseCaseStep` as `describe()` gives it: classes by name, functions as `opaque`. */
 export type UseCaseStepDescription =
@@ -423,6 +454,13 @@ export type UseCaseStepDescription =
 			/** The most items: with more, the step throws before it runs any. */
 			readonly limit?: number;
 			readonly as?: string;
+			readonly when?: StepExpression;
+	  }
+	| {
+			/** Steps that may fail. In a transaction, what they did is undone when they do. Experimental. */
+			readonly try: readonly UseCaseStepDescription[];
+			/** What follows a failure: the first entry that is for the error. */
+			readonly catch: readonly StepHandlerDescription[];
 			readonly when?: StepExpression;
 	  }
 	| {

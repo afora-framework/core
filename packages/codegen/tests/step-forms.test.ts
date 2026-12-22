@@ -13,6 +13,7 @@ import {
 	validateSpec,
 } from "../src";
 import { everyStepOf } from "../src/nested-steps";
+import { PACKAGE_ERRORS } from "../src/try";
 import { makeProject, removeProject, run } from "./project";
 
 /** Entries with a status and versions, over `steps`. */
@@ -743,5 +744,240 @@ describe("computed values in afora.json", () => {
 				done,
 			]),
 		).toEqual(["read_then_write_without_transaction"]);
+	});
+});
+
+describe("try in afora.json", () => {
+	const attempt = {
+		try: [
+			{ find: "entries.findById", args: ["$input.id"], as: "entry" },
+			{ ensure: "exists", value: "$entry", error: "NotAllowed" },
+			{ change: "$entry", key: "status", value: "published" },
+			{ update: "entries", value: "$entry", as: "saved" },
+		],
+		catch: [
+			{
+				on: ["RepositoryConcurrencyConflict", "TypeError"],
+				when: { exists: "$input.title" },
+				as: "error",
+				steps: [
+					{
+						build: "Entry",
+						values: {
+							title: "$error.name",
+							status: "draft",
+							ownerId: "$context.userId",
+						},
+						as: "saved",
+					},
+				],
+			},
+			{
+				on: ["NotAllowed"],
+				steps: [
+					{
+						build: "Entry",
+						values: { title: "none", status: "draft", ownerId: "u1" },
+						as: "none",
+					},
+					{ return: { entry: "$none" } },
+				],
+			},
+		],
+	};
+	const answer = { return: { entry: "$saved" } };
+	const inCommand = (steps: readonly unknown[], transaction: boolean) => {
+		const spec = structuredClone(cms(steps)) as unknown as {
+			commands: { Cms: { transaction?: boolean } };
+		};
+		if (transaction) spec.commands.Cms.transaction = true;
+		return spec as unknown as Spec;
+	};
+
+	test("it is generated, type-checked, run and extracted back (#607)", async () => {
+		const { create, publish, domain } = await build([attempt, answer]);
+		const { id } = await create({});
+		expect((await publish({ id })).entry.status).toBe("published");
+		expect((await publish({ id: "nope" })).entry.title).toBe("none");
+		const failing = (input: object) =>
+			domain.App.useCases.Publish.run(input, {
+				context: { userId: "u1" },
+				dependencies: {
+					entries: {
+						update: async () => {
+							throw new TypeError("x");
+						},
+					},
+				},
+			}).catch((error: Error) => error);
+		expect((await failing({ id, title: "t" })).entry.title).toBe("TypeError");
+		expect((await failing({ id })).message).toBe("x");
+	}, 120_000);
+
+	test("what is wrong in it is reported where it is (#607)", () => {
+		const read = { find: "entries.count", as: "total" };
+		const nope = { find: "entries.nope" };
+		const over = (step: object) => issues([...found, step, done]);
+		expect(over({ try: [read] })).toEqual(["invalid_step@2"]);
+		expect(over({ try: [], catch: [{ steps: [] }] })).toEqual([
+			"invalid_step@2/try",
+		]);
+		for (const wrong of [[], { NotAllowed: "NotAllowed" }]) {
+			expect(over({ try: [read], catch: wrong })).toEqual([
+				"invalid_step@2/catch",
+			]);
+		}
+		expect(
+			over({
+				try: [nope],
+				catch: [
+					1,
+					{ steps: [] },
+					{ on: [], steps: [] },
+					{ on: ["InvalidUseCaseStep"], steps: [] },
+					{ when: { exists: "$total" }, steps: [nope] },
+					{ on: ["NotAllowed"], as: "input", steps: [] },
+					{ on: ["NotAllowed"], step: [], steps: [] },
+					{ as: "error" },
+				],
+			}),
+		).toEqual([
+			"invalid_step@2/catch/0",
+			"invalid_step@2/catch/1",
+			"invalid_step@2/catch/2/on",
+			"invalid_step@2/catch/3/on/0",
+			"unknown_action@2/catch/4/steps/0/find",
+			"unbound_reference@2/catch/4/when/exists",
+			"invalid_step_name@2/catch/5/as",
+			"invalid_step@2/catch/6/step",
+			"invalid_step@2/catch/7/steps",
+			"unknown_action@2/try/0/find",
+		]);
+		expect(
+			Value.Check(specSchema, cms([{ try: [read], catch: [] }, done])),
+		).toBe(false);
+	});
+
+	test("a name is in scope after it when every way through binds it (#607)", () => {
+		const read = (as: string) => ({ find: "entries.count", as });
+		const over = (handler: object, name = "a") =>
+			issues([
+				...found,
+				{ try: [read("a")], catch: [handler] },
+				{ when: { exists: `$${name}` }, ...done },
+				done,
+			]);
+		expect(over({ as: "error", steps: [read("a")] })).toEqual([]);
+		expect(over({ steps: [done] })).toEqual([]);
+		expect(over({ steps: [] })).toEqual(["unbound_reference@3/when/exists"]);
+		expect(over({ as: "error", steps: [read("a")] }, "error")).toEqual([
+			"unbound_reference@3/when/exists",
+		]);
+		expect(
+			issues([...found, { try: [done], catch: [{ steps: [done] }] }]),
+		).toEqual([]);
+		expect(
+			issues([...found, { try: [done], catch: [{ steps: [done] }] }, done]),
+		).toEqual(["misplaced_return@2"]);
+	});
+
+	test("an exception name nothing has is a warning, with what was meant (#607)", () => {
+		const named = (on: readonly string[]) =>
+			specWarnings(
+				cms([
+					...found,
+					{ try: [{ find: "entries.count" }], catch: [{ on, steps: [] }] },
+					done,
+				]),
+			);
+		expect(
+			named([
+				"NotAllowed",
+				"RepositoryUniqueViolation",
+				"UnexpectedError",
+				"TypeError",
+				"InvalidUseCaseInput",
+				"PaymentDeclined",
+			]),
+		).toEqual([]);
+		expect(named(["TypeError", "NotAlowed"])).toMatchObject([
+			{
+				code: "unknown_handled_exception",
+				path: [
+					"useCases",
+					"Publish",
+					"implementation",
+					"steps",
+					2,
+					"catch",
+					0,
+					"on",
+					1,
+				],
+				suggestion: "NotAllowed",
+			},
+		]);
+	});
+
+	test("the exceptions of the packages are known (#607)", async () => {
+		const names = await Promise.all(
+			["dynamodb", "mail", "payments", "storage"].map(async (name) =>
+				[
+					...(
+						await Bun.file(
+							join(import.meta.dir, `../../${name}/src/exceptions.ts`),
+						).text()
+					).matchAll(/export const (\w+) = exceptionOf\(/g),
+				].map((match) => match[1] as string),
+			),
+		);
+		expect([...PACKAGE_ERRORS]).toEqual(names.flat().sort());
+	});
+
+	test("a check in it, before a write after a failure, asks for a transaction (#607)", () => {
+		const check = {
+			ensure: "equals",
+			value: "$entry.status",
+			other: "draft",
+			error: "NotAllowed",
+		};
+		const write = { update: "entries", value: "$entry" };
+		expect(
+			warnings([...found, { try: [check], catch: [{ steps: [write] }] }, done]),
+		).toEqual(["read_then_write_without_transaction"]);
+		expect(
+			warnings([...found, { try: [write], catch: [{ steps: [check] }] }, done]),
+		).toEqual([]);
+	});
+
+	test("in a transaction it may come after a write, and a retry in it may not (#607)", () => {
+		const { try: tried } = attempt;
+		const count = {
+			find: "entries.count",
+			retry: { times: 1, when: ["TypeError"] },
+		};
+		const write = { update: "entries", value: "$entry" };
+		const after = (...steps: readonly unknown[]) =>
+			validateSpec(inCommand([...found, ...steps, done], true)).map(
+				({ code, path }) => `${code}@${path.slice(4).join("/")}`,
+			);
+		expect(
+			after(write, { try: tried.slice(1), catch: [{ steps: [] }] }),
+		).toEqual([]);
+		expect(after(write, { try: [count], catch: [{ steps: [] }] })).toEqual([
+			"retry_after_write@3/try/0/retry",
+		]);
+		// What the list wrote is undone before the steps of a catch.
+		expect(after({ try: [write], catch: [{ steps: [count] }] })).toEqual([]);
+		expect(after({ try: [write], catch: [{ steps: [] }] }, count)).toEqual([
+			"retry_after_write@3/retry",
+		]);
+	});
+
+	test("the graph of the spec has what its lists use (#607)", () => {
+		const graph = JSON.stringify([
+			...specGraphOf(cms([attempt, answer])).values(),
+		]);
+		expect(graph).toContain("repositoryActions.update");
 	});
 });
