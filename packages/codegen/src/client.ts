@@ -27,6 +27,7 @@ import type {
 	SpecIssue,
 } from "./spec/types";
 import { issuesOfComplete } from "./validate";
+import { maskTypeOf } from "./views";
 
 /** What `generateClient` takes besides the spec: the catalogs it is validated with, and where it writes. */
 export interface GenerateClientOptions extends CodegenOptions {
@@ -510,18 +511,10 @@ class ClientWriter {
 				continue;
 			}
 			// The mask: text, or any value for an object or a list.
-			const kind =
-				field.kind === "type" ? this.scope.decls.get(field.type)?.kind : "";
-			const scalar =
-				!field.list &&
-				field.kind !== "inline" &&
-				field.kind !== "variant" &&
-				!(field.kind === "money" && typeof field.currency !== "string") &&
-				(kind === undefined || kind === "" || kind === "property");
 			used.ctx = true;
 			props.push([
 				key,
-				`ctx.${field.optional ? "optional." : ""}${scalar ? "string" : "json"}`,
+				`ctx.${field.optional ? "optional." : ""}${maskTypeOf(field, this.scope)}`,
 			]);
 		}
 		return this.blueprintOf(props, used.ctx);

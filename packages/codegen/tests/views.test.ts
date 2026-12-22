@@ -340,6 +340,183 @@ describe("views in afora.json", () => {
 		expect(titel).toMatchObject({ suggestion: "title" });
 	});
 
+	test("the order the views are declared in says nothing (#354)", () => {
+		const blueprints = {
+			Shelf: { fields: { items: "Inner[]", one: "Inner" } },
+		};
+		const Inner = {
+			of: "Author",
+			fields: { name: "$.name", mail: "$.email", id: "$.id" },
+		};
+		const Outer = {
+			of: "Shelf",
+			fields: { first: "$.items.0.name", mail: "$.one.mail", id: "$.one.id" },
+		};
+		const Last = { of: "Outer", fields: { first: "$.first", mail: "$.mail" } };
+		const contractsOf = (views: Record<string, unknown>) => {
+			const base = spec() as unknown as Record<string, object>;
+			const input = {
+				...base,
+				blueprints: { ...base.blueprints, ...blueprints },
+				views: { ...base.views, ...views },
+				useCases: {
+					Show: {
+						input: { fields: {} },
+						response: "Last",
+						route: { method: "get", path: "/last" },
+						implementation: { import: "../show.ts#Show" },
+					},
+					Whole: {
+						input: { fields: {} },
+						response: "Outer",
+						route: { method: "get", path: "/whole" },
+						implementation: { import: "../show.ts#Whole" },
+					},
+				},
+				commands: {},
+			} as unknown as Spec;
+			expect(validateSpec(input)).toEqual([]);
+			const { files, issues } = generateClient(input);
+			expect(issues).toEqual([]);
+			return files.find(({ path }) => path.endsWith("contracts.ts"))?.contents;
+		};
+		const before = contractsOf({ Inner, Outer, Last });
+		expect(before).toContain("first: ctx.optional.string");
+		expect(before).toContain("mail: ctx.string");
+		expect(before).not.toMatch(
+			/(Last|Outer) = blueprintOf\(\(\) => \(\{\}\)\)/,
+		);
+		expect(contractsOf({ Last, Outer, Inner })).toBe(before);
+	});
+
+	test("a sensitive json is any value on the client, as it is sent (#354)", async () => {
+		const base = spec() as unknown as Record<string, object>;
+		const input = {
+			...base,
+			entities: {
+				...base.entities,
+				Client: {
+					fields: { meta: "json", pin: "integer" },
+					sensitive: ["meta", "pin"],
+				},
+			},
+			views: {
+				...base.views,
+				ClientView: {
+					of: "Client",
+					fields: {
+						meta: "$.meta",
+						inside: "$.meta.a",
+						pin: "$.pin",
+						all: "$",
+					},
+				},
+			},
+			repositories: {
+				...base.repositories,
+				Clients: { entity: "Client", actions: ["create", "findMany"] },
+			},
+			useCases: {
+				...base.useCases,
+				ListClients: {
+					input: { fields: {} },
+					response: { type: "ClientView", list: true },
+					route: { method: "get", path: "/clients" },
+					dependencies: { clients: "Clients" },
+					implementation: {
+						steps: [
+							{ find: "clients.findMany", as: "clients" },
+							{ return: { view: "ClientView", of: "$clients" } },
+						],
+					},
+				},
+				RawClients: {
+					input: { fields: {} },
+					response: { type: "Client", list: true },
+					route: { method: "get", path: "/raw" },
+					dependencies: { clients: "Clients" },
+					implementation: {
+						steps: [
+							{ find: "clients.findMany", as: "clients" },
+							{ return: "$clients" },
+						],
+					},
+				},
+			},
+			commands: {
+				Blog: { useCases: { clients: "ListClients", raw: "RawClients" } },
+			},
+		} as unknown as Spec;
+		expect(validateSpec(input)).toEqual([]);
+		const { files } = generateClient(input);
+		const dir = await makeProject([...generate(input), ...files], SOURCES);
+		projects.push(dir);
+		const { App } = await import(join(dir, "src/domain/index.ts"));
+		const contracts = await import(join(dir, "src/client/contracts.ts"));
+		await App.repositories.Clients.create({ meta: { a: ["s3cret"] }, pin: 7 });
+		for (const [name, contract] of [
+			["clients", contracts.ClientView],
+			["raw", contracts.Client],
+		]) {
+			const [sent] = JSON.parse(
+				JSON.stringify(await App.commands.Blog.run(name, {})),
+			);
+			expect(JSON.stringify(sent)).not.toContain("s3cret");
+			expect(sent.meta).toEqual({ a: ["********"] });
+			expect(contract.safeParse(sent).issues).toBeUndefined();
+		}
+	});
+
+	test("checks what viewOf does of an expiry, a masked key of a view and a prototype key (#354)", () => {
+		const issuesOf = (views: Record<string, unknown>) => {
+			const base = spec(views) as unknown as Record<string, object>;
+			return validateSpec({
+				...base,
+				entities: {
+					...base.entities,
+					Invite: {
+						fields: { note: "string" },
+						expires: { after: { days: 4 } },
+					},
+				},
+			} as unknown as Spec).map(({ code, path }) => [code, path.join(".")]);
+		};
+		expect(
+			issuesOf({ V: { of: "Invite", fields: { until: "$.expiresAt" } } }),
+		).toEqual([]);
+		expect(
+			issuesOf({ V: { of: "Author", fields: { until: "$.expiresAt" } } }),
+		).toEqual([["unknown_path", "views.V.fields.until"]]);
+		const masked = (path: string) => ({
+			P: {
+				of: "Inner",
+				fields: {
+					x: {
+						...LABEL,
+						args: [path],
+						params: { fields: { slug: "json" } },
+					},
+				},
+			},
+			Inner: {
+				of: "Entry",
+				fields: { mail: "$.author.email", author: "$.author", slug: "$.slug" },
+			},
+		});
+		for (const path of ["$.mail", "$.author.email", "$.author", "$"]) {
+			expect(issuesOf(masked(path))).toEqual([
+				["invalid_view", "views.P.fields.x.args.0"],
+			]);
+		}
+		expect(issuesOf(masked("$.slug"))).toEqual([]);
+		for (const key of ["__proto__", "constructor", "prototype"]) {
+			const fields = JSON.parse(`{ "${key}": "$.slug" }`);
+			expect(issuesOf({ V: { of: "Entry", fields } })).toEqual([
+				["reserved_key", `views.V.fields.${key}`],
+			]);
+		}
+	});
+
 	test("two views that hold each other are a cycle (#354)", () => {
 		const issues = validateSpec(
 			spec({

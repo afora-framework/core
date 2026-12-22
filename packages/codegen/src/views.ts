@@ -7,6 +7,7 @@ import {
 	stdProperty,
 } from "./catalog";
 import { fieldsOfDecl, flagOf, rootOf, typesIn } from "./graph";
+import { PROTOTYPE_KEYS } from "./json-patch";
 import { type Field, parseField, parseFields } from "./model";
 import { canonicalField } from "./normalize";
 import { type Decl, issue, type Scope } from "./scope";
@@ -94,7 +95,11 @@ function instanceFieldsOf(decl: Decl): Fields {
 	const { spec } = decl;
 	const fields: Record<string, Field> = {};
 	if (decl.kind === "entity") {
-		for (const key of identityKeysOf(spec)) {
+		const expires = isObject(spec.expires) && spec.expires.after !== undefined;
+		for (const key of [
+			...identityKeysOf(spec),
+			...(expires ? ["expiresAt"] : []),
+		]) {
 			const type =
 				key === "id"
 					? spec.id === "serial"
@@ -150,11 +155,15 @@ function insideOf(
 		return { fields: instanceFieldsOf(decl), sensitive: sensitiveKeysOf(decl) };
 	}
 	return decl?.kind === "blueprint"
-		? { fields: fieldsOfDecl(decl) ?? {}, sensitive: new Set() }
+		? {
+				fields: decl.viewFields ?? fieldsOfDecl(decl) ?? {},
+				sensitive: new Set(),
+			}
 		: undefined;
 }
 
 const isSensitive = (field: Field, scope: Decls): boolean =>
+	(field.kind === "type" && field.masked === true) ||
 	flagOf(field, "sensitive", scope as Scope);
 
 /** Whether a value of `field`, one property, may hold keys of its own. */
@@ -271,21 +280,30 @@ function placeOf(
 
 // ------------------------------------------------------------- the blueprint
 
-/** The mask of `field`: text for a property, any value for the rest, as `toJSON` gives it. */
-function maskOf(field: Field, scope: Decls): Field {
+/** The type of the mask of `field`, as `toJSON` gives it: text for a property that holds one scalar, any value for the rest. */
+export function maskTypeOf(field: Field, scope: Decls): "string" | "json" {
 	const kind = declOfField(field, scope)?.kind;
 	const isText =
 		!field.list &&
 		field.kind !== "inline" &&
 		field.kind !== "variant" &&
-		(kind === undefined || kind === "property");
-	return typeField(isText ? "string" : "json", field.optional);
+		(kind === undefined || kind === "property") &&
+		!holdsAnything(field, scope);
+	return isText ? "string" : "json";
 }
+
+const maskOf = (field: Field, scope: Decls): Field =>
+	({
+		...typeField(maskTypeOf(field, scope), field.optional),
+		masked: true,
+	}) as Field;
 
 /** `field` as `toJSON` gives it: a record by its fields, what is sensitive masked. */
 function jsonOf(field: Field, scope: Decls, seen: readonly string[]): Field {
+	if (field.kind === "type" && field.masked === true) return field;
 	if (isSensitive(field, scope)) {
-		return { ...field, kind: "type", type: "string", with: undefined } as Field;
+		const { list, ...item } = field;
+		return { ...maskOf(item as Field, scope), ...(list ? { list } : {}) };
 	}
 	const modifiers = {
 		optional: field.optional,
@@ -381,7 +399,9 @@ export function viewFieldsOf(view: Json, scope: Decls): Fields {
 	const fields: Record<string, Field> = {};
 	for (const [key, given] of Object.entries(partsOf(view).fields)) {
 		const field = fieldOfView(given, source, scope);
-		if (field && NAME.test(key)) fields[key] = field;
+		if (field && NAME.test(key) && !PROTOTYPE_KEYS.has(key)) {
+			fields[key] = field;
+		}
 	}
 	return fields;
 }
@@ -391,15 +411,35 @@ export function viewFieldsOf(view: Json, scope: Decls): Fields {
  * those of what it gives, read from its source, and `view` is what the spec
  * says.
  */
-export function withViewFields(decl: Decl, scope: Decls): Decl {
+function withViewFields(decl: Decl, scope: Decls): Decl {
 	const view = decl.spec;
+	const viewFields = viewFieldsOf(view, scope);
 	const fields = Object.fromEntries(
-		Object.entries(viewFieldsOf(view, scope)).map(([key, field]) => [
+		Object.entries(viewFields).map(([key, field]) => [
 			key,
 			canonicalField(field),
 		]),
 	);
-	return { ...decl, view, spec: { fields } };
+	return { ...decl, view, viewFields, spec: { fields } };
+}
+
+/**
+ * Makes each view of `decls` the blueprint it is, after every declaration it
+ * is read from: the order they are declared in says nothing. One in a cycle,
+ * which the validator reports, is left without the fields that need itself.
+ */
+export function resolveViews(decls: Map<string, Decl>): void {
+	const visited = new Set<string>();
+	const visit = (name: string): void => {
+		const decl = decls.get(name);
+		if (decl === undefined || visited.has(name)) return;
+		visited.add(name);
+		for (const used of typesOfDecl(decl)) visit(used);
+		if (decl.view !== undefined) {
+			decls.set(name, withViewFields(decl, { decls }));
+		}
+	};
+	for (const name of [...decls.keys()]) visit(name);
 }
 
 // ----------------------------------------------------------------- the check
@@ -460,6 +500,7 @@ export function checkView(
 ): void {
 	const view = decl.view as Json;
 	const at = ["views", decl.name];
+	const told = issues.length;
 	const fail = (
 		path: Path,
 		code: string,
@@ -479,6 +520,12 @@ export function checkView(
 			);
 		}
 	};
+	const reserved = (key: string, path: Path): void =>
+		fail(
+			path,
+			"reserved_key",
+			`"${key}" is a key of the prototype of every object, which @afora/core refuses as a key of a blueprint; rename it.`,
+		);
 	only(view, ["of", "include", "fields"], []);
 
 	const names = (kinds: readonly string[]) =>
@@ -515,6 +562,10 @@ export function checkView(
 		}
 		for (const [name, child] of Object.entries(view.include)) {
 			const path = ["include", name];
+			if (PROTOTYPE_KEYS.has(name)) {
+				reserved(name, path);
+				continue;
+			}
 			if (name === "entity" || !NAME.test(name)) {
 				fail(
 					path,
@@ -567,6 +618,10 @@ export function checkView(
 
 	for (const [key, given] of Object.entries(view.fields)) {
 		const path = ["fields", key];
+		if (PROTOTYPE_KEYS.has(key)) {
+			reserved(key, path);
+			continue;
+		}
 		if (!NAME.test(key)) {
 			fail(path, "invalid_name", `"${key}" is not a valid key of a view.`);
 			continue;
@@ -707,6 +762,16 @@ export function checkView(
 				`params declares ${count} parameter(s), args gives ${args.length}.`,
 			);
 		}
+	}
+	if (issues.length > told) return;
+	// Nothing was found wrong, so the blueprint of the view has every field.
+	for (const key of Object.keys(view.fields)) {
+		if (Object.hasOwn(decl.viewFields ?? {}, key)) continue;
+		fail(
+			["fields", key],
+			"invalid_view",
+			`What "${key}" gives cannot be told from its source.`,
+		);
 	}
 }
 
