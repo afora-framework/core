@@ -269,6 +269,9 @@ function stepLines(
 					);
 				}
 			}
+			for (const [path, leaf] of caller(step.include)) {
+				tell(`owner: ${name} ${step.find} includes ${path} = ${text(leaf)}`);
+			}
 			if (step.change !== undefined && readsCaller(step.value)) {
 				tell(
 					`owner: ${name} sets ${text(step.change)}.${step.key} = ${text(step.value)}`,

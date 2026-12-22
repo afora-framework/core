@@ -291,7 +291,8 @@ const SAMPLE_BUDGET = {
 		// Raised from 1_570 with the expression an `ensure` takes (#358).
 		// Raised from 1_800 with catch and retry (#361).
 		// Raised from 1_930 with `limits` (#276).
-		'afora_schema {"kind":"useCase"}': 1_975,
+		// Raised from 1_975 with `include` (#355).
+		'afora_schema {"kind":"useCase"}': 2_010,
 		'afora_docs {"search":"owner"}': 685,
 	} as Record<string, number>,
 	/** The lean call, then what afora_catalog answers with no arguments. */

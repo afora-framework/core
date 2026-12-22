@@ -22,8 +22,14 @@
 - **`now` is a reserved name in steps.** A step that binds it, with `as: "now"` or `item: "now"`, is refused when the use case is declared and by `validateSpec`, with `invalid_step_name`: `$now` is the time of the call. Bind another name (#609).
 - **`{ expr: { ... } }` is a computed value in steps.** An object whose only key is `expr`, and which holds an object there, was a mapping. Data of that shape goes in `{ literal: ... }`. With other keys, or when `expr` holds a reference, a list or a `literal`, it is still a mapping (#609).
 
+### Repositories
+
+- A read takes `include`, which loads with each entity the children of a repository whose `parents` name the one read, or their number: `Projects.findById(id, { include: { languages: { repository: Languages, limit: 20 }, versions: { repository: Versions, count: true } } })` gives `{ entity, languages, versions }`. Each include is one query, whatever the number of parents, and `limit` is per parent. Experimental. See [Include](docs/repositories.md#include) (#355).
+- `ProviderQuery` has `group`, and `ProviderCapabilities` has `groups`: a provider that sets it reads the children of many parents in one query. The in-memory provider and `@afora/drizzle` do. `providerContract` has the cases (#355).
+
 ### Steps
 
+- A `find` step takes `include`, by repository dependency: `{ find: "projects.findById", args: ["$input.id"], include: { languages: { limit: 20 }, versions: { count: true } }, as: "project" }`, then `$project.entity.name` and `$project.languages`. Experimental. See [Children with a find](docs/use-cases.md#children-with-a-find) (#355).
 - `$now` is the time of the call: one ISO text in UTC for all its steps, those of an `each` included, from the clock of the application or of `withRuntime`. Experimental. See [Computed values](docs/use-cases.md#computed-values) (#609).
 - A value of a step takes an expression inside `expr`: `{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } }`. `strictSteps` types what it gives. Experimental (#609).
 - The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).

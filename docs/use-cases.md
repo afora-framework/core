@@ -643,7 +643,7 @@ class HashOnly extends useCaseOf({
 
 | Step                                                   | Does                                                                                                                                                                               | Result (`as`) |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `{ find: "<repo>.<action>", args?, as? }`              | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count` (not `forEachPage`)                                                               | its result    |
+| `{ find: "<repo>.<action>", args?, include?, as? }`    | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count` (not `forEachPage`); `include` loads [children](#children-with-a-find) with what it finds (experimental) | its result    |
 | `{ ensure, value, other?, error, details? }`           | `ensure` is `exists`, `absent`, `true`, `false`, `equals`, `notEquals` (structural equality as in queries), `lessThan`, `atMost`, `atLeast` or `greaterThan` (order; see below), or `holds` (a [scope of the caller](#a-scope-of-the-caller)); the six comparisons require `other`, the rest refuse it; on failure throws `new error({ source, details })` | none          |
 | `{ ensure: <expression>, error, details? }`            | throws the same way unless the [expression](#expressions) is `true` (experimental)                                                                                                 | none          |
 | `{ build: Class, values, as }`                         | `new Class(values)`, a record or entity                                                                                                                                            | the instance  |
@@ -673,6 +673,29 @@ The check alone does not stop two concurrent calls from reading the same count; 
 **The delivery.** In a use case run by a [job](jobs.md), `$delivery.id` and `$delivery.attempt` are those of the delivery. They are `undefined` when the use case was called in another way, so ensure one `exists` before a step that requires it. An earlier step that binds `as: "delivery"` takes the name.
 
 `useCaseOf` validates the steps at declaration and throws `InvalidUseCaseStep` (`UseCase` layer, `details: { index, reason, code, pointer? }`) for an unknown or malformed step, a bad or repeated `as`, a reference to an unbound name, a `$context` without a declared context, a path of `$input` or `$context` the blueprint lacks at any depth (`$input.address.zipp`, `$input.tags.first`, `$input.name.length` below a string; a list has its indices and its `length`, a number, as in `$input.tags.length`; below a key of a record that its blueprint lacks but its class has, such as a getter, the path is not followed), an unknown repository, action, use case or environment, a `find` of a write action, a `build` that is not a record class, an `ensure.error` or a class of a `catch` missing from `errors`, a `retry` out of its bounds, a `change.key` that is not a change key of the class `build` made, and a missing, repeated or misplaced `return`. For a step inside a list of `cases`, or a part of an expression, `pointer` says where it is from the step at `index`. A `change` or `invoke` on something that is not a record, or on a member it lacks, throws `InvalidUseCaseStep` with the `index` while the steps run. In an application, the classes of `build`, `ensure.error` and `catch` must be registered (`UnregisteredApplicationReference`); `describe()` gives `implementation: { kind: "steps", steps }` with them by name (`"User"`, `"UserAlreadyExists"`, or `{ core: "RepositoryUniqueViolation" }` for an exported exception) and `run.fn` as `{ kind: "opaque" }` (its `params` by their fields, as the `input` of a use case). A subclass that overrides `execute` is hand-written, so it is `{ kind: "opaque" }`.
+
+#### Children with a find
+
+Experimental. `include` loads the children of each entity a `find` gives, or their number, with one query for each include:
+
+<!-- docs:code skip: two steps of a steps array, shown alone -->
+```ts
+{
+	find: "projects.findById",
+	args: ["$input.id"],
+	include: {
+		languages: { orderBy: [{ key: "code" }], limit: 20 },
+		versions: { count: true },
+	},
+	as: "project",
+},
+{ return: { name: "$project.entity.name", languages: "$project.languages", versions: "$project.versions" } },
+```
+
+- Each key is a repository in `dependencies` whose `parents` name the repository read, so `describe()` and the graph show what the use case reads. An include that is not one, or a relation no `parents` declares, is an `InvalidUseCaseStep` (`invalid_include`) when the use case is declared.
+- `as` is `{ entity, languages, versions }`, or a list of those for a read that gives a list (in `items` for `findPage` and `findCursor`). With `strictSteps`, TypeScript knows both.
+- The options are `where`, `orderBy`, `limit` (per entity), `count` and `by`, whose values take references. What each does, and what the provider needs, is in [Include](repositories.md#include).
+- A repository is included once in a step: for its children and their number, use two steps.
 
 #### A scope of the caller
 

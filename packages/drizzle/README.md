@@ -101,6 +101,8 @@ await users.findPage({
 
 `findCursor` works too: the provider reads by cursor (`capabilities.keyset`), turning the position into a keyset condition (`WHERE (name, id) > (...)`, written out with the null order and collation of `orderBy`) instead of an `OFFSET`, so a deep page costs the same as the first when the order keys are indexed.
 
+A read with [`include`](../../docs/repositories.md#include) works too (`capabilities.groups`): the children of all the parents are one `SELECT`, with `ROW_NUMBER() OVER (PARTITION BY <parent> ORDER BY ...)` when it has a `limit`, and `GROUP BY` for a `count`. An index on the key of the parent serves both.
+
 `tables` maps a repository to its Drizzle table: by the name of the repository (`UserRepository`) and, failing that, by the name of the entity (`User`). Without more, both come from the name of the entity class, which a bundler that minifies (without `keepNames`) changes, so the table is no longer found. Declare the name to make it independent of the class: `class User extends entityOf(blueprint, { name: "User" }) {}` (`@afora/core` 0.0.6 or later; `@afora/codegen` generates it). Create the schema with `drizzle-kit`, your own migrations, or [`createTables`](#the-first-run-of-a-project). The provider never changes it unless you opt in to `migrations` (see [Schema evolution](#schema-evolution)).
 
 ## Mapping rules

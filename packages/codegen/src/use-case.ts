@@ -12,6 +12,7 @@ import { checkExpression } from "./expression";
 import { checkRefreshToken } from "./generic-token";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { checkIdempotent } from "./idempotency";
+import { checkInclude } from "./include";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import { checkLimits, contextsOf } from "./limits";
 import type { Field } from "./model";
@@ -34,7 +35,7 @@ type Path = readonly (string | number)[];
 
 /** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING_STEPS` `catch` and `retry`. */
 const STEP_SHAPES = {
-	find: { required: ["find"], optional: ["args", "as"] },
+	find: { required: ["find"], optional: ["args", "include", "as"] },
 	ensure: {
 		required: ["ensure", "value", "error"],
 		optional: ["other", "details"],
@@ -1953,6 +1954,15 @@ function checkList(
 					fail("unknown_action", `"${action}" is not a read action.`, "find");
 				} else repository(repo, action, "find");
 				checkArgs(step.args);
+				if (step.include !== undefined) {
+					checkInclude(step, {
+						dependencies: ctx.dependencies,
+						scope,
+						keysOf: entityKeysOf,
+						fail,
+					});
+					checkValue(step.include, "include");
+				}
 				const queryOptions =
 					parts.length === 2 && action
 						? QUERY_ACTION_OPTIONS[action]
