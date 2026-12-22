@@ -6,6 +6,7 @@
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - The generated `application.ts` refuses a use case class, named by `implementation.import`, that declares another `route`, `access`, `input`, `response`, `context` or `errors` than the spec. The code of a spec without one does not change (#603).
+- `views`, experimental: validated (`unknown_path`, `unknown_view`, `invalid_view`, each at its place in the view), generated as `viewOf` in `views.ts`, extracted back, and the type of the response in the client and the validators. A `return` makes one with `{ "view", "of" }` (#354).
 - A `find` step takes `include`, experimental: validated (`invalid_include`), generated and extracted back, and the actions of the repositories it names are derived (#355).
 - Steps take `$now`, `{ "expr": <expression> }` as a value and the operator `concat`, experimental: validated, generated and extracted back, each issue at its place in the value (#609). `now` is a reserved name: a spec that binds it is `invalid_step_name`.
 - The option `attempts` of `login` and `emailLinkStart`, experimental, is validated (`invalid_generic_option`), generated and extracted back (#272).

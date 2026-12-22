@@ -395,7 +395,7 @@ function madeField(
 		const path = pathOf(given);
 		return {
 			field: optional(
-				masked ? maskedFieldOf(field) : jsonFieldOf(field, true),
+				masked ? maskedFieldOf(field) : jsonFieldOf(field, sensitiveKeysOf),
 				lacks,
 			),
 			value: (json) => {
@@ -498,7 +498,7 @@ function madeField(
 		});
 	};
 	return {
-		field: jsonFieldOf(field, true),
+		field: jsonFieldOf(field, sensitiveKeysOf),
 		value: (json) => {
 			let values = reads.map((read) => read(json));
 			if (params && keys) {

@@ -15,7 +15,6 @@ import { isProperty } from "../property/is-property";
 import { propertyOf } from "../property/property";
 import type { AnyPropertyConstructor } from "../property/types/property-collection.type";
 import { InvalidRecordJson } from "./exceptions";
-import { sensitiveKeysOf } from "./mask";
 import type { RecordJsonBlueprint } from "./types/json-blueprint.interface";
 
 /**
@@ -36,8 +35,8 @@ const MaskedValue = propertyOf({
 
 /** The blueprints already made, so that one class always gives the same. */
 const made = new WeakMap<AnyRecordClass, AnyBlueprint>();
-/** Those `jsonFieldOf` makes with `byBlueprint`. */
-const madeByBlueprint = new WeakMap<AnyRecordClass, AnyBlueprint>();
+/** Those `jsonFieldOf` makes with `masked`. */
+const madeMasked = new WeakMap<AnyRecordClass, AnyBlueprint>();
 
 /**
  * The blueprint of what `toJSON` of a record of `Record` gives, an entity's
@@ -76,6 +75,9 @@ export function recordJsonOf<Record extends AnyRecordClass>(
 	return jsonBlueprintOf(Record) as unknown as RecordJsonBlueprint<Record>;
 }
 
+/** The keys of a blueprint that are masked wherever it is, given by who asks: no client needs them. */
+type SensitiveKeys = (blueprint: object) => readonly string[];
+
 /** The keys `Record` declares `sensitive`. */
 export function sensitiveKeysOfRecord(
 	Record: AnyRecordClass,
@@ -88,14 +90,14 @@ export function sensitiveKeysOfRecord(
 
 function jsonBlueprintOf(
 	Record: AnyRecordClass,
-	byBlueprint = false,
+	masked?: SensitiveKeys,
 ): AnyBlueprint {
-	const cache = byBlueprint ? madeByBlueprint : made;
+	const cache = masked ? madeMasked : made;
 	const known = cache.get(Record);
 	if (known) return known;
 	const sensitive = [
 		...sensitiveKeysOfRecord(Record),
-		...(byBlueprint ? sensitiveKeysOf(Record.blueprint) : []),
+		...(masked?.(Record.blueprint) ?? []),
 	];
 	const properties: IBlueprintCollection = {};
 	for (const [key, field] of Object.entries(
@@ -103,7 +105,7 @@ function jsonBlueprintOf(
 	)) {
 		properties[key] = sensitive.includes(key)
 			? maskedFieldOf(field)
-			: jsonFieldOf(field, byBlueprint);
+			: jsonFieldOf(field, masked);
 	}
 	const blueprint = blueprintFromProperties(
 		Record.blueprint.plugins,
@@ -115,16 +117,16 @@ function jsonBlueprintOf(
 
 /**
  * The field that describes what `toJSON` gives for `field`. With
- * `byBlueprint`, what `maskValueOf` gives for it: the keys a record declares
+ * `masked` (`sensitiveKeysOf`), what `maskValueOf` gives for it: the keys a record declares
  * `sensitive` are masked in its blueprint wherever it is.
  */
 export function jsonFieldOf(
 	field: BlueprintField,
-	byBlueprint = false,
+	masked?: SensitiveKeys,
 ): BlueprintField {
 	const record = recordFieldOf(field);
 	if (record) {
-		const blueprint = jsonBlueprintOf(record.record, byBlueprint);
+		const blueprint = jsonBlueprintOf(record.record, masked);
 		return record.optional ? optionalOf(blueprint) : blueprint;
 	}
 	if (isProperty(field)) {
@@ -132,19 +134,19 @@ export function jsonFieldOf(
 	}
 	if (isBlueprint(field)) {
 		const properties: IBlueprintCollection = {};
-		const sensitive = byBlueprint ? sensitiveKeysOf(field) : [];
+		const sensitive = masked?.(field) ?? [];
 		for (const [key, item] of Object.entries(
 			field.properties as IBlueprintCollection,
 		)) {
 			properties[key] = sensitive.includes(key)
 				? maskedFieldOf(item)
-				: jsonFieldOf(item, byBlueprint);
+				: jsonFieldOf(item, masked);
 		}
 		const blueprint = blueprintFromProperties(field.plugins, properties);
 		return field.optional ? optionalOf(blueprint) : blueprint;
 	}
 	if (isBlueprintList(field)) {
-		const list = listOf(jsonFieldOf(field.item, byBlueprint), {
+		const list = listOf(jsonFieldOf(field.item, masked), {
 			minItems: field.minItems,
 			maxItems: field.maxItems,
 		});
@@ -155,7 +157,7 @@ export function jsonFieldOf(
 		for (const [tag, variant] of Object.entries(field.variants)) {
 			variants[tag] = jsonFieldOf(
 				variant as BlueprintField,
-				byBlueprint,
+				masked,
 			) as AnyBlueprint;
 		}
 		const variant = variantOf(field.key, variants);

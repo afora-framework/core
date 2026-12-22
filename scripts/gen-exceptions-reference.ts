@@ -108,6 +108,8 @@ const HANDLING: Record<string, string> = {
 	InvalidUrlOptions: DECLARATION,
 	InvalidOpenAPIModel: DECLARATION,
 	InvalidOutputStage: DECLARATION,
+	InvalidViewDeclaration: DECLARATION,
+	InvalidViewValue: `${BUG} Give \`present\`, or the \`return\` step, what the view was declared over; a function of a view answers at once.`,
 	InvalidWebhookSignature:
 		"An HTTP sink answers 401 (or what the output `statuses` give it) to a webhook request whose signature is missing, malformed, expired or wrong; the use case does not run. `details.reason` says which, and reaches the caller only in the `trace` of a `debug` problem.",
 	InvalidPropertyValue:

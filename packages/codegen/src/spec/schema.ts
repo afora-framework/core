@@ -976,6 +976,60 @@ const stepExpressionDefinition = Type.Object(
 	},
 );
 
+const ViewPath = Type.String({ pattern: "^\\$(\\.[A-Za-z0-9_]+)*$" });
+
+const View = Type.Object(
+	{
+		of: Type.String({
+			pattern: NAME,
+			description: "The entity, record or blueprint it is of.",
+		}),
+		include: Type.Optional(
+			Type.Record(
+				Type.String({ pattern: KEY }),
+				Type.Union([
+					Type.String({ pattern: NAME }),
+					Type.Object(
+						{ count: Type.Literal(true) },
+						{ additionalProperties: false },
+					),
+				]),
+				{
+					minProperties: 1,
+					description:
+						'For the result of a find with include: the entity of the children, or { "count": true }. Paths start at $.entity and $.<include>.',
+				},
+			),
+		),
+		fields: Type.Record(
+			Type.String({ pattern: KEY }),
+			Type.Union([
+				ViewPath,
+				Type.Object(
+					{ view: Type.String({ pattern: NAME }), of: ViewPath },
+					{ additionalProperties: false },
+				),
+				Type.Object(
+					{
+						run: Type.String(),
+						fn: ImportRef,
+						args: Type.Optional(Type.Array(Type.Unknown())),
+						params: Type.Optional(BlueprintRef),
+						returns: Type.Ref("#/$defs/Field"),
+					},
+					{ additionalProperties: false },
+				),
+			]),
+			{
+				minProperties: 1,
+				description:
+					'Each a path ("$.author.name"), { "view", "of" } for a view of a value or of each item of a list, or { "run", "fn", "returns" }, a function given paths.',
+			},
+		),
+	},
+	{ additionalProperties: false },
+);
+
 const StepExpression = Type.Ref("#/$defs/StepExpression");
 const StepWhen = Type.Optional(StepExpression);
 const StepRef = Type.Ref("#/$defs/Step");
@@ -1732,6 +1786,12 @@ export const specSchema = Type.Object(
 				"Entities (a record plus id, createdAt, updatedAt, deletedAt), by name.",
 			),
 		),
+		views: Type.Optional(
+			Names(
+				View,
+				'What a response shows of an entity, a record or a blueprint, by name. A view is a blueprint too: name it as a response or a field, and make it with { "return": { "view": "PostView", "of": "$posts" } }.',
+			),
+		),
 		environments: Type.Optional(
 			Names(
 				Type.Object({ fields: Fields }, { additionalProperties: false }),
@@ -1771,6 +1831,7 @@ export const declarationSchemas = {
 	blueprint: Type.Object({ fields: Fields }, { additionalProperties: false }),
 	record: RecordDeclaration,
 	entity: RecordDeclaration,
+	view: View,
 	environment: Type.Object({ fields: Fields }, { additionalProperties: false }),
 	repository: RepositoryDeclaration,
 	exception: Exception,

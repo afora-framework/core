@@ -20,15 +20,14 @@ import { type Field, parseField, parseFields } from "./model";
 import { everyStepOf } from "./nested-steps";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
-import {
-	COLLECTIONS,
-	type CodegenOptions,
-	type DeclKind,
-	KIND_OF,
-	type ResolvedSpec,
-	type Spec,
+import type {
+	CodegenOptions,
+	DeclKind,
+	ResolvedSpec,
+	Spec,
 } from "./spec/types";
 import { closestTo } from "./suggest";
+import { collectionOfDecl } from "./views";
 
 type Json = Readonly<Record<string, unknown>>;
 
@@ -438,12 +437,11 @@ function graphOfSpec(
 	};
 
 	for (const decl of scope.decls.values()) {
-		const collection = COLLECTIONS.find((key) => KIND_OF[key] === decl.kind);
 		add({
 			id: decl.name,
 			kind: decl.kind,
-			path: [collection as string, decl.name],
-			value: decl.spec,
+			path: [collectionOfDecl(decl), decl.name],
+			value: decl.view ?? decl.spec,
 			references: referencesOf(decl),
 			uses: usesOf(decl, scope),
 			...(decl.via === undefined ? {} : { inherited: decl.origin }),

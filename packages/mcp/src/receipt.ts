@@ -88,6 +88,7 @@ export interface WriteOutcome {
 const INHERITED = [
 	"properties",
 	"blueprints",
+	"views",
 	"entities",
 	"records",
 	"repositories",

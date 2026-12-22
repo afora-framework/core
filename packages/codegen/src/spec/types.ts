@@ -939,6 +939,34 @@ export interface RemoteSpec {
 	readonly description?: string;
 }
 
+/**
+ * A field of a view: a path of its source (`"$.author.name"`), another view
+ * of a value there or of each item of a list, or what a function gives.
+ */
+type ViewFieldSpec =
+	| string
+	| { readonly view: string; readonly of: string }
+	| {
+			/** The name of the function, unique in the view. */
+			readonly run: string;
+			readonly fn: ImportRef;
+			/** Paths of the source, or JSON values. */
+			readonly args?: readonly unknown[];
+			/** The blueprint of the arguments, one field each, in order. */
+			readonly params?: string | { readonly fields: FieldsSpec };
+			readonly returns: FieldSpec;
+	  };
+
+/** What a response shows of an entity, a record or a blueprint (`viewOf`). */
+export interface ViewSpec {
+	readonly of: string;
+	/** For a source that is what a read with `include` gives: the entity of the children, or `{ count: true }`, by name. */
+	readonly include?: Readonly<
+		Record<string, string | { readonly count: true }>
+	>;
+	readonly fields: Readonly<Record<string, ViewFieldSpec>>;
+}
+
 /** The afora.json document. */
 export interface Spec {
 	readonly $schema?: string;
@@ -984,6 +1012,8 @@ export interface Spec {
 	readonly blueprints?: Readonly<Record<string, BlueprintSpec>>;
 	readonly records?: Readonly<Record<string, RecordSpec>>;
 	readonly entities?: Readonly<Record<string, RecordSpec>>;
+	/** What a response shows of an entity, a record or a blueprint (`viewOf`), by name: a blueprint wherever one is named. */
+	readonly views?: Readonly<Record<string, ViewSpec>>;
 	readonly environments?: Readonly<Record<string, EnvironmentSpec>>;
 	readonly repositories?: Readonly<Record<string, RepositorySpec>>;
 	readonly exceptions?: Readonly<Record<string, ExceptionSpec>>;
@@ -1067,6 +1097,7 @@ export const COLLECTIONS = [
 	"blueprints",
 	"records",
 	"entities",
+	"views",
 	"environments",
 	"repositories",
 	"exceptions",
@@ -1094,6 +1125,8 @@ export const KIND_OF: Readonly<Record<CollectionKey, DeclKind>> = {
 	blueprints: "blueprint",
 	records: "record",
 	entities: "entity",
+	// A view is the blueprint of what it gives.
+	views: "blueprint",
 	environments: "environment",
 	repositories: "repository",
 	exceptions: "exception",

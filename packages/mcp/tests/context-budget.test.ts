@@ -43,7 +43,8 @@ const BUDGET = {
 		// Raised from 390 with `replace` of afora_spec_upsert (#467).
 		// Raised from 414 with `ops` and `accept`: a change then sends the change, not the declaration (#468).
 		afora_spec_upsert: 440,
-		afora_spec_remove: 245,
+		// Raised from 245 with the kind `view` (#354).
+		afora_spec_remove: 255,
 		afora_spec_write: 235,
 		afora_generate: 193,
 		afora_diagram: 270,
@@ -74,7 +75,8 @@ const BUDGET = {
 		// `retry` (#361). Raised for beta 4: computed values (#609), the step
 		// `increment` (#605) and the `limits` of a use case (#276).
 		// Raised from 21_800 with `include` (#355), beside the limits of beta 4.
-		"afora://spec/schema": 22_100,
+		// Raised from 22_100 with `views` (#354).
+		"afora://spec/schema": 22_800,
 		// Raised from 6_100 with the kind `holds` (#363).
 		// Raised from 6_110 with the kind `sequence` (#353).
 		// Raised from 6_180 with the plugin and the three use cases of the email link (#560).
@@ -100,7 +102,8 @@ const BUDGET = {
 	// a brief with a route table then takes about 3 requests where it took 26 (#467).
 	// Raised from 2_940 with `replace` of afora_spec_upsert (#467).
 	// Lowered from 2_972 with the line on `spec` (#468).
-	totalTools: 2_945,
+	// Raised from 2_945 with the kind `view` in the tools that take one (#354).
+	totalTools: 2_955,
 	/** The tools, the instructions, the guide and the catalog. */
 	// Lowered from 13_300 with the catalog (#464).
 	// Raised from 10_550 with the list of cards in the guide (#465).

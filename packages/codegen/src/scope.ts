@@ -10,13 +10,16 @@ import {
 	type SpecIssue,
 } from "./spec/types";
 import { suggestionOf } from "./suggest";
+import { withViewFields } from "./views";
 
 /** A declaration of the spec, or of one it extends. */
 export interface Decl {
 	readonly kind: DeclKind;
 	readonly name: string;
-	/** The declaration as written (compared by identity to tell two apart). */
+	/** The declaration as written; of a view, the blueprint it is, with the fields of what it gives. */
 	readonly spec: Record<string, unknown>;
+	/** A view as written. */
+	readonly view?: Record<string, unknown>;
 	/** The label of the spec that declares it. */
 	readonly origin: string;
 	/** For an inherited declaration: the reference of the extended spec it comes through. */
@@ -149,6 +152,7 @@ function declarationsOf(
 				kind: KIND_OF[collection],
 				name,
 				spec: value,
+				...(collection === "views" ? { view: value } : {}),
 				origin: labelOf(resolved, ref),
 			});
 		}
@@ -348,10 +352,17 @@ export function scopeOf(
 				kind: KIND_OF[collection],
 				name,
 				spec: value,
+				...(collection === "views" ? { view: value } : {}),
 				origin: typeof spec.name === "string" ? spec.name : "this spec",
 			};
 			decls.set(name, decl);
 			byObject.set(value, decl);
+		}
+	}
+	// Every declaration is known: a view is read from its source.
+	for (const decl of decls.values()) {
+		if (decl.view !== undefined) {
+			decls.set(decl.name, withViewFields(decl, { decls }));
 		}
 	}
 	const providerKeys = new Map<string, ProviderKey>();

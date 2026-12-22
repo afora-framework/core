@@ -1,3 +1,4 @@
+import type { IdWireType } from "./catalog";
 import { type Decl, issue, type Scope } from "./scope";
 import { checkSequence } from "./sequence";
 import {
@@ -26,6 +27,8 @@ export type Field = {
 			readonly kind: "type";
 			readonly type: string;
 			readonly with?: WithOptions;
+			/** For the id of an entity a view gives: its type on the wire. No spec writes it. */
+			readonly wire?: IdWireType;
 	  } & FieldEvolution)
 	| ({
 			readonly kind: "enum";

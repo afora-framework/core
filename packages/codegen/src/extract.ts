@@ -13,6 +13,7 @@ import type {
 	PropertyReference,
 	ProviderDescription,
 	ProviderReference,
+	ViewDescription,
 } from "@afora/core/adapters";
 import { genericUseCase, stdProperty } from "./catalog";
 import { isEmailLink } from "./email-link";
@@ -42,7 +43,8 @@ export interface ExtractOptions {
 	 * (the application's), `repositories.<Name>.provider` or `providers.<key>`
 	 * (one of `providersOf`, e.g. made by `providerFrom`). A use case with a
 	 * hand-written `execute` needs `useCases.<Name>`, a `run` function of a
-	 * steps use case `useCases.<Name>.run.<name>`, the `before` and `after` of
+	 * steps use case `useCases.<Name>.run.<name>`, one of a view
+	 * `views.<Name>.run.<name>`, the `before` and `after` of
 	 * a standard use case `useCases.<Name>.before` and `.after`, a command with a handler
 	 * `commands.<Name>.events` and `commands.<Name>.onEventError`, an entity
 	 * whose class declares methods of its own `entities.<Name>` (the class that
@@ -616,9 +618,49 @@ export function extractSpec(
 			own(collection).map(([name, value]) => [name, map(value, name)]),
 		);
 
-	const blueprints = entries(description.blueprints, (value) => ({
-		fields: extraction.json(value.fields),
-	}));
+	const isView = ([, { view }]: (typeof registered)[number]) =>
+		view !== undefined;
+	const registered = Object.entries(description.blueprints);
+	const blueprints = entries(
+		Object.fromEntries(registered.filter((entry) => !isView(entry))),
+		(value) => ({ fields: extraction.json(value.fields) }),
+	);
+	const views = entries(
+		Object.fromEntries(registered.filter(isView)),
+		({ view }, name) => {
+			const { of, include, fields } = view as ViewDescription;
+			return {
+				of,
+				...(include === undefined ? {} : { include: { ...include } }),
+				fields: Object.fromEntries(
+					Object.entries(fields).map(([key, given]) => {
+						if (typeof given === "string" || "view" in given) {
+							return [key, given];
+						}
+						const { run, args, params, returns } = given;
+						return [
+							key,
+							{
+								run,
+								fn: {
+									import: importFor(
+										options.imports,
+										`views.${name}.run.${run}`,
+										`The function "${run}" of the view "${name}"`,
+									),
+								},
+								...(args === undefined ? {} : { args }),
+								...(params === undefined
+									? {}
+									: { params: { fields: extraction.json(params) } }),
+								returns: canonicalField(extraction.field(returns)),
+							},
+						];
+					}),
+				),
+			};
+		},
+	);
 	// A record with a class of its own keeps its import only when `imports`
 	// maps it: without one it is extracted as before, without its methods.
 	const records = entries(description.records, (value, name) => {
@@ -1085,6 +1127,7 @@ export function extractSpec(
 		...(Object.keys(blueprints).length > 0 ? { blueprints } : {}),
 		...(Object.keys(records).length > 0 ? { records } : {}),
 		...(Object.keys(entities).length > 0 ? { entities } : {}),
+		...(Object.keys(views).length > 0 ? { views } : {}),
 		...(Object.keys(environments).length > 0 ? { environments } : {}),
 		...(Object.keys(repositories).length > 0 ? { repositories } : {}),
 		...(Object.keys(exceptions).length > 0 ? { exceptions } : {}),
