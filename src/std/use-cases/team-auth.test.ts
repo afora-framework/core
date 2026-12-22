@@ -84,7 +84,10 @@ function declare({ keys = true }: { readonly keys?: boolean } = {}) {
 		actions: ["findById", "findMany", "create", "update"],
 		scope: scoped,
 	});
-	const AllKeys = repositoryOf({ entity: Key, actions: ["findById"] });
+	const AllKeys = repositoryOf({
+		entity: Key,
+		actions: ["findById", "create"],
+	});
 	const settings = {
 		name: "Crew",
 		teams: Workspaces,
@@ -566,6 +569,102 @@ describe("the keys of a team (#643)", () => {
 		expect(why(() => ctx.apiKeyCreate(other.Keys, open as never))).toContain(
 			"who calls",
 		);
+	});
+
+	test("a key is of one team, by the key and the type of its id (#643)", () => {
+		const first = declare();
+		first.team();
+		const second = declare({ keys: false });
+		const team = (repository: unknown) =>
+			why(() => teamOf({ ...second.settings, keys: repository } as never));
+		expect(team(first.Keys)).toContain('team "Crew" ends the keys');
+		class Numbered extends entityOf(
+			blueprintOf((ctx) => ({ workspaceId: ctx.integer })),
+			{ name: "Numbered", versioned: true, plugins: (ctx) => [ctx.apiKey] },
+		) {}
+		const Numbers = repositoryOf({
+			entity: Numbered,
+			actions: ["findMany", "update"],
+			scope: scoped,
+		});
+		expect(team(Numbers)).toContain("type number");
+		class Placed extends entityOf(
+			blueprintOf((ctx) => ({ workspaceId: ctx.string, placeId: ctx.string })),
+			{ name: "Placed", versioned: true, plugins: (ctx) => [ctx.apiKey] },
+		) {}
+		const placed = (key: "workspaceId" | "placeId") =>
+			repositoryOf({
+				entity: Placed,
+				actions: ["create", "findMany", "update"],
+				scope: { key, context: "workspaceId" },
+			});
+		const Crew = teamOf({ ...second.settings, keys: placed("workspaceId") });
+		expect(
+			why(() =>
+				ctx.apiKeyCreate(placed("placeId"), {
+					team: Crew,
+					access: { context: caller },
+					scopes: ["entries:read"],
+				} as never),
+			),
+		).toContain('in "placeId"');
+	});
+
+	test("a member that a hook deletes loses their keys too (#643)", async () => {
+		const made = declare();
+		const { Workspaces, People, Members, Keys, AllKeys } = made;
+		const Crew = made.team();
+		const Crews = commandOf({
+			name: "Crews",
+			transaction: true,
+			useCases: (ctx) => ({
+				create: ctx.teamCreate(Workspaces, {
+					team: Crew,
+					access: { context: caller },
+				}),
+				remove: ctx.teamRemove(Workspaces, {
+					team: Crew,
+					access: { context: caller },
+					dependencies: { rows: Members },
+					before: ({ entity, dependencies }) =>
+						dependencies.rows.delete(entity),
+				}),
+			}),
+		});
+		const { Workspace, Person, Member, Key } = made;
+		const { repositories, commands } = applicationOf({
+			name: "hooked",
+			provider: inMemoryProvider(),
+			entities: { Workspace, Person, Member, Key },
+			repositories: { Workspaces, People, Members, Keys, AllKeys },
+			commands: { Crews },
+		});
+		const boss = await repositories.People.create({ email: "a@example.com" });
+		const gone = await repositories.People.create({ email: "b@example.com" });
+		const context = { userId: boss.id };
+		const { item } = await commands.Crews.run(
+			"create",
+			{ title: "One" },
+			{ context },
+		);
+		await repositories.Members.create({
+			teamId: item.id,
+			memberId: gone.id,
+			role: "writer",
+		});
+		const { id } = await repositories.AllKeys.create({
+			workspaceId: item.id,
+			digest: "d",
+			prefix: "p",
+			scopes: ["entries:read"],
+			createdBy: gone.id,
+		});
+		await commands.Crews.run(
+			"remove",
+			{ memberId: gone.id },
+			{ context: { ...context, workspaceId: item.id } },
+		);
+		expect((await repositories.AllKeys.findById(id))?.isRevoked).toBe(true);
 	});
 
 	test("apiKeysOf reads the keys of a team as any other (#643)", async () => {

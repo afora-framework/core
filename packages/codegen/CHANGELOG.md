@@ -6,7 +6,7 @@ The [root CHANGELOG](../../CHANGELOG.md) has the details.
 
 - The record plugin `teamMember` is known: a standard use case that would read the members of every team, or go around the rules of a team, is `invalid_generic_option` (#643).
 - **`teams` in an `afora.json`,** experimental: who is in a tenant and with which role, for `teamCreate`, `teamRole` and `teamRemove`, which name a team in the option `team`. It is validated (`invalid_team`), generated into `teams.ts`, inherited, and extracted back (#643).
-- `keys` of a team, the option `team` of `apiKeyCreate` and `auth.team` of a sink are checked, generated and extracted. The warning `team_without_keys` tells an output that takes the API keys of a team that does not end them (#643).
+- `keys` of a team, the option `team` of `apiKeyCreate` and `auth.team` of a sink are checked, generated and extracted. The warning `team_without_keys` tells an output that takes the API keys of a team that does not end them, and `team_without_authentication` one with `auth.team` and no `auth.jwt` (#643).
 - The note `owner_not_declared` does not count a check of a key that an earlier step set.
 - The action `patch` and the step `patch` are validated, generated and extracted back. An action an entity cannot have is `patch_unavailable`, and a key of `set` that is not a change key is `invalid_change_key` (#608).
 - The `change` step with `from`, `keys`, `clear` and `trim`, and `clear` in the one with `key` and `value`, are validated, generated and extracted back (#357).

@@ -476,13 +476,14 @@ When an output leaves `commands` out, a use case that a job runs by its name is 
 			"context": "workspaceId",
 			"roles": { "owner": ["entries:read", "members:manage"], "reader": ["entries:read"] },
 			"owner": "owner",
-			"manage": "members:manage"
+			"manage": "members:manage",
+			"keys": "WorkspaceKeys"
 		}
 	}
 }
 ```
 
-A name is PascalCase and shared with every declaration. A team the core would refuse is `invalid_team`, and an entity of members has one team. `keys` names the scoped repository of [their API keys](teams.md#the-api-keys-of-a-team), which `apiKeyCreate` then makes with the option `team`.
+A name is PascalCase and shared with every declaration. A team the core would refuse is `invalid_team`, and an entity of members, or of keys, has one team. `keys`, optional, names the scoped repository of [their API keys](teams.md#the-api-keys-of-a-team), which `apiKeyCreate` then makes with the option `team`.
 
 ## Subscriptions
 

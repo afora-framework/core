@@ -279,6 +279,12 @@ export function enterTeamOf(
 		);
 	}
 	const { scope } = target;
+	const kept = inspectRepository(team.keys)?.scope?.key;
+	if (scope !== undefined && scope.key !== kept) {
+		target.unavailable(
+			`its repository says the team of a key in "${scope.key}", and the keys of the team "${team.name}" in "${kept}": a key made here would not end with who made it`,
+		);
+	}
 	if (scope?.context !== team.context) {
 		target.unavailable(
 			`its repository must have a scope with the context "${team.context}", which says the team of a key`,
@@ -549,9 +555,12 @@ export const teamRemove = useCasePluginOf<"teamRemove", TeamRemoveMaker>(
 						member.memberId,
 						run,
 					);
+					if (current !== undefined) {
+						await rules.mustNotBeLastOwner(current, run);
+					}
+					// Also those of a member that `before` deleted.
+					await rules.endKeys(member, [], run);
 					if (current === undefined) return member;
-					await rules.mustNotBeLastOwner(current, run);
-					await rules.endKeys(current, [], run);
 					try {
 						return await rules.membersOf(run).delete(current);
 					} catch (error) {

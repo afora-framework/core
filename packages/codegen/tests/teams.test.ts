@@ -440,6 +440,71 @@ describe("the keys of a team, and auth.team", () => {
 		expect(warned(open)).toEqual(["team_without_keys"]);
 	});
 
+	test("a sink that reads roles and does not say who calls is warned of (#643)", () => {
+		const warned = (change: (auth: Any) => void) =>
+			specWarnings(
+				served((c) => change(c.outputs.Api.pipe[0].options.auth)),
+				{},
+				{ stages },
+			).map(({ code }) => code);
+		const alone = ["team_without_authentication"];
+		expect(warned((a) => delete a.jwt)).toEqual(alone);
+		expect(
+			warned((a) => {
+				delete a.jwt;
+				delete a.apiKey;
+			}),
+		).toEqual(alone);
+	});
+
+	test("two teams do not end the same keys (#643)", () => {
+		const spec = keyed();
+		spec.entities.Other = structuredClone(spec.entities.Member);
+		spec.repositories.Others = {
+			...spec.repositories.Members,
+			entity: "Other",
+		};
+		spec.teams.Zone = { ...spec.teams.Crew, members: "Others" };
+		expect(codes(spec)).toEqual(["invalid_team@teams.Zone.keys"]);
+	});
+
+	test("a use case of an extended spec that makes the keys for no team is refused (#643)", () => {
+		const { entities, repositories, useCases } = keyed();
+		const maker = structuredClone(useCases.NewKey);
+		delete maker.options.team;
+		const base = {
+			version: 1,
+			name: "base",
+			output: { dir: "src/base" },
+			entities: { TeamKey: entities.TeamKey },
+			repositories: {
+				Keys: repositories.Keys,
+				AllKeys: repositories.AllKeys,
+			},
+			useCases: { NewKey: maker },
+		};
+		const app = keyed();
+		app.extends = ["base"];
+		delete app.entities.TeamKey;
+		delete app.repositories.Keys;
+		delete app.repositories.AllKeys;
+		delete app.useCases.NewKey;
+		delete app.commands.Crews.useCases.key;
+		const extended = { base: { spec: base, extended: {} } } as Any;
+		expect(codes(base, {})).toEqual([]);
+		expect(codes(app, extended)).toEqual(["invalid_team@teams.Crew.keys"]);
+		base.useCases = {} as Any;
+		expect(codes(app, extended)).toEqual([]);
+	});
+
+	test("the tenant of a key is an id of the team (#643)", () => {
+		const spec = keyed();
+		spec.entities.TeamKey.fields.workspaceId = "integer";
+		expect(codes(spec)).toEqual(["invalid_team@teams.Crew.keys"]);
+		spec.entities.Workspace.id = "serial";
+		expect(codes(spec)).toEqual([]);
+	});
+
 	test("the actions they need are derived (#643)", () => {
 		const { spec } = deriveSpec(
 			served((c) => {
@@ -457,6 +522,34 @@ describe("the keys of a team, and auth.team", () => {
 		expect(repositories.AllKeys.actions).toEqual(["findById"]);
 		expect(repositories.Members.actions).toContain("findMany");
 	});
+});
+
+test("a hook dependency with a name of the use case's own is refused (#643)", () => {
+	for (const useCase of ["Open", "GiveRole", "Leave"]) {
+		for (const name of ["repository", "members", "accounts"]) {
+			const spec = edit((c) => {
+				c.useCases[useCase].options.dependencies = { [name]: "People" };
+			});
+			expect(codes(spec)).toEqual([
+				`invalid_generic_option@useCases.${useCase}.options.dependencies`,
+			]);
+		}
+		const other = edit((c) => {
+			c.useCases[useCase].options.dependencies = { people: "People" };
+		});
+		expect(codes(other)).toEqual([]);
+	}
+	const keys = (useCase: string, spec: Any) => {
+		spec.useCases[useCase].options.dependencies = { keys: "People" };
+		return codes(spec);
+	};
+	for (const useCase of ["GiveRole", "Leave"]) {
+		expect(keys(useCase, keyed())).toEqual([
+			`invalid_generic_option@useCases.${useCase}.options.dependencies`,
+		]);
+	}
+	expect(keys("Open", keyed())).toEqual([]);
+	expect(keys("Leave", structuredClone(site))).toEqual([]);
 });
 
 test("a repository renamed by a repair is renamed in its team (#643)", () => {

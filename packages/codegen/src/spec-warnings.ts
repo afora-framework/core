@@ -14,7 +14,7 @@ import { tenantContextsOf } from "./repository-scope";
 import { scopeOf } from "./scope";
 import type { ResolvedSpec, SpecIssue } from "./spec/types";
 import { undeclaredEventsOf } from "./subscriptions";
-import { teamsWithoutKeys } from "./team";
+import { teamAuthWarnings } from "./team";
 import { unknownHandledOf } from "./try";
 
 type Json = Record<string, unknown>;
@@ -415,7 +415,7 @@ export function warningsOf(
 			warnings.push(
 				...loginsWithoutRefresh(scope),
 				...unreadableTokenChecks(scope),
-				...teamsWithoutKeys(scope),
+				...teamAuthWarnings(scope),
 				...unknownHandledOf(scope),
 			);
 		}

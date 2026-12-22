@@ -219,7 +219,11 @@ ctx.apiKeyCreate(WorkspaceKeys, {
 - **An `apiKeyCreate` over the same entity that names no team is refused,** whichever is declared first.
 - The repository has a `scope` with the `context` of the team, `findMany` and `update`, and its entity is versioned.
 
-An output of an `afora.json` with `auth.apiKey` and `auth.team`, whose team has no `keys`, gets the warning `team_without_keys`.
+- **Its entity is of one team,** and the key of its `scope` holds the same type as the id of a team.
+- **A member deleted by hand keeps their keys:** only `teamRemove` revokes them.
+- **Taking a scope from a role in the declaration** changes no key already made with it: revoke those yourself.
+
+An output of an `afora.json` with `auth.apiKey` and `auth.team`, whose team has no `keys`, gets the warning `team_without_keys`. One with `auth.team` and no `auth.jwt` gets `team_without_authentication`.
 
 ## Reading the members
 
