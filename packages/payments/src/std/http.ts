@@ -3,16 +3,33 @@ import { PaymentGatewayFailed } from "../exceptions";
 /** The `fetch` an adapter calls: the global one, or one the application passes. */
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** A request to a provider, and its body as JSON (or `undefined`). */
+/**
+ * A request to a provider, and its body as JSON (or `undefined`). `timeout`
+ * limits the whole of it in milliseconds, the body included, even when
+ * `fetcher` ignores the signal.
+ */
 export async function call(
 	gateway: string,
 	fetcher: Fetch,
 	url: string,
 	init: RequestInit,
+	timeout?: number,
 ): Promise<{ readonly status: number; readonly body: unknown }> {
-	let response: Response;
+	const signal =
+		timeout === undefined ? undefined : AbortSignal.timeout(timeout);
+	const answer = async () => {
+		const response = await fetcher(
+			url,
+			signal === undefined ? init : { ...init, signal },
+		);
+		return { status: response.status, text: await response.text() };
+	};
+	let status: number;
+	let text: string;
 	try {
-		response = await fetcher(url, init);
+		({ status, text } = await (signal === undefined
+			? answer()
+			: Promise.race([answer(), abortOf(signal)])));
 	} catch (error) {
 		throw new PaymentGatewayFailed({
 			source: gateway,
@@ -22,7 +39,6 @@ export async function call(
 			},
 		});
 	}
-	const text = await response.text();
 	let body: unknown;
 	if (text.length > 0) {
 		try {
@@ -32,14 +48,22 @@ export async function call(
 				source: gateway,
 				details: {
 					gateway,
-					status: response.status,
+					status,
 					detail: "The answer is not JSON.",
 				},
 			});
 		}
 	}
-	return { status: response.status, body };
+	return { status, body };
 }
+
+/** Rejects when `signal` aborts, with its reason. */
+const abortOf = (signal: AbortSignal): Promise<never> =>
+	new Promise((_, reject) => {
+		signal.addEventListener("abort", () => reject(signal.reason), {
+			once: true,
+		});
+	});
 
 /** A failure the adapter does not map to another exception. */
 export function failed(
