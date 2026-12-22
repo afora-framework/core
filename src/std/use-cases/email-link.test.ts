@@ -93,15 +93,16 @@ function build(
 		readonly limit?: number;
 		readonly url?: string | { readonly env: string };
 		readonly links?: ReturnType<typeof inMemoryProvider>;
+		readonly entity?: typeof Reader;
 	} = {},
 ) {
-	const { create = true } = given;
+	const { create = true, entity = Reader } = given;
 	const clock = manualClock("2027-01-01T09:00:00Z");
 	const outbox: Message[] = [];
 	const logs: unknown[] = [];
 	const tracer = memoryTracer();
 	const Readers = repositoryOf({
-		entity: Reader,
+		entity,
 		actions: ["findById", "findByEmail", "create", "count"],
 	});
 	const Links = repositoryOf({
@@ -158,7 +159,7 @@ function build(
 	const App = applicationOf({
 		name: "link",
 		provider: inMemoryProvider(),
-		entities: { Reader, Link, Device, Delivery },
+		entities: { Reader: entity, Link, Device, Delivery },
 		repositories: { Readers, Links, Devices, Deliveries },
 		useCases: { SendLink: Send },
 		commands: { Access },
@@ -285,6 +286,31 @@ describe("emailLink: signing in", () => {
 		const second = await call("/enter", { token: again.token }, again.cookie);
 		expect(second.json.item.id).toBe(entered.json.item.id);
 		expect(await App.repositories.Readers.count()).toBe(1);
+	});
+
+	test("create fills a key the entity derives, and a value it refuses is a 400 (#416)", async () => {
+		const enter = async (derive: (email: string) => string) => {
+			class Named extends entityOf(
+				blueprintOf((ctx) => ({
+					email: ctx.email,
+					plan: ctx.text,
+					handle: ctx.slug,
+				})),
+				{
+					name: "Reader",
+					unique: ["email"],
+					derive: { handle: (value) => derive(value.email) },
+				},
+			) {}
+			const { ask, call } = build({ entity: Named as never });
+			const { token, cookie } = await ask("ana@x.dev");
+			return call("/enter", { token }, cookie);
+		};
+		const entered = await enter((email) => email.split("@")[0] as string);
+		expect([entered.status, entered.json.item.handle]).toEqual([200, "ana"]);
+		const refusedValue = await enter(() => "!!!");
+		expect(refusedValue.status).toBe(400);
+		expect(refusedValue.json.issues).toMatchObject([{ path: ["handle"] }]);
 	});
 
 	test("the cookie is HttpOnly, Secure, SameSite=Strict, of this host and short lived (#560)", async () => {

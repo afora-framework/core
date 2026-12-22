@@ -24,6 +24,7 @@ import type {
 	UseCaseDependency,
 } from "../../core/use-case/use-case";
 import { Integer } from "../properties/primitives";
+import { builtFrom } from "./derived";
 import {
 	asOf,
 	capitalize,
@@ -308,7 +309,16 @@ export function createCompilation(
 			...hooks.before(),
 			...checks(hooks.input),
 			...steps,
-			{ build: target.entity, values, as: "built" },
+			// A derived key the entity refuses is told as the input it comes from.
+			target.fields.some(derives)
+				? {
+						run: "buildEntity",
+						fn: (given: Readonly<Record<string, unknown>>) =>
+							builtFrom(target, given, meta.name),
+						args: [values],
+						as: "built",
+					}
+				: { build: target.entity, values, as: "built" },
 			{ create: "repository", value: "$built", as: "item" },
 			...hooks.after("$item"),
 			{ return: { [asOf(target, options)]: "$item" } },

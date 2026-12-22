@@ -241,6 +241,7 @@ export function declareRecord(
 		properties: blueprint.properties,
 		sensitive: options.sensitive,
 		assigned,
+		added: applied.plugins.flatMap(({ keys }) => keys),
 		plugins: applied.derive,
 	});
 

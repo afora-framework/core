@@ -369,14 +369,22 @@ describe("derive", () => {
 		const named = recordPluginOf("named", Named);
 		class City extends entityOf(
 			blueprintOf((ctx) => ({ code: ctx.text })),
-			{ plugins: [named], derive: { code: "name" as never } },
+			{ plugins: [named], derive: { code: () => "x" } },
 		) {}
-		const city = new City({ name: "São Paulo" } as never);
+		const city = new City({ name: "São Paulo" });
 		expect([city.key, city.path, city.code]).toEqual([
 			"sao-paulo",
 			"/sao-paulo",
-			"São Paulo",
+			"x",
 		]);
+		for (const derive of [{ code: "name" }, { name: "code" }]) {
+			expect(() =>
+				entityOf(
+					blueprintOf((ctx) => ({ code: ctx.text })),
+					{ plugins: [named], derive: derive as never },
+				),
+			).toThrow('"name" is a key of a plugin');
+		}
 		class Town extends entityOf(
 			blueprintOf((ctx) => ({ code: ctx.text })),
 			{ plugins: [named] },
@@ -397,6 +405,31 @@ describe("derive", () => {
 		expect(issuesOf(alone.safeParse({ post: {} }))).toEqual([
 			["post.slug", "required"],
 		]);
+	});
+
+	test("a slice keeps a copy only when its key and its source are whole (#416)", () => {
+		class Secret extends recordOf(
+			blueprintOf((ctx) => ({ pin: ctx.text, name: ctx.text })),
+			{ sensitive: ["pin"] },
+		) {}
+		class Pair extends recordOf(
+			blueprintOf(() => ({ one: Secret, two: Secret })),
+			{ derive: { two: "one" } },
+		) {}
+		const Holder = blueprintOf(() => ({ pair: Pair }));
+		const one = { name: "a", pin: "1" };
+		const whole = sliceOf(Holder, { pair: { one: true, two: true } });
+		expect(whole.safeParse({ pair: { one } }).issues).toBeUndefined();
+		for (const [pair, given] of [
+			[{ one: { pin: true }, two: { pin: true } }, { pin: "1" }],
+			[{ one: { name: true }, two: true }, { name: "a" }],
+			[{ one: true, two: { name: true } }, one],
+		] as const) {
+			const sliced = sliceOf(Holder, { pair } as never) as typeof Holder;
+			expect(
+				issuesOf(sliced.safeParse({ pair: { one: given } } as never)),
+			).toEqual([["pair.two", "required"]]);
+		}
 	});
 
 	test("only the derived keys are optional in the input (#416)", () => {

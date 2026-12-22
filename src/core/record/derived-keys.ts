@@ -77,6 +77,8 @@ interface Declaration {
 	readonly sensitive: readonly string[];
 	/** The keys an entity or its repository makes: neither read nor filled. */
 	readonly assigned: readonly string[];
+	/** The keys its plugins add, which only they derive or read. */
+	readonly added: readonly string[];
 	/** What the plugins of the record derive. */
 	readonly plugins: ReadonlyMap<string, DerivedSource>;
 }
@@ -85,7 +87,8 @@ interface Declaration {
  * The derived keys of a record from its `derive` option and its plugins,
  * `undefined` without any. Throws `UndeclaredRecordProperty` for a key the
  * record does not have, and `InvalidRecordDeclaration` for what cannot be
- * derived: a key from itself or through a cycle, a key the entity makes, a
+ * derived: a key from itself or through a cycle, a key the entity makes or a
+ * plugin adds, a
  * path through a list or a variant, or a sensitive value into a key that is
  * not sensitive, where it would no longer be masked.
  */
@@ -93,7 +96,7 @@ export function derivedKeysFrom(
 	derive: unknown,
 	declaration: Declaration,
 ): DeclaredDerivedKeys | undefined {
-	const { name, properties, assigned, plugins } = declaration;
+	const { name, properties, assigned, added, plugins } = declaration;
 	if (derive === undefined && plugins.size === 0) return undefined;
 	const invalid = (details: string): never => {
 		throw new InvalidRecordDeclaration({ source: name, details });
@@ -122,7 +125,12 @@ export function derivedKeysFrom(
 			invalid(
 				`"${path}" is made by the entity or its repository: "derive" neither fills it nor reads it.`,
 			);
+		const foreign = (path: string) =>
+			invalid(
+				`"${path}" is a key of a plugin: "derive" names the keys of the blueprint of "${name}", and a plugin derives its own.`,
+			);
 		if (assigned.includes(key)) made(key);
+		if (own.has(key) && added.includes(key)) foreign(key);
 		if (!Object.hasOwn(properties, key)) unknown(key);
 		if (typeof source === "function") continue;
 		if (typeof source !== "string") {
@@ -135,6 +143,7 @@ export function derivedKeysFrom(
 			: source.split(".");
 		const [root] = path as [string];
 		if (assigned.includes(root)) made(root);
+		if (own.has(key) && added.includes(root)) foreign(root);
 		if (root === key) invalid(`"${key}" is derived from itself.`);
 		checkPath(key, source, path, declaration, unknown, invalid);
 		paths.set(key, path);

@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import { contractsDocumentOf } from "../../adapters";
+import { contractsDocumentOf, problemOf, statusOf } from "../../adapters";
 import {
 	applicationOf,
 	blueprintOf,
@@ -118,6 +118,64 @@ describe("standard use cases of an entity that derives keys", () => {
 			// @ts-expect-error the path gives the slug
 			Blog.run("byPath", { title: "A b", author }),
 		).rejects.toThrow('"slug"');
+	});
+
+	test("create and register refuse a derived value as invalid input (#416)", async () => {
+		const fields = blueprintOf((ctx) => ({
+			title: ctx.optional.text,
+			slug: ctx.slug,
+		}));
+		class Note extends entityOf(fields, {
+			name: "Note",
+			derive: { slug: "title" },
+		}) {}
+		class Person extends entityOf(fields, {
+			name: "Person",
+			plugins: (ctx) => [ctx.authenticatable],
+			derive: { slug: "title" },
+		}) {}
+		const provider = inMemoryProvider();
+		const Notes = repositoryOf({ entity: Note, provider, actions: ["create"] });
+		const People = repositoryOf({
+			entity: Person,
+			provider,
+			actions: ["create", "findByEmail"],
+		});
+		const Api = commandOf({
+			name: "Api",
+			useCases: (ctx) => ({
+				create: ctx.create(Notes),
+				register: ctx.register(People),
+				fixed: ctx.create(Notes, { name: "Fixed", values: { slug: "!!!" } }),
+			}),
+		});
+		const login = {
+			email: "ana@example.com",
+			password: "Long-enough-password-1",
+		};
+		// biome-ignore lint/suspicious/noExplicitAny: the error of any of them
+		const refusal = (run: Promise<unknown>): Promise<any> =>
+			run.then(
+				() => undefined,
+				(error) => error,
+			);
+		for (const given of [{ title: "!!!" }, {}]) {
+			for (const run of [
+				Api.run("create", given),
+				Api.run("register", { ...login, ...given }),
+			]) {
+				const error = await refusal(run);
+				expect([error.name, statusOf(error)]).toEqual([
+					"InvalidUseCaseInput",
+					400,
+				]);
+				expect(
+					problemOf(error, { status: 400 }).issues?.map(({ path }) => path),
+				).toEqual([["slug"]]);
+			}
+		}
+		// A value the use case fixes is not the caller's.
+		expect(statusOf(await refusal(Api.run("fixed", { title: "x" })))).toBe(500);
 	});
 
 	test("OpenAPI requires a derived key in what is sent, not in what is given (#416)", () => {
