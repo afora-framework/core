@@ -4,6 +4,7 @@ import {
 	type ResolvedSpec,
 	type Spec,
 } from "@afora/codegen";
+import { lockLines } from "./held-rows";
 import { isObject, keysWith, objects, strings, withInherited } from "./receipt";
 import { createIn } from "./step-kind";
 
@@ -686,6 +687,7 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 			...ownerLines(name, useCase),
 			...signInLines(name, useCase),
 			...(useCase.idempotent === true ? [`idempotent: ${name}`] : []),
+			...lockLines(name, useCase.implementation),
 		]),
 		...objects(spec.outputs).flatMap(([name, output]) =>
 			authLines(name, output),

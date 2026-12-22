@@ -41,6 +41,12 @@ import { driverFailure, shielded } from "./driver-error";
 import { lazyTransactions, type Transaction } from "./lazy-transaction";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { distinctUniqueNameOf, storedNameOf, uniqueNameOf } from "./names";
+import {
+	hasEnded,
+	type OpenNested,
+	openNested,
+	runNested,
+} from "./open-nested";
 import { scopeOfTable } from "./scope-registry";
 import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
 
@@ -147,6 +153,7 @@ type KeysetQuery = RepositoryQuery & {
 	readonly index?: string;
 	readonly now?: string;
 	readonly withExpired?: boolean;
+	readonly lock?: true;
 };
 
 /** The key holding the expiry of the entities of `context`, on any version of `@afora/core`. */
@@ -156,7 +163,8 @@ const expiryKeyOf = (context: RepositoryContext): string | undefined =>
 /**
  * The provider of `drizzleProvider`: it runs transactions, reads by cursor,
  * honors expected versions, increments atomically, leaves expired records
- * out, gives the ids the database assigns (`Serial`) and numbers sequences.
+ * out, gives the ids the database assigns (`Serial`), numbers sequences and
+ * holds a row for a read with `lock`.
  */
 export type DrizzleProvider = IRepositoryProvider & {
 	readonly capabilities: {
@@ -168,19 +176,25 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly generatedIds: true;
 		readonly scopes: true;
 		readonly sequences: true;
+		/** Not on an asynchronous SQLite driver (libsql). */
+		readonly locks: boolean;
 	};
 };
 
-const CAPABILITIES: DrizzleProvider["capabilities"] = Object.freeze({
-	transactions: true,
-	keyset: true,
-	versioning: true,
-	atomic: true,
-	expiry: true,
-	generatedIds: true,
-	scopes: true,
-	sequences: true,
-});
+const capabilitiesOf = (db: Executor): DrizzleProvider["capabilities"] =>
+	Object.freeze({
+		transactions: true,
+		keyset: true,
+		versioning: true,
+		atomic: true,
+		expiry: true,
+		generatedIds: true,
+		scopes: true,
+		sequences: true,
+		// FOR UPDATE on Postgres; on a synchronous SQLite driver transactions run
+		// one at a time, which an asynchronous one does not say it does.
+		locks: db.resultKind !== "async",
+	});
 
 interface Mapping {
 	readonly table: DrizzleTable;
@@ -768,6 +782,8 @@ function providerOver(
 		if (limit !== undefined || query.offset)
 			builder = builder.limit(limit ?? NO_LIMIT);
 		if (query.offset) builder = builder.offset(query.offset);
+		// The rest of the providers here run their transactions one at a time.
+		if (query.lock && mapping.postgres) builder = builder.for("update");
 		return ((await builder) as Record<string, unknown>[]).map(dataFromRow);
 	};
 
@@ -1030,7 +1046,7 @@ function providerOver(
 	};
 
 	return {
-		capabilities: CAPABILITIES,
+		capabilities: capabilitiesOf(exec),
 		findOne: (context, query = {}) =>
 			guarded(
 				context,
@@ -1348,8 +1364,7 @@ function leave(lane: Lane): void {
 }
 
 const assertAlive = (alive: () => boolean): void => {
-	if (!alive())
-		invalid("The transaction has ended; its provider cannot be used.");
+	if (!alive()) throw hasEnded();
 };
 
 /** Runs the operations of a scope of `lane`, which fail once `alive()` is false. */
@@ -1402,10 +1417,15 @@ let savepoints = 0;
 function nestedTransactions(
 	settings: Settings,
 	exec: Executor,
-	outer?: { readonly lane: Lane; readonly alive: () => boolean },
+	outer?: {
+		readonly lane: Lane;
+		readonly alive: () => boolean;
+		readonly nested: OpenNested;
+	},
 ): Transaction {
-	return async <Result>(
+	const transact = async <Result>(
 		run: (provider: IRepositoryProvider) => Promise<Result>,
+		stopped: Promise<never>,
 	) => {
 		// What `run` threw passes as it is; a failure of the driver (to begin,
 		// commit or roll back) leaves without the SQL or its parameters.
@@ -1426,13 +1446,21 @@ function nestedTransactions(
 			return (await exec.transaction(async (tx: Executor) => {
 				left();
 				let alive = true;
+				const nested = openNested();
 				try {
-					return await run(scoped(settings, tx, lane, () => alive));
+					// The one around may have ended while this one began.
+					if (outer) assertAlive(outer.alive);
+					return await Promise.race([
+						run(scoped(settings, tx, lane, () => alive, nested)),
+						stopped,
+					]);
 				} catch (error) {
 					failure = { error };
 					throw error;
 				} finally {
 					alive = false;
+					// One nested that nobody waited for rolls back before this one ends.
+					await nested.end(hasEnded());
 					// An insert holding its savepoint ends before the transaction does.
 					await enter(lane);
 					entered = true;
@@ -1445,6 +1473,7 @@ function nestedTransactions(
 			left();
 		}
 	};
+	return (run) => runNested(outer?.nested, (stopped) => transact(run, stopped));
 }
 
 function scoped(
@@ -1452,11 +1481,12 @@ function scoped(
 	tx: Executor,
 	lane: Lane,
 	alive: () => boolean,
+	nested: OpenNested,
 ): IRepositoryProvider {
 	return providerOver(settings, tx, {
 		guard: whileAlive(lane, alive),
 		alone: aloneIn(lane, alive),
-		transaction: nestedTransactions(settings, tx, { lane, alive }),
+		transaction: nestedTransactions(settings, tx, { lane, alive, nested }),
 	});
 }
 
@@ -1619,7 +1649,7 @@ export function drizzleProvider(
 				transaction:
 					transactions === "eager"
 						? eager
-						: lazyTransactions(async () => eager, CAPABILITIES),
+						: lazyTransactions(async () => eager, capabilitiesOf(db)),
 			});
 	if (migrations === undefined) return provider as DrizzleProvider;
 	return Object.assign(provider, {

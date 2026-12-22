@@ -525,6 +525,8 @@ export type StepSpec =
 	| {
 			readonly find: string;
 			readonly args?: readonly StepValueSpec[] | string;
+			/** Holds the row until the transaction of the command ends; only for `findBy<Key>`. */
+			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatchSpec;
 			readonly retry?: StepRetrySpec;
