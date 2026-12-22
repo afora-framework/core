@@ -343,12 +343,11 @@ export function including<Self extends Reader>(
 	read: (self: Self, ...args: never[]) => Promise<unknown>,
 	reads: IncludeReads,
 ): (self: Self, ...args: never[]) => Promise<unknown> {
-	return async (self, ...args) => {
-		const [value, options, ...others] = args as unknown[];
-		if (!isPlain(options) || options.include === undefined) {
-			return read(self, ...args);
-		}
-		const { include, ...rest } = options;
+	const withInclude = async (
+		self: Self,
+		[value, options, ...others]: readonly unknown[],
+	) => {
+		const { include, ...rest } = options as Record<string, unknown>;
 		if (!isPlain(include)) {
 			throw new InvalidRepositoryQuery({
 				source: self.context.name,
@@ -361,5 +360,12 @@ export function including<Self extends Reader>(
 		const own = Object.keys(rest).length === 0 ? undefined : rest;
 		const found = await read(self, ...([value, own, ...others] as never[]));
 		return withIncludes(found, includes, reads);
+	};
+	// A read without one is the promise of `read` itself, not one more around it.
+	return (self, ...args) => {
+		const options: unknown = args[1];
+		return isPlain(options) && options.include !== undefined
+			? withInclude(self, args)
+			: read(self, ...args);
 	};
 }
