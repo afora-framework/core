@@ -1,5 +1,6 @@
 import type { TraceAttributes } from "../../tracing/tracing";
 import type { Step } from "./actions";
+import { isStepOf } from "./kind";
 import type { StepPosition } from "./list";
 
 const KINDS = [
@@ -12,6 +13,7 @@ const KINDS = [
 	"update",
 	"delete",
 	"restore",
+	"increment",
 	"call",
 	"enqueue",
 	"run",
@@ -43,7 +45,7 @@ export function spanOfStep(
 	position: StepPosition,
 	useCaseName: string,
 ): readonly [name: string, attributes: TraceAttributes] {
-	const kind = KINDS.find((name) => Object.hasOwn(step, name)) ?? "step";
+	const kind = KINDS.find((name) => isStepOf(step, name)) ?? "step";
 	const label =
 		typeof step.as === "string"
 			? step.as

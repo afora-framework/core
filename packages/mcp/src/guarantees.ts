@@ -1,5 +1,7 @@
 import type { ResolvedSpec, Spec } from "@afora/codegen";
+import { lockLines } from "./held-rows";
 import { isObject, keysWith, objects, strings, withInherited } from "./receipt";
+import { createIn } from "./step-kind";
 
 /**
  * What a spec holds that a change can take away without making it invalid:
@@ -60,12 +62,15 @@ function leavesOf(value: unknown, path = ""): [path: string, leaf: unknown][] {
 /** The keys of a step that hold values, not steps. */
 const VALUES: ReadonlySet<string> = new Set([
 	"args",
+	"by",
 	"cases",
 	"catch",
 	"collect",
+	"create",
 	"details",
 	"each",
 	"ensure",
+	"id",
 	"input",
 	"other",
 	"params",
@@ -157,6 +162,21 @@ function linesOfCases(
 					};
 		});
 	});
+}
+
+/** The keys a `change` step sets, each with its value, whichever form the step has. */
+function changedBy(step: Json): [key: string, value: unknown][] {
+	if (step.change === undefined) return [];
+	const { from, keys } = step;
+	if (!Array.isArray(keys)) return [[String(step.key), step.value]];
+	return keys.map((key) => [
+		String(key),
+		typeof from === "string"
+			? `${from}.${key}`
+			: isObject(from) && !Object.hasOwn(from, "expr")
+				? from[key]
+				: from,
+	]);
 }
 
 /** What gives a step its name (`as`): the values it reads, and how it is told. */
@@ -261,6 +281,7 @@ function stepLines(
 				["enqueue", step.input],
 				["run", step.args],
 				["build", step.values],
+				["increment", { id: step.id, by: step.by, create: step.create }],
 			] as const) {
 				if (step[verb] === undefined) continue;
 				for (const [path, leaf] of caller(value)) {
@@ -269,9 +290,10 @@ function stepLines(
 					);
 				}
 			}
-			if (step.change !== undefined && readsCaller(step.value)) {
+			for (const [key, value] of changedBy(step)) {
+				if (!readsCaller(value)) continue;
 				tell(
-					`owner: ${name} sets ${text(step.change)}.${step.key} = ${text(step.value)}`,
+					`owner: ${name} sets ${text(step.change)}.${key} = ${text(value)}`,
 				);
 			}
 			if (step.each !== undefined) {
@@ -451,6 +473,7 @@ const CATCHING = [
 	"update",
 	"delete",
 	"restore",
+	"increment",
 	"call",
 	"run",
 ] as const;
@@ -474,7 +497,9 @@ function caughtIn(name: string, { implementation }: Json): [string, Caught][] {
 	const steps = isObject(implementation) ? implementation.steps : [];
 	visit(Array.isArray(steps) ? steps : []);
 	return CATCHING.map((kind) => {
-		const some = all.filter((step) => step[kind] !== undefined);
+		const some = all.filter(
+			(step) => (kind === "create" ? createIn(step) : step[kind]) !== undefined,
+		);
 		return [
 			`${name} ${kind}s`,
 			{
@@ -615,6 +640,7 @@ function heldBy({ spec: own, extended }: CheckedGuarantees): Held {
 			...ownerLines(name, useCase),
 			...signInLines(name, useCase),
 			...(useCase.idempotent === true ? [`idempotent: ${name}`] : []),
+			...lockLines(name, useCase.implementation),
 		]),
 		...objects(spec.outputs).flatMap(([name, output]) =>
 			authLines(name, output),

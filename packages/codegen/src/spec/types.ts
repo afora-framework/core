@@ -514,6 +514,8 @@ export type StepSpec =
 	| {
 			readonly find: string;
 			readonly args?: readonly StepValueSpec[] | string;
+			/** Holds the row until the transaction of the command ends; only for `findBy<Key>`. */
+			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatchSpec;
 			readonly retry?: StepRetrySpec;
@@ -593,6 +595,20 @@ export type StepSpec =
 	| {
 			readonly restore: string;
 			readonly value: StepValueSpec;
+			readonly as?: string;
+			readonly catch?: StepCatchSpec;
+			readonly retry?: StepRetrySpec;
+			readonly when?: StepExpressionSpec;
+	  }
+	| {
+			/** Adds to number keys of a stored entity in one atomic write. Experimental. */
+			readonly increment: string;
+			/** The id of the entity, or the entity. */
+			readonly id: StepValueSpec;
+			/** What to add to each key: a number, or a reference to one. */
+			readonly by: { readonly [key: string]: StepValueSpec };
+			/** The entity to create when the id holds none. */
+			readonly create?: StepValueSpec;
 			readonly as?: string;
 			readonly catch?: StepCatchSpec;
 			readonly retry?: StepRetrySpec;

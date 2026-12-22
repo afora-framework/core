@@ -6,6 +6,7 @@ import {
 	repositoryOf,
 	useCaseOf,
 } from "@afora/core";
+import type { IRepositoryProvider } from "@afora/core/adapters";
 import { SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
 import { drizzleProvider, drizzleTableOf } from "./index";
@@ -90,7 +91,7 @@ describe.skipIf(url === undefined)("transactions on a Postgres server", () => {
 			transaction: true,
 			useCases: { publish: Publish },
 		});
-		return { client, Notes, Publishing };
+		return { client, provider, Notes, Publishing };
 	};
 
 	/** How long another query waited, sent while the command waits for its service. */
@@ -158,4 +159,41 @@ describe.skipIf(url === undefined)("transactions on a Postgres server", () => {
 		]);
 		expect(outcome).toBe("rejected");
 	});
+
+	for (const transactions of ["lazy", "eager"] as const) {
+		it(`a nested transaction left open ends with the one around it, with ${transactions} (#604)`, async () => {
+			const { provider, Notes } = setup(transactions);
+			const notes = (tx: IRepositoryProvider) =>
+				repositoryOf({ entity: Note, provider: tx, actions: ["create"] });
+			const run = <Result>(
+				on: IRepositoryProvider,
+				work: (tx: IRepositoryProvider) => Promise<Result>,
+			) => (on.transaction as NonNullable<typeof on.transaction>)(work);
+			const go = Promise.withResolvers<void>();
+			const wrote = Promise.withResolvers<void>();
+			const title = (name: string) => ({ title: `${name}, ${transactions}` });
+			let left: Promise<unknown> = Promise.resolve();
+			await run(provider, async (tx) => {
+				left = run(tx, async (inner) => {
+					await notes(inner).create(title("left"));
+					wrote.resolve();
+					await go.promise;
+					throw new Error("Too late.");
+				}).catch((error: unknown) => error);
+				await wrote.promise;
+			});
+			await run(provider, (tx) =>
+				run(tx, async (inner) => {
+					await notes(inner).create(title("next"));
+					go.resolve();
+					await left;
+					await sleep(50);
+				}),
+			);
+			expect(String(await left)).toContain("has ended");
+			const stored = (await Notes.findMany()).map((note) => note.title);
+			expect(stored).toContain(title("next").title);
+			expect(stored).not.toContain(title("left").title);
+		});
+	}
 });

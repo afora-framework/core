@@ -2,38 +2,40 @@
 
 ## Unreleased
 
-### Also new
-
-- **A note for an access that may lack an owner.** `owner_not_declared` names a standard use case, or one of steps, that any authenticated caller can use on an entity with an owner, when nothing in the spec compares the two. `afora_project`, `afora_spec_validate`, the receipt and the command line give it; the spec stays valid. The `owner` option of a standard use case, a step that compares the owner with the caller, or `scopes` in the `access` silences it (#271).
 ### What behaves differently from beta 3
 
 - **A use case written by hand that differs from its spec is refused when the application is declared.** For each use case whose `implementation` is an `import`, the generated `application.ts` compares the class with the spec: `route`, `access`, `input`, `response`, `context` and `errors`. A difference throws `InvalidApplicationDeclaration`, naming the use case and the keys; before, the class was served as it was and nothing said so. A class that extends its `<Name>Base` and overrides none of them passes. Any other passes when it means the same. The generated `application.ts` of these specs changes: run `afora-codegen generate` again. The code of every other spec stays as it was (#603). See [A class is checked against its spec](docs/afora-json.md#a-class-is-checked-against-its-spec).
-
-### Also new
-
-- `checkedUseCase` in `@afora/core/experimental`: the comparison that generated code calls (#603).
-### Fixed
-
-- A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).
-
-### What behaves differently from beta 3
-
 - **`null` clears an optional key in the standard `update`.** `PATCH { "bio": null }` was a 400 and now stores the entity without `bio`; a key left out keeps its value, and `null` for a required key is still a 400 with an issue at that key. An optional key of type `json` that stored the `null` is now cleared by it. `before` and `after` see the `null` in the input, so the type of an optional key there gains `| null`: code that reads one may need a check. `resourceOf` does the same (#418).
 - **OpenAPI, the contracts and the generated clients type those keys with `null`,** in the input of `update` only. The field of a contract has `clearable: true`, which an older `@afora/codegen` does not read: update it with the server (#418).
 - **A transaction of `@afora/drizzle` takes its connection at its first query,** no longer before the use case runs, on every asynchronous driver. A command with `transaction: true` that validates or calls a service first holds no connection meanwhile, and one that runs no query sends no `BEGIN`. The connection is still held from the first query to the end. A database that cannot be reached is now an error at the first query, and none for a call without one. `drizzleProvider({ transactions: "eager" })` keeps the behavior of before (#604).
+- **A nested transaction of `@afora/drizzle` that nobody waited for rolls back,** and rejects with "The transaction has ended", when the transaction around it ends. Wait for every nested transaction. Synchronous SQLite does not change (#604).
 - **`now` is a reserved name in steps.** A step that binds it, with `as: "now"` or `item: "now"`, is refused when the use case is declared and by `validateSpec`, with `invalid_step_name`: `$now` is the time of the call. Bind another name (#609).
 - **`{ expr: { ... } }` is a computed value in steps.** An object whose only key is `expr`, and which holds an object there, was a mapping. Data of that shape goes in `{ literal: ... }`. With other keys, or when `expr` holds a reference, a list or a `literal`, it is still a mapping (#609).
+- **`findById` and `findBy<Key>` have a second parameter,** so TypeScript refuses `ids.map(users.findById)`: write `ids.map((id) => users.findById(id))`. At run time the index is ignored, as before (#606).
+- **A deadlock on Postgres is a `RepositoryDeadlock`,** where it was an `UnexpectedError`: `catch` and `retry` of a step name it. One that named `UnexpectedError` for it names the new exception instead (#606).
 
 ### Steps
 
 - `$now` is the time of the call: one ISO text in UTC for all its steps, those of an `each` included, from the clock of the application or of `withRuntime`. Experimental. See [Computed values](docs/use-cases.md#computed-values) (#609).
 - A value of a step takes an expression inside `expr`: `{ change: "$task", key: "status", value: { expr: { coalesce: ["$input.status", "in_review"] } } }`. `strictSteps` types what it gives. Experimental (#609).
 - The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).
+- The step `increment` adds to number keys of a stored entity in one atomic write: `{ increment: "counters", id: "$counterId", by: { used: 1 }, create: { metric: "$input.metric" }, as: "counter" }`. Concurrent calls lose nothing, `create` makes the entity when the id holds none, and `as` binds it as stored. Experimental. See [Counters](docs/use-cases.md#counters) (#605).
+
+### Repositories
+
+- `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of its `multipleOf`. It was stored, and the row could no longer be read. The error is `InvalidRepositoryIncrement`, answered with 400 (#605).
 
 ### Changing part of an entity
 
 - A `change` step takes several keys from one object: `{ change: "$project", from: "$input", keys: ["name", "tagline"], clear: "empty", trim: true, as: "changed" }`. A key left out keeps its value. `clear: "null"` or `"empty"` clears an optional key, in the form with `key` and `value` too, and is refused when it reaches only required keys. An input that empties a required key is a 400 at that key. It runs on the interpreter and on the step engine, `strictSteps` checks the keys, and `afora.json` validates it, generates it and extracts it back (#357).
 - `clearableOf(field)` is an optional field of an input that takes `null` too, `{ "type": "text", "clearable": true }` in `afora.json`. A record or an entity refuses it (#418).
+
+### A row held until the transaction ends
+
+- `findById` and `findBy<Key>` take `{ lock: true }`, and so does a `find` step: the row is held until the transaction of the command ends, and other calls that lock it wait. A use case that counts and then writes keeps a limit on Postgres by locking the row the limit belongs to, with no unique key and no code. `@afora/drizzle` reads `FOR UPDATE` on Postgres; in memory and on synchronous SQLite, where transactions run one at a time, it is the plain read. It needs `transaction: true`, and a provider with the new `capabilities.locks`: DynamoDB and asynchronous SQLite drivers refuse it. See [Lock a row](docs/repositories.md#lock-a-row) (#606).
+- `afora.json` takes `"lock": true` on a `find` step. The new issues are `invalid_lock` and `lock_without_transaction`, a derived command that holds a lock gets `"transaction": true`, and `read_then_write_without_transaction` names the lock (#606).
+- An override of `findBy<Key>` that leaves the options out no longer goes unnoticed: a lock it dropped throws `InvalidRepositoryQuery`. The example of an override in the documentation reads through `this`, which has the transaction of the call (#606).
+- `providerContract` checks, over a provider with `capabilities.locks`, that concurrent transactions which lock one row keep a limit (#606).
 
 ### Limits
 
@@ -42,6 +44,15 @@
 - **The counts live behind `LimitCounter`,** experimental: in the memory of each application by default (`memoryCounter`), or where `configure({ counter })`, the `runtime` of an application or `withRuntime` says, for instances that share a store. `limitCounterContract` checks one. When the counter fails, the attempt is refused (#272).
 - **A 429 of afora has `code` and `retryAfter` in its problem,** in HTTP, MCP tools and WebSocket. The OpenAPI document lists the answer and its header, and `clientOf` gives both in the `details` of the exception (#272).
 - `UseCaseLimitReached` is a new export of `@afora/core`, so a declaration of an `afora.json` or of a contract can no longer have that name (#272).
+
+### Also new
+
+- `checkedUseCase` in `@afora/core/experimental`: the comparison that generated code calls (#603).
+- **A note for an access that may lack an owner.** `owner_not_declared` names a standard use case, or one of steps, that any authenticated caller can use on an entity with an owner, when nothing in the spec compares the two. `afora_project`, `afora_spec_validate`, the receipt and the command line give it; the spec stays valid. The `owner` option of a standard use case, a step that compares the owner with the caller, or `scopes` in the `access` silences it (#271).
+
+### Fixed
+
+- A property refined with `.with` no longer keeps an inherited demo value the new constraints reject: `Integer.with({ min: 1 }).demo()` gives `1`. The demo is the first example the property accepts or the closest valid number or text; a `default` is kept as given, and when no value is found the error asks for one (#381).
 
 ## 27.2.0-beta.3 — 2026-12-22
 

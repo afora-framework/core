@@ -57,6 +57,7 @@ import {
 	StatusKey,
 } from "../use-case/scope";
 import { serviceFactoriesOf } from "../use-case/service";
+import { cannotLock, locksOf } from "../use-case/steps/locks";
 import type {
 	IUseCaseCatalog,
 	UseCasePluginContext,
@@ -428,10 +429,27 @@ function declareCommand<
 	// an application binds the others to its provider later. All of them are
 	// checked on the first call, or when an application binds the command.
 	if (transaction) transactionProviderOf(source, useCases, true);
+	const locks = locksOf(Object.values(useCases));
+	const [lock] = locks;
+	if (lock !== undefined && !transaction) {
+		invalid(
+			`The lock of "${lock.find}" in ${lock.useCase} holds a row until the transaction ends: it needs transaction: true.`,
+		);
+	}
+	const assertLocks = (bound: boolean) => {
+		for (const { find, useCase, repository } of locks) {
+			if (!cannotLock(repository, bound)) continue;
+			invalid(
+				`The provider of ${repository.name} does not hold a row until the transaction ends (capabilities.locks), which the lock of "${find}" in ${useCase} needs.`,
+			);
+		}
+	};
+	assertLocks(false);
 	let resolved: { provider: IRepositoryProvider | undefined } | undefined;
 	const providerOfCall = (): IRepositoryProvider | undefined => {
 		if (!transaction) return undefined;
 		if (resolved === undefined) {
+			assertLocks(true);
 			// Those of its event policy, of the jobs its use cases enqueue or of
 			// the subscriptions to what it may raise.
 			const deliveries =

@@ -205,7 +205,7 @@ await Counters.increment(
 );
 ```
 
-Without `create`, an id that holds no entity (or a soft-deleted one) throws `RepositoryEntityNotFound`. With `create`, the missing entity is built through the entity class from `create` and the given id, each delta added to its value (0 when left out), so it is validated, gets its identity (`version: 1`) and queues `onCreate`; the provider inserts it, and a concurrent call that inserted it first still gets its deltas added. A soft-deleted entity keeps its id, so `create` on one throws `RepositoryUniqueViolation`. On an entity that [expires](#records-that-expire), an expired record counts as absent: without `create` it is not found, and with it the record is replaced by a fresh one (new `createdAt` and `expiresAt`, `version: 1`, the deltas applied), which is how a rate-limit window starts again. The sum is validated when the entity is read back, not before it is stored: a property with a maximum is not a limit `increment` enforces. The provider needs `increment`, which `repositoryOf` checks when the action is declared, and advertises it with `capabilities.atomic`.
+Without `create`, an id that holds no entity (or a soft-deleted one) throws `RepositoryEntityNotFound`. With `create`, the missing entity is built through the entity class from `create` and the given id, each delta added to its value (0 when left out), so it is validated, gets its identity (`version: 1`) and queues `onCreate`; the provider inserts it, and a concurrent call that inserted it first still gets its deltas added. A soft-deleted entity keeps its id, so `create` on one throws `RepositoryUniqueViolation`. On an entity that [expires](#records-that-expire), an expired record counts as absent: without `create` it is not found, and with it the record is replaced by a fresh one (new `createdAt` and `expiresAt`, `version: 1`, the deltas applied), which is how a rate-limit window starts again. A delta that the key could never hold, such as a fraction for an integer or one that is not a multiple of its `multipleOf`, is refused before the write (`InvalidRepositoryIncrement`). The minimum and the maximum of a property are not limits `increment` enforces: the sum is validated when the entity is read back, not before it is stored, so a delta past them needs a transaction, which undoes the write. The provider needs `increment`, which `repositoryOf` checks when the action is declared, and advertises it with `capabilities.atomic`.
 
 **Providers.** A repository reads and writes through an `IRepositoryProvider` (v2), on plain unmasked values, each call getting a `context` with the `entity`, the repository `name`, its `unique` keys, `env` and, for an entity that expires, `expiry` (`{ key }`). Writing a provider is adapter work: `IRepositoryProvider`, `RepositoryContext`, `RepositoryData`, `ProviderQuery` and `ProviderCapabilities` are imported from `@afora/core/adapters` (see [API tiers](api-tiers.md)). A provider that filters, orders and pages rows itself (a document store) takes the rules of `inMemoryProvider` from the same entry: `selectRows`, `matchesQuery`, `sameValue` and `prepareQuery`. They were experimental in 0.0.9.
 
@@ -270,7 +270,7 @@ interface Provider<Environment = unknown> {
 		deltas: Readonly<Record<string, number>>,
 		options?: ProviderIncrementOptions, // { set?, create?, now? }
 	): Promise<RepositoryData>; // the row as stored
-	readonly capabilities?: ProviderCapabilities; // e.g. { transactions: true, keyset: true, indexes: true, versioning: true, atomic: true, generatedIds: true, sequences: true }
+	readonly capabilities?: ProviderCapabilities; // e.g. { transactions: true, keyset: true, indexes: true, versioning: true, atomic: true, generatedIds: true, sequences: true, locks: true }
 	transaction?<Result>(
 		run: (provider: IRepositoryProvider<Environment>) => Promise<Result>,
 	): Promise<Result>;
@@ -284,6 +284,8 @@ interface Provider<Environment = unknown> {
 ```
 
 `context.name` is `<entity name>Repository`, and a provider that keeps one table or collection for each entity keys it by that name or by `recordNameOf(context.entity)`, not by `context.entity.name`: the name of a class changes when the code is minified, and the name declared with `entityOf(blueprint, { name: "User" })` does not (see [Records](records.md)).
+
+A provider that sets `capabilities.locks` honors `lock: true` of a `findOne` inside its `transaction`: it holds the row until the transaction ends, and gives it as it is once held. One that runs its transactions one at a time holds it already, and does the plain read. A provider without the capability is never given `lock`.
 
 A provider that sets `capabilities.versioning` honors `options.expectedVersion` on `update`: it writes only when the stored `version` equals it, in the same atomic step, and throws `RepositoryConcurrencyConflict` otherwise (`RepositoryEntityNotFound` still for an unknown id). A hard `delete` with a version gives it to `remove` the same way; a provider whose `remove` does not read it removes the row whatever its version, as before. One that sets `capabilities.atomic` has `increment`: it adds each delta to its key (a missing value counts as 0) and stores `options.set` (the repository sends `updatedAt`) in one atomic write on a row that is not soft-deleted, and gives the row as stored; when the id holds none it inserts `options.create` as it is, or throws `RepositoryEntityNotFound` without it, and an insert that races with another one still adds the deltas. For an entity that expires (`context.expiry`), a row expired at `options.now` counts as absent, and `create` replaces it. A versioned entity's `version` is one of the deltas, so an increment makes a later `update` with the old version conflict.
 
@@ -358,13 +360,20 @@ await app.repositories.Users.findById(user.id); // through the provider of the a
 await Users.findById(user.id); // throws RepositoryUsedOutsideApplication
 ```
 
-**Extending.** `RepositoryOf(repository)` is the class of a repository, to extend. Its instances share the entity, actions, provider and environment of the repository, and can use the protected `provider`, `context`, `env`, `dataOf(entity)`, and the async `hydrate(data)` and `hydrateMany(list)`, which also load the entities a stored value holds. `create`, `update`, `delete` and `count` are overridden as methods. `findBy<Key>` and `findManyBy<Key>` are named after the entity's keys, so TypeScript types them as properties: override them with a field, which can still call `super`.
+**Extending.** `RepositoryOf(repository)` is the class of a repository, to extend. Its instances share the entity, actions, provider and environment of the repository, and can use the protected `provider`, `context`, `env`, `dataOf(entity)`, and the async `hydrate(data)` and `hydrateMany(list)`, which also load the entities a stored value holds. `create`, `update`, `delete` and `count` are overridden as methods. `findBy<Key>` and `findManyBy<Key>` are named after the entity's keys, so TypeScript types them as properties: override them with a field that holds a `function`. Read through its `this`, and hand on every argument: in a use case `this` has the transaction and the tenant of the call, which an arrow function that calls `super` does not get.
 
 <!-- docs:code continue -->
 ```ts
-class UsersRepository extends RepositoryOf(Users) {
-	override findByEmail = async (email: string) =>
-		super.findByEmail(email.trim().toLowerCase());
+const UsersBase = RepositoryOf(Users);
+
+class UsersRepository extends UsersBase {
+	override findByEmail = async function (
+		this: UsersRepository,
+		...[email, options]: Parameters<typeof Users.findByEmail>
+	) {
+		const { findByEmail } = UsersBase.prototype;
+		return findByEmail.call(this, email.trim().toLowerCase(), options);
+	};
 
 	override async create(...args: Parameters<typeof Users.create>) {
 		const user = await super.create(...args);
@@ -428,6 +437,74 @@ class Register extends useCaseOf({
 	}
 }
 ```
+
+## Lock a row
+
+`findById` and `findBy<Key>` take `{ lock: true }`: the row is held until the transaction of the command ends. Another call that locks the same row waits for it, then reads the row as it was left. That is how a use case that counts and then writes keeps a limit without a unique key: it locks the row the limit belongs to before it counts.
+
+```ts
+import {
+	blueprintOf,
+	commandOf,
+	entityOf,
+	ExceptionLayers,
+	exceptionOf,
+	inMemoryProvider,
+	repositoryOf,
+	useCaseOf,
+} from "@afora/core";
+
+class Event extends entityOf(
+	blueprintOf((ctx) => ({ title: ctx.string, capacity: ctx.integer })),
+) {}
+class Ticket extends entityOf(blueprintOf((ctx) => ({ eventId: ctx.string }))) {}
+const EventSoldOut = exceptionOf({
+	layer: ExceptionLayers.UseCase,
+	name: "EventSoldOut",
+	message: "The event is sold out.",
+});
+
+const provider = inMemoryProvider();
+const Events = repositoryOf({ entity: Event, actions: ["findById", "create"], provider });
+const Tickets = repositoryOf({ entity: Ticket, actions: ["count", "create"], provider });
+
+class BuyTicket extends useCaseOf({
+	name: "BuyTicket",
+	blueprint: blueprintOf((ctx) => ({ eventId: ctx.string })),
+	response: blueprintOf((ctx) => ({ id: ctx.string })),
+	dependencies: { events: Events, tickets: Tickets },
+}) {
+	override async execute({
+		events = this.dependencies.events,
+		tickets = this.dependencies.tickets,
+	} = {}) {
+		const { eventId } = this.input;
+		const event = await events.findById(eventId, { lock: true });
+		const sold = await tickets.count({ where: { eventId } });
+		if (!event || sold >= event.capacity) {
+			throw new EventSoldOut({ source: "BuyTicket" });
+		}
+		return { id: (await tickets.create({ eventId })).id };
+	}
+}
+
+const Sales = commandOf({
+	name: "Sales",
+	transaction: true,
+	useCases: { buy: BuyTicket },
+});
+```
+
+In [steps](use-cases.md) it is `{ find: "events.findById", args: ["$input.eventId"], lock: true, as: "event" }`.
+
+- **Every use case that changes what the limit counts must lock the same row.** The lock stops other locks and writes of that row, not a plain read of it, nor the insert of a ticket by code that never locks the event.
+- **It needs a command with `transaction: true`.** `commandOf` refuses one without it when a use case of steps locks, and so does a [job](jobs.md) that runs such a use case with no command. In code the read itself throws `InvalidRepositoryQuery` when it runs outside one.
+- **The provider must have `capabilities.locks`.** `@afora/drizzle` reads `FOR UPDATE` on Postgres. In memory and on synchronous SQLite transactions run one at a time, so it is the plain read. DynamoDB and asynchronous SQLite drivers (libsql) have no locks: a use case of steps is refused when it is declared, when an application binds the provider, or on `app.start()` for one made on start, and code throws `InvalidRepositoryDeclaration` when it reads.
+- **An [override](#repositories) of `findBy<Key>` hands the options on** and reads through its `this`, as in the example of **Extending**. A use case whose read gives an entity that was not locked throws `InvalidRepositoryQuery`, so a lock an override left out is never ignored.
+- **Only one row.** `findManyBy<Key>`, `findMany` and the others take no `lock`. A row that does not exist gives `undefined`, and nothing is held. The rows of its [relations](#repositories) are read, not locked: lock each one you decide on through its own repository.
+- **In a [scoped repository](#tenants)** the read matches the tenant as any other, so the row of another tenant is neither given nor held.
+- **Two calls that lock two rows in opposite orders** wait for each other, and Postgres ends one with `RepositoryDeadlock`. Lock rows in one order, or run the call again. A `retry` of the step that failed keeps the locks of the steps before it, so it waits in the same way: put the locks in a use case of their own, and give the `call` of it `retry: { times: 2, when: ["RepositoryDeadlock"] }`, which releases them first ([Errors and retries](use-cases.md#errors-and-retries)).
+- The second parameter makes `ids.map(users.findById)` a type error: write `ids.map((id) => users.findById(id))`.
 
 ## Parents
 
@@ -727,6 +804,6 @@ declare function myProvider(): IRepositoryProvider; // the provider under test
 providerContract({ describe, it, expect }, () => myProvider());
 ```
 
-It checks `insert`, `findOne`, `findMany`, `update` (which also clears a value that is left out, as `restore` needs), `remove` and `count`; `RepositoryUniqueViolation` (soft-deleted rows keep their unique values) and `RepositoryEntityNotFound`; `where` equality, `in` and AND, and that a missing value matches no row; `orderBy`, `limit` and `offset`; `withDeleted`; that returned data is a copy; when the provider advertises `capabilities.transactions` (or with `{ transactions: true }`), commit, rollback, scoped-provider lifetime and nested savepoints; when it advertises `capabilities.keyset` (or with `{ keyset: true }`), `after`; when it advertises `capabilities.indexes` (or with `{ indexes: true }`), that a query given `index` (with `context.indexes`) answers what the same query without it does, on `findMany`, `count` and `findOne`; and, with `capabilities.expiry` (or `{ expiry: true }`), that `findOne`, `findMany`, `count` and reads after a position leave out rows whose `expiresAt` is at or before `now` (its table needs an `expiresAt` column), that a row without one never expires, that `withExpired` gives them back and that unique keys still count them. Likewise, `capabilities.versioning` (`{ versioning: true }`) runs the cases of `expectedVersion` (a stale version conflicts, two updates with the same one give exactly one conflict, no `expectedVersion` changes nothing), and `capabilities.atomic` (`{ atomic: true }`) those of `increment` (concurrent increments sum up, a missing id with and without `create`, concurrent creates, soft-deleted rows, and an increment of `version` making an update with the old one conflict). The rows of these cases use the columns `version` and `visits` (numbers). `capabilities.scopes` (`{ scopes: true }`) runs the cases of [tenants](#tenants) (a unique value in two tenants, and the writes of another tenant's row refused, in a transaction and with concurrent inserts too) on an entity named `ScopedAccounts`, whose table has the columns `tenantId`, `email` (unique with `tenantId`), `name`, `visits`, `version`, `deletedAt` and `expiresAt`. `capabilities.sequences` (`{ sequences: true }`) runs the cases of [sequences](#sequences) (numbers by parent and by tenant, concurrent inserts, a removed row, rows from before the sequence, a row that comes with its number, and a rollback when the provider has transactions) on an entity named `NumberedAccounts`, whose table has the columns `tenantId`, `parentId`, `name`, `deletedAt` and an integer `number`, beside the counters of the provider. `capabilities.generatedIds` (`{ generatedIds: true }`) runs the cases of assigned ids (an insert without `id` gives a positive integer, increasing, that finds the row; unique keys still hold; integer ids order, and page after a position, as numbers) on an entity named `Serials`, whose table has an integer `id` the database assigns and the columns `email` (unique) and `name`.
+It checks `insert`, `findOne`, `findMany`, `update` (which also clears a value that is left out, as `restore` needs), `remove` and `count`; `RepositoryUniqueViolation` (soft-deleted rows keep their unique values) and `RepositoryEntityNotFound`; `where` equality, `in` and AND, and that a missing value matches no row; `orderBy`, `limit` and `offset`; `withDeleted`; that returned data is a copy; when the provider advertises `capabilities.transactions` (or with `{ transactions: true }`), commit, rollback, scoped-provider lifetime and nested savepoints, and with `capabilities.locks` too, that concurrent transactions which lock one row keep a limit; when it advertises `capabilities.keyset` (or with `{ keyset: true }`), `after`; when it advertises `capabilities.indexes` (or with `{ indexes: true }`), that a query given `index` (with `context.indexes`) answers what the same query without it does, on `findMany`, `count` and `findOne`; and, with `capabilities.expiry` (or `{ expiry: true }`), that `findOne`, `findMany`, `count` and reads after a position leave out rows whose `expiresAt` is at or before `now` (its table needs an `expiresAt` column), that a row without one never expires, that `withExpired` gives them back and that unique keys still count them. Likewise, `capabilities.versioning` (`{ versioning: true }`) runs the cases of `expectedVersion` (a stale version conflicts, two updates with the same one give exactly one conflict, no `expectedVersion` changes nothing), and `capabilities.atomic` (`{ atomic: true }`) those of `increment` (concurrent increments sum up, a missing id with and without `create`, concurrent creates, soft-deleted rows, and an increment of `version` making an update with the old one conflict). The rows of these cases use the columns `version` and `visits` (numbers). `capabilities.scopes` (`{ scopes: true }`) runs the cases of [tenants](#tenants) (a unique value in two tenants, and the writes of another tenant's row refused, in a transaction and with concurrent inserts too) on an entity named `ScopedAccounts`, whose table has the columns `tenantId`, `email` (unique with `tenantId`), `name`, `visits`, `version`, `deletedAt` and `expiresAt`. `capabilities.sequences` (`{ sequences: true }`) runs the cases of [sequences](#sequences) (numbers by parent and by tenant, concurrent inserts, a removed row, rows from before the sequence, a row that comes with its number, and a rollback when the provider has transactions) on an entity named `NumberedAccounts`, whose table has the columns `tenantId`, `parentId`, `name`, `deletedAt` and an integer `number`, beside the counters of the provider. `capabilities.generatedIds` (`{ generatedIds: true }`) runs the cases of assigned ids (an insert without `id` gives a positive integer, increasing, that finds the row; unique keys still hold; integer ids order, and page after a position, as numbers) on an entity named `Serials`, whose table has an integer `id` the database assigns and the columns `email` (unique) and `name`.
 
 The schema evolution cases (on by default; `{ schemaEvolution: false }` skips them) use only the basic methods, through repositories and `app.migrate`: a row of an older shape read back with its `fill` and `renamedFrom` applied, the backfill in `check` (which writes nothing) and in `apply` (idempotent), and the rows of a previous name moved and then removed with `destructive`. Their entity is named `Accounts` (its previous name `One`; the context of a repository is named `<Name>Repository`, so a provider that finds tables by name finds them under either), with the keys `email`, `name`, `age`, `visits`, `n` and `active` (a boolean). The cases that store the schema version key `$v` (an entity with `schemaVersion`) also run unless `{ schemaVersionKey: false }`, for a provider with no column for it. A provider with a `journal` (or with `{ journal: true }`) runs the journal cases: a plan is applied once recorded, by entity and checksum, only the last plan recorded for an entity counts as applied, and `app.migrate` with a `lock` records an applied plan of `Accounts` and skips it on the next run (`alreadyApplied: true`), while the same changes with `destructive` are another plan. Give each case an empty journal, as the factory gives an empty store.
