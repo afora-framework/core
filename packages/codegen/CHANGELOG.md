@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `checkSpec` gives the note `owner_not_declared`: an operation that any authenticated caller can use on an entity with an owner, with nothing in the spec that compares the two (#271).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.
