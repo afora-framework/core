@@ -148,6 +148,7 @@ A repository gets only the methods listed in `actions`. `findBy<Key>` (`findById
 | `invalid_dependencies`     | `dependencies` is not an object of key to declaration name.                                                                   |
 | `invalid_generic_option`   | An option of a standard use case is not valid for it; the message says which.                                                 |
 | `invalid_idempotent`       | `idempotent` is not a boolean, or the use case cannot be: it reads with `get`, sets cookies, takes a sensitive value, or takes or gives a password or a token. |
+| `invalid_limits`           | `limits` is not a list of `{ max, per, window }`, one of them is malformed or repeated, or a `per` names a key that is missing, optional, not scalar or sensitive, or a caller without an `access` that asks for one. |
 | `invalid_route`            | A `route` is not `{ method, path?, status?, statuses?, query?, headers?, cookie?, setCookie?, body? }` or one of its values is malformed. |
 | `missing_scope_context`    | A use case depends on a repository with a `scope`, directly, through its `relations` or through a use case it calls, or deletes the parent of one, and does not declare its context key as a required key. |
 | `unknown_blueprint`        | A name given as a blueprint is not a declared blueprint.                                                                      |
@@ -160,7 +161,7 @@ These are raised on the `implementation.steps` of a use case. The `path` ends at
 | Code                   | When                                                                                                                             |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `invalid_args`         | The `args` of a `run` step are not as many as the `params` it declares.                                                          |
-| `invalid_change_key`   | A `change` step names a key that is not a change key of the record or entity it changes.                                         |
+| `invalid_change_key`   | A `change` step names a key that is not a change key of the record or entity it changes, or the `by` of an `increment` one that is not a number in the `change` list of the entity.                                         |
 | `invalid_class`        | A `build` step does not name a declared record or entity.                                                                        |
 | `invalid_import`       | An `import` is not `{ "import": "./file.ts#name" }` (module, `#`, exported name), for example the `fn` of a `run` step, an event handler, a service, a publisher or a schema upgrade. |
 | `invalid_lock`         | The `lock` of a `find` step is not `true`, or its action is not `findBy<Key>`, which reads one row. |

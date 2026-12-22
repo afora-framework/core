@@ -197,6 +197,8 @@ const HANDLING: Record<string, string> = {
 		"An output answers 404. Pass your own error in the use case's options to name it in your domain.",
 	UseCaseInvalidCredentials:
 		"An output answers 401. Do not tell the caller which part did not match.",
+	UseCaseLimitReached:
+		"An output answers 429 with `Retry-After`. Wait `details.retryAfter` seconds. `details.code` says which limit it was: `too_many_attempts` for the `attempts` of `login` and `emailLinkStart`, `limit_reached` for the `limits` of a use case.",
 	UseCaseUnavailable: `${DECLARATION} Add the action to the repository, or the record plugin to the entity.`,
 };
 

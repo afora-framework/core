@@ -464,11 +464,18 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 		"takesTokenKeys",
 		...GENERIC_HOOKS,
 	],
-	login: ["as", "token", "sessions"],
+	login: ["as", "token", "sessions", "attempts"],
 	changePassword: ["as", "owner", "token", ...GENERIC_HOOKS],
 	refresh: ["token", "sessions"],
 	logout: ["owner", "token", "sessions"],
-	emailLinkStart: ["job", "expiresIn", "before", "dependencies", "throws"],
+	emailLinkStart: [
+		"job",
+		"expiresIn",
+		"attempts",
+		"before",
+		"dependencies",
+		"throws",
+	],
 	emailLinkSend: [
 		"links",
 		"mail",
@@ -512,9 +519,12 @@ export function recordPlugin(name: string): RecordPluginInfo | undefined {
 
 /**
  * The change keys of the Std record plugin `name` that hold a number (the
- * `generation` of `session`), which `increment` can add to.
+ * `generation` of `session`), which `increment` can add to, and whether each
+ * is an integer.
  */
-export function numericPluginChangeKeys(name: string): readonly string[] {
+export function numericPluginChangeKeys(
+	name: string,
+): readonly { readonly key: string; readonly integer: boolean }[] {
 	const plugin = StdRecordPlugins.list.find((item) => item.name === name);
 	if (!plugin) return [];
 	const properties = (
@@ -522,11 +532,13 @@ export function numericPluginChangeKeys(name: string): readonly string[] {
 			readonly blueprint: { readonly properties: Record<string, unknown> };
 		}
 	).blueprint.properties;
-	return plugin.toJSON().change.filter((key) => {
+	return plugin.toJSON().change.flatMap((key) => {
 		const property = properties[key] as RuntimeProperty | undefined;
-		if (typeof property?.type?.schema?.type?.Type !== "function") return false;
+		if (typeof property?.type?.schema?.type?.Type !== "function") return [];
 		const kind = schemaKindOf(property.type.schema.type.Type());
-		return kind === "integer" || kind === "number";
+		return kind === "integer" || kind === "number"
+			? [{ key, integer: kind === "integer" }]
+			: [];
 	});
 }
 
