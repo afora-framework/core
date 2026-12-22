@@ -163,6 +163,27 @@ export const fieldDefinition = Type.Union(
 			{ additionalProperties: false },
 		),
 		Type.Object(
+			{
+				sequence: Type.Object(
+					{
+						per: Type.Optional(
+							Type.String({
+								minLength: 1,
+								description:
+									"A required key of the entity (text, number or entity), which then never changes.",
+							}),
+						),
+					},
+					{ additionalProperties: false },
+				),
+			},
+			{
+				additionalProperties: false,
+				description:
+					'A number create assigns, 1, 2, 3... (ctx.sequence), only in an entity: counted inside each value of the key "per", or in the whole repository with {}, and in each tenant of a scope. No input takes it, and it never changes.',
+			},
+		),
+		Type.Object(
 			{ fields: FieldsOf, ...Modifiers },
 			{
 				additionalProperties: false,

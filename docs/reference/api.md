@@ -1288,8 +1288,9 @@ A span afora started; it ends it once, with the attributes of the outcome.
 
 *interface* · tier: stable · `import type { ITracer } from "@afora/core"`
 
-What traces an application: a span per command operation, use case and
-repository call made through a use case. `@afora/otel` adapts an
+What traces an application: a span per output operation, command operation,
+use case, step of one made of steps, repository or service call made through
+a use case, and event handler. `@afora/otel` adapts an
 OpenTelemetry `Tracer` to it; `memoryTracer()` keeps the spans for tests.
 
 ### IUseCaseCatalog
@@ -6661,7 +6662,7 @@ webhookOptionsIssue({ scheme: "stripe", secret: { env: "WHSEC" }, tolerance: -1 
 
 ## @afora/core/experimental
 
-Tier: experimental (may change in any release). 82 exports.
+Tier: experimental (may change in any release). 89 exports.
 
 ### CommandTransactionInfo
 
@@ -6915,6 +6916,30 @@ How `describe` gives a queue of the top level `queues`.
 
 A queue: how many of its deliveries run at once in each process.
 
+### RecentRequest
+
+*interface* · tier: experimental · `import type { RecentRequest } from "@afora/core/experimental"`
+
+A request as `recentTracer` keeps it: its first span, with the tree under it.
+
+### RecentSpan
+
+*interface* · tier: experimental · `import type { RecentSpan } from "@afora/core/experimental"`
+
+A span as `recentTracer` keeps it, with those it made.
+
+### RecentTracer
+
+*interface* · tier: experimental · `import type { RecentTracer } from "@afora/core/experimental"`
+
+A tracer that keeps the last requests in memory.
+
+### RecentTracerOptions
+
+*interface* · tier: experimental · `import type { RecentTracerOptions } from "@afora/core/experimental"`
+
+What {@link recentTracer} takes.
+
 ### RepositoryCount
 
 *interface* · tier: experimental · `import type { RepositoryCount } from "@afora/core/experimental"`
@@ -7111,6 +7136,16 @@ How `describe` gives one of the `subscriptions` of an application.
 
 One of the `subscriptions` of an application.
 
+### TracedDelivery
+
+*class* · tier: experimental · `import { TracedDelivery } from "@afora/core/experimental"`
+
+`Delivery` with one more key, `trace`: the span that stored it, which the
+span of each attempt then links to. A table made for `Delivery` gets the
+column from a migration; until then, keep `Delivery`. Register it in the
+place of `Delivery`, with the repository `tracedDeliveriesOf` makes:
+`entities: { Delivery: TracedDelivery }`.
+
 ### UseCaseOriginInfo
 
 *interface* · tier: experimental · `import type { UseCaseOriginInfo } from "@afora/core/experimental"`
@@ -7198,6 +7233,27 @@ handler, unless `handle: false`; one that fails stops the call with
 `CommandEventFailed`, and the deliveries stay. `execute` applies no policy,
 so it stores nothing.
 
+### recentTracer
+
+*function* · tier: experimental · `import { recentTracer } from "@afora/core/experimental"`
+
+A tracer that keeps the last requests in memory, each as a tree that
+`String(request)` prints: the way to see what a request did with nothing to
+set up. A request is what starts a trace: the call of an output, a command
+run without one, an attempt of a delivery.
+
+**Throws** {
+
+**Example**
+
+```ts
+import { applicationOf } from "@afora/core";
+import { recentTracer } from "@afora/core/experimental";
+
+const tracer = recentTracer({ onRequest: (request) => console.error(`${request}`) });
+const App = applicationOf({ name: "blog", trace: tracer });
+```
+
 ### scheduleProblemOf
 
 *function* · tier: experimental · `import { scheduleProblemOf } from "@afora/core/experimental"`
@@ -7226,6 +7282,12 @@ lists, without validating it. A record instance is read by its `toJSON`, so
 what is sensitive stays masked; a plain object is copied as it is. A key
 missing from `value` is left out. `selector` is a mask or a blueprint or
 record class, as for `sliceOf`.
+
+### tracedDeliveriesOf
+
+*function* · tier: experimental · `import { tracedDeliveriesOf } from "@afora/core/experimental"`
+
+The repository of `TracedDelivery`, used as the one `deliveriesOf` makes.
 
 ### useCaseOriginOf
 

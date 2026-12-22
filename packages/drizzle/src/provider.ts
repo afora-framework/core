@@ -12,6 +12,7 @@ import type {
 	RepositoryContext,
 	RepositoryData,
 } from "@afora/core/adapters";
+import { sequenceCounterOf, sequenceNumberOf } from "@afora/core/adapters";
 import {
 	and,
 	type Column,
@@ -22,6 +23,7 @@ import {
 	inArray,
 	isNotNull,
 	isNull,
+	lt,
 	ne,
 	or,
 	type SQL,
@@ -38,6 +40,7 @@ import {
 import { driverFailure, shielded } from "./driver-error";
 import { evolutionOf, snakeCaseOf } from "./migrate";
 import { scopeOfTable } from "./scope-registry";
+import { drizzleSequencesTable, SEQUENCES_TABLE } from "./sequences";
 
 /** The Drizzle databases the provider supports: SQLite (any driver) and Postgres (any driver). */
 // biome-ignore-start lint/suspicious/noExplicitAny: the generics of Drizzle databases are driver specific
@@ -57,7 +60,9 @@ export interface DrizzleProviderOptions {
 	 * The table of each repository: keyed by the name of the repository
 	 * (`UserRepository`) or, failing that, by the name of the entity (`User`).
 	 * Both come from the `name` option of `entityOf` when it has one, and from
-	 * the name of the class otherwise, which a minifier changes.
+	 * the name of the class otherwise, which a minifier changes. The table of
+	 * the counters of sequences (`drizzleSequencesTable`) goes here too, as
+	 * `afora_sequences`; without it the provider uses the one of that name.
 	 */
 	readonly tables: Readonly<Record<string, DrizzleTable>>;
 	/**
@@ -140,7 +145,7 @@ const expiryKeyOf = (context: RepositoryContext): string | undefined =>
 /**
  * The provider of `drizzleProvider`: it runs transactions, reads by cursor,
  * honors expected versions, increments atomically, leaves expired records
- * out and gives the ids the database assigns (`Serial`).
+ * out, gives the ids the database assigns (`Serial`) and numbers sequences.
  */
 export type DrizzleProvider = IRepositoryProvider & {
 	readonly capabilities: {
@@ -151,6 +156,7 @@ export type DrizzleProvider = IRepositoryProvider & {
 		readonly expiry: true;
 		readonly generatedIds: true;
 		readonly scopes: true;
+		readonly sequences: true;
 	};
 };
 
@@ -650,6 +656,41 @@ export function violatedKey(
 	return undefined;
 }
 
+/** Statements run one after another, each given the rows of the one before. */
+// biome-ignore lint/suspicious/noExplicitAny: a query builder, and its rows
+type Statements<Result> = Generator<any, Result, any[]>;
+
+/** Runs `statements`, awaiting each one. */
+async function inTurn<Result>(statements: Statements<Result>): Promise<Result> {
+	let step = statements.next();
+	while (!step.done) {
+		let rows: unknown[];
+		try {
+			rows = await step.value;
+		} catch (error) {
+			step = statements.throw(error);
+			continue;
+		}
+		step = statements.next(rows);
+	}
+	return step.value;
+}
+
+/** Runs `statements` on a synchronous driver, with nothing else in between. */
+function atOnce<Result>(statements: Statements<Result>): Result {
+	let step = statements.next();
+	while (!step.done) step = statements.next(step.value.all());
+	return step.value;
+}
+
+/** Whether `error` says the table of the counters does not exist. */
+const lacksSequences = (error: unknown): boolean =>
+	causesOf(error).some(
+		({ message, code }) =>
+			message.includes(SEQUENCES_TABLE) &&
+			(code === "42P01" || /no such table|does not exist/.test(message)),
+	);
+
 /** One executor (a database or a transaction) as an `IRepositoryProvider`. */
 function providerOver(
 	settings: Settings,
@@ -657,6 +698,8 @@ function providerOver(
 	hooks: {
 		/** Runs every operation of a root provider once no transaction holds it. */
 		guard<Result>(work: () => Promise<Result>): Promise<Result>;
+		/** Runs an insert that needs the connection of the scope for itself; `guard` where none does. */
+		alone?<Result>(work: () => Promise<Result>): Promise<Result>;
 		transaction: IRepositoryProvider["transaction"];
 	},
 ): IRepositoryProvider {
@@ -680,12 +723,13 @@ function providerOver(
 	};
 
 	/** Throws when another row holds a unique value of `data`. */
-	const assertUnique = async (
+	function* uniqueChecks(
+		exec: Executor,
 		context: RepositoryContext,
 		mapping: Mapping,
 		data: RepositoryData,
 		own: boolean,
-	): Promise<void> => {
+	): Statements<void> {
 		const id = columnOf(mapping, "id");
 		const scope = context.scope?.key;
 		for (const key of context.unique) {
@@ -699,7 +743,7 @@ function providerOver(
 				scope === undefined || key === "id" || key === scope
 					? undefined
 					: equality(columnOf(mapping, scope), data[scope]);
-			const [found] = await exec
+			const [found] = yield exec
 				.select({ id })
 				.from(mapping.table)
 				.where(and(eq(column, toColumn(column, value)), others, tenant))
@@ -710,6 +754,138 @@ function providerOver(
 					details: { key },
 				});
 			}
+		}
+	}
+
+	const assertUnique = (
+		context: RepositoryContext,
+		mapping: Mapping,
+		data: RepositoryData,
+		own: boolean,
+	): Promise<void> => inTurn(uniqueChecks(exec, context, mapping, data, own));
+
+	/**
+	 * The insert of an entity with sequences, over the transaction `tx`: the
+	 * counters first, so that the transaction starts with a write (a SQLite
+	 * one that reads first may not be let write) and two of the same counter
+	 * wait for each other; then the row, with their numbers. Whatever fails
+	 * undoes the counters too, so no number is lost.
+	 */
+	function* insertNumbered(
+		tx: Executor,
+		context: RepositoryContext,
+		mapping: Mapping,
+		data: RepositoryData,
+	): Statements<{ id: string | number; sequences: Record<string, number> }> {
+		const counters =
+			settings.tables[SEQUENCES_TABLE] ??
+			drizzleSequencesTable(mapping.postgres ? "postgres" : "sqlite");
+		const schema = mapping.postgres
+			? pgConfigOf(mapping.table).schema
+			: undefined;
+		const table = getTableName(mapping.table);
+		const sequences: Record<string, number> = {};
+		for (const key of Object.keys(context.sequences ?? {})) {
+			const column = columnOf(mapping, key);
+			const { id, where } = sequenceCounterOf(context, key, data);
+			const counter = `${schema === undefined ? "" : `${schema}.`}${table}:${id}`;
+			const given = sequenceNumberOf(data[key]);
+			if (given !== undefined) {
+				// A row moved with its number: the next ones are higher.
+				yield tx
+					.update(counters)
+					.set({ value: given })
+					.where(and(eq(counters.counter, counter), lt(counters.value, given)))
+					.returning({ value: counters.value });
+				sequences[key] = given;
+				continue;
+			}
+			const next = { value: sql`${counters.value} + 1` };
+			const last = { value: counters.value };
+			let [made] = yield tx
+				.update(counters)
+				.set(next)
+				.where(eq(counters.counter, counter))
+				.returning(last);
+			if (!made) {
+				// The first number follows the highest one stored.
+				const { renamedFrom = {} } = context.sequences?.[key] ?? {};
+				// The column a key had before it was renamed, while the table has it.
+				const older = (name: string): Column | undefined =>
+					mapping.columns[renamedFrom[name] ?? name];
+				const rows = and(
+					...Object.entries(where).map(([by, value]) => {
+						if (value === null) return sql`1 = 0`;
+						const held = columnOf(mapping, by);
+						const before = older(by);
+						const same = exactly(mapping, held, value);
+						return before === undefined || before === held
+							? same
+							: or(same, and(isNull(held), exactly(mapping, before, value)));
+					}),
+				);
+				const before = older(key);
+				const numbers =
+					before === undefined || before === column
+						? column
+						: sql`COALESCE(${column}, ${before})`;
+				[made] = yield tx
+					.insert(counters)
+					.values({
+						counter,
+						value: sql`(SELECT COALESCE(MAX(${numbers}), 0) + 1 FROM ${mapping.table}${rows === undefined ? sql`` : sql` WHERE ${rows}`})`,
+					})
+					.onConflictDoUpdate({ target: counters.counter, set: next })
+					.returning(last);
+			}
+			sequences[key] = Number(made?.value);
+		}
+		const numbered = { ...data, ...sequences };
+		const row = dataOf(mapping, numbered);
+		yield* uniqueChecks(tx, context, mapping, numbered, false);
+		if (data.id === undefined) delete row[mapping.property.id as string];
+		const [stored] = yield tx
+			.insert(mapping.table)
+			.values(row)
+			.returning({ id: columnOf(mapping, "id") });
+		return {
+			id: (data.id ?? assignedIdOf(stored?.id)) as string | number,
+			sequences,
+		};
+	}
+
+	/** `insertNumbered` in a transaction of its own, or a savepoint of the current one. */
+	const numbered = async (
+		context: RepositoryContext,
+		mapping: Mapping,
+		data: RepositoryData,
+	) => {
+		try {
+			if (!isSyncSqlite(exec)) {
+				return await exec.transaction((tx: Executor) =>
+					inTurn(insertNumbered(tx, context, mapping, data)),
+				);
+			}
+			// Without an await while it holds the lock of the database: another
+			// connection of this process would wait for it and never let it end.
+			const name = `afora_sq_${++savepoints}`;
+			exec.run(sql.raw(`SAVEPOINT ${name}`));
+			try {
+				const made = atOnce(insertNumbered(exec, context, mapping, data));
+				exec.run(sql.raw(`RELEASE ${name}`));
+				return made;
+			} catch (error) {
+				exec.run(sql.raw(`ROLLBACK TO ${name}`));
+				exec.run(sql.raw(`RELEASE ${name}`));
+				throw error;
+			}
+		} catch (error) {
+			if (lacksSequences(error)) {
+				invalid(
+					`"${context.name}" has a sequence, and the database has no table "${SEQUENCES_TABLE}" for its counters: create it from drizzleSequencesTable, see the README.`,
+				);
+			}
+			throw error;
 		}
 	};
 
@@ -738,8 +914,13 @@ function providerOver(
 		context: RepositoryContext,
 		operation: string,
 		work: () => Promise<Result>,
+		alone = false,
 	): Promise<Result> =>
-		shielded(context.name, operation, () => hooks.guard(work));
+		shielded(context.name, operation, () =>
+			alone && hooks.alone !== undefined
+				? hooks.alone(work)
+				: hooks.guard(work),
+		);
 
 	const notFound = (context: RepositoryContext, id: string | number) =>
 		new RepositoryEntityNotFound({ source: context.name, details: { id } });
@@ -808,6 +989,7 @@ function providerOver(
 			expiry: true,
 			generatedIds: true,
 			scopes: true,
+			sequences: true,
 		}),
 		findOne: (context, query = {}) =>
 			guarded(
@@ -827,27 +1009,39 @@ function providerOver(
 				return Number(found?.total ?? 0);
 			}),
 		insert: (context, data) =>
-			guarded(context, "insert", async () => {
-				const mapping = mappingOf(settings, context);
-				const row = dataOf(mapping, data);
-				await assertUnique(context, mapping, data, false);
-				if (data.id === undefined) {
-					// The database assigns the id (an auto-increment, serial or
-					// identity column): the row goes without one.
-					delete row[mapping.property.id as string];
-					const [made] = (await write(context, mapping, () =>
-						exec
-							.insert(mapping.table)
-							.values(row)
-							.returning({ id: columnOf(mapping, "id") }),
-					)) as { readonly id: unknown }[];
-					return { id: assignedIdOf(made?.id) as string | number };
-				}
-				await write(context, mapping, () =>
-					exec.insert(mapping.table).values(row),
-				);
-				return undefined;
-			}),
+			context.sequences !== undefined
+				? guarded(
+						context,
+						"insert",
+						async () => {
+							const mapping = mappingOf(settings, context);
+							return (await write(context, mapping, () =>
+								numbered(context, mapping, data),
+							)) as Awaited<ReturnType<typeof numbered>>;
+						},
+						true,
+					)
+				: guarded(context, "insert", async () => {
+						const mapping = mappingOf(settings, context);
+						const row = dataOf(mapping, data);
+						await assertUnique(context, mapping, data, false);
+						if (data.id === undefined) {
+							// The database assigns the id (an auto-increment, serial or
+							// identity column): the row goes without one.
+							delete row[mapping.property.id as string];
+							const [made] = (await write(context, mapping, () =>
+								exec
+									.insert(mapping.table)
+									.values(row)
+									.returning({ id: columnOf(mapping, "id") }),
+							)) as { readonly id: unknown }[];
+							return { id: assignedIdOf(made?.id) as string | number };
+						}
+						await write(context, mapping, () =>
+							exec.insert(mapping.table).values(row),
+						);
+						return undefined;
+					}),
 		update: (context, data, options = {}) =>
 			guarded(context, "update", async () => {
 				const mapping = mappingOf(settings, context);
@@ -1088,21 +1282,87 @@ function replacingExpired(
 	return set;
 }
 
-/** Wraps a provider so that it fails once `alive()` is false. */
-function whileAlive(alive: () => boolean) {
+/**
+ * The use of the one connection of a transaction, shared by the scopes nested
+ * in it. An insert with sequences holds a savepoint over several statements:
+ * what another operation ran in between would be undone with it, so it runs
+ * alone. The others run beside each other, as without one.
+ */
+interface Lane {
+	/** How many operations are running. */
+	running: number;
+	/** Settles when the insert that runs alone ends. */
+	held: Promise<void> | undefined;
+	/** Tells the insert about to run alone that no operation is running. */
+	idle: (() => void) | undefined;
+}
+
+async function enter(lane: Lane): Promise<void> {
+	while (lane.held) await lane.held;
+	lane.running += 1;
+}
+
+function leave(lane: Lane): void {
+	lane.running -= 1;
+	if (lane.running === 0) lane.idle?.();
+}
+
+const assertAlive = (alive: () => boolean): void => {
+	if (!alive())
+		invalid("The transaction has ended; its provider cannot be used.");
+};
+
+/** Runs the operations of a scope of `lane`, which fail once `alive()` is false. */
+function whileAlive(lane: Lane, alive: () => boolean) {
 	return async <Result>(work: () => Promise<Result>): Promise<Result> => {
-		if (!alive())
-			invalid("The transaction has ended; its provider cannot be used.");
-		return work();
+		while (lane.held) await lane.held;
+		assertAlive(alive);
+		lane.running += 1;
+		try {
+			return await work();
+		} finally {
+			leave(lane);
+		}
+	};
+}
+
+/** `whileAlive` for an operation nothing else may run beside. */
+function aloneIn(lane: Lane, alive: () => boolean) {
+	return async <Result>(work: () => Promise<Result>): Promise<Result> => {
+		while (lane.held) await lane.held;
+		assertAlive(alive);
+		let release: () => void = () => {};
+		lane.held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		try {
+			if (lane.running > 0) {
+				await new Promise<void>((resolve) => {
+					lane.idle = resolve;
+				});
+				lane.idle = undefined;
+				assertAlive(alive);
+			}
+			return await work();
+		} finally {
+			lane.held = undefined;
+			release();
+		}
 	};
 }
 
 let savepoints = 0;
 
-/** Transactions of a scope over a SQL executor, as `db.transaction` runs them. */
+/**
+ * Transactions over a SQL executor, as `db.transaction` runs them; with
+ * `outer`, those nested in a scope. The statements that begin and end one take
+ * their turn in the lane, and what runs in it does not hold it: it may use the
+ * scope around.
+ */
 function nestedTransactions(
 	settings: Settings,
 	exec: Executor,
+	outer?: { readonly lane: Lane; readonly alive: () => boolean },
 ): IRepositoryProvider["transaction"] {
 	return async <Result>(
 		run: (provider: IRepositoryProvider) => Promise<Result>,
@@ -1110,21 +1370,39 @@ function nestedTransactions(
 		// What `run` threw passes as it is; a failure of the driver (to begin,
 		// commit or roll back) leaves without the SQL or its parameters.
 		let failure: { readonly error: unknown } | undefined;
+		const lane = outer?.lane ?? {
+			running: 0,
+			held: undefined,
+			idle: undefined,
+		};
+		await enter(lane);
+		let entered = true;
+		const left = () => {
+			if (entered) leave(lane);
+			entered = false;
+		};
 		try {
+			if (outer) assertAlive(outer.alive);
 			return (await exec.transaction(async (tx: Executor) => {
+				left();
 				let alive = true;
 				try {
-					return await run(scoped(settings, tx, () => alive));
+					return await run(scoped(settings, tx, lane, () => alive));
 				} catch (error) {
 					failure = { error };
 					throw error;
 				} finally {
 					alive = false;
+					// An insert holding its savepoint ends before the transaction does.
+					await enter(lane);
+					entered = true;
 				}
 			})) as Result;
 		} catch (error) {
 			if (failure && failure.error === error) throw error;
 			throw driverFailure(error, SOURCE, "transaction");
+		} finally {
+			left();
 		}
 	};
 }
@@ -1132,11 +1410,13 @@ function nestedTransactions(
 function scoped(
 	settings: Settings,
 	tx: Executor,
+	lane: Lane,
 	alive: () => boolean,
 ): IRepositoryProvider {
 	return providerOver(settings, tx, {
-		guard: whileAlive(alive),
-		transaction: nestedTransactions(settings, tx),
+		guard: whileAlive(lane, alive),
+		alone: aloneIn(lane, alive),
+		transaction: nestedTransactions(settings, tx, { lane, alive }),
 	});
 }
 

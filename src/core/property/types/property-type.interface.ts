@@ -25,7 +25,29 @@ export interface IPropertyType<
 	readonly fill?: Value;
 	/** `renamedFrom` of `.with()`: the key that held the value in older rows. */
 	readonly renamedFrom?: string;
+	/** For a property made by `sequenceOf`, how `repository.create` counts it. */
+	readonly sequence?: SequenceSettings;
 }
+
+/** How a sequence is counted: by the value of the key `per`, when it has one. */
+export interface SequenceSettings {
+	readonly per?: string;
+}
+
+/** A sequence as a provider counts it (`context.sequences`). */
+export interface CountedSequence extends SequenceSettings {
+	/**
+	 * The key that held it, or a key it is counted by, in older rows, by its
+	 * current one, when any was renamed (`renamedFrom`): a row that lacks the
+	 * current key is counted by the old one.
+	 */
+	readonly renamedFrom?: Readonly<Record<string, string>>;
+}
+
+/** The type of a property made by `sequenceOf`, whose keys no input takes. */
+export type SequenceMark = {
+	readonly type: { readonly sequence: SequenceSettings };
+};
 
 /**
  * The type of a property declared `unique`, as `Slug`, so that the keys
