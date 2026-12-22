@@ -1,7 +1,13 @@
 import { catalog, findNode, replacedLine, sliceOf } from "@afora/codegen";
 import { docsLibrary } from "../docs";
 import { ToolError } from "../extract";
-import { type CardNode, type CatalogNode, entryName, graphOf } from "../graph";
+import {
+	type CardNode,
+	type CatalogNode,
+	entryName,
+	graphOf,
+	TAKEN,
+} from "../graph";
 import { catalogsOf } from "../spec-file";
 import type { Json, ToolDefinition } from "./shared";
 
@@ -108,6 +114,33 @@ const CARDS_TOLD = 2;
 /** The most cards named: an entry such as `text` is in most of them. */
 const CARDS_NAMED = 5;
 
+/** `findByEmail` is `findBy<Key>` in the catalog, with the section it may be given with. */
+const entryOfAction = (about: string): string =>
+	about.replace(
+		/^(repositoryActions\.)?(findManyBy|findBy)[A-Z]\w*$/,
+		"$1$2<Key>",
+	);
+
+/** A name of a list that only says which names are taken: `set`, `reservedRecordKeys.set`. */
+function takenAs(full: Json, about: string): Json | undefined {
+	const at = about.indexOf(".");
+	const name = about.slice(at + 1);
+	const sections = [...TAKEN].filter(
+		(section) =>
+			(at === -1 || about.slice(0, at) === section) &&
+			Array.isArray(full[section]) &&
+			(full[section] as unknown[]).some((entry) => entryName(entry) === name),
+	);
+	return sections.length === 0
+		? undefined
+		: {
+				about: name,
+				section: sections[0],
+				...(sections.length > 1 ? { also: sections.slice(1) } : {}),
+				note: "This name is taken: a declaration or a key cannot be called so.",
+			};
+}
+
 /** One entry of the catalog, whatever its section, and the cards that use it. */
 function aboutEntry(full: Json, notes: Json, about: unknown): unknown {
 	if (typeof about !== "string" || about === "") {
@@ -122,14 +155,16 @@ function aboutEntry(full: Json, notes: Json, about: unknown): unknown {
 			.filter((node) => node.kind === "catalog")
 			.map((node) => [`${node.section}.${node.name}`, node]),
 	);
-	const { ids, suggestions } = findNode(entries, about);
+	const { ids, suggestions } = findNode(entries, entryOfAction(about));
 	const [found, ...others] = ids;
 	if (found === undefined) {
+		const taken = takenAs(full, about);
+		if (taken !== undefined) return { ...taken, ...notes };
 		throw new ToolError(
 			`Nothing in the catalog is named ${JSON.stringify(about)}.${
 				suggestions.length === 0
-					? " afora_catalog({}) lists the names."
-					: ` Did you mean ${suggestions.map((near) => `"${near}"`).join(" or ")}?`
+					? " afora_catalog({}) lists the names, and afora_catalog({ name }) looks for one in every section."
+					: ` Did you mean ${suggestions.map((near) => `"${near}"`).join(" or ")}? afora_catalog({ name }) looks for a name in every section.`
 			}`,
 		);
 	}

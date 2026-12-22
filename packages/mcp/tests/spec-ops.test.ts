@@ -1,0 +1,820 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { AGENT_STEPS, type Spec, validateSpec } from "@afora/codegen";
+import { guaranteesOf } from "../src/guarantees";
+import { type Connected, connect, makeProject, removeProject } from "./project";
+
+const EXAMPLE = resolve(
+	import.meta.dir,
+	"../../../examples/agent-built/afora.json",
+);
+const HONO = {
+	stages: [
+		{ name: "hono", module: "@afora/hono", export: "hono", kind: "sink" },
+	],
+} as const;
+const opened: { dir: string; client: Connected }[] = [];
+async function project(spec?: unknown) {
+	const text =
+		spec === undefined ? await readFile(EXAMPLE, "utf8") : JSON.stringify(spec);
+	const dir = await makeProject({ "afora.json": text });
+	const client = await connect({ project: dir, ...HONO });
+	opened.push({ dir, client });
+	const onDisk = () =>
+		JSON.parse(readFileSync(join(dir, "afora.json"), "utf8"));
+	return { client, onDisk };
+}
+afterEach(async () => {
+	for (const { dir, client } of opened.splice(0)) {
+		await client.close();
+		await removeProject(dir);
+	}
+});
+
+const RENAME = [
+	{
+		op: "move",
+		from: "/entities/Event/fields/capacity",
+		path: "/entities/Event/fields/seats",
+	},
+	{ op: "replace", path: "/entities/Event/change/1", value: "seats" },
+	{
+		op: "replace",
+		path: "/useCases/BuyTicket/implementation/steps/4/args/0/offset",
+		value: "$event.seats",
+	},
+];
+
+describe("afora_spec_upsert with ops", () => {
+	test("a JSON Patch changes the spec, and the spec is not echoed (#468)", async () => {
+		const { client, onDisk } = await project();
+		const { data } = await client.call("afora_spec_upsert", { ops: RENAME });
+		expect(data).toMatchObject({
+			written: true,
+			action: "patched",
+			valid: true,
+			guarantees: { lost: [], added: [] },
+		});
+		expect(data.spec).toBeUndefined();
+		expect(onDisk().entities.Event.fields.seats).toBe("Capacity");
+		expect(JSON.stringify(data).length / 4).toBeLessThan(200);
+	});
+
+	test("a merge patch does too, as an object or as its JSON (#468)", async () => {
+		const { client, onDisk } = await project();
+		const patch = (text: string) => ({
+			exceptions: { SoldOut: { message: text } },
+		});
+		await client.call("afora_spec_upsert", { ops: patch("Full.") });
+		expect(onDisk().exceptions.SoldOut.message).toBe("Full.");
+		await client.call("afora_spec_upsert", {
+			ops: JSON.stringify(patch("No seats.")),
+		});
+		expect(onDisk().exceptions.SoldOut).toEqual({
+			layer: "use-case",
+			message: "No seats.",
+		});
+	});
+
+	test("the whole spec is validated: an invalid one is not written (#468)", async () => {
+		const { client, onDisk } = await project();
+		const before = onDisk();
+		const { data } = await client.call("afora_spec_upsert", {
+			ops: [{ op: "remove", path: "/entities/Event" }],
+			generate: true,
+		});
+		expect(data.written).toBe(false);
+		expect(data.issues.length).toBeGreaterThan(0);
+		expect(onDisk()).toEqual(before);
+	});
+
+	test("a path to a prototype, or what is no patch, is an error and writes nothing (#468)", async () => {
+		const { client, onDisk } = await project();
+		const before = onDisk();
+		for (const args of [
+			{ ops: [{ op: "add", path: "/__proto__/x", value: 1 }] },
+			{ ops: [{ op: "copy", from: "/constructor", path: "/name" }] },
+			{ ops: JSON.parse('{ "entities": { "__proto__": { "x": 1 } } }') },
+			{ ops: "text" },
+			{ ops: 1 },
+			{ ops: [], kind: "entity" },
+			{ ops: [], draft: "x" },
+			{ ops: [], accept: "all" },
+			{ accept: [], kind: "entity", name: "X", declaration: {} },
+		]) {
+			const { isError } = await client.call("afora_spec_upsert", args);
+			expect({ args, isError }).toEqual({ args, isError: true });
+		}
+		expect(onDisk()).toEqual(before);
+	});
+});
+
+describe("guarantees", () => {
+	const DROPS: [what: string, ops: unknown[], lost: string[]][] = [
+		[
+			"the owner",
+			[{ op: "remove", path: "/useCases/GetEvent/options/owner" }],
+			["owner: GetEvent by organizer = organizerId"],
+		],
+		[
+			"the transaction",
+			[{ op: "remove", path: "/commands/Accounts/transaction" }],
+			["transaction: Accounts.register", "transaction: Accounts.login"],
+		],
+		[
+			"a 409",
+			[{ op: "remove", path: "/outputs/Api/statuses/EmailTaken" }],
+			[
+				"409: EmailTaken in Api",
+				'409: RegisterOrganizer answers one for "conflict"',
+			],
+		],
+		[
+			"a unique key",
+			[{ op: "replace", path: "/entities/Event/fields/slug", value: "text" }],
+			["409: Event.slug is unique"],
+		],
+		[
+			"the need of a caller",
+			[
+				{ op: "remove", path: "/useCases/GetEvent/options/owner" },
+				{
+					op: "replace",
+					path: "/useCases/GetEvent/access",
+					value: { public: true },
+				},
+			],
+			[
+				"access: GetEvent needs a caller",
+				"access: GetEvent takes organizerId from subject",
+				"owner: GetEvent by organizer = organizerId",
+			],
+		],
+	];
+	for (const [what, ops, lost] of DROPS) {
+		test(`ops that drop ${what} are refused without accept (#468)`, async () => {
+			const { client, onDisk } = await project();
+			const before = onDisk();
+			const refused = await client.call("afora_spec_upsert", {
+				ops,
+				generate: true,
+			});
+			expect(refused.data).toMatchObject({ written: false, valid: true });
+			expect([...refused.data.guarantees.lost].sort()).toEqual(
+				[...lost].sort(),
+			);
+			expect(refused.data.hint).toContain("accept");
+			expect(onDisk()).toEqual(before);
+			// Another line is not the one lost.
+			const other = await client.call("afora_spec_upsert", {
+				ops,
+				accept: ["owner"],
+			});
+			expect(other.data.written).toBe(false);
+			const accepted = await client.call("afora_spec_upsert", {
+				ops,
+				accept: refused.data.guarantees.lost,
+			});
+			expect(accepted.data.written).toBe(true);
+			expect(accepted.data.guarantees.lost.length).toBe(lost.length);
+		});
+	}
+
+	test("a masked field that is dropped is lost (#468)", async () => {
+		const spec = {
+			version: 1,
+			entities: {
+				User: { fields: { name: "text", pin: "text" }, sensitive: ["pin"] },
+			},
+		};
+		const { client } = await project(spec);
+		const { data } = await client.call("afora_spec_upsert", {
+			ops: [{ op: "remove", path: "/entities/User/sensitive" }],
+		});
+		expect(data.written).toBe(false);
+		expect(data.guarantees.lost).toEqual(["masked: User.pin"]);
+	});
+
+	test("a write without ops reports the loss and goes through, as in 27.1 (#468)", async () => {
+		const { client, onDisk } = await project();
+		const { owner: _, ...options } = onDisk().useCases.GetEvent.options;
+		const declaration = { ...onDisk().useCases.GetEvent, options };
+		const { data } = await client.call("afora_spec_upsert", {
+			kind: "useCase",
+			name: "GetEvent",
+			declaration,
+		});
+		expect(data.written).toBe(true);
+		expect(data.guarantees.lost).toEqual([
+			"owner: GetEvent by organizer = organizerId",
+		]);
+		const spec = onDisk();
+		delete spec.commands.Accounts.transaction;
+		const whole = await client.call("afora_spec_write", { spec });
+		expect(whole.data.written).toBe(true);
+		expect(whole.data.guarantees.lost).toEqual([
+			"transaction: Accounts.register",
+			"transaction: Accounts.login",
+		]);
+		const back = await client.call("afora_spec_upsert", {
+			ops: { commands: { Accounts: { transaction: true } } },
+		});
+		expect(back.data.guarantees).toEqual({
+			lost: [],
+			added: ["transaction: Accounts.register", "transaction: Accounts.login"],
+		});
+	});
+
+	test("afora_spec_remove reports what goes with the declaration (#468)", async () => {
+		const { client } = await project({
+			version: 1,
+			records: { Card: { fields: { code: "text" }, sensitive: ["code"] } },
+		});
+		const { data } = await client.call("afora_spec_remove", {
+			kind: "record",
+			name: "Card",
+		});
+		expect(data.written).toBe(true);
+		expect(data.guarantees.lost).toEqual(["masked: Card.code"]);
+	});
+
+	test("a spec in the file that is nested deeper than the stack can be replaced (#468)", () => {
+		let field: unknown = "text";
+		for (let level = 0; level < 50_000; level++)
+			field = { fields: { a: field } };
+		const of = (blueprints: object) => ({
+			spec: { version: 1, blueprints } as unknown as Spec,
+			extended: {},
+		});
+		expect(guaranteesOf(of({ B: { fields: { a: field } } }), of({}))).toEqual({
+			lost: [],
+			added: [],
+		});
+	});
+
+	test("the checks a use case makes in its steps are guarantees (#468)", () => {
+		const lines = (steps: unknown[], more: object = {}) =>
+			guaranteesOf(undefined, {
+				spec: {
+					version: 1,
+					exceptions: { Full: { layer: "use-case", status: 409 } },
+					useCases: { Buy: { implementation: { steps } } },
+					...more,
+				} as unknown as Spec,
+				extended: {},
+			}).added;
+		const owned = {
+			ensure: "equals",
+			value: "$event.organizerId",
+			other: "$context.userId",
+			error: "NotFound",
+		};
+		const guard = { ensure: "lessThan", value: 1, other: 2, error: "Full" };
+		expect(lines([owned, guard])).toEqual([
+			"409: Full",
+			"owner: Buy ensures equals $event.organizerId, $context.userId",
+			"409: Buy ensures lessThan 1, 2, Full",
+		]);
+		// A step inside another, whatever holds it.
+		expect(lines([{ when: true, steps: [guard] }])).toContain(
+			"409: Buy ensures lessThan 1, 2, Full (when true; inside a step)",
+		);
+		expect(
+			lines([
+				{
+					find: "events.findPage",
+					args: [{ where: { by: "$context.userId" } }],
+				},
+				{ ensure: "holds", value: "admin", error: "Forbidden" },
+			]),
+		).toEqual([
+			"409: Full",
+			"owner: Buy finds events.findPage with 0.where.by = $context.userId",
+			'access: Buy ensures holds "admin"',
+		]);
+	});
+
+	/** What a spec of one use case loses when `before` becomes `after`. */
+	const lost = (before: object, after: object, more: object = {}) => {
+		const of = (useCase: object) => ({
+			spec: {
+				version: 1,
+				useCases: { Edit: useCase },
+				...more,
+			} as unknown as Spec,
+			extended: {},
+		});
+		return guaranteesOf(of(before), of(after)).lost;
+	};
+	const steps = (...list: unknown[]) => ({ implementation: { steps: list } });
+	const ME = {
+		find: "users.findById",
+		args: ["$context.userId"],
+		as: "me",
+	};
+	const POST = {
+		find: "posts.findById",
+		args: ["$input.postId"],
+		as: "post",
+	};
+	const OWNED = {
+		ensure: "equals",
+		value: "$post.ownerId",
+		other: "$context.userId",
+		error: "NotFound",
+	};
+	const CHECKED = {
+		run: "isOwner",
+		fn: { import: "../handlers/ok#isOwner" },
+		args: ["$post.ownerId", "$context.userId"],
+		as: "ok",
+	};
+	const INVOKED = {
+		invoke: "members",
+		method: "isOwner",
+		args: ["$post.id", "$context.userId"],
+		as: "ok",
+	};
+	const ALLOWED = { ensure: "true", value: "$ok", error: "NotFound" };
+	const WEAKER: [what: string, before: unknown[], after: unknown[]][] = [
+		[
+			"compares the caller with itself",
+			[POST, OWNED],
+			[POST, { ...OWNED, value: "$context.userId" }],
+		],
+		[
+			"compares the caller with the input",
+			[POST, OWNED],
+			[POST, { ...OWNED, value: "$input.postId" }],
+		],
+		[
+			"compares what another row holds",
+			[POST, OWNED],
+			[{ ...POST, args: ["$input.otherId"] }, OWNED],
+		],
+		["is one of two equal ones", [POST, OWNED, OWNED], [POST, OWNED]],
+		[
+			"filters by another key",
+			[
+				{
+					find: "posts.findPage",
+					args: [{ where: { ownerId: "$context.userId" } }],
+				},
+			],
+			[
+				{
+					find: "posts.findPage",
+					args: [{ where: { title: "$context.userId" } }],
+				},
+			],
+		],
+		[
+			"compares a name the caller was loaded in",
+			[ME, POST, { ...OWNED, other: "$me.id" }],
+			[ME, POST],
+		],
+		[
+			"compares a name that is no longer the caller",
+			[ME, POST, { ...OWNED, other: "$me.id" }],
+			[{ ...ME, args: ["$input.userId"] }, POST, { ...OWNED, other: "$me.id" }],
+		],
+		[
+			"is an expression that gains an alternative",
+			[
+				POST,
+				{ ensure: { eq: ["$post.ownerId", "$context.userId"] }, error: "No" },
+			],
+			[
+				POST,
+				{
+					ensure: {
+						or: [{ eq: ["$post.ownerId", "$context.userId"] }, "$input.force"],
+					},
+					error: "No",
+				},
+			],
+		],
+		[
+			"runs only when a condition holds",
+			[POST, OWNED],
+			[POST, { ...OWNED, when: { exists: "$input.strict" } }],
+		],
+		[
+			"runs in one of the cases",
+			[POST, OWNED],
+			[POST, { cases: "$input.kind", of: { draft: [OWNED] }, default: [] }],
+		],
+		[
+			"runs once per item",
+			[POST, OWNED],
+			[POST, { each: "$input.ids", item: "id", steps: [OWNED] }],
+		],
+		[
+			"comes after an early return",
+			[POST, OWNED],
+			[POST, { when: "$input.quick", return: { post: "$post" } }, OWNED],
+		],
+		[
+			"is dropped inside a list of a list",
+			[
+				{
+					each: "$input.ids",
+					steps: [{ cases: "$input.kind", present: [POST, OWNED] }],
+				},
+			],
+			[
+				{
+					each: "$input.ids",
+					steps: [{ cases: "$input.kind", present: [POST] }],
+				},
+			],
+		],
+		[
+			"no longer sets the owner",
+			[{ build: "Post", values: { ownerId: "$context.userId" }, as: "made" }],
+			[{ build: "Post", values: { ownerId: "$input.userId" }, as: "made" }],
+		],
+		...(
+			[
+				["that is gone", [CHECKED]],
+				["of nothing", [CHECKED, { ensure: "true", value: true, error: "No" }]],
+				["that runs less", [CHECKED, { ...ALLOWED, when: "$input.strict" }]],
+				[
+					"of another function",
+					[{ ...CHECKED, fn: { import: "../handlers/ok#always" } }, ALLOWED],
+				],
+				[
+					"of other args",
+					[
+						{ ...CHECKED, args: ["$context.userId", "$context.userId"] },
+						ALLOWED,
+					],
+				],
+			] as const
+		).map(([what, after]): (typeof WEAKER)[number] => [
+			`reads the result of a run, ${what},`,
+			[POST, CHECKED, ALLOWED],
+			[POST, ...after],
+		]),
+		[
+			"reads the result of an invoke that is gone",
+			[POST, INVOKED, ALLOWED],
+			[POST, INVOKED],
+		],
+		[
+			"reads the result of another method",
+			[POST, INVOKED, ALLOWED],
+			[POST, { ...INVOKED, method: "exists" }, ALLOWED],
+		],
+		[
+			"is by default, when a value gains an empty case",
+			[POST, { cases: "$context.role", of: { admin: [] }, default: [OWNED] }],
+			[
+				POST,
+				{
+					cases: "$context.role",
+					of: { admin: [], viewer: [] },
+					default: [OWNED],
+				},
+			],
+		],
+		[
+			"compares a row found from another row",
+			[
+				{ find: "users.findById", args: ["$post.ownerId"], as: "own" },
+				{ find: "teams.findById", args: ["$own.teamId"], as: "team" },
+				{ ...OWNED, value: "$team.ownerId" },
+			],
+			[
+				{ find: "users.findById", args: ["$context.userId"], as: "own" },
+				{ find: "teams.findById", args: ["$own.teamId"], as: "team" },
+				{ ...OWNED, value: "$team.ownerId" },
+			],
+		],
+		[
+			"runs per item of a list found another way",
+			[
+				{ find: "posts.findMany", args: ["$input.ids"], as: "posts" },
+				{ each: "$posts", item: "post", steps: [OWNED] },
+			],
+			[
+				{ find: "posts.findMany", args: ["$input.mine"], as: "posts" },
+				{ each: "$posts", item: "post", steps: [OWNED] },
+			],
+		],
+	];
+	for (const [what, before, after] of WEAKER) {
+		test(`a check of the caller that ${what} is lost (#468)`, () => {
+			const lines = lost(steps(...before), steps(...after));
+			expect(lines.length).toBeGreaterThan(0);
+			expect(lines.every((line) => line.startsWith("owner: Edit"))).toBe(true);
+			expect(lost(steps(...before), steps(...before))).toEqual([]);
+		});
+	}
+
+	test("a 409 by default is lost when a value gains an empty case (#468)", () => {
+		const cases = (of: object) =>
+			steps({
+				cases: "$input.kind",
+				of,
+				default: [
+					{
+						ensure: "true",
+						value: "$input.free",
+						error: { core: "UseCaseEntityConflict" },
+					},
+				],
+			});
+		expect(lost(cases({ a: [] }), cases({ b: [], a: [] }))).toEqual([
+			'409: Edit ensures true $input.free, UseCaseEntityConflict (case of $input.kind: default other than "a")',
+		]);
+	});
+
+	const cases = (of: object, more: object = {}) => ({
+		cases: "$input.kind",
+		of,
+		default: [OWNED],
+		...more,
+	});
+	const RETURN = { return: { post: "$post" } };
+	test("an error a step catches as a 409 is a guarantee (#468)", () => {
+		const caught = { UseCaseServiceFailed: { core: "UseCaseEntityConflict" } };
+		expect(
+			lost(steps({ ...POST, catch: caught }), steps({ ...POST, retry: {} })),
+		).toEqual([
+			"409: Edit catches UseCaseServiceFailed, UseCaseEntityConflict",
+		]);
+	});
+
+	const HARMLESS: [what: string, before: unknown[], after: unknown[]][] = [
+		[
+			"cases in another order",
+			[POST, cases({ a: [RETURN], b: [ME, RETURN] }), OWNED],
+			[POST, cases({ b: [ME, RETURN], a: [RETURN] }), OWNED],
+		],
+		[
+			"a new case with the check of default",
+			[POST, cases({ a: [] })],
+			[POST, cases({ a: [], b: [OWNED] })],
+		],
+		[
+			"a case removed in favour of the same default",
+			[POST, cases({ a: [OWNED] })],
+			[POST, cases({})],
+		],
+		[
+			"a new case where default checks nothing",
+			[POST, cases({ a: [OWNED] }, { default: [] })],
+			[POST, cases({ a: [OWNED], b: [] }, { default: [] })],
+		],
+		[
+			"a find the check does not read",
+			[POST, OWNED],
+			[POST, { find: "tags.findMany", args: [], as: "tags" }, OWNED],
+		],
+		[
+			"a run the check does not read",
+			[POST, CHECKED, ALLOWED],
+			[
+				POST,
+				CHECKED,
+				{
+					run: "slugify",
+					fn: { import: "../handlers/slug#slugify" },
+					args: ["$input.title"],
+					as: "slug",
+				},
+				ALLOWED,
+			],
+		],
+		[
+			"another label of a run",
+			[POST, { ...CHECKED, args: ["$post.id"] }, OWNED],
+			[POST, { ...CHECKED, run: "check", args: ["$post.id"] }, OWNED],
+		],
+	];
+	for (const [what, before, after] of HARMLESS) {
+		test(`${what} loses nothing (#468)`, () => {
+			expect(lost(steps(...before), steps(...after))).toEqual([]);
+		});
+	}
+
+	test("where the caller comes from, and idempotent, are guarantees (#468)", () => {
+		const access = (from: string) => ({
+			access: { context: { userId: from } },
+		});
+		expect(lost(access("subject"), access("claims.x"))).toEqual([
+			"access: Edit takes userId from subject",
+		]);
+		expect(lost({ idempotent: true }, {})).toEqual(["idempotent: Edit"]);
+	});
+
+	test("a 409 of the core, or of an exception that is inherited, is a guarantee (#468)", () => {
+		const guard = (error: unknown) =>
+			steps({ ensure: "false", value: "$taken", error });
+		for (const error of [
+			{ core: "UseCaseEntityConflict" },
+			"UseCaseEntityConflict",
+		]) {
+			expect(lost(guard(error), steps())).toEqual([
+				"409: Edit ensures false $taken, UseCaseEntityConflict",
+			]);
+		}
+		// An output that gives it another status: it was no 409.
+		expect(
+			lost(guard("UseCaseEntityConflict"), steps(), {
+				outputs: {
+					Api: { statuses: { UseCaseEntityConflict: 422 }, pipe: [] },
+				},
+			}),
+		).toEqual([]);
+		const of = (useCase: object) => ({
+			spec: { version: 1, useCases: { Edit: useCase } } as unknown as Spec,
+			extended: {
+				base: {
+					spec: {
+						version: 1,
+						exceptions: { Taken: { layer: "use-case", status: 409 } },
+					} as unknown as Spec,
+				} as never,
+			},
+		});
+		expect(guaranteesOf(of(guard("Taken")), of(steps())).lost).toEqual([
+			"409: Edit ensures false $taken, Taken",
+		]);
+	});
+
+	test("the issuer and the auth of an output are guarantees (#468)", async () => {
+		const { client } = await project();
+		const auth = "/outputs/Api/pipe/0/options/auth";
+		const lostBy = async (path: string) =>
+			(
+				await client.call("afora_spec_upsert", {
+					ops: [{ op: "remove", path }],
+				})
+			).data;
+		expect(await lostBy(`${auth}/jwt/issuer`)).toMatchObject({
+			written: false,
+			guarantees: {
+				lost: ['access: Api reads callers with jwt.issuer = "ticketing"'],
+			},
+		});
+		const { lost: all } = guaranteesOf(
+			{
+				spec: {
+					version: 1,
+					outputs: {
+						Api: {
+							pipe: [
+								{ sink: "hono", options: { auth: { jwt: { issuer: "a" } } } },
+							],
+						},
+					},
+				} as unknown as Spec,
+				extended: {},
+			},
+			{
+				spec: {
+					version: 1,
+					outputs: { Api: { pipe: [{ sink: "hono" }] } },
+				} as unknown as Spec,
+				extended: {},
+			},
+		);
+		expect(all).toEqual(['access: Api reads callers with jwt.issuer = "a"']);
+	});
+
+	test("the tenant, the versions and the parents a repository keeps are guarantees (#468)", () => {
+		const { added } = guaranteesOf(undefined, {
+			spec: {
+				version: 1,
+				entities: { Post: { fields: { title: "text" }, versioned: true } },
+				repositories: {
+					Posts: {
+						entity: "Post",
+						scope: { key: "projectId", context: "projectId" },
+						parents: { blogId: { repository: "Blogs", onDelete: "restrict" } },
+					},
+				},
+				outputs: { Api: { access: { required: true }, pipe: [] } },
+			} as unknown as Spec,
+			extended: {},
+		});
+		expect(added).toEqual([
+			"access: Api requires one of every operation",
+			"tenant: Posts by projectId = projectId",
+			"409: Post is versioned",
+			"409: Posts.blogId keeps its parent",
+		]);
+	});
+});
+
+describe("afora_spec_read with about", () => {
+	test("gives a declaration with what it refers to, and the names of the rest (#468)", async () => {
+		const { client } = await project();
+		const { data } = await client.call("afora_spec_read", {
+			about: "BuyTicket",
+		});
+		expect(Object.keys(data.spec.useCases)).toEqual(["BuyTicket"]);
+		expect(Object.keys(data.spec.repositories)).toEqual(["Events", "Tickets"]);
+		expect(data.names).toContain("Event");
+		expect(JSON.stringify(data).length / 4).toBeLessThan(400);
+		const event = await client.call("afora_spec_read", { about: "Event" });
+		expect(JSON.stringify(event.data).length / 4).toBeLessThan(300);
+	});
+
+	test("a slice validates put back into an empty spec with its references (#468)", async () => {
+		const { client, onDisk } = await project();
+		const names = ["entities", "repositories", "useCases", "commands"].flatMap(
+			(key) => Object.keys(onDisk()[key]),
+		);
+		for (const about of names) {
+			const whole: Record<string, object> = {};
+			const asked = new Set<string>();
+			const read = async (name: string): Promise<void> => {
+				if (asked.has(name)) return;
+				asked.add(name);
+				const { data } = await client.call("afora_spec_read", { about: name });
+				for (const [key, value] of Object.entries(data.spec)) {
+					whole[key] =
+						typeof value === "object"
+							? { ...whole[key], ...value }
+							: (value as object);
+				}
+				for (const next of data.names ?? []) await read(next);
+			};
+			await read(about);
+			const issues = validateSpec({ version: 1, ...whole }, {}, HONO);
+			expect({ about, issues }).toEqual({ about, issues: [] });
+		}
+	});
+
+	test("one answer alone lacks only what it names (#468)", async () => {
+		const { client, onDisk } = await project();
+		let whole = 0;
+		for (const about of Object.keys(onDisk().useCases)) {
+			const { data } = await client.call("afora_spec_read", { about });
+			const issues = validateSpec({ version: 1, ...data.spec }, {}, HONO);
+			if (issues.length === 0) whole++;
+			// Never a mistake in what is given: a name that is not there.
+			for (const { message } of issues) {
+				const lacks = (data.names ?? []).some((name: string) =>
+					message.includes(`"${name}"`),
+				);
+				expect({ about, message, lacks }).toEqual({
+					about,
+					message,
+					lacks: true,
+				});
+			}
+			if (data.names === undefined) expect(issues).toEqual([]);
+		}
+		expect(whole).toBeLessThan(Object.keys(onDisk().useCases).length);
+	});
+
+	test("a spec no declaration can be read of is an error that says why (#468)", async () => {
+		const { client } = await project({ version: 1, blueprints: 5 });
+		const { isError, data } = await client.call("afora_spec_read", {
+			about: "B",
+		});
+		expect(isError).toBe(true);
+		expect(data).toContain("The spec cannot be read: ");
+	});
+
+	test("says what the file leaves out, and the issues of what it gives (#468)", async () => {
+		const { client } = await project({
+			version: 1,
+			entities: {
+				Post: { fields: { title: "text" } },
+				Other: { fields: { x: "nothing" } },
+			},
+			repositories: { Posts: { entity: "Post" } },
+			useCases: { CreatePost: { generic: "create", repository: "Posts" } },
+		});
+		const posts = await client.call("afora_spec_read", { about: "Posts" });
+		expect(posts.data.spec.repositories.Posts.actions).toEqual(["create"]);
+		expect(posts.data.derived).toEqual(["repositories.Posts.actions"]);
+		expect(posts.data.issues).toBeUndefined();
+		const other = await client.call("afora_spec_read", { about: "Other" });
+		expect(other.data.issues.length).toBe(1);
+	});
+
+	test("an unknown name is an error with the closest ones (#468)", async () => {
+		const { client } = await project();
+		const { isError, data } = await client.call("afora_spec_read", {
+			about: "Evnt",
+		});
+		expect(isError).toBe(true);
+		expect(data).toContain('"Event"');
+		for (const args of [{ about: 1 }, { about: "Event", derived: true }]) {
+			expect((await client.call("afora_spec_read", args)).isError).toBe(true);
+		}
+	});
+});
+
+test("the line on a change points at about and ops (#468)", () => {
+	expect(AGENT_STEPS.change).toContain("`about`");
+	expect(AGENT_STEPS.change).toContain("`ops`");
+});

@@ -6,7 +6,9 @@ import type {
 } from "@afora/core";
 import {
 	context,
+	isSpanContextValid,
 	type Span,
+	type SpanContext,
 	SpanStatusCode,
 	type Tracer,
 	trace,
@@ -18,6 +20,14 @@ export const AFORA_TRACER_NAME = "@afora/otel";
 /** A span of afora over one OpenTelemetry span. */
 class OtelSpan implements ITraceSpan {
 	constructor(readonly span: Span) {}
+
+	/** The W3C `traceparent` of the span. */
+	get id(): string | undefined {
+		const context = this.span.spanContext();
+		if (!isSpanContextValid(context)) return undefined;
+		const { traceId, spanId, traceFlags } = context;
+		return `00-${traceId}-${spanId}-${traceFlags.toString(16).padStart(2, "0")}`;
+	}
 
 	end(status: TraceStatus, attributes: TraceAttributes): void {
 		this.span.setAttributes(attributes);
@@ -33,6 +43,20 @@ class OtelSpan implements ITraceSpan {
 	}
 }
 
+/** The span a `traceparent` names, or `undefined` for anything else. */
+function spanContextOf(id: string): SpanContext | undefined {
+	const [, traceId, spanId, flags] =
+		/^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/.exec(id) ?? [];
+	if (!traceId || !spanId || !flags) return undefined;
+	const found = {
+		traceId,
+		spanId,
+		traceFlags: Number.parseInt(flags, 16),
+		isRemote: true,
+	};
+	return isSpanContextValid(found) ? found : undefined;
+}
+
 /**
  * The `trace` of an application, over an OpenTelemetry `Tracer` (by default
  * `trace.getTracer("@afora/otel")`, of the global tracer provider):
@@ -40,6 +64,8 @@ class OtelSpan implements ITraceSpan {
  * ```ts
  * applicationOf({ name: "blog", trace: otelTracer(), ... });
  * ```
+ *
+ * A delivery stored with its trace links to the span that stored it.
  *
  * A command span is a child of the active span (an HTTP server span of your
  * instrumentation, say); a use case span a child of its command or of the use
@@ -55,12 +81,16 @@ export function otelTracer(
 			name: string,
 			attributes: TraceAttributes,
 			parent: ITraceSpan | undefined,
+			link?: string,
 		): ITraceSpan {
 			const active = context.active();
+			const linked = link === undefined ? undefined : spanContextOf(link);
 			return new OtelSpan(
 				tracer.startSpan(
 					name,
-					{ attributes },
+					linked === undefined
+						? { attributes }
+						: { attributes, links: [{ context: linked }] },
 					parent instanceof OtelSpan
 						? trace.setSpan(active, parent.span)
 						: active,

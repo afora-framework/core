@@ -48,10 +48,12 @@ export const aforaSpecRemoveTool: ToolDefinition = {
 		const next = { ...spec } as unknown as Json;
 		if (Object.keys(rest).length > 0) next[collection] = rest;
 		else delete next[collection];
-		return saveIfValid(project, file, next as unknown as Spec, {
-			action: "removed",
-			kind,
-			name,
-		});
+		return saveIfValid(
+			project,
+			file,
+			next as unknown as Spec,
+			{ action: "removed", kind, name },
+			{ before: spec },
+		);
 	},
 };

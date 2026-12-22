@@ -20,6 +20,12 @@
 
 - `@afora/codegen` reads a spec as a graph: `specGraphOf(spec)` gives each declaration, job, queue, schedule, subscription, service and provider with what it refers to, and `sliceOf(graph, "BuyTicket", { depth })` one of them with what it needs. `BuyTicket` of `examples/agent-built` and what it refers to are 335 tokens, where the spec is 1,098 (#475).
 - `afora_catalog` takes `about`: one entry and the cards that use it, in place of a section (#475).
+- `afora_spec_read` takes `about`: one declaration with what it refers to, the names of what those need, and the issues of what it gives, in place of the whole spec (#468).
+
+### Changing a spec without losing a guarantee
+
+- `afora_spec_upsert` takes `ops`: a JSON Patch (RFC 6902) or a JSON Merge Patch (RFC 7396) of `afora.json`. The whole spec is validated and nothing of it is sent back. A path or a key that names a prototype is refused, and the operations, the patch and the spec it gives have limits. In code, it is `patchSpec(spec, patch)` of `@afora/codegen` (#468).
+- Every write of a spec answers `guarantees: { lost, added }`: the access, the owner and the idempotency of each operation, how an output reads callers, the tenant of a repository, the transactions, the 409s and the masked fields that the spec no longer declares, or that it now does. With `ops`, a change that loses one is not written until `accept` lists it; the other writes report it and go through, as before (#468).
 
 ### One trace per request
 
@@ -27,6 +33,8 @@
 - **The span of a command that an output runs is now a child of the span of the output**, and a repository or service call made by a step is a child of the step. The spans that existed keep their names and attributes, and `@afora/otel` gives the new ones with no change.
 - With a trace, a use case gets each service as a view that starts the spans and calls the real one.
 - `recentTracer()` of `@afora/core/experimental` keeps the last requests in memory, up to a limit, and gives each as text: the tree, with the outcome, the duration and why it failed. `afora dev --run "<command>" --trace` prints each request of an application that has no `trace`. See [The last requests, as text](docs/tracing.md#the-last-requests-as-text).
+- A delivery can link to the request that stored it. Register `TracedDelivery` and `tracedDeliveriesOf()` (experimental) in the place of `Delivery` and `deliveriesOf()`, once the table has a `trace` column: the row keeps the identifier of the span that enqueued the job or stored the event, and the span of each attempt links to it. `Delivery` and its table are as they were. For it, `ITraceSpan` has an optional `id` and `ITracer.startSpan` an optional fourth argument, `link`; `@afora/otel` and `memoryTracer()` implement both. See [Across a queue](docs/tracing.md#across-a-queue).
+- The use case of a job, and the command of a subscription, are now children of the span of their delivery. Before, each started a trace of its own.
 
 ### Steps that decide
 

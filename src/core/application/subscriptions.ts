@@ -34,7 +34,7 @@ import { isMarked } from "../record/marks";
 import { sensitiveKeysOf } from "../record/mask";
 import { isRepository } from "../repository/repository";
 import { findState, type RepositoryState } from "../repository/state";
-import { CurrentDeliveryKey } from "../use-case/scope";
+import { CallerSpanKey, CurrentDeliveryKey } from "../use-case/scope";
 import { everyStep } from "../use-case/steps/nested";
 import {
 	followPath,
@@ -879,7 +879,7 @@ export function subscriptionTargets(
 		};
 		targets.set(name, {
 			...DEFAULT_ATTEMPTS,
-			async handle({ id, attempt, payload }) {
+			async handle({ id, attempt, payload }, span) {
 				const stored =
 					eventFromStored(payload) ?? reject("Expected a stored event.");
 				if (stored.topic !== on) {
@@ -906,6 +906,7 @@ export function subscriptionTargets(
 				await command.run(operation, input, {
 					...(contextBlueprint === undefined ? {} : { context }),
 					[CurrentDeliveryKey]: { id, attempt },
+					[CallerSpanKey]: span,
 				});
 			},
 		});

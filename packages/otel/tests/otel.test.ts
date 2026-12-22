@@ -21,7 +21,7 @@ import {
 	useCaseOf,
 } from "@afora/core";
 import { hono } from "@afora/hono";
-import { context, SpanStatusCode } from "@opentelemetry/api";
+import { context, type Span, SpanStatusCode } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
 	BasicTracerProvider,
@@ -239,6 +239,28 @@ describe("otelTracer with a context manager", () => {
 	afterAll(() => {
 		manager.disable();
 		context.disable();
+	});
+
+	test("a span has its traceparent as id, and links to the one it is given (#490)", () => {
+		const exporter = new InMemorySpanExporter();
+		const provider = new BasicTracerProvider({
+			spanProcessors: [new SimpleSpanProcessor(exporter)],
+		});
+		const tracer = otelTracer(provider.getTracer("test"));
+		const stored = tracer.startSpan("command Shop.pay", {}, undefined);
+		const { traceId, spanId } = (
+			stored as unknown as { span: Span }
+		).span.spanContext();
+		expect(stored.id).toBe(`00-${traceId}-${spanId}-01`);
+		for (const link of [stored.id, "memory-1", `00-${"0".repeat(32)}-x`]) {
+			tracer.startSpan("delivery job send", {}, undefined, link).end("ok", {});
+		}
+		const [linked, ...others] = exporter.getFinishedSpans();
+		expect(linked?.links.map(({ context }) => context)).toEqual([
+			{ traceId, spanId, traceFlags: 1, isRemote: true },
+		]);
+		expect(linked?.spanContext().traceId).not.toBe(traceId);
+		expect(others.map(({ links }) => links)).toEqual([[], []]);
 	});
 
 	test("a command span is a child of the active span", async () => {
