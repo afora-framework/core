@@ -7,6 +7,7 @@ import { InvalidUseCaseStep } from "../exceptions";
 import { evaluateExpression, pointerOf } from "./expression";
 import type { StepHost } from "./host";
 import { includeOptionsOf, lacksIncludes } from "./includes";
+import { isStepOf } from "./kind";
 import type { StepOutput, StepPosition } from "./list";
 import type { StepExpression } from "./types/expression.interface";
 
@@ -341,9 +342,23 @@ export async function runStep(
 			),
 		};
 	}
+	if (Object.hasOwn(step, "increment")) {
+		const methods = dependencies[step.increment as string] as Record<
+			string,
+			Method
+		>;
+		return {
+			result: await (methods.increment as Method).call(
+				methods,
+				value(step.id),
+				value(step.by),
+				step.create === undefined ? undefined : { create: value(step.create) },
+			),
+		};
+	}
 	// create, update, delete or restore
 	const action = ["create", "update", "delete", "restore"].find((kind) =>
-		Object.hasOwn(step, kind),
+		isStepOf(step, kind),
 	) as string;
 	const methods = dependencies[step[action] as string] as Record<
 		string,

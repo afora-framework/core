@@ -17,7 +17,7 @@ import {
 import { includesOfStep } from "./include";
 import { jobDependencyOf } from "./jobs";
 import { type Field, parseField, parseFields } from "./model";
-import { everyStepOf } from "./nested-steps";
+import { everyStepOf, isStepOf } from "./nested-steps";
 import { type Decl, type Scope, scopeOf } from "./scope";
 import { isObject } from "./spec/field";
 import type {
@@ -201,8 +201,8 @@ function usesOfUseCase(decl: Decl, scope: Scope): string[] {
 			...includesOfStep(step).map(
 				({ action }) => `repositoryActions.${action}`,
 			),
-			...["create", "update", "delete", "restore"]
-				.filter((kind) => Object.hasOwn(step, kind))
+			...["create", "update", "delete", "restore", "increment"]
+				.filter((kind) => isStepOf(step, kind))
 				.map((kind) => `repositoryActions.${kind}`),
 			...core(step.error),
 			...Object.values(isObject(step.catch) ? step.catch : {}).flatMap(core),

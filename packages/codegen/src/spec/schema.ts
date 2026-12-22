@@ -1222,6 +1222,30 @@ const stepDefinition = Type.Union(
 		),
 		Type.Object(
 			{
+				increment: Type.String({
+					description:
+						"Experimental: adds to a stored entity in one atomic write. A repository dependency.",
+				}),
+				id: Type.Unknown({ description: "The id, or the entity." }),
+				by: Type.Record(Type.String(), Type.Unknown(), {
+					minProperties: 1,
+					description:
+						"Number key of the entity's change -> a number or a $reference.",
+				}),
+				create: Type.Optional(
+					Type.Unknown({
+						description: "The values to create it with when the id holds none.",
+					}),
+				),
+				as: StepAs,
+				catch: StepCatch,
+				retry: StepRetry,
+				when: StepWhen,
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
 				call: Type.String({ description: "A use case dependency." }),
 				input: StepValue,
 				as: StepAs,
