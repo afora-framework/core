@@ -1016,6 +1016,12 @@ const stepDefinition = Type.Union(
 						'"<repository>.<read action>", e.g. "users.findByEmail".',
 				}),
 				args: StepArgs,
+				lock: Type.Optional(
+					Type.Literal(true, {
+						description:
+							"findBy<Key> only: holds the row until the transaction ends.",
+					}),
+				),
 				as: StepAs,
 				catch: StepCatch,
 				retry: StepRetry,
@@ -1529,7 +1535,7 @@ const CommandDeclaration = Type.Object(
 			Type.Boolean({
 				default: false,
 				description:
-					"Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it). Set it on a command whose use cases read and then write on what they read: in memory and synchronous SQLite run the calls one at a time; Postgres and MySQL use their default isolation (hold a limit with a unique key there); DynamoDB refuses it.",
+					"Runs every call in a transaction of the provider of the repositories (checked when the code runs: the provider must support it). Set it on a command whose use cases read and then write on what they read: in memory and synchronous SQLite run the calls one at a time; Postgres and MySQL use their default isolation (hold a limit there with a lock or a unique key); DynamoDB refuses it.",
 			}),
 		),
 		environments: Type.Optional(

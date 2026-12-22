@@ -12,6 +12,7 @@ import { enqueuesLink } from "./email-link";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { type Field, parseFields } from "./model";
 import { everyStepOf } from "./nested-steps";
+import { lockOf } from "./read-lock";
 import { isOptional, unhandedContextKeys } from "./repository-scope";
 import { type Decl, issue, type Scope } from "./scope";
 import { isIdentifier, isObject } from "./spec/field";
@@ -485,6 +486,14 @@ function checkJob(
 			`"${useCase.name}" has no "implementation": it is a contract, which no job can run.`,
 		);
 		return;
+	}
+	const lock = command === undefined ? lockOf(run, scope) : undefined;
+	if (lock !== undefined) {
+		report(
+			["run"],
+			"lock_without_transaction",
+			`The lock of "${lock.find}" in "${lock.useCase}" holds a row until the transaction ends, and a job that runs a use case has none: run "<Command>.<operation>", of a command with "transaction": true.`,
+		);
 	}
 	const fields = isGeneric(useCase.spec)
 		? undefined

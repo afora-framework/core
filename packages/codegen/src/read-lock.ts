@@ -1,0 +1,72 @@
+import { everyStepOf } from "./nested-steps";
+import { type Decl, issue, type Scope } from "./scope";
+import { isObject } from "./spec/field";
+import type { SpecIssue } from "./spec/types";
+
+/** Why the `lock` of a `find` step that calls `action` cannot be, if so. */
+export function lockRefusal(
+	lock: unknown,
+	action: string | undefined,
+): string | undefined {
+	if (lock !== true) return "find.lock must be true.";
+	return action !== undefined && !/^findBy.+/.test(action)
+		? `"${action}" cannot lock: only a find of one row, by findBy<Key>, holds it.`
+		: undefined;
+}
+
+/** A `find` step with `lock`, and the use case that declares it. */
+interface Lock {
+	readonly useCase: string;
+	readonly find: string;
+}
+
+/** The first `find` step with `lock` that a call of the use case `name` may run, its own or of one it calls. */
+export function lockOf(
+	name: unknown,
+	scope: Scope,
+	seen = new Set<unknown>(),
+): Lock | undefined {
+	const decl = typeof name === "string" ? scope.decls.get(name) : undefined;
+	if (decl?.kind !== "useCase" || seen.has(name)) return undefined;
+	seen.add(name);
+	const { implementation, dependencies, options } = decl.spec;
+	for (const { step } of everyStepOf(implementation)) {
+		if (step.lock === true && typeof step.find === "string") {
+			return { useCase: decl.name, find: step.find };
+		}
+	}
+	for (const held of [
+		dependencies,
+		isObject(options) ? options.dependencies : undefined,
+	]) {
+		for (const dependency of isObject(held) ? Object.values(held) : []) {
+			const found = lockOf(dependency, scope, seen);
+			if (found !== undefined) return found;
+		}
+	}
+	return undefined;
+}
+
+/**
+ * `lock_without_transaction`: an operation of `command`, which has no
+ * `transaction: true`, that may hold a row.
+ */
+export function checkCommandLocks(
+	command: Decl,
+	scope: Scope,
+	issues: SpecIssue[],
+): void {
+	const { transaction, useCases } = command.spec;
+	if (transaction === true || !isObject(useCases)) return;
+	for (const [operation, name] of Object.entries(useCases)) {
+		const lock = lockOf(name, scope);
+		if (lock === undefined) continue;
+		issues.push(
+			issue(
+				["commands", command.name, "useCases", operation],
+				"lock_without_transaction",
+				`The lock of "${lock.find}" in "${lock.useCase}" holds a row until the transaction ends, and the command "${command.name}" has none: set "transaction": true on "${command.name}".`,
+			),
+		);
+	}
+}

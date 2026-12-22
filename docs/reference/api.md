@@ -6,7 +6,7 @@ Every export of `@afora/core`, by entry point, with its description and examples
 
 ## @afora/core
 
-Tier: stable. 630 exports.
+Tier: stable. 631 exports.
 
 ### Access
 
@@ -2516,6 +2516,12 @@ No entity of the id was found; `source` is the repository name.
 *type* · tier: stable · `import type { RepositoryFindBy } from "@afora/core"`
 
 The `findBy<Key>` of `Actions`, one for each unique key: the entity, or `undefined`.
+
+### RepositoryFindByOptions
+
+*interface* · tier: stable · `import type { RepositoryFindByOptions } from "@afora/core"`
+
+The options of `findBy<Key>`.
 
 ### RepositoryFindManyBy
 

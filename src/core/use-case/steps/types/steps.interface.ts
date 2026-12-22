@@ -137,6 +137,8 @@ export type UseCaseStep<
 			/** `"<repository>.<read action>"`. */
 			readonly find: StepFindTarget<Dependencies>;
 			readonly args?: StepArgs;
+			/** Holds the row until the transaction of the call ends; only for `findBy<Key>`. */
+			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatch;
 			readonly retry?: StepRetry;
@@ -301,15 +303,14 @@ export type UseCaseStep<
 export type StepErrorDescription = string | { readonly core: string };
 
 /** The `catch` of a step as `describe()` gives it: the exceptions by name. */
-type StepCatchDescription = Readonly<
-	Record<string, StepErrorDescription>
->;
+type StepCatchDescription = Readonly<Record<string, StepErrorDescription>>;
 
 /** A `UseCaseStep` as `describe()` gives it: classes by name, functions as `opaque`. */
 export type UseCaseStepDescription =
 	| {
 			readonly find: string;
 			readonly args?: StepArgs;
+			readonly lock?: true;
 			readonly as?: string;
 			readonly catch?: StepCatchDescription;
 			readonly retry?: StepRetry;

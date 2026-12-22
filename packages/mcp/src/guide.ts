@@ -40,8 +40,8 @@ It is derived when the spec is read, and \`afora_spec_read\` \`{ "derived": true
   the use case; a derived one gets it where the provider is known to isolate). It holds as far as the provider isolates: in
   memory and synchronous SQLite (\`bun:sqlite\`, \`better-sqlite3\`) run transactions one at a time, so
   the read and the write cannot interleave; Postgres and MySQL (Drizzle) run them at the database's default isolation, which
-  lets two calls read the same count, so there the race must hit a unique key (one row per seat) or the use case goes in code;
-  an asynchronous SQLite driver (libsql) is held like Postgres and MySQL; DynamoDB has no transactions and refuses the flag. The validator warns: \`read_then_write_without_transaction\` comes back in \`warnings\`,
+  lets two calls read the same count, so there the \`find\` of the parent row takes \`"lock": true\` (Postgres), or the race must hit a unique key;
+  an asynchronous SQLite driver (libsql) needs the unique key; DynamoDB has no transactions and refuses the flag. The validator warns: \`read_then_write_without_transaction\` comes back in \`warnings\`,
   and \`valid\` stays true, so read them.
 - **Compare in order with \`ensure\`.** \`ensure\` takes exists | absent | true | false | holds | equals | notEquals | lessThan | atMost |
   atLeast | greaterThan; the comparisons take \`other\`, and the last four (<, <=, >=, >) two finite numbers or two Dates,

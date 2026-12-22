@@ -610,11 +610,52 @@ function planned<Query extends RepositoryQuery>(
 	return plan.index === undefined ? query : { ...query, index: plan.index };
 }
 
+/**
+ * What the options of `findBy<Key>` add to its query: `lock`, refused where
+ * it would hold nothing (no transaction of a command, or a provider without
+ * `capabilities.locks`). A number is no option: `ids.map(users.findById)`
+ * gives the index.
+ */
+function lockOf(
+	self: Internal,
+	method: string,
+	options: unknown,
+): Pick<ProviderQuery, "lock"> {
+	if (options === undefined || typeof options === "number") return {};
+	const refuse = (reason: string): never => {
+		throw new InvalidRepositoryQuery({
+			source: self.context.name,
+			details: { reason: `"${method}" ${reason}` },
+		});
+	};
+	if (
+		!isPlainObject(options) ||
+		Object.keys(options).some((key) => key !== "lock") ||
+		(options.lock !== undefined && typeof options.lock !== "boolean")
+	)
+		return refuse("takes { lock: true } as its options.");
+	if (options.lock !== true) return {};
+	if (self.provider.capabilities?.locks !== true)
+		return invalid(
+			self.context.name,
+			`"${method}" cannot lock: the provider does not hold a row until the transaction ends (capabilities.locks).`,
+		);
+	if (!executionScopeOf(self)?.providers.has(stateOf(self).provider))
+		return refuse(
+			"with lock needs a transaction: run the use case in a command with transaction: true.",
+		);
+	return { lock: true };
+}
+
 const findBy = (key: string): Method =>
-	action(async (self, value: unknown) => {
+	action(async (self, value: unknown, options: unknown) => {
+		const lock = lockOf(self, `findBy${capitalize(key)}`, options);
 		const query = oneValue(self, key, value);
 		if (query === undefined) return undefined;
-		const data = await self.provider.findOne(self.context, query);
+		const data = await self.provider.findOne(self.context, {
+			...query,
+			...lock,
+		});
 		return data === undefined ? undefined : await self.hydrate(data);
 	});
 

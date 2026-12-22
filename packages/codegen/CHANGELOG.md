@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A `find` step takes `"lock": true`, validated, generated and extracted back. New issue codes: `invalid_lock` and `lock_without_transaction`. A derived command that holds one gets `"transaction": true` (#606).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The [root CHANGELOG](../../CHANGELOG.md) has the details.

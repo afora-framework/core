@@ -14,6 +14,7 @@ import { checkIdempotent } from "./idempotency";
 import { checkEnqueue, jobDependencyOf, jobNameOf } from "./jobs";
 import type { Field } from "./model";
 import { checkImport, isImportObject } from "./provider";
+import { lockRefusal } from "./read-lock";
 import {
 	checkGenericScope,
 	checkScopeContext,
@@ -32,7 +33,7 @@ type Path = readonly (string | number)[];
 
 /** The kind of each step, with the fields it requires and those it may add. Any step may add `when`, and those of `CALLING_STEPS` `catch` and `retry`. */
 const STEP_SHAPES = {
-	find: { required: ["find"], optional: ["args", "as"] },
+	find: { required: ["find"], optional: ["args", "lock", "as"] },
 	ensure: {
 		required: ["ensure", "value", "error"],
 		optional: ["other", "details"],
@@ -1890,6 +1891,10 @@ function checkList(
 					fail("unknown_action", `"${action}" is not a read action.`, "find");
 				} else repository(repo, action, "find");
 				checkArgs(step.args);
+				if (step.lock !== undefined) {
+					const refused = lockRefusal(step.lock, action);
+					if (refused) fail("invalid_lock", refused, "lock");
+				}
 				const queryOptions =
 					parts.length === 2 && action
 						? QUERY_ACTION_OPTIONS[action]

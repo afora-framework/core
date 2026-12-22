@@ -465,6 +465,7 @@ export type {
 	RepositoryAction,
 	RepositoryCreateInput,
 	RepositoryFindBy,
+	RepositoryFindByOptions,
 	RepositoryFindManyBy,
 	RepositoryIncrementDeltas,
 	RepositoryIncrementOptions,
