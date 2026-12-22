@@ -122,6 +122,19 @@ describe.each(RUNNERS)("increment, on %s", (_, { stepsCase }) => {
 		).toBe("NoCounter");
 	});
 
+	test("a reference that gives a fraction to an integer writes nothing (#605)", async () => {
+		const Counters = countersOf();
+		const Case = counting(Counters, {
+			by: { used: { expr: { coalesce: ["$input.n", 0.5] } } },
+			create: fresh,
+		});
+		await run(Case, { n: 1 });
+		await expect(run(Case)).rejects.toMatchObject({
+			name: "InvalidRepositoryIncrement",
+		});
+		expect((await Counters.findById(ID as never))?.used).toBe(1);
+	});
+
 	test("a scoped repository keeps the tenant (#605)", async () => {
 		const Counters = countersOf({
 			scope: { key: "tenantId", context: "tenantId" },
@@ -187,7 +200,20 @@ describe.each(RUNNERS)("increment, on %s", (_, { stepsCase }) => {
 		for (const by of [{}, 1, "$input", { used: "1" }, { used: null }]) {
 			expect(refused({ by }).code).toBe("invalid_step");
 		}
-		expect(refused({ create: "counter" }).code).toBe("invalid_step");
+		expect(refused({ by: { cost: 0.5, used: 1.5 } })).toMatchObject({
+			code: "invalid_step",
+			pointer: "/by/used",
+			reason:
+				'increment.by cannot add 1.5 to "used": Expected an integer. At /by/used.',
+		} as never);
+		for (const create of [
+			"counter",
+			[],
+			{ literal: 1 },
+			{ expr: { coalesce: ["$input.n", 1] } },
+		]) {
+			expect(refused({ create }).code).toBe("invalid_step");
+		}
 		expect(refused({ create: { metric: "$nope" } }).code).toBe(
 			"unbound_reference",
 		);

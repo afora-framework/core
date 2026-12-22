@@ -505,7 +505,7 @@ function checkUpdate(
 }
 
 /** The keys of an entity declaration: identity, fields and the keys of its plugins. */
-function entityKeysOf(decl: Decl): string[] {
+export function entityKeysOf(decl: Decl): string[] {
 	const plugins = Array.isArray(decl.spec.plugins) ? decl.spec.plugins : [];
 	return [
 		...identityKeysOf(decl.spec),
@@ -2149,8 +2149,9 @@ function checkList(
 						isObject(step.value) && Object.hasOwn(step.value, "literal")
 							? step.value.literal
 							: step.value;
+					// What a literal holds is data, even in the shape of a computed value.
 					if (
-						!isComputedValue(held) &&
+						!isComputedValue(step.value) &&
 						(typeof held !== "string" || held === "")
 					) {
 						fail(

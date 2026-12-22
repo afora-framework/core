@@ -1,5 +1,6 @@
 import type { ResolvedSpec, Spec } from "@afora/codegen";
 import { isObject, keysWith, objects, strings, withInherited } from "./receipt";
+import { createIn } from "./step-kind";
 
 /**
  * What a spec holds that a change can take away without making it invalid:
@@ -425,10 +426,7 @@ function caughtIn(name: string, { implementation }: Json): [string, Caught][] {
 	visit(Array.isArray(steps) ? steps : []);
 	return CATCHING.map((kind) => {
 		const some = all.filter(
-			(step) =>
-				step[kind] !== undefined &&
-				// An increment says what to create.
-				(kind !== "create" || step.increment === undefined),
+			(step) => (kind === "create" ? createIn(step) : step[kind]) !== undefined,
 		);
 		return [
 			`${name} ${kind}s`,

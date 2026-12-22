@@ -14,6 +14,10 @@
 - The operator `concat` joins texts and numbers, and gives `undefined` when an operand is anything else, so an id is never made with a missing part. Experimental (#609).
 - The step `increment` adds to number keys of a stored entity in one atomic write: `{ increment: "counters", id: "$counterId", by: { used: 1 }, create: { metric: "$input.metric" }, as: "counter" }`. Concurrent calls lose nothing, `create` makes the entity when the id holds none, and `as` binds it as stored. Experimental. See [Counters](docs/use-cases.md#counters) (#605).
 
+### Repositories
+
+- `increment` refuses, before the write, a delta that the key could never hold: a fraction for an integer, or a number that is not a multiple of its `multipleOf`. It was stored, and the row could no longer be read. The error is `InvalidRepositoryIncrement`, answered with 400 (#605).
+
 ## 27.2.0-beta.3 — 2026-12-22
 
 The third beta of 27.2. Steps can decide: a condition made of several, a step that runs only when it holds, a list of steps chosen by a value or run per item, an error caught or tried again. An entity can number its rows inside a parent, `@afora/drizzle` creates the tables of a new database, `@afora/payments` starts subscriptions on a page of the gateway and follows them, a person can sign in with a link sent by email, and a request is one trace. An agent changes an `afora.json` with a patch, and is told which guarantees the change loses. The steps that decide, the email link, code mode, the trace across a queue, `recentTracer` and the Stripe adapter are experimental. It is a beta, to try out, and may still break from one beta to the next ([Channels](VERSIONING.md#channels)). What behaves differently comes first: most of it is in `@afora/payments`, and a few specs that were valid are now refused.

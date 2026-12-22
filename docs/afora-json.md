@@ -808,7 +808,7 @@ A value takes an expression inside `expr`, and `$now` is the time of the call (e
 ]
 ```
 
-`check` reports a repository without the action (`unknown_action`) and a key of `by` that is not a number in the `change` list of the entity (`invalid_change_key`). When the repository leaves `actions` out, the step gives it `increment`.
+`check` reports a repository without the action (`unknown_action`) and a key of `by` that is not a number in the `change` list of the entity (`invalid_change_key`), a number the key cannot add (a fraction for an integer), and a `create` with a key the entity lacks (`unknown_key`) or for an entity with `"id": "serial"` or a sequence, which only a `create` step can store. When the repository leaves `actions` out, the step gives it `increment`.
 
 A step can also have a condition, and a list can be chosen by a value (experimental): `when` skips the step unless its expression is `true`, a `return` with `when` ends the use case early, and `cases` runs one of its lists:
 

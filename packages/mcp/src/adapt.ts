@@ -1,5 +1,6 @@
 import type { ResolvedSpec, Spec, SpecIssue } from "@afora/codegen";
 import type { Card } from "./cards";
+import { createIn } from "./step-kind";
 
 /**
  * A card written with the names of a spec: each name its `names` lists is
@@ -1250,7 +1251,7 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			if (scope.has(name) || !isObject(useCase)) continue;
 			protect(name, useCase);
 			checkSteps(useCase, entities);
-			for (const { create } of stepsOf(useCase)) {
+			for (const create of stepsOf(useCase).map(createIn)) {
 				const repository = at(useCase, "dependencies", String(create));
 				const other = ofKind("useCase").find(
 					([, { spec: mine }]) =>

@@ -379,7 +379,8 @@ function deriveActions(draft: Draft): void {
 
 /**
  * The entity a use case names itself: of the repository of a standard one; of
- * the first write of its steps, else of the first `find`; else the only one
+ * the first write of its steps (an `increment`, which counts beside it, only
+ * when there is no other), else of the first `find`; else the only one
  * among the repositories it declares. `decided` is false when it names none
  * and the use cases it calls may tell.
  */
@@ -401,11 +402,13 @@ function ownEntityOf(
 		typeof key === "string" && Object.hasOwn(dependencies, key)
 			? stored(dependencies[key])
 			: undefined;
-	for (const step of steps) {
+	const writes = steps.flatMap((step) => {
 		const kind = WRITE_STEPS.find((name) => isStepOf(step, name));
 		const entity = kind && at(step[kind]);
-		if (entity !== undefined) return { decided: true, entity };
-	}
+		return entity === undefined ? [] : [{ kind, entity }];
+	});
+	const written = writes.find(({ kind }) => kind !== "increment") ?? writes[0];
+	if (written !== undefined) return { decided: true, entity: written.entity };
 	for (const step of steps) {
 		if (typeof step.find !== "string") continue;
 		const entity = at(step.find.split(".")[0]);

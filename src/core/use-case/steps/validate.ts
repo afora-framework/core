@@ -11,7 +11,11 @@ import {
 } from "../../blueprint/variant";
 import { isEnvironment } from "../../environment/environment";
 import { isDeclaredException } from "../../exception/exception";
-import { isIncrementKey, isRepository } from "../../repository/repository";
+import {
+	deltaIssueOf,
+	incrementSchemaOf,
+	isRepository,
+} from "../../repository/repository";
 import type { AnyRepository } from "../../repository/types/repository.interface";
 import { Kind } from "../../symbols/kind";
 import { InvalidUseCaseStep } from "../exceptions";
@@ -24,6 +28,7 @@ import type { StepPosition } from "./list";
 import { listsOf } from "./nested";
 import {
 	isComputedValue,
+	isLiteralEscape,
 	isPlain,
 	isStepName,
 	parseReference,
@@ -432,8 +437,9 @@ export function validateSteps(
 	const checkHeld = (at: StepPosition, value: unknown): void => {
 		const scope =
 			isPlain(value) && Object.hasOwn(value, "literal") ? value.literal : value;
+		// What a literal holds is data, even in the shape of a computed value.
 		if (
-			!isComputedValue(scope) &&
+			!isComputedValue(value) &&
 			(typeof scope !== "string" || scope === "")
 		) {
 			fail(
@@ -497,13 +503,15 @@ export function validateSteps(
 			]);
 		}
 		for (const [key, delta] of Object.entries(by as object)) {
-			if (!isIncrementKey(entity, key)) {
+			const schema = incrementSchemaOf(entity, key);
+			if (schema === undefined) {
 				fail(
 					at,
 					"invalid_change_key",
 					`"${key}" is not a number in the change list of ${(entity as { readonly name: string }).name}.`,
 					["by", key],
 				);
+				return;
 			}
 			if (
 				!Number.isFinite(delta) &&
@@ -514,6 +522,16 @@ export function validateSteps(
 					at,
 					"invalid_step",
 					"increment.by takes a number, or a reference to one, for each key.",
+					["by", key],
+				);
+			}
+			const reason =
+				typeof delta === "number" ? deltaIssueOf(schema, delta) : undefined;
+			if (reason !== undefined) {
+				fail(
+					at,
+					"invalid_step",
+					`increment.by cannot add ${delta} to "${key}": ${reason}`,
 					["by", key],
 				);
 			}
@@ -921,7 +939,9 @@ export function validateSteps(
 					if (create === undefined) break;
 					if (
 						!(typeof create === "string" && create.startsWith("$")) &&
-						!isPlain(create)
+						(!isPlain(create) ||
+							isComputedValue(create) ||
+							(isLiteralEscape(create) && !isPlain(create.literal)))
 					) {
 						fail(
 							at,
