@@ -25,11 +25,54 @@ import type {
 const OWN_CHANGES = ["onSet", "onSetAll", "set", "change"];
 
 /** Every constructor a class writes: in its body, or in that of a class inside it. */
-const CONSTRUCTOR =
-	/(?<![.\w$])["']?constructor["']?(?:\s|\/\*[\s\S]*?\*\/)*\(/g;
+const CONSTRUCTOR = /(?<![.\w$])["']?constructor["']?\s*\(/g;
 /** A constructor that only hands its arguments to `super`, as a transpiler writes one. */
 const HANDS_ON =
 	/^["']?constructor["']?\s*\(\s*(?:\.\.\.\s*([\w$]+)\s*)?\)\s*\{\s*super\s*\(\s*\.\.\.\s*(?:\1|arguments)\s*\)\s*;?\s*\}/;
+
+/** A comment, a string, a regular expression, or one character that opens or closes a block or a template. */
+const TOKEN =
+	/(\/\*[\s\S]*?\*\/|\/\/.*)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|(?<=(?:[(,=:[!&|?{};+*%~^<>-]|\breturn|=>)\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/|[`{}]/g;
+/** The text of a template up to its end, or up to the `${` of a value. */
+const TEMPLATE = /(?:\\[\s\S]|\$(?!\{)|[^`\\$])*(`|\$\{)/y;
+
+/**
+ * `source` with its comments as a space and its strings empty, so that the
+ * words they hold are not read as code. The name of a member may be a string:
+ * `"constructor"` stays.
+ */
+function codeOf(source: string): string {
+	let code = "";
+	let from = 0;
+	/** How many blocks are open in each `${}` around. */
+	const values: number[] = [];
+	TOKEN.lastIndex = 0;
+	for (let token = TOKEN.exec(source); token; token = TOKEN.exec(source)) {
+		const [text, comment] = token;
+		let end = TOKEN.lastIndex;
+		let kept = comment === undefined ? '""' : " ";
+		const depth = values.at(-1);
+		if (/^["']constructor["']$/.test(text)) kept = text;
+		else if (text === "{" || (text === "}" && depth !== 0)) {
+			kept = text;
+			if (depth !== undefined) {
+				values[values.length - 1] = depth + (text === "{" ? 1 : -1);
+			}
+		} else if (text === "`" || text === "}") {
+			if (text === "}") values.pop();
+			TEMPLATE.lastIndex = end;
+			const rest = TEMPLATE.exec(source);
+			end = rest === null ? source.length : TEMPLATE.lastIndex;
+			if (rest?.[1] === "${") values.push(0);
+			// What is around a value is not code: nothing in it joins the value.
+			kept = ";";
+		}
+		code += source.slice(from, token.index) + kept;
+		from = end;
+		TOKEN.lastIndex = end;
+	}
+	return code + source.slice(from);
+}
 
 /**
  * Whether the constructor of `Class` does more than hand its arguments to
@@ -40,8 +83,9 @@ function hasOwnConstructor(Class: { readonly length: number }): boolean {
 	if (Class.length > 0) return true;
 	const source = Function.prototype.toString.call(Class);
 	if (source.startsWith("function")) return true;
-	return [...source.matchAll(CONSTRUCTOR)].some(
-		({ index }) => !HANDS_ON.test(source.slice(index)),
+	const code = codeOf(source);
+	return [...code.matchAll(CONSTRUCTOR)].some(
+		({ index }) => !HANDS_ON.test(code.slice(index)),
 	);
 }
 

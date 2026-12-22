@@ -91,6 +91,13 @@ export interface ProviderQuery extends RepositoryQuery {
 	readonly index?: string;
 	/** The current date and time (ISO 8601), given for entities that expire. */
 	readonly now?: string;
+	/**
+	 * Holds the row until the transaction ends: another transaction that locks
+	 * or writes it waits, and what is given is the row as it is once held. Only
+	 * given to `findOne`, inside a transaction, of a provider with
+	 * `capabilities.locks`.
+	 */
+	readonly lock?: true;
 }
 
 /**
@@ -280,6 +287,13 @@ export interface ProviderCapabilities {
 	 * A repository whose entity holds a `sequenceOf` needs it to `create`.
 	 */
 	readonly sequences?: boolean;
+	/**
+	 * Whether `findOne` honors `lock` (`ProviderQuery`): the row it gives is
+	 * held until the transaction ends. A provider that runs its transactions
+	 * one at a time says so too, and reads as usual. A read with
+	 * `{ lock: true }` needs it.
+	 */
+	readonly locks?: boolean;
 }
 
 /** Declaration input for a named provider, implemented by providerOf in T10. */

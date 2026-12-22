@@ -1,6 +1,6 @@
 import * as core from "@afora/core";
 import { catalog, genericUseCase } from "./catalog";
-import { listsOf, MAX_LISTS } from "./nested-steps";
+import { isStepOf, listsOf, MAX_LISTS } from "./nested-steps";
 import { MAX_RETRIES, MAX_RETRY_DELAY } from "./retry-bounds";
 import { type Decl, issue, type Scope } from "./scope";
 import { isObject } from "./spec/field";
@@ -17,6 +17,7 @@ export const CALLING_STEPS: ReadonlySet<string> = new Set([
 	"update",
 	"delete",
 	"restore",
+	"increment",
 	"patch",
 	"call",
 	"run",
@@ -27,6 +28,7 @@ const WRITE_STEPS = [
 	"update",
 	"delete",
 	"restore",
+	"increment",
 	"patch",
 	"enqueue",
 ];
@@ -238,7 +240,7 @@ export function checkRetriesInTransactions(
 					if (typeof step.call === "string" && isObject(dependencies)) {
 						wrote = visitUseCase(dependencies[step.call], wrote);
 					}
-					wrote ||= WRITE_STEPS.some((kind) => Object.hasOwn(step, kind));
+					wrote ||= WRITE_STEPS.some((kind) => isStepOf(step, kind));
 				}
 				return wrote;
 			};

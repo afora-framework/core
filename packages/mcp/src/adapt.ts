@@ -1,5 +1,6 @@
 import type { ResolvedSpec, Spec, SpecIssue } from "@afora/codegen";
 import type { Card } from "./cards";
+import { createIn } from "./step-kind";
 
 /**
  * A card written with the names of a spec: each name its `names` lists is
@@ -305,7 +306,9 @@ function repositoriesOf(
 		.filter(isText)
 		.map((type) => type.replace(/[[\]?]+$/, ""));
 	const written = stepsOf(useCase).flatMap((step) =>
-		["create", "update", "delete", "save", "patch"].map((verb) => step[verb]),
+		["create", "update", "delete", "save", "increment", "patch"].map(
+			(verb) => step[verb],
+		),
 	);
 	return Object.entries(dependencies)
 		.filter(
@@ -361,7 +364,12 @@ function guardOf(useCase: Json, repository: string, entity: unknown): Guard {
 		const here = isText(step.build)
 			? step.build === entity
 			: isHere(
-					step.find ?? step.create ?? step.update ?? step.delete ?? step.patch,
+					step.find ??
+						step.increment ??
+						step.create ??
+						step.update ??
+						step.delete ??
+						step.patch,
 				);
 		if (isText(step.as)) bound.set(step.as, here);
 		// What it answers is not a check; the `when` it answers under may be one.
@@ -1055,7 +1063,7 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 					if (!shape(entity).keys.has(key)) refuseField(entity, key);
 				}
 			}
-			const stored = step.patch ?? step.create;
+			const stored = step.patch ?? step.increment ?? step.create;
 			if (isText(stored) && bound) held.set(bound, entityHeld(stored));
 		}
 	};
@@ -1253,7 +1261,7 @@ export function adaptCard(given: Card, input: AdaptInput): Adapted {
 			if (scope.has(name) || !isObject(useCase)) continue;
 			protect(name, useCase);
 			checkSteps(useCase, entities);
-			for (const { create } of stepsOf(useCase)) {
+			for (const create of stepsOf(useCase).map(createIn)) {
 				const repository = at(useCase, "dependencies", String(create));
 				const other = ofKind("useCase").find(
 					([, { spec: mine }]) =>

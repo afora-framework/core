@@ -643,7 +643,7 @@ class HashOnly extends useCaseOf({
 
 | Step                                                   | Does                                                                                                                                                                               | Result (`as`) |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `{ find: "<repo>.<action>", args?, as? }`              | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count` (not `forEachPage`)                                                               | its result    |
+| `{ find: "<repo>.<action>", args?, lock?, as? }`       | a read action: `findBy*`, `findManyBy*`, `findMany`, `exists`, `findPage`, `findCursor`, `count` (not `forEachPage`); with `lock: true`, on `findBy*` only, it [holds the row](repositories.md#lock-a-row)                                                               | its result    |
 | `{ ensure, value, other?, error, details? }`           | `ensure` is `exists`, `absent`, `true`, `false`, `equals`, `notEquals` (structural equality as in queries), `lessThan`, `atMost`, `atLeast` or `greaterThan` (order; see below), or `holds` (a [scope of the caller](#a-scope-of-the-caller)); the six comparisons require `other`, the rest refuse it; on failure throws `new error({ source, details })` | none          |
 | `{ ensure: <expression>, error, details? }`            | throws the same way unless the [expression](#expressions) is `true` (experimental)                                                                                                 | none          |
 | `{ build: Class, values, as }`                         | `new Class(values)`, a record or entity                                                                                                                                            | the instance  |
@@ -653,6 +653,7 @@ class HashOnly extends useCaseOf({
 | `{ create \| update \| delete: "<repo>", value, as? }` | the repository action of that name                                                                                                                                                 | its result    |
 | `{ patch: "<repo>", id, set, where?, as? }` | the `patch` action of a repository, experimental: stores the change keys of `set` in one atomic write when the stored entity matches `where` ([Patch](repositories.md#repositories)). A value that resolves to none is left out of `set`, and `null` clears an optional key; in `where`, a written `null` asks for a key with no value, and a reference that resolves to none matches nothing | the entity as stored, or `undefined` when none matched |
 | `{ restore: "<repo>", value, as? }`                    | the `restore` action of a repository with soft deletion: `value` is the deleted entity or its id                                                                                   | the entity    |
+| `{ increment: "<repo>", id, by, create?, as? }` | adds to number keys of a stored entity in one atomic write ([Counters](#counters), experimental) | the entity as stored |
 | `{ call: "<useCase>", input, as? }`                    | the use case dependency: validated child, inherited context, events moved up                                                                                                       | its response  |
 | `{ enqueue: "<job>", input, delay?, at?, key?, as? }` | stores a [job](jobs.md) of the application (experimental), in the transaction of the call when it has one; a `delay`, `at` or `key` given as a reference must hold a value | `{ id, stored }` |
 | `{ run: "<name>", fn, args?, params?, as? }`           | `await fn(...args, { context, dependencies })`, the dependencies as the call resolved them (overrides included); `name` is unique in the use case; see `params` below              | its result    |
@@ -741,6 +742,29 @@ Experimental. Where a step takes a value, `{ expr: <expression> }` is what the [
 - **Only `{ expr }` is computed.** An object that has other keys, or whose `expr` is a reference, a list or a `{ literal }`, is a mapping. `{ literal: { expr: ... } }` is data as it is.
 - **A reference stays a reference** where a step asks for one: `change`, `invoke`, `each`, `cases`, `collect`, and `args` given as a whole.
 
+#### Counters
+
+Experimental. `increment` adds to number keys of a stored entity in one atomic write, so concurrent calls lose nothing, where a `find`, a `change` and an `update` would lose one of two. A quota adds first, and then checks what it got:
+
+<!-- docs:code skip: two steps of a steps array, shown alone -->
+```ts
+{
+	increment: "counters",
+	id: "$counterId",
+	by: { used: 1 },
+	create: { metric: "$input.metric", period: "$period" },
+	as: "counter",
+},
+{ ensure: "atMost", value: "$counter.used", other: "$limit", error: QuotaSpent },
+```
+
+- **`by`** has the number keys of the entity's `change` list to add to, each with a number, a reference or a [computed value](#computed-values). A key that is not one is refused at declaration (`invalid_change_key`). A fraction for an integer, or a number that is not a multiple of the `multipleOf` of the key, is refused too: at declaration when it is written there. A reference that gives one, or gives no number, is `InvalidRepositoryIncrement` while the steps run, and nothing is written.
+- **`create`** is the entity to create when the `id` holds none, as in [`increment(id, deltas, { create })`](repositories.md): each delta is added to its value there, or to 0. Of two calls at once, one creates it and both are counted. Without `create`, that is `RepositoryEntityNotFound`.
+- **`as`** binds the entity as stored after the write, so what an `ensure` checks is the count of this call.
+- **It is a write.** `catch` and `retry` apply as to the others, a `retry` after it in a transaction is refused, and a scoped repository keeps the tenant. The repository needs the action `increment`.
+- **The minimum and the maximum of a key do not limit it.** The sum is stored before it is validated, so one past them leaves a row that cannot be read. When a delta may go past them, run the use case in a command with `transaction: true`, which undoes the write, or leave the key unbounded and check with an `ensure`.
+- **A call that is refused has already counted,** unless a transaction undoes it: run the use case in a command with `transaction: true` when a refused call must not count.
+
 #### Conditions and cases
 
 Experimental. A step with `when` runs only if the expression is `true`. When it is skipped, nothing of it is read, and the name of its `as` is bound to `undefined`. A `return` with `when` ends the use case early, with that response:
@@ -809,7 +833,7 @@ The items are those the list has when the step starts. There is no concurrency.
 
 #### Errors and retries
 
-Experimental. `find`, `create`, `update`, `delete`, `restore`, `patch`, `call` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
+Experimental. `find`, `create`, `update`, `delete`, `restore`, `increment`, `patch`, `call` and `run` may say what an error becomes, with `catch`, and when to run again, with `retry`:
 
 <!-- docs:code skip: steps of a steps array, shown alone -->
 ```ts
@@ -880,7 +904,7 @@ class StrictRegister extends useCaseOf({
 ```
 
 - every reference must name a value in scope, at any depth (`$input.address.zip`, `$existing.email`, `$env.mail.FROM`); a name bound by a later step is an error;
-- the `args` of `find`, `invoke` and `run` must fit the parameters of the repository method, the record method and the function (for `run`, without the `{ context, dependencies }` the interpreter adds); the `values` of `build` the input of the record class, keys included (a missing key or one it does not declare is an error); the `value` of `change` the change key, and of `create`, `update`, `delete` and `restore` the repository method, as the `id`, `set` and `where` of `patch`; the `input` of `call` the input of the use case;
+- the `args` of `find`, `invoke` and `run` must fit the parameters of the repository method, the record method and the function (for `run`, without the `{ context, dependencies }` the interpreter adds); the `values` of `build` the input of the record class, keys included (a missing key or one it does not declare is an error); the `value` of `change` the change key, and of `create`, `update`, `delete` and `restore` the repository method; the `id`, `by` and `create` of `increment`, and the `id`, `set` and `where` of `patch`, that method too; the `input` of `call` the input of the use case;
 - `invoke.method` must be a public method of the record, and `change.key` one of its change keys;
 - the `return` must fit what the response blueprint takes, keys included (a missing key, a value of another type, or a result that may be `undefined` is an error);
 - the values of `ensure` and `details` are checked as references only, but for the `value` of `holds`, which must be a text;

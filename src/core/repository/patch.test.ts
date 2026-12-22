@@ -381,6 +381,43 @@ describe("a repository that cannot have patch", () => {
 		for (const Entity of [HandsOn, Method]) expect(refusal(Entity)).toBe("");
 	});
 
+	test("a comment or a string that holds a constructor is none, and hides none (#608)", () => {
+		const Base = entityOf(fields, options);
+		/** `body` as the source of a class: a transpiler would take its comments out. */
+		const classOf = (body: string) =>
+			new Function("Base", `return class Entity extends Base {${body}\n}`)(
+				Base,
+			) as typeof Base;
+		for (const body of [
+			"/* no constructor () here */",
+			"// a constructor (value) {}\n",
+			'get note() { return "its constructor (value) {}"; }',
+			"get note() { return 'it\\'s a constructor ()'; }",
+			`get note() { return \`a constructor () \${{ a: \`constructor (\${1})\` }.a} constructor ()\`; }`,
+			'get note() { return /[/"] constructor (x)/.source; }',
+			"constructor(...args) { /* as constructor () */ super(...args); }",
+		]) {
+			expect([body, refusal(classOf(body))]).toEqual([body, ""]);
+		}
+		const own = "constructor(...args) { super(...args); this.check(); }";
+		for (const body of [
+			own,
+			"constructor /* ( */ (...args) { super(...args); this.check(); }",
+			'"constructor"(...args) { super(...args); this.check(); }',
+			`/* it's */ ${own}`,
+			`// it's\n${own}`,
+			`get a() { return "/*"; } ${own} get b() { return "*/"; }`,
+			`get a() { return /["'\`]/.source; } ${own}`,
+			`get a() { return 4 / 2; } ${own} get b() { return 4 / 2; }`,
+			`get a() { return \`\${{ a: "}" }.a}\`; } ${own} get b() { return \`\`; }`,
+		]) {
+			expect([body, refusal(classOf(body))]).toEqual([
+				body,
+				expect.stringContaining("declares a constructor"),
+			]);
+		}
+	});
+
 	test("is refused for a plugin with a hook, upgrade steps, and no change key (#608)", () => {
 		const plugin = recordPluginOf(
 			"counted",

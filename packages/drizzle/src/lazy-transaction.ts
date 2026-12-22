@@ -1,8 +1,11 @@
-import {
-	InvalidRepositoryDeclaration,
-	type ProviderOperation,
-} from "@afora/core";
+import type { ProviderOperation } from "@afora/core";
 import type { IRepositoryProvider } from "@afora/core/adapters";
+import {
+	hasEnded,
+	type OpenNested,
+	openNested,
+	runNested,
+} from "./open-nested";
 
 /** `transaction` of a provider. */
 export type Transaction = NonNullable<IRepositoryProvider["transaction"]>;
@@ -30,6 +33,8 @@ interface Scope {
 	open(): Promise<IRepositoryProvider>;
 	/** Makes the end of the transaction wait for `operation`, which never rejects. */
 	track(operation: Promise<void>): void;
+	/** The transactions open in it. */
+	readonly nested: OpenNested;
 }
 
 const nothing = (): void => {};
@@ -45,8 +50,9 @@ export function lazyTransactions(
 	capabilities: IRepositoryProvider["capabilities"],
 	outer?: Scope,
 ): Transaction {
-	return async <Result>(
+	const transact = async <Result>(
 		run: (provider: IRepositoryProvider) => Promise<Result>,
+		stopped: Promise<never>,
 	): Promise<Result> => {
 		let ended = false;
 		/** Why this one is over, when it did not begin or lost its connection. */
@@ -64,17 +70,12 @@ export function lazyTransactions(
 		broken.promise.catch(nothing);
 
 		const scope: Scope = {
+			nested: openNested(),
 			lost: () => lost ?? outer?.lost(),
 			check() {
 				const over = scope.lost();
 				if (over) throw over.error;
-				if (ended)
-					throw new InvalidRepositoryDeclaration({
-						source: "drizzle",
-						details: {
-							reason: "The transaction has ended; its provider cannot be used.",
-						},
-					});
+				if (ended) throw hasEnded();
 				outer?.check();
 			},
 			open() {
@@ -146,13 +147,18 @@ export function lazyTransactions(
 		let failure: { readonly error: unknown } | undefined;
 		let value: Result | undefined;
 		try {
-			value = await Promise.race([run(provider), broken.promise]);
+			value = await Promise.race([run(provider), broken.promise, stopped]);
 		} catch (error) {
 			failure = { error };
 		}
 		ended = true;
-		// An operation nobody waited for ends within the transaction, never after it.
-		await Promise.race([Promise.all(running), broken.promise]).catch(nothing);
+		// What nobody waited for ends within the transaction, never after it: an
+		// operation is waited for, and a nested transaction is rolled back.
+		const nested = scope.nested.end(scope.lost()?.error ?? hasEnded());
+		await Promise.race([
+			Promise.all([nested, ...running]),
+			broken.promise,
+		]).catch(nothing);
 		const over = scope.lost();
 		if (over) throw (failure ?? over).error;
 		if (closed !== undefined) {
@@ -163,4 +169,5 @@ export function lazyTransactions(
 		if (failure) throw failure.error;
 		return value as Result;
 	};
+	return (run) => runNested(outer?.nested, (stopped) => transact(run, stopped));
 }
