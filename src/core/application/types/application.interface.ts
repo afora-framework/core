@@ -41,6 +41,7 @@ import type {
 } from "../../repository/types/schema.interface";
 import type { RuntimeServices } from "../../runtime-scope";
 import type { Kind } from "../../symbols/kind";
+import type { TeamDescription } from "../../team/types/team.interface";
 import type { ITracer } from "../../tracing/tracing";
 import type { ServiceFactories, ServiceOptions } from "../../use-case/service";
 import type { UseCaseStepDescription } from "../../use-case/steps/types/steps.interface";
@@ -1081,6 +1082,13 @@ export interface ApplicationDescription {
 	readonly jobs?: Readonly<Record<string, JobDescription>>;
 	/** Its schedules (inherited ones included), by name; present only when it has some. */
 	readonly schedules?: Readonly<Record<string, ScheduleDescription>>;
+	/**
+	 * The teams of its standard use cases (inherited ones included), by name;
+	 * present only when it has some.
+	 *
+	 * @experimental
+	 */
+	readonly teams?: Readonly<Record<string, TeamDescription>>;
 	/** Its `delivery` (or the one of the last extended application), present only when it has one. */
 	readonly delivery?: DeliveryDescription;
 	/** Its subscriptions (inherited ones included), by name; present only when it has some. */

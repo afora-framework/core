@@ -1,5 +1,15 @@
 import { idKeyOf } from "../entity/id";
-import type { AnyTeam } from "./types/team.interface";
+import { Kind } from "../symbols/kind";
+import type { AnyTeam, Team } from "./types/team.interface";
+
+/** Whether `value` is a team made by `teamOf`. */
+export function isTeam(value: unknown): value is Team {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		(value as { readonly [Kind]?: unknown })[Kind] === "team"
+	);
+}
 
 /** The team declared over each entity of members: one, or its roles would have two meanings. */
 const teams = new WeakMap<object, AnyTeam>();

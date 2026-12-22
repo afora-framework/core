@@ -119,6 +119,8 @@ import {
 import { rawTypeOf } from "../schema/schema";
 import type { ISchema } from "../schema/types/schema.interface";
 import { Kind } from "../symbols/kind";
+import { teamsDescriptionOf, teamsIn } from "../team/describe";
+import { isTeam } from "../team/registry";
 import {
 	ApplicationTracerKey,
 	checkTracer,
@@ -1049,6 +1051,12 @@ function validateUseCases(
 	const environments = known("environments");
 	const exceptions = known("exceptions");
 	const blueprints = known("blueprints");
+	teamsIn(registry.useCases.values(), (name) => {
+		throw new InvalidApplicationDeclaration({
+			source,
+			details: { reason: `Two teams are named "${name}": rename one of them.` },
+		});
+	});
 	for (const entry of registry.useCases.values()) {
 		const UseCase = entry.value as AnyUseCaseClass;
 		for (const [key, dependency] of Object.entries(UseCase.dependencies)) {
@@ -1505,6 +1513,7 @@ function describeRegistry(
 		if (isCurrentDeliveryDeclaration(value)) return "CurrentDelivery";
 		if (isJobReference(value)) return value.name;
 		if (isService(value)) return value.name;
+		if (isTeam(value)) return value.name;
 		if (isUseCaseClass(value)) return useCaseRefs.get(value);
 		if (isEnvironment(value)) return environmentRefs.get(value);
 		if (isRepository(value)) {
@@ -1647,6 +1656,7 @@ function describeRegistry(
 			: { idempotency: idempotencyDescriptionOf(idempotency) }),
 		...jobsDescriptionOf(jobs),
 		...schedulesDescriptionOf(schedules),
+		...teamsDescriptionOf(teamsIn(registry.useCases.values()), repositories),
 		...(Object.keys(services).length === 0
 			? {}
 			: {

@@ -11,8 +11,7 @@ import {
 } from "../../core/repository/exceptions";
 import { inspectRepository } from "../../core/repository/state";
 import { TeamNeedsOwner } from "../../core/team/exceptions";
-import { membershipOf, scopesOfRole } from "../../core/team/registry";
-import { isTeam } from "../../core/team/team";
+import { isTeam, membershipOf, scopesOfRole } from "../../core/team/registry";
 import type { AnyTeam } from "../../core/team/types/team.interface";
 import { UseCaseEntityNotFound } from "../../core/use-case/exceptions";
 import { useCasePluginOf } from "../../core/use-case/plugin";
