@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### What behaves differently
+
+- `PaymentEvent`, `Subscription["status"]` and `PaymentCapability` have more members, so a `switch` that is exhaustive today stops type checking until it handles them. The Stripe adapter gives `past_due` where it gave `incomplete` for a subscription whose renewal was not paid (#559).
+- `PaymentGateway` has the members `findSubscription`, `subscriptionCheckout` and `customerPortal`, which an object written by hand must add. Gateways made by `paymentGatewayOf` and `paymentRouterOf` are not affected (#557, #558, #559).
+- `subscribe` and `cancel` give `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference` too, when the gateway has them, which a response blueprint of exactly the earlier keys refuses (#559).
+- `verifyWebhook` of the Stripe adapter reads the subscription of a failed invoice from Stripe, for 10 seconds at most (#559).
+
+### Added
+
+- The optional capability `subscriptionCheckout`, a page of the gateway where someone subscribes for the first time, the exception `PaymentCustomerNotFound`, and `completeCheckout` of `memoryGateway()` and of the settings of the kit (#557). See [Starting a subscription](../../docs/payments.md#starting-a-subscription).
+- The optional capability `customerPortal`, a link to the page where a customer manages the billing, and the option `customers` of `memoryGateway()` (#558). See [Letting customers manage their billing](../../docs/payments.md#letting-customers-manage-their-billing).
+- The events `subscription.started`, `subscription.updated` and `subscription.payment_failed`; `currentPeriodEnd`, `cancelAtPeriodEnd` and `reference` of a `Subscription`; the optional capability `findSubscription`; and `raise` of `memoryGateway()` (#559). See [Keeping a copy of a subscription](../../docs/payments.md#keeping-a-copy-of-a-subscription).
+
 ## 27.2.0-beta.2 — 2026-12-21
 
 A candidate of 27.2.0, with no changes since 27.2.0-beta.1. See the [root CHANGELOG](../../CHANGELOG.md).

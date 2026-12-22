@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The standard use cases `emailLinkStart`, `emailLinkSend` and `emailLinkFinish`, and the record plugin `emailLink`, all experimental, are validated (`invalid_generic_option`), generated and extracted back (#560).
+- `ensure` takes an expression, experimental, validated, generated and extracted back (#358). Issue: `invalid_expression`, at the place in the tree. `read_then_write_without_transaction` reads it too. The types `StepExpressionSpec` and `StepOperandSpec` are exported.
 - The `default` of an enum makes its key optional in the input of the generated `create` and `register` (#554).
 - A required key with a `default` that nothing gives is told in the `context` of a job, the input of a schedule and that of an `enqueue` step (#554).
 - `specGraphOf`, `sliceOf`, `specOfNodes` and `findNode` read a spec as a graph: a declaration with what it refers to, in place of the whole spec (#475).

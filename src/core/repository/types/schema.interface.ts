@@ -1,5 +1,6 @@
 import type { IdValue } from "../../entity/types/id.interface";
 import type { Issue } from "../../parse/types/parse.interface";
+import type { RepositoryContext } from "./repository.interface";
 
 /**
  * Schema evolution: the lock of the stored shapes, the changes between two of
@@ -193,9 +194,15 @@ export interface MigrationJournal {
 	/**
 	 * Whether `checksum` is the last plan recorded for `entity`: the store is
 	 * already at it. A plan recorded before another one is not: applying it
-	 * again (a key dropped, then added back) is a change.
+	 * again (a key dropped, then added back) is a change. `context` is that of
+	 * the repository migrated: with `false` for a plan it recorded, a provider
+	 * is given it again, to restore what the store lost (a missing table).
 	 */
-	applied(entity: string, checksum: string): Promise<boolean>;
+	applied(
+		entity: string,
+		checksum: string,
+		context?: RepositoryContext,
+	): Promise<boolean>;
 	/**
 	 * Records an applied plan as the last one of its entity. Recording the
 	 * last one again changes nothing; recording one recorded before another

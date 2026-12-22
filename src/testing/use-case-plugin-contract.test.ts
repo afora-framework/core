@@ -8,6 +8,7 @@ import {
 	inMemoryProvider,
 	repositoryOf,
 	StdUseCases,
+	serviceOf,
 	UseCaseEntityNotFound,
 	useCasePluginOf,
 } from "../index";
@@ -71,6 +72,28 @@ const Sessions = repositoryOf({
 	actions: ["create", "findById", "increment", "delete"],
 	provider: inMemoryProvider(),
 });
+class Reader extends entityOf(
+	blueprintOf((ctx) => ({ email: ctx.email })),
+	{
+		unique: ["email"],
+	},
+) {}
+const readers = () =>
+	repositoryOf({
+		entity: Reader,
+		actions: ["findByEmail"],
+		provider: inMemoryProvider(),
+	}) as unknown as AnyRepository;
+class Link extends entityOf(
+	blueprintOf(() => ({})),
+	{ plugins: (ctx) => [ctx.emailLink] },
+) {}
+const Links = repositoryOf({
+	entity: Link,
+	actions: ["findByEmail", "findByDigest", "create", "update", "increment"],
+	provider: inMemoryProvider(),
+});
+const Mail = serviceOf<{ send(message: object): Promise<unknown> }>("mail");
 /** A repository of an entity without the record plugins the lifecycle plugins need. */
 class Plain extends entityOf(blueprintOf((ctx) => ({ title: ctx.text }))) {}
 const plains = () =>
@@ -115,6 +138,23 @@ const settings: Record<
 	changePassword: { target: members, missing: plains },
 	refresh: { target: members, options: [{ token }] },
 	logout: { target: members, options: [{ sessions: Sessions }] },
+	emailLinkStart: { target: readers, options: [{ job: "sendLink" }] },
+	emailLinkSend: {
+		target: readers,
+		options: [{ links: Links, mail: Mail, url: "https://app.example/enter" }],
+	},
+	emailLinkFinish: { target: readers, options: [{ links: Links, token }] },
+};
+
+/**
+ * The contract registers no jobs, and `emailLinkStart` enqueues one: that one
+ * case is left out here, and email-link.test.ts registers and describes it.
+ */
+const withoutRegistration: ContractRunner = {
+	...runner,
+	it: (name, body) => {
+		if (!name.startsWith("the class it makes registers")) it(name, body);
+	},
 };
 
 describe("useCasePluginContract: every plugin of StdUseCases passes (#323)", () => {
@@ -125,7 +165,12 @@ describe("useCasePluginContract: every plugin of StdUseCases passes (#323)", () 
 	});
 	for (const plugin of StdUseCases.list) {
 		const given = settings[plugin.name];
-		if (given) useCasePluginContract(runner, plugin, given);
+		if (!given) continue;
+		useCasePluginContract(
+			plugin.name === "emailLinkStart" ? withoutRegistration : runner,
+			plugin,
+			given,
+		);
 	}
 });
 

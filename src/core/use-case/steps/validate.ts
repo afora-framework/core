@@ -15,6 +15,7 @@ import { isRepository } from "../../repository/repository";
 import { Kind } from "../../symbols/kind";
 import { InvalidUseCaseStep } from "../exceptions";
 import type { AccessDeclaration } from "../types/access.interface";
+import { checkExpression, type ExpressionPath, pointerOf } from "./expression";
 import {
 	isPlain,
 	isStepName,
@@ -57,6 +58,12 @@ const SHAPES = {
 	},
 	run: { required: ["run", "fn"], optional: ["args", "params", "as"] },
 	return: { required: ["return"], optional: [] },
+} as const;
+
+/** The fields of an `ensure` whose condition is an expression. */
+const ENSURE_EXPRESSION = {
+	required: ["ensure", "error"],
+	optional: ["details"],
 } as const;
 
 type StepKind = keyof typeof SHAPES;
@@ -182,7 +189,7 @@ interface Bound {
 
 /**
  * Checks `steps` against the declaration of a use case and throws
- * `InvalidUseCaseStep` (`details: { index, reason, code }`) on the first
+ * `InvalidUseCaseStep` (`details: { index, reason, code, pointer? }`) on the first
  * thing wrong: an unknown kind, a missing or extra field, a bad name, a
  * reference to what is not declared or bound yet, an action the repository
  * lacks, an error not in `errors`, or a missing, repeated or misplaced `return`.
@@ -192,10 +199,18 @@ export function validateSteps(
 	steps: unknown,
 ): void {
 	const { name } = declaration;
-	const fail = (index: number, code: string, reason: string): never => {
+	const fail = (
+		index: number,
+		code: string,
+		reason: string,
+		pointer?: string,
+	): never => {
 		throw new InvalidUseCaseStep({
 			source: name,
-			details: { index, reason, code },
+			details:
+				pointer === undefined
+					? { index, reason, code }
+					: { index, reason: `${reason} At ${pointer}.`, code, pointer },
 		});
 	};
 	if (!Array.isArray(steps) || steps.length === 0) {
@@ -211,10 +226,32 @@ export function validateSteps(
 			? declaration.dependencies[key]
 			: undefined;
 
-	const checkReference = (index: number, text: string): void => {
+	/** Checks an expression at `field` of a step, each issue with its pointer from the step. */
+	const checkCondition = (
+		index: number,
+		expression: unknown,
+		field: string,
+	): void => {
+		const at = (path: ExpressionPath) => pointerOf([field, ...path]);
+		checkExpression(expression, {
+			reference: (text, path) => checkReference(index, text, at(path)),
+			issue: (code, reason, path) => fail(index, code, reason, at(path)),
+		});
+	};
+
+	const checkReference = (
+		index: number,
+		text: string,
+		pointer?: string,
+	): void => {
 		const reference = parseReference(text);
 		if (!reference) {
-			fail(index, "invalid_reference", `"${text}" is not a valid reference.`);
+			fail(
+				index,
+				"invalid_reference",
+				`"${text}" is not a valid reference.`,
+				pointer,
+			);
 			return;
 		}
 		const { root, path } = reference;
@@ -227,6 +264,7 @@ export function validateSteps(
 					index,
 					"invalid_reference",
 					`"${text}" uses $context, but the use case declares no context.`,
+					pointer,
 				);
 				return;
 			}
@@ -236,6 +274,7 @@ export function validateSteps(
 					index,
 					"unknown_key",
 					`"${text}" names "${missing}", which the ${root} does not declare.`,
+					pointer,
 				);
 			}
 			return;
@@ -249,12 +288,13 @@ export function validateSteps(
 					index,
 					"unknown_dependency",
 					`"${text}" must name an environment dependency.`,
+					pointer,
 				);
 			}
 			return;
 		}
 		if (RESERVED_NAMES.includes(root)) {
-			fail(index, "invalid_reference", `"${root}" is reserved.`);
+			fail(index, "invalid_reference", `"${root}" is reserved.`, pointer);
 			return;
 		}
 		// The delivery the call runs for, unless an earlier step binds the name.
@@ -264,6 +304,7 @@ export function validateSteps(
 					index,
 					"unknown_key",
 					`"${text}" must be $delivery.id or $delivery.attempt.`,
+					pointer,
 				);
 			}
 			return;
@@ -273,6 +314,7 @@ export function validateSteps(
 				index,
 				"unbound_reference",
 				`"${text}" uses "${root}", which no earlier step binds.`,
+				pointer,
 			);
 		}
 	};
@@ -384,7 +426,8 @@ export function validateSteps(
 			);
 		}
 		const kind = kinds[0] as StepKind;
-		const shape = SHAPES[kind] as {
+		const byExpression = kind === "ensure" && isPlain(record.ensure);
+		const shape = (byExpression ? ENSURE_EXPRESSION : SHAPES[kind]) as {
 			readonly required: readonly string[];
 			readonly optional: readonly string[];
 		};
@@ -435,11 +478,12 @@ export function validateSteps(
 				break;
 			}
 			case "ensure": {
-				if (!ENSURE_KINDS.has(record.ensure as string)) {
+				if (byExpression) checkCondition(index, record.ensure, "ensure");
+				else if (!ENSURE_KINDS.has(record.ensure as string)) {
 					fail(
 						index,
 						"invalid_step",
-						`ensure must be one of ${[...ENSURE_KINDS].join(", ")}.`,
+						`ensure must be one of ${[...ENSURE_KINDS].join(", ")}, or an expression.`,
 					);
 				}
 				const compares = COMPARE_KINDS.has(record.ensure as string);
@@ -463,7 +507,7 @@ export function validateSteps(
 						"ensure.error must be a class made by exceptionOf, listed in errors.",
 					);
 				}
-				checkValue(index, record.value, "value");
+				if (!byExpression) checkValue(index, record.value, "value");
 				if (record.ensure === "holds") checkHeld(index, record.value);
 				if (record.other !== undefined)
 					checkValue(index, record.other, "other");

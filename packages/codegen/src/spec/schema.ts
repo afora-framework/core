@@ -1,4 +1,5 @@
 import { type TSchema, Type } from "typebox";
+import { EXPRESSION_OPERATORS } from "../expression-operators";
 
 const NAME = "^[A-Z][A-Za-z0-9]*$";
 const IMPORT = "^[^#\\s]+#[A-Za-z_$][A-Za-z0-9_$]*$";
@@ -929,6 +930,29 @@ const StepErrorRef = Type.Union([
 	Type.Object({ core: Type.String() }, { additionalProperties: false }),
 ]);
 
+const StepExpression = Type.Object(
+	Object.fromEntries(
+		Object.entries(EXPRESSION_OPERATORS).map(([operator, takes]) => [
+			operator,
+			Type.Optional(
+				takes === "one"
+					? Type.Unknown()
+					: Type.Array(
+							Type.Unknown(),
+							takes === "pair" ? { minItems: 2, maxItems: 2 } : { minItems: 1 },
+						),
+			),
+		]),
+	),
+	{
+		additionalProperties: false,
+		minProperties: 1,
+		maxProperties: 1,
+		description:
+			'Experimental: one operator. An operand is a "$reference", a literal, a list, { "literal": <object> } or an expression. Only true holds.',
+	},
+);
+
 const Step = Type.Union(
 	[
 		Type.Object(
@@ -965,6 +989,14 @@ const Step = Type.Union(
 				),
 				value: StepValue,
 				other: Type.Optional(StepValue),
+				error: StepErrorRef,
+				details: Type.Optional(StepValue),
+			},
+			{ additionalProperties: false },
+		),
+		Type.Object(
+			{
+				ensure: StepExpression,
 				error: StepErrorRef,
 				details: Type.Optional(StepValue),
 			},
