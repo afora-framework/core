@@ -8,6 +8,7 @@ import {
 	durationProblem,
 	isDateTime,
 } from "./delivery";
+import { enqueuesLink } from "./email-link";
 import { fieldsOfDecl, flagOf } from "./graph";
 import { type Field, parseFields } from "./model";
 import { isOptional, unhandedContextKeys } from "./repository-scope";
@@ -171,6 +172,7 @@ export function enqueuesJobs(
 		].filter((value): value is string => typeof value === "string");
 		const steps = isObject(implementation) ? implementation.steps : undefined;
 		return (
+			enqueuesLink(decl.spec) ||
 			called.some((value) => jobNameOf(value) !== undefined) ||
 			(Array.isArray(steps) &&
 				steps.some(

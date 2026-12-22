@@ -240,7 +240,14 @@ function useCaseOf(spec: Json, id: string): Json {
 }
 
 /** The standard use cases that take no `owner`, or not always. */
-const OWNERLESS = new Set(["login", "refresh", "logout"]);
+const OWNERLESS = new Set([
+	"login",
+	"refresh",
+	"logout",
+	"emailLinkStart",
+	"emailLinkSend",
+	"emailLinkFinish",
+]);
 
 /**
  * A note per entity some of whose standard operations declare an `owner`

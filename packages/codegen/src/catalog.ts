@@ -423,6 +423,9 @@ const GENERIC_IDS: Readonly<
 	changePassword: BY_ID,
 	refresh: NO_IDS,
 	logout: NO_IDS,
+	emailLinkStart: NO_IDS,
+	emailLinkSend: NO_IDS,
+	emailLinkFinish: MAKES,
 };
 
 /**
@@ -463,6 +466,18 @@ const GENERIC_OPTIONS: Readonly<Record<string, readonly string[]>> = {
 	changePassword: ["as", "owner", "token", ...GENERIC_HOOKS],
 	refresh: ["token", "sessions"],
 	logout: ["owner", "token", "sessions"],
+	emailLinkStart: ["job", "expiresIn", "before", "dependencies", "throws"],
+	emailLinkSend: [
+		"links",
+		"mail",
+		"url",
+		"from",
+		"subject",
+		"text",
+		"signUp",
+		"verified",
+	],
+	emailLinkFinish: ["as", "links", "token", "sessions", "create", "verified"],
 };
 
 let cached: Catalog | undefined;

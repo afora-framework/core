@@ -5,6 +5,7 @@ import {
 	recordPlugin,
 	stdProperty,
 } from "./catalog";
+import { checkEmailLink } from "./email-link";
 import { ENSURE_KINDS } from "./ensure-kinds";
 import { checkRefreshToken } from "./generic-token";
 import { fieldsOfDecl, flagOf } from "./graph";
@@ -561,6 +562,7 @@ function checkGenericUseCase(
 		return;
 	}
 	if (info?.name === "refresh") checkRefreshToken(options, invalid);
+	checkEmailLink(spec, entity, repository, scope, invalid);
 	if (info?.name === "update" && entity?.kind === "entity") {
 		const owner = options?.owner;
 		const ownerKey = isObject(owner)

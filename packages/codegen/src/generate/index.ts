@@ -3,6 +3,7 @@ import { ExceptionLayers } from "@afora/core";
 import { catalog, stdProperty } from "../catalog";
 import { completeSpec } from "../complete";
 import { DELIVERIES, DELIVERY, DELIVERY_INDEXES } from "../delivery";
+import { isServiceOption } from "../email-link";
 import {
 	EVENT_KEYS,
 	eventEntriesOf,
@@ -1052,8 +1053,12 @@ function genericUseCaseDoc(
 			props.push([key, listDoc((value as unknown[]).map(exception))]);
 			continue;
 		}
-		if (key === "sessions") {
+		if (key === "sessions" || key === "links") {
 			props.push([key, e.ref(value as string)]);
+			continue;
+		}
+		if (isServiceOption(spec.generic, key)) {
+			props.push([key, dependencyDoc(value as string, e, scope, providers)]);
 			continue;
 		}
 		if (key === "dependencies") {

@@ -4,7 +4,9 @@
  * transaction they need and the statuses of its exceptions. A value the spec
  * gives is never changed, and a spec valid without derivation gets nothing.
  */
+
 import { genericUseCase, KEYLESS_REPOSITORY_ACTIONS } from "./catalog";
+import { LINK_ACTIONS } from "./email-link";
 import { entitiesIn, fieldsOfDecl, parentRepositoriesOf } from "./graph";
 import { enqueuesJobs, useCasesOfJobs } from "./jobs";
 import { isImportObject } from "./provider";
@@ -233,6 +235,17 @@ function usesOfGeneric(spec: Json, path: Path, uses: Uses, scope: Scope): void {
 		for (const action of SESSION_ACTIONS) {
 			uses.add(sessions, action, [...path, "options", "sessions"]);
 		}
+	}
+	const linked = LINK_ACTIONS[info.name] ?? [];
+	for (const action of linked) {
+		uses.add(options.links, action, [...path, "options", "links"]);
+	}
+	if (
+		info.name === "emailLinkFinish" &&
+		options.create !== undefined &&
+		options.create !== false
+	) {
+		own("create", [...path, "options", "create"]);
 	}
 	// `before` and `after` are code, called with the dependencies of the options.
 	uses.hide(namesIn(options.dependencies), path);
@@ -496,8 +509,8 @@ export function repositoriesReached(
 			const { repository, options } = decl.spec;
 			pending.push(...calledBy(decl));
 			if (typeof repository === "string") pending.push(repository);
-			if (isObject(options) && typeof options.sessions === "string") {
-				pending.push(options.sessions);
+			if (isObject(options)) {
+				pending.push(...stringsOf([options.sessions, options.links]));
 			}
 		} else if (decl?.kind === "repository") {
 			found.add(decl);

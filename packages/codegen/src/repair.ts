@@ -327,10 +327,9 @@ function* repositoryPositions(
 	for (const [name, useCase] of entriesOf(spec.useCases)) {
 		const path = ["useCases", name];
 		yield [[...path, "repository"], at(useCase, "repository")];
-		yield [
-			[...path, "options", "sessions"],
-			at(useCase, "options", "sessions"),
-		];
+		for (const option of ["sessions", "links"]) {
+			yield [[...path, "options", option], at(useCase, "options", option)];
+		}
 	}
 	for (const [name, output] of entriesOf(spec.outputs)) {
 		for (const [index, stage] of itemsOf(at(output, "pipe"))) {
@@ -349,6 +348,12 @@ function* dependencyPositions(
 			for (const [key, held] of entriesOf(at(useCase, ...keys))) {
 				yield [["useCases", name, ...keys, key], held];
 			}
+		}
+		if (at(useCase, "generic") === "emailLinkSend") {
+			yield [
+				["useCases", name, "options", "mail"],
+				at(useCase, "options", "mail"),
+			];
 		}
 	}
 }
