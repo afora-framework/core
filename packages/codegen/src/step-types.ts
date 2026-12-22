@@ -1,6 +1,7 @@
 import { catalog, pluginKeyTypesOf, recordPlugin } from "./catalog";
 import { fieldsOfDecl, rootOf } from "./graph";
 import { type Field, parseField } from "./model";
+import { deriveOf } from "./record-derive";
 import type { Decl, Scope } from "./scope";
 import type { EnumValue } from "./spec/types";
 import { isImportedClass } from "./use-case-files";
@@ -149,10 +150,13 @@ export function fieldOf(decl: Decl, key: string): StepType {
 	return (Object.hasOwn(fields, key) ? fields[key] : undefined) ?? UNKNOWN;
 }
 
-/** The fields of what makes a value of `decl`: an entity makes its identity by itself, but for an id of its own. */
+/**
+ * The fields of what makes a value of `decl`: it derives some when they are
+ * left out, and an entity makes its identity, but for an id of its own.
+ */
 export function fieldsOfInput(decl: Decl): Fields {
 	const fields = fieldsOfValue(decl) ?? {};
-	if (decl.kind !== "entity") return fields;
+	const derived = deriveOf(decl.spec);
 	const own = fieldsOfDecl(decl) ?? {};
 	const plugins = new Set(
 		(Array.isArray(decl.spec.plugins) ? decl.spec.plugins : []).flatMap(
@@ -162,9 +166,11 @@ export function fieldsOfInput(decl: Decl): Fields {
 	return Object.fromEntries(
 		Object.entries(fields).map(([key, field]) => [
 			key,
-			Object.hasOwn(own, key) ||
-			plugins.has(key) ||
-			(key === "id" && decl.spec.id === "key")
+			!Object.hasOwn(derived, key) &&
+			(decl.kind !== "entity" ||
+				Object.hasOwn(own, key) ||
+				plugins.has(key) ||
+				(key === "id" && decl.spec.id === "key"))
 				? field
 				: maybeType(field),
 		]),

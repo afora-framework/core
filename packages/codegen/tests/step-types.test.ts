@@ -50,7 +50,10 @@ const shop = (cases: Readonly<Record<string, Json>>): Spec =>
 			},
 		},
 		entities: {
-			Note: { fields: { userId: "string", text: "string" } },
+			Note: {
+				fields: { userId: "string", text: "string", heading: "string" },
+				derive: { heading: "text" },
+			},
 			User: {
 				fields: {
 					name: "string",
@@ -75,7 +78,7 @@ const shop = (cases: Readonly<Record<string, Json>>): Spec =>
 		repositories: {
 			Notes: {
 				entity: "Note",
-				actions: ["findMany"],
+				actions: ["create", "findMany"],
 				parents: { userId: { repository: "Users", onDelete: "cascade" } },
 			},
 			Users: {
@@ -486,6 +489,18 @@ const RIGHT: readonly (readonly [string, readonly unknown[], Json?])[] = [
 				key: "name",
 				value: { expr: { concat: ["$input.name", "$input.age"] } },
 			},
+			done,
+		],
+	],
+	[
+		"a key the entity derives, given or not",
+		[
+			{ create: "notes", value: { userId: "u", text: "t" }, as: "n" },
+			{
+				create: "notes",
+				value: { userId: "u", text: "t", heading: "$n.heading" },
+			},
+			probe("$n.heading"),
 			done,
 		],
 	],
